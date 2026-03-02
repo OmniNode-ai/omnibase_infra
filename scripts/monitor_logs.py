@@ -168,8 +168,13 @@ _TOPIC_DB_ERROR_V1 = "onex.evt.omnibase-infra.db-error.v1"
 _PG_BLOCK_MAX_LINES = 20
 
 # Postgres timestamp+pid prefix pattern — marks the start of a new log entry.
-# Example: "2026-03-02 12:34:56.789 UTC [1234] "
-_PG_LOG_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
+# Matches both native PostgreSQL timestamps ("2026-03-02 12:34:56.789 UTC")
+# and Docker --timestamps RFC3339 format ("2026-03-02T12:34:56.789Z").
+# The separator between date and time may be a space or "T"; fractional
+# seconds and timezone offsets are optional.
+_PG_LOG_PREFIX = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}|[ ]\w+)?"
+)
 
 # PostgreSQL ERROR line pattern. Matches:
 #   "ERROR:  [42883] operator does not exist"
@@ -279,6 +284,22 @@ def _parse_postgres_error_block(
         "sql_statement": sql_statement,
         "table_name": table_name,
     }
+
+
+def _is_postgres_container(name: str) -> bool:
+    """Return True when a container name matches the postgres discovery criteria.
+
+    Matches the same predicate used by ``_discover_postgres_containers`` for
+    name-based detection: exact name ``omnibase-infra-postgres`` or prefix
+    ``omnibase-infra-postgres-``. Label-based matches are discovered at startup
+    via ``_discover_postgres_containers`` (which queries the Docker API for the
+    ``com.docker.compose.service=postgres`` label); this function is used by the
+    event-loop handler for containers that arrive after startup — those
+    containers' names follow the same pattern, so name-matching is sufficient.
+    """
+    return name == "omnibase-infra-postgres" or name.startswith(
+        "omnibase-infra-postgres-"
+    )
 
 
 def _discover_postgres_containers() -> list[str]:
@@ -490,8 +511,12 @@ class PostgresErrorEmitter:
                     value=payload_bytes,
                     key=fingerprint.encode("utf-8"),
                 )
-                self._producer.flush(timeout=10)
-                published = True
+                remaining = self._producer.flush(timeout=10)
+                # Only mark published when all queued messages were delivered.
+                # remaining > 0 means messages are still in-flight or failed;
+                # in that case we skip setting the dedup key so the next
+                # occurrence of the same error can retry delivery.
+                published = remaining == 0
                 print(
                     f"[monitor] Emitted postgres error event "
                     f"(fingerprint={fingerprint}) from {self.container}"
@@ -574,15 +599,24 @@ class PostgresErrorTailer(threading.Thread):
                 # Detect start of a new log entry (timestamp prefix)
                 is_new_entry = bool(_PG_LOG_PREFIX.search(line))
 
+                is_error_line = bool(_PG_ERROR_LINE.search(line))
+
                 if in_error_block:
-                    if is_new_entry or len(error_block) >= _PG_BLOCK_MAX_LINES:
-                        # Flush the completed block
+                    if (
+                        is_new_entry
+                        or len(error_block) >= _PG_BLOCK_MAX_LINES
+                        or is_error_line
+                    ):
+                        # Flush the completed block before starting a new one.
+                        # is_error_line True here means a consecutive ERROR line
+                        # arrived without a new-entry timestamp boundary — flush
+                        # the current block so it is not silently overwritten.
                         self._emitter.maybe_emit(error_block)
                         error_block = []
                         in_error_block = False
 
-                # Check if this line starts an ERROR block
-                if _PG_ERROR_LINE.search(line):
+                # Start a new error block on ERROR: lines
+                if is_error_line:
                     in_error_block = True
                     error_block = [line]
                 elif in_error_block:
@@ -937,10 +971,11 @@ class LogMonitor:
                 current = set(self._get_project_containers())
                 if action == "start" and container in current:
                     self._start_tailer(container)
-                    # Also start a postgres error tailer if this is a postgres container
-                    if container == "omnibase-infra-postgres" or container.startswith(
-                        "omnibase-infra-postgres-"
-                    ):
+                    # Also start a postgres error tailer if this is a postgres container.
+                    # Uses the same predicate as _discover_postgres_containers for
+                    # consistency — label-matched containers are identified by name
+                    # pattern at event time since Docker events do not include labels.
+                    if _is_postgres_container(container):
                         self._start_pg_tailer(container)
                 elif action == "die" and container in project_containers:
                     self._stop_tailer(container)
