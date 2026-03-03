@@ -37,9 +37,9 @@ class ModelSetupValidateEffectOutput(BaseModel):
         ...,
         description="Correlation ID echoed from the input.",
     )
-    error: str | None = Field(
-        default=None,
-        description="Error message if validation could not complete.",
+    error: str = Field(
+        default="",
+        description="Error message if validation could not complete. Empty string if no error.",
     )
 
 

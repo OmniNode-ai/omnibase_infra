@@ -33,13 +33,13 @@ class ModelInfisicalSetupEffectOutput(BaseModel):
             "failed (error encountered)."
         ),
     )
-    infisical_addr: str | None = Field(
-        default=None,
-        description="Resolved Infisical address used during provisioning.",
+    infisical_addr: str = Field(
+        default="",
+        description="Resolved Infisical address used during provisioning. Empty string if not resolved.",
     )
-    error: str | None = Field(
-        default=None,
-        description="Error message if provisioning failed.",
+    error: str = Field(
+        default="",
+        description="Error message if provisioning failed. Empty string if no error.",
     )
 
 

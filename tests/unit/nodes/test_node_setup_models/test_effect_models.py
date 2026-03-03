@@ -50,7 +50,7 @@ class TestEffectModels:
             check_key="postgres_reachable",
             passed=False,
             message="Connection refused",
-            detail="Could not connect to localhost:5436",
+            detail="Could not connect to localhost:5436",  # non-empty optional detail
         )
         output = ModelPreflightEffectOutput(
             passed=False,
@@ -88,5 +88,28 @@ class TestEffectModels:
         assert "result" not in ModelSetupOrchestratorOutput.model_fields
 
     def test_setup_event_types_defines_exactly_16_events(self) -> None:
-        """SETUP_EVENT_TYPES frozenset must contain exactly 16 entries (Invariant I6)."""
-        assert len(SETUP_EVENT_TYPES) == 16
+        """SETUP_EVENT_TYPES frozenset must contain exactly 16 entries (Invariant I6).
+
+        Asserts both cardinality and exact membership to catch typos or replacements.
+        """
+        expected = frozenset(
+            {
+                "setup.preflight.started",
+                "setup.preflight.completed",
+                "setup.preflight.failed",
+                "setup.provision.started",
+                "setup.provision.completed",
+                "setup.provision.failed",
+                "setup.infisical.started",
+                "setup.infisical.skipped",
+                "setup.infisical.completed",
+                "setup.infisical.failed",
+                "setup.validate.started",
+                "setup.validate.completed",
+                "setup.validate.failed",
+                "setup.completed",
+                "setup.cloud.unavailable",
+                "setup.aborted",
+            }
+        )
+        assert expected == SETUP_EVENT_TYPES

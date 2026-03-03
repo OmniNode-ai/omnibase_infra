@@ -37,9 +37,9 @@ class ModelLocalProvisionEffectOutput(BaseModel):
         default=(),
         description="Names of services currently running (status_check only).",
     )
-    error: str | None = Field(
-        default=None,
-        description="Error message if the operation failed.",
+    error: str = Field(
+        default="",
+        description="Error message if the operation failed. Empty string if no error.",
     )
 
 

@@ -30,9 +30,9 @@ class ModelPreflightCheckResult(BaseModel):
         ...,
         description="Human-readable result summary.",
     )
-    detail: str | None = Field(
-        default=None,
-        description="Optional extended detail or error context.",
+    detail: str = Field(
+        default="",
+        description="Optional extended detail or error context. Empty string if none.",
     )
 
 
