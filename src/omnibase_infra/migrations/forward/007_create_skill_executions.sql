@@ -1,4 +1,4 @@
--- Migration: 006_create_skill_executions.sql
+-- Migration: 007_create_skill_executions.sql
 -- Purpose: Create skill_executions table for skill lifecycle observability
 -- Author: ONEX Infrastructure Team
 -- Date: 2026-02-27
