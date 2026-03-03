@@ -332,11 +332,12 @@ def generate_report(result: FreezeValidationResult, repo_path: Path) -> str:
 
     # Violation reporting
     if not result.violations and not age.is_expired:
+        summary_status = "WARNING" if age.is_warning else "PASS"
         age_info = ""
         if age.has_date:
             age_info = f", age={age.age_days}d"
         return (
-            f"Migration Freeze: PASS (freeze active, "
+            f"Migration Freeze: {summary_status} (freeze active, "
             f"{result.new_files_checked} new files checked, no violations{age_info})"
             + ("\n" + "\n".join(lines) if lines else "")
         )
