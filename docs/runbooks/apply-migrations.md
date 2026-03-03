@@ -43,7 +43,7 @@ SELECT COUNT(*) FROM schema_migrations;
 If the `schema_migrations` table does not exist yet, the migration runner will create it
 automatically on first run. You will see:
 
-```
+```text
 psql: error: relation "schema_migrations" does not exist
 ```
 
@@ -58,7 +58,7 @@ uv run python scripts/run-migrations.py --dry-run
 
 Expected output shows each pending migration prefixed with `[dry-run]`:
 
-```
+```text
 Applying 3 pending migration(s)...
   [dry-run] would apply: docker/034_some_migration.sql
   [dry-run] would apply: docker/035_another_migration.sql
@@ -83,7 +83,7 @@ The runner:
 
 Expected output:
 
-```
+```text
 Applying 2 pending migration(s)...
   applied: docker/035_another_migration.sql
   applied: docker/036_create_schema_migrations.sql
@@ -218,18 +218,25 @@ This is a development error — rename one of the files and update the fingerpri
 ### Migration applied but `schema_migrations` row missing
 
 If a migration applied successfully but was not tracked (e.g., the runner was killed mid-run),
-manually insert the tracking row:
+the simplest recovery is to re-run `run-migrations.py` — it uses `ON CONFLICT DO NOTHING` so
+re-applying an already-applied migration is safe as long as the SQL is idempotent.
+
+If re-running is not safe for a specific migration, manually insert the tracking row using the
+SHA-256 checksum computed from the migration file:
+
+```bash
+# Compute checksum of the migration file
+sha256sum docker/migrations/forward/035_another_migration.sql
+# Output: <hex-checksum>  docker/migrations/forward/035_another_migration.sql
+```
 
 ```sql
+-- Insert tracking row using the checksum computed above
 INSERT INTO schema_migrations (migration_id, checksum, source_set)
 VALUES (
   'docker/035_another_migration.sql',
-  encode(sha256(pg_read_binary_file('...')::bytea), 'hex'),
+  '<hex-checksum-from-sha256sum>',
   'docker'
 )
 ON CONFLICT DO NOTHING;
 ```
-
-Or re-run `run-migrations.py` — it uses `ON CONFLICT DO NOTHING` so re-applying is safe
-for already-applied migrations that have tracking rows. For migrations without tracking rows,
-wrap in a transaction and check for idempotency before re-applying.
