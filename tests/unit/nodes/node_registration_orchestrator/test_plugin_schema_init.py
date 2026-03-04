@@ -198,8 +198,13 @@ class TestSchemaInitAdvisoryLock:
             patch("pathlib.Path.read_text", return_value="-- schema"),
         ):
             await plugin._initialize_schema(config)  # type: ignore[attr-defined]
+            await plugin._initialize_schema(config)  # type: ignore[attr-defined]
 
-        assert len(advisory_sql_calls) == 1
+        assert len(advisory_sql_calls) == 2
+        assert advisory_sql_calls[0] == advisory_sql_calls[1], (
+            "Expected deterministic advisory lock SQL across invocations. "
+            f"Got: {advisory_sql_calls!r}"
+        )
         assert "registration_projection_schema_init" in advisory_sql_calls[0], (
             f"Advisory lock key should contain 'registration_projection_schema_init'. "
             f"Got: {advisory_sql_calls[0]!r}"
@@ -318,10 +323,10 @@ class TestSchemaInitIdempotency:
             f"Got DEBUG records: {[r.message for r in debug_msgs]}"
         )
 
-        # Must NOT have WARNING-level log for this specific duplicate error
+        # Must NOT have any WARNING-level log for this duplicate-table scenario
         warning_msgs = [r for r in caplog.records if r.levelno == logging.WARNING]
-        assert not any("duplicate" in r.message.lower() for r in warning_msgs), (
-            f"Unexpected WARNING for duplicate table error: {[r.message for r in warning_msgs]}"
+        assert not warning_msgs, (
+            f"Unexpected WARNING records for duplicate table error: {[r.message for r in warning_msgs]}"
         )
 
 
@@ -355,7 +360,13 @@ class TestSchemaInitErrorHandling:
                 await plugin._initialize_schema(config)  # type: ignore[attr-defined]
 
         warning_msgs = [r for r in caplog.records if r.levelno == logging.WARNING]
-        assert warning_msgs, "Expected at least one WARNING log for unexpected error"
+        assert any(
+            "schema initialization encountered error" in r.message.lower()
+            for r in warning_msgs
+        ), (
+            "Expected WARNING containing 'schema initialization encountered error'. "
+            f"Got: {[r.message for r in warning_msgs]}"
+        )
 
     @pytest.mark.unit
     async def test_unexpected_error_does_not_propagate(self) -> None:
@@ -371,6 +382,38 @@ class TestSchemaInitErrorHandling:
         ):
             # Must not raise — workers should start even if schema init fails
             await plugin._initialize_schema(config)  # type: ignore[attr-defined]
+
+    @pytest.mark.unit
+    async def test_advisory_lock_failure_logged_as_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Failure on advisory lock acquisition (first execute) is logged at WARNING and not re-raised (R2)."""
+        conn = _make_conn_mock_raising(
+            on_call=1, error=RuntimeError("advisory lock failed")
+        )
+        pool = _make_pool_mock(conn)
+        plugin = _make_plugin_with_pool(pool)
+        config = _make_config()
+
+        plugin_logger = _PLUGIN_MOD
+
+        with (
+            patch("pathlib.Path.exists", return_value=True),
+            patch("pathlib.Path.read_text", return_value="-- schema"),
+            caplog.at_level(logging.WARNING, logger=plugin_logger),
+        ):
+            # Must NOT raise (R2: clear error, not silent hang)
+            await plugin._initialize_schema(config)  # type: ignore[attr-defined]
+
+        warning_msgs = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert any(
+            "schema initialization encountered error" in r.message.lower()
+            for r in warning_msgs
+        ), (
+            "Expected WARNING containing 'schema initialization encountered error' "
+            "for advisory lock failure. "
+            f"Got: {[r.message for r in warning_msgs]}"
+        )
 
     @pytest.mark.unit
     async def test_no_pool_returns_early_without_error(
