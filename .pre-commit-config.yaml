@@ -288,6 +288,6 @@ ci:
   submodules: false
   # Skip ONEX validation hooks in CI that require omnibase_core imports
   # Note: onex-validate-clean-root is NOT skipped (standalone script, no omnibase_core dependency)
-  # Also skip migration freeze (checks staged files via git diff --cached, which is empty in CI;
-  # CI should run: uv run python scripts/validation/validate_migration_freeze.py --check-committed)
-  skip: [no-env-file, onex-validate-architecture, onex-validate-architecture-layers, onex-validate-contracts, onex-validate-patterns, onex-validate-unions, onex-validate-imports, onex-validate-any-types, onex-validate-migration-freeze]
+  # Also skip migration freeze and sequence (check staged files via git diff --cached, which is
+  # empty in CI; CI runs validate_migration_freeze.py --check-committed instead)
+  skip: [no-env-file, onex-validate-architecture, onex-validate-architecture-layers, onex-validate-contracts, onex-validate-patterns, onex-validate-unions, onex-validate-imports, onex-validate-any-types, onex-validate-migration-freeze, onex-validate-migration-sequence]
