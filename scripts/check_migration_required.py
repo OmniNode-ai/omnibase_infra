@@ -29,7 +29,7 @@ MIGRATION_DIRS = [
     "src/omnibase_infra/migrations/forward/",
 ]
 
-BYPASS_RE = re.compile(r"#\s*no-migration\s*:", re.IGNORECASE)
+BYPASS_RE = re.compile(r"#\s*no-migration\s*:\s*\S+", re.IGNORECASE)
 
 
 def is_writer_file(path: str) -> bool:
@@ -86,8 +86,9 @@ def find_violations(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--ci", action="store_true")
-    parser.add_argument("--pre-commit", action="store_true")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--ci", action="store_true")
+    mode.add_argument("--pre-commit", action="store_true")
     args = parser.parse_args()
 
     changed = get_changed_files(ci=args.ci)
