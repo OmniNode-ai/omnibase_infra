@@ -374,3 +374,10 @@ exclude_lines = [
     "@abstractmethod",
     "@abc.abstractmethod"
 ]
+
+[tool.uv.sources]
+# PRE-RELEASE: omnibase-core chunking models (models.chunking.*) are on main but
+# not yet in a published PyPI release. Pin to the SHA that includes these models.
+# Switch back to a PyPI version pin once omnibase-core >=0.25.0 is released.
+# See: https://github.com/OmniNode-ai/omnibase_core/commit/c62c5c20
+omnibase-core = { git = "https://github.com/OmniNode-ai/omnibase_core.git", rev = "c62c5c20f737c3553d077c51f10681ec552c17c8" }
