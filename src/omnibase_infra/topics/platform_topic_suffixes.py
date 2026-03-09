@@ -263,6 +263,24 @@ SUFFIX_OMNIMEMORY_DOCUMENT_PARSE_FAILED: str = (
 )
 """Topic for document parse failure events (document could not be parsed during indexing)."""
 
+# LangExtract entity extraction topics (parallel pipeline to kreuzberg)
+SUFFIX_OMNIMEMORY_ENTITIES_EXTRACTED: str = "onex.evt.omnimemory.entities-extracted.v1"
+"""Topic for entity extracted events (LangExtract successfully extracted entities from document).
+
+Published by node_langextract_effect when entities (code_entity, concept, relationship,
+ticket_ref) are extracted from a document via the local vLLM endpoint. Runs parallel to
+kreuzberg_parse_effect as an independent consumer group.
+"""
+
+SUFFIX_OMNIMEMORY_ENTITY_EXTRACTION_FAILED: str = (
+    "onex.evt.omnimemory.entity-extraction-failed.v1"
+)
+"""Topic for entity extraction failure events (LangExtract could not extract entities).
+
+Published by node_langextract_effect when extraction fails (unsupported_type, too_large,
+timeout, extraction_error, or path_violation).
+"""
+
 # Crawl command topics (inbound to omnimemory crawl pipeline)
 SUFFIX_OMNIMEMORY_CRAWL_TICK: str = "onex.cmd.omnimemory.crawl-tick.v1"
 """Topic for crawl tick commands (periodic scheduler trigger for crawl cycle)."""
@@ -819,6 +837,9 @@ ALL_OMNIMEMORY_TOPIC_SPECS: tuple[ModelTopicSpec, ...] = (
     ModelTopicSpec(suffix=SUFFIX_OMNIMEMORY_DOCUMENT_REMOVED, partitions=3),
     ModelTopicSpec(suffix=SUFFIX_OMNIMEMORY_DOCUMENT_INDEXED, partitions=3),
     ModelTopicSpec(suffix=SUFFIX_OMNIMEMORY_DOCUMENT_PARSE_FAILED, partitions=3),
+    # --- LangExtract entity extraction topics (parallel to kreuzberg) ---
+    ModelTopicSpec(suffix=SUFFIX_OMNIMEMORY_ENTITIES_EXTRACTED, partitions=3),
+    ModelTopicSpec(suffix=SUFFIX_OMNIMEMORY_ENTITY_EXTRACTION_FAILED, partitions=3),
     # --- Crawl command topics ---
     ModelTopicSpec(suffix=SUFFIX_OMNIMEMORY_CRAWL_TICK, partitions=3),
     ModelTopicSpec(suffix=SUFFIX_OMNIMEMORY_CRAWL_REQUESTED, partitions=3),
@@ -850,6 +871,8 @@ ALL_OMNIMEMORY_TOPIC_SPECS: tuple[ModelTopicSpec, ...] = (
 
 Covers all topics declared in omnimemory contract.yaml files (OMN-2941):
   - Document crawl pipeline: discovered, changed, removed, indexed, parse-failed
+  - LangExtract entity extraction (parallel to kreuzberg): entities-extracted,
+    entity-extraction-failed
   - Crawl commands: crawl-tick, crawl-requested (no current subscriber), runtime-tick
   - Intent pipeline: stored, store-failed, query-requested, query-response
   - Memory lifecycle events: stored, retrieved, updated, deleted, accessed, expired,
