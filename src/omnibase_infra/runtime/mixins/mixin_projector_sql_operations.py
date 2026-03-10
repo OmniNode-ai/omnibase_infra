@@ -113,7 +113,9 @@ class MixinProjectorSqlOperations:
     @property
     def projector_id(self) -> str:
         """Unique identifier for the projector (expected from implementing class)."""
-        raise NotImplementedError("projector_id must be implemented by subclass")
+        raise NotImplementedError(  # stub-ok
+            "projector_id must be implemented by subclass"
+        )
 
     def normalize_value(
         self,

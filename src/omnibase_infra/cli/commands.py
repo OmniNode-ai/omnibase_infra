@@ -24,12 +24,12 @@ console = Console()
 
 
 @click.group()
-def cli() -> None:
+def cli() -> None:  # stub-ok
     """ONEX Infrastructure CLI."""
 
 
 @cli.group()
-def validate() -> None:
+def validate() -> None:  # stub-ok
     """Validation commands for infrastructure code."""
 
 
@@ -198,7 +198,7 @@ def validate_all_cmd(directory: str, nodes_dir: str) -> None:
 
 
 @cli.group()
-def registry() -> None:
+def registry() -> None:  # stub-ok
     """Registry discovery and node query commands.
 
     Query the registration projection database directly without needing
@@ -513,7 +513,7 @@ def registry_list_topics() -> None:
 
 
 @cli.group()
-def demo() -> None:
+def demo() -> None:  # stub-ok
     """Demo environment management commands."""
 
 

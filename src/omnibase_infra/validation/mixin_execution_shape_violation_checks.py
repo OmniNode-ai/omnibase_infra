@@ -593,4 +593,4 @@ class MixinExecutionShapeViolationChecks:
             This method is provided by MixinNodeArchetypeDetection.
             Declared here for type checking purposes.
         """
-        raise NotImplementedError("Provided by MixinNodeArchetypeDetection")
+        raise NotImplementedError("Provided by MixinNodeArchetypeDetection")  # stub-ok

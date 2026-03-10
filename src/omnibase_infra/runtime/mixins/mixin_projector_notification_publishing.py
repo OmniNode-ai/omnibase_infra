@@ -179,12 +179,16 @@ class MixinProjectorNotificationPublishing:
     @property
     def projector_id(self) -> str:
         """Unique identifier for the projector (expected from implementing class)."""
-        raise NotImplementedError("projector_id must be implemented by subclass")
+        raise NotImplementedError(  # stub-ok
+            "projector_id must be implemented by subclass"
+        )
 
     @property
     def aggregate_type(self) -> str:
         """Aggregate type from contract (expected from implementing class)."""
-        raise NotImplementedError("aggregate_type must be implemented by subclass")
+        raise NotImplementedError(  # stub-ok
+            "aggregate_type must be implemented by subclass"
+        )
 
     def _is_notification_enabled(self) -> bool:
         """Check if notification publishing is enabled.

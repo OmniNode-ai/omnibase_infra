@@ -41,7 +41,7 @@ class HandlerRegistryApiGetDiscovery:
         Raises:
             NotImplementedError: Full implementation pending.
         """
-        raise NotImplementedError(
+        raise NotImplementedError(  # stub-ok
             "HandlerRegistryApiGetDiscovery is not yet implemented. "
             "See node_registry_api_effect contract for full spec. "
             f"Correlation ID: {correlation_id}"

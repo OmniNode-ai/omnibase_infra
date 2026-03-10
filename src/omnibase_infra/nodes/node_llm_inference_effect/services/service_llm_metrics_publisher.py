@@ -95,7 +95,7 @@ class ServiceLlmMetricsPublisher:
         >>> response = await service.handle(request)
     """
 
-    def __init__(
+    def __init__(  # stub-ok
         self,
         handler: ProtocolLlmHandler,
         publisher: Callable[..., Awaitable[bool]],

@@ -515,7 +515,7 @@ class AdapterLlmProviderOpenai:
         Raises:
             NotImplementedError: Streaming is not supported in v1.
         """
-        raise NotImplementedError(
+        raise NotImplementedError(  # stub-ok
             "Synchronous streaming is not supported in v1. "
             "Use generate_stream_async for async streaming."
         )

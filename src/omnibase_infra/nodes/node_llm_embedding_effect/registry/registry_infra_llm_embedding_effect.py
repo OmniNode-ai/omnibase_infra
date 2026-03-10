@@ -64,7 +64,7 @@ class RegistryInfraLlmEmbeddingEffect:
             NotImplementedError: Always. Use ``register_openai_compatible()``
                 or ``register_ollama()`` instead.
         """
-        raise NotImplementedError(
+        raise NotImplementedError(  # stub-ok
             "register() is not implemented. "
             "Use register_openai_compatible() or register_ollama() instead."
         )

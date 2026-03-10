@@ -32,7 +32,7 @@ ONEX_TOPIC_PATTERN = re.compile(
 
 
 @click.group()
-def verify() -> None:
+def verify() -> None:  # stub-ok
     """Verify infrastructure state."""
 
 

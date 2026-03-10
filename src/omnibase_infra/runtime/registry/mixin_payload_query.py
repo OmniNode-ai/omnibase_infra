@@ -55,7 +55,7 @@ class MixinPayloadQuery:
 
     def _require_frozen(self, method_name: str) -> None:
         """Raise if registry is not frozen. Must be provided by host class."""
-        raise NotImplementedError(
+        raise NotImplementedError(  # stub-ok
             f"_require_frozen() must be provided by the host class. "
             f"Called from {method_name}()."
         )

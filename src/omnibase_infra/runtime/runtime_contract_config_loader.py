@@ -91,7 +91,7 @@ class RuntimeContractConfigLoader:
         See CLAUDE.md Handler Plugin Loader security patterns.
     """
 
-    def __init__(self) -> None:
+    def __init__(self) -> None:  # stub-ok
         """Initialize the contract config loader.
 
         The loader is stateless and delegates to individual subcontract

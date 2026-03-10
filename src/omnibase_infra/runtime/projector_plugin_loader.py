@@ -149,7 +149,7 @@ class ProjectorShellPlaceholder:
         Raises:
             NotImplementedError: Always, as this is a placeholder without DB access.
         """
-        raise NotImplementedError(
+        raise NotImplementedError(  # stub-ok
             f"ProjectorShellPlaceholder for '{self.projector_id}' cannot project events. "
             "Provide a database pool to ProjectorPluginLoader to use ProjectorShell."
         )
@@ -168,7 +168,7 @@ class ProjectorShellPlaceholder:
         Raises:
             NotImplementedError: Always, as this is a placeholder without DB access.
         """
-        raise NotImplementedError(
+        raise NotImplementedError(  # stub-ok
             f"ProjectorShellPlaceholder for '{self.projector_id}' cannot query state. "
             "Provide a database pool to ProjectorPluginLoader to use ProjectorShell."
         )

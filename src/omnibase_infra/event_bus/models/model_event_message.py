@@ -52,7 +52,7 @@ class ModelEventMessage(BaseModel):
         frozen=True, extra="forbid", arbitrary_types_allowed=True, from_attributes=True
     )
 
-    async def ack(self) -> None:
+    async def ack(self) -> None:  # stub-ok
         """Acknowledge message processing.
 
         For in-memory event bus, this is a no-op.
