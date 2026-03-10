@@ -117,6 +117,9 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolEmissionCountSource": "observability/wiring_health/protocol_emission_count_source.py",
     "ProtocolConsumptionCountSource": "observability/wiring_health/protocol_consumption_count_source.py",
     "ProtocolCircuitBreakerFailureRecorder": "utils/util_db_error_context.py",
+    # === [GATEWAY] Gateway-internal protocols ===
+    # EnvelopeFactory: narrow internal factory protocol for envelope reconstruction in DefaultEnvelopeChunker
+    "EnvelopeFactory": "gateways/chunking/default_chunker.py",
 }
 
 # Duplicate protocol names that appear in multiple files (node-internal
