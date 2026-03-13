@@ -539,7 +539,6 @@ class TestHandlerNodeHeartbeatNonActiveNode:
             EnumRegistrationState.ACCEPTED,
             EnumRegistrationState.AWAITING_ACK,
             EnumRegistrationState.ACK_TIMED_OUT,
-            EnumRegistrationState.REJECTED,
         ],
     )
     async def test_handle_heartbeat_for_non_active_node(
@@ -580,6 +579,58 @@ class TestHandlerNodeHeartbeatNonActiveNode:
         assert payload.entity_id == node_id
         assert payload.updates.last_heartbeat_at == event.timestamp
         assert payload.updates.liveness_deadline is not None
+
+
+# =============================================================================
+# Terminal State Short-Circuit Tests (OMN-4824)
+# =============================================================================
+
+
+class TestHandlerNodeHeartbeatTerminalState:
+    """Tests for heartbeat handling when node is in a terminal state.
+
+    OMN-4824: Terminal states (REJECTED, LIVENESS_EXPIRED) are short-circuited
+    in the handler before reaching the reducer. The handler returns 0 intents
+    and logs a warning, since heartbeats for terminal nodes are meaningless
+    and should not update tracking data.
+    """
+
+    @pytest.mark.parametrize(
+        "state",
+        [
+            EnumRegistrationState.REJECTED,
+            EnumRegistrationState.LIVENESS_EXPIRED,
+        ],
+    )
+    async def test_handle_heartbeat_for_terminal_node(
+        self,
+        heartbeat_handler: HandlerNodeHeartbeat,
+        projector: ProjectorShell,
+        reader: ProjectionReaderRegistration,
+        state: EnumRegistrationState,
+    ) -> None:
+        """Verify heartbeat is short-circuited for terminal-state nodes.
+
+        OMN-4824: Terminal states return 0 intents immediately without
+        invoking the reducer, since the registration has ended.
+        """
+        node_id = uuid4()
+        projection = make_projection(entity_id=node_id, state=state)
+        await seed_projection(projector, projection, reader=reader)
+
+        event = make_heartbeat_event(node_id)
+        envelope = create_envelope(event)
+        output = await heartbeat_handler.handle(envelope)
+
+        # Verify output (ORCHESTRATOR returns result=None)
+        assert output.result is None
+
+        # OMN-4824: Terminal states produce 0 intents (short-circuited).
+        assert len(output.intents) == 0, (
+            f"Expected 0 intents for terminal state={state.value}, "
+            f"got {len(output.intents)}. "
+            f"node_id={node_id}, handler_id={output.handler_id}"
+        )
 
 
 # =============================================================================
