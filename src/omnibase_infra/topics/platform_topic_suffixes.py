@@ -441,6 +441,16 @@ Producer: CircuitBreakerEventPublisher (MixinAsyncCircuitBreaker integrations)
 Consumer: omnidash /circuit-breaker dashboard (OMN-5293)
 """
 
+SUFFIX_RUNNER_HEALTH_SNAPSHOT: str = "onex.evt.omnibase-infra.runner-health-snapshot.v1"
+"""Topic suffix for runner health snapshot events.
+
+Published by the runner health CLI after each collection cycle. Each event
+carries per-runner GitHub + Docker health status and host disk usage.
+
+Producer: cli_runner_health.py (OMN-6013)
+Consumer: omnidash (future), alerting pipelines
+"""
+
 # Full topic name (not a suffix) — named as such to be unambiguous.
 # Used by monitor_logs.py postgres error emitter and downstream consumers.
 TOPIC_DB_ERROR_V1: str = "onex.evt.omnibase-infra.db-error.v1"
@@ -489,6 +499,15 @@ ALL_OMNIBASE_INFRA_TOPIC_SPECS: tuple[ModelTopicSpec, ...] = (
     ModelTopicSpec(
         suffix=SUFFIX_WIRING_HEALTH_SNAPSHOT,
         partitions=3,
+        kafka_config={
+            "retention.ms": "604800000",
+            "cleanup.policy": "delete",
+        },  # 7 days
+    ),
+    # Runner health snapshots (1 partition — low-throughput, every 3 minutes)
+    ModelTopicSpec(
+        suffix=SUFFIX_RUNNER_HEALTH_SNAPSHOT,
+        partitions=1,
         kafka_config={
             "retention.ms": "604800000",
             "cleanup.policy": "delete",
