@@ -347,6 +347,10 @@ _LEGACY_ALLOWLIST: dict[str, str] = {
     "onex.evt.github.pr-merged.v1": "OMN-6726; produced by GHA workflow, no node contract — external event source | owner: jonah | expiry: 2026-09-01",
     # --- Post-merge check chain result (OMN-6727) ---
     "onex.evt.github.post-merge-result.v1": "OMN-6727; produced by PostMergeConsumer service, no node contract — service-level topic | owner: jonah | expiry: 2026-09-01",
+    # --- Eval framework A/B comparison (OMN-6779) ---
+    "onex.evt.onex-change-control.eval-completed.v1": "OMN-6779; produced by eval orchestrator skill (omniclaude), consumed by omnidash — cross-domain topic | owner: jonah | expiry: 2026-09-01",
+    # --- Doc freshness sweep (Plan C) ---
+    "onex.evt.onex-change-control.doc-freshness-swept.v1": "doc-freshness-sweep; produced by doc_freshness_sweep skill (omniclaude), consumed by omnidash — cross-domain topic | owner: jonah | expiry: 2026-09-01",
 }
 # fmt: on
 

@@ -22,6 +22,8 @@ Exports:
 from omnibase_infra.topics.model_bus_descriptor import ModelBusDescriptor
 from omnibase_infra.topics.model_topic_spec import ModelTopicSpec
 from omnibase_infra.topics.platform_topic_suffixes import (
+    ALL_DOC_FRESHNESS_TOPIC_SPECS,
+    ALL_EVAL_TOPIC_SPECS,
     ALL_INTELLIGENCE_TOPIC_SPECS,
     ALL_OMNIBASE_INFRA_TOPIC_SPECS,
     ALL_OMNICLAUDE_TOPIC_SPECS,
@@ -37,6 +39,8 @@ from omnibase_infra.topics.platform_topic_suffixes import (
     SUFFIX_CONSUMER_RESTART_CMD,
     SUFFIX_CONTRACT_DEREGISTERED,
     SUFFIX_CONTRACT_REGISTERED,
+    SUFFIX_DOC_FRESHNESS_SWEPT,
+    SUFFIX_EVAL_COMPLETED,
     SUFFIX_FEATURE_FLAG_CHANGED,
     SUFFIX_FSM_STATE_TRANSITIONS,
     SUFFIX_GITHUB_POST_MERGE_RESULT,
@@ -179,6 +183,8 @@ __all__: list[str] = [
     # OmniBase Infra domain suffix constants
     "SUFFIX_BASELINES_COMPUTED",
     "SUFFIX_CIRCUIT_BREAKER_STATE",
+    "SUFFIX_DOC_FRESHNESS_SWEPT",
+    "SUFFIX_EVAL_COMPLETED",
     "SUFFIX_GMAIL_ARCHIVE_PURGED",
     "SUFFIX_WIRING_HEALTH_SNAPSHOT",
     # GitHub integration events (OMN-6489)
@@ -256,6 +262,11 @@ __all__: list[str] = [
     "ALL_OMNIMEMORY_TOPIC_SPECS",
     "ALL_OMNIBASE_INFRA_TOPIC_SPECS",
     "ALL_VALIDATION_TOPIC_SPECS",
+    "ALL_EVAL_TOPIC_SPECS",
+    "ALL_DOC_FRESHNESS_TOPIC_SPECS",
+    # Individual suffix exports
+    "SUFFIX_EVAL_COMPLETED",
+    "SUFFIX_DOC_FRESHNESS_SWEPT",
     "ALL_PROVISIONED_SUFFIXES",
     "ALL_PROVISIONED_TOPIC_SPECS",
     # Topic spec model

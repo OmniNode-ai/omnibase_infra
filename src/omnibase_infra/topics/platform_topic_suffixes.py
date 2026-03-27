@@ -756,6 +756,69 @@ TopicProvisioner startup.
 """
 
 # =============================================================================
+# ONEX CHANGE CONTROL TOPIC SUFFIXES (eval framework)
+# =============================================================================
+# Topics produced by the onex-change-control eval framework for A/B
+# baseline comparison results. Consumed by omnidash for the /eval-results page.
+
+SUFFIX_EVAL_COMPLETED: str = "onex.evt.onex-change-control.eval-completed.v1"
+"""Topic suffix for eval A/B comparison completed events (OMN-6779).
+
+Published when an eval suite run completes with paired A/B results.
+Contains report summary: suite_id, total_tasks, onex_better/worse counts,
+average latency and token deltas.
+
+Producer: eval orchestrator skill (omniclaude)
+Consumer: omnidash read-model-consumer (eval_reports projection)
+"""
+
+# =============================================================================
+# ONEX CHANGE CONTROL TOPIC SPEC REGISTRY
+# =============================================================================
+
+ALL_EVAL_TOPIC_SPECS: tuple[ModelTopicSpec, ...] = (
+    # Eval A/B completion events (1 partition — low-throughput, one per suite run)
+    ModelTopicSpec(
+        suffix=SUFFIX_EVAL_COMPLETED,
+        partitions=1,
+        kafka_config={
+            "retention.ms": "2592000000",
+            "cleanup.policy": "delete",
+        },  # 30 days — keep history for trend analysis
+    ),
+)
+"""Eval framework topic specs for the baseline A/B comparison pipeline (OMN-6779)."""
+
+# =============================================================================
+# DOC FRESHNESS SWEEP TOPIC SUFFIXES
+# =============================================================================
+# Topic produced by the doc freshness sweep skill when a documentation sweep
+# completes. Consumed by omnidash for the /status page Doc Freshness card.
+
+SUFFIX_DOC_FRESHNESS_SWEPT: str = "onex.evt.onex-change-control.doc-freshness-swept.v1"
+"""Topic suffix for doc freshness sweep completed events.
+
+Published when a doc freshness sweep completes across one or more repos.
+Contains summary: total_docs, broken_count, stale_count, fresh_count,
+top_stale_docs, broken_reference_count.
+
+Producer: doc_freshness_sweep skill (omniclaude)
+Consumer: omnidash read-model-consumer (doc freshness projection)
+"""
+
+ALL_DOC_FRESHNESS_TOPIC_SPECS: tuple[ModelTopicSpec, ...] = (
+    ModelTopicSpec(
+        suffix=SUFFIX_DOC_FRESHNESS_SWEPT,
+        partitions=1,
+        kafka_config={
+            "retention.ms": "2592000000",
+            "cleanup.policy": "delete",
+        },  # 30 days — keep history for trend analysis
+    ),
+)
+"""Doc freshness sweep topic specs."""
+
+# =============================================================================
 # OMNICLAUDE AGENT TRACE TOPIC SUFFIXES
 # =============================================================================
 # Non-skill domain topics produced by omniclaude agent trace system.
@@ -1525,6 +1588,8 @@ ALL_PROVISIONED_TOPIC_SPECS: tuple[ModelTopicSpec, ...] = (
     + (ALL_OMNIMEMORY_TOPIC_SPECS if _omnimemory_enabled() else ())
     + ALL_OMNIBASE_INFRA_TOPIC_SPECS
     + ALL_VALIDATION_TOPIC_SPECS
+    + ALL_EVAL_TOPIC_SPECS
+    + ALL_DOC_FRESHNESS_TOPIC_SPECS
     + ALL_OMNICLAUDE_TOPIC_SPECS
 )
 """All topic specs to be provisioned by TopicProvisioner at startup.
