@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# Feature Flag Definitions — Authoritative registry of all feature flags.
+#
+# This file defines the canonical set of feature flags, their defaults,
+# descriptions, and categories. The runtime resolves flag values from:
+#   1. Infisical (if INFISICAL_ADDR is set)
+#   2. Environment variables (from ~/.omnibase/.env)
+#   3. Default values defined here
+#
+# Infisical path convention: /shared/feature_flags/{flag_name}
+flags:
+  - name: ENABLE_PATTERN_ENFORCEMENT
+    description: "Activate token/pattern tracking in runtime and omnidash"
+    default: "false"
+    category: runtime
+    infisical_path: "/shared/feature_flags/ENABLE_PATTERN_ENFORCEMENT"
+  - name: ENABLE_CONTEXT_ENRICHMENT
+    description: "Enable context enrichment pipeline for LLM calls"
+    default: "false"
+    category: pipeline
+    infisical_path: "/shared/feature_flags/ENABLE_CONTEXT_ENRICHMENT"
+  - name: ENABLE_LOCAL_INFERENCE_PIPELINE
+    description: "Route inference through local LLM endpoints instead of cloud"
+    default: "false"
+    category: pipeline
+    infisical_path: "/shared/feature_flags/ENABLE_LOCAL_INFERENCE_PIPELINE"
+  - name: ENABLE_LOCAL_DELEGATION
+    description: "Enable local delegation of agent tasks to sub-agents"
+    default: "false"
+    category: pipeline
+    infisical_path: "/shared/feature_flags/ENABLE_LOCAL_DELEGATION"
+  - name: ENABLE_ENV_SYNC_PROBE
+    description: "Run environment sync probe at startup to verify env var consistency"
+    default: "false"
+    category: diagnostics
+    infisical_path: "/shared/feature_flags/ENABLE_ENV_SYNC_PROBE"
+  - name: ENABLE_LOCAL_ENRICHMENT
+    description: "Enable local document enrichment via omnimemory"
+    default: "false"
+    category: pipeline
+    infisical_path: "/shared/feature_flags/ENABLE_LOCAL_ENRICHMENT"
