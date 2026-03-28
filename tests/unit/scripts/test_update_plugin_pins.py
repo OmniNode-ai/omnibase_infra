@@ -188,7 +188,6 @@ def test_fetch_sends_cache_bust_headers() -> None:
     import urllib.request
 
     captured_request: list[urllib.request.Request] = []
-    original_urlopen = urllib.request.urlopen
 
     def mock_urlopen(req: urllib.request.Request, **kwargs: object) -> object:  # type: ignore[override]
         captured_request.append(req)
