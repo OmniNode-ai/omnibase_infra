@@ -5,7 +5,7 @@
 - fix: start health server before runtime.start() [OMN-7081] (#1069)
 
 ### Changed
-- chore(deps): bump omnibase_core to 0.36.0
+- chore(deps): bump omnibase-core to 0.36.0, omnibase-spi to 0.20.3
 - ci: add onex compliance check to CI [OMN-7079] (#1070)
 
 ## v0.30.0 (2026-03-30)
