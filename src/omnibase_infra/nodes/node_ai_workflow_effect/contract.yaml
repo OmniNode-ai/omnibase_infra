@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 OmniNode Team
+#
+# ONEX Node Contract
+# Node: NodeAiWorkflowEffect
+#
+# EFFECT node for executing AI workflow operations (document regeneration,
+# code analysis, PR creation, multi-agent coordination). Performs external
+# I/O to LLM endpoints and service registries.
+#
+# Ported from archive: omnibase_5/src/omnibase/nodes/node_ai_orchestrator
+#
+# Contract identifiers
+name: "node_ai_workflow_effect"
+contract_name: "node_ai_workflow_effect"
+node_name: "node_ai_workflow_effect"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version: "0.1.0"
+# Node type - EFFECT for external I/O (LLM calls, service registry)
+node_type: "EFFECT_GENERIC"
+# Description
+description: >
+  EFFECT node for executing AI workflow operations. Handles document regeneration, code analysis, PR creation, and multi-agent coordination by dispatching to LLM endpoints and external services. Ported from the archive AI orchestrator which combined orchestration and effect concerns; this node handles only the effect (I/O) portion.
+
+# Strongly typed I/O models
+input_model:
+  name: "ModelAiWorkflowRequest"
+  module: "omnibase_infra.nodes.node_ai_workflow_effect.models.model_ai_workflow_request"
+  description: >
+    AI workflow request specifying workflow type, workflow data, and optional routing preferences for model selection.
+
+output_model:
+  name: "ModelAiWorkflowResult"
+  module: "omnibase_infra.nodes.node_ai_workflow_effect.models.model_ai_workflow_result"
+  description: >
+    Workflow execution result with status, output data, and performance metrics.
+
+# Handler routing
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - handler_type: "ai_workflow"
+      handler:
+        name: "HandlerAiWorkflow"
+        module: "omnibase_infra.nodes.node_ai_workflow_effect.handlers.handler_ai_workflow"
+      supported_operations:
+        - "workflow.execute"
+        - "workflow.document_regeneration"
+        - "workflow.code_analysis"
+        - "workflow.pr_creation"
+        - "workflow.multi_agent"
+# Capabilities
+capabilities:
+  - name: "workflow.execute"
+    description: "Execute an AI workflow by type with automatic dispatch"
+    version: "0.1.0"
+  - name: "workflow.document_regeneration"
+    description: "Regenerate documentation using LLM"
+    version: "0.1.0"
+  - name: "workflow.code_analysis"
+    description: "Analyze code using LLM"
+    version: "0.1.0"
+  - name: "workflow.pr_creation"
+    description: "Create PR with LLM-generated description"
+    version: "0.1.0"
+  - name: "workflow.multi_agent"
+    description: "Coordinate multi-agent task execution"
+    version: "0.1.0"
+# Metadata
+metadata:
+  description: "EFFECT node for AI workflow execution"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-04-01"
+  archive_source: "omnibase_5/src/omnibase/nodes/node_ai_orchestrator"
+  tags:
+    - effect
+    - ai-workflow
+    - llm-execution
+    - document-regeneration
+    - code-analysis
+    - multi-agent

@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 OmniNode Team
+#
+# ONEX Node Contract
+# Node: NodeKnowledgeCaptureEffect
+#
+# EFFECT node for capturing knowledge artifacts (debug logs, PR/ticket
+# intelligence, velocity metrics) and writing them to PostgreSQL.
+# Ported from archive: omnibase_5/sub_agents/knowledge_pipeline
+#
+# Contract identifiers
+name: "node_knowledge_capture_effect"
+contract_name: "node_knowledge_capture_effect"
+node_name: "node_knowledge_capture_effect"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version: "0.1.0"
+# Node type - EFFECT for external I/O (database writes)
+node_type: "EFFECT_GENERIC"
+# Description
+description: >
+  EFFECT node for capturing knowledge artifacts and writing them to PostgreSQL. Consolidates three archive sub-agents (debug log capture, PR/ticket capture, velocity log capture) into a single ONEX effect node. Handles event classification, quality scoring, causality analysis, and batch persistence.
+
+# Strongly typed I/O models
+input_model:
+  name: "ModelKnowledgeCaptureRequest"
+  module: "omnibase_infra.nodes.node_knowledge_capture_effect.models.model_knowledge_capture_request"
+  description: >
+    Knowledge capture request containing the capture type (debug_log, pr_ticket, velocity), session context, event payload, and optional quality hints.
+
+output_model:
+  name: "ModelKnowledgeCaptureResult"
+  module: "omnibase_infra.nodes.node_knowledge_capture_effect.models.model_knowledge_capture_result"
+  description: >
+    Capture result with database entry ID, quality metrics, pattern links, and processing time.
+
+# Handler routing
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - handler_type: "knowledge_capture"
+      handler:
+        name: "HandlerKnowledgeCapture"
+        module: "omnibase_infra.nodes.node_knowledge_capture_effect.handlers.handler_knowledge_capture"
+      supported_operations:
+        - "knowledge.capture_debug_log"
+        - "knowledge.capture_pr_ticket"
+        - "knowledge.capture_velocity"
+# Capabilities
+capabilities:
+  - name: "knowledge.capture_debug_log"
+    description: "Capture debug log event with causality analysis and quality scoring"
+    version: "0.1.0"
+  - name: "knowledge.capture_pr_ticket"
+    description: "Capture PR/ticket intelligence with pattern linking"
+    version: "0.1.0"
+  - name: "knowledge.capture_velocity"
+    description: "Capture velocity metrics with productivity pattern analysis"
+    version: "0.1.0"
+# Metadata
+metadata:
+  description: "EFFECT node for knowledge artifact capture to PostgreSQL"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-04-01"
+  archive_source: "omnibase_5/src/omnibase/sub_agents/knowledge_pipeline"
+  tags:
+    - effect
+    - knowledge-pipeline
+    - debug-capture
+    - velocity-tracking
+    - intelligence

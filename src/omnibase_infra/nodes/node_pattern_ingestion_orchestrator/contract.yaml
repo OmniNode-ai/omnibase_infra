@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 OmniNode Team
+#
+# ONEX Node Contract
+# Node: NodePatternIngestionOrchestrator
+#
+# ORCHESTRATOR node for coordinating pattern ingestion workflows.
+# Manages directory scanning, pattern extraction, quality scoring,
+# batch persistence, and PR intelligence extraction.
+#
+# Ported from archive: omniarchon/services/intelligence/src/pattern_ingestion
+#
+# Contract identifiers
+name: "node_pattern_ingestion_orchestrator"
+contract_name: "node_pattern_ingestion_orchestrator"
+node_name: "node_pattern_ingestion_orchestrator"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version: "0.1.0"
+# Node type - ORCHESTRATOR for workflow coordination
+node_type: "ORCHESTRATOR_GENERIC"
+# Description
+description: >
+  ORCHESTRATOR node for coordinating pattern ingestion workflows. Manages batch processing of repositories for code pattern extraction, quality scoring, deduplication, and PR intelligence gathering. Emits events for downstream consumers but does not return result directly.
+
+# Strongly typed I/O models
+input_model:
+  name: "ModelPatternIngestionCommand"
+  module: "omnibase_infra.nodes.node_pattern_ingestion_orchestrator.models.model_pattern_ingestion_command"
+  description: >
+    Ingestion command specifying repositories to scan, quality thresholds, batch size, and optional PR list for intelligence extraction.
+
+output_model:
+  name: "ModelPatternIngestionStatus"
+  module: "omnibase_infra.nodes.node_pattern_ingestion_orchestrator.models.model_pattern_ingestion_status"
+  description: >
+    Ingestion workflow status with aggregated metrics (files processed, patterns found/inserted/updated, PRs analyzed, errors).
+
+# Handler routing
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - handler_type: "pattern_ingestion"
+      handler:
+        name: "HandlerPatternIngestion"
+        module: "omnibase_infra.nodes.node_pattern_ingestion_orchestrator.handlers.handler_pattern_ingestion"
+      supported_operations:
+        - "ingestion.ingest_repositories"
+        - "ingestion.analyze_prs"
+        - "ingestion.ingest_combined"
+# Capabilities
+capabilities:
+  - name: "ingestion.ingest_repositories"
+    description: "Scan repositories for code patterns with quality scoring and batch persistence"
+    version: "0.1.0"
+  - name: "ingestion.analyze_prs"
+    description: "Extract pattern intelligence from GitHub PR reviews and comments"
+    version: "0.1.0"
+  - name: "ingestion.ingest_combined"
+    description: "Run repository ingestion and PR analysis in parallel"
+    version: "0.1.0"
+# Metadata
+metadata:
+  description: "ORCHESTRATOR node for pattern ingestion workflow coordination"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-04-01"
+  archive_source: "omniarchon/services/intelligence/src/pattern_ingestion"
+  tags:
+    - orchestrator
+    - pattern-ingestion
+    - code-intelligence
+    - quality-scoring
+    - pr-intelligence
