@@ -10,8 +10,8 @@ Usage:
         [--git-ref origin/main] \\
         [--services svc1 svc2]
 
-Requires DEPLOY_AGENT_HMAC_SECRET and KAFKA_BOOTSTRAP_SERVERS in the environment
-(source ~/.omnibase/.env first).
+Requires DEPLOY_AGENT_HMAC_SECRET in the environment (source ~/.omnibase/.env first).
+Publishes via ``docker exec omnibase-infra-redpanda rpk`` — no external broker needed.
 Generate a secret with: openssl rand -hex 32
 """
 
@@ -43,19 +43,8 @@ def main() -> None:
     parser.add_argument("--requested-by", default="deploy-trigger-script")
     parser.add_argument("--git-ref", default="origin/main")
     parser.add_argument("--services", nargs="*", default=[])
-    parser.add_argument(
-        "--broker",
-        default=os.environ.get("KAFKA_BOOTSTRAP_SERVERS"),
-    )
     parser.add_argument("--correlation-id", default=str(uuid.uuid4()))
     args = parser.parse_args()
-
-    if not args.broker:
-        print(
-            "ERROR: KAFKA_BOOTSTRAP_SERVERS not set. Source ~/.omnibase/.env first.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
 
     secret = os.environ.get("DEPLOY_AGENT_HMAC_SECRET")
     if not secret:
@@ -78,7 +67,7 @@ def main() -> None:
 
     payload = json.dumps(signed) + "\n"
     print(f"Sending signed rebuild command (correlation_id={args.correlation_id})")
-    print(f"  scope={args.scope}  git_ref={args.git_ref}  broker={args.broker}")
+    print(f"  scope={args.scope}  git_ref={args.git_ref}")
 
     result = subprocess.run(
         [
