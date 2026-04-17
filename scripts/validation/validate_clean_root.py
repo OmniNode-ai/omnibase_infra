@@ -116,6 +116,8 @@ ALLOWED_ROOT_FILES: frozenset[str] = frozenset(
         # Security
         ".secretresolver_allowlist",
         ".secrets.baseline",
+        # CodeRabbit review configuration
+        ".coderabbit.yaml",
         # Special files
         ".migration_freeze",
         ".mcp.json",
