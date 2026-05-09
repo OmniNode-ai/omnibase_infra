@@ -19,6 +19,9 @@ from omnibase_infra.nodes.node_llm_inference_effect.handlers.bifrost.config.bifr
 from omnibase_infra.nodes.node_llm_inference_effect.handlers.bifrost.config.model_shadow_decision_log import (
     ModelShadowDecisionLog,
 )
+from omnibase_infra.nodes.node_llm_inference_effect.handlers.bifrost.config_loader_bifrost_delegation import (
+    load_bifrost_delegation_config_with_overlay,
+)
 from omnibase_infra.nodes.node_llm_inference_effect.handlers.bifrost.handler_bifrost_gateway import (
     HandlerBifrostGateway,
     ProtocolShadowPolicy,
@@ -49,4 +52,5 @@ __all__: list[str] = [
     "ModelShadowDecisionLog",
     "ProtocolShadowPolicy",
     "ShadowDecisionCallback",
+    "load_bifrost_delegation_config_with_overlay",
 ]
