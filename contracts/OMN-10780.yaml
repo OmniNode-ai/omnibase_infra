@@ -14,17 +14,17 @@ dod_evidence:
     description: "Unit tests for transition reducer pass."
     source: "generated"
     checks:
-      - check_type: "test-pass"
+      - check_type: "test_passes"
         check_value: "tests/unit/onboarding/test_transition_reducer.py"
   - id: "dod-002"
     description: "Integration tests for transition reducer pass."
     source: "generated"
     checks:
-      - check_type: "test-pass"
+      - check_type: "test_passes"
         check_value: "tests/integration/onboarding/test_transition_reducer_integration.py"
   - id: "dod-deploy"
     description: "Non-deployable pure compute module — no runtime deploy required."
     source: "manual"
     checks:
-      - check_type: "deploy"
+      - check_type: "behavior_proven"
         check_value: "non-deployable pure compute — deploy gate compat"
