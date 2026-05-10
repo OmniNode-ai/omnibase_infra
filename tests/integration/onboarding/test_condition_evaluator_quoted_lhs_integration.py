@@ -46,6 +46,9 @@ def _resolve_branch(transition: dict[str, Any], state: dict[str, object]) -> str
         if evaluate_condition(branch["condition"], state):
             return str(branch["next"])
     pytest.fail(f"No matching branch for state={state} in transition {transition}")
+    raise AssertionError(
+        "unreachable"
+    )  # pytest.fail raises but type-checker can't see it
 
 
 class TestQuotedLhsAcrossPolicy:
