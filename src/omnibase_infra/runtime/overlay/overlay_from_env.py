@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from typing import Literal, overload
+
 from omnibase_core.enums.enum_overlay_scope import EnumOverlayScope
 from omnibase_core.models.overlay.model_overlay_file import ModelOverlayFile
 from omnibase_infra.enums import EnumInfraTransportType
@@ -54,6 +56,28 @@ def _classify_key(key: str) -> EnumInfraTransportType | None:
         if key.startswith(prefix):
             return transport
     return None
+
+
+@overload
+def overlay_from_env_dict(
+    env_dict: dict[str, str],
+    *,
+    environment: str = ...,
+    scope: EnumOverlayScope = ...,
+    allow_unclassified: bool = ...,
+    return_warnings: Literal[False] = ...,
+) -> ModelOverlayFile: ...
+
+
+@overload
+def overlay_from_env_dict(
+    env_dict: dict[str, str],
+    *,
+    environment: str = ...,
+    scope: EnumOverlayScope = ...,
+    allow_unclassified: bool = ...,
+    return_warnings: Literal[True],
+) -> tuple[ModelOverlayFile, list[str]]: ...
 
 
 def overlay_from_env_dict(
