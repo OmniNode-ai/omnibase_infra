@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""Overlay-specific error classes for OverlayFileLoader and related components."""
+"""Overlay-specific error classes for OverlayFileLoader, OverlayConfigResolver, and related components."""
 
 from __future__ import annotations
 
