@@ -7,7 +7,6 @@ from __future__ import annotations
 import logging
 import stat
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import yaml
 from pydantic import ValidationError

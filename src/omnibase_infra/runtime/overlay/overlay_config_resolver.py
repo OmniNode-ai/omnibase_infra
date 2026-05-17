@@ -6,8 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 
 from omnibase_core.models.overlay.model_overlay_file import ModelOverlayFile
 from omnibase_core.models.overlay.model_overlay_resolution_manifest import (
@@ -20,8 +19,6 @@ from omnibase_infra.runtime.overlay.errors import RequiredConfigMissingError
 from omnibase_infra.runtime.overlay.model_overlay_resolution_result import (
     ModelOverlayResolutionResult,
 )
-
-logger = logging.getLogger(__name__)
 
 _UNKNOWN_VERSION = "unknown"
 
