@@ -16,6 +16,7 @@ NOT part of the Pydantic model (DI outside models — OMN-10784 GPT #1).
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -49,6 +50,8 @@ from omnibase_infra.probes.model_verification_spec import ModelVerificationSpec
 from omnibase_infra.probes.verification_executor import execute_verification
 from omnibase_infra.runtime.overlay.overlay_from_env import overlay_from_env_dict
 from omnibase_infra.runtime.overlay.overlay_writer import OverlayWriter
+
+logger = logging.getLogger(__name__)
 
 
 class OnboardingHandlerError(ValueError):
@@ -115,25 +118,45 @@ async def _handle_interactive(
     env_output_path_written: str | None = None
     overlay_output_path_written: str | None = None
     if not input_model.dry_run:
-        if input_model.env_output_path is None:
-            msg = "env_output_path is required when dry_run=False"
+        target_path = (
+            Path(input_model.env_output_path)
+            if input_model.env_output_path is not None
+            else None
+        )
+        if target_path is None and input_model.overlay_output_path is None:
+            msg = "overlay_output_path is required when env_output_path is omitted"
             raise OnboardingHandlerError(msg)
-        target_path = Path(input_model.env_output_path)
 
         # Generate and write overlay YAML as primary output
-        overlay = overlay_from_env_dict(
-            result.env_dict, environment="dev", return_warnings=False
+        overlay, overlay_warnings = overlay_from_env_dict(
+            result.env_dict,
+            environment="dev",
+            allow_unclassified=True,
+            return_warnings=True,
         )
         overlay_path = (
             Path(input_model.overlay_output_path)
             if input_model.overlay_output_path is not None
-            else target_path.parent / "overlay.yaml"
+            else (
+                target_path.parent / "overlay.yaml" if target_path is not None else None
+            )
         )
+        if overlay_path is None:
+            msg = "overlay_output_path is required when env_output_path is omitted"
+            raise OnboardingHandlerError(msg)
+        if overlay_warnings:
+            logger.warning(
+                "Overlay generation produced %d unclassified env key warnings",
+                len(overlay_warnings),
+            )
         OverlayWriter().write(overlay, overlay_path)
         overlay_output_path_written = str(overlay_path)
 
         # Legacy .env output behind flag
         if input_model.legacy_env_output:
+            if target_path is None:
+                msg = "env_output_path is required when legacy_env_output=True"
+                raise OnboardingHandlerError(msg)
             writer = ConfigWriter()
             writer.write(result.env_dict, target_path)
             env_output_path_written = str(target_path)

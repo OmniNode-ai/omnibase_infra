@@ -11,11 +11,13 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
+from omnibase_core.models.overlay.model_overlay_file import ModelOverlayFile
 from omnibase_infra.runtime.overlay.errors import (
     OverlayNotFoundError,
     OverlayPermissionError,
     OverlaySchemaInvalidError,
 )
+from omnibase_infra.utils import sanitize_error_message, sanitize_secret_path
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +30,10 @@ _ONBOARDING_MSG = (
 _OPEN_PERMISSION_MASK = stat.S_IRGRP | stat.S_IWGRP | stat.S_IROTH | stat.S_IWOTH
 
 
+def _safe_path(path: Path) -> str:
+    return sanitize_secret_path(str(path)) or "<overlay>"
+
+
 class OverlayFileLoader:
     """Loads and validates overlay YAML files into typed ModelOverlayFile instances.
 
@@ -37,7 +43,7 @@ class OverlayFileLoader:
     def __init__(self, *, require_restricted_permissions: bool = False) -> None:
         self._require_restricted_permissions = require_restricted_permissions
 
-    def load(self, overlay_path: Path) -> object:
+    def load(self, overlay_path: Path) -> ModelOverlayFile:
         """Load and validate an overlay YAML file.
 
         Args:
@@ -51,53 +57,65 @@ class OverlayFileLoader:
             OverlayPermissionError: File permissions too open (when require_restricted_permissions=True).
             OverlaySchemaInvalidError: YAML parse error or Pydantic validation failure.
         """
-        # Import here to allow pytest.importorskip to handle missing core models
+        safe_path = _safe_path(overlay_path)
+        if not overlay_path.is_file():
+            raise OverlayNotFoundError(_ONBOARDING_MSG.format(path=safe_path))
+
         try:
-            from omnibase_core.models.overlay.model_overlay_file import ModelOverlayFile
-        except ImportError as exc:
-            raise ImportError(
-                "omnibase_core.models.overlay.model_overlay_file is not available. "
-                "Ensure omnibase_core PR #1082 has been merged and installed."
+            self._check_permissions(overlay_path)
+        except OverlayPermissionError:
+            raise
+        except OSError as exc:
+            raise OverlaySchemaInvalidError(
+                f"Failed to inspect overlay permissions at '{safe_path}': "
+                f"{sanitize_error_message(exc)}"
             ) from exc
 
-        if not overlay_path.exists():
-            raise OverlayNotFoundError(_ONBOARDING_MSG.format(path=overlay_path))
-
-        self._check_permissions(overlay_path)
+        try:
+            raw_text = overlay_path.read_text()
+        except OSError as exc:
+            raise OverlaySchemaInvalidError(
+                f"Failed to read overlay YAML at '{safe_path}': "
+                f"{sanitize_error_message(exc)}"
+            ) from exc
 
         try:
-            raw = yaml.safe_load(overlay_path.read_text())
+            raw = yaml.safe_load(raw_text)
         except yaml.YAMLError as exc:
             raise OverlaySchemaInvalidError(
-                f"Failed to parse overlay YAML at '{overlay_path}': {exc}"
+                f"Failed to parse overlay YAML at '{safe_path}': "
+                f"{sanitize_error_message(exc)}"
             ) from exc
 
         if not isinstance(raw, dict):
             raise OverlaySchemaInvalidError(
-                f"Overlay file at '{overlay_path}' must be a YAML mapping, got {type(raw).__name__}"
+                f"Overlay file at '{safe_path}' must be a YAML mapping, "
+                f"got {type(raw).__name__}"
             )
 
         try:
             return ModelOverlayFile.model_validate(raw)
         except ValidationError as exc:
             raise OverlaySchemaInvalidError(
-                f"Overlay schema validation failed for '{overlay_path}': {exc}"
+                f"Overlay schema validation failed for '{safe_path}': "
+                f"{sanitize_error_message(exc)}"
             ) from exc
 
     def _check_permissions(self, path: Path) -> None:
+        safe_path = _safe_path(path)
         mode = path.stat().st_mode
         is_open = bool(mode & _OPEN_PERMISSION_MASK)
         if not is_open:
             return
         if self._require_restricted_permissions:
             raise OverlayPermissionError(
-                f"Overlay file '{path}' has permissions too open for a secret-containing file. "
-                f"Run: chmod 600 '{path}'"
+                f"Overlay file '{safe_path}' has permissions too open for a secret-containing file. "
+                f"Run: chmod 600 '{safe_path}'"
             )
         logger.warning(
             "Overlay file '%s' has open permissions (mode=%s). "
             "Run `chmod 600 '%s'` to restrict access.",
-            path,
+            safe_path,
             oct(mode & 0o777),
-            path,
+            safe_path,
         )

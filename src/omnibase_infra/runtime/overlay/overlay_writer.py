@@ -65,7 +65,7 @@ class OverlayWriter:
             with os.fdopen(tmp_fd, "w") as f:
                 f.write(yaml_content)
             tmp_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-            tmp_path.rename(target)
+            tmp_path.replace(target)
         except Exception:
             tmp_path.unlink(missing_ok=True)
             raise

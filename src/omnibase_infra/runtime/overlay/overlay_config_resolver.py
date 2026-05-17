@@ -33,17 +33,29 @@ def _runtime_version() -> str:
 
 
 def _contract_requirements_hash(requirements: ModelConfigRequirements) -> str:
-    sorted_keys = sorted(r.key for r in requirements.requirements)
+    sorted_requirements = [
+        {"key": key, "required": required}
+        for key, required in sorted(
+            (r.key, r.required) for r in requirements.requirements
+        )
+    ]
     sorted_transports = sorted(t.value for t in requirements.transport_types)
     sorted_paths = sorted(str(p) for p in requirements.contract_paths)
     payload = json.dumps(
         {
-            "keys": sorted_keys,
+            "requirements": sorted_requirements,
             "transports": sorted_transports,
             "contract_paths": sorted_paths,
         },
         sort_keys=True,
     )
+    return f"sha256:{hashlib.sha256(payload.encode()).hexdigest()}"
+
+
+def _fallback_requirements_hash(requirements: object | None) -> str:
+    if requirements is None:
+        return "sha256:no-requirements"
+    payload = json.dumps({"requirements": str(requirements)}, sort_keys=True)
     return f"sha256:{hashlib.sha256(payload.encode()).hexdigest()}"
 
 
@@ -62,9 +74,29 @@ class OverlayConfigResolver:
     def resolve(
         self,
         overlay: ModelOverlayFile,
-        requirements: ModelConfigRequirements,
+        requirements: ModelConfigRequirements | object | None = None,
     ) -> ModelOverlayResolutionResult:
         env_pairs = overlay.all_env_pairs()
+
+        if not isinstance(requirements, ModelConfigRequirements):
+            fallback_resolved = dict(env_pairs)
+            manifest = ModelOverlayResolutionManifest(
+                overlay_file_hash=overlay.content_hash(),
+                overlay_version=overlay.overlay_version,
+                overlay_scope_stack=(overlay.scope.value,),
+                contract_requirements_hash=_fallback_requirements_hash(requirements),
+                resolved_config_hash=_resolved_config_hash(fallback_resolved),
+                resolved_transports=tuple(sorted(overlay.transports.keys())),
+                required_transports=tuple(sorted(overlay.transports.keys())),
+                runtime_version=_runtime_version(),
+                timestamp=datetime.now(tz=UTC),
+                config_source="overlay",
+            )
+            return ModelOverlayResolutionResult(
+                resolved=fallback_resolved,
+                missing=(),
+                manifest=manifest,
+            )
 
         resolved: dict[str, str] = {}
         missing_optional: list[str] = []

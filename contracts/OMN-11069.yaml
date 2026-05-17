@@ -12,7 +12,7 @@ evidence_requirements:
   - kind: manual
     description: "Deploy-gate proof: OverlayFileLoader importable from the deployed runtime image."
     command: >-
-      deploy: docker exec omninode-runtime python -c "from omnibase_infra.runtime.overlay import OverlayFileLoader, OverlayNotFoundError, OverlaySchemaInvalidError, OverlayPermissionError; print('overlay module OK')"
+      deploy: docker exec omninode-runtime python -c "from omnibase_infra.runtime.overlay import OverlayFileLoader, OverlayMergeConflictError, OverlayNotFoundError, OverlayPermissionError, OverlaySchemaInvalidError, RequiredConfigMissingError, UnsupportedOverlayVersionError; print('overlay module OK')"
 emergency_bypass:
   enabled: false
   justification: ""
@@ -30,4 +30,4 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          deploy: docker exec omninode-runtime python -c "from omnibase_infra.runtime.overlay import OverlayFileLoader, OverlayNotFoundError, OverlaySchemaInvalidError, OverlayPermissionError; print('overlay module OK')"
+          deploy: docker exec omninode-runtime python -c "from omnibase_infra.runtime.overlay import OverlayFileLoader, OverlayMergeConflictError, OverlayNotFoundError, OverlayPermissionError, OverlaySchemaInvalidError, RequiredConfigMissingError, UnsupportedOverlayVersionError; print('overlay module OK')"
