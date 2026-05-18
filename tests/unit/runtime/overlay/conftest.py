@@ -6,11 +6,10 @@ from __future__ import annotations
 
 import os
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
-try:
-    import omnibase_core
-except ImportError:
+if find_spec("omnibase_core") is None:
     core_src = os.environ.get("OMNIBASE_CORE_PATH")
     if core_src:
         core_path = Path(core_src)

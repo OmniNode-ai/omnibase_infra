@@ -67,6 +67,12 @@ class ModelOnboardingInput(BaseModel):
         has_overlay_path = self.overlay_output_path is not None and bool(
             self.overlay_output_path.strip()
         )
+        if self.env_output_path is not None and not has_env_path:
+            msg = "env_output_path cannot be blank"
+            raise ValueError(msg)
+        if self.overlay_output_path is not None and not has_overlay_path:
+            msg = "overlay_output_path cannot be blank"
+            raise ValueError(msg)
         if self.legacy_env_output and not has_env_path:
             msg = "env_output_path is required when legacy_env_output=True"
             raise ValueError(msg)
