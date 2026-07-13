@@ -32,6 +32,7 @@ from omnibase_infra.runtime.auto_wiring.models import (
     ModelHandlerRouting,
     ModelHandlerRoutingEntry,
 )
+from omnibase_infra.runtime.auto_wiring.report import EnumWiringOutcome
 from omnibase_infra.runtime.message_dispatch_engine import (
     MessageDispatchEngine,
 )
@@ -98,7 +99,24 @@ def _fake_handler_cls() -> type:
 
 
 @pytest.mark.asyncio
-async def test_raw_event_projection_requires_explicit_result_applier() -> None:
+async def test_raw_event_projection_without_result_applier_FAILS_not_skips() -> None:
+    """A purpose-declared consumer with no result applier is FAILED, never SKIPPED.
+
+    OMN-14530. This test previously asserted the opposite — ``total_failed == 0`` and
+    ``total_skipped == 1`` — and passed. It codified the silent death: a contract that
+    declares ``consumer_purpose: audit|projection`` was quietly dropped at wiring
+    (zero handlers, zero subscriptions, class never constructed) whenever a human forgot
+    to hand-add its name to the kernel's ``auto_wiring_result_appliers`` dict. Because
+    ``total_failed`` does not count SKIPPED, the runtime booted green and
+    ``ONEX_WIRING_STRICT_MODE`` — which asserts on ``total_failed`` — sailed straight past.
+
+    That is how node_ledger_projection_compute died: event_ledger held ZERO rows across
+    1,028,463 events, on dev AND prod, while every other piece of the ledger pipeline
+    (contract, handler, intent payload, write-effect, table) was built and correct.
+
+    Declaring consumer_purpose is an ASSERTION that the contract must consume and persist.
+    A missing applier is a kernel misconfiguration, and it now fails loudly.
+    """
     manifest = discover_contracts_from_paths([CONTRACT])
     engine = MessageDispatchEngine()
 
@@ -110,9 +128,13 @@ async def test_raw_event_projection_requires_explicit_result_applier() -> None:
         subscribe_immediately=False,
     )
 
-    assert report.total_failed == 0
-    assert report.total_skipped == 1
-    assert "requires dedicated raw event projection wiring" in report.results[0].reason
+    assert report.total_failed == 1, (
+        "a consumer_purpose contract with no result applier must FAIL — if this is 0 "
+        "again, the silent-skip regression is back"
+    )
+    assert report.total_skipped == 0
+    assert report.results[0].outcome == EnumWiringOutcome.FAILED
+    assert "no result applier is registered" in report.results[0].reason
 
 
 @pytest.mark.asyncio

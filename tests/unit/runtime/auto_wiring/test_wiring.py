@@ -534,7 +534,19 @@ class TestWireFromManifest:
         assert report.total_skipped == 1
 
     @pytest.mark.asyncio
-    async def test_skip_raw_projection_consumer_purpose(self) -> None:
+    async def test_raw_projection_consumer_purpose_without_applier_FAILS(self) -> None:
+        """OMN-14530: an uncovered consumer_purpose contract FAILS; it must not SKIP.
+
+        This test previously asserted ``total_skipped == 1`` / ``outcome == SKIPPED``
+        against this exact contract name — it green-certified the death of the platform's
+        own audit ledger. ``total_failed`` does not count SKIPPED, so the runtime booted
+        clean while node_ledger_projection_compute was silently unwired and event_ledger
+        took zero rows across 1,028,463 events on dev and prod.
+
+        A contract declaring consumer_purpose asserts it must consume and persist. No
+        applier means it would consume offsets and drop every intent — a misconfiguration,
+        which is FAILED.
+        """
         contract = _make_contract(
             name="node_ledger_projection_compute",
             consumer_purpose="audit",
@@ -548,13 +560,23 @@ class TestWireFromManifest:
 
         report = await wire_from_manifest(manifest, engine)
 
-        assert report.total_skipped == 1
+        assert report.total_failed == 1
+        assert report.total_skipped == 0
         assert report.total_wired == 0
-        assert report.results[0].outcome == EnumWiringOutcome.SKIPPED
-        assert "raw event projection wiring" in str(report.results[0].reason)
+        assert report.results[0].outcome == EnumWiringOutcome.FAILED
+        assert "no result applier is registered" in str(report.results[0].reason)
 
     @pytest.mark.asyncio
-    async def test_skip_raw_projection_before_container_preresolve(self) -> None:
+    async def test_raw_projection_short_circuits_before_container_preresolve(
+        self,
+    ) -> None:
+        """The uncovered-projection check short-circuits before any handler import.
+
+        The load-bearing assertion is ``import_handler.assert_not_called()`` — an
+        uncovered projection must be rejected without paying for handler import or
+        container pre-resolution. OMN-14530 changed the outcome from SKIPPED to FAILED;
+        the short-circuit ordering is unchanged.
+        """
         contract = _make_contract(
             name="node_ledger_projection_compute",
             consumer_purpose="audit",
@@ -578,7 +600,7 @@ class TestWireFromManifest:
                 container=FakeContainer(),
             )
 
-        assert report.total_skipped == 1
+        assert report.total_failed == 1
         import_handler.assert_not_called()
 
     @pytest.mark.asyncio

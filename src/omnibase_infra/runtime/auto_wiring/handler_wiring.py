@@ -3338,6 +3338,23 @@ def _prepare_contract_wiring(
         contract
     ) and not _raw_event_projection_enabled(contract, result_appliers_by_contract):
         consumer_purpose = (contract.event_bus.consumer_purpose or "").strip().lower()
+        # OMN-14530: a contract that DECLARES consumer_purpose=audit|projection is
+        # asserting it must consume and persist. Having no result applier for it is a
+        # kernel MISCONFIGURATION, not an opt-out — so it is FAILED, never SKIPPED.
+        #
+        # This previously emitted SKIPPED, which is not counted by total_failed, so the
+        # runtime booted green with the contract silently unwired: zero handlers, zero
+        # subscriptions, class never constructed. node_ledger_projection_compute died
+        # exactly this way — event_ledger held zero rows while 1,028,463 events flowed
+        # past, on dev AND prod, because nobody hand-added its name to the kernel's
+        # auto_wiring_result_appliers dict. SKIPPED made that invisible; FAILED makes it
+        # loud, and makes ONEX_WIRING_STRICT_MODE actually catch it (the kernel's strict
+        # assert reads total_failed, so a SKIPPED contract sailed past strict mode too).
+        #
+        # Same fail-closed reasoning as the StateIoUnconfiguredError seam (OMN-14484): a
+        # declared-but-unconfigured durability seam is a startup error, not a per-contract
+        # shrug. Do NOT soften this back to SKIPPED to make a boot go green — register the
+        # applier (with its intent_executor) or remove consumer_purpose from the contract.
         return PreparedContractWiring(
             contract=contract,
             prepared_wirings=[],
@@ -3346,10 +3363,14 @@ def _prepare_contract_wiring(
             skip_result=ModelContractWiringResult(
                 contract_name=contract.name,
                 package_name=contract.package_name,
-                outcome=EnumWiringOutcome.SKIPPED,
+                outcome=EnumWiringOutcome.FAILED,
                 reason=(
-                    f"consumer_purpose={consumer_purpose!r} requires dedicated "
-                    "raw event projection wiring"
+                    f"consumer_purpose={consumer_purpose!r} declares raw event "
+                    f"projection but no result applier is registered for contract "
+                    f"{contract.name!r} — the contract would consume offsets and drop "
+                    f"every intent. Register a DispatchResultApplier (with an "
+                    f"intent_executor if the contract emits intents) in the kernel's "
+                    f"auto_wiring_result_appliers, or remove consumer_purpose."
                 ),
             ),
         )
