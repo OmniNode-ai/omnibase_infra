@@ -35,3 +35,6 @@ topics:
   # OMN-17427: the generic node CLI publishes the composition request on its
   # local runtime bus; the packaged-contract regression reads its terminal result.
   - onex.cmd.platform.ticket-contract-compose.v1
+  # OMN-21924: the generic node CLI publishes the architecture-validation
+  # request through RuntimeLocal; the allowed-command tests exercise that bus path.
+  - onex.cmd.platform.architecture-validate.v1
