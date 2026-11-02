@@ -19,6 +19,7 @@ import yaml
 
 from omnibase_infra.topology.table_grant_derivation import (
     LEGACY_MIGRATION_TABLE_DECLARATIONS,
+    STATE_IO_TABLE_DECLARATIONS,
 )
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -75,7 +76,8 @@ def test_tenant_projection_writer_can_write_context_audit_events(
 
 @pytest.mark.unit
 def test_every_rendered_catalog_is_found() -> None:
-    assert len(_CATALOGS) == 9
+    assert _CATALOGS
+    assert {path.stem for path in _CATALOG_DIR.glob("*.yaml")} >= set(_INSTANCES)
 
 
 @pytest.mark.unit
@@ -99,13 +101,13 @@ def test_the_rendered_catalog_hash_matches_its_source_instance(catalog: str) -> 
 
 @pytest.mark.unit
 def test_the_ledger_hashes_match_the_node_migration_files() -> None:
-    rows = {
-        columns[0]: columns[-1]
-        for columns in (
-            line.split("\t")
-            for line in _LEDGER.read_text(encoding="utf-8").splitlines()
-        )
-    }
+    rows: dict[str, str] = {}
+    for line in _LEDGER.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        columns = line.split("\t")
+        assert len(columns) == 6, line
+        rows[columns[0]] = columns[-1]
     files = sorted(_NODE_MIGRATION_DIR.glob("*.sql"))
     assert [path.name for path in files] == [
         "0000_add_context_audit_event_key.sql",
@@ -129,3 +131,21 @@ def test_the_bridge_declaration_names_the_existing_table_migration() -> None:
     assert f"CREATE TABLE IF NOT EXISTS public.{_TABLE}" in migration.read_text(
         encoding="utf-8"
     )
+
+
+@pytest.mark.unit
+def test_the_shared_declaration_helper_keeps_each_entry_shape() -> None:
+    by_node = {
+        d.node: d
+        for d in (*STATE_IO_TABLE_DECLARATIONS, *LEGACY_MIGRATION_TABLE_DECLARATIONS)
+    }
+    credentials = by_node["legacy_migration:tenant_inference_credentials"]
+    assert credentials.table.access == "write"
+    assert credentials.table.database_ref == "application"
+    state_io = [d for node, d in by_node.items() if node.startswith("state_io:")]
+    assert len(state_io) == 3
+    for declaration in state_io:
+        assert declaration.table.database_ref == "omnibase_infra"
+        assert declaration.table.access == "read_write"
+    for declaration in (credentials, *state_io):
+        assert declaration.contract_path == Path(declaration.table.migration)

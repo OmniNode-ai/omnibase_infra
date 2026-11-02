@@ -111,7 +111,7 @@ class ContractTableDeclaration:
     table: ModelDbTableDeclaration
 
 
-def _declared_read_write(
+def _declared_table(
     node: str,
     table: str,
     migration: str,
@@ -120,7 +120,12 @@ def _declared_read_write(
     database_ref: str = "application",
     access: str = "read_write",
 ) -> ContractTableDeclaration:
-    """A public-schema relation whose migration already lives in the repo."""
+    """A public-schema relation whose migration already lives in the repo.
+
+    ``contract_path`` is the migration path itself (a bridge has no contract),
+    ``database_ref`` defaults to ``application`` and ``access`` defaults to
+    ``read_write``; a caller that needs a narrower mode passes it explicitly.
+    """
     return ContractTableDeclaration(
         node=node,
         contract_path=Path(migration),
@@ -145,7 +150,7 @@ def _declared_read_write(
 # exists to prevent. This is the sanctioned, checked-in way a state_io table
 # still participates in derivation (OMN-15337 / operator ruling R-q).
 STATE_IO_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = (
-    _declared_read_write(
+    _declared_table(
         "state_io:delegation_workflow_state",
         "delegation_workflow_state",
         "docker/migrations/forward/090_create_delegation_workflow_state.sql",
@@ -158,7 +163,7 @@ STATE_IO_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = (
     # provenance extracted from the opaque payload, never an authorization key,
     # so operator ruling R-q's OMNINODE_INTERNAL classification carries over
     # unchanged.
-    _declared_read_write(
+    _declared_table(
         "state_io:session_phase_state",
         "session_phase_state",
         "docker/migrations/forward/102_create_session_phase_state.sql",
@@ -170,7 +175,7 @@ STATE_IO_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = (
     # ``landing_key`` (``owner/repo#<number>``). Its ``tenant_id`` column is
     # denormalized provenance from the opaque payload, never an authorization
     # key, so operator ruling R-q's OMNINODE_INTERNAL classification holds.
-    _declared_read_write(
+    _declared_table(
         "state_io:pr_landing_workflow_state",
         "pr_landing_workflow_state",
         "docker/migrations/forward/108_create_pr_landing_workflow_state.sql",
@@ -208,7 +213,7 @@ def _vendored_read_write(
 # generated YAML: ``--check`` continues to prove every shipped instance and
 # rendered catalog against one auditable derivation source.
 LEGACY_MIGRATION_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = (
-    _declared_read_write(
+    _declared_table(
         "legacy_migration:tenant_inference_credentials",
         "tenant_inference_credentials",
         "docker/migrations/forward/nodes/node_projection_tenant_credentials/"
@@ -422,7 +427,7 @@ LEGACY_MIGRATION_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = (
     # tenant_projection_writer; expire this bridge when
     # node_projection_context_audit reaches the pin. The OMN-18863 expiry
     # module names this bridge.
-    _declared_read_write(
+    _declared_table(
         "legacy_migration:context_audit_events",
         "context_audit_events",
         "docker/migrations/forward/053_create_context_audit_events.sql",
