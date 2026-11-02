@@ -10,7 +10,9 @@ tenant projection principal on every shipped topology instance.
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -23,14 +25,28 @@ _ROOT = Path(__file__).resolve().parents[3]
 _INSTANCE_DIR = _ROOT / "src" / "omnibase_infra" / "topology" / "instances"
 _CATALOG_DIR = _ROOT / "docker" / "catalog" / "database-topology"
 _INSTANCES = tuple(sorted(path.stem for path in _INSTANCE_DIR.glob("*.yaml")))
+_CATALOGS = tuple(sorted(path.stem for path in _CATALOG_DIR.glob("*.yaml")))
+_LEDGER = (
+    _ROOT
+    / "docker"
+    / "migrations"
+    / "forward"
+    / "_ledger"
+    / "application-migrations.tsv"
+)
+_NODE_MIGRATION_DIR = (
+    _ROOT
+    / "docker"
+    / "migrations"
+    / "forward"
+    / "nodes"
+    / "node_projection_context_audit"
+)
 _TABLE = "context_audit_events"
 _WRITE = {"INSERT", "SELECT", "UPDATE"}
 
 
-def _writer_table_privileges(instance: str) -> set[str]:
-    document = yaml.safe_load(
-        (_INSTANCE_DIR / f"{instance}.yaml").read_text(encoding="utf-8")
-    )
+def _writer_table_privileges(document: dict[str, Any]) -> set[str]:
     privileges: set[str] = set()
     for database in document["databases"].values():
         principal = database.get("principals", {}).get("tenant_projection_writer")
@@ -51,14 +67,53 @@ def _writer_table_privileges(instance: str) -> set[str]:
 def test_tenant_projection_writer_can_write_context_audit_events(
     instance: str,
 ) -> None:
-    assert _writer_table_privileges(instance) == _WRITE
+    document = yaml.safe_load(
+        (_INSTANCE_DIR / f"{instance}.yaml").read_text(encoding="utf-8")
+    )
+    assert _writer_table_privileges(document) == _WRITE
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("instance", _INSTANCES)
-def test_the_rendered_catalog_carries_the_grant(instance: str) -> None:
-    catalog = (_CATALOG_DIR / f"{instance}.yaml").read_text(encoding="utf-8")
-    assert f"- {_TABLE}\n" in catalog
+def test_every_rendered_catalog_is_found() -> None:
+    assert len(_CATALOGS) == 9
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("catalog", _CATALOGS)
+def test_the_rendered_catalog_grants_the_writer_on_the_table(catalog: str) -> None:
+    document = yaml.safe_load(
+        (_CATALOG_DIR / f"{catalog}.yaml").read_text(encoding="utf-8")
+    )
+    assert _writer_table_privileges(document) == _WRITE
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("catalog", _CATALOGS)
+def test_the_rendered_catalog_hash_matches_its_source_instance(catalog: str) -> None:
+    source = yaml.safe_load(
+        (_CATALOG_DIR / f"{catalog}.yaml").read_text(encoding="utf-8")
+    )["source"]
+    instance_bytes = (_ROOT / source["path"]).read_bytes()
+    assert source["sha256"] == hashlib.sha256(instance_bytes).hexdigest()
+
+
+@pytest.mark.unit
+def test_the_ledger_hashes_match_the_node_migration_files() -> None:
+    rows = {
+        columns[0]: columns[-1]
+        for columns in (
+            line.split("\t")
+            for line in _LEDGER.read_text(encoding="utf-8").splitlines()
+        )
+    }
+    files = sorted(_NODE_MIGRATION_DIR.glob("*.sql"))
+    assert [path.name for path in files] == [
+        "0000_add_context_audit_event_key.sql",
+        "0001_grant_tenant_projection_writer_context_audit_events.sql",
+    ]
+    for path in files:
+        key = f"nodes/node_projection_context_audit/{path.name}"
+        assert rows[key] == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 @pytest.mark.unit
