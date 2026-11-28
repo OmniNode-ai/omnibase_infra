@@ -72,6 +72,14 @@ dod_evidence:
       - check_type: command
         check_value: ssh h201 'cd /data/omninode/deploy-agent/state/jobs-dev && python3 -c "import glob,json,sys,collections as C;c=C.Counter(d[\"accepted_at\"][:13] for d in (json.load(open(p)) for p in glob.glob(\"*.json\")) if d.get(\"command\",{}).get(\"runtime_lane\")==\"dev\" and (d.get(\"phase_results\") or {}).get(\"runtime\") in (\"success\",\"failed\") and d[\"accepted_at\"]>sys.argv[1]);print(dict(c));sys.exit(int(any(v>1 for v in c.values())))" $(date -u -d "-3 hours" +%FT%T)'
         cwd: .
+  - id: dod-omn25912-ac5-recreates-only
+    description: 'The integrated read of the dev lane job records on h201 for the last three hours counts only jobs whose runtime phase succeeded, that is, jobs that recreated the runtime. A build that failed before the recreate (the 18:13Z pr-6315 job, runtime_image_build_errored, 2026-11-28) recreated nothing, yet the item above counts it and reads two in hour 18. Read over the bus with lab-work because ssh h201 does not resolve from a lab host. The on-the-hour start and the announcement before each stay in the lane TERMINAL.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-ac5-recreates-only-25912 --kind other -- python3 -c 'import glob,json,sys,collections as C;c=C.Counter(d["accepted_at"][:13] for d in (json.load(open(p)) for p in glob.glob("/data/omninode/deploy-agent/state/jobs-dev/*.json")) if d.get("command",{}).get("runtime_lane")=="dev" and (d.get("phase_results") or {}).get("runtime")=="success" and d["accepted_at"]>sys.argv[1]);print(dict(c));sys.exit(int(any(v>1 for v in c.values())))' "$(date -u -d '-3 hours' +%FT%T)"
+        cwd: .
   - id: dod-omn25912-ac5-wiring
     description: 'The hosted structural proof of the install: the rendered policy declares the window, and the deploy agent''s idle converge, idle restore and branch install reapply restart each wait for it and announce first. The integrated read of the job records on h201 is the local-gate entry above.'
     source: manual
