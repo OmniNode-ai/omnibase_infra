@@ -98,6 +98,11 @@
       "defaultClientScopes": ["basic", "web-origins", "roles", "profile", "email"],
       "consumerSecretEnv": "ONEX_API_CONSUMER_CLIENT_SECRET",
       "environmentOverrides": {
+        "dev": {
+          "redirectUris": ["http://localhost:3003/"],
+          "ticket": "OMN-25104",
+          "reason": "The dev OmniDash signs in through this client and returns to http://localhost:3003/, which the roster did not list, so Keycloak refused the return address. Added for dev only under the operator consent row at docs/tracking/ROLLING_WORK_LEDGER.md:3082 (2026-11-28T23:04:07Z); staging and prod keep their shape."
+        },
         "prod": {
           "bearerOnly": true,
           "serviceAccountsEnabled": false,
