@@ -5,7 +5,7 @@
 
 The dev OmniDash (port 3003 on the dev host) signs in through the ``onex-api``
 client. The roster declared no redirect URI for it, so Keycloak refused the
-return address ``http://localhost:3003/``. The address is added through the
+return address ``http://localhost:3003/?auth_callback=1``. The address is added through the
 roster's own ``dev`` override, so staging and prod keep the shape they have.
 
 Exemplar: test_seed_keycloak_omnidash_client_omn23491.py (same roster, same
@@ -28,7 +28,8 @@ _ROSTER_PATH = (
     Path(__file__).resolve().parents[2] / "docker" / "keycloak" / "desired-clients.json"
 )
 CLIENT_ID = "onex-api"
-DEV_RETURN = "http://localhost:3003/"
+DEV_RETURN = "http://localhost:3003/*"
+DEV_CALLBACK = "http://localhost:3003/?auth_callback=1"
 
 
 def _mod() -> types.ModuleType:
@@ -53,6 +54,13 @@ def _resolved(environment: str) -> dict[str, Any]:
 class TestOnexApiDevReturnAddress:
     def test_dev_accepts_the_dev_dashboard_return_address(self) -> None:
         assert DEV_RETURN in _resolved("dev").get("redirectUris", [])
+
+    def test_the_dashboards_real_callback_matches_the_entry(self) -> None:
+        # keycloak-connect returns to the request URL with ?auth_callback=1;
+        # Keycloak matches a trailing * as a prefix, so the callback must start
+        # with the entry minus its star.
+        entries = _resolved("dev").get("redirectUris", [])
+        assert any(e.endswith("*") and DEV_CALLBACK.startswith(e[:-1]) for e in entries)
 
     def test_staging_and_prod_do_not_accept_it(self) -> None:
         for environment in ("staging", "prod"):
