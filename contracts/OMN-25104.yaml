@@ -49,7 +49,7 @@ dod_evidence:
         cwd: "."
     binds_ac: ["AC3"]
   - id: "dod-omn25104-infra-dev-redirect"
-    description: "The dev onex-api client accepts the dev dashboard return address http://localhost:3003/ through the roster's dev override and staging and prod do not. The new test file is absent at the merge base, so the command fails there. It binds no AC line of this ticket."
+    description: "The dev onex-api client accepts the dev dashboard return address http://localhost:3003/* (the callback carries ?auth_callback=1) through the roster's dev override and staging and prod do not. The new test file is absent at the merge base, so the command fails there. It binds no AC line of this ticket."
     source: "manual"
     checks:
       - check_type: "test_passes"

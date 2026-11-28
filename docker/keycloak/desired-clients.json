@@ -99,9 +99,9 @@
       "consumerSecretEnv": "ONEX_API_CONSUMER_CLIENT_SECRET",
       "environmentOverrides": {
         "dev": {
-          "redirectUris": ["http://localhost:3003/"],
+          "redirectUris": ["http://localhost:3003/*"],
           "ticket": "OMN-25104",
-          "reason": "The dev OmniDash signs in through this client and returns to http://localhost:3003/, which the roster did not list, so Keycloak refused the return address. Added for dev only under the operator consent row at docs/tracking/ROLLING_WORK_LEDGER.md:3082 (2026-11-28T23:04:07Z); staging and prod keep their shape."
+          "reason": "The dev OmniDash signs in through this client and returns to http://localhost:3003/?auth_callback=1, which the roster did not list, so Keycloak answered Invalid parameter: redirect_uri (read 2026-11-28 in a headless browser). The entry is the wildcard http://localhost:3003/* like the other localhost entries, because Keycloak matches the return address with its query string. Added for dev only under the operator consent row at docs/tracking/ROLLING_WORK_LEDGER.md:3082 (2026-11-28T23:04:07Z); staging and prod keep their shape."
         },
         "prod": {
           "bearerOnly": true,
