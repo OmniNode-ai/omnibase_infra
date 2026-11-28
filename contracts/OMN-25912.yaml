@@ -80,6 +80,15 @@ dod_evidence:
       - check_type: command
         check_value: env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-ac5-recreates-only-25912 --kind other -- python3 -c 'import glob,json,sys,collections as C;c=C.Counter(d["accepted_at"][:13] for d in (json.load(open(p)) for p in glob.glob("/data/omninode/deploy-agent/state/jobs-dev/*.json")) if d.get("command",{}).get("runtime_lane")=="dev" and (d.get("phase_results") or {}).get("runtime")=="success" and d["accepted_at"]>sys.argv[1]);print(dict(c));sys.exit(int(any(v>1 for v in c.values())))' "$(date -u -d '-3 hours' +%FT%T)"
         cwd: .
+  - id: dod-omn25912-ac5-recreates-only-read
+    description: The AC5 recreates-only read counts a job whose runtime phase succeeded and not one whose runtime phase failed, and still fails on two recreates in one hour; run here against job records written to a temporary directory.
+    source: manual
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_window_omn25912.py -q --no-cov -n 0 -p no:randomly -k recreate_window_ac5_read
+        cwd: .
   - id: dod-omn25912-ac5-wiring
     description: 'The hosted structural proof of the install: the rendered policy declares the window, and the deploy agent''s idle converge, idle restore and branch install reapply restart each wait for it and announce first. The integrated read of the job records on h201 is the local-gate entry above.'
     source: manual
