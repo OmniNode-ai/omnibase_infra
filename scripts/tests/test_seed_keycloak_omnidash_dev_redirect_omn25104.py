@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
 
-"""The dev onex-api client accepts the dev dashboard's return address (OMN-25104).
+"""The dev omnidash client accepts the dev dashboard's return address (OMN-25104).
 
-The dev OmniDash (port 3003 on the dev host) signs in through the ``onex-api``
+The dev OmniDash (port 3003 on the dev host) signs in through the ``omnidash``
 client. The roster declared no redirect URI for it, so Keycloak refused the
 return address ``http://localhost:3003/?auth_callback=1``. The address is added through the
 roster's own ``dev`` override, so staging and prod keep the shape they have.
@@ -27,7 +27,7 @@ _SCRIPT_PATH = Path(__file__).parent.parent / "seed-keycloak-clients.py"
 _ROSTER_PATH = (
     Path(__file__).resolve().parents[2] / "docker" / "keycloak" / "desired-clients.json"
 )
-CLIENT_ID = "onex-api"
+CLIENT_ID = "omnidash"
 DEV_RETURN = "http://localhost:3003/*"
 DEV_CALLBACK = "http://localhost:3003/?auth_callback=1"
 

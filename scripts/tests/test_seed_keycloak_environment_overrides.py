@@ -129,15 +129,15 @@ class TestTheRosterDeclaresTheException:
         three browser clients on staging (OMN-23298) and the dashboard
         server's pushed secret on every deployed realm: staging and prod from
         OMN-23491, dev from OMN-26768, which added the variable to the dev
-        seed job that OMN-23491 had none for, and the dev return address on
-        onex-api (OMN-25104). Another one needs its own change here."""
+        seed job that OMN-23491 had none for. Another one needs its own
+        change here."""
         declared = {
             c["clientId"]: sorted(c["environmentOverrides"])
             for c in _roster_clients()
             if "environmentOverrides" in c
         }
         assert declared == {
-            "onex-api": ["dev", "prod"],
+            "onex-api": ["prod"],
             LOGIN_CLIENT: ["staging"],
             "omnidash-spa": ["staging"],
             "omnidash": ["dev", "prod", "staging"],

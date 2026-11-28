@@ -98,11 +98,6 @@
       "defaultClientScopes": ["basic", "web-origins", "roles", "profile", "email"],
       "consumerSecretEnv": "ONEX_API_CONSUMER_CLIENT_SECRET",
       "environmentOverrides": {
-        "dev": {
-          "redirectUris": ["http://localhost:3003/*"],
-          "ticket": "OMN-25104",
-          "reason": "The dev OmniDash signs in through this client and returns to http://localhost:3003/?auth_callback=1, which the roster did not list, so Keycloak answered Invalid parameter: redirect_uri (read 2026-11-28 in a headless browser). The entry is the wildcard http://localhost:3003/* like the other localhost entries, because Keycloak matches the return address with its query string. Added for dev only under the operator consent row at docs/tracking/ROLLING_WORK_LEDGER.md:3082 (2026-11-28T23:04:07Z); staging and prod keep their shape."
-        },
         "prod": {
           "bearerOnly": true,
           "serviceAccountsEnabled": false,
@@ -190,8 +185,22 @@
         },
         "dev": {
           "secretEnv": "OMNIDASH_CLIENT_SECRET",
+          "redirectUris": [
+            "https://dash.omninode.ai/*",
+            "https://dev.dash.omninode.ai/*",
+            "http://localhost:3000/*",
+            "http://localhost:3003/*",
+            "http://localhost:8080/*"
+          ],
+          "webOrigins": [
+            "https://dash.omninode.ai",
+            "https://dev.dash.omninode.ai",
+            "http://localhost:3000",
+            "http://localhost:3003",
+            "http://localhost:8080"
+          ],
           "ticket": "OMN-26768",
-          "reason": "Dev pushes the dashboard secret for the same reason staging and prod do, and without this block it is the one environment that does not. The base entry declares no secretEnv, so a dev run leaves Keycloak to mint its own secret for a confidential client, and that minted value is never written back to the omnidash-credentials Secret the dashboard reads: sign-in then moves from Client not found to invalid_client, which the empty-secret guard (OMN-16504) cannot see because the value it reads is not empty. The dev slot omninode/dev/keycloak already carries OMNIDASH_CLIENT_SECRET (read 2026-11-28). No host keys here: the base already allows the dev return address, so dev needs the secret and nothing else."
+          "reason": "Dev pushes the dashboard secret for the same reason staging and prod do, and without this block it is the one environment that does not. The base entry declares no secretEnv, so a dev run leaves Keycloak to mint its own secret for a confidential client, and that minted value is never written back to the omnidash-credentials Secret the dashboard reads: sign-in then moves from Client not found to invalid_client, which the empty-secret guard (OMN-16504) cannot see because the value it reads is not empty. The dev slot omninode/dev/keycloak already carries OMNIDASH_CLIENT_SECRET (read 2026-11-28). OMN-25104 adds the dev dashboard return address http://localhost:3003/* (the callback is http://localhost:3003/?auth_callback=1, which Keycloak matches by prefix) as the dev-host entry beside the base entries; an override replaces the whole field, so each list is the base set plus that one address. Staging and prod keep their own sets."
         },
         "prod": {
           "secretEnv": "OMNIDASH_CLIENT_SECRET",
