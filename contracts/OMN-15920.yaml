@@ -15,6 +15,11 @@ requirements:
         statement: "AC1592002: the shipped declarations list the same tools as before, register_node with a 30 second timeout, through the adapter -- falsifier: with the shipped contract left on the old block the adapter refuses it and lists no tool"
       - id: "AC1592003"
         statement: "AC1592003: a two-entry mcp block yields one tool per entry in the adapter and in registry discovery -- falsifier: at the merge base the consumers read one tool_name per block and register no second tool"
+  - id: "req-omn15920-infra-announcement-carrier"
+    statement: "The registration handler carries an announcement's mcp block into the registry row's capabilities."
+    acceptance:
+      - id: "AC1592004"
+        statement: "AC1592004: an announcement with an mcp block yields an introspection event whose declared capabilities hold that block, on a row of its own per contract -- falsifier: at the merge base the adapter drops the block and every announcement shares the runtime node id"
 evidence_requirements:
   - kind: "tests"
     description: "The adapter, lifecycle, discovery and shipped-declaration tests pass at the head."
@@ -56,3 +61,11 @@ dod_evidence:
         check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/services/mcp/service_mcp_wrapper_contract_emitter.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -cF ModelMCPWrapperToolEntry"
         cwd: "."
     binds_ac: ["AC1592002"]
+  - id: "dod-omn15920-infra-ac5-announcement-carrier"
+    description: "Announcement mcp block reaches declared capabilities, one row per contract."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/nodes/test_registration_from_announcement.py -k mcp -q"
+        cwd: "."
+    binds_ac: ["AC1592004"]

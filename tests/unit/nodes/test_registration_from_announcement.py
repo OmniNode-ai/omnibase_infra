@@ -18,10 +18,14 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
 import pytest
+import yaml
 
 from omnibase_core.enums import EnumNodeKind
 from omnibase_core.enums.enum_announced_node_kind import EnumAnnouncedNodeKind
 from omnibase_core.enums.enum_announcement_operation import EnumAnnouncementOperation
+from omnibase_core.models.contracts.model_contract_mcp_config import (
+    ModelContractMcpConfig,
+)
 from omnibase_core.models.dispatch.model_handler_output import ModelHandlerOutput
 from omnibase_core.models.events.contract_registration.model_announced_package import (
     ModelAnnouncedPackage,
@@ -77,6 +81,7 @@ def make_announcement(
     operation: EnumAnnouncementOperation = EnumAnnouncementOperation.ANNOUNCE,
     version: str = "1.2.3",
     generation: int = 4,
+    mcp: ModelContractMcpConfig | None = None,
 ) -> ModelNodeAnnouncement:
     return ModelNodeAnnouncement(
         entity_id=entity_id,
@@ -88,7 +93,25 @@ def make_announcement(
         announcer_id=ANNOUNCER,
         generation=generation,
         announced_at=TEST_NOW,
+        mcp=mcp,
     )
+
+
+def make_mcp_block(tool_name: str) -> ModelContractMcpConfig:
+    slug = tool_name.replace("_", "-")
+    block = f"""
+    expose: true
+    tools:
+      - tool_name: {tool_name}
+        description: Probe tool.
+        timeout_seconds: 30
+        input_model: pkg.models.ModelProbeIn
+        output_model: pkg.models.ModelProbeOut
+        command_topic: "onex.cmd.platform.{slug}.v1"
+        completed_topic: "onex.evt.platform.{slug}-completed.v1"
+        failed_topic: "onex.evt.platform.{slug}-failed.v1"
+    """
+    return ModelContractMcpConfig.model_validate(yaml.safe_load(block))
 
 
 def make_identity() -> ModelRuntimeIdentity:
@@ -139,6 +162,42 @@ class TestAdapter:
         assert event.network_id == "net-1"
         assert event.deployment_id == "deploy-1"
         assert event.metadata.version == "1.2.3"
+
+    def test_mcp_block_rides_into_declared_capabilities(self) -> None:
+        """OMN-15920: the contract's mcp block reaches the row's capabilities."""
+        mcp = make_mcp_block("probe_run")
+        event = adapt(make_announcement(mcp=mcp), make_identity())
+        assert event is not None
+        assert event.declared_capabilities.mcp == mcp
+        dumped = event.declared_capabilities.model_dump(mode="json")
+        assert [t["tool_name"] for t in dumped["mcp"]["tools"]] == ["probe_run"]
+
+    def test_announcement_without_mcp_leaves_capabilities_mcp_empty(self) -> None:
+        event = adapt(make_announcement(), make_identity())
+        assert event is not None
+        assert event.declared_capabilities.mcp is None
+        assert event.node_id == RUNTIME_NODE_ID
+
+    def test_each_mcp_contract_gets_its_own_stable_registry_row(self) -> None:
+        """One entity per contract: rows key on node_id, so contracts must not share it."""
+        first = adapt(
+            make_announcement("node_a_effect", mcp=make_mcp_block("tool_a")),
+            make_identity(),
+        )
+        second = adapt(
+            make_announcement("node_b_effect", mcp=make_mcp_block("tool_b")),
+            make_identity(),
+        )
+        again = adapt(
+            make_announcement(
+                "node_a_effect", generation=9, mcp=make_mcp_block("tool_a")
+            ),
+            make_identity(),
+        )
+        assert first is not None and second is not None and again is not None
+        assert first.node_id != second.node_id
+        assert first.node_id != RUNTIME_NODE_ID
+        assert first.node_id == again.node_id
 
     def test_correlation_id_depends_on_announcement(self) -> None:
         a = adapt(make_announcement(generation=1), make_identity())

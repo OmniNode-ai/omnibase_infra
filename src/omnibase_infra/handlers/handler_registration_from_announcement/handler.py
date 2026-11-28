@@ -13,7 +13,7 @@ the correlation id is derived from the announcement.
 from __future__ import annotations
 
 import logging
-from uuid import uuid5
+from uuid import UUID, uuid5
 
 from omnibase_core.enums.enum_announcement_operation import EnumAnnouncementOperation
 from omnibase_core.errors.model_onex_error import ModelOnexError
@@ -33,6 +33,9 @@ from omnibase_infra.models.model_registration_from_announcement_result import (
     ModelRegistrationFromAnnouncementResult,
 )
 from omnibase_infra.models.model_runtime_identity import ModelRuntimeIdentity
+from omnibase_infra.models.registration.model_node_capabilities import (
+    ModelNodeCapabilities,
+)
 from omnibase_infra.models.registration.model_node_introspection_event import (
     ModelNodeIntrospectionEvent,
 )
@@ -87,8 +90,18 @@ class HandlerRegistrationFromAnnouncement:
                 announcement.entity_id,
             )
             version = identity.node_version
+        # Registry rows key on node_id. A contract that exposes MCP tools gets its own
+        # row (a stable id derived from the runtime id and the contract name) so the
+        # row can carry that contract's mcp block; other announcements keep the
+        # runtime's own id (OMN-15920).
+        node_id: UUID = identity.node_id
+        capabilities = ModelNodeCapabilities()
+        if announcement.mcp is not None:
+            node_id = uuid5(identity.node_id, announcement.entity_id)
+            capabilities = ModelNodeCapabilities(mcp=announcement.mcp)
         event = ModelNodeIntrospectionEvent(
-            node_id=identity.node_id,
+            node_id=node_id,
+            declared_capabilities=capabilities,
             node_name=announcement.entity_id,
             node_type=identity.node_type,
             node_version=version,
