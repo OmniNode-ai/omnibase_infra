@@ -1,0 +1,28 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26783"
+title: "lab_pass_receipt.py reads criterion_hash as bare hex or sha256:<64hex>"
+summary: >-
+  The lab-pass receipt emitter normalises a contract's prefixed criterion_hash to the bare digest, so receipts keep carrying bare pins whichever form a contract writes.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn26783-infra-prefixed-hash"
+    statement: "The infra lab-pass receipt reader accepts a criterion_hash with an optional sha256: prefix."
+    acceptance:
+      - id: "AC2"
+        statement: >-
+          AC2: in omnibase_infra, lab_pass_receipt.py normalises a prefixed criterion_hash to the bare digest, with a test that fails on the base -- falsifier: uv run pytest on the new infra test at the base exits 0, or at the fix head exits non-zero
+evidence_requirements:
+  - kind: "tests"
+    description: "The prefixed-form regression and the existing binding tests."
+    command: "uv run --frozen pytest tests/scripts/ci/test_lab_pass_prefixed_criterion_hash_omn26783.py tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488.py -q -n 0 --no-cov"
+dod_evidence:
+  - id: "dod-omn26783-ac2-prefixed-criterion-hash"
+    description: "A contract pin written as sha256:<64hex> binds to the same bare digest as the bare form; a malformed prefixed pin is still refused."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/scripts/ci/test_lab_pass_prefixed_criterion_hash_omn26783.py -q -n 0 --no-cov"
+        cwd: "."
