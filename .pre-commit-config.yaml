@@ -259,6 +259,17 @@ repos:
   #   - contract-config-compliance is a hook of omnibase_core's own config, not an id
   #     its hook repository exports.
   #   - detect-secrets has no hook id in the omnibase_core hook repository.
+  # OMN-26770: a branch commit is never refused for its package version. The hook runs in
+  # the branch context; the version-ahead rule is the release path's (fresh-deploy-fitness.yml
+  # job 'release-identity' passes --context release on a release ref or tag). Pinned by sha
+  # to the omnibase_core commit that adds --context, so no work waits on a release. The args
+  # replace the hook's default ones, so --root stays. OMN-13412 fresh-deploy fitness gate.
+  - repo: https://github.com/OmniNode-ai/omnibase_core
+    rev: dev-20261128144606-8aae578540c3
+    hooks:
+      - id: check-release-identity
+        args: [--root, ., --context, branch]
+        require_serial: true
   - repo: https://github.com/OmniNode-ai/omnibase_core
     rev: dev-20261110125852-e6bc5e13e9e7
     hooks:
@@ -294,10 +305,6 @@ repos:
         require_serial: true
         args: [--mode, blocking, --denylist, scripts/validation/exposed_identifiers_denylist.json]
         exclude: ^(archived/|workspace/sibling-repos/).*$
-      # OMN-13412 fresh-deploy fitness: no packaged-source change on a
-      # published version without a bump. Wired as required CI too.
-      - id: check-release-identity
-        require_serial: true
       # The core manifest excludes docs/ and CHANGELOG.md; this repo has always
       # checked them, so the exclude is narrowed back to nothing.
       - id: check-ai-slop
