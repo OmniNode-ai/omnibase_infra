@@ -174,7 +174,7 @@ def register_service(
     return install
 
 
-class ServiceDevLaneInstalls:
+class DevLaneComposeInstalls:
     """Reads, starts and removes the declared compose services of one dev project."""
 
     def __init__(

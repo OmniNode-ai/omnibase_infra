@@ -123,7 +123,7 @@ from omnibase_infra.handlers.service_dev_lane_merged_probe import (
     git_merged_probe,
 )
 from omnibase_infra.handlers.service_dev_lane_service_install import (
-    ServiceDevLaneInstalls,
+    DevLaneComposeInstalls,
     ServiceKey,
     register_service,
 )
@@ -625,8 +625,8 @@ class HandlerDevLaneBranchInstall:
                 out.append(done)
         return tuple(out)
 
-    def _services(self) -> ServiceDevLaneInstalls:
-        return ServiceDevLaneInstalls(
+    def _services(self) -> DevLaneComposeInstalls:
+        return DevLaneComposeInstalls(
             self.compose_project, self._compose_files, self._reader, self._writer
         )
 
