@@ -57,6 +57,7 @@ services:
   # OMN-26774: the dev-lane overlay declares the dev settings store's own Valkey;
   # this lane has no settings store, so it is scaled to 0.
   settings-store-valkey:
+    image: valkey/valkey:8.0-alpine
     scale: 0
   forward-migration:
     container_name: omnibase-infra-canary-forward-migration

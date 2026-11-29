@@ -2084,7 +2084,6 @@ services:
     labels:
       - "com.omninode.service=settings-store-valkey"
       - "com.omninode.layer=infrastructure"
-      - "com.omninode.lane=dev"
       - "com.omninode.ticket=OMN-26774"
 volumes:
   settings_store_valkey_data:
