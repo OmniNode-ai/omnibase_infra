@@ -24,6 +24,8 @@ class ModelSiblingClonePinRequest(BaseModel):
     Attributes:
         package: The package name (used in error messages).
         repo_root: Filesystem path to the sibling clone's repository root.
+        revision: A commit to resolve instead of HEAD (a pre-PR slot stages a
+            commit that is not the clone's HEAD). None reads HEAD.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
@@ -36,6 +38,11 @@ class ModelSiblingClonePinRequest(BaseModel):
     repo_root: Path = Field(
         ...,
         description="Filesystem path to the sibling clone's repository root.",
+    )
+    revision: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Commit to resolve instead of HEAD; None reads HEAD.",
     )
 
 

@@ -126,3 +126,10 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn25856-slot-core-version
+    description: A pre-PR slot snapshot records the git-derived omnibase_core version at the staged commit in workspace/sibling-pin-comparison.json, so the runtime image build can install the git-less core; the entrypoint writes it before the snapshot digest. The slot build failed rc=10 at the core install without it.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_check_sibling_lock_pins.py tests/unit/nodes/test_node_sibling_clone_pin_effect.py tests/unit/scripts/test_prepr_verify_lane_refusals_omn18893.py -q --no-cov -n 0 -p no:randomly -k "slot_snapshot or Revision or omn25856"
+        cwd: .

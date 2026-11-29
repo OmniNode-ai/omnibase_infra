@@ -498,6 +498,7 @@ for repo in "${SIBLING_REPOS[@]}"; do
     stage_commit_tree "${SIBLING_SRC[${repo}]}" "${SIBLING_COMMIT[${repo}]}" \
         "${STAGING_ROOT}/repo/workspace/sibling-repos/${repo}" "sibling ${repo}" \
         "refs/tags/${SIBLING_TAG[${repo}]}"
+    printf '%s\n' "${SIBLING_COMMIT[${repo}]}" > "${STAGING_ROOT}/repo/workspace/sibling-repos/${repo}/.build-sha"
 done
 
 # Content digests of the snapshot itself. The commit above is read from the
@@ -530,16 +531,18 @@ snapshot_digest() {
 # Each sibling also gets the .build-sha marker, because rsync drops .git and
 # without it the staged tree has no recoverable commit at all (OMN-12987).
 # -----------------------------------------------------------------------------
-for repo in "${SIBLING_REPOS[@]}"; do
-    printf '%s\n' "${SIBLING_COMMIT[${repo}]}" \
-        > "${STAGING_ROOT}/repo/workspace/sibling-repos/${repo}/.build-sha"
-done
 
 # The record binds the target to the branch and commit under test and each
 # sibling to the dev-merge tag it is staged at (OMN-21928).
 first_party_sources "${REPO_ROOT}/${FPS_MODULE_REL}" \
     'm.write_slot_staging_record(Path(sys.argv[2]), target_commit=sys.argv[3], target_branch=sys.argv[4], siblings={r: (t, c) for r, t, c in map(str.split, sys.argv[5].splitlines())})' \
     "${STAGING_ROOT}/repo/workspace/sibling-vcs-provenance.json" "${TARGET_COMMIT}" "${TARGET_BRANCH}" "${SIBLING_PINS}"
+# The comparison the image build reads for the core version. The snapshot has no
+# .git, so a git-versioned core installs only when the Dockerfile is handed its
+# version, and it reads that from this file: the committed placeholder carries none
+# and the core install failed on setuptools-scm (rc ${EXIT_BUILD_FAILED}, OMN-25856).
+# Read at the STAGED commit, which is not the source clone's HEAD.
+"${PY}" "${REPO_ROOT}/src/omnibase_infra/nodes/node_sibling_clone_pin_effect/runtime_sibling_clone_pin.py" --package omnibase-core --repo-root "${SIBLING_SRC[omnibase_core]}" --revision "${SIBLING_COMMIT[omnibase_core]}" --write-slot-comparison "${STAGING_ROOT}/repo/workspace/sibling-pin-comparison.json" >/dev/null || fail "${EXIT_PROVENANCE_MISMATCH}" "the staged omnibase_core commit has no readable version; the image build would fail on it."
 # The build context of the image's first-party audit is the one the TARGET's own
 # policy data declares for a pre-PR slot, read from the snapshot because the audit
 # in the image reads the same file. A target commit that predates the declaration

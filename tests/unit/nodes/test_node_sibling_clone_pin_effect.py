@@ -134,6 +134,39 @@ class TestGoldenChain:
         )
 
 
+class TestRevision:
+    """A pre-PR slot stages a commit that is not the clone's HEAD (OMN-25856)."""
+
+    def test_dynamic_clone_pinned_at_a_revision_behind_head(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "revision"
+        _init_repo(root, _DYNAMIC)
+        _git(root, "tag", "v1.2.3")
+        _commit(root, "second")
+        staged = _git(root, "rev-parse", "HEAD")
+        staged_short = _git(root, "rev-parse", "--short", "HEAD")
+        _commit(root, "third")
+        request = ModelSiblingClonePinRequest(
+            package="omnibase_core", repo_root=root, revision=staged
+        )
+        result = HandlerSiblingClonePin().handle(request)
+        assert result == ModelSiblingClonePinResult(
+            package="omnibase_core",
+            version=f"1.2.4.dev1+g{staged_short}",
+            version_derived=True,
+            git_sha=staged,
+        )
+
+    def test_no_revision_still_reads_head(self, tmp_path: Path) -> None:
+        root = tmp_path / "head"
+        _init_repo(root, _DYNAMIC)
+        _git(root, "tag", "v1.2.3")
+        _commit(root, "second")
+        head = _git(root, "rev-parse", "HEAD")
+        assert _handle("omnibase_core", root).git_sha == head
+
+
 class TestErrorChain:
     def test_missing_pyproject(self, tmp_path: Path) -> None:
         root = tmp_path / "no_pyproject"
@@ -250,3 +283,49 @@ class TestRuntimeCli:
         )
         assert proc.returncode == 2
         assert "missing pyproject.toml" in proc.stderr
+
+
+class TestSlotComparison:
+    """The pre-PR slot writes the pin the image build reads (OMN-25856)."""
+
+    def test_cli_writes_the_core_version_at_the_staged_commit(
+        self, tmp_path: Path
+    ) -> None:
+        import json
+
+        root = tmp_path / "slot"
+        _init_repo(root, _DYNAMIC)
+        _git(root, "tag", "v1.2.3")
+        _commit(root, "second")
+        staged = _git(root, "rev-parse", "HEAD")
+        short = _git(root, "rev-parse", "--short", "HEAD")
+        _commit(root, "third")
+        out = tmp_path / "workspace" / "sibling-pin-comparison.json"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(_CLI),
+                "--package",
+                "omnibase-core",
+                "--repo-root",
+                str(root),
+                "--revision",
+                staged,
+                "--write-slot-comparison",
+                str(out),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        payload = json.loads(out.read_text(encoding="utf-8"))
+        assert payload["drift_count"] == 0
+        # The Dockerfile reads exactly this selection to set the pretend version.
+        derived = [
+            c["actual_version"]
+            for c in payload["comparisons"]
+            if c["package"] == "omnibase-core" and c.get("version_derived")
+        ]
+        assert derived == [f"1.2.4.dev1+g{short}"]
+        assert payload["comparisons"][0]["actual_git_sha"] == staged

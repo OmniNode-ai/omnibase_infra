@@ -412,3 +412,15 @@ def test_a_second_concurrent_build_blocks_on_the_pool_build_lock(
     assert after.returncode == 0, (after.stdout, after.stderr)
     assert "ACQUIRED" in after.stdout
     assert time.monotonic() - started < 4.0
+
+
+def test_slot_snapshot_writes_the_core_version_the_image_build_reads_omn25856() -> None:
+    """The slot build leaves the committed placeholder comparison in the snapshot
+    unless the entrypoint overwrites it, and the Dockerfile reads the git-derived
+    core version from that file (OMN-25856)."""
+    text = ENTRYPOINT.read_text(encoding="utf-8")
+    assert "--write-slot-comparison" in text
+    assert '--revision "${SIBLING_COMMIT[omnibase_core]}"' in text
+    assert '"${STAGING_ROOT}/repo/workspace/sibling-pin-comparison.json"' in text
+    # Written before the snapshot digest is taken, so the digest covers it.
+    assert text.index("--write-slot-comparison") < text.index("TARGET_SNAPSHOT_DIGEST=")
