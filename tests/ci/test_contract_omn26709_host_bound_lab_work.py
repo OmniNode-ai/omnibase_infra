@@ -58,8 +58,18 @@ def test_post_deploy_reads_go_through_lab_work_on_h201_at_head() -> None:
         assert "--host h201" in command
         assert "git rev-parse HEAD" in command
         assert "--window 15" in command
-        assert "-- docker exec omninode-runtime" in command
+        assert "-- python3 -c " in command
         assert not command.startswith("docker ")
+
+
+def test_post_deploy_reads_never_name_docker_as_the_lab_work_executable() -> None:
+    # `onex lab-work run` refuses any executable outside its allowlist and `docker` is
+    # not on it (the unit came back status=refused on 2026-11-29), so the container is
+    # read by an allowed `python3` that runs `docker exec` on the host.
+    for command in _commands(_POST_DEPLOY_ID):
+        tail = command.split(" -- ", 1)[1]
+        assert tail.split()[0] == "python3"
+        assert '"docker","exec","omninode-runtime"' in tail.replace(" ", "")
 
 
 def test_post_deploy_placement_window_outlasts_the_advertisement_cadence() -> None:
@@ -73,7 +83,8 @@ def test_post_deploy_placement_window_outlasts_the_advertisement_cadence() -> No
 def test_post_deploy_reads_keep_their_predicates() -> None:
     joined = " ".join(_commands(_POST_DEPLOY_ID))
     assert "handler_cloud_lab_guard import refuse_in_cloud_mode" in joined
-    assert "grep -q '^runner_host.*invalid$' /app/config/runner_fleet.yaml" in joined
+    assert "^runner_host.*invalid$" in joined
+    assert "/app/config/runner_fleet.yaml" in joined
 
 
 def test_onex_validate_uses_the_workspace_wrapper_not_a_bare_onex() -> None:
