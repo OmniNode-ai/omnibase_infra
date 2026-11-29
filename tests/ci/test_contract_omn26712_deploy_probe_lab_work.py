@@ -38,10 +38,25 @@ def test_probe_is_local_done_gate_and_binds_no_criterion() -> None:
 def test_probe_goes_through_lab_work_on_the_dev_lane_at_head() -> None:
     (check,) = _items()[_PROBE_ID]["checks"]
     command = str(check["check_value"])
-    assert "onex lab-work run" in command
+    assert 'scripts/onex" lab-work run' in command
     assert "--bus-lane dev" in command
     assert "git rev-parse HEAD" in command
     assert "docker info" not in command
+
+
+def test_probe_uses_the_workspace_onex_wrapper_not_the_venv_onex() -> None:
+    """The venv's own ``onex`` lacks ``lab-work``; the gate ran it and read exit 2."""
+    (check,) = _items()[_PROBE_ID]["checks"]
+    command = str(check["check_value"])
+    assert '"${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run' in command
+    assert " onex lab-work run" not in command
+
+
+def test_probe_needs_docker_host() -> None:
+    """Placement without ``--need docker`` can pick a host with no Docker daemon (h101)."""
+    (check,) = _items()[_PROBE_ID]["checks"]
+    command = str(check["check_value"])
+    assert "--need docker" in command
 
 
 def test_ac3_stays_bound_by_the_hosted_migration_test() -> None:
