@@ -199,12 +199,17 @@ def _docker(
     health: dict[str, Any],
     revision: str,
     ancestors: set[tuple[str, str]],
+    stray_container: bool = False,
 ) -> Any:
     def run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         def done(out: str, code: int = 0) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(cmd, code, out, "")
 
         if cmd[:3] == ["docker", "ps", "-aq"]:
+            # A hand-made container copying the project and service labels carries no
+            # compose oneoff label; only a filter on it keeps the read to one container.
+            if stray_container and "label=com.docker.compose.oneoff=False" not in cmd:
+                return done("cid1\ncid2\n")
             return done("cid1\n")
         if cmd[:3] == ["docker", "image", "inspect"]:
             return done(revision + "\n")
@@ -308,3 +313,37 @@ def test_the_agent_tick_publishes_one_event_per_start_and_carries_the_clock(
     )
     assert publisher.health[2].rolled_back is True
     assert publisher.health[2].no_rollback_since == later
+
+
+def test_a_stray_container_with_the_compose_labels_does_not_hide_the_build(
+    tmp_path: Path,
+) -> None:
+    """h201, 2026-11-29: an exited q-tkt26709-cloud-health shared the project and service
+    labels, so the read saw two containers, returned no reading and no event was published."""
+    publisher = _Publisher()
+    passing = {
+        "Status": "healthy",
+        "Log": [
+            {
+                "End": (_STARTED + timedelta(seconds=14)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
+                "ExitCode": 0,
+            }
+        ],
+    }
+    runtime_dev_roll_events.observe_dev_container(
+        tmp_path,
+        "omnibase-infra",
+        _ROOT,
+        publisher=publisher,
+        run=_docker(
+            started=_STARTED,
+            health=passing,
+            revision=_NEW,
+            ancestors=set(),
+            stray_container=True,
+        ),
+    )
+    assert len(publisher.health) == 1
+    assert publisher.health[0].under_limit is True

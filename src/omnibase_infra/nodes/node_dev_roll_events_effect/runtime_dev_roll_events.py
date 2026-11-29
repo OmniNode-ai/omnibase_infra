@@ -788,6 +788,12 @@ def read_container(
                 f"label=com.docker.compose.project={compose_project}",
                 "--filter",
                 f"label=com.docker.compose.service={service}",
+                # Only containers compose itself started carry this label: a hand-made
+                # container that copied the project and service labels (an exited
+                # q-tkt26709-cloud-health on h201) made the read ambiguous, so no dev
+                # build health event was ever published (OMN-26703).
+                "--filter",
+                "label=com.docker.compose.oneoff=False",
             ],
             capture_output=True,
             text=True,
@@ -795,6 +801,14 @@ def read_container(
         )
         ids = listed.stdout.split()
         if listed.returncode != 0 or len(ids) != 1:
+            logger.error(
+                "dev container of service %s in project %s is unreadable: docker ps "
+                "exit %s listed %d containers friction_type=dev_container_unreadable",
+                service,
+                compose_project,
+                listed.returncode,
+                len(ids),
+            )
             return None
         inspected = run(
             ["docker", "inspect", ids[0]],

@@ -111,3 +111,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_window_not_spent_by_fenced_command_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26703-ac3-health-read-stray-container
+    description: >-
+      The dev container read lists only compose-started containers (label oneoff=False), so a hand-made container copying the project and service labels (exited q-tkt26709-cloud-health on h201) no longer makes the read ambiguous and hides every dev_build_health event. Known good: with the stray listed the build health event is published. Known bad (the base read): two containers listed, no reading, no event.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_health_omn26703.py -k stray_container -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
