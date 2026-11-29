@@ -18,8 +18,8 @@ import pytest
 
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
     DevLaneBranchInstallRefusedError,
-    DevLaneBranchInstallStore,
     HandlerDevLaneBranchInstall,
+    StoreDevLaneBranchInstall,
     register,
 )
 
@@ -93,7 +93,7 @@ class _Lane:
         raise AssertionError(f"unexpected command {argv}")
 
 
-def _declare(tmp_path: Path, store: DevLaneBranchInstallStore, path: str) -> None:
+def _declare(tmp_path: Path, store: StoreDevLaneBranchInstall, path: str) -> None:
     source = tmp_path / "branch" / "handler.py"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(BRANCH_COPY)
@@ -118,7 +118,7 @@ def _declare(tmp_path: Path, store: DevLaneBranchInstallStore, path: str) -> Non
 def test_a_file_in_a_new_node_directory_installs_and_reads_back(
     tmp_path: Path,
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store, NEW_NODE_FILE)
     lane = _Lane()
     handler = HandlerDevLaneBranchInstall(
@@ -142,7 +142,7 @@ def test_a_file_in_a_new_node_directory_installs_and_reads_back(
 def test_no_directory_is_created_for_a_path_outside_every_declared_root(
     tmp_path: Path, path: str
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     with pytest.raises(DevLaneBranchInstallRefusedError):
         _declare(tmp_path, store, path)
     assert store.load().installs == ()
@@ -150,7 +150,7 @@ def test_no_directory_is_created_for_a_path_outside_every_declared_root(
 
 def test_a_directory_is_made_only_under_a_declared_root(tmp_path: Path) -> None:
     """The one directory made lies under a declared root; none lies outside one."""
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store, NEW_NODE_FILE)
     lane = _Lane()
     handler = HandlerDevLaneBranchInstall(
@@ -165,7 +165,7 @@ def test_a_directory_is_made_only_under_a_declared_root(tmp_path: Path) -> None:
 def test_the_readback_of_a_new_directory_file_matches_the_declared_hash(
     tmp_path: Path,
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store, NEW_NODE_FILE)
     lane = _Lane()
     handler = HandlerDevLaneBranchInstall(
