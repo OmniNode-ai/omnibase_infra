@@ -11,6 +11,7 @@ against a freshly initialised git repository, asserting the full
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import subprocess
 import sys
@@ -133,6 +134,25 @@ class TestGoldenChain:
             git_sha=head,
         )
 
+    def test_rev_derives_version_at_that_commit_not_head(self, tmp_path: Path) -> None:
+        """A slot stages a tag's commit, so the version is read at it (OMN-26780)."""
+        root = tmp_path / "rev"
+        _init_repo(root, _DYNAMIC)
+        _git(root, "tag", "v1.2.3")
+        staged = _git(root, "rev-parse", "HEAD")
+        _commit(root, "second")
+        _commit(root, "third")
+        request = ModelSiblingClonePinRequest(
+            package="omnibase_core", repo_root=root, rev=staged
+        )
+        result = HandlerSiblingClonePin().handle(request)
+        assert result == ModelSiblingClonePinResult(
+            package="omnibase_core",
+            version="1.2.3",
+            version_derived=True,
+            git_sha=staged,
+        )
+
 
 class TestErrorChain:
     def test_missing_pyproject(self, tmp_path: Path) -> None:
@@ -250,3 +270,48 @@ class TestRuntimeCli:
         )
         assert proc.returncode == 2
         assert "missing pyproject.toml" in proc.stderr
+
+
+class TestSlotCorePinComparison:
+    def test_slot_writes_core_version_the_dockerfile_reads(
+        self, tmp_path: Path
+    ) -> None:
+        """A slot stages core without .git; the comparison must carry its version.
+
+        Dockerfile.runtime reads the version_derived omnibase-core entry of
+        workspace/sibling-pin-comparison.json and exports it as
+        SETUPTOOLS_SCM_PRETEND_VERSION. The placeholder carries no entry, so the
+        core install failed on 'unable to detect version' (OMN-26780).
+        """
+        core = tmp_path / "omnibase_core"
+        _init_repo(core, _DYNAMIC)
+        _git(core, "tag", "v1.2.3")
+        staged = _git(core, "rev-parse", "HEAD")
+        _commit(core, "later")
+        out = tmp_path / "sibling-pin-comparison.json"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(_CLI),
+                "--package",
+                "omnibase-core",
+                "--repo-root",
+                str(core),
+                "--rev",
+                staged,
+                "--write-slot-comparison",
+                str(out),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        derived = [
+            c["actual_version"]
+            for c in doc["comparisons"]
+            if c["package"] == "omnibase-core" and c.get("version_derived")
+        ]
+        assert derived == ["1.2.3"]
+        assert doc["drift_count"] == 0
