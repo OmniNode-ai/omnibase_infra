@@ -1510,6 +1510,15 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1
+  - id: dod-omn19998-register-state-dir-agent-read
+    description: A branch-install register writes only to the store the deploy agent reads, resolved from the agent's declared DEPLOY_AGENT_STATE_DIR. A register naming jobs-dev/branch-installs, its double-nested form or the legacy jobs store is refused with the right path named and writes nothing; the agent's own state dir, or none, registers there. The refused cases fail at the merge base, whose register wrote the record wherever it was told.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_lane_branch_install_state_dir_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
   - id: dod-omn19998-dev-service-install
     description: The dev-lane branch install declares a compose service by a pinned compose file and the agent starts, re-applies and expires it. The tests fail on the merge base, which has no register_service.
     source: manual

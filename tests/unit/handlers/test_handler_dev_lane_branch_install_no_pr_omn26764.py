@@ -115,7 +115,8 @@ def test_dev_lane_branch_install_no_pr_command_line_needs_no_pr_flag(
         f"{PATH}={src}",
     ]
 
-    assert bi.main(argv) == bi.EXIT_OK
+    env = {bi.ENV_AGENT_STATE_DIR: str(tmp_path / "state")}
+    assert bi.main(argv, env=env) == bi.EXIT_OK
     assert StoreDevLaneBranchInstall(tmp_path / "state").load().installs[0].pr is None
 
 

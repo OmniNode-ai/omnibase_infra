@@ -816,7 +816,8 @@ def test_the_command_line_registers_applies_and_exits_not_whole_on_a_failed_read
         PROJECT,
     ]
 
-    assert bi.main(argv, run=lane, sleep=lambda _s: None) == bi.EXIT_OK
+    env = {bi.ENV_AGENT_STATE_DIR: state}
+    assert bi.main(argv, run=lane, sleep=lambda _s: None, env=env) == bi.EXIT_OK
     assert lane.files[WRITER] == BRANCH_COPY
     out = capsys.readouterr().out
     assert out.startswith("REGISTERED ") and "\nREADBACK " in out
