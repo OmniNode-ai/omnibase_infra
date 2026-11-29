@@ -46,7 +46,6 @@ from omnibase_infra.handlers.store_dev_lane_install import (
     EXIT_NOT_WHOLE,
     EXIT_OK,
     EXIT_REFUSED,
-    DevLaneInstallRecord,
     Runner,
     Sleeper,
 )
@@ -64,6 +63,9 @@ from omnibase_infra.models.model_dev_lane_branch_install_release import (
 )
 from omnibase_infra.models.model_dev_lane_compose_install import (
     ModelDevLaneComposeInstall,
+)
+from omnibase_infra.models.model_dev_lane_install_base import (
+    ModelDevLaneInstallBase,
 )
 
 logger = logging.getLogger(__name__)
@@ -105,7 +107,7 @@ class DevLaneRolledInstallStore(StoreDevLaneBranchInstall):
 
     def append_released(
         self,
-        install: DevLaneInstallRecord,
+        install: ModelDevLaneInstallBase,
         release: ModelDevLaneBranchInstallRelease,
     ) -> None:
         raise DevLaneBranchInstallRefusedError(

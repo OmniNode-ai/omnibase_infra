@@ -14,7 +14,6 @@ from pathlib import Path
 from omnibase_infra.handlers.store_dev_lane_install import (
     DEFAULT_RUN,
     DOCKER_TIMEOUT_SECONDS,
-    DevLaneInstallRecord,
     Runner,
 )
 from omnibase_infra.models.model_dev_lane_branch_install import (
@@ -24,10 +23,13 @@ from omnibase_infra.models.model_dev_lane_branch_install import (
 from omnibase_infra.models.model_dev_lane_compose_install import (
     ModelDevLaneComposeInstall,
 )
+from omnibase_infra.models.model_dev_lane_install_base import (
+    ModelDevLaneInstallBase,
+)
 
 #: ``None`` while the install's PR is not merged into what the lane runs;
 #: otherwise the evidence, for the release line.
-MergedProbe = Callable[[DevLaneInstallRecord], str | None]
+MergedProbe = Callable[[ModelDevLaneInstallBase], str | None]
 #: How many commits of a repository's dev branch are searched for a squash merge.
 MERGE_SEARCH_DEPTH = 3000
 DEV_BRANCH_REF = "origin/dev"
@@ -49,7 +51,7 @@ def git_merged_probe(
     runner: Runner = run or DEFAULT_RUN
 
     def probe(
-        install: DevLaneInstallRecord,
+        install: ModelDevLaneInstallBase,
     ) -> str | None:
         clone = clone_for(install.repo)
         running = running_ref_for(install.repo)
@@ -87,7 +89,7 @@ def _merge_commit(
     runner: Runner,
     clone: Path,
     dev_ref: str,
-    install: DevLaneInstallRecord,
+    install: ModelDevLaneInstallBase,
 ) -> str | None:
     suffix = f"(#{install.pr})"
     try:

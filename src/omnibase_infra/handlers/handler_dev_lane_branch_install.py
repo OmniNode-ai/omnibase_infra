@@ -146,7 +146,6 @@ from omnibase_infra.handlers.store_dev_lane_install import (
     RESTART_WAIT_SECONDS,
     DevLaneBranchInstallBlobs,
     DevLaneBranchInstallRefusedError,
-    DevLaneInstallRecord,
     Runner,
     Sleeper,
     StoreDevLaneBranchInstall,
@@ -180,6 +179,7 @@ from omnibase_infra.models.model_dev_lane_branch_install_release import (
 from omnibase_infra.models.model_dev_lane_compose_install import (
     ModelDevLaneComposeInstall,
 )
+from omnibase_infra.models.model_dev_lane_install_base import ModelDevLaneInstallBase
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
 from omnibase_infra.utils import util_error_sanitization as sanitize
 
@@ -322,7 +322,7 @@ def release(
     when = (now or datetime.now(UTC)).astimezone(UTC)
     with store.locked():
         records = store.load()
-        install: DevLaneInstallRecord | None = next(
+        install: ModelDevLaneInstallBase | None = next(
             (i for i in records.installs if i.id == install_id), None
         ) or next((s for s in records.service_installs if s.id == install_id), None)
         if install is None:
@@ -398,7 +398,7 @@ class HandlerDevLaneBranchInstall:
         now = self._clock()
         out: list[ModelDevLaneBranchInstallRelease] = []
         records = self.store.load()
-        declared: tuple[DevLaneInstallRecord, ...] = (
+        declared: tuple[ModelDevLaneInstallBase, ...] = (
             *records.installs,
             *records.service_installs,
         )
@@ -441,7 +441,7 @@ class HandlerDevLaneBranchInstall:
         now = self._clock()
         probe = self._merged_probe
         records = self.store.load()
-        declared: tuple[DevLaneInstallRecord, ...] = (
+        declared: tuple[ModelDevLaneInstallBase, ...] = (
             *records.installs,
             *records.service_installs,
         )

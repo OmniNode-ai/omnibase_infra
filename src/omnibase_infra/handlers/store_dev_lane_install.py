@@ -38,10 +38,10 @@ from omnibase_infra.models.model_dev_lane_branch_install_release import (
 from omnibase_infra.models.model_dev_lane_compose_install import (
     ModelDevLaneComposeInstall,
 )
+from omnibase_infra.models.model_dev_lane_install_base import (
+    ModelDevLaneInstallBase,
+)
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
-
-#: A file install or a compose install: the fields every declared install shares.
-DevLaneInstallRecord = ModelDevLaneBranchInstall | ModelDevLaneComposeInstall
 
 #: The one lane a branch install is registered on.
 DEV_LANE = "dev"
@@ -198,7 +198,7 @@ class StoreDevLaneBranchInstall:
 
     def append_released(
         self,
-        install: DevLaneInstallRecord,
+        install: ModelDevLaneInstallBase,
         release: ModelDevLaneBranchInstallRelease,
     ) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
