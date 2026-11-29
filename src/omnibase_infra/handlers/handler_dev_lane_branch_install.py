@@ -60,7 +60,7 @@ named by the caller.
 Command line::
 
     python -m omnibase_infra.handlers.handler_dev_lane_branch_install register \\
-        --state-dir D --lane dev [--id ID] --repo omnimarket [--pr 4312] --branch B \\
+        [--state-dir D, only the deploy agent's own] --lane dev [--id ID] --repo omnimarket [--pr 4312] --branch B \\
         --head SHA --ticket OMN-n --registered-by LANE --service omninode-runtime \\
         --expires-in-hours 48 --file /app/.../handler.py=/local/copy/handler.py
     python -m omnibase_infra.handlers.handler_dev_lane_branch_install check \\
@@ -101,6 +101,14 @@ from omnibase_infra.enums.enum_dev_lane_branch_install_release_reason import (
 from omnibase_infra.enums.enum_dev_lane_branch_install_state import (
     EnumDevLaneBranchInstallState,
 )
+from omnibase_infra.handlers.util_dev_lane_branch_install_args import (
+    DEV_AGENT_UNIT,
+    ENV_AGENT_STATE_DIR,
+    STORE_DIRNAME,
+    DevLaneBranchInstallRefusedError,
+    build_parser,
+    register_state_dir,
+)
 from omnibase_infra.models.model_dev_lane_branch_install import (
     COMMIT_PATTERN,
     ModelDevLaneBranchInstall,
@@ -140,7 +148,6 @@ GOVERNED_PROJECT_MARKERS = ("prod", "stability")
 MERGE_SEARCH_DEPTH = 3000
 DEV_BRANCH_REF = "origin/dev"
 
-STORE_DIRNAME = "branch-installs"
 RECORDS_FILE = "records.json"
 LOCK_FILE = "records.lock"
 RELEASED_FILE = "released.jsonl"
@@ -173,10 +180,6 @@ _WHOLE = (
     EnumDevLaneBranchInstallFileState.PRESENT,
     EnumDevLaneBranchInstallFileState.REAPPLIED,
 )
-
-
-class DevLaneBranchInstallRefusedError(Exception):
-    """A condition under which nothing is written or copied; the message names it."""
 
 
 def _utc(value: datetime) -> str:
@@ -1039,49 +1042,6 @@ def _pairs(values: Sequence[str], flag: str) -> dict[str, str]:
     return out
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="python -m omnibase_infra.handlers.handler_dev_lane_branch_install",
-        description="Declare, check, apply and release dev-lane branch installs.",
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("register", "release", "list", "check", "apply", "release-due"):
-        p = sub.add_parser(name)
-        p.add_argument("--state-dir", required=True, type=Path)
-        if name in ("check", "apply", "release-due"):
-            p.add_argument("--compose-project", required=True)
-        if name in ("apply", "release-due"):
-            p.add_argument(
-                "--clone", action="append", default=[], help="REPO=PATH of a clone"
-            )
-            p.add_argument(
-                "--running-ref",
-                action="append",
-                default=[],
-                help="REPO=SHA the running image was built from",
-            )
-    reg = sub.choices["register"]
-    reg.add_argument("--lane", required=True)
-    reg.add_argument("--id", dest="install_id")
-    reg.add_argument("--repo", required=True)
-    reg.add_argument("--pr", type=int)
-    reg.add_argument("--branch", required=True)
-    reg.add_argument("--head", required=True)
-    reg.add_argument("--ticket", required=True)
-    reg.add_argument("--registered-by", required=True)
-    reg.add_argument("--service", required=True, action="append", dest="services")
-    reg.add_argument("--file", required=True, action="append", dest="files")
-    reg.add_argument("--expect-sha256", action="append", default=[], dest="expect")
-    reg.add_argument("--expires-in-hours", required=True, type=float)
-    reg.add_argument("--no-restart", action="store_true")
-    reg.add_argument("--replace", action="store_true")
-    reg.add_argument("--compose-project", help="apply at once to this project")
-    rel = sub.choices["release"]
-    rel.add_argument("--id", required=True, dest="install_id")
-    rel.add_argument("--reason", required=True)
-    return parser
-
-
 def _probe(args: argparse.Namespace) -> MergedProbe | None:
     clones = _pairs(getattr(args, "clone", []), "--clone")
     refs = _pairs(getattr(args, "running_ref", []), "--running-ref")
@@ -1102,16 +1062,24 @@ def main(
     run: Runner | None = None,
     clock: Callable[[], datetime] | None = None,
     sleep: Sleeper | None = None,
+    env: Mapping[str, str] | None = None,
+    unit_file: Path = DEV_AGENT_UNIT,
 ) -> int:
-    """Run one subcommand. Logs go to stderr; the result is one stdout line."""
+    """Run one subcommand. Logs go to stderr; the result is one stdout line.
+
+    A ``register`` writes only to the store the deploy agent reads, resolved from its
+    declared ``DEPLOY_AGENT_STATE_DIR`` (OMN-19998); any other ``--state-dir`` is refused.
+    """
     logging.basicConfig(
         level=logging.INFO,
         stream=sys.stderr,
         format="%(asctime)s %(levelname)s branch-installs: %(message)s",
     )
-    args = _build_parser().parse_args(argv)
-    store = DevLaneBranchInstallStore(args.state_dir)
+    args = build_parser().parse_args(argv)
     try:
+        store = DevLaneBranchInstallStore(
+            register_state_dir(args, os.environ if env is None else env, unit_file)
+        )
         if args.command == "register":
             install = register(
                 store,
