@@ -11,6 +11,7 @@ No docker, git remote or shared daemon is touched.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -24,9 +25,15 @@ _TARGET = "/app/.venv/lib/python3.12/site-packages/omnimarket/x/handler.py"
 _MODULE = "omnibase_infra.handlers.handler_dev_lane_branch_install"
 
 
-def _cli(*args: str) -> subprocess.CompletedProcess[str]:
+def _cli(
+    *args: str, agent_state_dir: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    if agent_state_dir is not None:
+        env["DEPLOY_AGENT_STATE_DIR"] = str(agent_state_dir)
     return subprocess.run(
         [sys.executable, "-m", _MODULE, *args],
+        env=env,
         capture_output=True,
         text=True,
         timeout=60,
@@ -53,6 +60,7 @@ def test_dev_lane_branch_install_no_pr_registers_lists_and_releases(
         "--service", "omninode-runtime",
         "--expires-in-hours", "24",
         "--file", f"{_TARGET}={src}",
+        agent_state_dir=state,
     )  # fmt: skip
     assert registered.returncode == 0, registered.stderr
 

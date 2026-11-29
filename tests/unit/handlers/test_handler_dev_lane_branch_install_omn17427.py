@@ -36,9 +36,9 @@ from omnibase_infra.enums.enum_dev_lane_branch_install_state import (
 from omnibase_infra.handlers import handler_dev_lane_branch_install as bi
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
     DevLaneBranchInstallRefusedError,
-    DevLaneBranchInstallStore,
     HandlerDevLaneBranchInstall,
     Runner,
+    StoreDevLaneBranchInstall,
     git_merged_probe,
     register,
     release,
@@ -180,8 +180,8 @@ def _lane() -> _Lane:
     return _Lane({WRITER: DEV_COPY, FEED: FEED_DEV_COPY})
 
 
-def _store(tmp_path: Path) -> DevLaneBranchInstallStore:
-    return DevLaneBranchInstallStore(tmp_path / "state")
+def _store(tmp_path: Path) -> StoreDevLaneBranchInstall:
+    return StoreDevLaneBranchInstall(tmp_path / "state")
 
 
 def _source(tmp_path: Path, name: str, data: bytes) -> Path:
@@ -193,7 +193,7 @@ def _source(tmp_path: Path, name: str, data: bytes) -> Path:
 
 def _declare(
     tmp_path: Path,
-    store: DevLaneBranchInstallStore,
+    store: StoreDevLaneBranchInstall,
     *,
     install_id: str = "c28-writer-omnimarket-4312",
     pr: int = 4312,
@@ -227,7 +227,7 @@ def _declare(
 
 
 def _handler(
-    store: DevLaneBranchInstallStore,
+    store: StoreDevLaneBranchInstall,
     lane: _Lane,
     *,
     at: datetime = NOW,
@@ -816,7 +816,8 @@ def test_the_command_line_registers_applies_and_exits_not_whole_on_a_failed_read
         PROJECT,
     ]
 
-    assert bi.main(argv, run=lane, sleep=lambda _s: None) == bi.EXIT_OK
+    env = {bi.ENV_AGENT_STATE_DIR: state}
+    assert bi.main(argv, run=lane, sleep=lambda _s: None, env=env) == bi.EXIT_OK
     assert lane.files[WRITER] == BRANCH_COPY
     out = capsys.readouterr().out
     assert out.startswith("REGISTERED ") and "\nREADBACK " in out
