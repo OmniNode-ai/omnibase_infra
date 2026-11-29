@@ -20,6 +20,9 @@ import pytest
 import yaml
 
 from omnibase_core.enums.enum_database_privilege import EnumDatabasePrivilege
+from omnibase_core.models.contracts.subcontracts.model_db_table_declaration import (
+    ModelDbTableDeclaration,
+)
 from omnibase_infra.handlers.handler_table_grant_derivation.handler import (
     PRUNED_RELATIONS,
     HandlerTableGrantDerivation,
@@ -30,6 +33,7 @@ from omnibase_infra.models.model_table_grant_prune_query import (
 from omnibase_infra.topology import load_topology_profile
 from omnibase_infra.topology.table_grant_derivation import (
     LEGACY_MIGRATION_TABLE_DECLARATIONS,
+    ContractTableDeclaration,
     derive_topology_table_grants,
 )
 
@@ -42,6 +46,28 @@ def _delete_grants(table: str) -> list:
         for declaration in LEGACY_MIGRATION_TABLE_DECLARATIONS
         if declaration.table.name == table
     ]
+    if not selection and table == "floor_integration_rows":
+        # The advanced omnimarket pin declares this relation, so its vendored
+        # bridge is retired; the unit split has no pinned contract tree, so the
+        # same read_write declaration is built here.
+        migration = (
+            "docker/migrations/forward/nodes/node_projection_floor_integration/"
+            "0000_create_floor_integration_rows.sql"
+        )
+        selection = [
+            ContractTableDeclaration(
+                node="node_projection_floor_integration",
+                contract_path=Path(migration),
+                table=ModelDbTableDeclaration(
+                    name=table,
+                    database_ref="application",
+                    schema="omninode_internal",
+                    migration=migration,
+                    access="read_write",
+                    role=table,
+                ),
+            )
+        ]
     assert selection, f"no legacy declaration for {table!r}"
 
     derived = derive_topology_table_grants(load_topology_profile("local"), selection)
