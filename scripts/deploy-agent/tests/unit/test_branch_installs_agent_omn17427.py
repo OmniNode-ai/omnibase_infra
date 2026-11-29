@@ -164,7 +164,11 @@ def _declare(state: Path, tmp_path: Path) -> None:
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, "PYTHONPATH": str(REPO_SRC)},
+        env={
+            **os.environ,
+            "PYTHONPATH": str(REPO_SRC),
+            "DEPLOY_AGENT_STATE_DIR": str(state),
+        },
     )
     assert done.returncode == 0, done.stdout + done.stderr
 
