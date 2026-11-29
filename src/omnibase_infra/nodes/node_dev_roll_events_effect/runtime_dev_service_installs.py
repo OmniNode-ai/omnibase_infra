@@ -59,6 +59,9 @@ from omnibase_infra.models.model_dev_lane_branch_install_records import (
 from omnibase_infra.models.model_dev_lane_branch_install_release import (
     ModelDevLaneBranchInstallRelease,
 )
+from omnibase_infra.models.model_dev_lane_service_install import (
+    ModelDevLaneServiceInstall,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +102,7 @@ class DevLaneRolledInstallStore(StoreDevLaneBranchInstall):
 
     def append_released(
         self,
-        install: ModelDevLaneBranchInstall,
+        install: ModelDevLaneBranchInstall | ModelDevLaneServiceInstall,
         release: ModelDevLaneBranchInstallRelease,
     ) -> None:
         raise DevLaneBranchInstallRefusedError(
