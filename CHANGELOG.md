@@ -1,3 +1,16 @@
+## v0.38.88 (2026-11-29)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.88 by the scheduled release train.
+- 4 release-relevant commit(s) merged since v0.38.87.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.87
+- fix: align identity checks and remove internal tags and tenant details (#6339)
+- feat: vendor node_projection_delegation 0070, the weekly delegation-quality view (#6315)
+- : bind AC1 to AC3 of the dev deploy agent ticket to lab readings (#6368)
+- [] Grant tenant_identity_writer SELECT on plan_entitlements and UPDATE (is_active, ended_at) on tenant_plans (#6366)
+
 ## v0.38.87 (2026-11-28)
 
 ### Release
