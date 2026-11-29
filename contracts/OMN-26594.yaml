@@ -58,7 +58,7 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: |-
-          docker inspect omninode-runtime >/dev/null && ! docker logs --since 15m omninode-runtime 2>&1 | grep -qE "Lazy start: contract .projection_metering_summary. did not start"
+          ssh -o BatchMode=yes -o ConnectTimeout=10 "${ONEX_RUNTIME_SSH_HOST:?}" 'docker inspect omninode-runtime >/dev/null && ! docker logs --since 15m omninode-runtime 2>&1 | grep -qE "Lazy start: contract .projection_metering_summary. did not start"'
         cwd: .
   - id: dod-omn26594-ac4
     description: 'AC4: the attach of a NO_LIVE_DISPATCHER contract returns, and an empty attach with no such exclusion still raises; the test file is absent at the merge base so the check fails there (must-fail control).'
@@ -85,7 +85,7 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: |-
-          docker inspect omninode-runtime >/dev/null && ! docker logs --since 15m omninode-runtime 2>&1 | grep -qE "contract .(node_projection_skill_executions|projection_llm_cost|node_projection_cost_by_repo). did not attach"
+          ssh -o BatchMode=yes -o ConnectTimeout=10 "${ONEX_RUNTIME_SSH_HOST:?}" 'docker inspect omninode-runtime >/dev/null && ! docker logs --since 15m omninode-runtime 2>&1 | grep -qE "contract .(node_projection_skill_executions|projection_llm_cost|node_projection_cost_by_repo). did not attach"'
         cwd: .
   - id: dod-omn26594-ac6
     description: 'AC6: the real node_runtime_manifest_reducer contract wires through the lazy transaction with the kernel dependency map and is refused without it; the test file is absent at the merge base so the check fails there (must-fail control).'
@@ -104,7 +104,16 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: |-
-          docker inspect omninode-runtime >/dev/null && ! docker logs --since 15m omninode-runtime 2>&1 | grep -qE "(HandlerDlqReplay|HandlerPostgresRuntimeManifestInsert) requires constructor parameters"
+          ssh -o BatchMode=yes -o ConnectTimeout=10 "${ONEX_RUNTIME_SSH_HOST:?}" 'docker inspect omninode-runtime >/dev/null && ! docker logs --since 15m omninode-runtime 2>&1 | grep -qE "(HandlerDlqReplay|HandlerPostgresRuntimeManifestInsert) requires constructor parameters"'
+        cwd: .
+  - id: dod-omn26594-runtime-probe-reaches-runtime-host
+    description: 'The three deploy probes ran docker inspect omninode-runtime on whichever lab host evaluated the Done gate, and failed with no such object on every host but the runtime host, so the Done write was refused with the dev log clean. Each probe now runs the same container check and log read on the runtime host through the ssh target ONEX_RUNTIME_SSH_HOST, which is required; the test fails on the contract where a probe ran locally.'
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_contract_omn26594_runtime_probe_reaches_runtime_host.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
   - id: dod-omn26594-integration-proof
     description: 'The real local database topology profile loads at boot and reaches wire_from_manifest through a real lazy-start transaction.'
