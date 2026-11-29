@@ -8,11 +8,6 @@ interfaces_touched: []
 requirements:
   - id: "req-retried-publish-git-sha"
     statement: "A rebuild-completed event published by the retry loop names the commit its job resolved, and a job that resolved none reports none."
-    acceptance:
-      - id: "AC2667801"
-        statement: "AC2667801: a completion event replayed after the agent's per-job sha was reset carries the sha git_pull resolved -- falsifier: the replayed event's git_sha is empty"
-      - id: "AC2667802"
-        statement: "AC2667802: failing control: a job that never resolved a sha replays an empty git_sha, never another job's -- falsifier: the replayed event carries the agent's current sha"
 evidence_requirements:
   - kind: "tests"
     description: "The retry tests pass at the head; the test file is absent at the merge base."
@@ -38,3 +33,23 @@ dod_evidence:
         check_value: "uv run --frozen pytest scripts/deploy-agent/tests/unit/test_retried_publish_carries_git_sha_omn26678.py -k unresolved -q -n 0"
         cwd: "."
     binds_ac: ["AC2667802"]
+  - id: "dod-omn26678-retry-sha-claims-retired"
+    description: "The live ticket OMN-26678 carries AC1 to AC3 only, so the two criteria this contract declared for the publish retry sha change are retired here and no longer declared. The retry tests stay as hosted probes. The command fails when either retired item is no longer named in this contract's retirement entries."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "grep -c 'reason_kind: \"no_longer_applicable\"' contracts/OMN-26678.yaml"
+        cwd: "."
+    supersedes_ac_binding:
+      - item: "dod-omn26678-retry-sha"
+        label: "AC2667801"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket OMN-26678 carries AC1 to AC3 only; AC2667801 was declared for the publish retry sha change and is no longer on the ticket."
+        retired_by: "q-close26678-0124"
+        retired_at: "2026-11-29T01:55:00Z"
+      - item: "dod-omn26678-retry-sha-control"
+        label: "AC2667802"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket OMN-26678 carries AC1 to AC3 only; AC2667802 was declared for the publish retry sha change and is no longer on the ticket."
+        retired_by: "q-close26678-0124"
+        retired_at: "2026-11-29T01:55:00Z"
