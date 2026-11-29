@@ -703,15 +703,27 @@ def _image_revision(
     )
 
 
+#: Docker keeps only the last five health check results of a container.
+_DOCKER_HEALTH_LOG_LIMIT = 5
+
+
 def _health_reading(state: Mapping[str, object]) -> dict[str, object]:
-    """Docker's health status and the end of the first passing check in its log (OMN-26703)."""
+    """Docker's health status and the end of the first passing check in its log (OMN-26703).
+
+    Docker retains the last five results only. When the log is full and its oldest result
+    passes, the first passing check may already have been dropped, so no first passing check
+    is read: a late reading is unread, never a wrong health time.
+    """
     health = state.get("Health")
     if not isinstance(health, dict):
         return {}
     sentinel = datetime(1, 1, 1, tzinfo=UTC)
     first: datetime | None = None
-    for entry in health.get("Log") or []:
+    log = health.get("Log") or []
+    for position, entry in enumerate(log):
         if isinstance(entry, dict) and entry.get("ExitCode") == 0:
+            if position == 0 and len(log) >= _DOCKER_HEALTH_LOG_LIMIT:
+                break
             stamp = docker_started_at(entry.get("End"), fallback=sentinel)
             if stamp.year >= _DOCKER_NEVER_STARTED_YEAR:
                 first = stamp
@@ -788,6 +800,10 @@ def read_container(
                 f"label=com.docker.compose.project={compose_project}",
                 "--filter",
                 f"label=com.docker.compose.service={service}",
+                # A hand-made container that copies the project and service labels (the
+                # 2026-11-27 q-tkt26709-cloud-health probe) is not the compose service's own.
+                "--filter",
+                "label=com.docker.compose.oneoff=False",
             ],
             capture_output=True,
             text=True,

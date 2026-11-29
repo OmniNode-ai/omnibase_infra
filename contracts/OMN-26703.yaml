@@ -111,3 +111,21 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_window_not_spent_by_fenced_command_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26703-ac3-health-reader-stray
+    description: >-
+      The dev container reader lists only the compose-managed container of the service (label oneoff=False), so an exited probe container that copies the project and service labels (q-tkt26709-cloud-health on the dev host) no longer makes the reader return no reading and publish no dev_build_health event. Known good: the stray plus the real container read as the real one, healthy. Known bad: two compose-managed containers of one service still read as none. A full five-result Docker health log whose oldest result passes names no first pass (health time unread, never a late wrong one); a young log and a full log that opens with a failure still name it.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_container_reading_stray_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-health-reader-integration-proof
+    description: The dev container reader, run through the real subprocess path against a docker executable on PATH that applies label filters, reads the compose-managed container and ignores the stray one. Only the local Done gate runs it, so it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_container_reader_real_subprocess_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
