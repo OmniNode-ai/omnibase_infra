@@ -187,7 +187,13 @@ def read_declared(state_dir: Path, legacy: Path | None) -> list[dict[str, object
 def declared_repos(state_dir: Path, legacy: Path | None) -> list[str]:
     """The repositories of the declared installs; none when unreadable."""
     try:
-        return sorted({str(i["repo"]) for i in read_declared(state_dir, legacy)})
+        declared = read_declared(state_dir, legacy)
+        services = _dicts(
+            (_records(state_dir / STORE_DIRNAME / RECORDS_FILE) or {}).get(
+                "service_installs"
+            )
+        )
+        return sorted({str(i["repo"]) for i in (*declared, *services)})
     except (OSError, ValueError, KeyError, TypeError):
         return []
 
@@ -321,6 +327,11 @@ def listing(state_dir: Path, legacy: Path | None) -> dict[str, object]:
     return {
         "read_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "declared": declared,
+        "declared_services": _dicts(
+            (_records(state_dir / STORE_DIRNAME / RECORDS_FILE) or {}).get(
+                "service_installs"
+            )
+        ),
         "last_check": status,
         "missing": [
             str(r.get("install_key"))

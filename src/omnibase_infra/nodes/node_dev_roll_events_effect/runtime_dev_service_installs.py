@@ -42,10 +42,10 @@ from omnibase_infra.handlers.handler_dev_lane_branch_install import (
     EXIT_OK,
     EXIT_REFUSED,
     DevLaneBranchInstallRefusedError,
-    DevLaneBranchInstallStore,
     HandlerDevLaneBranchInstall,
     Runner,
     Sleeper,
+    StoreDevLaneBranchInstall,
 )
 from omnibase_infra.models.model_dev_lane_branch_install import (
     ModelDevLaneBranchInstall,
@@ -63,7 +63,7 @@ from omnibase_infra.models.model_dev_lane_branch_install_release import (
 logger = logging.getLogger(__name__)
 
 
-class DevLaneRolledInstallStore(DevLaneBranchInstallStore):
+class DevLaneRolledInstallStore(StoreDevLaneBranchInstall):
     """A read-only view of the declared installs that name one service, unexpired.
 
     Each install is narrowed to that service, so the handler reads and writes that
