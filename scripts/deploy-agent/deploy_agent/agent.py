@@ -65,6 +65,7 @@ from deploy_agent.executor import (
     DevLaneMigrationPreflightError,
     EnumInstancePhase,
     VerificationFailedError,
+    _compose_file_args,
     active_deploy_lane,
     active_dev_instance,
     assert_prod_request_has_stability_digest,
@@ -1200,13 +1201,12 @@ class DeployAgent:
             sys.executable,
             BRANCH_INSTALL_ENTRY,
             command,
-            "--state-dir",
-            str(STATE_DIR),
+            f"--state-dir={STATE_DIR}",
             "--compose-project",
             lane_config_for(EnumRuntimeLane.DEV).compose_project,
+            *_compose_file_args(EnumRuntimeLane.DEV),
+            *(["--in-job"] if in_job else []),
         ]
-        if in_job:
-            argv.append("--in-job")
         if command in ("apply", "release-due"):
             for repository in _declared_branch_install_repos():
                 clone = (
@@ -1460,7 +1460,7 @@ class DeployAgent:
             return decision
         assert decision.followed_tag is not None  # FOLLOW names the tag
         assert decision.followed_tag_sha is not None
-        cmd = stability_follow_command(decision.followed_tag, repository)
+        cmd = stability_follow_command(decision.followed_tag, repository, STATE_DIR)
         if not self._idle_converge_gate_open(cmd.requested_by):
             return decision
         self._stability_follow_attempted.add(decision.followed_tag_sha)

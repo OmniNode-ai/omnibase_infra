@@ -110,6 +110,7 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "compaction_current_context": "omnimarket OMN-21090 (node_projection_compaction_current_context)",
     "demo_readiness_latest": "omnimarket OMN-19861 (node_projection_demo_readiness)",
     "ledger_line_citation": "omnimarket OMN-21947 (node_projection_work_ledger)",
+    "projection_delegation_quality_weekly": "omnimarket OMN-26623 (node_projection_delegation)",
     **dict.fromkeys(
         (
             "work_outcome_units",
@@ -131,6 +132,7 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "overlay_store_write": "omnimarket#6761 (node_projection_overlay_store)",
     "overlay_store_provenance": "omnimarket#6761 (node_projection_overlay_store)",
     "overlay_store_audit": "omnimarket#6761 (node_projection_overlay_store)",
+    "savings_priced_models": "omnimarket OMN-26444 (node_projection_metering_summary)",
 }
 
 _SKIP_REASON = (
