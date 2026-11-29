@@ -16,9 +16,9 @@ from omnibase_infra.enums.enum_dev_lane_branch_install_release_reason import (
 )
 from omnibase_infra.handlers import handler_dev_lane_branch_install as bi
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
-    DevLaneBranchInstallStore,
     HandlerDevLaneBranchInstall,
     Runner,
+    StoreDevLaneBranchInstall,
     git_merged_probe,
     register,
     release,
@@ -35,7 +35,7 @@ NOW = datetime(2026, 11, 27, 23, 0, tzinfo=UTC)
 
 
 def _declare(
-    tmp_path: Path, store: DevLaneBranchInstallStore, **kw: object
+    tmp_path: Path, store: StoreDevLaneBranchInstall, **kw: object
 ) -> ModelDevLaneBranchInstall:
     src = tmp_path / "h.py"
     src.write_bytes(b"# fix\n")
@@ -72,7 +72,7 @@ def _git(*, in_running: bool) -> Runner:
 def test_dev_lane_branch_install_no_pr_records_repo_branch_and_sha(
     tmp_path: Path,
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
 
     install = _declare(tmp_path, store)
 
@@ -117,13 +117,13 @@ def test_dev_lane_branch_install_no_pr_command_line_needs_no_pr_flag(
 
     env = {bi.ENV_AGENT_STATE_DIR: str(tmp_path / "state")}
     assert bi.main(argv, env=env) == bi.EXIT_OK
-    assert DevLaneBranchInstallStore(tmp_path / "state").load().installs[0].pr is None
+    assert StoreDevLaneBranchInstall(tmp_path / "state").load().installs[0].pr is None
 
 
 def test_dev_lane_branch_install_removed_on_roll_when_build_contains_the_sha(
     tmp_path: Path,
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store)
     probe = git_merged_probe(
         lambda repo: Path("/clone") / repo,
@@ -150,7 +150,7 @@ def test_dev_lane_branch_install_removed_on_roll_when_build_contains_the_sha(
 def test_dev_lane_branch_install_removed_on_roll_keeps_it_while_build_lacks_sha(
     tmp_path: Path,
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store)
     probe = git_merged_probe(
         lambda repo: Path("/clone") / repo,
@@ -168,7 +168,7 @@ def test_dev_lane_branch_install_removed_on_roll_keeps_it_while_build_lacks_sha(
 def test_dev_lane_branch_install_removed_on_roll_operator_release_by_key(
     tmp_path: Path,
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     install = _declare(tmp_path, store)
 
     dropped = release(

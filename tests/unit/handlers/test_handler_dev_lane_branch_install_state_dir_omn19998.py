@@ -15,7 +15,7 @@ import pytest
 
 from omnibase_infra.handlers import handler_dev_lane_branch_install as bi
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
-    DevLaneBranchInstallStore,
+    StoreDevLaneBranchInstall,
 )
 
 pytestmark = pytest.mark.unit
@@ -86,14 +86,14 @@ def test_register_with_the_agents_state_dir_is_written_where_the_agent_reads(
     src: Path, agent_dir: Path
 ) -> None:
     assert bi.main(_argv(src, agent_dir), env=_env(agent_dir)) == bi.EXIT_OK
-    assert len(DevLaneBranchInstallStore(agent_dir).load().installs) == 1
+    assert len(StoreDevLaneBranchInstall(agent_dir).load().installs) == 1
 
 
 def test_register_without_state_dir_resolves_the_agents_declared_one(
     src: Path, agent_dir: Path
 ) -> None:
     assert bi.main(_argv(src, None), env=_env(agent_dir)) == bi.EXIT_OK
-    assert len(DevLaneBranchInstallStore(agent_dir).load().installs) == 1
+    assert len(StoreDevLaneBranchInstall(agent_dir).load().installs) == 1
 
 
 def test_declared_dir_is_read_from_the_installed_unit_when_env_names_none(
@@ -108,7 +108,7 @@ def test_declared_dir_is_read_from_the_installed_unit_when_env_names_none(
     code = bi.main(_argv(src, None), env={}, unit_file=unit)
 
     assert code == bi.EXIT_OK
-    assert len(DevLaneBranchInstallStore(agent_dir).load().installs) == 1
+    assert len(StoreDevLaneBranchInstall(agent_dir).load().installs) == 1
 
 
 def test_register_refuses_when_no_declared_state_dir_resolves(
@@ -128,7 +128,7 @@ def test_release_still_reaches_a_nested_orphan_store(
     tmp_path: Path, src: Path, agent_dir: Path
 ) -> None:
     nested = agent_dir / "branch-installs"
-    store = DevLaneBranchInstallStore(nested)
+    store = StoreDevLaneBranchInstall(nested)
     from datetime import UTC, datetime, timedelta
 
     now = datetime.now(UTC)

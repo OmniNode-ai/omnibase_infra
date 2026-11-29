@@ -15,12 +15,10 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
-STORE_DIRNAME = "branch-installs"
-
-
-class DevLaneBranchInstallRefusedError(Exception):
-    """A condition under which nothing is written or copied; the message names it."""
-
+from omnibase_infra.handlers.store_dev_lane_install import (
+    STORE_DIRNAME,
+    DevLaneBranchInstallRefusedError,
+)
 
 #: The deploy agent's own declaration of the directory it reads its store from (OMN-19998).
 ENV_AGENT_STATE_DIR = "DEPLOY_AGENT_STATE_DIR"
@@ -83,12 +81,27 @@ def build_parser() -> argparse.ArgumentParser:
         description="Declare, check, apply and release dev-lane branch installs.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("register", "release", "list", "check", "apply", "release-due"):
+    for name in (
+        "register",
+        "register-service",
+        "release",
+        "list",
+        "check",
+        "apply",
+        "release-due",
+    ):
         p = sub.add_parser(name)
         # A register may omit it: the agent's declared state dir is then used.
         p.add_argument("--state-dir", required=name != "register", type=Path)
         if name in ("check", "apply", "release-due"):
             p.add_argument("--compose-project", required=True)
+            p.add_argument(
+                "-f",
+                "--compose-file",
+                action="append",
+                default=[],
+                help="a compose file of the lane, in the order the lane passes them",
+            )
         if name in ("apply", "release-due"):
             p.add_argument(
                 "--clone", action="append", default=[], help="REPO=PATH of a clone"
@@ -115,6 +128,27 @@ def build_parser() -> argparse.ArgumentParser:
     reg.add_argument("--no-restart", action="store_true")
     reg.add_argument("--replace", action="store_true")
     reg.add_argument("--compose-project", help="apply at once to this project")
+    svc = sub.choices["register-service"]
+    svc.add_argument("--lane", required=True)
+    svc.add_argument("--id", dest="install_id")
+    svc.add_argument("--repo", required=True)
+    svc.add_argument("--pr", type=int)
+    svc.add_argument("--branch", required=True)
+    svc.add_argument("--head", required=True)
+    svc.add_argument("--ticket", required=True)
+    svc.add_argument("--registered-by", required=True)
+    svc.add_argument("--service", required=True)
+    svc.add_argument(
+        "--compose-path",
+        required=True,
+        help="the compose file's path in the repository",
+    )
+    svc.add_argument(
+        "--compose-source", required=True, type=Path, help="local copy of that file"
+    )
+    svc.add_argument("--expect-sha256")
+    svc.add_argument("--expires-in-hours", required=True, type=float)
+    svc.add_argument("--replace", action="store_true")
     rel = sub.choices["release"]
     rel.add_argument("--id", required=True, dest="install_id")
     rel.add_argument("--reason", required=True)
@@ -124,8 +158,6 @@ def build_parser() -> argparse.ArgumentParser:
 __all__ = [
     "DEV_AGENT_UNIT",
     "ENV_AGENT_STATE_DIR",
-    "STORE_DIRNAME",
-    "DevLaneBranchInstallRefusedError",
     "build_parser",
     "register_state_dir",
 ]
