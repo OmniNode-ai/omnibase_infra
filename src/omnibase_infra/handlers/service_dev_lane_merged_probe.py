@@ -20,15 +20,16 @@ from omnibase_infra.models.model_dev_lane_branch_install import (
     COMMIT_PATTERN,
     ModelDevLaneBranchInstall,
 )
-from omnibase_infra.models.model_dev_lane_service_install import (
-    ModelDevLaneServiceInstall,
+from omnibase_infra.models.model_dev_lane_compose_install import (
+    ModelDevLaneComposeInstall,
+)
+from omnibase_infra.protocols.protocol_dev_lane_install_record import (
+    ProtocolDevLaneInstallRecord,
 )
 
 #: ``None`` while the install's PR is not merged into what the lane runs;
 #: otherwise the evidence, for the release line.
-MergedProbe = Callable[
-    [ModelDevLaneBranchInstall | ModelDevLaneServiceInstall], str | None
-]
+MergedProbe = Callable[[ProtocolDevLaneInstallRecord], str | None]
 #: How many commits of a repository's dev branch are searched for a squash merge.
 MERGE_SEARCH_DEPTH = 3000
 DEV_BRANCH_REF = "origin/dev"
@@ -50,7 +51,7 @@ def git_merged_probe(
     runner: Runner = run or DEFAULT_RUN
 
     def probe(
-        install: ModelDevLaneBranchInstall | ModelDevLaneServiceInstall,
+        install: ProtocolDevLaneInstallRecord,
     ) -> str | None:
         clone = clone_for(install.repo)
         running = running_ref_for(install.repo)
@@ -88,7 +89,7 @@ def _merge_commit(
     runner: Runner,
     clone: Path,
     dev_ref: str,
-    install: ModelDevLaneBranchInstall | ModelDevLaneServiceInstall,
+    install: ProtocolDevLaneInstallRecord,
 ) -> str | None:
     suffix = f"(#{install.pr})"
     try:

@@ -38,14 +38,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
+    DevLaneBranchInstallRefusedError,
+    HandlerDevLaneBranchInstall,
+    StoreDevLaneBranchInstall,
+)
+from omnibase_infra.handlers.store_dev_lane_install import (
     EXIT_NOT_WHOLE,
     EXIT_OK,
     EXIT_REFUSED,
-    DevLaneBranchInstallRefusedError,
-    HandlerDevLaneBranchInstall,
     Runner,
     Sleeper,
-    StoreDevLaneBranchInstall,
 )
 from omnibase_infra.models.model_dev_lane_branch_install import (
     ModelDevLaneBranchInstall,
@@ -59,8 +61,11 @@ from omnibase_infra.models.model_dev_lane_branch_install_records import (
 from omnibase_infra.models.model_dev_lane_branch_install_release import (
     ModelDevLaneBranchInstallRelease,
 )
-from omnibase_infra.models.model_dev_lane_service_install import (
-    ModelDevLaneServiceInstall,
+from omnibase_infra.models.model_dev_lane_compose_install import (
+    ModelDevLaneComposeInstall,
+)
+from omnibase_infra.protocols.protocol_dev_lane_install_record import (
+    ProtocolDevLaneInstallRecord,
 )
 
 logger = logging.getLogger(__name__)
@@ -102,7 +107,7 @@ class DevLaneRolledInstallStore(StoreDevLaneBranchInstall):
 
     def append_released(
         self,
-        install: ModelDevLaneBranchInstall | ModelDevLaneServiceInstall,
+        install: ProtocolDevLaneInstallRecord,
         release: ModelDevLaneBranchInstallRelease,
     ) -> None:
         raise DevLaneBranchInstallRefusedError(

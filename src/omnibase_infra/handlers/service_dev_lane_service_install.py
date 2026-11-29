@@ -36,7 +36,6 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
 
 from omnibase_infra.enums.enum_dev_lane_branch_install_file_state import (
     EnumDevLaneBranchInstallFileState,
@@ -66,33 +65,18 @@ from omnibase_infra.models.model_dev_lane_branch_install_readback import (
 from omnibase_infra.models.model_dev_lane_branch_install_release import (
     ModelDevLaneBranchInstallRelease,
 )
-from omnibase_infra.models.model_dev_lane_service_install import (
-    ModelDevLaneServiceInstall,
+from omnibase_infra.models.model_dev_lane_compose_install import (
+    ModelDevLaneComposeInstall,
+)
+from omnibase_infra.protocols.protocol_service_commands import ProtocolServiceCommands
+from omnibase_infra.protocols.protocol_service_containers import (
+    ProtocolServiceContainers,
 )
 
 logger = logging.getLogger(__name__)
 
 #: The key a service install's rows are kept under: install id, service, compose path.
 ServiceKey = tuple[str, str, str]
-
-
-class ProtocolServiceContainers(Protocol):
-    """Reads the running containers of one compose service."""
-
-    def containers(self, service: str) -> tuple[list[str], str]: ...
-
-
-class ProtocolServiceCommands(Protocol):
-    """Runs one argv and waits for a container to be healthy."""
-
-    blobs: DevLaneBranchInstallBlobs
-    last_error: str
-
-    def cmd_ok(
-        self, argv: Sequence[str], timeout: float = ...
-    ) -> subprocess.CompletedProcess[str] | None: ...
-
-    def await_running(self, container: str) -> bool: ...
 
 
 def register_service(
@@ -113,7 +97,7 @@ def register_service(
     replace: bool = False,
     expected_sha256: str | None = None,
     now: datetime | None = None,
-) -> ModelDevLaneServiceInstall:
+) -> ModelDevLaneComposeInstall:
     """Declare one compose service by the branch's compose file, keeping its bytes.
 
     ``compose_path`` is the file's path in the repository at ``head``;
@@ -145,7 +129,7 @@ def register_service(
             f"{expected_sha256[:12]}"
         )
     try:
-        install = ModelDevLaneServiceInstall(
+        install = ModelDevLaneComposeInstall(
             id=install_id,
             repo=repo,
             pr=pr,
@@ -206,7 +190,7 @@ class ServiceDevLaneInstalls:
         self._writer = writer
 
     def readback(
-        self, install: ModelDevLaneServiceInstall
+        self, install: ModelDevLaneComposeInstall
     ) -> ModelDevLaneBranchInstallReadback:
         """Whether the declared service has its one running container."""
         ids, why = self._reader.containers(install.service)
@@ -236,7 +220,7 @@ class ServiceDevLaneInstalls:
         )
 
     def compose_argv(
-        self, install: ModelDevLaneServiceInstall, verb: Sequence[str]
+        self, install: ModelDevLaneComposeInstall, verb: Sequence[str]
     ) -> tuple[list[str], str]:
         """``docker compose`` over the lane's files with the pinned file in place of its twin.
 
@@ -274,7 +258,7 @@ class ServiceDevLaneInstalls:
             argv += ["-f", path]
         return [*argv, *verb], ""
 
-    def _run(self, install: ModelDevLaneServiceInstall, verb: Sequence[str]) -> str:
+    def _run(self, install: ModelDevLaneComposeInstall, verb: Sequence[str]) -> str:
         argv, problem = self.compose_argv(install, verb)
         if problem:
             return problem
@@ -282,7 +266,7 @@ class ServiceDevLaneInstalls:
             return self._writer.last_error or f"docker compose {verb[0]} failed"
         return ""
 
-    def start(self, install: ModelDevLaneServiceInstall) -> str:
+    def start(self, install: ModelDevLaneComposeInstall) -> str:
         """Start only the declared service from the pinned file; "" when it is running healthy."""
         problem = self._run(install, ("up", "-d", "--no-deps", install.service))
         if problem:
@@ -294,7 +278,7 @@ class ServiceDevLaneInstalls:
             return "container not running and healthy after compose up"
         return ""
 
-    def remove(self, install: ModelDevLaneServiceInstall) -> bool:
+    def remove(self, install: ModelDevLaneComposeInstall) -> bool:
         """Remove an expired service's container; False keeps the record so the next pass retries."""
         ids, why = self._reader.containers(install.service)
         if not ids and why.startswith("0 running"):
@@ -313,7 +297,7 @@ class ServiceDevLaneInstalls:
 
     def final(
         self,
-        install: ModelDevLaneServiceInstall,
+        install: ModelDevLaneComposeInstall,
         was: Mapping[ServiceKey, EnumDevLaneBranchInstallFileState],
         failed: Mapping[ServiceKey, str],
     ) -> ModelDevLaneBranchInstallReadback:

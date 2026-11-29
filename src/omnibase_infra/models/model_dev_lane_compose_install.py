@@ -19,7 +19,7 @@ _SERVICE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 _RELATIVE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$")
 
 
-class ModelDevLaneServiceInstall(BaseModel):
+class ModelDevLaneComposeInstall(BaseModel):
     """A compose service the dev lane runs before its change merges.
 
     The record names the branch's compose file by sha256 (its bytes are kept beside
@@ -75,13 +75,6 @@ class ModelDevLaneServiceInstall(BaseModel):
             raise ValueError("ticket must look like OMN-123")
         return value
 
-    @field_validator("registered_by")
-    @classmethod
-    def _lane_shape(cls, value: str) -> str:
-        if not _SERVICE.match(value):
-            raise ValueError("registered_by must be a lane token")
-        return value
-
     @field_validator("head")
     @classmethod
     def _head_sha(cls, value: str) -> str:
@@ -89,11 +82,11 @@ class ModelDevLaneServiceInstall(BaseModel):
             raise ValueError("head must be a full 40 character commit sha")
         return value
 
-    @field_validator("service")
+    @field_validator("registered_by", "service")
     @classmethod
-    def _service_shape(cls, value: str) -> str:
+    def _token_shape(cls, value: str) -> str:
         if not _SERVICE.match(value):
-            raise ValueError("service must be a compose service name")
+            raise ValueError("registered_by and service must be name tokens")
         return value
 
     @field_validator("compose_path")

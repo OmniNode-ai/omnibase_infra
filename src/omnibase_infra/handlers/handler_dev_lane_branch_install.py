@@ -171,10 +171,13 @@ from omnibase_infra.models.model_dev_lane_branch_install_records import (
 from omnibase_infra.models.model_dev_lane_branch_install_release import (
     ModelDevLaneBranchInstallRelease,
 )
-from omnibase_infra.models.model_dev_lane_service_install import (
-    ModelDevLaneServiceInstall,
+from omnibase_infra.models.model_dev_lane_compose_install import (
+    ModelDevLaneComposeInstall,
 )
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
+from omnibase_infra.protocols.protocol_dev_lane_install_record import (
+    ProtocolDevLaneInstallRecord,
+)
 from omnibase_infra.utils import util_error_sanitization as sanitize
 
 logger = logging.getLogger(__name__)
@@ -322,7 +325,7 @@ def release(
     when = (now or datetime.now(UTC)).astimezone(UTC)
     with store.locked():
         records = store.load()
-        install: ModelDevLaneBranchInstall | ModelDevLaneServiceInstall | None = next(
+        install: ProtocolDevLaneInstallRecord | None = next(
             (i for i in records.installs if i.id == install_id), None
         ) or next((s for s in records.service_installs if s.id == install_id), None)
         if install is None:
@@ -588,7 +591,7 @@ class HandlerDevLaneBranchInstall:
         now = self._clock()
         out: list[ModelDevLaneBranchInstallRelease] = []
         records = self.store.load()
-        declared: tuple[ModelDevLaneBranchInstall | ModelDevLaneServiceInstall, ...] = (
+        declared: tuple[ProtocolDevLaneInstallRecord, ...] = (
             *records.installs,
             *records.service_installs,
         )
@@ -604,7 +607,7 @@ class HandlerDevLaneBranchInstall:
             if evidence is None:
                 continue
             if (
-                isinstance(install, ModelDevLaneServiceInstall)
+                isinstance(install, ModelDevLaneComposeInstall)
                 and reason is EnumDevLaneBranchInstallReleaseReason.EXPIRED
                 and not self._services().remove(install)
             ):
@@ -627,28 +630,11 @@ class HandlerDevLaneBranchInstall:
             self.compose_project, self._compose_files, self._reader, self._writer
         )
 
-    def _start_service(
-        self,
-        install: ModelDevLaneServiceInstall,
-        was: dict[ServiceKey, EnumDevLaneBranchInstallFileState],
-        failed: dict[ServiceKey, str],
-    ) -> None:
-        """Start a declared service that has no running container (OMN-19998)."""
-        services = self._services()
-        before = services.readback(install)
-        if before.state is EnumDevLaneBranchInstallState.PRESENT:
-            return
-        report_one(before)
-        key = (install.id, install.service, install.compose_path)
-        was[key] = before.files[0].state
-        if problem := services.start(install):
-            failed[key] = problem
-
     def _due_for_release(self) -> bool:
         now = self._clock()
         probe = self._merged_probe
         records = self.store.load()
-        declared: tuple[ModelDevLaneBranchInstall | ModelDevLaneServiceInstall, ...] = (
+        declared: tuple[ProtocolDevLaneInstallRecord, ...] = (
             *records.installs,
             *records.service_installs,
         )
@@ -718,7 +704,14 @@ class HandlerDevLaneBranchInstall:
                 restarted.append(container)
         service_installs = self.store.load().service_installs
         for service in service_installs:
-            self._start_service(service, was, failed)
+            before = self._services().readback(service)
+            if before.state is EnumDevLaneBranchInstallState.PRESENT:
+                continue
+            report_one(before)
+            key = (service.id, service.service, service.compose_path)
+            was[key] = before.files[0].state
+            if problem := self._services().start(service):
+                failed[key] = problem
         final = (
             *(self._final_readback(install, was, failed) for install in installs),
             *(self._services().final(s, was, failed) for s in service_installs),
