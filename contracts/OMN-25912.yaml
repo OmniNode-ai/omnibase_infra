@@ -44,7 +44,16 @@ dod_evidence:
       - AC2
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers -q --no-cov -n 0 -p no:randomly -k recreate_window
+        check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_window_omn25912.py -q --no-cov -n 0 -p no:randomly -k recreate_window
+        cwd: .
+  - id: dod-omn25912-ac2-window-requester
+    description: The requester cases of the recreate window (a pinned fix asks for an immediate recreate, any other requester waits for the window) run from their own test file, so no single hosted check collects the whole tests/unit/handlers directory and runs near the 30 s check ceiling (dod-omn25912-ac2-window took 28 s of it in a hosted run on 2026-11-29).
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_window_requester_omn26106.py -q --no-cov -n 0 -p no:randomly -k recreate_window
         cwd: .
   - id: dod-omn25912-ac3-regression
     description: The regression from the recorded starts passes on the branch and fails at the merge base, where the handler does not exist.
@@ -62,7 +71,7 @@ dod_evidence:
       - AC4
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers -q --no-cov -n 0 -p no:randomly -k recreate_announce
+        check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_announce_omn25912.py -q --no-cov -n 0 -p no:randomly -k recreate_announce
         cwd: .
   - id: dod-omn25912-ac5-integrated
     description: The integrated proof reads the dev lane's deploy agent job records on h201 for the last three hours and fails when any hour holds two recreates; the on-the-hour start and the announcement before each are read from the agent journal and the announcement topic in the lane's TERMINAL. It needs the host, so it binds no criterion and the local Done gate runs it.
