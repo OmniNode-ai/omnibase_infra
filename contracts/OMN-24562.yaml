@@ -119,6 +119,11 @@ requirements:
     acceptance:
       - id: AC33
         statement: 'AC33: admit_open_pr refuses a different pull request, another head of the pinned pull request and a declaration with no live pin on the stability lane, admits the pin''s own, and does not read the dev lane -- falsifier: scripts/deploy-agent/tests/unit/test_stability_follow_builds_pinned_head_omn24562.py fails at the merge base'
+  - id: req-omn24562-stability-consumers-sasl
+    statement: The stability overlay gives agent-actions-consumer and skill-lifecycle-consumer SASL client settings and a principal of their own, with a grant in the principal one-shot, as the other ten stability Kafka clients have.
+    acceptance:
+      - id: AC40
+        statement: 'AC40: both consumers are in the stability client set and the overlay declares each one''s principal, grant and fail-closed password reference -- falsifier: uv run --frozen pytest tests/unit/docker/test_stability_sasl_omn25927.py -q -n 0 --no-cov fails with either consumer removed from the overlay'
 evidence_requirements:
   - kind: tests
     description: The alarm row tests and the job reading tests.
@@ -432,4 +437,13 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_stability_follow_open_pr_pin_omn24562.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac40-stability-consumers-sasl
+    description: The stability client list test covers both consumers and the overlay satisfies it.
+    source: manual
+    binds_ac:
+      - AC40
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_stability_sasl_omn25927.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
