@@ -347,7 +347,7 @@ class ServiceHealth(MixinSharedListener):
         self._version: str = version
 
         # Server state
-        self._http_mounts = AsgiMounts()
+        self._http_mounts = AsgiMounts(container)
         self._mount_task: asyncio.Task[None] | None = None
         self._app: web.Application | None = None
         self._runner: web.AppRunner | None = None
