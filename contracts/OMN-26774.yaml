@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26774"
+title: "Dev settings store Valkey: its own container, noeviction, persistence, named volume"
+summary: >-
+  Declares settings-store-valkey in the dev-lane compose overlay (own container, named volume, maxmemory-policy noeviction, append-only persistence, port 16380), fences it in the other lanes that layer the dev-lane overlay, and lists it as a stack-shape dependency with its command allowlisted.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn26774-settings-store-valkey"
+    statement: "The dev settings store has a Valkey of its own that never evicts and keeps its data across a restart."
+    acceptance:
+      - id: "AC4"
+        statement: >-
+          AC4: the dev compose declares a settings store Valkey with its own container, a named volume, maxmemory-policy noeviction and persistence on, and the lanes that layer the dev overlay fence it -- falsifier: a test reads the compose files and fails when the policy is allkeys-lru, the volume or container is the shared Valkey's, or a layering lane does not fence it
+evidence_requirements:
+  - kind: "tests"
+    description: "The compose declaration, its fences and the stack-shape entries."
+    command: "uv run --frozen pytest tests/ci/test_dev_settings_store_valkey_omn26774.py tests/unit/validation/test_checker_stack_shape.py tests/unit/docker/test_allowed_commands.py -q -n 0 --no-cov"
+dod_evidence:
+  - id: "dod-omn26774-ac4-settings-store-valkey-declared"
+    description: "The dev-lane overlay declares settings-store-valkey with noeviction, append-only persistence, its own container and volume and port 16380; the other lanes that layer the dev-lane overlay fence it; stack_shape lists it and allowlists its command."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_dev_settings_store_valkey_omn26774.py -q -n 0 --no-cov"
+        cwd: "."
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/validation/test_checker_stack_shape.py tests/unit/docker/test_allowed_commands.py -q -n 0 --no-cov"
+        cwd: "."
