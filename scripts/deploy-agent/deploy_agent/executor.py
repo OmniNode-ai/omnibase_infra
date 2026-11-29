@@ -3581,9 +3581,10 @@ class DeployExecutor:
             )
             return
 
+        timeout = 60
         # OMN-23039: a live code-ref pin names the branch whose code this agent loads.
         branch = load_dev_boot_guard(_CODE_REF_PIN_MODULE).followed_branch(
-            load_tracking_ref_from_env(), os.environ, boundary.value
+            load_tracking_ref_from_env(), os.environ, boundary.value, _run, timeout
         )
 
         # The identity of the code THIS process imported, recorded at startup
@@ -3602,7 +3603,6 @@ class DeployExecutor:
 
         remote_ref = f"origin/{branch}"
         agent_dir = os.environ.get("DEPLOY_AGENT_DIR", DEPLOY_AGENT_DIR)
-        timeout = 60
 
         # Discard a job's rewrite of the known TRACKED byproducts BEFORE the dirty-check, one
         # dirty path at a time, so it never blocks the pull below (OMN-19376). The ":/<path>"

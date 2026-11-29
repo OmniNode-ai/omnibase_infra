@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import tempfile
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ENV_STATE_DIR = "DEPLOY_AGENT_STATE_DIR"
+ENV_AGENT_DIR = "DEPLOY_AGENT_DIR"
 PIN_FILE_NAME = "code-ref-pin.json"
 
 
@@ -177,10 +179,70 @@ class HandlerDevLaneCodeRefPin:
         return release_pin(state_dir)
 
 
+def release_landed_pin(
+    state_dir: Path,
+    tracking_branch: str,
+    git: Callable[[list[str]], tuple[int, str]],
+    *,
+    clock: Callable[[], datetime] | None = None,
+) -> bool:
+    """Release the live pin when its pull request has landed on the tracking ref (OMN-26703).
+
+    A pin keeps the agent on a branch so a fix runs before its merge. Once the pull
+    request has merged the branch has done its work, yet the record outlived the merge
+    until its expiry and kept the agent off ``dev`` head: after #6393 squash-merged the
+    agent never ran the merged observer fix of #6406. ``git`` runs one git command in
+    the agent's clone and returns ``(exit code, stdout)``.
+
+    The pull request has landed when the pinned head is contained in
+    ``origin/<tracking_branch>`` or a commit there has a subject ending ``(#<pr>)``
+    (this repository squash-merges, which leaves no ancestry). A fetch or git failure
+    keeps the pin: an unreadable answer must not move the code the agent loads.
+    Returns whether a pin was released.
+    """
+    pin = read_active_pin(state_dir, (clock or (lambda: datetime.now(UTC)))())
+    if pin is None:
+        return False
+    remote_ref = f"origin/{tracking_branch}"
+    code, _ = git(["fetch", "origin", tracking_branch])
+    if code != 0:
+        return False
+    contained, _ = git(["merge-base", "--is-ancestor", pin.head, remote_ref])
+    landed = contained == 0
+    if not landed:
+        code, subjects = git(
+            [
+                "log",
+                remote_ref,
+                "--fixed-strings",
+                f"--grep=(#{pin.pr})",
+                "--format=%s",
+                "-n",
+                "50",
+            ]
+        )
+        landed = code == 0 and any(
+            subject.rstrip().endswith(f"(#{pin.pr})")
+            for subject in subjects.splitlines()
+        )
+    if not landed:
+        return False
+    release_pin(state_dir)
+    logger.info(
+        "code-ref pin for %s released: pr=%s landed on %s",
+        pin.branch,
+        pin.pr,
+        remote_ref,
+    )
+    return True
+
+
 def followed_branch(
     tracking_branch: str,
     env: Mapping[str, str],
     boundary: str,
+    run: Callable[[list[str], int], subprocess.CompletedProcess[str]] | None = None,
+    timeout: int = 0,
     *,
     clock: Callable[[], datetime] | None = None,
 ) -> str:
@@ -188,12 +250,24 @@ def followed_branch(
 
     ``env`` is the agent's process environment, injected; the state directory is
     ``DEPLOY_AGENT_STATE_DIR``, which the unit declares. A unit that declares none has
-    no pin.
+    no pin. A live pin whose pull request has landed on the tracking ref is released
+    first (:func:`release_landed_pin`, OMN-26703), reading the clone named by
+    ``DEPLOY_AGENT_DIR`` through ``run(command, timeout)``, the caller's bounded
+    subprocess runner; without ``run`` no landing is judged.
     """
     state_dir = env.get(ENV_STATE_DIR, "").strip()
     if not state_dir:
         return tracking_branch
-    pin = read_active_pin(Path(state_dir), (clock or (lambda: datetime.now(UTC)))())
+    now = (clock or (lambda: datetime.now(UTC)))()
+    agent_dir = env.get(ENV_AGENT_DIR, "").strip()
+    if agent_dir and run is not None:
+
+        def git(args: list[str]) -> tuple[int, str]:
+            done = run(["git", "-C", agent_dir, *args], timeout)
+            return done.returncode, done.stdout
+
+        release_landed_pin(Path(state_dir), tracking_branch, git, clock=lambda: now)
+    pin = read_active_pin(Path(state_dir), now)
     if pin is None:
         return tracking_branch
     logger.info(

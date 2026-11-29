@@ -129,3 +129,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_dev_container_reader_real_subprocess_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26703-ac3-merged-pin-released
+    description: >-
+      A code-ref pin whose pull request has landed on the tracking ref is released at the next self-update, so the dev deploy agent returns to dev head instead of staying on the merged branch until the pin expires (pin of omnibase_infra#6393 held the omni-201 agent off the merged observer fix of #6406). Known good: a pin whose pull request landed as a squash subject ending (#PR), or whose head is contained in the tracking ref, is released and the clone returns to dev. Known bad: a pin whose pull request has not landed stays and the clone stays on the pinned branch.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_omn23039.py -k Merged -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
