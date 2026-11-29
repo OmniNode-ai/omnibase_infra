@@ -1309,3 +1309,101 @@ async def test_reply_consumer_authenticates_as_the_bound_lane_transport(
     assert consumer_kwargs["security_protocol"] == "SASL_PLAINTEXT"
     assert consumer_kwargs["sasl_mechanism"] == "SCRAM-SHA-256"
     assert consumer_kwargs["sasl_plain_username"] == "dev-cli-host"
+
+
+@pytest.mark.unit
+async def test_enveloped_request_only_accepts_its_tenants_typed_reply(
+    wiring: RequestResponseWiring,
+    mock_event_bus: MagicMock,
+    request_response_config: ModelRequestResponseConfig,
+) -> None:
+    from pydantic import BaseModel
+
+    from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
+    from omnibase_infra.runtime.request_response_wiring import (
+        RequestResponseInstanceState,
+    )
+
+    class Command(BaseModel):
+        prompt: str
+
+    class Reply(BaseModel):
+        answer: str
+
+    route = request_response_config.instances[0]
+    instance = RequestResponseInstanceState(
+        name=route.name,
+        request_topic=route.request_topic,
+        completed_topic=route.reply_topics.completed,
+        failed_topic=route.reply_topics.failed,
+        timeout_seconds=route.timeout_seconds,
+        correlation_config=ModelCorrelationConfig(),
+        consumer_group="test.group",
+    )
+    wiring._instances[route.name] = instance
+    correlation_id = uuid4()
+    envelope = ModelEventEnvelope[Command](
+        payload=Command(prompt="a test prompt"),
+        tenant_id="tenant-a",
+        correlation_id=correlation_id,
+        source_tool="test-tool",
+    )
+
+    async def publish(**message: object) -> None:
+        assert message["topic"] == route.request_topic
+        assert message["key"] == str(correlation_id).encode()
+        assert (
+            ModelEventEnvelope[Command].model_validate_json(message["value"])
+            == envelope
+        )
+
+        async def reply(topic: str, tenant: str | None, answer: str) -> None:
+            body = ModelEventEnvelope[Reply](
+                payload=Reply(answer=answer),
+                tenant_id=tenant,
+                correlation_id=correlation_id,
+            )
+            record = MagicMock(topic=topic, value=body.model_dump_json().encode())
+            await wiring._handle_response_message(instance, record)
+
+        await reply(instance.completed_topic, None, "missing tenant")
+        await reply(instance.failed_topic, "tenant-b", "sibling fault")
+        await reply(instance.completed_topic, "tenant-b", "sibling answer")
+        await reply(instance.completed_topic, "tenant-a", "matching answer")
+
+    mock_event_bus.publish.side_effect = publish
+    result = await wiring.send_enveloped_request(route.name, envelope, Reply)
+    assert result.answer == "matching answer"
+    assert instance.pending == {}
+    assert wiring._circuit_breaker_failures == 0
+
+
+@pytest.mark.unit
+async def test_unwire_refuses_pending_calls_and_preserves_other_routes(
+    wiring: RequestResponseWiring,
+    request_response_config_multiple: ModelRequestResponseConfig,
+) -> None:
+    from omnibase_infra.runtime.request_response_wiring import (
+        RequestResponseInstanceState,
+    )
+
+    for route in request_response_config_multiple.instances:
+        wiring._instances[route.name] = RequestResponseInstanceState(
+            name=route.name,
+            request_topic=route.request_topic,
+            completed_topic=route.reply_topics.completed,
+            failed_topic=route.reply_topics.failed,
+            timeout_seconds=route.timeout_seconds,
+            correlation_config=ModelCorrelationConfig(),
+            consumer_group="test.group",
+        )
+    pending: asyncio.Future[dict[str, object]] = (
+        asyncio.get_running_loop().create_future()
+    )
+    wiring._instances["routing"].pending[str(uuid4())] = pending
+
+    await wiring.unwire_request_response("routing")
+    assert set(wiring._instances) == {"analysis"}
+    with pytest.raises(RuntimeError, match=r"routing.*cleaned up"):
+        await pending
+    await wiring.unwire_request_response("routing")

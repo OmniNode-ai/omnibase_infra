@@ -24,8 +24,10 @@ class ModelHttpMount(BaseModel):
           path_prefix: "/api/v1"
           max_body_bytes: 1048576
 
-    The runtime calls ``factory`` with no arguments, expects an ASGI3 application
-    back, runs its lifespan, and serves every request whose path is
+    The factory returns an ASGI3 application. With ``inject_dependencies: true``,
+    it receives the node's ``ModelResolvedDependencies`` at startup. Otherwise
+    it takes no arguments. The runtime runs the application's lifespan and
+    serves every request whose path is
     ``path_prefix`` or below it on the runtime's existing HTTP port. The
     application sees the request path unchanged and an empty ``root_path``, so
     an application that already owns absolute routes keeps them.
@@ -40,8 +42,13 @@ class ModelHttpMount(BaseModel):
         ...,
         description=(
             "ASGI application factory as '<module>:<callable>', resolved by import "
-            "and called with no arguments (the uvicorn --factory form)."
+            "and called with no arguments unless inject_dependencies is set."
         ),
+    )
+    inject_dependencies: bool = Field(
+        default=False,
+        strict=True,
+        description="Pass the node's resolved contract dependencies to the factory.",
     )
     path_prefix: str = Field(
         ...,

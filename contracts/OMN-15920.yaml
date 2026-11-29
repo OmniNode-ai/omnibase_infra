@@ -1,7 +1,7 @@
 schema_version: "1.0.0"
 ticket_id: "OMN-15920"
-title: "The infra MCP consumers read the contract mcp block as expose plus a tools list"
-summary: "omnibase_infra reads the contract mcp block through omnibase_core's typed model (expose plus a tools list, one entry per operation) in every consumer: the adapter's contract discovery, the server lifecycle's local discovery, the registry discovery and the node capabilities model. The infra single-tool model is deleted, the shipped orchestrator declaration and the wrapper contract emitter move to the list, and an old single-tool block is refused. Core is pinned to the dev tag dev-20261126164532-801c2557fa43, which carries omnibase_core#2376. This change holds the omnibase_infra half of the ticket only."
+title: "Read typed MCP tool entries and serve them through the runtime HTTP mount"
+summary: "omnibase_infra reads the contract mcp block through omnibase_core's typed model (expose plus a tools list, one entry per operation) in every consumer: the adapter's contract discovery, the server lifecycle's local discovery, the registry discovery and the node capabilities model. The infra single-tool model is deleted, the shipped orchestrator declaration and the wrapper contract emitter move to the list, and an old single-tool block is refused. Core is pinned to the dev tag dev-20261126164532-801c2557fa43, which carries omnibase_core#2376. The shared listener serves the MCP SDK with live registry hooks, authenticated sessions, and typed event bus request-response routes. This change holds the omnibase_infra scope of the ticket."
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -15,6 +15,13 @@ requirements:
         statement: "AC1592002: the shipped declarations list the same tools as before, register_node with a 30 second timeout, through the adapter -- falsifier: with the shipped contract left on the old block the adapter refuses it and lists no tool"
       - id: "AC1592003"
         statement: "AC1592003: a two-entry mcp block yields one tool per entry in the adapter and in registry discovery -- falsifier: at the merge base the consumers read one tool_name per block and register no second tool"
+  - id: "req-omn15920-runtime-mcp-transport"
+    statement: "Serve the MCP SDK through the runtime HTTP mount and dispatch eligible registry entries as typed bus requests."
+    acceptance:
+      - id: "AC1592004"
+        statement: "AC1592004: an SDK initialize answers at the exact contract path on the runtime listener and the mounted tools list and call use a typed entry and its bus route with a bound principal. The existing transport redirects initialize on the prior head."
+      - id: "AC1592005"
+        statement: "AC1592005: the request-response wiring drops a sibling's reply before taking the tenant's waiter, and unwiring settles that route's pending calls while leaving other routes available."
 evidence_requirements:
   - kind: "tests"
     description: "The adapter, lifecycle, discovery and shipped-declaration tests pass at the head."
@@ -56,3 +63,42 @@ dod_evidence:
         check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/services/mcp/service_mcp_wrapper_contract_emitter.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -cF ModelMCPWrapperToolEntry"
         cwd: "."
     binds_ac: ["AC1592002"]
+  - id: "dod-omn15920-mounted-registry-command"
+    description: "The runtime HTTP mount negotiates MCP, lists the typed route, publishes its command, and returns its typed terminal fixture. A different grant cannot reuse the session and a withdrawn tool cannot dispatch."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/handlers/mcp/test_runtime_mcp_mount_omn15920.py -q"
+        cwd: "."
+    binds_ac: ["AC1592004"]
+  - id: "dod-omn15920-tenant-bound-request-response"
+    description: "A mismatched tenant cannot consume a pending reply. A removed route settles its waiters."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/runtime/test_request_response_wiring.py -q -k 'enveloped_request or unwire_refuses'"
+        cwd: "."
+    binds_ac: ["AC1592005"]
+  - id: "dod-omn15920-runtime-mcp-initialize"
+    description: "Hosted loopback probe. The contract-mounted SDK answers initialize at the exact path on the runtime listener."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: |
+          set -eu
+          probe_dir=$(mktemp -d)
+          uv run --frozen python -c 'import asyncio, sys; from pathlib import Path; from tests.unit.handlers.mcp.test_runtime_mcp_mount_omn15920 import _serve_mcp_mount_probe; asyncio.run(_serve_mcp_mount_probe(Path(sys.argv[1])))' "$probe_dir/port" &
+          probe_pid=$!
+          trap 'kill "$probe_pid" || true; wait "$probe_pid" || true; rm -rf "$probe_dir"' EXIT
+          for attempt in $(seq 1 200); do
+            test ! -s "$probe_dir/port" || break
+            kill -0 "$probe_pid"
+            sleep 0.1
+          done
+          test -s "$probe_dir/port" && curl --silent --show-error --fail --noproxy "*" --max-time 10 \
+            -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+            --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"mount-probe","version":"1"}}}' \
+            "http://127.0.0.1:$(cat "$probe_dir/port")/mcp" > "$probe_dir/reply"
+          python3 -c 'import json, sys; from pathlib import Path; response=json.loads(Path(sys.argv[1]).read_text()); assert response["result"]["protocolVersion"] == "2025-11-25"' "$probe_dir/reply"
+        cwd: "."
+    binds_ac: ["AC1592004"]

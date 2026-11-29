@@ -4,7 +4,7 @@
 
 HandlerBootstrapSource centralizes all hardcoded handler wiring that was previously
 scattered in util_wiring.py. It implements ProtocolContractSource and provides
-handler descriptors for the core infrastructure handlers (Database, HTTP, MCP).
+handler descriptors for the core infrastructure handlers (Database and HTTP).
 
 Part of OMN-1087: HandlerBootstrapSource for hardcoded handler registration.
 
@@ -22,11 +22,8 @@ Contract Loading:
     Contract file locations (relative to repo root):
     - contracts/handlers/db/handler_contract.yaml (basic contract)
     - contracts/handlers/http/handler_contract.yaml (basic contract)
-    - contracts/handlers/vault/handler_contract.yaml (basic contract)
-    - src/omnibase_infra/contracts/handlers/mcp/handler_contract.yaml (rich contract with transport config)
 
     Basic contracts provide: name, handler_class, handler_type, tags, security
-    Rich contracts (MCP only) additionally provide: descriptor, metadata.transport, metadata.security
 
     If a contract file is missing or invalid, discovery fails fast with
     ProtocolConfigurationError. This ensures bootstrap handlers always have
@@ -35,8 +32,6 @@ Contract Loading:
 Registered Handlers:
     - db: HandlerDb for PostgreSQL database operations
     - http: HandlerHttpRest for HTTP/REST protocol operations
-    - vault: HandlerVault for HashiCorp Vault secret management
-    - mcp: HandlerMCP for Model Context Protocol AI agent integration
 
 All handlers are registered with handler_kind="effect" as they perform external I/O
 operations with infrastructure services.
@@ -60,7 +55,6 @@ See Also:
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from typing import TypedDict, final
@@ -212,7 +206,6 @@ SOURCE_TYPE_BOOTSTRAP = "BOOTSTRAP"
 # Handler type constants (matching handler_registry.py)
 _HANDLER_TYPE_DATABASE = "db"
 _HANDLER_TYPE_HTTP = "http"
-_HANDLER_TYPE_MCP = "mcp"
 
 # Bootstrap handler definitions.
 #
@@ -261,38 +254,6 @@ _BOOTSTRAP_HANDLER_DEFINITIONS: list[BootstrapEffectDefinition] = [
     },
 ]
 
-# MCP handler definition — only registered when MCP_SERVER_ENABLED=true.
-# Each HandlerMCP instance spawns a uvicorn server on port 8090; when the handler
-# pool creates one per node, the first binds successfully but all subsequent
-# instances crash with EADDRINUSE, taking down the entire runtime.
-# Gating on an explicit env var keeps the default safe (OMN-7225).
-_MCP_HANDLER_DEFINITION: BootstrapEffectDefinition = {
-    "handler_id": handler_identity(_HANDLER_TYPE_MCP),
-    "name": "MCP Handler",
-    "description": "Model Context Protocol handler for AI agent integration",
-    "handler_kind": "effect",
-    "handler_class": "omnibase_infra.handlers.handler_mcp.HandlerMCP",
-    "input_model": "omnibase_infra.models.types.JsonDict",
-    "output_model": "omnibase_core.models.dispatch.ModelHandlerOutput",
-    "contract_path": "src/omnibase_infra/contracts/handlers/mcp/handler_contract.yaml",
-}
-
-
-def _is_mcp_enabled() -> bool:
-    """Check if MCP handler is opted in via MCP_SERVER_ENABLED env var."""
-    return os.environ.get(  # ONEX_EXCLUDE: env
-        "MCP_SERVER_ENABLED", ""
-    ).strip().lower() in {"1", "true", "yes", "on"}
-
-
-def _get_active_bootstrap_definitions() -> list[BootstrapEffectDefinition]:
-    """Return the bootstrap handler definitions including MCP only when opted in."""
-    definitions = list(_BOOTSTRAP_HANDLER_DEFINITIONS)
-    if _is_mcp_enabled():
-        definitions.append(_MCP_HANDLER_DEFINITION)
-    return definitions
-
-
 # Version for all bootstrap handlers (hardcoded handlers use stable version)
 _BOOTSTRAP_HANDLER_VERSION = ModelSemVer(major=1, minor=0, patch=0)
 
@@ -321,13 +282,11 @@ class HandlerBootstrapSource(
         >>> source = HandlerBootstrapSource()
         >>> result = await source.discover_handlers()
         >>> print(f"Found {len(result.descriptors)} bootstrap handlers")
-        Found 4 bootstrap handlers
+        Found 2 bootstrap handlers
         >>> for desc in result.descriptors:
         ...     print(f"  - {desc.handler_id}: {desc.description}")
         - proto.db: PostgreSQL database handler
         - proto.http: HTTP REST protocol handler
-        - proto.mcp: Model Context Protocol handler for AI agent integration
-        - proto.vault: HashiCorp Vault secret management handler
 
     Performance Characteristics:
         - No filesystem or network I/O required
@@ -378,20 +337,18 @@ class HandlerBootstrapSource(
 
         start_time = time.perf_counter()
         descriptors: list[ModelHandlerDescriptor] = []
-        active_definitions = _get_active_bootstrap_definitions()
 
         logger.debug(
             "Starting bootstrap handler discovery",
             extra={
                 "source_type": SOURCE_TYPE_BOOTSTRAP,
-                "expected_handler_count": len(active_definitions),
-                "mcp_enabled": _is_mcp_enabled(),
+                "expected_handler_count": len(_BOOTSTRAP_HANDLER_DEFINITIONS),
             },
         )
 
         # Create descriptors from hardcoded definitions
         # Uses ModelBootstrapHandlerDescriptor to enforce handler_class requirement
-        for handler_def in active_definitions:
+        for handler_def in _BOOTSTRAP_HANDLER_DEFINITIONS:
             contract_path = handler_def["contract_path"]
             contract_config = None
 
@@ -402,9 +359,7 @@ class HandlerBootstrapSource(
                     handler_def["handler_id"],
                 )
                 handler_type = handler_def["handler_id"].split(".")[-1]
-                # Bootstrap handlers get handler_class from _BOOTSTRAP_HANDLER_DEFINITIONS,
-                # not from the contract file. Rich contracts (like MCP) and basic contracts
-                # don't include handler_class since it would be redundant with the definition.
+                # The bootstrap definition supplies the handler class.
                 contract_config = extract_handler_config(
                     contract, handler_type, require_basic_fields=False
                 )
@@ -503,5 +458,4 @@ class HandlerBootstrapSource(
 __all__ = [
     "HandlerBootstrapSource",
     "SOURCE_TYPE_BOOTSTRAP",
-    "_is_mcp_enabled",
 ]

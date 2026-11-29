@@ -64,6 +64,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from aiokafka import AIOKafkaConsumer
+from pydantic import BaseModel
 
 from omnibase_core.models.contracts.subcontracts import (
     ModelCorrelationConfig,
@@ -90,6 +91,8 @@ from omnibase_infra.topics.topic_namespace import apply_topic_namespace
 if TYPE_CHECKING:
     from aiokafka import ConsumerRecord
 
+    from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
+
 logger = logging.getLogger(__name__)
 
 # Boot nonce: Generated ONCE per process at module load time.
@@ -113,6 +116,7 @@ class RequestResponseInstanceState:
     correlation_config: ModelCorrelationConfig
     consumer_group: str
     pending: dict[str, asyncio.Future[dict[str, object]]] = field(default_factory=dict)
+    pending_tenants: dict[str, str] = field(default_factory=dict)
     consumer: AIOKafkaConsumer | None = None
     consumer_task: asyncio.Task[None] | None = None
 
@@ -465,9 +469,8 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
 
             correlation_key = str(correlation_id)
 
-            # Look up pending future
-            future = instance.pending.pop(correlation_key, None)
-            if future is None:
+            future = instance.pending.get(correlation_key)
+            if future is None or future.done():
                 self._logger.debug(
                     "Orphan response received (no pending request): "
                     "correlation_id=%s, topic=%s, instance=%s",
@@ -477,8 +480,21 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
                 )
                 return
 
-            # Determine if this is a success or failure based on topic
-            is_failure = message.topic == instance.failed_topic
+            # A sibling reply must leave the matching tenant's waiter in place.
+            expected_tenant = instance.pending_tenants.get(correlation_key)
+            if expected_tenant is not None:
+                payload = response_data.get("payload")
+                if response_data.get("tenant_id") != expected_tenant or (
+                    isinstance(payload, dict)
+                    and payload.get("tenant_id", expected_tenant) != expected_tenant
+                ):
+                    self._logger.warning(
+                        "Discarded response with mismatched tenant: instance=%s",
+                        instance.name,
+                    )
+                    return
+
+            is_failure = message.topic == apply_topic_namespace(instance.failed_topic)
 
             if is_failure:
                 # Set exception for failed responses, carrying the terminal's own cause
@@ -569,6 +585,8 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
         instance_name: str,
         payload: dict[str, object],
         timeout_seconds: int | None = None,
+        *,
+        tenant_id: str | None = None,
     ) -> dict[str, object]:
         """Send a request and await the correlated response.
 
@@ -587,6 +605,7 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
                 correlation_id if not present.
             timeout_seconds: Override timeout for this request. If None,
                 uses the instance's configured timeout (default: 30s).
+            tenant_id: If present, require the reply envelope to carry this tenant.
 
         Returns:
             Response dictionary from the reply topic. Includes _correlation_id
@@ -621,12 +640,18 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
             instance.correlation_config,
         )
         correlation_key = str(correlation_id)
+        if correlation_key in instance.pending:
+            raise ValueError(
+                f"Request already pending for correlation ID {correlation_key}"
+            )
 
         # Create future for response
         future: asyncio.Future[dict[str, object]] = (
             asyncio.get_running_loop().create_future()
         )
         instance.pending[correlation_key] = future
+        if tenant_id is not None:
+            instance.pending_tenants[correlation_key] = tenant_id
 
         try:
             # Check circuit breaker before publish
@@ -650,9 +675,6 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
                 return response
 
             except TimeoutError:
-                # Remove pending future on timeout
-                instance.pending.pop(correlation_key, None)
-
                 # Raise InfraTimeoutError (NOT InfraUnavailableError)
                 timeout_context = ModelTimeoutErrorContext(
                     transport_type=EnumInfraTransportType.KAFKA,
@@ -669,7 +691,6 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
 
         except InfraUnavailableError:
             # Circuit breaker open - re-raise without modification
-            instance.pending.pop(correlation_key, None)
             raise
 
         except Exception:
@@ -680,9 +701,28 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
                     correlation_id=correlation_id,
                 )
 
-            # Clean up pending future
-            instance.pending.pop(correlation_key, None)
             raise
+        finally:
+            instance.pending.pop(correlation_key, None)
+            instance.pending_tenants.pop(correlation_key, None)
+
+    async def send_enveloped_request[CommandT: BaseModel, ReplyT: BaseModel](
+        self,
+        instance_name: str,
+        envelope: ModelEventEnvelope[CommandT],
+        response_model: type[ReplyT],
+        timeout_seconds: int | None = None,
+    ) -> ReplyT:
+        """Dispatch a typed command on a wired route and validate its terminal payload."""
+        if envelope.correlation_id is None or envelope.tenant_id is None:
+            raise ValueError("Request envelope requires a tenant and correlation ID")
+        response = await self.send_request(
+            instance_name,
+            envelope.model_dump(mode="json"),
+            timeout_seconds=timeout_seconds,
+            tenant_id=envelope.tenant_id,
+        )
+        return response_model.model_validate(response.get("payload"))
 
     def _ensure_correlation_id(
         self,
@@ -752,14 +792,18 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
         if cleanup_count == 0:
             return
 
-        for instance_name, instance in list(self._instances.items()):
-            await self._cleanup_instance(instance)
-
-        self._instances.clear()
+        for name in tuple(self._instances):
+            await self.unwire_request_response(name)
         self._logger.info(
             "Cleaned up %d request-response instance(s)",
             cleanup_count,
         )
+
+    async def unwire_request_response(self, instance_name: str) -> None:
+        """Refuse new requests before stopping this route and settling its waiters."""
+        instance = self._instances.pop(instance_name, None)
+        if instance is not None:
+            await self._cleanup_instance(instance)
 
     async def _cleanup_instance(self, instance: RequestResponseInstanceState) -> None:
         """Clean up a single request-response instance.
@@ -800,6 +844,7 @@ class RequestResponseWiring(MixinAsyncCircuitBreaker):
                 )
 
         instance.pending.clear()
+        instance.pending_tenants.clear()
         self._logger.debug(
             "Cleaned up instance: %s",
             instance.name,
