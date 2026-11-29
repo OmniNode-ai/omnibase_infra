@@ -12,6 +12,7 @@ wrapper because a bare ``onex`` is not on the gate host's PATH.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -56,9 +57,17 @@ def test_post_deploy_reads_go_through_lab_work_on_h201_at_head() -> None:
         assert "--bus-lane dev" in command
         assert "--host h201" in command
         assert "git rev-parse HEAD" in command
-        assert "--window 3" in command
+        assert "--window 15" in command
         assert "-- docker exec omninode-runtime" in command
         assert not command.startswith("docker ")
+
+
+def test_post_deploy_placement_window_outlasts_the_advertisement_cadence() -> None:
+    # Hosts advertise about every ten seconds; a 3 s listen window missed h201 on
+    # 2026-11-29 and the unit was refused with could_not_check, so the window is 15 s.
+    for command in _commands(_POST_DEPLOY_ID):
+        (window,) = re.findall(r"--window (\d+)", command)
+        assert int(window) >= 15
 
 
 def test_post_deploy_reads_keep_their_predicates() -> None:
