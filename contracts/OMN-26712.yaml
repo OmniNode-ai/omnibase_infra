@@ -43,6 +43,14 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/unit/runtime/test_cloud_connection_secret_names_omn26712.py -q -n 0 --no-cov"
         cwd: "."
+  - id: "dod-omn26712-ac2-preflight-test-hermetic"
+    description: "The cloud-mode boot refusal test holds in a runtime container whose own environment already carries a resolver source: it clears those variables itself, so the item reads the same on the lab and in the dev runtime."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "env ONEX_SECRET_RESOLVER_CONFIG_JSON={} uv run --frozen pytest tests/unit/runtime/test_cloud_connection_secret_names_omn26712.py -k never_skips_rendering -q -n 0 --no-cov"
+        cwd: "."
   - id: "dod-omn26712-ac3-migration-idempotent"
     description: "The migration command builds the schema and both grant sets on an empty Postgres; the second run leaves the catalog, privileges and rows identical; a missing setting, a missing role and a BYPASSRLS role each fail with a named error."
     source: "manual"
