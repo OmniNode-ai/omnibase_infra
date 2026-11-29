@@ -7,10 +7,10 @@ from __future__ import annotations
 from typing import Protocol
 
 
-class ProtocolServiceContainers(Protocol):
+class ProtocolComposeContainers(Protocol):
     """Reads the running containers of one compose service."""
 
     def containers(self, service: str) -> tuple[list[str], str]: ...
 
 
-__all__ = ["ProtocolServiceContainers"]
+__all__ = ["ProtocolComposeContainers"]

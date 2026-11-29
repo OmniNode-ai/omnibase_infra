@@ -68,9 +68,9 @@ from omnibase_infra.models.model_dev_lane_branch_install_release import (
 from omnibase_infra.models.model_dev_lane_compose_install import (
     ModelDevLaneComposeInstall,
 )
-from omnibase_infra.protocols.protocol_service_commands import ProtocolServiceCommands
-from omnibase_infra.protocols.protocol_service_containers import (
-    ProtocolServiceContainers,
+from omnibase_infra.protocols.protocol_compose_commands import ProtocolComposeCommands
+from omnibase_infra.protocols.protocol_compose_containers import (
+    ProtocolComposeContainers,
 )
 
 logger = logging.getLogger(__name__)
@@ -181,8 +181,8 @@ class ServiceDevLaneInstalls:
         self,
         compose_project: str,
         compose_files: Sequence[str],
-        reader: ProtocolServiceContainers,
-        writer: ProtocolServiceCommands,
+        reader: ProtocolComposeContainers,
+        writer: ProtocolComposeCommands,
     ) -> None:
         self.compose_project = compose_project
         self._compose_files = compose_files

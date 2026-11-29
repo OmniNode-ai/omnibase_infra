@@ -11,7 +11,7 @@ from typing import Protocol
 from omnibase_infra.handlers.store_dev_lane_install import DevLaneBranchInstallBlobs
 
 
-class ProtocolServiceCommands(Protocol):
+class ProtocolComposeCommands(Protocol):
     """Runs one argv and waits for a container to be healthy."""
 
     blobs: DevLaneBranchInstallBlobs
@@ -24,4 +24,4 @@ class ProtocolServiceCommands(Protocol):
     def await_running(self, container: str) -> bool: ...
 
 
-__all__ = ["ProtocolServiceCommands"]
+__all__ = ["ProtocolComposeCommands"]
