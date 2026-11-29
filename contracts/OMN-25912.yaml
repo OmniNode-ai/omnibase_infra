@@ -107,6 +107,16 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_contract_omn25912_host_bound_lab_work.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn25912-commands-name-files
+    description: The window, requester and announce checks name the test files that hold their cases, not the tests/unit/handlers directory, so a hosted dod_verify run collects a few files and stays under its per-check ceiling.
+    source: manual
+    binds_ac:
+      - AC2
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn25912_dod_commands_name_files.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
   - id: dod-omn25912-ac5-wiring
     description: 'The hosted structural proof of the install: the rendered policy declares the window, and the deploy agent''s idle converge, idle restore and branch install reapply restart each wait for it and announce first. The integrated read of the job records on h201 is the local-gate entry above.'
     source: manual
