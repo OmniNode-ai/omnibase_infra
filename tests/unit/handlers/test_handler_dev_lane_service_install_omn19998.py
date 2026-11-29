@@ -363,3 +363,78 @@ def test_declared_repos_names_a_service_record_repo(tmp_path: Path) -> None:
     store = _store(tmp_path)
     _register(tmp_path, store)
     assert declared_repos(tmp_path / "state", None) == ["omnibase_infra"]
+
+
+RUNTIME = "omninode-runtime"
+
+
+def test_in_job_apply_starts_a_missing_service_record_and_leaves_a_running_one(
+    tmp_path: Path,
+) -> None:
+    """The window's in-job apply of the runtime also starts a service record with no container."""
+    from omnibase_infra.nodes.node_dev_roll_events_effect.runtime_dev_service_installs import (
+        apply_service_installs,
+    )
+
+    store = _store(tmp_path)
+    _register(tmp_path, store)
+    docker = _Docker()
+    receipt = apply_service_installs(
+        tmp_path / "state",
+        PROJECT,
+        RUNTIME,
+        run=docker,
+        clock=lambda: NOW,
+        sleep=lambda _s: None,
+        compose_files=LANE_FILES,
+    )
+    assert receipt.ok
+    (up,) = docker.compose_calls()
+    assert up[-4:] == ["up", "-d", "--no-deps", SERVICE]
+    assert docker.container != ""
+    assert receipt.readbacks[0].state.value == "reapplied"
+    again = apply_service_installs(
+        tmp_path / "state",
+        PROJECT,
+        RUNTIME,
+        run=docker,
+        clock=lambda: NOW,
+        sleep=lambda _s: None,
+        compose_files=LANE_FILES,
+    )
+    assert again.ok
+    assert len(docker.compose_calls()) == 1, "a running service is not restarted"
+    assert store.load().service_installs != (), "the shared records are not edited"
+
+
+def test_in_job_entry_cli_takes_the_lane_compose_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from omnibase_infra.nodes.node_dev_roll_events_effect import (
+        runtime_dev_service_installs as entry,
+    )
+
+    store = _store(tmp_path)
+    _register(tmp_path, store)
+    args = [
+        "--state-dir",
+        str(tmp_path / "state"),
+        "--compose-project",
+        "omnibase-infra-prod",
+        "--service",
+        RUNTIME,
+    ]
+    # a prod project is still refused, with or without compose files
+    assert entry.main([*args, "--compose-file", LANE_FILES[0]]) != 0
+    assert "REFUSED" in capsys.readouterr().out
+
+
+def test_roll_step_applies_for_a_state_dir_with_only_a_service_record(
+    tmp_path: Path,
+) -> None:
+    from omnibase_infra.handlers.handler_dev_boot_guard import _declares_installs_for
+
+    store = _store(tmp_path)
+    assert not _declares_installs_for(tmp_path / "state", RUNTIME)
+    _register(tmp_path, store)
+    assert _declares_installs_for(tmp_path / "state", RUNTIME)
