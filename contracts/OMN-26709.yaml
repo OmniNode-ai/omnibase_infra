@@ -76,9 +76,13 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: docker exec omninode-runtime python -c 'from omnibase_infra.handlers.handler_cloud_lab_guard import refuse_in_cloud_mode'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-post-deploy-26709 --kind other -- docker exec omninode-runtime python -c 'from omnibase_infra.handlers.handler_cloud_lab_guard import refuse_in_cloud_mode'
+        cwd: .
       - check_type: command
-        check_value: docker exec omninode-runtime grep -q '^runner_host.*invalid$' /app/config/runner_fleet.yaml
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-post-deploy-26709 --kind other -- docker exec omninode-runtime grep -q '^runner_host.*invalid$' /app/config/runner_fleet.yaml
+        cwd: .
   - id: dod-omn26709-integration-proof-guard
     description: >-
       Live-surface proof: the contract-declared guard node loads through the onex CLI and the entrypoint step refuses a cloud-mode boot holding a lab address in a fresh process.
@@ -87,8 +91,28 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: onex validate src/omnibase_infra/nodes/node_cloud_lab_guard_effect
+        check_value: 'env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" validate src/omnibase_infra/nodes/node_cloud_lab_guard_effect'
         cwd: .
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/runtime/test_cloud_lab_guard_entrypoint_integration_omn26709.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26709-host-bound-items-lab-work
+    description: >-
+      The two host-bound local Done gate items (the post-deploy read of the dev runtime container and the onex validate of the guard node) bind no criterion; the container read reaches h201, the host that runs the dev containers, through the workspace onex lab-work run on the dev lane at the checked-out sha with a 15 s placement window that outlasts the hosts' advertisement cadence, and onex validate runs through the workspace wrapper; the merge base ran a raw docker exec and a bare onex, which the gate host cannot resolve.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26709_host_bound_lab_work.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26709-lab-work-window-outlasts-advert
+    description: >-
+      The post-deploy reads listen for host advertisements for 15 s, longer than the hosts' advertisement cadence; the known bad (a 3 s window, which refused the unit with could_not_check on 2026-11-29 while h201 advertised) fails the window test and the known good (15 s) passes.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26709_host_bound_lab_work.py -q --no-cov -n 0 -p no:randomly -k "window"
         cwd: .
