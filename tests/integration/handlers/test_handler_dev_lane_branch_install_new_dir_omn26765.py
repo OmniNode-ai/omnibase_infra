@@ -21,8 +21,8 @@ from omnibase_infra.enums.enum_dev_lane_branch_install_state import (
     EnumDevLaneBranchInstallState,
 )
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
-    DevLaneBranchInstallStore,
     HandlerDevLaneBranchInstall,
+    StoreDevLaneBranchInstall,
     register,
 )
 
@@ -95,7 +95,7 @@ def test_a_new_node_directory_file_is_reapplied_by_a_fresh_store_after_the_refre
     source.write_bytes(BRANCH_COPY)
     state = tmp_path / "state"
     register(
-        DevLaneBranchInstallStore(state),
+        StoreDevLaneBranchInstall(state),
         lane="dev",
         install_id="new-dir-omn26765",
         repo="omnimarket",
@@ -114,7 +114,7 @@ def test_a_new_node_directory_file_is_reapplied_by_a_fresh_store_after_the_refre
 
     docker = _Docker()
     handler = HandlerDevLaneBranchInstall(
-        DevLaneBranchInstallStore(state),
+        StoreDevLaneBranchInstall(state),
         PROJECT,
         run=docker,
         clock=lambda: NOW,
