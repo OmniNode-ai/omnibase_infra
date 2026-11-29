@@ -118,6 +118,11 @@ from omnibase_infra.enums.enum_dev_lane_branch_install_release_reason import (
 from omnibase_infra.enums.enum_dev_lane_branch_install_state import (
     EnumDevLaneBranchInstallState,
 )
+from omnibase_infra.handlers.service_dev_lane_container_io import (
+    WHOLE_FILE_STATES,
+    DevLaneContainerReader,
+    DevLaneContainerWriter,
+)
 from omnibase_infra.handlers.service_dev_lane_merged_probe import (
     MergedProbe,
     git_merged_probe,
@@ -141,6 +146,7 @@ from omnibase_infra.handlers.store_dev_lane_install import (
     RESTART_WAIT_SECONDS,
     DevLaneBranchInstallBlobs,
     DevLaneBranchInstallRefusedError,
+    DevLaneInstallRecord,
     Runner,
     Sleeper,
     StoreDevLaneBranchInstall,
@@ -175,9 +181,6 @@ from omnibase_infra.models.model_dev_lane_compose_install import (
     ModelDevLaneComposeInstall,
 )
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
-from omnibase_infra.protocols.protocol_dev_lane_install_record import (
-    ProtocolDevLaneInstallRecord,
-)
 from omnibase_infra.utils import util_error_sanitization as sanitize
 
 logger = logging.getLogger(__name__)
@@ -186,12 +189,6 @@ logger = logging.getLogger(__name__)
 GOVERNED_PROJECT_MARKERS = ("prod", "stability")
 
 Guard = Callable[[], contextlib.AbstractContextManager[object]]
-
-
-_WHOLE = (
-    EnumDevLaneBranchInstallFileState.PRESENT,
-    EnumDevLaneBranchInstallFileState.REAPPLIED,
-)
 
 
 def _short(sha: str) -> str:
@@ -325,7 +322,7 @@ def release(
     when = (now or datetime.now(UTC)).astimezone(UTC)
     with store.locked():
         records = store.load()
-        install: ProtocolDevLaneInstallRecord | None = next(
+        install: DevLaneInstallRecord | None = next(
             (i for i in records.installs if i.id == install_id), None
         ) or next((s for s in records.service_installs if s.id == install_id), None)
         if install is None:
@@ -345,196 +342,6 @@ def release(
         store.save(remaining)
         store.blobs.drop_unreferenced(remaining)
     return released
-
-
-class DevLaneContainerReader:
-    """Reads the files of one compose project's running containers; writes nothing."""
-
-    def __init__(self, compose_project: str, run: Runner) -> None:
-        self.compose_project = compose_project
-        self._run = run
-
-    def containers(self, service: str) -> tuple[list[str], str]:
-        try:
-            result = self._run(
-                [
-                    "docker",
-                    "ps",
-                    "-q",
-                    "--no-trunc",
-                    "--filter",
-                    f"label=com.docker.compose.project={self.compose_project}",
-                    "--filter",
-                    f"label=com.docker.compose.service={service}",
-                ],
-                timeout=DOCKER_TIMEOUT_SECONDS,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return [], f"docker ps failed: {type(exc).__name__}"
-        if result.returncode != 0:
-            return [], f"docker ps exited {result.returncode}"
-        ids = result.stdout.split()
-        if len(ids) != 1:
-            return [], f"{len(ids)} running containers for service {service}"
-        return ids, ""
-
-    def read_sha(
-        self, container: str, path: str
-    ) -> tuple[str, EnumDevLaneBranchInstallFileState, str]:
-        """The file's sha256 in the container, or why it could not be read."""
-        try:
-            result = self._run(
-                ["docker", "exec", container, "sha256sum", "--", path],
-                timeout=DOCKER_TIMEOUT_SECONDS,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return "", EnumDevLaneBranchInstallFileState.UNREADABLE, type(exc).__name__
-        if result.returncode != 0:
-            if "No such file" in (result.stderr or ""):
-                return "", EnumDevLaneBranchInstallFileState.MISSING, "file absent"
-            return (
-                "",
-                EnumDevLaneBranchInstallFileState.UNREADABLE,
-                f"sha256sum exited {result.returncode}",
-            )
-        tokens = result.stdout.split()
-        token = tokens[0] if tokens else ""
-        if not SHA256_PATTERN.match(token):
-            return (
-                "",
-                EnumDevLaneBranchInstallFileState.UNREADABLE,
-                "sha256sum printed no hash",
-            )
-        return token, EnumDevLaneBranchInstallFileState.PRESENT, ""
-
-    def readback(
-        self, install: ModelDevLaneBranchInstall
-    ) -> ModelDevLaneBranchInstallReadback:
-        """Read every file of one install in the container of every service."""
-        rows: list[ModelDevLaneBranchInstallFileReadback] = []
-        for service in install.services:
-            ids, why = self.containers(service)
-            if not ids:
-                rows.extend(
-                    ModelDevLaneBranchInstallFileReadback(
-                        service=service,
-                        container="",
-                        path=f.path,
-                        expected_sha256=f.sha256,
-                        observed_sha256="",
-                        state=EnumDevLaneBranchInstallFileState.NO_CONTAINER,
-                        detail=why,
-                    )
-                    for f in install.files
-                )
-                continue
-            container = ids[0]
-            for f in install.files:
-                observed, state, detail = self.read_sha(container, f.path)
-                if (
-                    state is EnumDevLaneBranchInstallFileState.PRESENT
-                    and observed != f.sha256
-                ):
-                    state, detail = (
-                        EnumDevLaneBranchInstallFileState.DRIFTED,
-                        "sha256 differs",
-                    )
-                rows.append(
-                    ModelDevLaneBranchInstallFileReadback(
-                        service=service,
-                        container=container,
-                        path=f.path,
-                        expected_sha256=f.sha256,
-                        observed_sha256=observed,
-                        state=state,
-                        detail=detail,
-                    )
-                )
-        whole = all(r.state in _WHOLE for r in rows)
-        return ModelDevLaneBranchInstallReadback(
-            install_key=install.id,
-            repo=install.repo,
-            pr=install.pr,
-            head=install.head,
-            ticket=install.ticket,
-            expires_at=install.expires_at,
-            state=EnumDevLaneBranchInstallState.PRESENT
-            if whole
-            else EnumDevLaneBranchInstallState.MISSING,
-            files=tuple(rows),
-        )
-
-
-class DevLaneContainerWriter:
-    """Puts stored bytes into a running container and restarts it."""
-
-    def __init__(
-        self, blobs: DevLaneBranchInstallBlobs, run: Runner, sleep: Sleeper
-    ) -> None:
-        self.blobs = blobs
-        self._run = run
-        self.last_error = ""
-        self._sleep = sleep
-
-    def cmd_ok(
-        self, argv: Sequence[str], timeout: float = DOCKER_TIMEOUT_SECONDS
-    ) -> subprocess.CompletedProcess[str] | None:
-        try:
-            result = self._run(list(argv), timeout=timeout)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            self.last_error = sanitize.sanitize_error_message(exc)
-            return None
-        if result.returncode == 0:
-            return result
-        detail = (result.stderr or result.stdout).strip()
-        self.last_error = sanitize.sanitize_error_string(
-            f"{argv[1]} exit {result.returncode}: {detail}"
-        )
-        return None
-
-    def copy_in(self, container: str, f: ModelDevLaneBranchInstallFile) -> str:
-        """Put one file into one container keeping the owner and mode it had; "" is success."""
-        blob = self.blobs.path(f.sha256)
-        if not blob.is_file() or sha256_of(blob) != f.sha256:
-            return f"stored copy {f.sha256[:12]} is missing or corrupt"
-        stat = self.cmd_ok(
-            ["docker", "exec", "-u", "0", container, "stat", "-c", "%u:%g %a", f.path]
-        )
-        owner_mode = (stat.stdout.strip() if stat is not None else "") or "0:0 644"
-        cp = ["docker", "cp", str(blob), f"{container}:{f.path}"]
-        if any(self.cmd_ok(a) is None for a in (*f.prepare_argv(container), cp)):
-            return "docker cp or the destination directory failed"
-        owner, _, mode = owner_mode.partition(" ")
-        if not (
-            self.cmd_ok(
-                ["docker", "exec", "-u", "0", container, "chown", owner, f.path]
-            )
-            and self.cmd_ok(
-                ["docker", "exec", "-u", "0", container, "chmod", mode, f.path]
-            )
-        ):
-            return "owner or mode could not be restored"
-        return ""
-
-    def await_running(self, container: str) -> bool:
-        deadline = time.monotonic() + RESTART_WAIT_SECONDS
-        while True:
-            state = self.cmd_ok(
-                [
-                    "docker",
-                    "inspect",
-                    "-f",
-                    "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}",
-                    container,
-                ]
-            )
-            if state is not None:
-                status, _, health = state.stdout.strip().partition("|")
-                if status == "running" and health in ("", "healthy"):
-                    return True
-            if time.monotonic() >= deadline:
-                return False
-            self._sleep(RESTART_POLL_SECONDS)
 
 
 class HandlerDevLaneBranchInstall:
@@ -591,7 +398,7 @@ class HandlerDevLaneBranchInstall:
         now = self._clock()
         out: list[ModelDevLaneBranchInstallRelease] = []
         records = self.store.load()
-        declared: tuple[ProtocolDevLaneInstallRecord, ...] = (
+        declared: tuple[DevLaneInstallRecord, ...] = (
             *records.installs,
             *records.service_installs,
         )
@@ -634,7 +441,7 @@ class HandlerDevLaneBranchInstall:
         now = self._clock()
         probe = self._merged_probe
         records = self.store.load()
-        declared: tuple[ProtocolDevLaneInstallRecord, ...] = (
+        declared: tuple[DevLaneInstallRecord, ...] = (
             *records.installs,
             *records.service_installs,
         )
@@ -755,7 +562,7 @@ class HandlerDevLaneBranchInstall:
             rows.append(row)
         if all(r.state is EnumDevLaneBranchInstallFileState.PRESENT for r in rows):
             state = EnumDevLaneBranchInstallState.PRESENT
-        elif all(r.state in _WHOLE for r in rows):
+        elif all(r.state in WHOLE_FILE_STATES for r in rows):
             state = EnumDevLaneBranchInstallState.REAPPLIED
         else:
             state = EnumDevLaneBranchInstallState.FAILED
@@ -777,7 +584,7 @@ class HandlerDevLaneBranchInstall:
 def report_one(readback: ModelDevLaneBranchInstallReadback) -> None:
     """The detector line for each file of an install that is not whole."""
     for row in readback.files:
-        if row.state in _WHOLE:
+        if row.state in WHOLE_FILE_STATES:
             continue
         logger.error(
             "BRANCH-INSTALL-MISSING: id=%s repo=%s pr=%s head=%s ticket=%s service=%s "

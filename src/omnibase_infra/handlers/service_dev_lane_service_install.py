@@ -46,6 +46,10 @@ from omnibase_infra.enums.enum_dev_lane_branch_install_release_reason import (
 from omnibase_infra.enums.enum_dev_lane_branch_install_state import (
     EnumDevLaneBranchInstallState,
 )
+from omnibase_infra.handlers.service_dev_lane_container_io import (
+    DevLaneContainerReader,
+    DevLaneContainerWriter,
+)
 from omnibase_infra.handlers.store_dev_lane_install import (
     DEV_LANE,
     MAX_LIFETIME,
@@ -67,10 +71,6 @@ from omnibase_infra.models.model_dev_lane_branch_install_release import (
 )
 from omnibase_infra.models.model_dev_lane_compose_install import (
     ModelDevLaneComposeInstall,
-)
-from omnibase_infra.protocols.protocol_compose_commands import ProtocolComposeCommands
-from omnibase_infra.protocols.protocol_compose_containers import (
-    ProtocolComposeContainers,
 )
 
 logger = logging.getLogger(__name__)
@@ -181,8 +181,8 @@ class DevLaneComposeInstalls:
         self,
         compose_project: str,
         compose_files: Sequence[str],
-        reader: ProtocolComposeContainers,
-        writer: ProtocolComposeCommands,
+        reader: DevLaneContainerReader,
+        writer: DevLaneContainerWriter,
     ) -> None:
         self.compose_project = compose_project
         self._compose_files = compose_files
