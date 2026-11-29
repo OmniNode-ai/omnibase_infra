@@ -289,7 +289,8 @@ readonly REFRESH_BUILD_SERVICES=(
     # a rebuild. Named here so a governed refresh brings it up and recreates it
     # when its compose declaration changes, with no manual start. It holds the
     # settings, so the recreate keeps its named volume.
-    cost-estimator-web settings-store-valkey
+    cost-estimator-web
+    settings-store-valkey
 )
 # The clones this refresh records prior HEADs for and moves to the deployed
 # ref: SIBLING_LANE_REFRESH_REPOS from sibling_clone_manifest.sh, the single
@@ -688,8 +689,7 @@ compose_ps_q() {
     # running-only: a container sitting in State=created is not a warm lane.
     docker compose -p "${COMPOSE_PROJECT}" \
         "${LANE_COMPOSE_FILE_ARGS[@]}" \
-        --profile runtime \
-        ps -q "$1" 2>/dev/null || true
+        --profile runtime ps -q "$1" 2>/dev/null || true
 }
 
 compose_ps_q_any() {
