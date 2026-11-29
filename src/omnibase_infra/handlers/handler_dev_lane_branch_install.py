@@ -1077,9 +1077,7 @@ def main(
     )
     args = build_parser().parse_args(argv)
     try:
-        store = DevLaneBranchInstallStore(
-            register_state_dir(args, os.environ if env is None else env, unit_file)
-        )
+        store = DevLaneBranchInstallStore(register_state_dir(args, env, unit_file))
         if args.command == "register":
             install = register(
                 store,

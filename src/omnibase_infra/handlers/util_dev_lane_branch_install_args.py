@@ -10,6 +10,7 @@ read from the agent's environment or its installed unit (OMN-19998). A lane that
 from __future__ import annotations
 
 import argparse
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -65,13 +66,14 @@ def _resolve_register_state_dir(given: Path | None, declared: Path) -> Path:
 
 
 def register_state_dir(
-    args: argparse.Namespace, env: Mapping[str, str], unit_file: Path
+    args: argparse.Namespace, env: Mapping[str, str] | None, unit_file: Path
 ) -> Path:
     """The state dir a command works in; a register is held to the agent's own."""
     if args.command != "register":
         return Path(args.state_dir)
     return _resolve_register_state_dir(
-        args.state_dir, _declared_agent_state_dir(env, unit_file)
+        args.state_dir,
+        _declared_agent_state_dir(os.environ if env is None else env, unit_file),
     )
 
 
