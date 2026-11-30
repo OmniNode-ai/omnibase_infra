@@ -173,3 +173,12 @@ dod_evidence:
         reason: "OMN-26594 carries only AC1, AC2 and AC3 on the live ticket (read 2026-11-28), so AC7 was deleted from it: the item proves a criterion the ticket no longer has."
         retired_by: q-close26594-1756
         retired_at: '2026-11-28T18:30:00Z'
+  - id: dod-omn26594-subscribe-wiring-renewed
+    description: 'AC1: the 56 subscribe-wiring exemptions that lapse on 2026-12-01 failed Subscribe Wiring Health inside its one-day horizon; 51 are renewed to 2026-12-14 after the checker was run with them removed and reported each as DEAD_LETTER, 3 that report none are deleted, and 2 (artifact.reconcile, rsd.score) are declared in the runtime topics.yaml publisher inventory with the publishing CLI named. The command exits non-zero on the merge base.'
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: command
+        check_value: uv run --frozen python scripts/check_subscribe_wiring_health.py
+        cwd: .
