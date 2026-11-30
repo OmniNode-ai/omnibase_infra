@@ -41,3 +41,11 @@ dod_evidence:
       - check_type: "command"
         check_value: "test \"$(docker ps -aq --filter label=com.docker.compose.service=skill-lifecycle-consumer --filter label=com.docker.compose.service=agent-actions-consumer | xargs docker inspect -f '{{.RestartCount}}' | tr -d '\\n')\" = 00"
         cwd: "."
+  - id: "dod-omn26789-ac2-password-renderer"
+    description: "The refresh renders every stability SASL password from the store (generating and storing an absent one, never printing a value) before the deploy; the renderer test fails without the renderer and passes with it."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/nodes/test_stability_sasl_env_render_omn26789.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
