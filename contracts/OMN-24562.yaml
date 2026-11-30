@@ -129,6 +129,16 @@ requirements:
     acceptance:
       - id: AC35
         statement: 'AC35: the stability runtime lane unit test asserts the runtime services build with the infra-runtime additional context bound to service:composed-runtime-base-image -- falsifier: tests/unit/infra/test_stability_test_runtime_lane.py fails when the overlay runtime build drops that additional context'
+  - id: req-omn24562-build-health-from-recreate
+    statement: The dev build-health reading is timed from the container's creation and carries its restart count, so a restart loop cannot read as healthy-fast.
+    acceptance:
+      - id: AC36
+        statement: "AC36: for the recorded 22:00Z dev build (created 22:12:02, last start 22:16:10, first health 22:17:50, RestartCount 2) the event reads health_seconds 348.0, under_limit false and restart_count 2 -- falsifier: the restart-loop cases of tests/unit/handlers/test_dev_build_health_omn26703.py fail at the pushed head's parent"
+  - id: req-omn24562-subscribe-retries-slow-join
+    statement: A consumer group join that outlasts the start budget on subscribe() is retried the declared number of times, as start_consuming() already does, instead of ending the runtime start.
+    acceptance:
+      - id: AC37
+        statement: "AC37: a first join that raises InfraTimeoutError and a second that lands yields one subscription after two attempts, and a join that never lands raises after consumer_start_max_retries + 1 attempts and leaves no callback -- falsifier: tests/unit/event_bus/test_kafka_subscribe_retries_slow_join_omn24562.py fails at the pushed head's parent"
 evidence_requirements:
   - kind: tests
     description: The alarm row tests and the job reading tests.
@@ -460,4 +470,22 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/infra/test_stability_test_runtime_lane.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac36-build-health-from-recreate
+    description: The build-health event is timed from container creation and carries RestartCount, read from the recorded 22:00Z dev build.
+    source: manual
+    binds_ac:
+      - AC36
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_health_omn26703.py tests/unit/handlers/test_dev_container_recreate_omn25912.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac37-subscribe-retries-slow-join
+    description: subscribe() retries a slow group join the declared number of times and fails after them.
+    source: manual
+    binds_ac:
+      - AC37
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_kafka_subscribe_retries_slow_join_omn24562.py tests/unit/event_bus/test_omn21229_subscription_lifecycle.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
