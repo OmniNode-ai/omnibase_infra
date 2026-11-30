@@ -15,23 +15,32 @@ Run by ``scripts/runtime_build/refresh_stability_lane.sh`` in the same captured 
 as the LLM endpoint env render: ``runtime_stability_sasl_env.py <compose-file>
 <operator-env-file> <plan|execute>``. It prints ``export NAME=value`` lines for the refresh
 to source and names only on stderr. In ``plan`` mode it reads and writes nothing: a dry run
-creates no credential. The store is addressed, from the operator env file, by
-``STABILITY_TEST_SASL_STORE_HOST``, ``_PROJECT_ID``, ``_ENVIRONMENT`` and ``_PATH``, with the
-store's write identity in ``INFISICAL_CLIENT_ID`` and ``INFISICAL_CLIENT_SECRET``. Every one
-is required; none has a default.
+creates no credential. The store is addressed by
+``STABILITY_TEST_SASL_STORE_HOST``, ``_PROJECT_ID``, ``_ENVIRONMENT`` and ``_PATH``, which the
+declared ``runtime_lane_env`` overlay holds under the lane the compose file names (read from the
+overlay roots in ``ONEX_SKILL_OVERLAY_ROOTS``, then from the overlay home clone named in
+the node contract's ``overlay_home_lane_env`` clone variable); the raw operator
+env file is never a source of them.
+The store's write identity, a bootstrap secret, is read from ``INFISICAL_CLIENT_ID`` and
+``INFISICAL_CLIENT_SECRET`` in the operator env file. Every one is required; none has a
+default.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import secrets
 import shlex
 import sys
 from collections.abc import Sequence
+from importlib import resources
 from pathlib import Path
 from typing import NamedTuple, TextIO, cast
 from uuid import UUID
+
+import yaml
 
 from omnibase_spi.protocols.services import ProtocolSecretStore
 
@@ -43,6 +52,12 @@ _STORE_ENV = (
     "STABILITY_TEST_SASL_STORE_ENVIRONMENT",
     "STABILITY_TEST_SASL_STORE_PATH",
 )
+#: Named, not ``__package__``: the refresh runs this file as a script, where ``__package__`` is empty.
+CONTRACT_PACKAGE = "omnibase_infra.nodes.node_setup_local_provision_effect"
+COMPOSE_NAME_PREFIX = "docker-compose."
+COMPOSE_NAME_SUFFIX = ".yml"
+OVERLAY_ID = "runtime_lane_env"
+OVERLAY_ROOTS_ENV = "ONEX_SKILL_OVERLAY_ROOTS"
 _IDENTITY_ENV = ("INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET")
 _PASSWORD_BYTES = 36
 
@@ -113,8 +128,105 @@ def parse_dotenv(text: str) -> dict[str, str]:
     return parsed
 
 
-def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
-    """The Infisical-backed store, addressed and authenticated from the operator env file.
+def lane_id_of(compose: Path) -> str:
+    """The runtime lane id a ``docker-compose.<lane>.yml`` lane overlay file names."""
+    name = compose.name
+    if not (
+        name.startswith(COMPOSE_NAME_PREFIX) and name.endswith(COMPOSE_NAME_SUFFIX)
+    ):
+        raise RuntimeError(f"{name} is not a lane overlay file name")
+    return name[len(COMPOSE_NAME_PREFIX) : -len(COMPOSE_NAME_SUFFIX)]
+
+
+def _lane_env(text: str, source: str, lane_id: str) -> dict[str, str] | None:
+    """The stability lane's env from one ``runtime_lane_env`` overlay text, ``None`` when it has no such lane."""
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise RuntimeError(f"{source}: not YAML ({type(exc).__name__})") from exc
+    lanes = raw.get("lanes") if isinstance(raw, dict) else None
+    if not isinstance(lanes, dict):
+        raise RuntimeError(f"{source}: not a runtime_lane_env overlay")
+    lane = lanes.get(lane_id)
+    if lane is None:
+        return None
+    env = lane.get("env") if isinstance(lane, dict) else None
+    if not isinstance(env, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in env.items()
+    ):
+        raise RuntimeError(f"{source}: lane {lane_id} env is not strings")
+    return dict(env)
+
+
+def _declared_overlay_home() -> dict[str, str]:
+    """The node contract's ``config.overlay_home_lane_env``: clone variable, ref and overlay path."""
+    contract = resources.files(CONTRACT_PACKAGE) / "contract.yaml"
+    config = yaml.safe_load(contract.read_text(encoding="utf-8"))["config"]
+    declared = config["overlay_home_lane_env"]
+    return {
+        key: str(declared[key])
+        for key in ("clone_env", "ref", "overlay_path", "read_timeout_seconds")
+    }
+
+
+def read_store_location(
+    environ: dict[str, str] | os._Environ[str], lane_id: str
+) -> dict[str, str]:
+    """The four store-location values from the declared ``runtime_lane_env`` overlay.
+
+    The lane is ``lane_id``, taken from the compose file's name by ``lane_id_of``. The overlay roots named in ``ONEX_SKILL_OVERLAY_ROOTS`` are read first; the overlay home
+    clone the node contract's ``overlay_home_lane_env`` names is read at its declared ref after
+    them.
+    The first source holding the stability lane wins. Refuses by name when a value is absent;
+    a value is never in the message. The operator env file is not consulted.
+    """
+    import subprocess
+
+    home = _declared_overlay_home()
+    overlay_path = home["overlay_path"]
+    root_relative = Path(*Path(overlay_path).parts[1:])
+    found: dict[str, str] | None = None
+    for entry in environ.get(OVERLAY_ROOTS_ENV, "").split(os.pathsep):
+        path = Path(entry) / root_relative if entry else None
+        if path is not None and path.is_file():
+            found = _lane_env(path.read_text(encoding="utf-8"), str(path), lane_id)
+            if found is not None:
+                break
+    clone = environ.get(home["clone_env"], "").strip()
+    if found is None and clone:
+        shown = subprocess.run(
+            [
+                "git",
+                "-C",
+                clone,
+                "show",
+                f"{home['ref']}:{overlay_path}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=int(home["read_timeout_seconds"]),
+        )
+        if shown.returncode != 0:
+            raise RuntimeError(f"{clone} cannot show {home['ref']}:{overlay_path}")
+        found = _lane_env(shown.stdout, f"{clone}@{home['ref']}", lane_id)
+    if found is None:
+        raise RuntimeError(
+            f"no {OVERLAY_ID} overlay in {OVERLAY_ROOTS_ENV} or {home['clone_env']} "
+            f"holds lane {lane_id}; it must declare {', '.join(_STORE_ENV)}"
+        )
+    missing = [name for name in _STORE_ENV if not found.get(name, "").strip()]
+    if missing:
+        raise RuntimeError(
+            f"lane {lane_id} of the {OVERLAY_ID} overlay lacks: {', '.join(missing)}"
+        )
+    return {name: found[name] for name in _STORE_ENV}
+
+
+def build_store(
+    location: dict[str, str], operator_env: dict[str, str]
+) -> ProtocolSecretStore:
+    """The Infisical-backed store: addressed by ``location``, authenticated from the operator env file.
 
     Refuses by name when an address or identity value is missing; never echoes a value.
     """
@@ -128,17 +240,21 @@ def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
         InfisicalSecretStore,
     )
 
-    needed = (*_STORE_ENV, *_IDENTITY_ENV)
-    missing = [name for name in needed if not operator_env.get(name, "").strip()]
+    missing = [name for name in _STORE_ENV if not location.get(name, "").strip()]
+    missing += [
+        name for name in _IDENTITY_ENV if not operator_env.get(name, "").strip()
+    ]
     if missing:
-        raise RuntimeError(f"operator env lacks: {', '.join(missing)}")
+        raise RuntimeError(
+            f"store location or operator env lacks: {', '.join(missing)}"
+        )
     config = ModelInfisicalAdapterConfig(
-        host=operator_env["STABILITY_TEST_SASL_STORE_HOST"],
+        host=location["STABILITY_TEST_SASL_STORE_HOST"],
         client_id=SecretStr(operator_env["INFISICAL_CLIENT_ID"]),
         client_secret=SecretStr(operator_env["INFISICAL_CLIENT_SECRET"]),
-        project_id=UUID(operator_env["STABILITY_TEST_SASL_STORE_PROJECT_ID"]),
-        environment_slug=operator_env["STABILITY_TEST_SASL_STORE_ENVIRONMENT"],
-        secret_path=operator_env["STABILITY_TEST_SASL_STORE_PATH"],
+        project_id=UUID(location["STABILITY_TEST_SASL_STORE_PROJECT_ID"]),
+        environment_slug=location["STABILITY_TEST_SASL_STORE_ENVIRONMENT"],
+        secret_path=location["STABILITY_TEST_SASL_STORE_PATH"],
     )
     adapter = AdapterInfisical(config)
     adapter.initialize()
@@ -175,7 +291,14 @@ def main(argv: Sequence[str]) -> int:
         return 0
     try:
         operator_env = parse_dotenv(operator_env_file.read_text(encoding="utf-8"))
-        result, values = asyncio.run(resolve(names, build_store(operator_env)))
+        result, values = asyncio.run(
+            resolve(
+                names,
+                build_store(
+                    read_store_location(os.environ, lane_id_of(compose)), operator_env
+                ),
+            )
+        )
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         _say(sys.stderr, f"STABILITY_SASL_RENDER_FAILED {type(exc).__name__}: {exc}")
         return 1
