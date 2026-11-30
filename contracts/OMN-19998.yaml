@@ -1953,3 +1953,17 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py tests/ci/test_dependency_pins_wired_omn22360.py tests/ci/test_contract_retired_labels_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn19998-reconcile-build-prefix
+    description: >-
+      The reconcile verdict accepts lock and installed versions that name one commit with
+      different hex abbreviation lengths. It rejects different commits, different version
+      text, prefixes shorter than seven characters and non-hex local suffixes. The recorded
+      pair 0.47.82.dev6+g6b3bad5d9 and 0.47.82.dev6+g6b3bad5d fails on the merge base,
+      which compares the versions as plain text.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/scripts/test_reconcile_verify_movement_omn17307.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
