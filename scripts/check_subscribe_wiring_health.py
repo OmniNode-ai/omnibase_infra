@@ -66,19 +66,10 @@ _EXTERNAL_PUBLISHER_ALLOWLIST: dict[str, str] = {
     # three more were redundant (the topic already has a declared publisher).
     # The command topics of operator-run and skill-run nodes moved there too, under
     # cli_node_first_subscribe (cli_node publishes the node's first subscribe topic).
-    # What remains here is a publisher this repository cannot read.
-    #
-    # OMN-15006: node_ledger_projection_compute widened subscribe_topics to
-    # OCC governance + omnimarket-redeploy topics whose canonical publisher
-    # contracts live in onex_change_control / omnimarket. The onex_change_control
-    # checkout read on 2026-11-30 (2026-10-02) defines both topics and their wire
-    # schemas but holds no publish site for either.
-    "onex.evt.occ.nightly-promotion.v1": "Published by onex_change_control nightly dev-to-main promotion pipeline (GovernanceTopic.NIGHTLY_PROMOTION), cross-repo | owner: jonah | expiry: 2026-12-01",
-    "onex.evt.omnimarket.runtime-deployment-proof.v1": "Published by omnimarket node_redeploy per-lane probe (GovernanceTopic.RUNTIME_DEPLOYMENT_PROOF, OMN-12576), cross-repo | owner: jonah | expiry: 2026-12-01",
-    # OMN-15168 (epic OMN-15154): the forwarded terminal-match topic of the
-    # private steel_onslaught repo (STEEL_MATCH_TERMINAL_TOPIC, OMN-15167). No
-    # steel_onslaught checkout with commits exists on the host that read it.
-    "onex.evt.steel-onslaught.match-terminal.v1": "Published by steel_onslaught's KafkaTerminalEventForwarder (STEEL_MATCH_TERMINAL_TOPIC, OMN-15167), cross-repo (private personal repo) | owner: jonah | expiry: 2026-12-01",
+    # Nothing remains: the last three (2026-12-01) were resolved on evidence. Two
+    # were retired from node_ledger_projection_compute (no publisher in
+    # onex_change_control or omnimarket); the steel_onslaught terminal topic is
+    # declared in topics.yaml with its publisher.
 }
 
 # ---------------------------------------------------------------------------

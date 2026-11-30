@@ -1563,3 +1563,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-exempt-lapse-last-three
+    description: The last three 2026-12-01 allowlist entries are resolved on evidence. The nightly-promotion and runtime-deployment-proof subscriptions are retired from node_ledger_projection_compute because no repository read publishes either, and the steel_onslaught terminal topic is declared in topics.yaml with its publisher. The tests fail on the merge base, whose ledger projection contract still subscribes both retired topics and whose topics.yaml does not declare the steel topic.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_retired_subscriptions_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52

@@ -165,6 +165,14 @@ topics:
   - onex.evt.onex-change-control.governance-check-completed.v1
   - onex.evt.onex-change-control.contract-drift-detected.v1
   - onex.evt.onex-change-control.cosmetic-compliance-scored.v1
+  # steel_onslaught (private repository) bus/kafka_forwarder.py, class
+  # KafkaTerminalEventForwarder, publishes every terminal match to this topic
+  # (STEEL_MATCH_TERMINAL_TOPIC, OMN-15167). The source line is unread: no clone
+  # of steel_onslaught is readable on this host. The publisher is evidenced by
+  # tests/fixtures/golden_chains/steel_dispatch_ledger_success.json (source_node)
+  # and the steel-side live driver run recorded in
+  # tests/integration/runtime/test_steel_dispatch_golden_chain_live_runtime.py.
+  - onex.evt.steel-onslaught.match-terminal.v1
 # The command topics above that RuntimePatternBBroker publishes as a node's
 # local-ingress route.command_topic, with the nodes that own the route. Not read
 # by the topic extractor (it reads `topics` only); tests/unit/scripts/
