@@ -1581,3 +1581,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-exempt-lapse-consequential-tests
+    description: The ledger write node routes its append and query handlers by payload type on the one subscribe topic so a query payload no longer reaches the append handler and an append payload no longer reaches the query handler, the two boot topic baselines carry the lowered counts after the retired topics, the projection source-topic check names the one core-owned deregistration topic exactly, and the contract label test declares AC52. The dispatch seam test fails on the previous head, where operation_match sent the append payload to the query handler.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_ledger_write_effect_dispatch_seam.py tests/integration/test_projection_contract_registry_integration.py tests/unit/event_bus/test_topic_boot_baseline_omn21288.py tests/unit/event_bus/test_boot_topic_baseline_omn22166.py tests/ci/test_contract_retired_labels_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
