@@ -155,6 +155,7 @@ dod_evidence:
   - id: dod-omn26724-build-stages-in-own-worktree
     description: A git_pull with a lane-branch ref resets only the agent's build worktree and leaves the source clone on dev at its own commit; a build dir that is the source clone is refused; the dev unit declares the build worktree and source clone apart from the lanes canonical clone and protects both names.
     source: manual
+    binds_ac: [AC2]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_git_pull_build_worktree_omn26724.py -q -p no:cacheprovider
