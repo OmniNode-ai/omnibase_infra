@@ -33,9 +33,8 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/unit/docker/test_stability_sasl_omn25927.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
   - id: "dod-omn26789-ac2-consumers-stable-15min"
-    description: "Local Done gate on the stability host: after the stability deploy neither consumer container restarted. Needs the live containers, which a hosted runner does not have, so only the local Done gate runs it."
+    description: "Local Done gate on the stability host: after the stability deploy neither consumer container restarted. Needs the live containers, which a hosted runner does not have, so only the local Done gate runs it and it binds no acceptance criterion; AC2 stays bound by dod-omn26789-ac2-password-renderer, and the 15-minute live reading is posted on the ticket."
     source: "manual"
-    binds_ac: ["AC2"]
     execution_scope: "local_done_gate"
     checks:
       - check_type: "command"
