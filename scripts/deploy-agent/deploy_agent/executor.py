@@ -3049,15 +3049,6 @@ GATEWAY_INFISICAL_BOOTSTRAP_ENV_VARS: tuple[str, ...] = (
 )
 
 
-def _read_private_text(path: Path) -> str:
-    """Read retained boot evidence through the host execution boundary."""
-    return path.read_text(encoding="utf-8")
-
-
-def _dev_boot_clock() -> float:
-    return time.monotonic()
-
-
 def _dev_boot_timestamp() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -5627,13 +5618,21 @@ class DeployExecutor:
         # Resolved before the timed command: creating a builder is not a build
         # and must not spend the build's ceiling. Refused, never fallen back, when
         # the builder cannot be made ready.
+        # OMN-25942: a BuildKit daemon lost mid-solve (job dd5e4e19: panic,
+        # container restarted by docker) is not a broken build. The declared
+        # builder is ensured again and the build runs once more; a failing
+        # build step, or a builder lost twice, still fails below.
         try:
-            build_env = {**_compose_env(), **lane_builder_env(os.environ)}
+            for _attempt in (1, 2):
+                build_env = {**_compose_env(), **lane_builder_env(os.environ)}
+                result = _run(cmd, timeout=timeout, env=build_env)
+                if result.returncode == 0 or "error reading from server: EOF" not in (
+                    result.stderr
+                ):
+                    break
         except LaneBuilderError:
             on_phase_update(build_phase, PhaseStatus.FAILED)
             raise
-        try:
-            result = _run(cmd, timeout=timeout, env=build_env)
         except subprocess.TimeoutExpired as exc:
             on_phase_update(build_phase, PhaseStatus.FAILED)
             # OMN-18615 (AC2): say what the build had DONE, not only what it
