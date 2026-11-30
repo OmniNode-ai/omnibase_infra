@@ -676,3 +676,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_dev_merge_build_overdue_topic_ensured_omn26316.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26316-ac4-live-health-no-restore
+    description: >-
+      The ticket's own AC4 read on the dev host after the deploy agent rolled a build that carries the startup health answer: docker health of omninode-runtime reads healthy with no failing streak and no restart, and no job record under jobs-dev changed in the last 24 hours names onex-boot-good. It reads the live container and the agent's job records, so a pull request runner cannot pass it; only the local Done gate runs it on the dev host.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: bash -c 'test "$(docker inspect omninode-runtime --format "{{.State.Health.Status}} {{.State.Health.FailingStreak}} {{.RestartCount}}")" = "healthy 0 0"'
+      - check_type: command
+        check_value: bash -c '! find /data/omninode/deploy-agent/state/jobs-dev -maxdepth 1 -name "*.json" -mmin -1440 -print0 | xargs -0 -r grep -l onex-boot-good'
