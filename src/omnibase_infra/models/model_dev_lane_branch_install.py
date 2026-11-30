@@ -6,9 +6,16 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from typing import TypeVar
+from typing import Any, TypeVar
 
-from pydantic import ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+)
 
 from omnibase_infra.models.model_dev_lane_branch_install_entry_point import (
     ModelDevLaneBranchInstallEntryPoint,
@@ -46,6 +53,20 @@ class ModelDevLaneBranchInstall(ModelDevLaneInstallBase):
     files: tuple[ModelDevLaneBranchInstallFile, ...] = Field(min_length=1)
     entry_points: tuple[ModelDevLaneBranchInstallEntryPoint, ...] = ()
     restart: bool = True
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_entry_points(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        """Leave ``entry_points`` out when empty.
+
+        The dev agent's model has no such field and forbids extras, so a record
+        written with ``"entry_points": []`` makes it refuse the whole records file.
+        """
+        data: dict[str, Any] = handler(self)
+        if not data.get("entry_points"):
+            data.pop("entry_points", None)
+        return data
 
     @field_validator("registered_by")
     @classmethod
