@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from typing import Any, TypeVar
+from typing import TypeVar
 
 from pydantic import (
     ConfigDict,
@@ -57,13 +57,13 @@ class ModelDevLaneBranchInstall(ModelDevLaneInstallBase):
     @model_serializer(mode="wrap")
     def _omit_empty_entry_points(
         self, handler: SerializerFunctionWrapHandler
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Leave ``entry_points`` out when empty.
 
         The dev agent's model has no such field and forbids extras, so a record
         written with ``"entry_points": []`` makes it refuse the whole records file.
         """
-        data: dict[str, Any] = handler(self)
+        data: dict[str, object] = handler(self)
         if not data.get("entry_points"):
             data.pop("entry_points", None)
         return data
