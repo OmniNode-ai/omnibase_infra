@@ -25,6 +25,12 @@ topics:
   - onex.evt.omnimarket.delegate-skill-completed.v1
   - onex.evt.omnimarket.delegate-skill-failed.v1
   - onex.evt.omniclaude.session-coordination-signal.v1
+  # OMN-26594: the in-repo artifact-reconcile CLI (cli/artifact_reconcile.py)
+  # publishes the manual reconcile command that node_artifact_change_detector_effect
+  # subscribes to; the generic node CLI publishes node_rsd_orchestrator's first
+  # subscribe_topic the same way as for the check commands above.
+  - onex.cmd.artifact.reconcile.v1
+  - onex.cmd.rsd.score.v1
   # OMN-18648: cli_node invokes RuntimeLocal._run_event_driven, which publishes
   # the contract's first subscribe_topic before waiting for its terminal event.
   # Exercised through the real bus in tests/ci/test_ci_live_contact.py.
