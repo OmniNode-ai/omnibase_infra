@@ -2702,42 +2702,107 @@ def _hosted_infra_repository(policy: dict) -> str:
     return names[0]
 
 
-def _hosted_infra_trusted_findings(monkeypatch: pytest.MonkeyPatch, shadow: str):
-    """Audit the live policy's trusted seam for that repository only."""
+_INFRA_TEMP_LIVE = '["self-hosted","omnibase-ci","arch-amd64"]'
+_INFRA_TEMP_VARIABLES = (
+    "OMNI_TRUSTED_CI_RUNS_ON_JSON",
+    "OMNI_PUBLIC_PR_RUNS_ON_JSON",
+    "OMNI_INFRA_FLEET_RUNS_ON_JSON",
+)
+
+
+def _hosted_infra_live_findings(
+    monkeypatch: pytest.MonkeyPatch, shadows: dict[str, str]
+):
+    """Run the live policy's variable audit and keep that repository's findings."""
     module = _load_script()
     policy = module._load_policy(POLICY)
     repo = _hosted_infra_repository(policy)
-    trusted = policy["trusted_runner_variable"]
-    name = trusted["name"]
+    org = [
+        {
+            "name": policy["trusted_runner_variable"]["name"],
+            "value": '["ubuntu-latest"]',
+        },
+        {
+            "name": policy["public_pr_runner_variable"]["name"],
+            "value": '["ubuntu-latest"]',
+        },
+    ]
 
     def variables(args: list[str]) -> list[dict[str, str]]:
         if args == ["--org", "OmniNode-ai"]:
-            return [{"name": name, "value": '["ubuntu-latest"]'}]
-        assert args == ["--repo", f"OmniNode-ai/{repo}"]
-        return [{"name": name, "value": shadow}]
+            return org
+        if args == ["--repo", f"OmniNode-ai/{repo}"]:
+            return [{"name": k, "value": v} for k, v in shadows.items()]
+        return []
 
     monkeypatch.setattr(module, "_variables", variables)
-    return repo, module._audit_trusted_style_variable(trusted, [repo])
+    monkeypatch.setattr(module, "_live_repository_visibility", lambda: [(repo, True)])
+    findings = module.audit_github_variables(policy)
+    return policy, repo, [f for f in findings if f.scope == repo]
 
 
-def test_hosted_infra_trusted_seam_is_the_declared_state(
+def test_infra_repo_temporary_self_hosted_runners_are_the_declared_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OMN-26287: the private infra repository's CI moved to GitHub-hosted runners.
-
-    Its trusted-seam variable reads ``["ubuntu-latest"]`` live, so the policy must
-    declare that value for it rather than the retired fleet pair.
+    """OMN-19998 (RULING 2026-11-30T14:54:15Z): the cloud owner set the three
+    routing variables on the private infra repository to the amd64 fleet triple at
+    2026-11-30T10:33Z; the policy records that live state, so the audit is clean.
     """
-    _, findings = _hosted_infra_trusted_findings(monkeypatch, '["ubuntu-latest"]')
-    assert findings == []
-
-
-def test_hosted_infra_fleet_pair_shadow_is_still_drift(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Positive control: the audit still reports a divergent value there."""
-    repo, findings = _hosted_infra_trusted_findings(
-        monkeypatch, '["self-hosted","omnibase-ci"]'
+    policy, repo, findings = _hosted_infra_live_findings(
+        monkeypatch, dict.fromkeys(_INFRA_TEMP_VARIABLES, _INFRA_TEMP_LIVE)
     )
+    assert findings == []
+    assert (
+        policy["omninode_infra_fleet_runner_variable"]["expected_json"]
+        == _INFRA_TEMP_LIVE
+    )
+    for name in _INFRA_TEMP_VARIABLES:
+        assert policy["probe_placement_variables"][repo][name] == _INFRA_TEMP_LIVE
+
+
+def test_infra_repo_temporary_override_names_ruling_and_revert_condition() -> None:
+    module = _load_script()
+    policy = module._load_policy(POLICY)
+    repo = _hosted_infra_repository(policy)
+    # The override is declared for the repositories the fleet-variable section
+    # already lists, never under a key naming a private repository in this public
+    # file (the public-repo hygiene gate refuses that).
+    assert repo in policy["omninode_infra_fleet_runner_variable"]["repositories"]
+    assert repo not in policy["trusted_runner_variable"]["repository_overrides"]
+    override = policy["trusted_runner_variable"]["fleet_variable_repositories_override"]
+    assert json.loads(override["expected_json"]) == json.loads(_INFRA_TEMP_LIVE)
+    assert "ubuntu-latest" in override["revert_when"]
+    assert "moves" in override["revert_when"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ['["ubuntu-latest"]', '["self-hosted","omnibase-ci"]'],
+    ids=["hosted", "broad-fleet-pair"],
+)
+def test_infra_repo_any_other_value_is_still_drift(
+    monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    """Positive control: the audit still reports a divergent trusted value."""
+    shadows = dict.fromkeys(_INFRA_TEMP_VARIABLES, _INFRA_TEMP_LIVE)
+    shadows["OMNI_TRUSTED_CI_RUNS_ON_JSON"] = bad
+    _, repo, findings = _hosted_infra_live_findings(monkeypatch, shadows)
     assert [f.scope for f in findings] == [repo], findings
     assert "OMNI_TRUSTED_CI_RUNS_ON_JSON drifted" in findings[0].message
+
+
+def test_group_override_does_not_shadow_an_explicit_repository_override() -> None:
+    """An explicit per-repository override wins over the group override."""
+    module = _load_script()
+    policy = {
+        "trusted_runner_variable": {
+            "name": "V",
+            "expected_json": '["a"]',
+            "repository_overrides": {"r1": {"expected_json": '["x"]'}},
+            "fleet_variable_repositories_override": {"expected_json": '["g"]'},
+        },
+        "omninode_infra_fleet_runner_variable": {"repositories": ["r1", "r2"]},
+    }
+    merged = module._effective_trusted_variable(policy)
+    assert merged["repository_overrides"]["r1"]["expected_json"] == '["x"]'
+    assert merged["repository_overrides"]["r2"]["expected_json"] == '["g"]'

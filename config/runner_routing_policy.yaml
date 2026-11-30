@@ -494,46 +494,73 @@ trusted_runner_variable:
           The OCC autobind and companion-effect publishers read OMNI_OCC_AUTOBIND_RUNS_ON_JSON, which this change leaves untouched. Verify that the companion path still executes independently of the trusted seam during activation; historical companion success is not current activation evidence.
         positive_control_acceptance: >-
           Record two conclusive successful PR runs and two conclusive successful merge-queue runs where that event is configured, with populated runner_name and labels self-hosted,omnibase-ci,arch-amd64. Verify a NUC runner is ineligible for this selector and record a fleet control job in the same window. An absence of red is not acceptance.
-# OMN-18205, 2026-09-12: THE EXCLUSION ABOVE RESTS ON PRE-FIX EVIDENCE, and
-# this entry is the correction. The 5-of-5 self-hosted failures of "Customer
-# Path Boundary (OMN-18012)" recorded above all predate commit
-# 761a786432a87872029519e6629103161fd35397 (#3286), which merged at
-# 2026-09-07T15:03:14Z and taught the harness to resolve the Docker host
-# address, to use it for BOTH the advertised broker address and the bootstrap
-# string, and to prove readiness on the client path. This repository's shadow
-# had already been reverted to hosted at 12:57:48Z that day -- two hours and
-# six minutes earlier -- so the fixed harness has never once executed on a
-# fleet runner. "The gate fails on the fleet" was true of the harness as it
-# stood on the morning of 2026-09-07 and has been unverified since that
-# afternoon.
-#
-# The containerized-runner premise itself is confirmed and unchanged: read
-# live on 2026-09-12T00:5xZ, omninode-runner-1 is a Docker container with
-# /var/run/docker.sock bind-mounted and NetworkMode docker_default. So a
-# sibling broker container starts fine from a fleet runner; only the ADDRESS
-# the test process used to reach it was ever wrong. That is also why the
-# counter-case in the plan of record -- a broker-container test that ran to
-# completion on runner 84 on 2026-09-07 -- is not a contradiction.
-#
-# What this ticket changes here, and what it deliberately does not. It does
-# NOT flip a variable; it removes the reason a flip has to move a
-# container-backed gate in the same write. The six docker-EXECUTING jobs in
-# this repository that read the trusted seam were re-pointed at
-# docker_ci_runner_variable below (five of them) or pinned hosted and
-# allowlisted (the ECR push), so the trusted seam now governs a hermetic
-# population only. Live census, 2026-09-12, of jobs whose steps actually
-# invoke docker: 7 already on the docker seam, 6 on the trusted seam, 3
-# pinned hosted. The six were customer-path-boundary and integration-guard in
-# ci.yml, integration-tests in nightly-integration.yml, boot in
-# reusable-runtime-boot.yml, runner-image-build-smoke.yml, and the ECR push
-# in build-and-push-migrate-image.yml.
-#
-# PROOF OBLIGATION BEFORE THE DOCKER SEAM IS FLIPPED ON THIS REPOSITORY: a
-# fleet run of the boundary gate with the fixed harness, green, on a named
-# fleet runner. Until that exists the docker seam stays hosted, which is its
-# value today, and the exclusion above stands -- on the new evidence rather
-# than the stale evidence.
+  # OMN-18205, 2026-09-12: THE EXCLUSION ABOVE RESTS ON PRE-FIX EVIDENCE, and
+  # this entry is the correction. The 5-of-5 self-hosted failures of "Customer
+  # Path Boundary (OMN-18012)" recorded above all predate commit
+  # 761a786432a87872029519e6629103161fd35397 (#3286), which merged at
+  # 2026-09-07T15:03:14Z and taught the harness to resolve the Docker host
+  # address, to use it for BOTH the advertised broker address and the bootstrap
+  # string, and to prove readiness on the client path. This repository's shadow
+  # had already been reverted to hosted at 12:57:48Z that day -- two hours and
+  # six minutes earlier -- so the fixed harness has never once executed on a
+  # fleet runner. "The gate fails on the fleet" was true of the harness as it
+  # stood on the morning of 2026-09-07 and has been unverified since that
+  # afternoon.
+  #
+  # The containerized-runner premise itself is confirmed and unchanged: read
+  # live on 2026-09-12T00:5xZ, omninode-runner-1 is a Docker container with
+  # /var/run/docker.sock bind-mounted and NetworkMode docker_default. So a
+  # sibling broker container starts fine from a fleet runner; only the ADDRESS
+  # the test process used to reach it was ever wrong. That is also why the
+  # counter-case in the plan of record -- a broker-container test that ran to
+  # completion on runner 84 on 2026-09-07 -- is not a contradiction.
+  #
+  # What this ticket changes here, and what it deliberately does not. It does
+  # NOT flip a variable; it removes the reason a flip has to move a
+  # container-backed gate in the same write. The six docker-EXECUTING jobs in
+  # this repository that read the trusted seam were re-pointed at
+  # docker_ci_runner_variable below (five of them) or pinned hosted and
+  # allowlisted (the ECR push), so the trusted seam now governs a hermetic
+  # population only. Live census, 2026-09-12, of jobs whose steps actually
+  # invoke docker: 7 already on the docker seam, 6 on the trusted seam, 3
+  # pinned hosted. The six were customer-path-boundary and integration-guard in
+  # ci.yml, integration-tests in nightly-integration.yml, boot in
+  # reusable-runtime-boot.yml, runner-image-build-smoke.yml, and the ECR push
+  # in build-and-push-migrate-image.yml.
+  #
+  # PROOF OBLIGATION BEFORE THE DOCKER SEAM IS FLIPPED ON THIS REPOSITORY: a
+  # fleet run of the boundary gate with the fixed harness, green, on a named
+  # fleet runner. Until that exists the docker seam stays hosted, which is its
+  # value today, and the exclusion above stands -- on the new evidence rather
+  # than the stale evidence.
 
+  # OMN-19998, 2026-11-30 (RULING 2026-11-30T14:54:15Z lane=orchestrator-31d9-swarm,
+  # operator: "Yes you may"). TEMPORARY. One override for every repository the
+  # fleet-variable section below already lists, so the private repository's value
+  # is recorded without its name becoming a new key in this public file. The
+  # cloud owner's GitHub Actions minutes ran out and he set that repository's
+  # three routing variables (this one, the public-PR one and the fleet one) to the
+  # amd64 fleet triple at 2026-11-30T10:33Z, read live at about 12:45Z; the org
+  # values stay '["ubuntu-latest"]'. This entry records that live state and
+  # loosens no rule: the public-PR shadow is accepted by the private-repository
+  # fleet-shadow rule (OMN-20413) because it equals this value, and any other
+  # value is still drift. An explicit repository_overrides entry would win.
+  fleet_variable_repositories_override:
+    expected_json: '["self-hosted","omnibase-ci","arch-amd64"]'
+    revert_when: >-
+      Revert to '["ubuntu-latest"]' (delete this key, and set the fleet variable section's expected_json and the probe_placement_variables entries for that repository back to their prior values) the day the cloud owner moves the three variables back to hosted runners, which he said he does once GitHub Actions minutes are restored (RULING 2026-11-30T14:54:15Z). Until then the live values are this triple and any other value is drift.
+    activation_gate:
+      sustained_samples: >-
+        Not a prospective activation: the owner wrote the variables at 2026-11-30T10:33Z and this entry records the live reading taken at about 12:45Z. The sample is that live reading.
+      sustained_min_span_seconds: 5400
+      capacity_budget: >-
+        Set by the cloud owner, not by this change; no variable is written here. The policy only records it, so the audit stops reporting the owner's value as drift.
+      maintenance_roll_convergence: >-
+        Not applicable to a recording of a live value written by the cloud owner; no routing write is made by this change.
+      evidence_companion_fate_isolation: >-
+        Unchanged: this change writes no variable and does not touch OMNI_OCC_AUTOBIND_RUNS_ON_JSON.
+      positive_control_acceptance: >-
+        The runner routing audit run with --github-vars is red at dev against the live values and green at this head; the audit test fails against the live values without this entry.
 # OMN-18205: a THIRD routing scope, undeclared until now. Both of the variables
 # below exist live and neither appeared in the rule-14 list, in the plan of
 # record's eight-scope enumeration, or in any audit surface -- so an edit to
@@ -726,7 +753,11 @@ omninode_infra_fleet_runner_variable:
   # Setting or changing it is its own single-owner claim under rule 14 (name
   # every scope live before the first PATCH) and must never be bundled with a
   # write to OMNI_TRUSTED_CI_RUNS_ON_JSON at any scope.
-  expected_json: '["self-hosted","omnibase-ci"]'
+  # OMN-19998, 2026-11-30 (RULING 2026-11-30T14:54:15Z): TEMPORARY. The cloud
+  # owner set this variable to the amd64 triple at 2026-11-30T10:33Z while GitHub
+  # Actions minutes are out; revert to '["self-hosted","omnibase-ci"]' the day he
+  # moves it back (see fleet_variable_repositories_override above).
+  expected_json: '["self-hosted","omnibase-ci","arch-amd64"]'
   scope: repository
   owner: cloud-ci lane (OMN-18205)
   repositories:
@@ -1390,8 +1421,11 @@ probe_placement_variables:
     # says this variable is meant to be unset; it is set, to the same pair as
     # its fallback, so placement is unchanged either way. Reconciling the two is
     # that entry's owner's call; this map records what the runner resolves.
-    OMNI_INFRA_FLEET_RUNS_ON_JSON: '["self-hosted","omnibase-ci"]'
-    OMNI_TRUSTED_CI_RUNS_ON_JSON: '["self-hosted","omnibase-ci"]'
+    # OMN-19998, 2026-11-30 (RULING 2026-11-30T14:54:15Z): the cloud owner's
+    # temporary values, read live; revert all three when he moves them back.
+    OMNI_INFRA_FLEET_RUNS_ON_JSON: '["self-hosted","omnibase-ci","arch-amd64"]'
+    OMNI_PUBLIC_PR_RUNS_ON_JSON: '["self-hosted","omnibase-ci","arch-amd64"]'
+    OMNI_TRUSTED_CI_RUNS_ON_JSON: '["self-hosted","omnibase-ci","arch-amd64"]'
   omnimarket:
     OMNI_OCC_AUTOBIND_RUNS_ON_JSON: null
     OMNI_PUBLIC_PR_RUNS_ON_JSON: '["ubuntu-latest"]'

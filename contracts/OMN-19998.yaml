@@ -129,6 +129,11 @@ requirements:
     acceptance:
       - id: AC52
         statement: 'AC52: no allowlist entry is redundant and every Pattern B route in the runtime inventory is still a discovered local-ingress route on its topic -- falsifier: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"'
+  - id: req-omn19998-infra-repo-temporary-self-hosted-runners
+    statement: The runner routing policy records the private infra repository's three routing variables (trusted, public-PR and fleet) at the amd64 fleet triple the cloud owner set at 2026-11-30T10:33Z (RULING 2026-11-30T14:54:15Z), loosening no rule, with a revert condition naming the day he moves them back.
+    acceptance:
+      - id: AC53
+        statement: 'AC53: the audit of the live variable values for that repository returns no findings with the policy, reports drift for the hosted value and the broad fleet pair, and the policy fleet and probe-placement entries read the triple -- falsifier: uv run pytest tests/ci/test_runner_routing_audit.py -q -n 0 --no-cov -k "infra_repo"'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -238,6 +243,9 @@ evidence_requirements:
   - kind: tests
     description: The redundancy test empties both allowlists and checks every live entry still needs its exemption; the route tests re-derive each Pattern B route from the live contracts. Both fail on the merge base, which holds three redundant entries and keeps the route claims in a dated allowlist.
     command: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"
+  - kind: tests
+    description: The infra-repo routing tests audit the live policy against the live triple for the trusted, public-PR and fleet variables and fail on the merge base, which declares no such value.
+    command: uv run pytest tests/ci/test_runner_routing_audit.py -q -n 0 --no-cov -k "infra_repo"
 emergency_bypass:
   enabled: false
   justification: ''
@@ -1590,3 +1598,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-infra-repo-temp-self-hosted
+    description: The live policy audited against the cloud owner's live triple on all three variables yields no findings for that repository, and a hosted value or the broad fleet pair is still reported as drift; the entries fail on the merge base.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_runner_routing_audit.py -q -n 0 --no-cov -k "infra_repo"
+        cwd: .
+    binds_ac:
+      - AC53

@@ -38,7 +38,6 @@ PUBLIC_PR_RUNNER_VARIABLE = "OMNI_PUBLIC_PR_RUNS_ON_JSON"
 TRUSTED_CI_RUNNER_VARIABLE = "OMNI_TRUSTED_CI_RUNS_ON_JSON"
 # The GitHub-hosted label a job may not pin directly without a policy exception.
 HOSTED_RUNNER_LABEL = "ubuntu-latest"
-REQUIRED_CI_RUNNER_VARIABLE = "OMNI_REQUIRED_CI_RUNS_ON_JSON"
 FORK_PR_PREDICATE = (
     "github.event_name=='pull_request'&&"
     "github.event.pull_request.head.repo.full_name!=github.repository"
@@ -118,21 +117,11 @@ def _require_override_activation_gate(repo_name: str, override: dict[str, Any]) 
             "convergence, evidence-companion fate isolation, and a positive control"
         )
     for key in REQUIRED_OVERRIDE_ACTIVATION_GATE_KEYS:
-        if key not in gate:
-            raise ValueError(
-                f"repository_overrides[{repo_name}].activation_gate is missing "
-                f"required key {key!r}"
-            )
-        value = gate[key]
-        if isinstance(value, str) and not value.strip():
+        value = gate.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
             raise ValueError(
                 f"repository_overrides[{repo_name}].activation_gate[{key!r}] "
-                "must not be blank"
-            )
-        if value is None:
-            raise ValueError(
-                f"repository_overrides[{repo_name}].activation_gate[{key!r}] "
-                "must not be null"
+                "must be present, non-null and not blank"
             )
 
 
@@ -361,6 +350,20 @@ def _audit_trusted_style_variable(
     return findings
 
 
+def _effective_trusted_variable(policy: dict[str, Any]) -> dict[str, Any]:
+    # OMN-19998: one override for every repository the fleet-variable section
+    # lists, so a private repository's name is no new key in this public policy;
+    # an explicit repository_overrides entry wins.
+    trusted = dict(policy["trusted_runner_variable"])
+    group = trusted.get("fleet_variable_repositories_override") or {}
+    fleet = policy.get("omninode_infra_fleet_runner_variable", {})
+    members = {str(r): dict(group) for r in fleet.get("repositories", []) if group}
+    trusted["repository_overrides"] = members | (
+        trusted.get("repository_overrides") or {}
+    )
+    return trusted
+
+
 def _private_fleet_shadow_check(policy: dict[str, Any]) -> Callable[[str, str], bool]:
     """Accept a private repository's public-PR shadow equal to its trusted fleet value.
 
@@ -377,7 +380,7 @@ def _private_fleet_shadow_check(policy: dict[str, Any]) -> Callable[[str, str], 
     trusted override, or any other value is still drift. Visibility is read live,
     once, and only when a shadow would otherwise be reported.
     """
-    trusted = policy.get("trusted_runner_variable") or {}
+    trusted = _effective_trusted_variable(policy)
     overrides = trusted.get("repository_overrides") or {}
     fleet_values = {
         str(repo): _canonical_json(str(override["expected_json"]))
@@ -404,7 +407,7 @@ def _private_fleet_shadow_check(policy: dict[str, Any]) -> Callable[[str, str], 
 def audit_github_variables(policy: dict[str, Any]) -> list[Finding]:
     repositories = policy.get("repositories", [])
     findings = list(
-        _audit_trusted_style_variable(policy["trusted_runner_variable"], repositories)
+        _audit_trusted_style_variable(_effective_trusted_variable(policy), repositories)
     )
     # OMN-16684: the public-PR variable is audited on the SAME terms as the
     # trusted seam -- org value, per-repo overrides, drift -- rather than not
