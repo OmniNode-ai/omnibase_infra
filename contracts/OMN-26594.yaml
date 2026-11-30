@@ -109,8 +109,6 @@ dod_evidence:
   - id: dod-omn26594-runtime-probe-reaches-runtime-host
     description: 'The three deploy probes ran docker inspect omninode-runtime on whichever lab host evaluated the Done gate, and failed with no such object on every host but the runtime host, so the Done write was refused with the dev log clean. Each probe now runs the same container check and log read on the runtime host through the ssh target ONEX_RUNTIME_SSH_HOST, which is required; the test fails on the contract where a probe ran locally.'
     source: manual
-    binds_ac:
-      - AC1
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_contract_omn26594_runtime_probe_reaches_runtime_host.py -q -n 0 --no-cov -p no:cacheprovider
