@@ -166,18 +166,22 @@ io_operations:
 # operation_match entries on one topic both receive every message (the dispatch
 # engine selects by topic, not by operation), so the query handler rejected
 # append payloads. payload_type_match selects each handler by the payload model
-# it declares (append: ModelPayloadLedgerAppend, query: ModelLedgerQuery).
+# it declares (append: ModelPayloadLedgerAppend, query: ModelLedgerQuery); the
+# operation names stay because the ledger projection's intent routing table
+# resolves its effect handler by operation.
 handler_routing:
   routing_strategy: "payload_type_match"
   handlers:
-    - event_model:
+    - operation: "ledger.append"
+      event_model:
         name: "ModelPayloadLedgerAppend"
         module: "omnibase_infra.models.ledger.model_payload_ledger_append"
       handler:
         name: "HandlerLedgerAppend"
         module: "omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_append"
       description: "Idempotent append to event ledger with duplicate detection"
-    - event_model:
+    - operation: "ledger.query"
+      event_model:
         name: "ModelLedgerQuery"
         module: "omnibase_infra.nodes.node_ledger_write_effect.models"
       handler:
