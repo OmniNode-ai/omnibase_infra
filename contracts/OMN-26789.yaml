@@ -56,3 +56,11 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/unit/nodes/test_stability_sasl_env_render_omn26789.py -q -n 0 --no-cov -p no:cacheprovider -k store_location"
         cwd: "."
+  - id: "dod-omn26789-ac2-store-location-real-git-overlay"
+    description: "The store-location reader returns the four values from a real overlay home clone through a real git show of the declared ref, and refuses a missing name by name without echoing a value."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/test_stability_store_location_overlay_omn26789.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
