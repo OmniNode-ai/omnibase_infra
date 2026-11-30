@@ -166,9 +166,11 @@ def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[st
     operator_env_file = environ.get(execution.ENV_OPERATOR_ENV_STORE, "").strip()
     if execution._ActiveDeployLane.lane != execution.EnumRuntimeLane.STABILITY_TEST:
         return {}
+    if not operator_env_file:
+        return {}
     overlay = Path(execution._STABILITY_OVERLAY).read_text(encoding="utf-8")
     missing = [n for n in declared_password_vars(overlay) if not environ.get(n)]
-    if not missing or not operator_env_file:
+    if not missing:
         return {}
     try:
         operator_env = parse_dotenv(Path(operator_env_file).read_text(encoding="utf-8"))
