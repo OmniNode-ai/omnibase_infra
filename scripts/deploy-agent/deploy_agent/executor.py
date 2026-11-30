@@ -332,6 +332,7 @@ SELF_UPDATE_KNOWN_BYPRODUCT_PATHS: tuple[str, ...] = (
 # Prefix of the argv that restarts our own unit from a transient unit (OMN-22683).
 SELF_RESTART_COMMAND = "systemd-run --user --collect --wait systemctl --user restart"
 COMPOSE_PROJECT = "omnibase-infra"
+_BUILDER_LOST = "error reading from server: EOF"
 # OMN-18640: the deps-convergence observation runs before the deps leg and
 # must never become the reason a deploy is slow. Three read-only commands,
 # each bounded well under the phase it precedes.
@@ -3045,6 +3046,14 @@ GATEWAY_INFISICAL_BOOTSTRAP_ENV_VARS: tuple[str, ...] = (
 )
 
 
+# Host execution boundary read by the dev boot guard (execution=this module).
+_read_private_text = Path.read_text
+
+
+def _dev_boot_clock() -> float:
+    return time.monotonic()
+
+
 def _dev_boot_timestamp() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -5622,9 +5631,7 @@ class DeployExecutor:
             for _attempt in (1, 2):
                 build_env = {**_compose_env(), **lane_builder_env(os.environ)}
                 result = _run(cmd, timeout=timeout, env=build_env)
-                if result.returncode == 0 or "error reading from server: EOF" not in (
-                    result.stderr
-                ):
+                if result.returncode == 0 or _BUILDER_LOST not in result.stderr:
                     break
         except LaneBuilderError:
             on_phase_update(build_phase, PhaseStatus.FAILED)
@@ -7246,7 +7253,7 @@ class DeployExecutor:
         selectors = [f"{label}.service={service}"]
         if lane is EnumRuntimeLane.STABILITY_TEST:
             selectors.append(f"name=^/{re.escape(service)}$")
-        try:
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             for selector in selectors:
                 argv = ["docker", "ps", "--all", "-q", "--no-trunc"]
                 argv += ["--filter", project, "--filter", selector]
@@ -7254,8 +7261,6 @@ class DeployExecutor:
                 ids = result.stdout.split() if result.returncode == 0 else []
                 if ids:
                     return ids[0] if len(ids) == 1 else ""
-        except (OSError, subprocess.TimeoutExpired):
-            pass
         return ""
 
     def _force_recreate_and_reverify(
