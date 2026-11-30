@@ -124,6 +124,11 @@ requirements:
     acceptance:
       - id: AC51
         statement: 'AC51: a service record keeps the compose file by sha256, apply runs only compose up of that one service over the lane files with the pinned file in place of its twin, reapplies after a recreate, refuses a corrupt stored copy, and expiry removes the service and drops the record only when the removal worked -- falsifier: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-exempt-lapse-2026-12-01
+    statement: A subscribe-wiring exemption dated 2026-12-01 is resolved by naming the publisher read from its own source, never by moving the date. The runtime publisher inventory declares each topic whose publisher was found, the Pattern B routes are re-derived from the live contracts, and no allowlist entry remains whose topic already has a declared publisher.
+    acceptance:
+      - id: AC52
+        statement: 'AC52: no allowlist entry is redundant and every Pattern B route in the runtime inventory is still a discovered local-ingress route on its topic -- falsifier: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -230,6 +235,9 @@ evidence_requirements:
   - kind: tests
     description: The service-install tests run the real handler over a fake Docker that creates the service container on compose up and removes it on rm; they fail on the merge base, which has no service record.
     command: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov
+  - kind: tests
+    description: The redundancy test empties both allowlists and checks every live entry still needs its exemption; the route tests re-derive each Pattern B route from the live contracts. Both fail on the merge base, which holds three redundant entries and keeps the route claims in a dated allowlist.
+    command: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"
 emergency_bypass:
   enabled: false
   justification: ''
@@ -1528,3 +1536,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC51
+  - id: dod-omn19998-exempt-lapse-2026-12-01
+    description: The subscribe-wiring allowlists hold no entry whose topic already has a declared publisher, and the Pattern B route claims are checked against the live contracts rather than a date. The redundancy test fails on the merge base, which holds three such entries.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"
+        cwd: .
+    binds_ac:
+      - AC52
