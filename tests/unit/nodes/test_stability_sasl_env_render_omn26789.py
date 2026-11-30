@@ -268,7 +268,11 @@ def test_run_as_a_script_reads_the_declared_overlay_and_refuses_without_the_lane
         capture_output=True,
         text=True,
         check=False,
-        env={"PATH": os.environ["PATH"], "ONEX_SKILL_OVERLAY_ROOTS": str(root)},
+        env={
+            "PATH": os.environ["PATH"],
+            "ONEX_SKILL_OVERLAY_ROOTS": str(root),
+            "PYTHONPATH": str(Path(renderer.__file__).resolve().parents[3]),
+        },
     )
     assert done.returncode == 1
     assert done.stdout == ""
