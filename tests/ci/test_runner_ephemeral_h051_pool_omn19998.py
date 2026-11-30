@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from omnibase_infra.handlers.handler_runner_image_roll import HandlerRunnerImageRoll
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "deploy-runners.sh"
 PREFIX = "hp051-omnibase-ci-runner"
@@ -59,7 +61,7 @@ def test_ephemeral_pool_declares_one_job_containers() -> None:
 def test_ephemeral_pool_keeps_the_persistent_pools_limits() -> None:
     base = next(iter(_services(PERSISTENT).values()))
     for name, svc in _services(EPHEMERAL).items():
-        for key in ("mem_limit", "memswap_limit", "cpus", "cgroup_parent", "image"):
+        for key in ("mem_limit", "memswap_limit", "cpus", "cgroup_parent"):
             assert svc[key] == base[key], f"{name}: {key}"
 
 
@@ -101,3 +103,32 @@ def test_deploy_runners_ephemeral_needs_a_pool() -> None:
     result = _deploy("--ephemeral", "--dry-run", "--skip-build")
     assert result.returncode != 0
     assert "--ephemeral" in result.stderr
+
+
+def _pool_image() -> str:
+    """The tag the persistent pool's image roll builds and recreates from."""
+    version, identity = HandlerRunnerImageRoll._image_lock(REPO_ROOT)
+    return f"omninode-runner-{PREFIX}:v{version}-{identity}"
+
+
+def test_ephemeral_pool_runs_the_persistent_pools_image_never_latest() -> None:
+    """h051 holds only the per-pool versioned image; a separate latest is never pulled."""
+    for name, svc in _services(EPHEMERAL).items():
+        assert svc["image"] == _pool_image(), name
+        assert not svc["image"].endswith(":latest"), name
+
+
+def test_deploy_runners_ephemeral_builds_the_pool_image_not_latest() -> None:
+    result = _deploy(
+        "--host=h051", f"--pool={PREFIX}", "--ephemeral", "--dry-run", "--limit=1"
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"build_runner_image.sh --tag {_pool_image()}" in result.stdout
+    assert "omninode-runner:latest" not in result.stdout
+
+
+def test_deploy_runners_persistent_mode_still_builds_latest() -> None:
+    """Control: the persistent stand-up path keeps its build tag."""
+    result = _deploy("--host=h051", f"--pool={PREFIX}", "--dry-run", "--limit=1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "build_runner_image.sh --tag omninode-runner:latest" in result.stdout

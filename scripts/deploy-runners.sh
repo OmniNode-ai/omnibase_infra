@@ -472,7 +472,7 @@ TARGET_HOST=""
 # row's own prefix.
 TARGET_POOL=""
 # OMN-19998: --ephemeral stands a secondary host's pool up from docker/docker-compose.runners-<prefix>-ephemeral.yml, runners <prefix>-eph-N.
-EPHEMERAL_INFIX="" EPHEMERAL_SUFFIX=""
+EPHEMERAL_INFIX="" EPHEMERAL_SUFFIX="" RUNNER_BUILD_TAG="omninode-runner:latest"
 # True when --host names a host other than the primary.
 SECONDARY_HOST=false
 # OMN-19895: the slice unit a pool declares, when it has one.
@@ -570,7 +570,8 @@ if [[ -n "${TARGET_HOST}" && "${TARGET_HOST}" != "${RUNNER_HOST}" ]]; then
     # Each non-primary host brings its own compose file. The primary host's
     # file hand-writes 60 literal service blocks bound to its own container
     # names, so reusing it on a second host would collide on every one of them.
-    COMPOSE_FILE="docker/docker-compose.runners-${RUNNER_NAME_PREFIX}${EPHEMERAL_SUFFIX}.yml"
+    # OMN-19998: an ephemeral pool builds and runs the persistent pool's own versioned image (the tag handler_runner_image_roll.py derives from the lock), never an omninode-runner:latest the host does not hold.
+    COMPOSE_FILE="docker/docker-compose.runners-${RUNNER_NAME_PREFIX}${EPHEMERAL_SUFFIX}.yml"; [[ -z "${EPHEMERAL_INFIX}" ]] || RUNNER_BUILD_TAG="omninode-runner-${RUNNER_NAME_PREFIX}:v$(jq -r '"\(.image_version)-\(.identity_digest)"' docker/runners/runner-image.lock.json)"
     [[ -f "${COMPOSE_FILE}" ]] || {
         echo "[deploy-runners] ERROR: host ${RUNNER_HOST} declares prefix ${RUNNER_NAME_PREFIX} but ${COMPOSE_FILE} does not exist" >&2
         exit 1
@@ -2058,7 +2059,7 @@ secondary_deploy() {
     ensure_runner_tmp_dirs
 
     if ! "${SKIP_BUILD}"; then
-        secondary_ssh "set -euo pipefail; cd ${RUNNER_HOST_DIR} && bash scripts/ci/build_runner_image.sh --tag omninode-runner:latest"
+        secondary_ssh "set -euo pipefail; cd ${RUNNER_HOST_DIR} && bash scripts/ci/build_runner_image.sh --tag ${RUNNER_BUILD_TAG}"
     fi
 
     install_runner_slice

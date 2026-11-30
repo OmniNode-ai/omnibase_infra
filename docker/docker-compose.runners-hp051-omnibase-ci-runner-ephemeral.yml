@@ -6,7 +6,7 @@
 # entrypoint and monitor support and a test-only proof pool; this is the declaration of a REAL pool on that shape.
 #
 # LABELS. RUNNER_LABELS are byte for byte those of docker-compose.runners-hp051-omnibase-ci-runner.yml, so no workflow's
-# `runs-on` changes (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py compares them). Limits, image, cgroup parent and
+# `runs-on` changes (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py compares them). Limits, cgroup parent and
 # environment are that file's too, except: RUNNER_EPHEMERAL=1; no `_work`, TMPDIR, credential or toolcache mount (the job
 # folder lives in the container's writable layer and leaves with the container); `restart: "no"`.
 #
@@ -45,7 +45,10 @@ x-runner-lab-credentials: &runner-lab-credentials
   bind:
     create_host_path: true
 x-runner-base: &runner-base
-  image: omninode-runner:latest
+  # The persistent pool's image: omninode-runner-<prefix>:v<image_version>-<identity_digest> from docker/runners/runner-image.lock.json
+  # (the tag handler_runner_image_roll.py builds). h051 holds no omninode-runner:latest. A lock change moves this line with it
+  # (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py).
+  image: omninode-runner-hp051-omnibase-ci-runner:v15-7eef5b046331237b6ee17eba0b94533f
   restart: "no"
   mem_limit: 6g
   memswap_limit: 12g
