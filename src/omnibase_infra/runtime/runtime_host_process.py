@@ -60,6 +60,10 @@ from uuid import UUID, uuid4
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from omnibase_core.constants import (
+    TOPIC_SUFFIX_CONTRACT_DEREGISTERED,
+    TOPIC_SUFFIX_CONTRACT_REGISTERED,
+)
 from omnibase_core.models.dispatch.model_dispatch_bus_command import (
     ModelDispatchBusCommand,
 )
@@ -121,10 +125,6 @@ from omnibase_infra.runtime.constants_security import (
 )
 from omnibase_infra.runtime.contract_dependency_resolver import (
     ContractDependencyResolver,
-)
-from omnibase_infra.runtime.contract_registration_event_router import (
-    TOPIC_SUFFIX_CONTRACT_DEREGISTERED,
-    TOPIC_SUFFIX_CONTRACT_REGISTERED,
 )
 from omnibase_infra.runtime.contract_terminal_events import resolve_terminal_retryable
 from omnibase_infra.runtime.dependency_materializer import DependencyMaterializer

@@ -46,8 +46,14 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
+from omnibase_core.constants import (
+    TOPIC_SUFFIX_CONTRACT_DEREGISTERED,
+    TOPIC_SUFFIX_CONTRACT_REGISTERED,
+    TOPIC_SUFFIX_NODE_HEARTBEAT,
+)
 from omnibase_core.container import ModelONEXContainer
 from omnibase_core.models.events import (
+    CONTRACT_DEREGISTERED_EVENT,
     ModelContractDeregisteredEvent,
     ModelContractRegisteredEvent,
     ModelNodeHeartbeatEvent,
@@ -61,11 +67,6 @@ from omnibase_infra.nodes.node_contract_registry_reducer.models.model_contract_r
 from omnibase_infra.nodes.node_contract_registry_reducer.reducer import (
     ContractRegistryReducer,
 )
-from omnibase_infra.topics.platform_topic_suffixes import (
-    SUFFIX_CONTRACT_DEREGISTERED,
-    SUFFIX_CONTRACT_REGISTERED,
-    SUFFIX_NODE_HEARTBEAT,
-)
 from omnibase_infra.utils import sanitize_error_message
 
 if TYPE_CHECKING:
@@ -75,9 +76,6 @@ logger = logging.getLogger(__name__)
 
 # Topic suffix patterns for event type matching
 # Topics are realm-agnostic (no environment prefix)
-TOPIC_SUFFIX_CONTRACT_REGISTERED = SUFFIX_CONTRACT_REGISTERED
-TOPIC_SUFFIX_CONTRACT_DEREGISTERED = SUFFIX_CONTRACT_DEREGISTERED
-TOPIC_SUFFIX_NODE_HEARTBEAT = SUFFIX_NODE_HEARTBEAT
 
 
 class ContractRegistrationEventRouter:
@@ -280,7 +278,9 @@ class ContractRegistrationEventRouter:
         """
         if topic.endswith(TOPIC_SUFFIX_CONTRACT_REGISTERED):
             return ModelContractRegisteredEvent
-        elif topic.endswith(TOPIC_SUFFIX_CONTRACT_DEREGISTERED):
+        elif topic.endswith(
+            (TOPIC_SUFFIX_CONTRACT_DEREGISTERED, CONTRACT_DEREGISTERED_EVENT)
+        ):
             return ModelContractDeregisteredEvent
         elif topic.endswith(TOPIC_SUFFIX_NODE_HEARTBEAT):
             return ModelNodeHeartbeatEvent
