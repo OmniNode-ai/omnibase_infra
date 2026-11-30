@@ -1590,3 +1590,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-stability-follow-keeps-dev-window
+    description: The stability follow no longer asks the dev recreate window, so a stability-lane rebuild does not spend the dev runtime's hourly window. On 2026-11-30 the follow spent the 20:00Z window at 20:00:21Z, failed on its operator env, and the dev merge build of b2ee7ddc8bf4 read window_spent at 20:03:39Z and waited for 21:00Z. The new test fails on the merge base, where the dev merge build reads window_spent after the follow ran.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_stability_follow_dev_window_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
