@@ -30,6 +30,14 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/unit/nodes/test_node_sibling_clone_pin_effect.py -k 'rev_derives or slot_writes' -q"
         cwd: "."
     binds_ac: ["AC1"]
+  - id: "dod-omn26785-slot-follows-locked-core-tag"
+    description: "The slot stages omnibase-core at the tag the target's pyproject pins, so the installed version is the one its lock names."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/nodes/test_node_sibling_clone_pin_effect.py -k LockedCoreTag -q"
+        cwd: "."
+    binds_ac: ["AC1"]
   - id: "dod-omn26785-slot-pushed-write-slot-comparison"
     description: "Deploy-scope probe, hosted-runnable. The pushed head's pin node CLI carries the slot comparison writer; read through the GitHub contents API at the exact head."
     source: "manual"

@@ -51,7 +51,59 @@ def main(argv: list[str] | None = None) -> int:
             "to this path instead of printing the pin."
         ),
     )
+    parser.add_argument(
+        "--pinned-tag-of",
+        type=Path,
+        default=None,
+        help=(
+            "Print '<tag> <commit>': the git tag this pyproject.toml pins --package "
+            "at in [tool.uv.sources] (the tag its lock resolves) and the commit "
+            "--repo-root has it at, then exit."
+        ),
+    )
     args = parser.parse_args(argv)
+    if args.pinned_tag_of is not None:
+        import tomllib
+
+        try:
+            with args.pinned_tag_of.open("rb") as stream:
+                sources = (
+                    tomllib.load(stream)
+                    .get("tool", {})
+                    .get("uv", {})
+                    .get("sources", {})
+                )
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            sys.stderr.write(f"cannot read {args.pinned_tag_of}: {exc}\n")
+            return 2
+        tag = (sources.get(args.package) or {}).get("tag")
+        if not isinstance(tag, str) or not tag:
+            sys.stderr.write(
+                f"{args.pinned_tag_of} pins no tag for {args.package} in "
+                "[tool.uv.sources]\n"
+            )
+            return 2
+        try:
+            commit = subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    f"safe.directory={args.repo_root}",
+                    "-C",
+                    str(args.repo_root),
+                    "rev-parse",
+                    "--verify",
+                    f"refs/tags/{tag}^{{commit}}",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+        except subprocess.CalledProcessError:
+            sys.stderr.write(f"{args.repo_root} has no tag {tag}\n")
+            return 2
+        sys.stdout.write(f"{tag} {commit}\n")
+        return 0
     try:
         from omnibase_infra.handlers.handler_sibling_clone_pin import (
             resolve_clone_pin,

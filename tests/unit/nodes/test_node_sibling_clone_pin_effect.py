@@ -315,3 +315,63 @@ class TestSlotCorePinComparison:
         ]
         assert derived == ["1.2.3"]
         assert doc["drift_count"] == 0
+
+
+class TestSlotFollowsLockedCoreTag:
+    """A slot installs the core its target pins, not the newest dev tag (OMN-26785)."""
+
+    _TARGET = (
+        '[project]\nname = "omnibase_infra"\n\n'
+        "[tool.uv.sources]\n"
+        'omnibase-core = { git = "https://github.com/OmniNode-ai/omnibase_core.git", '
+        'tag = "dev-20261129034636-6b3bad5d9476" }\n'
+    )
+
+    def _run(
+        self, pyproject: Path, core: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                str(_CLI),
+                "--package",
+                "omnibase-core",
+                "--repo-root",
+                str(core or pyproject.parent),
+                "--pinned-tag-of",
+                str(pyproject),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_prints_the_tag_the_target_pins_and_its_commit(
+        self, tmp_path: Path
+    ) -> None:
+        core = tmp_path / "omnibase_core"
+        _init_repo(core, _DYNAMIC)
+        _git(core, "tag", "dev-20261129034636-6b3bad5d9476")
+        pinned = _git(core, "rev-parse", "HEAD")
+        _commit(core, "newer")
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(self._TARGET, encoding="utf-8")
+        proc = self._run(pyproject, core)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == f"dev-20261129034636-6b3bad5d9476 {pinned}"
+
+    def test_refuses_a_pinned_tag_the_core_clone_lacks(self, tmp_path: Path) -> None:
+        core = tmp_path / "omnibase_core"
+        _init_repo(core, _DYNAMIC)
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(self._TARGET, encoding="utf-8")
+        proc = self._run(pyproject, core)
+        assert proc.returncode == 2
+        assert "has no tag dev-20261129034636-6b3bad5d9476" in proc.stderr
+
+    def test_refuses_a_target_with_no_tag_pin(self, tmp_path: Path) -> None:
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text('[project]\nname = "omnibase_infra"\n', encoding="utf-8")
+        proc = self._run(pyproject)
+        assert proc.returncode == 2
+        assert "omnibase-core" in proc.stderr

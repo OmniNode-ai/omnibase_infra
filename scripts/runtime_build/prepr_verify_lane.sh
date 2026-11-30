@@ -324,6 +324,11 @@ for repo in "${SIBLING_REPOS[@]}"; do
         || fail "${EXIT_PROVENANCE_MISMATCH}" "sibling ${repo} received no dev-merge tag; the pins read were: ${SIBLING_PINS}"
 done
 
+# omnibase_core is staged at the tag the target's own pyproject pins (its lock
+# resolves that tag), not the newest dev tag: a branch is run on the core it is
+# locked to, so a slot reading matches what the branch would install (OMN-26785).
+read -r SIBLING_TAG["omnibase_core"] SIBLING_COMMIT["omnibase_core"] <<< "$("${PY}" "${REPO_ROOT}/src/omnibase_infra/nodes/node_sibling_clone_pin_effect/runtime_sibling_clone_pin.py" --package omnibase-core --repo-root "${SIBLING_SRC[omnibase_core]}" --pinned-tag-of "${REPO_ROOT}/pyproject.toml")" && [[ "${SIBLING_COMMIT[omnibase_core]}" =~ ^[0-9a-f]{40}$ ]] || fail "${EXIT_PROVENANCE_MISMATCH}" "the tag the target pins for omnibase-core could not be staged; the reason is printed above."
+
 if [[ "${PLAN_ONLY}" == "1" ]]; then
     log "--plan-only: every refusal passed. Nothing was built, started or connected to."
     # Every value reaches the script through argv, so a branch name carrying a
@@ -420,8 +425,7 @@ fi
 # -----------------------------------------------------------------------------
 log "staging a slot-private snapshot into ${STAGING_ROOT} ..."
 [[ ! -f "${TENANT_STATE_DIR}/credential.env" ]] || fail "${EXIT_PROVENANCE_MISMATCH}" "the prior slot tenant must be offboarded by teardown before rebuilding."
-rm -rf "${STAGING_ROOT}" && mkdir -p "${STAGING_ROOT}" "${SLOT_ENV_DIR}" "${TENANT_STATE_DIR}"
-chmod 700 "${SLOT_ENV_DIR}"
+rm -rf "${STAGING_ROOT}" && mkdir -p "${STAGING_ROOT}" "${SLOT_ENV_DIR}" "${TENANT_STATE_DIR}" && chmod 700 "${SLOT_ENV_DIR}"
 # OMN-19064: the slot gateway runs as a container user that is neither this
 # operator nor in its group, and writes its 0600 credential.env into this
 # bind mount. Others get write+search but no listing, and the sticky bit keeps
@@ -536,7 +540,7 @@ done
 
 # The slot stages core from `git archive`, with no git metadata, so Dockerfile.runtime
 # takes its version from this comparison's version_derived omnibase-core entry, read at
-# the staged commit (OMN-26780).
+# the staged commit (OMN-26785).
 "${PY}" "${REPO_ROOT}/src/omnibase_infra/nodes/node_sibling_clone_pin_effect/runtime_sibling_clone_pin.py" --package omnibase-core --repo-root "${SIBLING_SRC[omnibase_core]}" --rev "${SIBLING_COMMIT[omnibase_core]}" --write-slot-comparison "${STAGING_ROOT}/repo/workspace/sibling-pin-comparison.json" || fail "${EXIT_PROVENANCE_MISMATCH}" "the version of omnibase_core at its staged commit could not be read; the staged tree carries no git metadata to read it from."
 
 # The record binds the target to the branch and commit under test and each
