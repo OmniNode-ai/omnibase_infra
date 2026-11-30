@@ -24,6 +24,7 @@ class ModelSiblingClonePinRequest(BaseModel):
     Attributes:
         package: The package name (used in error messages).
         repo_root: Filesystem path to the sibling clone's repository root.
+        rev: Optional 40-hex commit to resolve the pin at instead of HEAD.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
@@ -36,6 +37,14 @@ class ModelSiblingClonePinRequest(BaseModel):
     repo_root: Path = Field(
         ...,
         description="Filesystem path to the sibling clone's repository root.",
+    )
+    rev: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{40}$",
+        description=(
+            "Commit to read the pin at instead of HEAD (a pre-PR slot stages a "
+            "sibling at a tag's commit, not at its clone's HEAD)."
+        ),
     )
 
 
