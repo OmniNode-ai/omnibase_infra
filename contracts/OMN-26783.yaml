@@ -38,19 +38,38 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/scripts/ci/test_lab_pass_prefixed_criterion_hash_omn26783.py -q -n 0 --no-cov"
         cwd: "."
-  - id: "dod-omn26783-ac1-ac4-core-prefix-readers"
-    description: "AC1: core's ModelAcBinding and done-write gate accept a prefixed criterion_hash (omnibase_core#2391). AC4 is bound here by inference only: onex_change_control was not readable on this host, and a stale snapshot shows it importing core's ModelAcBinding and criterion_hash rather than comparing raw strings."
+  - id: "dod-omn26783-ac1-core-prefix-readers"
+    description: "AC1: at omnibase_core e10fb5af21792f7921d7bdc9cb004d8730003d07 (omnibase_core#2391) ModelAcBinding handles the sha256: prefix. Read from GitHub at the pinned sha because hosted runners hold no sibling checkout; fails when the file or the prefix handling is absent at that sha."
     source: "manual"
-    binds_ac: ["AC1", "AC4"]
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "command"
+        check_value: "gh api -H 'Accept: application/vnd.github.raw' 'repos/OmniNode-ai/omnibase_core/contents/src/omnibase_core/models/ticket/model_ac_binding.py?ref=e10fb5af21792f7921d7bdc9cb004d8730003d07' | grep -q '_SHA256_PREFIX = \"sha256:\"'"
+        cwd: "."
+  - id: "dod-omn26783-ac3-omnimarket-prefix-readers"
+    description: "AC3: at omnimarket 1fc37dd54bff89012f97ffe42790ce0505f2a5eb (omnimarket#7171) criteria_drift accepts the prefixed form through the shared pin model. Read at the pinned sha; fails when the file is absent there or lacks the prefix handling."
+    source: "manual"
+    binds_ac: ["AC3"]
+    checks:
+      - check_type: "command"
+        check_value: "gh api -H 'Accept: application/vnd.github.raw' 'repos/OmniNode-ai/omnimarket/contents/src/omnimarket/models/model_criteria_pins.py?ref=1fc37dd54bff89012f97ffe42790ce0505f2a5eb' | grep -q 'sha256:'"
+        cwd: "."
+  - id: "dod-omn26783-ac4-occ-inference"
+    description: "AC4 is bound by inference only: onex_change_control was not read at a head. Its reader would take core's ModelAcBinding, already covered by the AC1 pin. The check confirms that core pin still carries the prefix handling."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "command"
+        check_value: "gh api -H 'Accept: application/vnd.github.raw' 'repos/OmniNode-ai/omnibase_core/contents/src/omnibase_core/models/ticket/model_ac_binding.py?ref=e10fb5af21792f7921d7bdc9cb004d8730003d07' | grep -q 'sha256:'"
+        cwd: "."
+  - id: "dod-omn26783-sibling-pytest-local"
+    description: "The sibling repositories' own regression tests, run in their clones; hosted runners hold no sibling checkout, so only the local done gate runs these."
+    source: "manual"
+    execution_scope: "local_done_gate"
     checks:
       - check_type: "command"
         check_value: "uv run pytest tests/unit/handlers/test_criterion_hash_prefix_omn26783.py -q"
         cwd: "${OMNI_HOME}/omnibase_core"
-  - id: "dod-omn26783-ac3-omnimarket-prefix-readers"
-    description: "AC3: omnimarket's criteria_drift, ac_falsifier_checks and occ_evidence_stamp accept a prefixed criterion_hash (omnimarket#7171)."
-    source: "manual"
-    binds_ac: ["AC3"]
-    checks:
       - check_type: "command"
         check_value: "uv run pytest tests/unit/nodes/node_dod_verify/test_omn_26783_prefixed_criterion_hash.py -q"
         cwd: "${OMNI_HOME}/omnimarket"
