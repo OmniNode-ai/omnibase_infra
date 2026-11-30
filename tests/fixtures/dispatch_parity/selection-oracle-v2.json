@@ -994,7 +994,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1010,7 +1009,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1023,7 +1021,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1031,7 +1028,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1064,7 +1060,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1080,7 +1075,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1093,7 +1087,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1101,7 +1094,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1134,7 +1126,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1150,7 +1141,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1163,7 +1153,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1171,7 +1160,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1204,7 +1192,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1220,7 +1207,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1233,7 +1219,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1241,7 +1226,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1274,7 +1258,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1290,7 +1273,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1303,7 +1285,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1311,7 +1292,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1344,7 +1324,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1360,7 +1339,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1373,7 +1351,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1381,7 +1358,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1414,7 +1390,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1430,7 +1405,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1443,7 +1417,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1451,7 +1424,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1484,7 +1456,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1500,7 +1471,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1513,7 +1483,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1521,7 +1490,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1554,7 +1522,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1570,7 +1537,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1583,7 +1549,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1591,7 +1556,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1624,7 +1588,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1640,7 +1603,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1653,7 +1615,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1661,7 +1622,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1694,7 +1654,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1710,7 +1669,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1723,7 +1681,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1731,7 +1688,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1764,7 +1720,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1780,7 +1735,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1793,7 +1747,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1801,7 +1754,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1834,7 +1786,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1850,7 +1801,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1863,7 +1813,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1871,7 +1820,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1904,7 +1852,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1920,7 +1867,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -1933,7 +1879,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -1941,7 +1886,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -1974,7 +1918,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -1990,7 +1933,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2003,7 +1945,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2011,7 +1952,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2044,7 +1984,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2060,7 +1999,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2073,7 +2011,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2081,7 +2018,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2114,7 +2050,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2130,7 +2065,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2143,7 +2077,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2151,7 +2084,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2184,7 +2116,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2200,7 +2131,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2213,7 +2143,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2221,77 +2150,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
-        "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
-        "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
-        "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
-        "${topic:contract:platform.EVT_FSM_STATE_TRANSITIONS_V1}",
-        "${topic:contract:platform.EVT_NODE_HEARTBEAT_V1}",
-        "${topic:contract:platform.EVT_NODE_INTROSPECTION_V1}",
-        "${topic:contract:platform.EVT_NODE_REGISTRATION_V1}",
-        "${topic:contract:platform.EVT_REGISTRATION_SNAPSHOTS_V1}",
-        "${topic:contract:steel-onslaught.EVT_MATCH_TERMINAL_V1}",
-        "${topic:contract:platform.INTENT_RUNTIME_TICK_V1}",
-        "platform.fsm-state-transitions",
-        "platform.node-heartbeat",
-        "platform.node-introspection",
-        "platform.node-registration",
-        "platform.registration-snapshots",
-        "platform.request-introspection",
-        "platform.runtime-tick",
-        "steel-onslaught.match-terminal"
-      ],
-      "package": "omnibase_infra",
-      "type_scoped": true
-    },
-    "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493": {
-      "category": "event",
-      "contract_name": "node_ledger_projection_compute",
-      "event_model_module": "omnibase_infra.event_bus.models.model_event_message",
-      "event_model_name": "ModelEventMessage",
-      "handler_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "handler_module": "omnibase_infra.nodes.node_ledger_projection_compute.handlers.handler_ledger_projection",
-      "handler_name": "HandlerLedgerProjection",
-      "message_types": [
-        "ModelEventMessage",
-        "occ.nightly-promotion",
-        "omnibase-infra.build-loop-append",
-        "omnibase-infra.build-loop-appended",
-        "omnibase-infra.commands",
-        "omnibase-infra.delegation-request",
-        "omnibase-infra.delegation-routing-request",
-        "omnibase-infra.events",
-        "omnibase-infra.inference-response",
-        "omnibase-infra.intents",
-        "omnibase-infra.quality-gate-result",
-        "omnibase-infra.routing-decision",
-        "omnimarket.build-loop-orchestrator-completed",
-        "omnimarket.delegate-skill",
-        "omnimarket.delegate-skill-completed",
-        "omnimarket.delegate-skill-failed",
-        "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
-        "onex-change-control.contract-drift-detected",
-        "onex-change-control.cosmetic-compliance-scored",
-        "onex-change-control.governance-check-completed",
-        "${topic:contract:omnibase-infra.CMD_BUILD_LOOP_APPEND_V1}",
-        "${topic:contract:omnibase-infra.CMD_DELEGATION_REQUEST_V1}",
-        "${topic:contract:omnibase-infra.CMD_DELEGATION_ROUTING_REQUEST_V1}",
-        "${topic:contract:omnimarket.CMD_DELEGATE_SKILL_V1}",
-        "${topic:contract:omnimarket.CMD_REDEPLOY_START_V1}",
-        "${topic:contract:platform.CMD_REQUEST_INTROSPECTION_V1}",
-        "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
-        "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
-        "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
-        "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
-        "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
-        "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
-        "${topic:contract:omnibase-infra.EVT_ROUTING_DECISION_V1}",
-        "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
-        "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
-        "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2324,7 +2182,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2340,7 +2197,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2353,7 +2209,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2361,7 +2216,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2394,7 +2248,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2410,7 +2263,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2423,7 +2275,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2431,77 +2282,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
-        "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
-        "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
-        "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
-        "${topic:contract:platform.EVT_FSM_STATE_TRANSITIONS_V1}",
-        "${topic:contract:platform.EVT_NODE_HEARTBEAT_V1}",
-        "${topic:contract:platform.EVT_NODE_INTROSPECTION_V1}",
-        "${topic:contract:platform.EVT_NODE_REGISTRATION_V1}",
-        "${topic:contract:platform.EVT_REGISTRATION_SNAPSHOTS_V1}",
-        "${topic:contract:steel-onslaught.EVT_MATCH_TERMINAL_V1}",
-        "${topic:contract:platform.INTENT_RUNTIME_TICK_V1}",
-        "platform.fsm-state-transitions",
-        "platform.node-heartbeat",
-        "platform.node-introspection",
-        "platform.node-registration",
-        "platform.registration-snapshots",
-        "platform.request-introspection",
-        "platform.runtime-tick",
-        "steel-onslaught.match-terminal"
-      ],
-      "package": "omnibase_infra",
-      "type_scoped": true
-    },
-    "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93": {
-      "category": "event",
-      "contract_name": "node_ledger_projection_compute",
-      "event_model_module": "omnibase_infra.event_bus.models.model_event_message",
-      "event_model_name": "ModelEventMessage",
-      "handler_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "handler_module": "omnibase_infra.nodes.node_ledger_projection_compute.handlers.handler_ledger_projection",
-      "handler_name": "HandlerLedgerProjection",
-      "message_types": [
-        "ModelEventMessage",
-        "occ.nightly-promotion",
-        "omnibase-infra.build-loop-append",
-        "omnibase-infra.build-loop-appended",
-        "omnibase-infra.commands",
-        "omnibase-infra.delegation-request",
-        "omnibase-infra.delegation-routing-request",
-        "omnibase-infra.events",
-        "omnibase-infra.inference-response",
-        "omnibase-infra.intents",
-        "omnibase-infra.quality-gate-result",
-        "omnibase-infra.routing-decision",
-        "omnimarket.build-loop-orchestrator-completed",
-        "omnimarket.delegate-skill",
-        "omnimarket.delegate-skill-completed",
-        "omnimarket.delegate-skill-failed",
-        "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
-        "onex-change-control.contract-drift-detected",
-        "onex-change-control.cosmetic-compliance-scored",
-        "onex-change-control.governance-check-completed",
-        "${topic:contract:omnibase-infra.CMD_BUILD_LOOP_APPEND_V1}",
-        "${topic:contract:omnibase-infra.CMD_DELEGATION_REQUEST_V1}",
-        "${topic:contract:omnibase-infra.CMD_DELEGATION_ROUTING_REQUEST_V1}",
-        "${topic:contract:omnimarket.CMD_DELEGATE_SKILL_V1}",
-        "${topic:contract:omnimarket.CMD_REDEPLOY_START_V1}",
-        "${topic:contract:platform.CMD_REQUEST_INTROSPECTION_V1}",
-        "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
-        "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
-        "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
-        "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
-        "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
-        "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
-        "${topic:contract:omnibase-infra.EVT_ROUTING_DECISION_V1}",
-        "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
-        "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
-        "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2534,7 +2314,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2550,7 +2329,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2563,7 +2341,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2571,7 +2348,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2604,7 +2380,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2620,7 +2395,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2633,7 +2407,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2641,7 +2414,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2674,7 +2446,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2690,7 +2461,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2703,7 +2473,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2711,7 +2480,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2744,7 +2512,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2760,7 +2527,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2773,7 +2539,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2781,7 +2546,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2814,7 +2578,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2830,7 +2593,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2843,7 +2605,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2851,7 +2612,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2884,7 +2644,6 @@
       "handler_name": "HandlerLedgerProjection",
       "message_types": [
         "ModelEventMessage",
-        "occ.nightly-promotion",
         "omnibase-infra.build-loop-append",
         "omnibase-infra.build-loop-appended",
         "omnibase-infra.commands",
@@ -2900,7 +2659,6 @@
         "omnimarket.delegate-skill-completed",
         "omnimarket.delegate-skill-failed",
         "omnimarket.redeploy-start",
-        "omnimarket.runtime-deployment-proof",
         "onex-change-control.contract-drift-detected",
         "onex-change-control.cosmetic-compliance-scored",
         "onex-change-control.governance-check-completed",
@@ -2913,7 +2671,6 @@
         "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
         "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
         "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}",
-        "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
         "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}",
         "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}",
         "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}",
@@ -2921,7 +2678,6 @@
         "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}",
         "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}",
-        "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
         "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}",
         "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}",
         "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}",
@@ -2944,39 +2700,37 @@
       "package": "omnibase_infra",
       "type_scoped": true
     },
-    "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_e4688938": {
+    "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_7be24624": {
       "category": "command",
       "contract_name": "node_ledger_write_effect",
-      "event_model_module": null,
-      "event_model_name": null,
-      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_e4688938",
+      "event_model_module": "omnibase_infra.models.ledger.model_payload_ledger_append",
+      "event_model_name": "ModelPayloadLedgerAppend",
+      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_7be24624",
       "handler_module": "omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_append",
       "handler_name": "HandlerLedgerAppend",
       "message_types": [
+        "ModelPayloadLedgerAppend",
         "${topic:contract:platform.CMD_LEDGER_APPEND_V1}",
-        "${topic:contract:platform.CMD_LEDGER_QUERY_V1}",
-        "platform.ledger-append",
-        "platform.ledger-query"
+        "platform.ledger-append"
       ],
       "package": "omnibase_infra",
-      "type_scoped": false
+      "type_scoped": true
     },
-    "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675": {
+    "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_438d28a6": {
       "category": "command",
       "contract_name": "node_ledger_write_effect",
-      "event_model_module": null,
-      "event_model_name": null,
-      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675",
+      "event_model_module": "omnibase_infra.nodes.node_ledger_write_effect.models",
+      "event_model_name": "ModelLedgerQuery",
+      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_438d28a6",
       "handler_module": "omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_query",
       "handler_name": "HandlerLedgerQuery",
       "message_types": [
+        "ModelLedgerQuery",
         "${topic:contract:platform.CMD_LEDGER_APPEND_V1}",
-        "${topic:contract:platform.CMD_LEDGER_QUERY_V1}",
-        "platform.ledger-append",
-        "platform.ledger-query"
+        "platform.ledger-append"
       ],
       "package": "omnibase_infra",
-      "type_scoped": false
+      "type_scoped": true
     },
     "dispatcher.auto.node_llm_completion_effect.HandlerLLMCompletion.llm_completion_7f01a31e": {
       "category": "command",
@@ -3967,10 +3721,10 @@
       },
       "contracts_discovered": 204,
       "discovery_errors": 0,
-      "distinct_subscribe_topics": 108,
-      "probe_count": 1154,
-      "registered_dispatchers": 147,
-      "registered_routes": 128,
+      "distinct_subscribe_topics": 105,
+      "probe_count": 1042,
+      "registered_dispatchers": 145,
+      "registered_routes": 126,
       "type_scoped_dispatchers": 92
     },
     "duplicate_winners": [],
@@ -4017,10 +3771,10 @@
       "onex-change-control"
     ],
     "fixture_version": "v2",
-    "generated_at_utc": "2026-11-28T18:04:38.878215+00:00",
+    "generated_at_utc": "2026-11-30T07:36:28.162237+00:00",
     "installed_package_versions": {
-      "omnibase-core": "0.47.82.dev3+g94ed7507",
-      "omnibase-infra": "0.38.88",
+      "omnibase-core": "0.47.82.dev6+g6b3bad5d",
+      "omnibase-infra": "0.38.89",
       "omniclaude": null,
       "omniintelligence": null,
       "omnimarket": null,
@@ -4702,32 +4456,13 @@
         "payload": "_DictPayload"
       },
       "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_e4688938"
-        ],
-        "dlq_topic": null,
+        "dispatcher_ids": [],
+        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_PLATFORM_V1}",
         "message_category": "command",
         "message_type": "platform.ledger-append",
-        "status": "success"
+        "status": "no_dispatcher"
       },
       "topic": "${topic:contract:platform.CMD_LEDGER_APPEND_V1}"
-    },
-    "P1a::${topic:contract:platform.CMD_LEDGER_QUERY_V1}": {
-      "family": "P1_topic_event_type_matrix",
-      "input": {
-        "event_type": "platform.ledger-query",
-        "payload": "_DictPayload"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "platform.ledger-query",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.CMD_LEDGER_QUERY_V1}"
     },
     "P1a::${topic:contract:platform.CMD_NODE_REGISTRATION_ACKED_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -5006,21 +4741,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:github.EVT_PR_WEBHOOK_V1}"
-    },
-    "P1a::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "family": "P1_topic_event_type_matrix",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "_DictPayload"
-      },
-      "selection": {
-        "dispatcher_ids": [],
-        "dlq_topic": "${topic:dlq:occ}",
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "no_dispatcher"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
     },
     "P1a::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -5380,21 +5100,6 @@
         "status": "no_dispatcher"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P1a::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "family": "P1_topic_event_type_matrix",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "_DictPayload"
-      },
-      "selection": {
-        "dispatcher_ids": [],
-        "dlq_topic": "${topic:dlq:omnimarket}",
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "no_dispatcher"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P1a::${topic:contract:omninode.EVT_RUNNER_USAGE_RECORDED_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -6358,21 +6063,6 @@
       },
       "topic": "${topic:contract:platform.CMD_LEDGER_APPEND_V1}"
     },
-    "P1b::${topic:contract:platform.CMD_LEDGER_QUERY_V1}": {
-      "family": "P1_topic_event_type_matrix",
-      "input": {
-        "event_type": null,
-        "payload": "_DictPayload"
-      },
-      "selection": {
-        "dispatcher_ids": [],
-        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
-        "message_category": "command",
-        "message_type": "_DictPayload",
-        "status": "no_dispatcher"
-      },
-      "topic": "${topic:contract:platform.CMD_LEDGER_QUERY_V1}"
-    },
     "P1b::${topic:contract:platform.CMD_NODE_REGISTRATION_ACKED_V1}": {
       "family": "P1_topic_event_type_matrix",
       "input": {
@@ -6642,21 +6332,6 @@
         "status": "no_dispatcher"
       },
       "topic": "${topic:contract:github.EVT_PR_WEBHOOK_V1}"
-    },
-    "P1b::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "family": "P1_topic_event_type_matrix",
-      "input": {
-        "event_type": null,
-        "payload": "_DictPayload"
-      },
-      "selection": {
-        "dispatcher_ids": [],
-        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
-        "message_category": "event",
-        "message_type": "_DictPayload",
-        "status": "no_dispatcher"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
     },
     "P1b::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -7002,21 +6677,6 @@
         "status": "no_dispatcher"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P1b::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "family": "P1_topic_event_type_matrix",
-      "input": {
-        "event_type": null,
-        "payload": "_DictPayload"
-      },
-      "selection": {
-        "dispatcher_ids": [],
-        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
-        "message_category": "event",
-        "message_type": "_DictPayload",
-        "status": "no_dispatcher"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P1b::${topic:contract:omninode.EVT_RUNNER_USAGE_RECORDED_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -8350,26 +8010,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_09114b86::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_09114b86",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_09114b86::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_09114b86",
@@ -8510,26 +8150,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_09114b86::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_09114b86",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_09114b86::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -8913,26 +8533,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_106cf59a::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_106cf59a",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_106cf59a::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_106cf59a",
@@ -9073,26 +8673,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_106cf59a::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_106cf59a",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_106cf59a::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -9476,26 +9056,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_1b804736::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_1b804736",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_1b804736::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_1b804736",
@@ -9636,26 +9196,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_1b804736::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_1b804736",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_1b804736::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -10039,26 +9579,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_20b031bf::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_20b031bf",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_20b031bf::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_20b031bf",
@@ -10199,26 +9719,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_20b031bf::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_20b031bf",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_20b031bf::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -10602,26 +10102,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3579d375::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3579d375",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3579d375::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3579d375",
@@ -10762,26 +10242,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3579d375::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3579d375",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3579d375::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -11165,26 +10625,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3bd91ec3::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3bd91ec3",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3bd91ec3::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3bd91ec3",
@@ -11325,26 +10765,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3bd91ec3::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3bd91ec3",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3bd91ec3::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -11728,26 +11148,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_4180e0d9::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_4180e0d9",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_4180e0d9::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_4180e0d9",
@@ -11888,26 +11288,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_4180e0d9::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_4180e0d9",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_4180e0d9::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -12291,26 +11671,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_520a72c1::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_520a72c1",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_520a72c1::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_520a72c1",
@@ -12451,26 +11811,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_520a72c1::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_520a72c1",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_520a72c1::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -12854,26 +12194,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_58404bf7::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_58404bf7",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_58404bf7::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_58404bf7",
@@ -13014,26 +12334,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_58404bf7::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_58404bf7",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_58404bf7::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -13417,26 +12717,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5901b214::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5901b214",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5901b214::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5901b214",
@@ -13577,26 +12857,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5901b214::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5901b214",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5901b214::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -13980,26 +13240,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5a09f3c2::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5a09f3c2",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5a09f3c2::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5a09f3c2",
@@ -14140,26 +13380,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5a09f3c2::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5a09f3c2",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5a09f3c2::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -14543,26 +13763,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5f40fc0e::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5f40fc0e",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5f40fc0e::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5f40fc0e",
@@ -14703,26 +13903,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5f40fc0e::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5f40fc0e",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5f40fc0e::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -15106,26 +14286,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_6ef6ade1::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_6ef6ade1",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_6ef6ade1::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_6ef6ade1",
@@ -15266,26 +14426,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_6ef6ade1::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_6ef6ade1",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_6ef6ade1::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -15669,26 +14809,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_707f94b5::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_707f94b5",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_707f94b5::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_707f94b5",
@@ -15829,26 +14949,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_707f94b5::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_707f94b5",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_707f94b5::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -16232,26 +15332,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_85d7b3d6::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_85d7b3d6",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_85d7b3d6::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_85d7b3d6",
@@ -16392,26 +15472,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_85d7b3d6::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_85d7b3d6",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_85d7b3d6::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -16795,26 +15855,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_8d5b772c::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_8d5b772c",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_8d5b772c::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_8d5b772c",
@@ -16955,26 +15995,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_8d5b772c::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_8d5b772c",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_8d5b772c::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -17358,26 +16378,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_94163f65::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_94163f65",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_94163f65::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_94163f65",
@@ -17518,26 +16518,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_94163f65::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_94163f65",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_94163f65::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -17921,26 +16901,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_982021ab::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_982021ab",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_982021ab::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_982021ab",
@@ -18081,26 +17041,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_982021ab::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_982021ab",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_982021ab::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -18302,569 +17242,6 @@
       },
       "topic": "${topic:contract:platform.INTENT_RUNTIME_TICK_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.CMD_BUILD_LOOP_APPEND_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.build-loop-append",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_build_loop_write_effect.HandlerBuildLoopAppend.build_loop_append_1eb0a5fb",
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnibase-infra.build-loop-append",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.CMD_BUILD_LOOP_APPEND_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.CMD_DELEGATION_REQUEST_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.delegation-request",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5901b214"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnibase-infra.delegation-request",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.CMD_DELEGATION_REQUEST_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.CMD_DELEGATION_ROUTING_REQUEST_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.delegation-routing-request",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e28bbe9e"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnibase-infra.delegation-routing-request",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.CMD_DELEGATION_ROUTING_REQUEST_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnimarket.CMD_DELEGATE_SKILL_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.delegate-skill",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5a09f3c2"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnimarket.delegate-skill",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.CMD_DELEGATE_SKILL_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnimarket.CMD_REDEPLOY_START_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.redeploy-start",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_8d5b772c"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnimarket.redeploy-start",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.CMD_REDEPLOY_START_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:platform.CMD_REQUEST_INTROSPECTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.request-introspection",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_58404bf7"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "platform.request-introspection",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.CMD_REQUEST_INTROSPECTION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.commands",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_09114b86"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnibase-infra.commands",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.DLQ_EVENTS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.events",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_dlq_replay_effect.HandlerDlqReplay.replay_dlq_8a4ba739",
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.events",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.DLQ_INTENTS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.intents",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_520a72c1"
-        ],
-        "dlq_topic": null,
-        "message_category": "intent",
-        "message_type": "omnibase-infra.intents",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.build-loop-appended",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3579d375"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.build-loop-appended",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.inference-response",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_1b804736"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.inference-response",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.quality-gate-result",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5f40fc0e"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.quality-gate-result",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnibase-infra.EVT_ROUTING_DECISION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.routing-decision",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_94163f65"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.routing-decision",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.EVT_ROUTING_DECISION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.build-loop-orchestrator-completed",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_build_loop_projection_compute.HandlerBuildLoopProjection.build_loop_project_b48dcfa8",
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_6ef6ade1"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.build-loop-orchestrator-completed",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.delegate-skill-completed",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.delegate-skill-completed",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.delegate-skill-failed",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_707f94b5"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.delegate-skill-failed",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "onex-change-control.contract-drift-detected",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_85d7b3d6"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "onex-change-control.contract-drift-detected",
-        "status": "success"
-      },
-      "topic": "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "onex-change-control.cosmetic-compliance-scored",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_20b031bf"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "onex-change-control.cosmetic-compliance-scored",
-        "status": "success"
-      },
-      "topic": "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "onex-change-control.governance-check-completed",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_106cf59a"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "onex-change-control.governance-check-completed",
-        "status": "success"
-      },
-      "topic": "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:platform.EVT_FSM_STATE_TRANSITIONS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.fsm-state-transitions",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3bd91ec3"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.fsm-state-transitions",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_FSM_STATE_TRANSITIONS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:platform.EVT_NODE_HEARTBEAT_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.node-heartbeat",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e1f3db33"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.node-heartbeat",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_NODE_HEARTBEAT_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:platform.EVT_NODE_INTROSPECTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.node-introspection",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_4180e0d9"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.node-introspection",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_NODE_INTROSPECTION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:platform.EVT_NODE_REGISTRATION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.node-registration",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_d9e78fa2"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.node-registration",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_NODE_REGISTRATION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:platform.EVT_REGISTRATION_SNAPSHOTS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.registration-snapshots",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_cb26001f"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.registration-snapshots",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_REGISTRATION_SNAPSHOTS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:steel-onslaught.EVT_MATCH_TERMINAL_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "steel-onslaught.match-terminal",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_dfa36ec6"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "steel-onslaught.match-terminal",
-        "status": "success"
-      },
-      "topic": "${topic:contract:steel-onslaught.EVT_MATCH_TERMINAL_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493::${topic:contract:platform.INTENT_RUNTIME_TICK_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.runtime-tick",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_982021ab"
-        ],
-        "dlq_topic": null,
-        "message_category": "intent",
-        "message_type": "platform.runtime-tick",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.INTENT_RUNTIME_TICK_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f::${topic:contract:omnibase-infra.CMD_BUILD_LOOP_APPEND_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f",
@@ -19047,26 +17424,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f",
@@ -19207,26 +17564,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -19610,26 +17947,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e",
@@ -19770,26 +18087,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -19991,569 +18288,6 @@
       },
       "topic": "${topic:contract:platform.INTENT_RUNTIME_TICK_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.CMD_BUILD_LOOP_APPEND_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.build-loop-append",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_build_loop_write_effect.HandlerBuildLoopAppend.build_loop_append_1eb0a5fb",
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnibase-infra.build-loop-append",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.CMD_BUILD_LOOP_APPEND_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.CMD_DELEGATION_REQUEST_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.delegation-request",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5901b214"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnibase-infra.delegation-request",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.CMD_DELEGATION_REQUEST_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.CMD_DELEGATION_ROUTING_REQUEST_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.delegation-routing-request",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e28bbe9e"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnibase-infra.delegation-routing-request",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.CMD_DELEGATION_ROUTING_REQUEST_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnimarket.CMD_DELEGATE_SKILL_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.delegate-skill",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5a09f3c2"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnimarket.delegate-skill",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.CMD_DELEGATE_SKILL_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnimarket.CMD_REDEPLOY_START_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.redeploy-start",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_8d5b772c"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnimarket.redeploy-start",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.CMD_REDEPLOY_START_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:platform.CMD_REQUEST_INTROSPECTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.request-introspection",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_58404bf7"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "platform.request-introspection",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.CMD_REQUEST_INTROSPECTION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.commands",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_09114b86"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "omnibase-infra.commands",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.DLQ_EVENTS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.events",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_dlq_replay_effect.HandlerDlqReplay.replay_dlq_8a4ba739",
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.events",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.DLQ_INTENTS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.intents",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_520a72c1"
-        ],
-        "dlq_topic": null,
-        "message_category": "intent",
-        "message_type": "omnibase-infra.intents",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.build-loop-appended",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3579d375"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.build-loop-appended",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.inference-response",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_1b804736"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.inference-response",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.EVT_INFERENCE_RESPONSE_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.quality-gate-result",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_5f40fc0e"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.quality-gate-result",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.EVT_QUALITY_GATE_RESULT_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnibase-infra.EVT_ROUTING_DECISION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnibase-infra.routing-decision",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_94163f65"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnibase-infra.routing-decision",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnibase-infra.EVT_ROUTING_DECISION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.build-loop-orchestrator-completed",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_build_loop_projection_compute.HandlerBuildLoopProjection.build_loop_project_b48dcfa8",
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_6ef6ade1"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.build-loop-orchestrator-completed",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.delegate-skill-completed",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.delegate-skill-completed",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_COMPLETED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.delegate-skill-failed",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_707f94b5"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.delegate-skill-failed",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "onex-change-control.contract-drift-detected",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_85d7b3d6"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "onex-change-control.contract-drift-detected",
-        "status": "success"
-      },
-      "topic": "${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "onex-change-control.cosmetic-compliance-scored",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_20b031bf"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "onex-change-control.cosmetic-compliance-scored",
-        "status": "success"
-      },
-      "topic": "${topic:contract:onex-change-control.EVT_COSMETIC_COMPLIANCE_SCORED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "onex-change-control.governance-check-completed",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_106cf59a"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "onex-change-control.governance-check-completed",
-        "status": "success"
-      },
-      "topic": "${topic:contract:onex-change-control.EVT_GOVERNANCE_CHECK_COMPLETED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:platform.EVT_FSM_STATE_TRANSITIONS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.fsm-state-transitions",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_3bd91ec3"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.fsm-state-transitions",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_FSM_STATE_TRANSITIONS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:platform.EVT_NODE_HEARTBEAT_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.node-heartbeat",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e1f3db33"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.node-heartbeat",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_NODE_HEARTBEAT_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:platform.EVT_NODE_INTROSPECTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.node-introspection",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_4180e0d9"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.node-introspection",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_NODE_INTROSPECTION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:platform.EVT_NODE_REGISTRATION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.node-registration",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_d9e78fa2"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.node-registration",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_NODE_REGISTRATION_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:platform.EVT_REGISTRATION_SNAPSHOTS_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.registration-snapshots",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_cb26001f"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "platform.registration-snapshots",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.EVT_REGISTRATION_SNAPSHOTS_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:steel-onslaught.EVT_MATCH_TERMINAL_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "steel-onslaught.match-terminal",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_dfa36ec6"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "steel-onslaught.match-terminal",
-        "status": "success"
-      },
-      "topic": "${topic:contract:steel-onslaught.EVT_MATCH_TERMINAL_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93::${topic:contract:platform.INTENT_RUNTIME_TICK_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "platform.runtime-tick",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_982021ab"
-        ],
-        "dlq_topic": null,
-        "message_category": "intent",
-        "message_type": "platform.runtime-tick",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.INTENT_RUNTIME_TICK_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da::${topic:contract:omnibase-infra.CMD_BUILD_LOOP_APPEND_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da",
@@ -20736,26 +18470,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da",
@@ -20896,26 +18610,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_c2df17da::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -21299,26 +18993,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_cb26001f::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_cb26001f",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_cb26001f::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_cb26001f",
@@ -21459,26 +19133,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_cb26001f::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_cb26001f",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_cb26001f::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -21862,26 +19516,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_d9e78fa2::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_d9e78fa2",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_d9e78fa2::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_d9e78fa2",
@@ -22022,26 +19656,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_d9e78fa2::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_d9e78fa2",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_d9e78fa2::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -22425,26 +20039,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_dfa36ec6::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_dfa36ec6",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_dfa36ec6::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_dfa36ec6",
@@ -22585,26 +20179,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_dfa36ec6::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_dfa36ec6",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_dfa36ec6::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -22988,26 +20562,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e1f3db33::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e1f3db33",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e1f3db33::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e1f3db33",
@@ -23148,26 +20702,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e1f3db33::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e1f3db33",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e1f3db33::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -23551,26 +21085,6 @@
       },
       "topic": "${topic:contract:omnibase-infra.DLQ_INTENTS_V1}"
     },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e28bbe9e::${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e28bbe9e",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "occ.nightly-promotion",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "occ.nightly-promotion",
-        "status": "success"
-      },
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}"
-    },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e28bbe9e::${topic:contract:omnibase-infra.EVT_BUILD_LOOP_APPENDED_V1}": {
       "construct_only": true,
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e28bbe9e",
@@ -23711,26 +21225,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnimarket.EVT_DELEGATE_SKILL_FAILED_V1}"
-    },
-    "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e28bbe9e::${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}": {
-      "construct_only": true,
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e28bbe9e",
-      "event_model": "omnibase_infra.event_bus.models.model_event_message.ModelEventMessage",
-      "family": "P4_payload_type_scoping",
-      "input": {
-        "event_type": "omnimarket.runtime-deployment-proof",
-        "payload": "ModelEventMessage"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93"
-        ],
-        "dlq_topic": null,
-        "message_category": "event",
-        "message_type": "omnimarket.runtime-deployment-proof",
-        "status": "success"
-      },
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}"
     },
     "P4::dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_e28bbe9e::${topic:contract:onex-change-control.EVT_CONTRACT_DRIFT_DETECTED_V1}": {
       "construct_only": true,
@@ -23931,6 +21425,46 @@
         "status": "success"
       },
       "topic": "${topic:contract:platform.INTENT_RUNTIME_TICK_V1}"
+    },
+    "P4::dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_7be24624::${topic:contract:platform.CMD_LEDGER_APPEND_V1}": {
+      "construct_only": true,
+      "dispatcher_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_7be24624",
+      "event_model": "omnibase_infra.models.ledger.model_payload_ledger_append.ModelPayloadLedgerAppend",
+      "family": "P4_payload_type_scoping",
+      "input": {
+        "event_type": "platform.ledger-append",
+        "payload": "ModelPayloadLedgerAppend"
+      },
+      "selection": {
+        "dispatcher_ids": [
+          "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_7be24624"
+        ],
+        "dlq_topic": null,
+        "message_category": "command",
+        "message_type": "platform.ledger-append",
+        "status": "success"
+      },
+      "topic": "${topic:contract:platform.CMD_LEDGER_APPEND_V1}"
+    },
+    "P4::dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_438d28a6::${topic:contract:platform.CMD_LEDGER_APPEND_V1}": {
+      "construct_only": true,
+      "dispatcher_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_438d28a6",
+      "event_model": "omnibase_infra.nodes.node_ledger_write_effect.models.ModelLedgerQuery",
+      "family": "P4_payload_type_scoping",
+      "input": {
+        "event_type": "platform.ledger-append",
+        "payload": "ModelLedgerQuery"
+      },
+      "selection": {
+        "dispatcher_ids": [
+          "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_438d28a6"
+        ],
+        "dlq_topic": null,
+        "message_category": "command",
+        "message_type": "platform.ledger-append",
+        "status": "success"
+      },
+      "topic": "${topic:contract:platform.CMD_LEDGER_APPEND_V1}"
     },
     "P4::dispatcher.auto.node_llm_inference_effect.HandlerLlmInferenceCommand.inference_command_cb168568::${topic:contract:omnibase-infra.CMD_LLM_INFERENCE_REQUEST_V1}": {
       "construct_only": true,
@@ -26765,16 +24299,6 @@
     },
     {
       "contract_name": "node_ledger_projection_compute",
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "handler_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493",
-      "message_category": "event",
-      "route_id": "route.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a0d95493.onex_evt_occ_nightly_promotion_v1",
-      "topic": "${topic:contract:occ.EVT_NIGHTLY_PROMOTION_V1}",
-      "topic_pattern": "*.evt.occ.nightly-promotion.*",
-      "type_scoped": true
-    },
-    {
-      "contract_name": "node_ledger_projection_compute",
       "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f",
       "handler_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_a132611f",
       "message_category": "event",
@@ -26791,16 +24315,6 @@
       "route_id": "route.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_b1cf841e.onex_cmd_omnibase_infra_build_loop_append_v1",
       "topic": "${topic:contract:omnibase-infra.CMD_BUILD_LOOP_APPEND_V1}",
       "topic_pattern": "*.cmd.omnibase-infra.build-loop-append.*",
-      "type_scoped": true
-    },
-    {
-      "contract_name": "node_ledger_projection_compute",
-      "dispatcher_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "handler_id": "dispatcher.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93",
-      "message_category": "event",
-      "route_id": "route.auto.node_ledger_projection_compute.HandlerLedgerProjection.ledger_project_ba940a93.onex_evt_omnimarket_runtime_deployment_proof_v1",
-      "topic": "${topic:contract:omnimarket.EVT_RUNTIME_DEPLOYMENT_PROOF_V1}",
-      "topic_pattern": "*.evt.omnimarket.runtime-deployment-proof.*",
       "type_scoped": true
     },
     {
@@ -26865,23 +24379,23 @@
     },
     {
       "contract_name": "node_ledger_write_effect",
-      "dispatcher_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_e4688938",
-      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_e4688938",
+      "dispatcher_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_7be24624",
+      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_7be24624",
       "message_category": "command",
-      "route_id": "route.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_e4688938.onex_cmd_platform_ledger_append_v1",
+      "route_id": "route.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_7be24624.onex_cmd_platform_ledger_append_v1",
       "topic": "${topic:contract:platform.CMD_LEDGER_APPEND_V1}",
       "topic_pattern": "*.cmd.platform.ledger-append.*",
-      "type_scoped": false
+      "type_scoped": true
     },
     {
       "contract_name": "node_ledger_write_effect",
-      "dispatcher_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675",
-      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675",
+      "dispatcher_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_438d28a6",
+      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_438d28a6",
       "message_category": "command",
-      "route_id": "route.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675.onex_cmd_platform_ledger_query_v1",
-      "topic": "${topic:contract:platform.CMD_LEDGER_QUERY_V1}",
-      "topic_pattern": "*.cmd.platform.ledger-query.*",
-      "type_scoped": false
+      "route_id": "route.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_438d28a6.onex_cmd_platform_ledger_append_v1",
+      "topic": "${topic:contract:platform.CMD_LEDGER_APPEND_V1}",
+      "topic_pattern": "*.cmd.platform.ledger-append.*",
+      "type_scoped": true
     },
     {
       "contract_name": "node_llm_completion_effect",

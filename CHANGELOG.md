@@ -1,3 +1,17 @@
+## v0.38.89 (2026-11-30)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.89 by the scheduled release train.
+- 5 release-relevant commit(s) merged since v0.38.88.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.88
+- : stability consumers skill-lifecycle and agent-actions get their own SASL principals (#6420)
+- : run Done gate deploy probes on the runtime host (#6415)
+- chore: advance omnimarket contract pin to 0c535f960f48 (#6341)
+- : Dev settings store gets its own Valkey with noeviction and persistence (#6393)
+- : dev container reader ignores a stray container so the build health event publishes (#6406)
+
 ## v0.38.88 (2026-11-29)
 
 ### Release
