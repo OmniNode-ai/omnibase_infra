@@ -1590,3 +1590,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-verify-label-infisical-identity
+    description: Every runner carrying the omnibase-verify label passes the four INFISICAL_* names, so the chain canary job has a stability identity on whichever verify host it lands. The test fails on the merge base for the four services in the four verify compose files (air, mini, studio, verify-runner) that pass none of them, and the twelve lines with a literal runner-home path in those files now use the runner-home variable the other compose files use.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_verify_label_infisical_identity_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
