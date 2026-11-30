@@ -1,0 +1,56 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26785"
+title: "Pre-PR slot builds derive the omnibase-core version they install"
+summary: "The pre-PR slot build stages omnibase_core without git metadata, so its version cannot be detected and no branch runs on a slot. The slot now writes the core version, read at the staged commit, into the sibling-pin comparison the image build already reads."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn26785-slot-core-version"
+    statement: "A pre-PR slot build gives the staged omnibase_core a version, read at the commit it stages, so a branch can be run on a slot."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: a pre-PR slot build of an omnibase_infra branch installs the omnibase-core version its lock or pin names, with a test that fails on the base -- falsifier: uv run pytest on the new slot-build test at the base exits 0, or at the fix head exits non-zero"
+      - id: "AC2"
+        statement: "AC2: one real pre-PR slot run on the lab slot host from the fix branch installs that core version and starts -- falsifier: the slot run log shows a different omnibase-core version installed or the slot fails to start"
+evidence_requirements:
+  - kind: "tests"
+    description: "The sibling-pin node and the slot comparison writer pass at the head."
+    command: "uv run --frozen pytest tests/unit/nodes/test_node_sibling_clone_pin_effect.py -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn26785-slot-core-version"
+    description: "The slot comparison carries the omnibase-core version read at the staged commit, and the pin node reads a version at a given commit."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/nodes/test_node_sibling_clone_pin_effect.py -k 'rev_derives or slot_writes' -q"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn26785-slot-follows-locked-core-tag"
+    description: "The slot stages omnibase-core at the tag the target's pyproject pins, so the installed version is the one its lock names."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/nodes/test_node_sibling_clone_pin_effect.py -k LockedCoreTag -q"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn26785-slot-pushed-write-slot-comparison"
+    description: "Deploy-scope probe, hosted-runnable. The pushed head's pin node CLI carries the slot comparison writer; read through the GitHub contents API at the exact head."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_sibling_clone_pin_effect/runtime_sibling_clone_pin.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -cF write-slot-comparison"
+        cwd: "."
+    binds_ac: ["AC2"]
+  - id: "dod-omn26785-slot-core-integration"
+    description: "Integration of the real pin CLI and real git clones: the slot stages the tag the target pins and writes that commit's version, not the newest tag's."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/ci/test_prepr_slot_core_version_integration_omn26785.py -q"
+        cwd: "."
+    binds_ac: ["AC1"]
