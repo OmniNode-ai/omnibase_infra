@@ -8,6 +8,18 @@ is_seam_ticket: true
 interface_change: true
 interfaces_touched:
   - public_api
+context:
+  ac_binding_provenance:
+    dod-omn23513-ac1-folded-absent:
+      - label: AC1
+        criterion_hash: 69a8172b59ca39dc93445392bfd5907e89902bf9bfa7231ce16d91e6990f5e9c
+        proposed_by: lane=dod-closeout-bind-2026-11-30T0545Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-11-30T0545Z-c2
+    dod-omn23513-ac2-running-and-scope:
+      - label: AC2
+        criterion_hash: a7d7c24d8c2d4039543b0e4cc9fa5239099ebaf3b805ed033d34bc52995f9818
+        proposed_by: lane=dod-closeout-bind-2026-11-30T0545Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-11-30T0545Z-c2
 requirements:
   - id: "req-omn23513-folded-services-expected-absent"
     statement: "The lane census treats services the runtime policy folds into the main runtime as expected absent on the lane of the policy's compose project, and still reports one that runs."
