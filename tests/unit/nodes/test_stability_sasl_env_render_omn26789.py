@@ -59,6 +59,18 @@ class FakeStore:
             raise ConnectionError("store unreachable")
         return self.held.get(key)
 
+    async def delete_secret(self, key: str) -> bool:
+        return self.held.pop(key, None) is not None
+
+    async def list_keys(self, prefix: str | None = None) -> list[str]:
+        return sorted(k for k in self.held if k.startswith(prefix or ""))
+
+    async def health_check(self) -> bool:
+        return not self.fail
+
+    async def close(self, timeout_seconds: float | None = None) -> None:
+        return None
+
     async def set_secret(self, key: str, value: str) -> bool:
         self.held[key] = value
         self.writes.append(key)

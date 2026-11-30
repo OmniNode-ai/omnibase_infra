@@ -30,8 +30,10 @@ import shlex
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import NamedTuple, Protocol, TextIO
+from typing import NamedTuple, TextIO, cast
 from uuid import UUID
+
+from omnibase_spi.protocols.services import ProtocolSecretStore
 
 PASSWORD_VAR_PREFIX = "STABILITY_TEST_KAFKA_SASL_PASSWORD_"
 _REFERENCE = re.compile(r"\$\{(" + PASSWORD_VAR_PREFIX + r"[A-Z0-9_]+):\?")
@@ -43,14 +45,6 @@ _STORE_ENV = (
 )
 _IDENTITY_ENV = ("INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET")
 _PASSWORD_BYTES = 36
-
-
-class ProtocolPasswordStore(Protocol):
-    """The two store calls this renderer needs; ``InfisicalSecretStore`` satisfies it."""
-
-    async def get_secret(self, key: str) -> str | None: ...
-
-    async def set_secret(self, key: str, value: str) -> bool: ...
 
 
 class RenderResult(NamedTuple):
@@ -70,7 +64,7 @@ def generate_password() -> str:
 
 
 async def resolve(
-    names: Sequence[str], store: ProtocolPasswordStore
+    names: Sequence[str], store: ProtocolSecretStore
 ) -> tuple[RenderResult, dict[str, str]]:
     """Resolve every name from the store, generating and storing the absent ones.
 
@@ -119,7 +113,7 @@ def parse_dotenv(text: str) -> dict[str, str]:
     return parsed
 
 
-def build_store(operator_env: dict[str, str]) -> ProtocolPasswordStore:
+def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
     """The Infisical-backed store, addressed and authenticated from the operator env file.
 
     Refuses by name when an address or identity value is missing; never echoes a value.
@@ -148,13 +142,14 @@ def build_store(operator_env: dict[str, str]) -> ProtocolPasswordStore:
     )
     adapter = AdapterInfisical(config)
     adapter.initialize()
-    store: ProtocolPasswordStore = InfisicalSecretStore(
+    store = InfisicalSecretStore(
         adapter,
         project_id=str(config.project_id),
         environment_slug=config.environment_slug,
         secret_path=config.secret_path,
     )
-    return store
+    # InfisicalSecretStore.close narrows timeout_seconds to float; resolve never calls close.
+    return cast("ProtocolSecretStore", store)
 
 
 def _say(stream: TextIO, text: str) -> None:
@@ -171,7 +166,7 @@ def main(argv: Sequence[str]) -> int:
     compose, operator_env_file, mode = Path(argv[0]), Path(argv[1]), argv[2]
     names = declared_password_vars(compose.read_text(encoding="utf-8"))
     if not names:
-        _say(sys.stderr, f"no {PASSWORD_VAR_PREFIX}* reference in {compose}")
+        _say(sys.stderr, f"no broker SASL reference in {compose}")
         return 64
     if mode == "plan":
         _say(
