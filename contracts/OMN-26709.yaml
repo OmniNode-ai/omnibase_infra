@@ -77,11 +77,11 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-post-deploy-26709 --kind other -- docker exec omninode-runtime python -c 'from omnibase_infra.handlers.handler_cloud_lab_guard import refuse_in_cloud_mode'
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-post-deploy-26709 --kind other -- python3 -c 'import subprocess;subprocess.run(["docker","exec","omninode-runtime","python","-c","from omnibase_infra.handlers.handler_cloud_lab_guard import refuse_in_cloud_mode"],check=True)'
         cwd: .
       - check_type: command
         check_value: >-
-          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-post-deploy-26709 --kind other -- docker exec omninode-runtime grep -q '^runner_host.*invalid$' /app/config/runner_fleet.yaml
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-post-deploy-26709 --kind other -- python3 -c 'import subprocess;subprocess.run(["docker","exec","omninode-runtime","grep","-q","^runner_host.*invalid$","/app/config/runner_fleet.yaml"],check=True)'
         cwd: .
   - id: dod-omn26709-integration-proof-guard
     description: >-
@@ -115,4 +115,14 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_contract_omn26709_host_bound_lab_work.py -q --no-cov -n 0 -p no:randomly -k "window"
+        cwd: .
+  - id: dod-omn26709-post-deploy-reads-via-python3
+    description: >-
+      The two post-deploy container reads name python3, an executable the lab-work allowlist accepts, and run docker exec from it with the same two predicates; the known bad (docker named as the lab-work executable, which the host refused on 2026-11-29 with status refused) fails the test and the known good (python3) passes.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26709_host_bound_lab_work.py -q --no-cov -n 0 -p no:randomly -k "never_name_docker"
         cwd: .
