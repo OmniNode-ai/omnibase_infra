@@ -471,6 +471,8 @@ TARGET_HOST=""
 # OMN-19895: one of the target host row's `pools:`, by prefix. Empty means the
 # row's own prefix.
 TARGET_POOL=""
+# OMN-19998: --ephemeral stands a secondary host's pool up from docker/docker-compose.runners-<prefix>-ephemeral.yml, runners <prefix>-eph-N.
+EPHEMERAL_INFIX="" EPHEMERAL_SUFFIX=""
 # True when --host names a host other than the primary.
 SECONDARY_HOST=false
 # OMN-19895: the slice unit a pool declares, when it has one.
@@ -503,6 +505,7 @@ for arg in "$@"; do
         --add=*)      ADD_SERVICES="${arg#*=}" ; ADD_SERVICES="${ADD_SERVICES//,/ }" ;;
         --host=*)     TARGET_HOST="${arg#*=}" ;;
         --pool=*)     TARGET_POOL="${arg#*=}" ;;
+        --ephemeral)  EPHEMERAL_INFIX="-eph" EPHEMERAL_SUFFIX="-ephemeral" ;;
         --help|-h)
             echo "Usage: $0 [--dry-run] [--skip-build] [--soft] [--rolling]"
             echo "  --dry-run     Print actions without executing remote commands"
@@ -512,22 +515,19 @@ for arg in "$@"; do
             echo "                Primary: DEPLOY_RUNNER_TOKEN or --token-file. Secondary: a 0600 --token-file, even for --dry-run."
             echo "                A runner on the declared image is recreated too when its mounts or"
             echo "                declared env differ from the synced Compose (never the token)."
-            echo "  --limit=N     With --rolling or --retire-pool: stop after N runners. 1 is a canary."
-            echo "  --only=NAME   With --rolling or --retire-pool: act on one declared pool service."
-            echo "  --token-file=PATH  Registration token file. Passed over SSH stdin."
+            echo "  --limit=N, --only=NAME  With --rolling or --retire-pool: stop after N runners (1 is a canary) / act on one pool service."
             echo "  --add=LIST    Additively stand up the named DECLARED non-general-pool services (no recreate, no cron"
             echo "                installs). Refuses a ${RUNNER_NAME_PREFIX}-N service (use --rolling), an undeclared one, --soft/--rolling."
-            echo "  --retire-surplus  Scale the general pool DOWN to expected_count: each"
-            echo "                ${RUNNER_NAME_PREFIX}-N container above it is idle-checked, stopped and"
-            echo "                removed one at a time (creds volume kept), then deregistered."
-            echo "  --retire-pool With --host/--pool: drain, deregister and remove a whole CI pool,"
-            echo "                one idle runner at a time. Needs no token; --dry-run prints the plan."
+            echo "  --retire-surplus  Scale the general pool DOWN to expected_count: each ${RUNNER_NAME_PREFIX}-N above it is"
+            echo "                idle-checked, stopped and removed one at a time (creds volume kept), then deregistered."
+            echo "  --retire-pool With --host/--pool: drain, deregister and remove a whole CI pool, one idle runner at a time (no token)."
             echo "  --relabel[=LABEL]  Drain-then-relabel roll: re-register the ONLINE pool with"
             echo "                the labels its compose renders (must carry LABEL, default"
             echo "                ${RELABEL_DEFAULT_LABEL}), one idle runner at a time, count unchanged."
-            echo "  --drain-timeout=SECONDS  With --relabel: wait for busy runners (default 1800)."
+            echo "  --drain-timeout=SECONDS  With --relabel: wait for busy runners (default 1800). --token-file=PATH: registration token file (over SSH stdin)."
             echo "  --host=NAME   Select a declared fleet host (default: the primary; a secondary stands up additively)."
             echo "  --pool=PREFIX Select a declared additional pool of a secondary host."
+            echo "  --ephemeral   With --host and --pool: stand the pool up as throwaway runners (<prefix>-eph-N), same labels."
             exit 0
             ;;
         *)
@@ -549,6 +549,7 @@ done
 # FAIL CLOSED ON AN UNKNOWN NAME. A typo that fell through to the primary host
 # would deploy to .201 while its operator believed they were deploying
 # elsewhere, which is the one outcome a host flag must never produce.
+[[ -z "${EPHEMERAL_INFIX}" || -n "${TARGET_POOL}" ]] || { echo "[deploy-runners] ERROR: --ephemeral needs a non-primary --host and a --pool." >&2; exit 1; }
 if [[ -n "${TARGET_POOL}" && ( -z "${TARGET_HOST}" || "${TARGET_HOST}" == "${RUNNER_HOST}" ) ]]; then
     echo "[deploy-runners] ERROR: --pool needs a non-primary --host. The primary host's pools are services in docker/docker-compose.runners.yml; stand them up with --add." >&2
     exit 1
@@ -569,7 +570,7 @@ if [[ -n "${TARGET_HOST}" && "${TARGET_HOST}" != "${RUNNER_HOST}" ]]; then
     # Each non-primary host brings its own compose file. The primary host's
     # file hand-writes 60 literal service blocks bound to its own container
     # names, so reusing it on a second host would collide on every one of them.
-    COMPOSE_FILE="docker/docker-compose.runners-${RUNNER_NAME_PREFIX}.yml"
+    COMPOSE_FILE="docker/docker-compose.runners-${RUNNER_NAME_PREFIX}${EPHEMERAL_SUFFIX}.yml"
     [[ -f "${COMPOSE_FILE}" ]] || {
         echo "[deploy-runners] ERROR: host ${RUNNER_HOST} declares prefix ${RUNNER_NAME_PREFIX} but ${COMPOSE_FILE} does not exist" >&2
         exit 1
@@ -2004,7 +2005,7 @@ secondary_target_names() {
         count="${ROLL_LIMIT}"
     fi
     for i in $(seq 1 "${count}"); do
-        echo "${RUNNER_NAME_PREFIX}-${i}"
+        echo "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}-${i}"
     done
 }
 
@@ -2062,7 +2063,7 @@ secondary_deploy() {
 
     install_runner_slice
 
-    local compose_cmd="docker compose -p ${RUNNER_NAME_PREFIX} -f ${RUNNER_HOST_DIR}/${COMPOSE_FILE}"
+    local compose_cmd="docker compose -p ${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX} -f ${RUNNER_HOST_DIR}/${COMPOSE_FILE}"
 
     # The preparation effect already rendered the host variable contract.
     local states
