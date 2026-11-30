@@ -28,8 +28,9 @@ import re
 import secrets
 import shlex
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import ModuleType
 from typing import NamedTuple, TextIO, cast
 from uuid import UUID
 
@@ -150,6 +151,33 @@ def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
     )
     # InfisicalSecretStore.close narrows timeout_seconds to float; resolve never calls close.
     return cast("ProtocolSecretStore", store)
+
+
+def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[str, str]:
+    """The overlay's password names a stability job's environment lacks, from the store (OMN-24562).
+
+    ``refresh_stability_lane.sh`` runs this render before it deploys; the deploy agent's own
+    stability job read only the operator store, so a name the overlay gained after the store
+    was filled failed ``REQUIRED_COMPOSE_ENV_MISSING`` (job 4dddb312, 2026-11-30T08:00Z). A name
+    the environment holds is left alone. With no operator env file declared there is nothing to
+    render from and the required-env preflight names every unset variable. A failed render
+    raises with the renderer's own names-only message.
+    """
+    operator_env_file = environ.get(execution.ENV_OPERATOR_ENV_STORE, "").strip()
+    if execution._ActiveDeployLane.lane != execution.EnumRuntimeLane.STABILITY_TEST:
+        return {}
+    overlay = Path(execution._STABILITY_OVERLAY).read_text(encoding="utf-8")
+    missing = [n for n in declared_password_vars(overlay) if not environ.get(n)]
+    if not missing or not operator_env_file:
+        return {}
+    try:
+        operator_env = parse_dotenv(Path(operator_env_file).read_text(encoding="utf-8"))
+        _, values = asyncio.run(resolve(missing, build_store(operator_env)))
+    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+        raise RuntimeError(
+            f"STABILITY_SASL_RENDER_FAILED {type(exc).__name__}: {exc}"
+        ) from exc
+    return values
 
 
 def _say(stream: TextIO, text: str) -> None:

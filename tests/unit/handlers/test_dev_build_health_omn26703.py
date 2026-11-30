@@ -366,3 +366,64 @@ def test_the_reader_takes_created_from_docker_inspect(tmp_path: Path) -> None:
         run=_docker(started=_STARTED, health=health, revision=_NEW, ancestors=set()),
     )
     assert publisher.health[0].created_at == _STARTED
+
+
+def _legacy_state_file(state_dir: Path, started: datetime) -> None:
+    """The file the agent wrote before the reading carried ``created_at`` (OMN-24562).
+
+    Same keys the live ``dev-container-reading.json`` held at 2026-11-30T08:44Z.
+    """
+    legacy = _reading(started=started).model_dump(mode="json")
+    del legacy["created_at"]
+    (state_dir / "dev-container-reading.json").write_text(
+        json.dumps({"reading": legacy, "journal_size": 0, "published_violations": []}),
+        encoding="utf-8",
+    )
+
+
+def test_a_reading_file_written_before_created_at_is_still_read_and_rewritten(
+    tmp_path: Path,
+) -> None:
+    publisher = _Publisher()
+    health = {
+        "Status": "healthy",
+        "Log": [
+            {
+                "End": (_STARTED + timedelta(seconds=14)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
+                "ExitCode": 0,
+            }
+        ],
+    }
+    _legacy_state_file(tmp_path, _STARTED)
+    runtime_dev_roll_events.observe_dev_container(
+        tmp_path,
+        "omnibase-infra",
+        _ROOT,
+        publisher=publisher,
+        run=_docker(started=_STARTED, health=health, revision=_NEW, ancestors=set()),
+    )
+    assert len(publisher.health) == 1
+    saved = json.loads((tmp_path / "dev-container-reading.json").read_text("utf-8"))
+    assert ModelDevContainerReading.model_validate(saved["reading"]).created_at == (
+        _STARTED
+    )
+
+
+def test_a_reading_file_with_created_at_round_trips_unchanged(tmp_path: Path) -> None:
+    created = _STARTED - timedelta(minutes=5)
+    current = _reading(created=created)
+    (tmp_path / "dev-container-reading.json").write_text(
+        json.dumps({"reading": current.model_dump(mode="json")}), encoding="utf-8"
+    )
+    health = {"Status": "starting", "Log": []}
+    runtime_dev_roll_events.observe_dev_container(
+        tmp_path,
+        "omnibase-infra",
+        _ROOT,
+        publisher=_Publisher(),
+        run=_docker(started=_STARTED, health=health, revision=_NEW, ancestors=set()),
+    )
+    saved = json.loads((tmp_path / "dev-container-reading.json").read_text("utf-8"))
+    assert saved["reading"]["created_at"] == _STARTED.isoformat().replace("+00:00", "Z")
