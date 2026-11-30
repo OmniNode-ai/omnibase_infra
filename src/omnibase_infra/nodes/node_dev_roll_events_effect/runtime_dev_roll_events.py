@@ -854,6 +854,7 @@ def read_container(
         return reading.ModelDevContainerReading(
             container=str(raw["Name"]).lstrip("/"),
             container_digest=str(raw["Id"]),
+            created_at=docker_started_at(raw.get("Created"), fallback=started),
             started_at=started,
             restart_count=int(raw.get("RestartCount", 0)),
             exit_code=exit_code if isinstance(exit_code, int) else None,
