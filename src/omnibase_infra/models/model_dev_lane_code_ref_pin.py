@@ -37,6 +37,20 @@ class ModelDevLaneCodeRefPin(BaseModel):
     registered_by: str
     registered_at: datetime
     expires_at: datetime
+    #: OMN-19998: a one-shot pin loads its head once. It returns to the tracking ref at
+    #: the first job boundary after the agent has loaded the head (``loaded_sha``), on a
+    #: release command, or at ``expires_at``; a standing pin (False) holds until the
+    #: expiry or a release.
+    one_shot: bool = False
+    #: The sha the agent recorded running once it had loaded ``head``; empty until then.
+    loaded_sha: str = ""
+
+    @field_validator("loaded_sha")
+    @classmethod
+    def _loaded_sha_shape(cls, value: str) -> str:
+        if value and not _COMMIT.match(value):
+            raise ValueError("loaded_sha must be empty or a full 40 character sha")
+        return value
 
     @field_validator("branch")
     @classmethod

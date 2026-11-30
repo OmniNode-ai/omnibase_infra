@@ -44,7 +44,7 @@ import logging
 import os
 import tempfile
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -52,6 +52,9 @@ from pydantic import ValidationError
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.model_dev_lane_code_ref_pin import ModelDevLaneCodeRefPin
+from omnibase_infra.models.model_dev_lane_code_ref_pin_command import (
+    ModelDevLaneCodeRefPinCommand,
+)
 
 if TYPE_CHECKING:
     from omnibase_infra.models.model_dev_lane_code_ref_pin_request import (
@@ -65,6 +68,8 @@ logger = logging.getLogger(__name__)
 
 ENV_STATE_DIR = "DEPLOY_AGENT_STATE_DIR"
 PIN_FILE_NAME = "code-ref-pin.json"
+#: The job boundary at which a loaded one-shot pin is spent (``EnumSelfUpdateBoundary``).
+ONE_SHOT_RELEASE_BOUNDARY = "post_terminal"
 
 
 def pin_path(state_dir: Path) -> Path:
@@ -196,6 +201,19 @@ def followed_branch(
     pin = read_active_pin(Path(state_dir), (clock or (lambda: datetime.now(UTC)))())
     if pin is None:
         return tracking_branch
+    if pin.one_shot and pin.loaded_sha and boundary == ONE_SHOT_RELEASE_BOUNDARY:
+        # OMN-19998: the head was loaded and a job has since finished; the window the
+        # command opened is spent.
+        release_pin(Path(state_dir))
+        logger.info(
+            "self_update[boundary=%s]: one-shot pin for %s spent (loaded_sha=%s); "
+            "following %s",
+            boundary,
+            pin.branch,
+            pin.loaded_sha[:12],
+            tracking_branch,
+        )
+        return tracking_branch
     logger.info(
         "self_update[boundary=%s]: following pinned branch %s instead of %s "
         "(pr=%s ticket=%s registered_head=%s expires=%s)",
@@ -208,6 +226,104 @@ def followed_branch(
         pin.expires_at.isoformat(),
     )
     return pin.branch
+
+
+def note_loaded(
+    env: Mapping[str, str],
+    loaded_sha: str,
+    *,
+    clock: Callable[[], datetime] | None = None,
+) -> ModelDevLaneCodeRefPin | None:
+    """Record the sha the agent runs once it runs the live pin's head (OMN-19998).
+
+    Returns the updated record, or None when there is no live pin, the agent does not
+    yet run the pin's head, or the sha is already recorded.
+    """
+    state_dir = env.get(ENV_STATE_DIR, "").strip()
+    if not state_dir:
+        return None
+    pin = read_active_pin(Path(state_dir), (clock or (lambda: datetime.now(UTC)))())
+    if pin is None or pin.loaded_sha or loaded_sha != pin.head:
+        return None
+    recorded = pin.model_copy(update={"loaded_sha": loaded_sha})
+    write_pin(Path(state_dir), recorded)
+    logger.info(
+        "code-ref pin loaded: branch=%s pr=%s loaded_sha=%s one_shot=%s",
+        pin.branch,
+        pin.pr,
+        loaded_sha,
+        pin.one_shot,
+    )
+    return recorded
+
+
+def apply_pin_command(
+    payload: Mapping[str, object],
+    allowed_lanes: frozenset[str],
+    busy: bool,
+    env: Mapping[str, str],
+    *,
+    clock: Callable[[], datetime] | None = None,
+) -> str:
+    """Apply a verified code-ref pin command; return "" or the rejection token (OMN-19998).
+
+    ``payload`` is the signed envelope the consumer already verified; ``allowed_lanes``
+    is the lane values the agent is fenced to and ``busy`` whether a job is in flight.
+    ``set`` writes a one-shot pin, ``release`` drops the record. Nothing is written
+    for a payload the model refuses (a lane other than dev, a branch that cannot be
+    pinned, an unbounded time limit), an agent not fenced to dev, a busy agent or a
+    unit that declares no state directory.
+    """
+    now = (clock or (lambda: datetime.now(UTC)))()
+    try:
+        command = ModelDevLaneCodeRefPinCommand.model_validate(
+            {k: v for k, v in payload.items() if k != "_signature"}
+        )
+        pin = (
+            ModelDevLaneCodeRefPin(
+                branch=command.branch,
+                head=command.head,
+                pr=command.pr,
+                ticket=command.ticket,
+                registered_by=command.requested_by,
+                registered_at=now,
+                expires_at=now + timedelta(minutes=command.ttl_minutes),
+                one_shot=True,
+            )
+            if command.action == "set"
+            else None
+        )
+    except ValidationError as exc:
+        logger.warning(
+            "code-ref pin command refused: %s",
+            exc.errors(include_url=False, include_input=False),
+        )
+        return "invalid_payload"
+    state_dir = env.get(ENV_STATE_DIR, "").strip()
+    if command.runtime_lane not in allowed_lanes:
+        return "lane_not_allowed"
+    if busy:
+        return "busy"
+    if not state_dir:
+        logger.error(
+            "code-ref pin command %s refused: %s is not declared "
+            "friction_type=code_ref_pin_no_state_dir",
+            command.correlation_id,
+            ENV_STATE_DIR,
+        )
+        return "invalid_payload"
+    if pin is None:
+        release_pin(Path(state_dir))
+    else:
+        write_pin(Path(state_dir), pin)
+    logger.info(
+        "code-ref pin command %s applied: action=%s branch=%s head=%s",
+        command.correlation_id,
+        command.action,
+        command.branch,
+        command.head[:12],
+    )
+    return ""
 
 
 def follow(repo: str, tag: str, state_dir: Path) -> dict[str, object]:
