@@ -260,10 +260,18 @@ def run_preflight(
     naming the issuer and the failed phase (OMN-24048). Evidence only: announcing never
     raises and never replaces the preflight's own error.
     """
+    execution = sys.modules["deploy_agent.executor"]
+    # OMN-24562: a stability build declares only its live pin's own open PR; the
+    # pin is read from the agent's STATE_DIR, where the stability follow reads it.
+    lane = getattr(command, "runtime_lane", None)
+    execution.load_dev_boot_guard("handler_dev_lane_code_ref_pin").admit_open_pr(
+        lane is execution.EnumRuntimeLane.STABILITY_TEST,
+        str(getattr(command, "open_pr", "") or ""),
+        Path(sys.modules["deploy_agent.agent"].STATE_DIR),
+    )
     try:
         executor.preflight(on_phase_update=on_phase_update)
     except Exception as error:
-        execution = sys.modules["deploy_agent.executor"]
         _roll_events_module(execution).announce_preflight_failure(
             execution,
             command.model_dump(mode="json"),
@@ -392,6 +400,9 @@ def _step_failed(
 def _declares_installs_for(state_dir: Path, service: str) -> bool:
     """Whether the agent's single store declares an install for ``service`` (OMN-26314).
 
+    A declared service record counts for every roll step: the in-job apply starts the
+    ones whose container is missing (OMN-19998).
+
     Unreadable or absent reads as none: the roll then goes as it always did and the
     post-rebuild apply and the idle apply still carry the install.
     """
@@ -399,7 +410,7 @@ def _declares_installs_for(state_dir: Path, service: str) -> bool:
         records = json.loads(
             (state_dir / "branch-installs" / "records.json").read_text(encoding="utf-8")
         )
-        return any(
+        return bool(records.get("service_installs")) or any(
             service in install["services"] for install in records.get("installs", [])
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -449,6 +460,11 @@ def apply_installs_before_wait(
         execution.lane_config_for(lane).compose_project,
         "--service",
         service,
+        *(
+            arg
+            for path in execution.lane_config_for(lane).compose_files
+            for arg in ("--compose-file", path)
+        ),
     ]
     apply_env = {
         **env,

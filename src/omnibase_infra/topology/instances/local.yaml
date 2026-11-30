@@ -263,6 +263,11 @@ databases:
             schema: public
           - object_type: TABLE
             objects:
+              - savings_priced_models
+            privileges: [DELETE, SELECT]
+            schema: public
+          - object_type: TABLE
+            objects:
               - agent_actions
               - agent_detection_failures
               - agent_execution_logs
@@ -303,6 +308,7 @@ databases:
               - router_performance_metrics
               - run_trace
               - savings_estimates
+              - savings_priced_models
               - skill_execution_snapshots
               - skill_executions
               - tenant_inference_credentials
@@ -317,6 +323,7 @@ databases:
               - projection_delegation_daily
               - projection_delegation_model_routing
               - projection_delegation_quality_gate
+              - projection_delegation_quality_weekly
               - projection_delegation_savings
               - projection_delegation_summary
               - projection_delegation_token_usage

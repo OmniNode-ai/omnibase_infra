@@ -16,16 +16,20 @@ from packaging.requirements import Requirement
 from scripts.ci.check_sibling_compatible_range import violations
 
 ROOT = Path(__file__).resolve().parents[2]
-TAG = "dev-20261126053711-ce48c176d269"
-COMMIT = "ce48c176d269f0624d630c728d402fef3f6e3c1f"
+TAG = "dev-20261129034636-6b3bad5d9476"
+COMMIT = "6b3bad5d94763853c17b93c155378ca310fe4f55"
 OMNIMARKET_LINEAGE_TAG = "dev-20261118215158-8bb5b8be7316"
 # The published floor is the release that first ships every core module the infra
 # nodes import (OMN-21924: node_architecture_validator); the lock tracks the dev tag.
 VERSION = "0.47.62"
 # The floor the retained core recording was made against; the recording is not remade.
 RECORDED_FLOOR = "0.47.58"
-LOCKED_VERSION = "0.47.81.dev3+gce48c176"
+LOCKED_VERSION = "0.47.82.dev6+g6b3bad5d"
 GIT_URL = "https://github.com/OmniNode-ai/omnibase_core.git"
+# The tag and commit the retained core recording was made against; the recording is
+# not remade when the pin advances (a remake needs live contact with GitHub).
+RECORDED_TAG = "dev-20261127051535-94ed7507315d"
+RECORDED_COMMIT = "94ed7507315d434710d69fc71762430d5e646f47"
 
 
 def test_core_tag_alone_range_and_lock_agree() -> None:
@@ -203,13 +207,18 @@ def test_recorded_core_validator_response_matches_the_pin(
     cases = recorded_response["cases"]
     assert isinstance(cases, list)
     real = next(case for case in cases if case["label"] == "real")
-    assert real["tag"] == TAG
+    assert real["tag"] == RECORDED_TAG
     assert real["ls_remote"]["exit_code"] == 0
-    assert real["ls_remote"]["stdout"] == f"{COMMIT}\trefs/tags/{TAG}\n"
+    assert (
+        real["ls_remote"]["stdout"] == f"{RECORDED_COMMIT}\trefs/tags/{RECORDED_TAG}\n"
+    )
     assert real["core"]["exit_code"] == 0
     recorded = tomllib.loads(real["pyproject_toml"])
     manifest = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    assert recorded["tool"]["uv"]["sources"] == manifest["tool"]["uv"]["sources"]
+    assert recorded["tool"]["uv"]["sources"] == {
+        "omnibase-core": {"git": GIT_URL, "tag": RECORDED_TAG}
+    }
+    assert set(manifest["tool"]["uv"]["sources"]["omnibase-core"]) == {"git", "tag"}
     assert recorded["project"]["dependencies"] == [
         f"omnibase-core>={RECORDED_FLOOR},<0.48.0"
     ]

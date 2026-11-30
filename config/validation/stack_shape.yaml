@@ -31,6 +31,7 @@ dependencies:
   - phoenix
   - postgres
   - redpanda
+  - settings-store-valkey
   - valkey
 # OMN-22393 (one-runtime plan task T26): a service the runtime cannot carry, kept outside it. An
 # entry names the service, the compose files that may declare it (each must declare it, and the
@@ -337,6 +338,13 @@ allowed_commands:
     reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
     argv_sha256: a9eecf1659789755d692db2794f0e3741fade9b48e43054a934c31009c888cbb
     command_hint: valkey-server --save
+  - match: exact
+    field: command
+    services:
+      - settings-store-valkey
+    reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
+    argv_sha256: dae7b687f08376d6e23c58ac8065ecc78801ce7a3ccf19753b2446773f041b8b
+    command_hint: sh -c
   - match: exact
     field: entrypoint
     services:

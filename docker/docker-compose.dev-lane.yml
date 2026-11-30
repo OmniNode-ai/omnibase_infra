@@ -2029,3 +2029,62 @@ services:
   # instance that layers this file turns it off with scale 0 in its own overlay.
   omnibase-infra-memgraph:
     profiles: !override []
+  # ==========================================================================
+  # OMN-26774 -- the dev settings store has its own Valkey.
+  # ==========================================================================
+  # The shared dev Valkey (`valkey`, 16379) runs maxmemory-policy allkeys-lru and
+  # holds Infisical's bull:* queue keys in db 0, so a setting stored there can be
+  # evicted under memory pressure. The config control plane plan declares one
+  # Valkey per lane for the store. This is that Valkey: its own container, its
+  # own named volume, maxmemory-policy noeviction (a write that does not fit is
+  # refused, never traded for another key), and AOF persistence (fsync every
+  # second) so a set survives a restart.
+  #
+  # It is declared HERE and not in the base file for the reason this file exists:
+  # the base is merged by every lane, and only this lane has a settings store.
+  # It has no profile, so the deploy agent's core phase starts it beside
+  # postgres and redpanda. The other lanes that layer this file fence it in their
+  # own compose files.
+  #
+  # The default-user password is the lane's VALKEY_PASSWORD (already required by
+  # `valkey`); the writer, reader and cache logins are created on it by ACL, so
+  # no new secret enters the env file. Port 16380 is unclaimed on the lab host
+  # (16379 is the shared Valkey, 6380 omnimemory-valkey). The host side binds
+  # SETTINGS_STORE_VALKEY_BIND_ADDR, loopback when unset; containers on
+  # omnibase-infra-network reach it as omnibase-infra-settings-store-valkey:6379.
+  settings-store-valkey:
+    image: valkey/valkey:8.0-alpine
+    container_name: omnibase-infra-settings-store-valkey
+    command: >-
+      sh -c 'valkey-server --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction $${VALKEY_PASSWORD:+--requirepass "$$VALKEY_PASSWORD"}'
+    ports:
+      - "${SETTINGS_STORE_VALKEY_BIND_ADDR:-127.0.0.1}:${SETTINGS_STORE_VALKEY_EXTERNAL_PORT:-16380}:6379"
+    volumes:
+      - settings_store_valkey_data:/data
+    networks:
+      - omnibase-infra-network
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:-}
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli $${VALKEY_PASSWORD:+-a \"$$VALKEY_PASSWORD\" --no-auth-warning} ping | grep -q PONG"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging: *dev_lane_logging
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    labels:
+      - "com.omninode.service=settings-store-valkey"
+      - "com.omninode.layer=infrastructure"
+      - "com.omninode.ticket=OMN-26774"
+volumes:
+  settings_store_valkey_data:
+    name: omnibase-infra-settings-store-valkey-data

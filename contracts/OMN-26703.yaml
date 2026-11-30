@@ -82,6 +82,16 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_health_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26703-ci-summary-rerun-carry
+    description: >-
+      CI Summary on a rerun-failed attempt counts a gate that passed in an earlier attempt as present, so a merge is not held by a gate poll that waits for rows the rerun never wrote (omnibase_infra#6351, run 46027655660 attempt 2). A known good (earlier-attempt successes plus the in-progress summary row) reaches SUCCESS; a known bad (an earlier-attempt failure with no replacement) stays PENDING and a current-attempt failure reaches FAILURE.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ci_summary_gate.py -k omn26703 -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
   - id: dod-omn26703-deploy-build-health-on-dev
     description: 'Deploy probe: the dev branch of omnibase_infra carries the handler that builds the dev_build_health event; read from GitHub at ref dev, so it exits non-zero until the change has merged and zero after. Scoped to the local Done gate with no criterion bound: the hosted gate runs this at a pull request head, where dev cannot yet carry the change, and the deploy gate reads the probe from the contract regardless of scope.'
     source: manual
@@ -90,4 +100,32 @@ dod_evidence:
       - check_type: command
         check_value: |-
           gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/dev_build_health/handler_dev_build_health.py?ref=dev" --jq .content | base64 -d | grep -q 'class HandlerDevBuildHealth'
+        cwd: .
+  - id: dod-omn26703-ac1-window-not-spent
+    description: >-
+      A request the dedup or the lineage fence refuses or supersedes no longer asks the dev recreate window, which the first admitted ask spends. Known good: a duplicate then a real build request in one window, the real build is accepted. Known bad (the base consumer): the duplicate spends the window and the real build reads window_spent and is deferred an hour, as the 14:00Z and 15:00Z windows on 2026-11-27 were.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_window_not_spent_by_fenced_command_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-health-reader-stray
+    description: >-
+      The dev container reader lists only the compose-managed container of the service (label oneoff=False), so an exited probe container that copies the project and service labels (q-tkt26709-cloud-health on the dev host) no longer makes the reader return no reading and publish no dev_build_health event. Known good: the stray plus the real container read as the real one, healthy. Known bad: two compose-managed containers of one service still read as none. A full five-result Docker health log whose oldest result passes names no first pass (health time unread, never a late wrong one); a young log and a full log that opens with a failure still name it.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_container_reading_stray_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-health-reader-integration-proof
+    description: The dev container reader, run through the real subprocess path against a docker executable on PATH that applies label filters, reads the compose-managed container and ignores the stray one. Only the local Done gate runs it, so it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_container_reader_real_subprocess_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
