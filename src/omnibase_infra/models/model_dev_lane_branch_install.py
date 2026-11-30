@@ -8,13 +8,7 @@ import re
 from datetime import UTC, datetime
 from typing import TypeVar
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    ValidationInfo,
-    field_validator,
-)
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
 from omnibase_infra.models.model_dev_lane_branch_install_entry_point import (
     ModelDevLaneBranchInstallEntryPoint,
@@ -22,19 +16,21 @@ from omnibase_infra.models.model_dev_lane_branch_install_entry_point import (
 from omnibase_infra.models.model_dev_lane_branch_install_file import (
     ModelDevLaneBranchInstallFile,
 )
+from omnibase_infra.models.model_dev_lane_install_base import (
+    COMMIT_PATTERN,
+    ModelDevLaneInstallBase,
+)
 
-COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
-_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,79}$")
-_REPO = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
+__all__ = ["COMMIT_PATTERN", "ModelDevLaneBranchInstall"]
+
 _PathT = TypeVar(
     "_PathT", ModelDevLaneBranchInstallFile, ModelDevLaneBranchInstallEntryPoint
 )
-_TICKET = re.compile(r"^OMN-\d+$")
 _SERVICE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 _LANE_TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
 
-class ModelDevLaneBranchInstall(BaseModel):
+class ModelDevLaneBranchInstall(ModelDevLaneInstallBase):
     """A fix installed from its branch into running dev-lane containers.
 
     The record is declared before the merge, so it names where the fix comes
@@ -46,58 +42,10 @@ class ModelDevLaneBranchInstall(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    id: str
-    repo: str
-    pr: int | None = Field(default=None, gt=0)
-    branch: str = Field(min_length=1, max_length=200)
-    head: str
-    ticket: str
-    registered_by: str
     services: tuple[str, ...] = Field(min_length=1)
     files: tuple[ModelDevLaneBranchInstallFile, ...] = Field(min_length=1)
     entry_points: tuple[ModelDevLaneBranchInstallEntryPoint, ...] = ()
     restart: bool = True
-    registered_at: datetime
-    expires_at: datetime
-
-    @property
-    def pr_text(self) -> str:
-        return f"#{self.pr}" if self.pr is not None else "none"
-
-    @property
-    def label(self) -> str:
-        """``repo#pr``, or ``repo@sha12`` when no pull request is open."""
-        if self.pr is not None:
-            return f"{self.repo}#{self.pr}"
-        return f"{self.repo}@{self.head[:12]}"
-
-    @field_validator("id")
-    @classmethod
-    def _id_shape(cls, value: str) -> str:
-        if not _ID.match(value):
-            raise ValueError("id must be a lowercase token of 3 to 80 characters")
-        return value
-
-    @field_validator("repo")
-    @classmethod
-    def _repo_shape(cls, value: str) -> str:
-        if not _REPO.match(value):
-            raise ValueError("repo must be a repository name such as omnimarket")
-        return value
-
-    @field_validator("head")
-    @classmethod
-    def _head_sha(cls, value: str) -> str:
-        if not COMMIT_PATTERN.match(value):
-            raise ValueError("head must be a full 40 character commit sha")
-        return value
-
-    @field_validator("ticket")
-    @classmethod
-    def _ticket_shape(cls, value: str) -> str:
-        if not _TICKET.match(value):
-            raise ValueError("ticket must look like OMN-123")
-        return value
 
     @field_validator("registered_by")
     @classmethod
@@ -121,10 +69,3 @@ class ModelDevLaneBranchInstall(BaseModel):
         if len({v.path for v in value}) != len(value):
             raise ValueError(f"{info.field_name} must name distinct paths")
         return value
-
-    @field_validator("registered_at", "expires_at")
-    @classmethod
-    def _aware(cls, value: datetime) -> datetime:
-        if value.tzinfo is None:
-            raise ValueError("timestamps must carry a timezone")
-        return value.astimezone(UTC)

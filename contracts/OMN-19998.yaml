@@ -119,6 +119,11 @@ requirements:
     statement: The pre-merge pool prover's image build for an isolated member passes the pre-PR slot first-party audit context the tree under test declares, so the runtime image audit no longer refuses the unmerged target built from a branch, and the prover stages the siblings at dev-merge tags for an infra proof as for every other, so lab proofs stop reading INCONCLUSIVE at the image audit.
   - id: req-omn19998-pool-proof-log-kept
     statement: A pool proof reads its build logs back over its transport before the teardown phase removes the work directory, keeps them in a directory beside the pr-head receipts that the receipt's stack_built evidence names, and prints the failing build step instead of the last four log lines, so a proof that ends INCONCLUSIVE leaves its cause readable; two INCONCLUSIVE proofs in a row for one repository write one lab-proof-alarm STATUS row naming the repository and both proof ids, and an INCONCLUSIVE after a PASS, or two INCONCLUSIVE proofs of different repositories, write none.
+  - id: req-omn19998-dev-service-install
+    statement: The dev-lane branch install can declare a compose service by a pinned branch compose file, which the deploy agent starts with docker compose up of that one service when it has no running container, re-applies after every recreate until the record expires, and removes on expiry, with the same expiry bound, hash pinning and audit as a file record.
+    acceptance:
+      - id: AC51
+        statement: 'AC51: a service record keeps the compose file by sha256, apply runs only compose up of that one service over the lane files with the pinned file in place of its twin, reapplies after a recreate, refuses a corrupt stored copy, and expiry removes the service and drops the record only when the removal worked -- falsifier: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -222,6 +227,9 @@ evidence_requirements:
   - kind: tests
     description: The proof-log tests run the driver's real read-back command in a real shell against a work directory that the fake host's teardown phase removes, and read the full build log back at the path the receipt's stack_built evidence names; a failed build prints its failing step; two INCONCLUSIVE proofs in a row for one repository write the alarm row, an INCONCLUSIVE after a PASS or for another repository writes none.
     command: uv run pytest tests/unit/scripts/test_prepr_pool_proof_logs_omn19998.py -q -n 0 --no-cov
+  - kind: tests
+    description: The service-install tests run the real handler over a fake Docker that creates the service container on compose up and removes it on rm; they fail on the merge base, which has no service record.
+    command: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
@@ -1502,3 +1510,21 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1
+  - id: dod-omn19998-register-state-dir-agent-read
+    description: A branch-install register writes only to the store the deploy agent reads, resolved from the agent's declared DEPLOY_AGENT_STATE_DIR. A register naming jobs-dev/branch-installs, its double-nested form or the legacy jobs store is refused with the right path named and writes nothing; the agent's own state dir, or none, registers there. The refused cases fail at the merge base, whose register wrote the record wherever it was told.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_lane_branch_install_state_dir_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-dev-service-install
+    description: The dev-lane branch install declares a compose service by a pinned compose file and the agent starts, re-applies and expires it. The tests fail on the merge base, which has no register_service.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC51

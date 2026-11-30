@@ -22,10 +22,13 @@ from pathlib import Path
 import pytest
 
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
-    DevLaneBranchInstallStore,
     HandlerDevLaneBranchInstall,
     main,
     register,
+)
+from omnibase_infra.handlers.store_dev_lane_install import StoreDevLaneBranchInstall
+from omnibase_infra.handlers.util_dev_lane_branch_install_args import (
+    ENV_AGENT_STATE_DIR,
 )
 from omnibase_infra.models.model_dev_lane_branch_install_entry_point import (
     ModelDevLaneBranchInstallEntryPoint,
@@ -128,7 +131,7 @@ class _Lane:
 
 def _declare(
     tmp_path: Path,
-    store: DevLaneBranchInstallStore,
+    store: StoreDevLaneBranchInstall,
     entry_points: tuple[ModelDevLaneBranchInstallEntryPoint, ...],
 ) -> None:
     source = tmp_path / "branch" / "init.py"
@@ -159,7 +162,7 @@ def _listed(entry_points: Path) -> dict[str, str]:
 
 
 def _handler(
-    store: DevLaneBranchInstallStore, lane: _Lane
+    store: StoreDevLaneBranchInstall, lane: _Lane
 ) -> HandlerDevLaneBranchInstall:
     return HandlerDevLaneBranchInstall(
         store, PROJECT, run=lane, sleep=lambda _s: None, clock=lambda: NOW
@@ -171,7 +174,7 @@ def test_the_declared_entry_point_is_written_and_read_back(tmp_path: Path) -> No
         tmp_path / "site",
         f"[console_scripts]\nonex = a.b:main\n\n[onex.nodes]\n{EXISTING}\n\n[other]\nx = y\n",
     )
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store, (EP,))
     lane = _Lane(tmp_path / "site")
     receipt = _handler(store, lane).apply()
@@ -188,7 +191,7 @@ def test_a_second_apply_writes_nothing_and_a_dropped_entry_is_reapplied(
     tmp_path: Path,
 ) -> None:
     ep_file = _make_dist(tmp_path / "site", f"[onex.nodes]\n{EXISTING}\n")
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store, (EP,))
     lane = _Lane(tmp_path / "site")
     handler = _handler(store, lane)
@@ -208,7 +211,7 @@ def test_a_missing_entry_point_fails_the_install_while_the_files_are_present(
 ) -> None:
     """Known bad: the file-only install reads whole although the node is never discovered."""
     ep_file = _make_dist(tmp_path / "site", f"[onex.nodes]\n{EXISTING}\n")
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store, (EP,))
     lane = _Lane(tmp_path / "site")
     lane.files[FILE] = b"# the branch's new node\n"
@@ -218,7 +221,7 @@ def test_a_missing_entry_point_fails_the_install_while_the_files_are_present(
 
 def test_an_install_without_entry_points_is_unchanged(tmp_path: Path) -> None:
     _make_dist(tmp_path / "site", f"[onex.nodes]\n{EXISTING}\n")
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store, ())
     lane = _Lane(tmp_path / "site")
     assert _handler(store, lane).apply().ok
@@ -248,6 +251,7 @@ def test_the_register_flag_parses_and_a_malformed_one_is_refused(
         "--registered-by", "q-mcplive3-052000", "--service", SERVICE,
         "--file", f"{FILE}={source}", "--expires-in-hours", "24",
     ]  # fmt: skip
+    env = {ENV_AGENT_STATE_DIR: str(tmp_path / "st")}
     ok = main(
         [
             *base,
@@ -255,12 +259,15 @@ def test_the_register_flag_parses_and_a_malformed_one_is_refused(
             f"omnimarket:onex.nodes:node_mcp_server_effect={EP.value}",
         ],
         clock=lambda: NOW,
+        env=env,
     )
     out = capsys.readouterr().out
     assert ok == 0
     assert '"name":"node_mcp_server_effect"' in out
     bad = main(
-        [*base, "--replace", "--entry-point", "no-equals-sign"], clock=lambda: NOW
+        [*base, "--replace", "--entry-point", "no-equals-sign"],
+        clock=lambda: NOW,
+        env=env,
     )
     assert bad != 0
     assert "must be DIST:GROUP:NAME=VALUE" in capsys.readouterr().out

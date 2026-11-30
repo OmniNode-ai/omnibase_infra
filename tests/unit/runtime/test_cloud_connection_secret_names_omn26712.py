@@ -82,7 +82,17 @@ def test_outside_cloud_mode_a_missing_name_is_not_refused(tmp_path: Path) -> Non
     assert rendered is not None
 
 
-def test_cloud_mode_never_skips_rendering_in_the_boot_preflight() -> None:
+def test_cloud_mode_never_skips_rendering_in_the_boot_preflight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The renderer reads the process environment, so a runtime container that already carries a
+    # resolver source would hide the refusal: start from an environment with none of them.
+    for var in (
+        "ONEX_SECRET_RESOLVER_CONFIG_JSON",
+        "ONEX_SECRET_RESOLVER_SOURCE_CONFIG_PATH",
+        ModelCloudSecretNames.RESOLVER_PATH_ENV_VAR,
+    ):
+        monkeypatch.delenv(var, raising=False)
     # No ONEX_SECRET_RESOLVER_CONFIG_PATH and no source: the pre-OMN-26712 preflight returned 0.
     with pytest.raises(
         ProtocolConfigurationError, match="Secret resolver render requires"

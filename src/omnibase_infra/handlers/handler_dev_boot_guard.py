@@ -400,6 +400,9 @@ def _step_failed(
 def _declares_installs_for(state_dir: Path, service: str) -> bool:
     """Whether the agent's single store declares an install for ``service`` (OMN-26314).
 
+    A declared service record counts for every roll step: the in-job apply starts the
+    ones whose container is missing (OMN-19998).
+
     Unreadable or absent reads as none: the roll then goes as it always did and the
     post-rebuild apply and the idle apply still carry the install.
     """
@@ -407,7 +410,7 @@ def _declares_installs_for(state_dir: Path, service: str) -> bool:
         records = json.loads(
             (state_dir / "branch-installs" / "records.json").read_text(encoding="utf-8")
         )
-        return any(
+        return bool(records.get("service_installs")) or any(
             service in install["services"] for install in records.get("installs", [])
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -457,6 +460,11 @@ def apply_installs_before_wait(
         execution.lane_config_for(lane).compose_project,
         "--service",
         service,
+        *(
+            arg
+            for path in execution.lane_config_for(lane).compose_files
+            for arg in ("--compose-file", path)
+        ),
     ]
     apply_env = {
         **env,
