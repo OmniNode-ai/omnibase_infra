@@ -49,12 +49,15 @@ def _reading(
     status: str = "healthy",
     revision: str = _NEW,
     started: datetime = _STARTED,
+    created: datetime | None = None,
+    restarts: int = 0,
 ) -> ModelDevContainerReading:
     return ModelDevContainerReading(
         container="omninode-runtime",
         container_digest="c" * 64,
+        created_at=started if created is None else created,
         started_at=started,
-        restart_count=0,
+        restart_count=restarts,
         exit_code=0,
         image_digest="sha256:" + "a" * 64,
         image_ref="omnibase-infra-omninode-runtime",
@@ -212,6 +215,7 @@ def _docker(
             raw = {
                 "Name": "/omninode-runtime",
                 "Id": "c" * 64,
+                "Created": started.strftime("%Y-%m-%dT%H:%M:%S.000000000Z"),
                 "RestartCount": 0,
                 "Image": "sha256:" + "a" * 64,
                 "Config": {"Image": "omnibase-infra-omninode-runtime"},
@@ -308,3 +312,57 @@ def test_the_agent_tick_publishes_one_event_per_start_and_carries_the_clock(
     )
     assert publisher.health[2].rolled_back is True
     assert publisher.health[2].no_rollback_since == later
+
+
+# The 22:00Z dev build recorded by lane q-slowboot-2242c (OMN-24562): container created
+# 22:12:02, restart 1 started 22:13:05, restart 2 at 22:13:15 (last StartedAt 22:16:10),
+# first /health 200 at 22:17:50, RestartCount 2.
+_CREATED_2200 = datetime(2026, 11, 29, 22, 12, 2, tzinfo=UTC)
+_LAST_START_2200 = datetime(2026, 11, 29, 22, 16, 10, tzinfo=UTC)
+_HEALTHY_2200 = datetime(2026, 11, 29, 22, 17, 50, tzinfo=UTC)
+
+
+def _restart_loop_reading() -> ModelDevContainerReading:
+    return _reading(
+        created=_CREATED_2200,
+        started=_LAST_START_2200,
+        healthy_after=_HEALTHY_2200 - _LAST_START_2200,
+        restarts=2,
+    )
+
+
+def test_a_restart_loop_is_timed_from_the_recreate_and_not_read_as_healthy_fast() -> (
+    None
+):
+    event = _judge(_restart_loop_reading(), "forward")
+    assert event.health_seconds == 348.0
+    assert event.under_limit is False
+    assert event.created_at == _CREATED_2200
+
+
+def test_the_event_carries_the_restart_count() -> None:
+    assert _judge(_restart_loop_reading(), "forward").restart_count == 2
+    assert _judge(_reading(), "forward").restart_count == 0
+
+
+def test_the_reader_takes_created_from_docker_inspect(tmp_path: Path) -> None:
+    publisher = _Publisher()
+    health = {
+        "Status": "healthy",
+        "Log": [
+            {
+                "End": (_STARTED + timedelta(seconds=14)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
+                "ExitCode": 0,
+            }
+        ],
+    }
+    runtime_dev_roll_events.observe_dev_container(
+        tmp_path,
+        "omnibase-infra",
+        _ROOT,
+        publisher=publisher,
+        run=_docker(started=_STARTED, health=health, revision=_NEW, ancestors=set()),
+    )
+    assert publisher.health[0].created_at == _STARTED
