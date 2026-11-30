@@ -355,7 +355,7 @@ _register() {
     # OMN-14900: --runnergroup only when a group is actually set. Repo-scoped
     # registration (GITHUB_ORG_URL pointing at a repository, as the deploy
     # runner does) rejects --runnergroup outright.
-    [[ -n "${RUNNER_GROUP}" ]] && config_args+=(--runnergroup "${RUNNER_GROUP}")
+    if [[ -n "${RUNNER_GROUP}" ]]; then config_args+=(--runnergroup "${RUNNER_GROUP}"); fi
 
     ACTIONS_RUNNER_INPUT_TOKEN="${RUNNER_TOKEN}" _as_runner "${RUNNER_HOME}/config.sh" "${config_args[@]}"
 }
