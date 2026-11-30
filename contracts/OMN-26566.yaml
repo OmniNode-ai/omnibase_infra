@@ -12,6 +12,11 @@ requirements:
     acceptance:
       - id: AC2
         statement: "AC2: the C16 workflow's fetch step maps CHAIN_CANARY_GATEWAY_API_KEY to STABILITY_TEST_C16_GATEWAY_API_KEY, C11 still maps it to STABILITY_TEST_CHAIN_CANARY_GATEWAY_API_KEY, and the fetch action fails naming the variable, the store name and the path when the key is absent -- falsifier: `uv run --frozen pytest tests/ci/test_stability_probes_read_infisical_omn26121.py -q --no-cov` exits non-zero on the base"
+  - id: req-omn26566-c16-records-healthy-failure-cause
+    statement: A C16 healthy run that ends failed records its receipt's typed failure class and code, so the red names why the healthy run failed.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the probe record's R-DELEG-11 and R-DELEG-12 evidence carries healthy.terminal_failure_class and terminal_failure_code for a failed healthy receipt -- falsifier: `uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k failed_healthy_run_records -q --no-cov` exits non-zero on the base"
 evidence_requirements:
   - kind: tests
     description: The three stability workflows' fetch wiring and the fetch action against a loopback store.
@@ -45,4 +50,12 @@ dod_evidence:
       - check_type: command
         check_value: |-
           bash -c 'export POSTGRES_PASSWORD=x LINEAR_API_KEY=x; A=(--env-file docker/runtime-policy.env --profile runtime -f docker/docker-compose.infra.yml -f docker/docker-compose.stability-t*.yml); for i in $(seq 150); do o=$(docker compose "${A[@]}" config --format json 2>&1 >/dev/null | grep -o "variable [A-Z0-9_]* is missing" | cut -d" " -f2); [ -z "$o" ] && break; for v in $o; do export "$v=/tmp/x"; done; done; docker compose "${A[@]}" config --format json | jq -e --arg s omninode-runtime --arg n tenant_inference_credentials ".services[\$s].environment | (.ONEX_SECRET_RESOLVER_CONFIG_JSON | fromjson | .namespaces | map(.namespace) | index(\$n) != null) and (.INFISICAL_PROJECT_ID != null)" > /dev/null'
+        cwd: .
+  - id: dod-omn26566-c16-healthy-failure-cause-recorded
+    description: A failed healthy C16 receipt's typed failure class and code reach the probe record; the test fails on the base, where the healthy arm records only the status.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k failed_healthy_run_records -q --no-cov
         cwd: .
