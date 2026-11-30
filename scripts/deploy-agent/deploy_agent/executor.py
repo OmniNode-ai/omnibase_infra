@@ -221,6 +221,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/contracts/model_llm_endpoint_contract.py",
         "models/contracts/model_llm_endpoint_overlay.py",
         "nodes/node_setup_local_provision_effect/runtime_llm_endpoint_env.py",
+        "nodes/node_setup_local_provision_effect/runtime_stability_sasl_env.py",
         "nodes/node_setup_local_provision_effect/runtime_overlay_revision.py",
         "nodes/node_setup_local_provision_effect/runtime_host_broker_layer.py",
     ):
@@ -1896,10 +1897,9 @@ def _llm_endpoint_env_overlay(
 class _ActiveDeployLane:
     """The lane of the job in flight, or ``None`` between jobs (OMN-19998).
 
-    ``_compose_env`` serves every compose command and is not told the lane;
-    the agent sets this around a job with :func:`active_deploy_lane`, so the
-    dev lane's env fragment is applied to a dev job (or a dev-lane converge
-    outside a job) and never to a stability-lane job of the same agent.
+    ``_compose_env`` is not told the lane; the agent sets this around a job with
+    :func:`active_deploy_lane`, so the dev lane's env fragment reaches a dev job (or a
+    dev-lane converge outside a job) and never a stability-lane job.
     """
 
     lane: EnumRuntimeLane | None = None
@@ -1946,11 +1946,7 @@ def _parse_runtime_policy_env_value(value: str) -> str:
 
 
 class UndecodedAnsiCQuotingError(RuntimeError):
-    """Raised when an inherited env value is still in un-decoded ANSI-C form.
-
-    See :func:`_undecoded_ansi_c_quoted_names` for why this is fatal rather
-    than repairable.
-    """
+    """An inherited env value is still in un-decoded ANSI-C form; see _undecoded_ansi_c_quoted_names."""
 
 
 def _undecoded_ansi_c_quoted_names(env: Mapping[str, str]) -> list[str]:
@@ -2020,6 +2016,7 @@ def _assert_no_undecoded_ansi_c_quoting(env: Mapping[str, str]) -> None:
 #: are private deployment config and no longer live in this repository.
 LANE_OVERLAY_DIR_ENV = "ONEX_LANE_OVERLAY_DIR"
 _LLM_ENV_MODULE = "nodes.node_setup_local_provision_effect.runtime_llm_endpoint_env"
+_SASL_ENV_MODULE = "nodes.node_setup_local_provision_effect.runtime_stability_sasl_env"
 LANE_OVERLAY_RELATIVE_DIR = Path("config") / "lab" / "lane-overlays"
 
 
@@ -2047,9 +2044,8 @@ def resolve_lane_overlay_dir(env: Mapping[str, str]) -> str | None:
 def _dev_broker_policy_env(env: Mapping[str, str]) -> dict[str, str]:
     """Render dev-201's broker contract at each read, after all settings.
 
-    Other lanes and brokers never consume this private contract overlay.
-    Use the deploy source's renderer/model, rather than the installed wheel,
-    so a source refresh and its validation change together.
+    Other lanes and brokers never consume this private overlay. The deploy source's renderer
+    and model are used, not the installed wheel's, so a refresh and its validation move together.
     """
     allowed = env.get(ENV_ALLOWED_LANES, "").strip()
     if (
@@ -2118,6 +2114,9 @@ def _compose_env(extra_env: Mapping[str, str] | None = None) -> dict[str, str]:
     env.update(llm_env)
     if rendered_lane_overlay_dir is not None:
         env[LANE_OVERLAY_DIR_ENV] = rendered_lane_overlay_dir
+    if _ActiveDeployLane.lane == EnumRuntimeLane.STABILITY_TEST:
+        sasl = load_dev_boot_guard(_SASL_ENV_MODULE)
+        env.update(sasl.render_missing(sys.modules[__name__], env))
     # OMN-18073: refuse before compose interpolation writes a provably-mangled
     # value into every container this deploy creates. Deliberately AFTER the
     # re-read above, so a mangled value arriving from the store is refused on
