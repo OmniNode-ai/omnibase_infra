@@ -5111,7 +5111,7 @@ class EventBusKafka(
                 ],
                 return_exceptions=True,
             )
-            if errors := [r for r in results if isinstance(r, Exception)]:
+            if errors := [r for r in results if isinstance(r, BaseException)]:
                 raise errors[0]
 
         # Block until shutdown
