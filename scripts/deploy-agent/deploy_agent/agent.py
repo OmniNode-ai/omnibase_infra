@@ -1461,7 +1461,7 @@ class DeployAgent:
         assert decision.followed_tag is not None  # FOLLOW names the tag
         assert decision.followed_tag_sha is not None
         cmd = stability_follow_command(decision.followed_tag, repository, STATE_DIR)
-        if not self._idle_converge_gate_open(cmd.requested_by):
+        if not self._idle_converge_gate_open(cmd.requested_by, dev=False):
             return decision
         self._stability_follow_attempted.add(decision.followed_tag_sha)
         logger.info(
@@ -1810,7 +1810,7 @@ class DeployAgent:
                 exc,
             )
 
-    def _idle_converge_gate_open(self, who: str) -> bool:
+    def _idle_converge_gate_open(self, who: str, dev: bool = True) -> bool:
         """Whether the load gate (OMN-19507) and recreate window (OMN-25912) admit it."""
         if (gate := getattr(self, "_load_gate", None)) is not None:
             decision = gate.check()
@@ -1822,7 +1822,9 @@ class DeployAgent:
             self._load_gate_last_verdict = decision.verdict
             if deferred:
                 return False
-        return bool(load_dev_boot_guard(DEV_ROLL_EVENTS).window_admits(self, who))
+        # OMN-19998: dev=False is a job that never recreates dev (the stability
+        # follow); asking the dev window would spend it for the dev merge build.
+        return not dev or load_dev_boot_guard(DEV_ROLL_EVENTS).window_admits(self, who)
 
     def _execute_command(self, cmd: ModelRebuildRequested) -> None:
         """Run one accepted command to its terminal state. BLOCKING, by design.
