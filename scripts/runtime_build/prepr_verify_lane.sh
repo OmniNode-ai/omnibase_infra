@@ -420,7 +420,8 @@ fi
 # -----------------------------------------------------------------------------
 log "staging a slot-private snapshot into ${STAGING_ROOT} ..."
 [[ ! -f "${TENANT_STATE_DIR}/credential.env" ]] || fail "${EXIT_PROVENANCE_MISMATCH}" "the prior slot tenant must be offboarded by teardown before rebuilding."
-rm -rf "${STAGING_ROOT}" && mkdir -p "${STAGING_ROOT}" "${SLOT_ENV_DIR}" "${TENANT_STATE_DIR}"
+rm -rf "${STAGING_ROOT}"
+mkdir -p "${STAGING_ROOT}" "${SLOT_ENV_DIR}" "${TENANT_STATE_DIR}"
 chmod 700 "${SLOT_ENV_DIR}"
 # OMN-19064: the slot gateway runs as a container user that is neither this
 # operator nor in its group, and writes its 0600 credential.env into this
@@ -533,11 +534,6 @@ for repo in "${SIBLING_REPOS[@]}"; do
     printf '%s\n' "${SIBLING_COMMIT[${repo}]}" \
         > "${STAGING_ROOT}/repo/workspace/sibling-repos/${repo}/.build-sha"
 done
-
-# The slot stages core from `git archive`, with no git metadata, so Dockerfile.runtime
-# takes its version from this comparison's version_derived omnibase-core entry, read at
-# the staged commit (OMN-26780).
-"${PY}" "${REPO_ROOT}/src/omnibase_infra/nodes/node_sibling_clone_pin_effect/runtime_sibling_clone_pin.py" --package omnibase-core --repo-root "${SIBLING_SRC[omnibase_core]}" --rev "${SIBLING_COMMIT[omnibase_core]}" --write-slot-comparison "${STAGING_ROOT}/repo/workspace/sibling-pin-comparison.json" || fail "${EXIT_PROVENANCE_MISMATCH}" "the version of omnibase_core at its staged commit could not be read; the staged tree carries no git metadata to read it from."
 
 # The record binds the target to the branch and commit under test and each
 # sibling to the dev-merge tag it is staged at (OMN-21928).

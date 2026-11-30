@@ -34,9 +34,7 @@ _GIT_DESCRIBE_RE: re.Pattern[str] = re.compile(
 )
 
 
-def derive_git_version(
-    repo_root: Path, git_describe_command: list[str], rev: str | None = None
-) -> str:
+def derive_git_version(repo_root: Path, git_describe_command: list[str]) -> str:
     """Derive a version from git using the pyproject's git_describe_command.
 
     Runs the pyproject's own ``tool.hatch.version.raw-options.git_describe_command``
@@ -55,8 +53,6 @@ def derive_git_version(
     Args:
         repo_root: Filesystem path to the repository root.
         git_describe_command: The pyproject's own ``git describe`` command.
-        rev: A commit to describe instead of HEAD. ``--dirty`` is dropped for it
-            (git refuses it with a commit-ish, and a commit has no working tree).
 
     Returns:
         The derived version string.
@@ -68,8 +64,6 @@ def derive_git_version(
     args: list[str] = list(git_describe_command)
     if args and args[0] == "git":
         args = args[1:]
-    if rev is not None:
-        args = [a for a in args if a != "--dirty"] + [rev]
 
     cmd: list[str] = [
         "git",
@@ -148,7 +142,7 @@ def resolve_clone_pin(
         command = raw_options.get("git_describe_command")
         if not command:
             raise ValueError(f"no git_describe_command in pyproject for {repo_root}")
-        version = derive_git_version(repo_root, list(command), request.rev)
+        version = derive_git_version(repo_root, list(command))
         version_derived = True
     if not version:
         raise ValueError(f"no project.version in {pyproject_path}")
@@ -161,7 +155,7 @@ def resolve_clone_pin(
             "-C",
             str(repo_root),
             "rev-parse",
-            f"{request.rev or 'HEAD'}^{{commit}}",
+            "HEAD",
         ],
         check=True,
         capture_output=True,
