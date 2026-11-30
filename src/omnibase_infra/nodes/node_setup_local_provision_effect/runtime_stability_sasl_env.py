@@ -34,7 +34,7 @@ import re
 import secrets
 import shlex
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from importlib import resources
 from pathlib import Path
 from typing import NamedTuple, TextIO, cast
@@ -169,9 +169,7 @@ def _declared_overlay_home() -> dict[str, str]:
     }
 
 
-def read_store_location(
-    environ: dict[str, str] | os._Environ[str], lane_id: str
-) -> dict[str, str]:
+def read_store_location(environ: Mapping[str, str], lane_id: str) -> dict[str, str]:
     """The four store-location values from the declared ``runtime_lane_env`` overlay.
 
     The lane is ``lane_id``, taken from the compose file's name by ``lane_id_of``. The overlay roots named in ``ONEX_SKILL_OVERLAY_ROOTS`` are read first; the overlay home
