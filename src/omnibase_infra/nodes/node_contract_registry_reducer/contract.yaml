@@ -18,6 +18,11 @@ contract_version:
 node_version: "1.0.0"
 name: "node_contract_registry_reducer"
 node_type: "REDUCER_GENERIC"
+# The archetype the omnibase_core check-no-io-outside-effects hook reads: it
+# matches node_type or descriptor.node_archetype against compute|effect|reducer|
+# orchestrator, so REDUCER_GENERIC alone names no recognised archetype.
+descriptor:
+  node_archetype: reducer
 # Enum Usage (CLAUDE.md reference):
 #   - node_type uses EnumNodeOutputType.REDUCER for validation
 #   - Reducer outputs are PROJECTION type (state + intents) via EnumNodeOutputType
@@ -52,6 +57,9 @@ event_bus:
   # runtime KERNEL, not by auto-wiring: service_kernel wires
   # ContractRegistrationEventRouter and subscribes the first three topics with
   # `on_message=contract_router.handle_message` and required_for_readiness=True.
+  # OMN-19998: the deregistration topic is not declared here. The kernel
+  # subscribes the topic the core mixin publishes (CONTRACT_DEREGISTERED_EVENT);
+  # onex.evt.platform.contract-deregistered.v1 had no publisher anywhere.
   # Deleting them would erase a live, readiness-critical consumption from the
   # contract graph and drop the EnumPlatformTopic members that
   # models/projection/projection_contract_registry.py imports for the
@@ -71,7 +79,6 @@ event_bus:
   # decision, is caught fail-closed by the OMN-14141 phantom-wiring guard.)
   subscribe_topics:
     - "onex.evt.platform.contract-registered.v1"
-    - "onex.evt.platform.contract-deregistered.v1"
     - "onex.evt.platform.node-heartbeat.v1"
     - "onex.intent.platform.runtime-tick.v1"
 # Input/Output Model Configuration

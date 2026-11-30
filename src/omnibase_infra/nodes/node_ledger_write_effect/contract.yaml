@@ -96,7 +96,6 @@ node_capabilities:
 event_bus:
   subscribe_topics:
     - "onex.cmd.platform.ledger-append.v1"
-    - "onex.cmd.platform.ledger-query.v1"
   publish_topics:
     - "onex.evt.platform.ledger-appended.v1"
     - "onex.evt.platform.ledger-query-result.v1"
@@ -105,10 +104,6 @@ consumed_events:
     event_type: "LedgerAppendCommand"
     message_category: "COMMAND"
     description: "Command to append an event to the audit ledger"
-  - topic: "onex.cmd.platform.ledger-query.v1"
-    event_type: "LedgerQueryCommand"
-    message_category: "COMMAND"
-    description: "Command to query events from the audit ledger"
 published_events:
   - topic: "onex.evt.platform.ledger-appended.v1"
     event_type: "LedgerAppendedEvent"
@@ -164,27 +159,34 @@ io_operations:
 #
 # NOTE (OMN-14139): the handler reference MUST use the nested `handler:
 # {name, module}` block -- ModelHandlerRoutingEntry has no handler_class/
-# handler_module fields, so a flat entry silently parses to zero handlers
-# (discovery._parse_handler_routing skips any entry where h.get("handler")
-# is not a dict). `topic:` is likewise required here: with two operation_match
-# handler entries and neither declaring event_model/event_type, the topic
-# ambiguity guard in handler_wiring._topics_for_handler_entry assigns ZERO
-# topics to either entry once more than one handler competes for the
-# contract's subscribe_topics.
+# handler_module fields, so a flat entry silently parses to zero handlers.
+# OMN-19998: the separate ledger-query command topic was the node's second
+# subscribe topic, which the generic node runner never selects, so it was
+# retired and both handlers now share the one subscribe topic. Two
+# operation_match entries on one topic both receive every message (the dispatch
+# engine selects by topic, not by operation), so the query handler rejected
+# append payloads. payload_type_match selects each handler by the payload model
+# it declares (append: ModelPayloadLedgerAppend, query: ModelLedgerQuery); the
+# operation names stay because the ledger projection's intent routing table
+# resolves its effect handler by operation.
 handler_routing:
-  routing_strategy: "operation_match"
+  routing_strategy: "payload_type_match"
   handlers:
     - operation: "ledger.append"
+      event_model:
+        name: "ModelPayloadLedgerAppend"
+        module: "omnibase_infra.models.ledger.model_payload_ledger_append"
       handler:
         name: "HandlerLedgerAppend"
         module: "omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_append"
-      topic: "onex.cmd.platform.ledger-append.v1"
       description: "Idempotent append to event ledger with duplicate detection"
     - operation: "ledger.query"
+      event_model:
+        name: "ModelLedgerQuery"
+        module: "omnibase_infra.nodes.node_ledger_write_effect.models"
       handler:
         name: "HandlerLedgerQuery"
         module: "omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_query"
-      topic: "onex.cmd.platform.ledger-query.v1"
       description: "Query ledger by correlation_id, time_range, event_type, topic"
 # Dependencies (protocols this node requires)
 # Note: Ledger handlers compose with HandlerDb internally
