@@ -56,18 +56,30 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from omnibase_infra.enums import EnumInfraTransportType
-from omnibase_infra.errors import ModelInfraErrorContext, ProtocolConfigurationError
+from omnibase_infra.errors import (
+    ModelInfraErrorContext,
+    ProtocolConfigurationError,
+    RuntimeHostError,
+)
 from omnibase_infra.handlers.models.mcp import ModelMcpHandlerConfig
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Awaitable, Callable, Sequence
 
     import uvicorn
+    from mcp import types as mcp_types
+    from mcp.server.context import ServerRequestContext
     from mcp.server.mcpserver import MCPServer
+    from mcp.server.transport_security import TransportSecuritySettings
     from starlette.applications import Starlette
+    from starlette.datastructures import Headers
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from omnibase_core.models.container.model_onex_container import ModelONEXContainer
+    from omnibase_infra.handlers.mcp.mcp_tool_bus_route import (
+        McpToolBusRoute,
+    )
+    from omnibase_infra.models.mcp.model_mcp_principal import ModelMcpPrincipal
     from omnibase_spi.protocols.types.protocol_mcp_tool_types import (
         ProtocolMCPToolDefinition,
     )
@@ -76,6 +88,8 @@ logger = logging.getLogger(__name__)
 
 # Endpoints explicitly exempted from auth (case-insensitive prefix match)
 _AUTH_EXEMPT_PATHS: frozenset[str] = frozenset({"/health"})
+_PRINCIPAL_SCOPE_KEY = "onex.mcp.principal"
+_AGENT_HEADER = "x-onex-agent-id"
 
 
 def _load_mcp_server_class() -> type[MCPServer]:
@@ -342,26 +356,17 @@ class TransportMCPStreamableHttp:
         """
         mcp_server_class = _load_mcp_server_class()
 
-        from starlette.applications import Starlette
-        from starlette.routing import Mount
-
         mcp = mcp_server_class("ONEX MCP Server")
 
         # Register tools from the provided definitions
         for tool_def in tools:
             self._register_tool(mcp, tool_def, tool_executor)
 
-        # Create Starlette app with MCP server mounted
-        self._app = Starlette(
-            routes=[
-                Mount(
-                    self._config.path,
-                    app=mcp.streamable_http_app(
-                        stateless_http=self._config.stateless,
-                        json_response=self._config.json_response,
-                    ),
-                ),
-            ],
+        # The SDK app owns its session manager's lifespan and sees the absolute path.
+        self._app = mcp.streamable_http_app(
+            streamable_http_path=self._config.path,
+            stateless_http=self._config.stateless,
+            json_response=self._config.json_response,
         )
 
         # Apply authentication middleware (R1, R3 — OMN-2701; multi-key — OMN-1419)
@@ -400,6 +405,151 @@ class TransportMCPStreamableHttp:
 
         # Why: Runtime validation guarantees the returned value matches the contract.
         return self._app  # type: ignore[return-value]
+
+    @staticmethod
+    def create_mounted_app(
+        *,
+        path: str,
+        authenticate: Callable[[Headers], Awaitable[ModelMcpPrincipal | None]],
+        list_tools: Callable[[ModelMcpPrincipal], Awaitable[Sequence[McpToolBusRoute]]],
+        call_tool: Callable[
+            [ModelMcpPrincipal, McpToolBusRoute, dict[str, object]],
+            Awaitable[mcp_types.CallToolResult],
+        ],
+        transport_security: TransportSecuritySettings,
+    ) -> ASGIApp:
+        """Build the SDK app for a node's runtime ``http_mount`` factory.
+
+        The node resolves the request credential and agent against its grants.
+        Both hooks receive that request's principal. The list hook returns the
+        caller's currently eligible wired routes. The call hook must reauthorize
+        before publishing on the selected route.
+        """
+        from mcp import types as mcp_types
+        from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+        from mcp.server.auth.provider import AccessToken
+        from mcp.server.lowlevel import Server
+        from mcp.server.transport_security import TransportSecurityMiddleware
+        from mcp.shared.exceptions import MCPError
+        from starlette.requests import Request
+        from starlette.responses import JSONResponse
+
+        if (
+            not transport_security.enable_dns_rebinding_protection
+            or not transport_security.allowed_hosts
+        ):
+            raise ValueError("MCP mount requires HTTP host and origin validation")
+        security = TransportSecurityMiddleware(transport_security)
+
+        def require_principal(
+            context: ServerRequestContext[object],
+        ) -> ModelMcpPrincipal:
+            from omnibase_infra.models.mcp.model_mcp_principal import ModelMcpPrincipal
+
+            request = context.request
+            if isinstance(request, Request):
+                principal = request.scope.get(_PRINCIPAL_SCOPE_KEY)
+                if isinstance(principal, ModelMcpPrincipal):
+                    return principal
+            raise MCPError(mcp_types.INVALID_REQUEST, "MCP principal required")
+
+        async def read_tools(
+            principal: ModelMcpPrincipal,
+        ) -> dict[str, McpToolBusRoute]:
+            try:
+                tools = await list_tools(principal)
+            except MCPError:
+                raise
+            except Exception as exc:
+                raise MCPError(
+                    mcp_types.INTERNAL_ERROR, "MCP registry unavailable"
+                ) from exc
+            by_name = {tool.name: tool for tool in tools}
+            if len(by_name) != len(tools):
+                raise MCPError(mcp_types.INTERNAL_ERROR, "Duplicate MCP tool name")
+            return by_name
+
+        async def on_list_tools(
+            context: ServerRequestContext[object],
+            params: mcp_types.PaginatedRequestParams | None,
+        ) -> mcp_types.ListToolsResult:
+            tools = await read_tools(require_principal(context))
+            return mcp_types.ListToolsResult(
+                tools=[route.definition() for route in tools.values()]
+            )
+
+        async def on_call_tool(
+            context: ServerRequestContext[object],
+            params: mcp_types.CallToolRequestParams,
+        ) -> mcp_types.CallToolResult:
+            principal = require_principal(context)
+            tools = await read_tools(principal)
+            route = tools.get(params.name)
+            if route is None:
+                return mcp_types.CallToolResult(
+                    is_error=True,
+                    content=[
+                        mcp_types.TextContent(type="text", text="MCP tool unavailable")
+                    ],
+                )
+            try:
+                return await call_tool(principal, route, params.arguments or {})
+            except MCPError:
+                raise
+            except Exception as exc:
+                raise MCPError(
+                    mcp_types.INTERNAL_ERROR, "MCP tool call failed"
+                ) from exc
+
+        sdk: Server[object] = Server(
+            "ONEX MCP Server", on_list_tools=on_list_tools, on_call_tool=on_call_tool
+        )
+        app = sdk.streamable_http_app(
+            streamable_http_path=path,
+            stateless_http=False,
+            json_response=True,
+            transport_security=transport_security,
+        )
+
+        async def serve(scope: Scope, receive: Receive, send: Send) -> None:
+            if scope["type"] == "http":
+                request = Request(scope, receive)
+                rejection = await security.validate_request(request)
+                if rejection is not None:
+                    await rejection(scope, receive, send)
+                    return
+                headers = request.headers
+                try:
+                    principal = await authenticate(headers)
+                except (RuntimeHostError, MCPError, OSError):
+                    response = JSONResponse(
+                        {"error": "MCP authentication unavailable"}, 503
+                    )
+                    await response(scope, receive, send)
+                    return
+                if principal is None or headers.getlist(_AGENT_HEADER) != [
+                    str(principal.agent_id)
+                ]:
+                    response = JSONResponse(
+                        {"error": "MCP authentication required"}, 401
+                    )
+                    await response(scope, receive, send)
+                    return
+                scope[_PRINCIPAL_SCOPE_KEY] = principal
+                # The SDK pins a session to this identity tuple. No credential
+                # value crosses from the node's verifier into the SDK.
+                scope["user"] = AuthenticatedUser(
+                    AccessToken(
+                        token="",
+                        client_id=str(principal.credential_id),
+                        subject=str(principal.agent_id),
+                        claims={"iss": str(principal.tenant_id)},
+                        scopes=[],
+                    )
+                )
+            await app(scope, receive, send)
+
+        return serve
 
     def _register_tool(
         self,
