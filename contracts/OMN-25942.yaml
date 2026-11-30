@@ -38,6 +38,11 @@ requirements:
     acceptance:
       - id: AC7
         statement: 'AC7: a dev deploy job record on h201 reads status success with phase verification success, and omninode-runtime runs the image built from the same revision -- falsifier: the jobs-dev record of the job shows another terminal, or docker inspect omninode-runtime shows an image revision that differs from the job git_sha'
+  - id: req-omn25942-builder-lost-retry
+    statement: A dev or stability build whose BuildKit daemon was lost mid-solve is built once more on the ensured declared builder instead of being declared a broken build.
+    acceptance:
+      - id: AC8
+        statement: 'AC8: job dd5e4e19 (dev, 2026-11-30T15:01:51Z, BuildKit v0.34.1 nil-pointer panic in bboltcachestorage AddLink, builder container restarted 15:01:44Z, error text failed to receive status ... Unavailable ... error reading from server: EOF) replays; a build that loses its builder is retried once after the builder is ensured, a failing build step is not retried, and a builder lost twice fails named -- falsifier: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_build_retry_builder_lost_omn25942.py -q exits non-zero on the fix branch, or exits zero at the merge base'
 evidence_requirements:
   - kind: tests
     description: Dev boot guard settings-drift tests.
@@ -157,4 +162,21 @@ dod_evidence:
       - check_type: command
         check_value: >-
           gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | python3 -c 'import sys; src = sys.stdin.read(); assert "def _newest_unbuilt_decision" in src'
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn25942-ac8-builder-lost-retry
+    description: The recorded builder-lost text retries the build once after the builder is ensured, a real step failure is not retried, and a builder lost twice fails with the named build outcome; the first test fails on omnibase_infra dev.
+    source: manual
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_build_retry_builder_lost_omn25942.py -q --no-header -p no:cacheprovider --no-cov -n 0
+        cwd: .
+  - id: dod-omn25942-ac8-deploy
+    description: Hosted-runner probe that reads the committed executor at the checked-out commit and requires the builder-lost retry.
+    source: manual
+    binds_ac: [AC8]
+    checks:
+      - check_type: command
+        check_value: >-
+          gh api "repos/OmniNode-ai/omnibase_infra/contents/scripts/deploy-agent/deploy_agent/executor.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | python3 -c 'import sys; src = sys.stdin.read(); assert "build_lost_builder(" in src'
         cwd: ${OMNI_HOME}/omnibase_infra
