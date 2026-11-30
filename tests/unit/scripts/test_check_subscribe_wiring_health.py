@@ -563,15 +563,16 @@ class TestCliNodeFirstSubscribeTopics:
             not in (contract["event_bus"]["subscribe_topics"])
         )
         assert self._first_subscribe(node) == "onex.cmd.platform.ledger-append.v1"
-        # The query handler is still bound: operation_match serves it on the
-        # node's one subscribe topic, so retiring the topic strands no handler.
+        # The query handler is still bound: payload_type_match routes it by its
+        # event model, so retiring the topic strands no handler.
         routed = {
-            entry["operation"]: entry["topic"]
+            entry["operation"]: entry["event_model"]["name"]
             for entry in contract["handler_routing"]["handlers"]
         }
+        assert contract["handler_routing"]["routing_strategy"] == "payload_type_match"
         assert routed == {
-            "ledger.append": "onex.cmd.platform.ledger-append.v1",
-            "ledger.query": "onex.cmd.platform.ledger-append.v1",
+            "ledger.append": "ModelPayloadLedgerAppend",
+            "ledger.query": "ModelLedgerQuery",
         }
 
 
