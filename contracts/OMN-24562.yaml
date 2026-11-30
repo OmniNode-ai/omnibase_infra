@@ -134,6 +134,13 @@ requirements:
     acceptance:
       - id: AC37
         statement: "AC37: a first join that raises InfraTimeoutError and a second that lands yields one subscription after two attempts, and a join that never lands raises after consumer_start_max_retries + 1 attempts and leaves no callback -- falsifier: tests/unit/event_bus/test_kafka_subscribe_retries_slow_join_omn24562.py fails at the pushed head's parent"
+  - id: req-omn24562-reading-file-and-stability-sasl
+    statement: The dev container observer reads the reading file an agent wrote before created_at existed, and a stability job of the deploy agent takes the broker SASL passwords its overlay declares from the store through the declared renderer.
+    acceptance:
+      - id: AC38
+        statement: "AC38: a dev-container-reading.json without created_at is read, one build-health event is published and the file is rewritten with created_at, and a file that carries created_at round-trips -- falsifier: the two created_at file tests of tests/unit/handlers/test_dev_build_health_omn26703.py fail at the pushed head's parent"
+      - id: AC39
+        statement: "AC39: the compose environment of a stability job carries the overlay's SASL password names its environment lacks, rendered by runtime_stability_sasl_env.py, renders nothing when every name is held or for a dev job, and a failed render raises with names only -- falsifier: scripts/deploy-agent/tests/unit/test_stability_sasl_env_compose_omn24562.py fails at the pushed head's parent"
 evidence_requirements:
   - kind: tests
     description: The alarm row tests and the job reading tests.
@@ -475,3 +482,29 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/event_bus/test_kafka_subscribe_retries_slow_join_omn24562.py tests/unit/event_bus/test_omn21229_subscription_lifecycle.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac38-legacy-reading-file
+    description: The observer reads a reading file written before created_at and rewrites it with the field.
+    source: manual
+    binds_ac:
+      - AC38
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_health_omn26703.py -q -n 0 --no-cov -p no:cacheprovider -k "created_at or round_trips"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac39-stability-sasl-compose-env
+    description: A stability job's compose environment carries the missing SASL password names from the declared renderer.
+    source: manual
+    binds_ac:
+      - AC39
+    checks:
+      - check_type: test_passes
+        check_value: cd scripts/deploy-agent && env PYTHONDONTWRITEBYTECODE=1 uv run --frozen --extra dev python -m pytest tests/unit/test_stability_sasl_env_compose_omn24562.py tests/unit/test_llm_endpoint_env_compose_omn24025.py -q -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-integration-proof-sasl-render
+    description: The stability SASL renderer runs against the real stability overlay on a lab host through onex lab-work.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-24562 --kind test -- uv run --frozen pytest tests/integration/runtime/test_stability_sasl_render_missing_omn24562.py -q -n 0 --no-cov
+        cwd: .

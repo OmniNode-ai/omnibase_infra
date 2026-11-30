@@ -59,3 +59,22 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/integration/nodes/test_router_typed_request_handlers_integration_omn23524.py -q --no-cov"
         cwd: "."
+  - id: "dod-omn23524-ac-binding-provenance"
+    description: "The contract records the accepted AC1 and AC2 bindings with criterion hashes. The router test the accepted bindings name; it fails at the merge base with the fix reverted, where the router still passes two arguments."
+    source: "manual"
+    binds_ac: ["AC1", "AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/nodes/node_contract_registry_reducer/test_router_calls_typed_request_handlers_omn23524.py -q --no-cov"
+        cwd: "."
+context:
+  ac_binding_provenance:
+    dod-omn23524-router-real-handler:
+      - label: AC1
+        criterion_hash: c2b4ba54847d5e5d08cf70c68b24f6ccdddc68a3d1b4addfbf4328f794c800df
+        proposed_by: lane=dod-closeout-bind-2026-11-30T0745Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-11-30T0745Z-c2
+      - label: AC2
+        criterion_hash: adc9267280e54c27c274efb7a052fa53085b153a353bc6ffe15ca66ab37539b4
+        proposed_by: lane=dod-closeout-bind-2026-11-30T0745Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-11-30T0745Z-c2
