@@ -10,6 +10,7 @@ The contract also retires the bindings of AC4 to AC7, which the live ticket no l
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -46,9 +47,16 @@ def _command(item_id: str) -> str:
 
 def _problems(command: str) -> list[str]:
     found = []
-    if "omni-201" in command or command.lstrip().startswith("ssh"):
+    remote = command
+    if command.lstrip().startswith("ssh"):
+        # OMN-26594: the container lives only on the runtime host, which the lane
+        # environment names; any other target is a host a lab machine cannot resolve.
+        if '"${ONEX_RUNTIME_SSH_HOST:?}"' not in command:
+            found.append("names a host a lab machine cannot resolve")
+        remote = shlex.split(command.replace("${ONEX_RUNTIME_SSH_HOST:?}", "h"))[-1]
+    elif "omni-201" in command:
         found.append("names a host a lab machine cannot resolve")
-    if not command.lstrip().startswith("docker inspect omninode-runtime"):
+    if not remote.lstrip().startswith("docker inspect omninode-runtime"):
         found.append("does not require the runtime container first")
     return found
 
