@@ -116,6 +116,26 @@ topics:
   - onex.cmd.omnibase-infra.llm-inference-request.v1
   - onex.cmd.omnibase-infra.vector-store-request.v1
   - onex.cmd.omnibase-infra.remote-agent-invoke.v1
+  # OMN-19998: cli/cli_node.py:269 (runtime.run()) runs an operator-run or
+  # skill-run node on the local runtime, which publishes the node's FIRST
+  # subscribe topic. Each topic below is that first topic; the map
+  # cli_node_first_subscribe names the node and a test re-derives the claim.
+  - onex.cmd.omnibase-infra.build-loop-append.v1
+  - onex.cmd.omnibase-infra.gateway-link-health-upsert.v1
+  - onex.cmd.omnibase-infra.validation-ledger-append.v1
+  - onex.cmd.platform.ledger-append.v1
+  - onex.cmd.omnibase-infra.savings-correlation-batch-compute.v1
+  - onex.cmd.omnibase-infra.topic-migration-execute.v1
+  - onex.cmd.omnibase-infra.runner-fleet-maintain-start.v1
+  - onex.cmd.omnibase-infra.fault-inject-fixture.v1
+  - onex.cmd.omnibase-infra.onboarding-start.v1
+  - onex.cmd.omnibase-infra.coding-agent-invoke.v1
+  - onex.cmd.router.route-request.v1
+  - onex.cmd.rsd.score.v1
+  # node_merge_gate_effect and node_context_audit_dlq_effect: each topic is the node's
+  # only subscribe topic; no repository read on this host emits either one.
+  - onex.evt.platform.merge-gate-decision.v1
+  - onex.evt.omniclaude.context-audit-dlq.v1
   #
   # Published by another repository (publisher file read in that clone):
   # omnimarket node_delegation_orchestrator/contract.yaml:149 publish_topics.
@@ -164,3 +184,23 @@ pattern_b_routes:
     - node_vector_store_effect
   onex.cmd.omnibase-infra.remote-agent-invoke.v1:
     - node_remote_agent_invoke_effect
+# OMN-19998: command topics published by cli_node (cli/cli_node.py:269) as the
+# first subscribe topic of an operator-run or skill-run node. Not read by the
+# topic extractor (it reads `topics` only); tests/unit/scripts/
+# test_check_subscribe_wiring_health.py checks each is still that node's first
+# subscribe topic.
+cli_node_first_subscribe:
+  onex.cmd.omnibase-infra.build-loop-append.v1: node_build_loop_write_effect
+  onex.cmd.omnibase-infra.gateway-link-health-upsert.v1: node_gateway_link_health_write_effect
+  onex.cmd.omnibase-infra.validation-ledger-append.v1: node_validation_ledger_write_effect
+  onex.cmd.platform.ledger-append.v1: node_ledger_write_effect
+  onex.cmd.omnibase-infra.savings-correlation-batch-compute.v1: node_savings_estimation_compute
+  onex.cmd.omnibase-infra.topic-migration-execute.v1: node_topic_migration_executor_effect
+  onex.cmd.omnibase-infra.runner-fleet-maintain-start.v1: node_runner_fleet_maintain_orchestrator
+  onex.cmd.omnibase-infra.fault-inject-fixture.v1: node_fault_inject_fixture_compute
+  onex.cmd.omnibase-infra.onboarding-start.v1: node_onboarding_orchestrator
+  onex.cmd.omnibase-infra.coding-agent-invoke.v1: node_coding_agent_orchestrator
+  onex.cmd.router.route-request.v1: node_routing_orchestrator
+  onex.cmd.rsd.score.v1: node_rsd_orchestrator
+  onex.evt.platform.merge-gate-decision.v1: node_merge_gate_effect
+  onex.evt.omniclaude.context-audit-dlq.v1: node_context_audit_dlq_effect

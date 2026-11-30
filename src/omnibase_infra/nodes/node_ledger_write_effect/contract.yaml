@@ -96,7 +96,6 @@ node_capabilities:
 event_bus:
   subscribe_topics:
     - "onex.cmd.platform.ledger-append.v1"
-    - "onex.cmd.platform.ledger-query.v1"
   publish_topics:
     - "onex.evt.platform.ledger-appended.v1"
     - "onex.evt.platform.ledger-query-result.v1"
@@ -105,10 +104,6 @@ consumed_events:
     event_type: "LedgerAppendCommand"
     message_category: "COMMAND"
     description: "Command to append an event to the audit ledger"
-  - topic: "onex.cmd.platform.ledger-query.v1"
-    event_type: "LedgerQueryCommand"
-    message_category: "COMMAND"
-    description: "Command to query events from the audit ledger"
 published_events:
   - topic: "onex.evt.platform.ledger-appended.v1"
     event_type: "LedgerAppendedEvent"
@@ -180,11 +175,15 @@ handler_routing:
         module: "omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_append"
       topic: "onex.cmd.platform.ledger-append.v1"
       description: "Idempotent append to event ledger with duplicate detection"
+    # OMN-19998: the separate ledger-query command topic was the node's second
+    # subscribe topic, which the generic node runner never selects, so it was
+    # retired. The query is served on the node's one subscribe topic and chosen
+    # by the envelope operation (operation_match).
     - operation: "ledger.query"
       handler:
         name: "HandlerLedgerQuery"
         module: "omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_query"
-      topic: "onex.cmd.platform.ledger-query.v1"
+      topic: "onex.cmd.platform.ledger-append.v1"
       description: "Query ledger by correlation_id, time_range, event_type, topic"
 # Dependencies (protocols this node requires)
 # Note: Ledger handlers compose with HandlerDb internally

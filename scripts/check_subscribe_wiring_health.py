@@ -64,18 +64,10 @@ _EXTERNAL_PUBLISHER_ALLOWLIST: dict[str, str] = {
     # be read from source moved to the runtime publisher inventory
     # (src/omnibase_infra/runtime/topics.yaml), where each names its publisher;
     # three more were redundant (the topic already has a declared publisher).
-    # What remains here is a publisher this repository cannot read, or none found.
+    # The command topics of operator-run and skill-run nodes moved there too, under
+    # cli_node_first_subscribe (cli_node publishes the node's first subscribe topic).
+    # What remains here is a publisher this repository cannot read.
     #
-    # Savings correlation batch compute: triggered directly by an in-process
-    # asyncio loop in service_kernel.py (HandlerSavingsCorrelation.
-    # run_correlation_batch), never published to over Kafka at all. Declared
-    # purely so operation_match auto-wiring resolves a real handler for the
-    # node's savings.correlation_batch_compute capability. (OMN-16293)
-    "onex.cmd.omnibase-infra.savings-correlation-batch-compute.v1": "Triggered directly by an in-process periodic asyncio loop in service_kernel.py (HandlerSavingsCorrelation), never published over Kafka | owner: jonah | expiry: 2026-12-01",
-    # Runner-fleet-maintain tick: the stated trigger (the OMN-13915
-    # runner-fleet-canary schedule, OMN-13942) does not reference this topic;
-    # .github/workflows/runner-fleet-canary.yml runs scripts/ci/runner_fleet_canary.sh only.
-    "onex.cmd.omnibase-infra.runner-fleet-maintain-start.v1": "Triggered by the reused OMN-13915 runner-fleet-canary GHA schedule, not Kafka | owner: jonah | expiry: 2026-12-01",
     # OMN-15006: node_ledger_projection_compute widened subscribe_topics to
     # OCC governance + omnimarket-redeploy topics whose canonical publisher
     # contracts live in onex_change_control / omnimarket. The onex_change_control
@@ -87,11 +79,6 @@ _EXTERNAL_PUBLISHER_ALLOWLIST: dict[str, str] = {
     # private steel_onslaught repo (STEEL_MATCH_TERMINAL_TOPIC, OMN-15167). No
     # steel_onslaught checkout with commits exists on the host that read it.
     "onex.evt.steel-onslaught.match-terminal.v1": "Published by steel_onslaught's KafkaTerminalEventForwarder (STEEL_MATCH_TERMINAL_TOPIC, OMN-15167), cross-repo (private personal repo) | owner: jonah | expiry: 2026-12-01",
-    # OMN-16265: node_fault_inject_fixture_compute's command topic is
-    # deliberately published only by an external fault-injection caller
-    # (a manual run per knowledge-base:runbooks/fault-inject-fixture-dlq-offset-withholding.md).
-    # No script, workflow or sibling repository publishes it.
-    "onex.cmd.omnibase-infra.fault-inject-fixture.v1": "Published by an external fault-injection caller (manual run or future regression script per the fixture's runbook), not a contract-declared node | owner: jonah | expiry: 2026-12-01",
 }
 
 # ---------------------------------------------------------------------------
@@ -138,23 +125,8 @@ _BASELINE_DEAD_LETTER_ALLOWLIST: dict[str, str] = {
     # DO have a publisher, so they moved to _EXTERNAL_PUBLISHER_ALLOWLIST with the
     # publisher named: RuntimePatternBBroker, through the node's discovered
     # local-ingress route (and, for remote-agent-invoke, omnimarket too).
-    # OMN-19998 (2026-11-30): the entries dated 2026-12-01 whose publisher was
-    # read from source moved to src/omnibase_infra/runtime/topics.yaml. These
-    # remain because the stated publisher is false or absent, and each topic is
-    # the only trigger of a node, so the fix is a decision about that node.
-    "onex.cmd.omnibase-infra.coding-agent-invoke.v1": "Published by coding-agent workflow clients as the external entrypoint | owner: jonah | expiry: 2026-12-01",
-    "onex.cmd.omnibase-infra.build-loop-append.v1": "Routed via intent from node_build_loop_projection_compute, not Kafka publish | owner: jonah | expiry: 2026-12-01 [OMN-16795 re-verified 2026-08-27: stated in-repo publisher confirmed by non-enum source reference]",
-    "onex.cmd.omnibase-infra.gateway-link-health-upsert.v1": "Routed via intent from node_gateway_link_health_projection_compute, not Kafka publish (OMN-15570) | owner: jonah | expiry: 2026-12-01",
-    "onex.cmd.omnibase-infra.validation-ledger-append.v1": "Routed via intent from node_validation_ledger_projection_compute, not Kafka publish | owner: jonah | expiry: 2026-12-01",
-    "onex.cmd.omnibase-infra.topic-migration-execute.v1": "Migration command issued by operator/runtime (node_topic_migration_executor_effect), not Kafka publisher | owner: jonah | expiry: 2026-12-01",
-    "onex.cmd.platform.ledger-append.v1": "Internal runtime ledger operation | owner: jonah | expiry: 2026-12-01 [OMN-16795 re-verified 2026-08-27: stated in-repo publisher confirmed by non-enum source reference]",
-    "onex.cmd.platform.ledger-query.v1": "Internal runtime ledger query | owner: jonah | expiry: 2026-12-01 [OMN-16795 re-verified 2026-08-27: stated in-repo publisher confirmed by non-enum source reference]",
-    "onex.cmd.router.route-request.v1": "Route request from omniclaude hooks | owner: jonah | expiry: 2026-12-01 [OMN-16795 re-verified 2026-08-27: publisher is outside omnibase_infra, so this claim is NOT falsifiable from this repo; exemption kept on that basis]",
-    "onex.cmd." "rsd.score.v1": "RSD scoring triggered externally | owner: jonah | expiry: 2026-12-01 [OMN-16795 re-verified 2026-08-27: publisher is outside omnibase_infra, so this claim is NOT falsifiable from this repo; exemption kept on that basis]",
-    "onex.evt.omniclaude.context-audit-dlq.v1": "Published by omniclaude context audit | owner: jonah | expiry: 2026-12-01 [OMN-16795 re-verified 2026-08-27: publisher is outside omnibase_infra, so this claim is NOT falsifiable from this repo; exemption kept on that basis] [OMN-18013 2026-09-07: subscribe declaration KEPT — ContextAuditConsumer consumes this topic outside auto-wiring and this contract is where TopicProvisioner owns it]",
-    "onex.evt.platform.contract-deregistered.v1": "Published by contract management runtime | owner: jonah | expiry: 2026-12-01 [OMN-16795 re-verified 2026-08-27: stated in-repo publisher confirmed by non-enum source reference] [OMN-18013 2026-09-07: subscribe declaration KEPT — service_kernel subscribes this topic to ContractRegistrationEventRouter with required_for_readiness=True]",
-    "onex.evt.platform.merge-gate-decision.v1": "Published by CI merge gate integration | owner: jonah | expiry: 2026-12-01 [OMN-16795 re-verified 2026-08-27: publisher is outside omnibase_infra, so this claim is NOT falsifiable from this repo; exemption kept on that basis]",
-    "onex.cmd.omnibase-infra.onboarding-start.v1": "Triggered by /onboarding skill via claude -p, not Kafka | owner: jonah | expiry: 2026-12-01",
+    # OMN-19998 (2026-11-30): the entries dated 2026-12-01 moved to
+    # src/omnibase_infra/runtime/topics.yaml or were retired; none remain here.
 }
 # fmt: on
 

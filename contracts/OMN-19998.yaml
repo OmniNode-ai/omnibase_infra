@@ -1545,3 +1545,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-exempt-lapse-cli-node-first-subscribe
+    description: Command topics that cli_node publishes are declared in the runtime inventory with a test that each is its node's first subscribe topic; the ledger-query command, a second subscribe topic that is never published, is retired from the node contract and the generated enum; the kernel subscribes the topic the core mixin publishes for contract deregistration. The claim tests and the kernel test fail on the merge base, which holds no cli_node inventory and subscribes the platform string.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py tests/unit/runtime/test_contract_deregistered_topic_omn19998.py -q -n 0 --no-cov -k "CliNodeFirstSubscribe or deregistered or mixin"
+        cwd: .
+    binds_ac:
+      - AC52

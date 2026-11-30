@@ -2954,26 +2954,22 @@
       "handler_name": "HandlerLedgerAppend",
       "message_types": [
         "${topic:contract:platform.CMD_LEDGER_APPEND_V1}",
-        "${topic:contract:platform.CMD_LEDGER_QUERY_V1}",
-        "platform.ledger-append",
-        "platform.ledger-query"
+        "platform.ledger-append"
       ],
       "package": "omnibase_infra",
       "type_scoped": false
     },
-    "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675": {
+    "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_fc028ab0": {
       "category": "command",
       "contract_name": "node_ledger_write_effect",
       "event_model_module": null,
       "event_model_name": null,
-      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675",
+      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_fc028ab0",
       "handler_module": "omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_query",
       "handler_name": "HandlerLedgerQuery",
       "message_types": [
         "${topic:contract:platform.CMD_LEDGER_APPEND_V1}",
-        "${topic:contract:platform.CMD_LEDGER_QUERY_V1}",
-        "platform.ledger-append",
-        "platform.ledger-query"
+        "platform.ledger-append"
       ],
       "package": "omnibase_infra",
       "type_scoped": false
@@ -3967,8 +3963,8 @@
       },
       "contracts_discovered": 204,
       "discovery_errors": 0,
-      "distinct_subscribe_topics": 108,
-      "probe_count": 1154,
+      "distinct_subscribe_topics": 107,
+      "probe_count": 1152,
       "registered_dispatchers": 147,
       "registered_routes": 128,
       "type_scoped_dispatchers": 92
@@ -4017,10 +4013,10 @@
       "onex-change-control"
     ],
     "fixture_version": "v2",
-    "generated_at_utc": "2026-11-28T18:04:38.878215+00:00",
+    "generated_at_utc": "2026-11-30T03:27:21.098932+00:00",
     "installed_package_versions": {
-      "omnibase-core": "0.47.82.dev3+g94ed7507",
-      "omnibase-infra": "0.38.88",
+      "omnibase-core": "0.47.82.dev6+g6b3bad5d",
+      "omnibase-infra": "0.38.89",
       "omniclaude": null,
       "omniintelligence": null,
       "omnimarket": null,
@@ -4703,7 +4699,8 @@
       },
       "selection": {
         "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_e4688938"
+          "dispatcher.auto.node_ledger_write_effect.HandlerLedgerAppend.ledger_append_e4688938",
+          "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_fc028ab0"
         ],
         "dlq_topic": null,
         "message_category": "command",
@@ -4711,23 +4708,6 @@
         "status": "success"
       },
       "topic": "${topic:contract:platform.CMD_LEDGER_APPEND_V1}"
-    },
-    "P1a::${topic:contract:platform.CMD_LEDGER_QUERY_V1}": {
-      "family": "P1_topic_event_type_matrix",
-      "input": {
-        "event_type": "platform.ledger-query",
-        "payload": "_DictPayload"
-      },
-      "selection": {
-        "dispatcher_ids": [
-          "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675"
-        ],
-        "dlq_topic": null,
-        "message_category": "command",
-        "message_type": "platform.ledger-query",
-        "status": "success"
-      },
-      "topic": "${topic:contract:platform.CMD_LEDGER_QUERY_V1}"
     },
     "P1a::${topic:contract:platform.CMD_NODE_REGISTRATION_ACKED_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -6357,21 +6337,6 @@
         "status": "no_dispatcher"
       },
       "topic": "${topic:contract:platform.CMD_LEDGER_APPEND_V1}"
-    },
-    "P1b::${topic:contract:platform.CMD_LEDGER_QUERY_V1}": {
-      "family": "P1_topic_event_type_matrix",
-      "input": {
-        "event_type": null,
-        "payload": "_DictPayload"
-      },
-      "selection": {
-        "dispatcher_ids": [],
-        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
-        "message_category": "command",
-        "message_type": "_DictPayload",
-        "status": "no_dispatcher"
-      },
-      "topic": "${topic:contract:platform.CMD_LEDGER_QUERY_V1}"
     },
     "P1b::${topic:contract:platform.CMD_NODE_REGISTRATION_ACKED_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -26875,12 +26840,12 @@
     },
     {
       "contract_name": "node_ledger_write_effect",
-      "dispatcher_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675",
-      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675",
+      "dispatcher_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_fc028ab0",
+      "handler_id": "dispatcher.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_fc028ab0",
       "message_category": "command",
-      "route_id": "route.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_40521675.onex_cmd_platform_ledger_query_v1",
-      "topic": "${topic:contract:platform.CMD_LEDGER_QUERY_V1}",
-      "topic_pattern": "*.cmd.platform.ledger-query.*",
+      "route_id": "route.auto.node_ledger_write_effect.HandlerLedgerQuery.ledger_query_fc028ab0.onex_cmd_platform_ledger_append_v1",
+      "topic": "${topic:contract:platform.CMD_LEDGER_APPEND_V1}",
+      "topic_pattern": "*.cmd.platform.ledger-append.*",
       "type_scoped": false
     },
     {

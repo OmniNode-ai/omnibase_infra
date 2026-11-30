@@ -509,6 +509,72 @@ class TestPatternBRouteEntries:
         assert "onex.cmd.omnibase-infra.llm-inference-request.v1" in topics
 
 
+class TestCliNodeFirstSubscribeTopics:
+    """A topic declared as published by cli_node must be its node's first subscribe topic.
+
+    OMN-19998: ``cli_node.run_node_by_name`` runs a node on the local runtime,
+    which publishes the contract's FIRST subscribe topic before waiting for the
+    terminal event (cli/cli_node.py, the ``runtime.run()`` call). The inventory
+    key ``cli_node_first_subscribe`` in runtime/topics.yaml claims that publisher
+    for the command topics of operator-run and skill-run nodes. A claim only
+    holds while the topic is still the node's first subscribe topic; a second
+    command topic is never selected, so nothing publishes it.
+    """
+
+    NODES_DIR = RUNTIME_TOPICS_YAML.parents[1] / "nodes"
+
+    def _claims(self) -> dict[str, str]:
+        data = yaml.safe_load(RUNTIME_TOPICS_YAML.read_text())
+        claims: dict[str, str] = data["cli_node_first_subscribe"]
+        assert set(claims) <= set(data["topics"]), sorted(
+            set(claims) - set(data["topics"])
+        )
+        return claims
+
+    def _first_subscribe(self, node: str) -> str:
+        contract = yaml.safe_load((self.NODES_DIR / node / "contract.yaml").read_text())
+        return str(contract["event_bus"]["subscribe_topics"][0])
+
+    def test_the_claim_set_is_not_empty(self) -> None:
+        claims = self._claims()
+        assert len(claims) == 14, sorted(claims)
+        assert claims["onex.cmd.platform.ledger-append.v1"] == (
+            "node_ledger_write_effect"
+        )
+
+    def test_every_claimed_topic_is_the_nodes_first_subscribe_topic(self) -> None:
+        wrong = {
+            topic: (node, self._first_subscribe(node))
+            for topic, node in self._claims().items()
+            if self._first_subscribe(node) != topic
+        }
+        assert wrong == {}, (
+            "runtime/topics.yaml names cli_node as the publisher, but the topic "
+            f"is not the node's first subscribe topic: {wrong}"
+        )
+
+    def test_a_second_command_topic_is_never_claimed(self) -> None:
+        # Negative control: the ledger-query command was the node's second
+        # subscribe topic, which cli_node never selects, so it was retired.
+        node = "node_ledger_write_effect"
+        contract = yaml.safe_load((self.NODES_DIR / node / "contract.yaml").read_text())
+        assert (
+            "onex.cmd.platform.ledger-query.v1"
+            not in (contract["event_bus"]["subscribe_topics"])
+        )
+        assert self._first_subscribe(node) == "onex.cmd.platform.ledger-append.v1"
+        # The query handler is still bound: operation_match serves it on the
+        # node's one subscribe topic, so retiring the topic strands no handler.
+        routed = {
+            entry["operation"]: entry["topic"]
+            for entry in contract["handler_routing"]["handlers"]
+        }
+        assert routed == {
+            "ledger.append": "onex.cmd.platform.ledger-append.v1",
+            "ledger.query": "onex.cmd.platform.ledger-append.v1",
+        }
+
+
 class TestOmn16795IncidentReplay:
     """Replay the REAL dead-subscribe contract through the REAL checker (OMN-15547).
 
