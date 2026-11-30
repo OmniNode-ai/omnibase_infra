@@ -154,8 +154,8 @@ async def live_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[tuple[dict[str, str], dict[str, str], set[str], list[str]]]:
     """Bind a registry entry to a typed route and a planted broker response."""
-    from omnibase_infra.handlers.mcp.adapter_mcp_tool_bus_dispatch import (
-        AdapterMcpToolBusDispatch,
+    from omnibase_infra.handlers.mcp.mcp_tool_bus_route import (
+        McpToolBusRoute,
     )
     from omnibase_infra.models.mcp.model_mcp_principal import ModelMcpPrincipal
 
@@ -188,9 +188,7 @@ async def live_tools(
         "omnibase_infra.runtime.request_response_wiring.AIOKafkaConsumer",
         MagicMock(return_value=consumer),
     )
-    route = AdapterMcpToolBusDispatch(
-        wiring=wiring, entry=entry, source_tool="fixture-mcp"
-    )
+    route = McpToolBusRoute(wiring=wiring, entry=entry, source_tool="fixture-mcp")
 
     async def publish(topic: str, key: bytes, value: bytes) -> None:
         assert topic == entry.command_topic
@@ -219,13 +217,13 @@ async def live_tools(
 
     async def list_tools(
         principal: ModelMcpPrincipal,
-    ) -> list[AdapterMcpToolBusDispatch]:
+    ) -> list[McpToolBusRoute]:
         assert principal.agent_id == agent_id
         return [route] if entry.tool_name in visible else []
 
     async def call_tool(
         principal: ModelMcpPrincipal,
-        selected: AdapterMcpToolBusDispatch,
+        selected: McpToolBusRoute,
         arguments: dict[str, object],
     ) -> mcp_types.CallToolResult:
         assert principal == principals["fixture-a"]

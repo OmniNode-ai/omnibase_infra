@@ -20,7 +20,7 @@ from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.errors import InfraTimeoutError
 
 if TYPE_CHECKING:
-    from omnibase_core.models.contracts.model_contract_mcp_config import (
+    from omnibase_core.models.contracts.model_contract_mcp_tool import (
         ModelContractMcpTool,
     )
     from omnibase_infra.models.mcp.model_mcp_principal import ModelMcpPrincipal
@@ -44,7 +44,7 @@ def _invalid_arguments() -> mcp_types.CallToolResult:
     )
 
 
-class AdapterMcpToolBusDispatch:
+class McpToolBusRoute:
     """One tool's command and terminal topics, as declared by the owning node.
 
     The server node admits the route in the live registry before calling

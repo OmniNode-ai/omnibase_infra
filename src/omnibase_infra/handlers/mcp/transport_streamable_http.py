@@ -76,8 +76,8 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from omnibase_core.models.container.model_onex_container import ModelONEXContainer
-    from omnibase_infra.handlers.mcp.adapter_mcp_tool_bus_dispatch import (
-        AdapterMcpToolBusDispatch,
+    from omnibase_infra.handlers.mcp.mcp_tool_bus_route import (
+        McpToolBusRoute,
     )
     from omnibase_infra.models.mcp.model_mcp_principal import ModelMcpPrincipal
     from omnibase_spi.protocols.types.protocol_mcp_tool_types import (
@@ -411,11 +411,9 @@ class TransportMCPStreamableHttp:
         *,
         path: str,
         authenticate: Callable[[Headers], Awaitable[ModelMcpPrincipal | None]],
-        list_tools: Callable[
-            [ModelMcpPrincipal], Awaitable[Sequence[AdapterMcpToolBusDispatch]]
-        ],
+        list_tools: Callable[[ModelMcpPrincipal], Awaitable[Sequence[McpToolBusRoute]]],
         call_tool: Callable[
-            [ModelMcpPrincipal, AdapterMcpToolBusDispatch, dict[str, object]],
+            [ModelMcpPrincipal, McpToolBusRoute, dict[str, object]],
             Awaitable[mcp_types.CallToolResult],
         ],
         transport_security: TransportSecuritySettings,
@@ -457,7 +455,7 @@ class TransportMCPStreamableHttp:
 
         async def read_tools(
             principal: ModelMcpPrincipal,
-        ) -> dict[str, AdapterMcpToolBusDispatch]:
+        ) -> dict[str, McpToolBusRoute]:
             try:
                 tools = await list_tools(principal)
             except MCPError:
