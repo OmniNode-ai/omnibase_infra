@@ -1554,3 +1554,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-exempt-lapse-reducer-archetype
+    description: The contract registry reducer declares descriptor.node_archetype so the core no-I/O hook accepts an edit of its contract, drops the platform deregistration subscription that nothing publishes, and its router dispatches the topic the core mixin publishes. The tests fail on the merge base, whose contract declares no archetype, still subscribes the platform topic, and whose router returns no event type for the mixin topic.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_contract_deregistered_topic_omn19998.py -q -n 0 --no-cov -k "router_dispatches or archetype"
+        cwd: .
+    binds_ac:
+      - AC52

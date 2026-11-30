@@ -45,3 +45,36 @@ def test_the_mixin_topic_is_not_the_old_platform_topic() -> None:
     # Positive control: the two strings really differ, so the check above is
     # not satisfied by renaming nothing.
     assert CONTRACT_DEREGISTERED_EVENT != _PLATFORM_TOPIC
+
+
+def test_router_dispatches_the_topic_the_mixin_publishes() -> None:
+    # The kernel subscribes CONTRACT_DEREGISTERED_EVENT; the router must parse a
+    # message from it as a deregistration, or the subscription drops every one.
+    from omnibase_core.models.events.contract_registration import (
+        ModelContractDeregisteredEvent,
+    )
+    from omnibase_infra.runtime.contract_registration_event_router import (
+        ContractRegistrationEventRouter,
+    )
+
+    router = ContractRegistrationEventRouter.__new__(ContractRegistrationEventRouter)
+    assert (
+        router._determine_event_type(CONTRACT_DEREGISTERED_EVENT)
+        is ModelContractDeregisteredEvent
+    )
+
+
+def test_reducer_contract_declares_archetype_and_no_dead_subscription() -> None:
+    from pathlib import Path
+
+    import yaml
+
+    import omnibase_infra.nodes.node_contract_registry_reducer as pkg
+
+    contract = yaml.safe_load(
+        (Path(pkg.__file__).parent / "contract.yaml").read_text(encoding="utf-8")
+    )
+    # The omnibase_core no-I/O hook reads node_type or descriptor.node_archetype
+    # against compute|effect|reducer|orchestrator; REDUCER_GENERIC alone is refused.
+    assert contract["descriptor"]["node_archetype"] == "reducer"
+    assert _PLATFORM_TOPIC not in contract["event_bus"]["subscribe_topics"]
