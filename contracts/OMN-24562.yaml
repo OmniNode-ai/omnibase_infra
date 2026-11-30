@@ -119,6 +119,11 @@ requirements:
     acceptance:
       - id: AC33
         statement: 'AC33: admit_open_pr refuses a different pull request, another head of the pinned pull request and a declaration with no live pin on the stability lane, admits the pin''s own, and does not read the dev lane -- falsifier: scripts/deploy-agent/tests/unit/test_stability_follow_builds_pinned_head_omn24562.py fails at the merge base'
+  - id: req-omn24562-redeploy-boot-priority
+    statement: The dev main runtime attaches the redeploy deploy effect's consumer in the boot-priority wave, so the deploy agent's rebuild-completed event reaches a running consumer.
+    acceptance:
+      - id: AC34
+        statement: "AC34: node_redeploy_deploy_effect is declared in the dev main boot priority set through the policy contract and rendered into docker/runtime-policy.env -- falsifier: the named test in test_omn18087_boot_bound_and_policy.py fails at the parent head"
 evidence_requirements:
   - kind: tests
     description: The alarm row tests and the job reading tests.
@@ -432,4 +437,13 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_stability_follow_open_pr_pin_omn24562.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac34-redeploy-boot-priority
+    description: The redeploy deploy effect is in the dev main boot priority set in the policy contract and in the rendered env.
+    source: manual
+    binds_ac:
+      - AC34
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_omn18087_boot_bound_and_policy.py -q -n 0 --no-cov -p no:cacheprovider -k redeploy_deploy
         cwd: ${OMNI_HOME}/omnibase_infra
