@@ -46,3 +46,11 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/unit/handlers/mcp/test_adapter_onex_to_mcp.py -k no_mcp_block -q"
         cwd: "."
     binds_ac: ["AC2"]
+  - id: "dod-omn26780-ac1-runtime-mount-lists"
+    description: "The runtime catalog entry sets the /mcp mount's host and origin lists, so the runtime boots with the mount."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_mcp_mount_settings_omn15920.py -q"
+        cwd: "."
+    binds_ac: ["AC1"]
