@@ -37,7 +37,7 @@ def _kernel_deregistered_topic_expression() -> str:
 
 def test_kernel_subscribes_the_topic_the_mixin_publishes() -> None:
     expression = _kernel_deregistered_topic_expression()
-    assert "CONTRACT_DEREGISTERED_EVENT" in expression, expression
+    assert "provision_deregistered_topic" in expression, expression
     assert "SUFFIX_CONTRACT_DEREGISTERED" not in expression, expression
 
 

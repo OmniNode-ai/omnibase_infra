@@ -1572,3 +1572,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-exempt-lapse-deregistered-provision
+    description: The kernel creates the four-segment deregistration topic the core mixin publishes before it subscribes to it, because the contract-first provisioner skips four-segment topics and the unprovisioned consumer start timed out and crash-looped the runtime. The test fails on the merge base, whose kernel subscribes without creating the topic.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_contract_deregistered_provisioning_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52

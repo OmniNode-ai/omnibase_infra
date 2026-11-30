@@ -109,9 +109,6 @@ from pydantic import ValidationError
 from omnibase_core.container import ModelONEXContainer
 from omnibase_core.enums.enum_event_bus_type import EnumEventBusType
 from omnibase_core.errors import OnexError
-from omnibase_core.models.events.contract_registration import (
-    CONTRACT_DEREGISTERED_EVENT,
-)
 from omnibase_core.protocols.event_bus import ProtocolEventBusPublisher
 from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
     ProtocolEventBusSubscriber,
@@ -150,6 +147,7 @@ from omnibase_infra.handlers import boot_readiness_checks
 from omnibase_infra.handlers import lazy_start_boot_split as lazy
 from omnibase_infra.handlers import topic_migration_dependencies as tmd
 from omnibase_infra.handlers.boot_topic_provisioning import auto_create_missing_topics
+from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
 from omnibase_infra.handlers.handler_package_announcer import (
     build_registered_events,
@@ -5019,7 +5017,9 @@ async def bootstrap() -> int:
                     # segments, so TopicResolver (five-segment check) cannot
                     # resolve it; the resolver is pass-through here (no trust
                     # domain), so the mixin's own string is the topic.
-                    contract_deregistered_topic = CONTRACT_DEREGISTERED_EVENT
+                    contract_deregistered_topic = await provision_deregistered_topic(
+                        topic_provisioner, correlation_id
+                    )
                     node_heartbeat_topic = topic_resolver.resolve(
                         SUFFIX_NODE_HEARTBEAT,
                         correlation_id=correlation_id,
