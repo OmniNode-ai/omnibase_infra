@@ -631,11 +631,20 @@ class TestDiscoverToolsWithContractsRoot:
         adapter: ONEXToMCPAdapter,
         tmp_path: Path,
         contract_no_mcp_yaml: str,
+        mcp_contract_yaml: str,
     ) -> None:
-        """A contract with no mcp block exposes no tools and raises no error."""
+        """A contract with no mcp block exposes no tools and raises no error.
+
+        A sibling contract with a typed tools list is exposed by its entry name
+        alone, so the no-block contract adds nothing and the entry is not read
+        as a single-tool block.
+        """
         (tmp_path / "contract.yaml").write_text(contract_no_mcp_yaml)
+        sibling = tmp_path / "typed"
+        sibling.mkdir()
+        (sibling / "contract.yaml").write_text(mcp_contract_yaml)
         tools = await adapter.discover_tools(contracts_root=tmp_path)
-        assert list(tools) == []
+        assert [t.name for t in tools] == ["example_tool"]
 
     @pytest.mark.asyncio
     async def test_contract_with_mcp_expose_false_ignored(
