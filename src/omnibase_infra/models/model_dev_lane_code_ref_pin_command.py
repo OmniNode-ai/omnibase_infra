@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -24,7 +25,7 @@ class ModelDevLaneCodeRefPinCommand(BaseModel):
 
     command: Literal["code_ref_pin"]
     action: Literal["set", "release"]
-    correlation_id: str
+    correlation_id: UUID
     requested_by: str
     runtime_lane: str
     branch: str = ""
