@@ -13,6 +13,18 @@ requirements:
       - id: "AC2"
         statement: >-
           AC2: in omnibase_infra, lab_pass_receipt.py normalises a prefixed criterion_hash to the bare digest, with a test that fails on the base -- falsifier: uv run pytest on the new infra test at the base exits 0, or at the fix head exits non-zero
+  - id: "req-omn26783-owned-elsewhere-readers"
+    statement: "The criterion_hash readers outside omnibase_infra accept the optional sha256: prefix; their evidence lives in the contracts of the repositories that own them."
+    acceptance:
+      - id: "AC1"
+        statement: >-
+          AC1: in omnibase_core, ModelAcBinding and the done-write receipt gate accept criterion_hash as bare hex or sha256:<64hex> and compare on the bare digest, with a test that fails on the base for the prefixed form -- falsifier: uv run pytest on the new core tests at the base exits 0, or at the fix head exits non-zero
+      - id: "AC3"
+        statement: >-
+          AC3: in omnimarket, criteria_drift, ac_falsifier_checks and occ_evidence_stamp accept the prefixed form and compare on the bare digest, with tests that fail on the base -- falsifier: uv run pytest on the new omnimarket tests at the base exits 0, or at the fix head exits non-zero
+      - id: "AC4"
+        statement: >-
+          AC4: the onex_change_control contract gate is read and, if it reads criterion_hash, accepts the prefixed form with a test that fails on the base -- falsifier: a grep of onex_change_control for criterion_hash shows a raw comparison with no prefix handling at the fix head
 evidence_requirements:
   - kind: "tests"
     description: "The prefixed-form regression and the existing binding tests."
@@ -22,7 +34,43 @@ dod_evidence:
     description: "A contract pin written as sha256:<64hex> binds to the same bare digest as the bare form; a malformed prefixed pin is still refused."
     source: "manual"
     binds_ac: ["AC2"]
+    ac_bindings:
+      - label: AC2
+        criterion_hash: 6bfac78e50be7cd3bd342e2b4d588224e081bf861dc0af5f029aa7f191e40894
+        proposed_by: lane=q-reacc26783-1044sn
     checks:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/scripts/ci/test_lab_pass_prefixed_criterion_hash_omn26783.py -q -n 0 --no-cov"
         cwd: "."
+  - id: "dod-omn26783-ac1-ac4-core-prefix-readers"
+    description: "AC1: core's ModelAcBinding and done-write gate accept a prefixed criterion_hash (omnibase_core#2391). AC4 is bound here by inference only: onex_change_control was not readable on this host, and a stale snapshot shows it importing core's ModelAcBinding and criterion_hash rather than comparing raw strings."
+    source: "manual"
+    binds_ac: ["AC1", "AC4"]
+    ac_bindings:
+      - label: AC1
+        criterion_hash: e223e50a1bf989a9de45d204e22e35f6ba5edb3cce0c06aa0bd534e2c4b406b6
+        proposed_by: lane=q-reacc26783-1044sn
+      - label: AC4
+        criterion_hash: 06d0d28bf347621af38c4795ae1ff7b4dc447e4599fc6839aa14a820c63fa804
+        proposed_by: lane=q-reacc26783-1044sn
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/handlers/test_criterion_hash_prefix_omn26783.py -q"
+        cwd: "${OMNI_HOME}/omnibase_core"
+  - id: "dod-omn26783-ac3-omnimarket-prefix-readers"
+    description: "AC3: omnimarket's criteria_drift, ac_falsifier_checks and occ_evidence_stamp accept a prefixed criterion_hash (omnimarket#7171)."
+    source: "manual"
+    binds_ac: ["AC3"]
+    ac_bindings:
+      - label: AC3
+        criterion_hash: dc3edf51272f1653bb377ff015636f85055253fa35fa45e5a19227773c98ff93
+        proposed_by: lane=q-reacc26783-1044sn
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/nodes/node_dod_verify/test_omn_26783_prefixed_criterion_hash.py -q"
+        cwd: "${OMNI_HOME}/omnimarket"
+context:
+  ac_ownership:
+    AC1: "omnibase_core#2391 (merged e10fb5af2) binds AC1 in its own contracts/OMN-26783.yaml."
+    AC3: "omnimarket#7171 (merged 1fc37dd54b) binds AC3 in its own contracts/OMN-26783.yaml."
+    AC4: "Not bound here: no onex_change_control clone is readable on lab host h051. A stale code-graph snapshot of that repo (c8472621d357) shows no src reader of criterion_hash beyond imports of core's ModelAcBinding and criterion_hash, so core's AC1 fix would cover it; this is an inference, not a live read at a head."
