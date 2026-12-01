@@ -129,6 +129,21 @@ requirements:
     acceptance:
       - id: AC52
         statement: 'AC52: no allowlist entry is redundant and every Pattern B route in the runtime inventory is still a discovered local-ingress route on its topic -- falsifier: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"'
+  - id: req-omn19998-h051-ephemeral-pool
+    statement: 'Operator consent 2026-11-30T20:07:06Z item (3): the h051 general pool is declared as throwaway runners under the persistent pool''s own labels, and deploy-runners.sh stands a real pool up in that shape with --ephemeral, so routing is unchanged and no job folder outlives its job.'
+    acceptance:
+      - id: AC53
+        statement: 'AC53: the h051 ephemeral compose carries the persistent pool''s RUNNER_LABELS, limits and image, registers every runner ephemeral with no _work or credential mount and no in-place restart, and deploy-runners.sh --ephemeral targets its <prefix>-eph-N services while the persistent mode stays unchanged -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-dev-agent-branch-install
+    statement: The dev deploy agent loads a named pull request head once, on a signed command on its existing command topic, so a change to the agent's own code can be read live before its merge. The agent self-updates onto the head at the job boundary, records the sha it loaded, and returns to its declared ref at the first job boundary after the load, on a release command, or when the time limit passes. Dev only.
+    acceptance:
+      - id: AC54
+        statement: 'AC54: a signed code_ref_pin command writes a one-shot pin and self-updates at the boundary, a loaded one-shot pin is spent at the next job boundary, a release command or the time limit returns the agent to its declared ref, and a prod lane, an unsigned command or a busy agent writes no pin -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_command_omn19998.py -q'
+  - id: req-omn19998-textual-floor
+    statement: 'The dispatch and workspace venvs are built from uv.lock and omnimarket installs on top with no dependencies, so the locked textual runs the onex setup screen; the declared floor and the lock move to textual 8.2.5, the lowest release on which the omnimarket setup screen tests pass (0.89.1 through 8.2.4 fail).'
+    acceptance:
+      - id: AC55
+        statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -238,6 +253,9 @@ evidence_requirements:
   - kind: tests
     description: The redundancy test empties both allowlists and checks every live entry still needs its exemption; the route tests re-derive each Pattern B route from the live contracts. Both fail on the merge base, which holds three redundant entries and keeps the route claims in a dated allowlist.
     command: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"
+  - kind: tests
+    description: The ephemeral pool tests compare the new compose with the persistent pool's labels and limits and run the installer in dry-run with and without --ephemeral; they fail on the merge base, which has no ephemeral compose and no --ephemeral flag.
+    command: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
@@ -1626,3 +1644,39 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-h051-ephemeral-pool
+    description: The h051 ephemeral pool compose keeps the persistent pool's labels and limits, registers one-job runners with no persistent job folder, and deploy-runners.sh --ephemeral targets them. The tests fail on the merge base, which has neither the compose nor the flag.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC53
+  - id: dod-omn19998-stability-follow-keeps-dev-window
+    description: The stability follow no longer asks the dev recreate window, so a stability-lane rebuild does not spend the dev runtime's hourly window. On 2026-11-30 the follow spent the 20:00Z window at 20:00:21Z, failed on its operator env, and the dev merge build of b2ee7ddc8bf4 read window_spent at 20:03:39Z and waited for 21:00Z. The new test fails on the merge base, where the dev merge build reads window_spent after the follow ran.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_stability_follow_dev_window_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-dev-agent-branch-install
+    description: A signed code_ref_pin command on the dev deploy agent's command topic loads a named PR head once over a real git clone, records the loaded sha, and returns to dev at the next job boundary; a release command and the time limit also return it; prod, unsigned and busy commands write no pin. The tests fail on the merge base, whose pin model has no one_shot or loaded_sha and whose consumer has no pin command.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_command_omn19998.py -q -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC54
+  - id: dod-omn19998-textual-floor
+    description: The textual floor in pyproject and the textual lock are at 8.2.5, the lowest release on which tests/unit/nodes/node_onex_setup_effect passes in omnimarket (lab host h053, 2026-12-01). The new test fails on the merge base, which declares textual>=0.89.0 and locks 0.89.1.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC55
