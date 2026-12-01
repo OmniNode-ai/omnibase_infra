@@ -144,11 +144,18 @@ requirements:
     acceptance:
       - id: AC55
         statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-ledger-proof-workspace-root
+    statement: The dev deploy agent's post-roll work-ledger proof runs scripts/onex with the workspace root bound, so a build worktree under deploy-build does not stand in for the workspace that holds the dispatch venv.
   - id: req-omn19998-stability-sasl-store-from-overlay
     statement: 'Operator RULING 2026-11-29T00:24:56Z (settings live in the store; an overlay only bootstraps where the store is): a stability deploy job addresses the broker SASL store from the overlay home''s runtime_lane_env env for the stability lane, not from the deploy host''s operator env file, so stability deploy jobs stop failing at compose_gen with STABILITY_SASL_RENDER_FAILED.'
     acceptance:
       - id: AC56
         statement: 'AC56: render_missing passes the overlay home''s stability lane store location to the store builder over an operator env that holds only the write identity, and refuses any other key in that lane env -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-contract-change-selects-ci-tests
+    statement: 'A pull request that changes a contracts/ file selects the tests/ci modules that name that contract, at file grain, the way a changed script already selects the tests that name it; omnibase_infra#6453 at head 0a4dd13e5 changed contracts/OMN-19998.yaml and its selection omitted tests/ci/test_contract_retired_labels_omn19998.py.'
+    acceptance:
+      - id: AC57
+        statement: 'AC57: the selector run over the changed files of omnibase_infra#6453 at head 0a4dd13e5 selects tests/ci/test_contract_retired_labels_omn19998.py, and a changed contracts/ file selects no module that does not name its path or its repo-unique basename -- falsifier: uv run pytest tests/unit/scripts/ci/test_contract_reference_selection_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1685,6 +1692,15 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC55
+  - id: dod-omn19998-ledger-proof-workspace-root
+    description: The post-roll ledger proof names the workspace root through OMNIBASE_PATH; the same test reproduces the recorded refusal of dev job 251d9328 (exit 2, reconcile of deploy-build) when the wrapper runs from the build worktree without it. The proof-command test fails on the merge base, which passes no workspace root.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_boot_guard_ledger_proof_workspace_root_omn19998.py -q -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC1
   - id: dod-omn19998-stability-sasl-store-from-overlay
     description: The recorded stability deploy failures (2026-11-30T20:00:22Z, 23:48:54Z, 2026-12-01T00:17:40Z, 01:13:44Z) had an operator env with the write identity and no store location while the overlay home declared it. The tests build that operator env and an overlay clone at origin/main and fail on the merge base, where the store builder gets no location.
     source: manual
@@ -1697,3 +1713,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC56
+  - id: dod-omn19998-contract-change-selects-ci-tests
+    description: The test selector scans for tests that name a changed contracts/ file, so the replay of omnibase_infra#6453 at head 0a4dd13e5 selects tests/ci/test_contract_retired_labels_omn19998.py. The new test fails on the merge base, whose selection for that replay omits the module.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/ci/test_contract_reference_selection_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC57
