@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-26725
+title: Move the receipt-gate pin to the ref that declares the dod-verify budget
+summary: >-
+  omnibase_core #2403 declares DOD_VERIFY_START_BUDGET_S=540 on the dod-verify job of receipt-gate.yml, because the verifier omnimarket #7219 pinned refuses with DISPATCH_BUDGET_NOT_DECLARED when the budget is absent. This repository pinned receipt-gate.yml at fe0d8082 of 2026-11-08, so it ran the gate without that declaration. The pin moves to dev-20261201095312-8d3e8407c315, which also carries OMN-24318, where the PGDG key comes from the package mirror and each attempt is bounded, the curl 56 that reddened dod-verify on this repository's pull requests. This change does not move a caller.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26725-pin-carries-the-budget
+    statement: Both receipt-gate pins in this repository name the ref that declares the dod-verify start budget.
+    acceptance:
+      - id: AC26725001
+        statement: >-
+          AC26725001: the workflow pin and the required-checks cross_repo_ref both name receipt-gate.yml at 8d3e8407c31530d5125665e66b9a2a9d27b9d246 -- falsifier: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github returns 2
+evidence_requirements:
+  - kind: manual
+    description: The two pin sites read the new ref and no site still reads the old one.
+    command: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github && test -z "$(git grep -l 'receipt-gate.yml@fe0d8082717eec6717f138825c0aad71efc27ee0' .github)"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26725-pin-moved
+    description: Both pin sites name the new ref and none names the old one. The gate run on this pull request is itself the proof the moved ref works, because the pull request is judged by the pin it moves.
+    source: manual
+    binds_ac: [AC26725001]
+    checks:
+      - check_type: command_succeeds
+        check_value: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github
+        cwd: .
