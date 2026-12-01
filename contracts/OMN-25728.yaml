@@ -1,0 +1,40 @@
+schema_version: 1.0.0
+ticket_id: OMN-25728
+title: Building the topic provisioner no longer holds the boot event loop
+summary: >-
+  TopicProvisioner's constructor walks the contracts root and parses every contract.yaml, 1.0 to 1.2 s inside CI and 3.9 s against the omnimarket contract set. Both callers are coroutines that called the synchronous builder inline, so that walk ran on the event loop thread and nothing else on the loop progressed while it did. The composed-runtime boot check samples any callback that outlives its 1 s bound and was red on three omnimarket pull requests with the same stack. The build now runs through asyncio.to_thread at both call sites. This change does not move a caller.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn25728-build-off-the-loop
+    statement: The synchronous TopicProvisioner build runs on a worker thread, so the boot loop keeps running across it.
+    acceptance:
+      - id: AC25728001
+        statement: >-
+          AC25728001: the provisioner build runs off the loop thread and a heartbeat task keeps ticking across it -- falsifier: uv run pytest tests/unit/runtime/test_omn25728_provisioner_build_off_the_loop.py -q fails
+evidence_requirements:
+  - kind: tests
+    description: The off-the-loop tests beside the OMN-17857 boot tests they share a harness with.
+    command: uv run --frozen pytest tests/unit/runtime/test_omn25728_provisioner_build_off_the_loop.py tests/unit/runtime/test_omn17857_pattern_b_boot_topic_provision.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn25728-build-off-the-loop
+    description: The build runs on a worker thread and the loop ticks across it. Both tests fail on the base commit, where the recorded thread was the loop's own and the heartbeat ticked zero times in a 0.3 s build.
+    source: manual
+    binds_ac: [AC25728001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_omn25728_provisioner_build_off_the_loop.py -q --no-cov
+        cwd: .
+  - id: dod-omn25728-integration-proof
+    description: The real builder, called through the real boot path, runs on a worker thread. Run on a lab host at the pushed head; hosted CI cannot reach the lab, so only the local Done gate runs this unbound check.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-25728 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/integration/runtime/test_omn25728_provisioner_off_the_loop_integration.py -q --no-cov
+        cwd: .

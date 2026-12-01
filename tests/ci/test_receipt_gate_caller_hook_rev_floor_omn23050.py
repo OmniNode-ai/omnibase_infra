@@ -52,8 +52,12 @@ def test_pin_constants_are_at_or_after_the_hook_rev_exemption_tag() -> None:
 
 
 def test_caller_and_required_checks_pin_the_floor_commit() -> None:
+    # The pin may advance past the floor (OMN-23050 admits "or a later dev-merge
+    # tag", and OMN-26725 moved it to dev-20261201095312-8d3e8407c315), so the
+    # floor itself is asserted by the test above and both pin sites are asserted
+    # against the pin constant, whose tag names its own sha.
     sha = RECEIPT_GATE_PIN_SHA
-    assert HOOK_REV_EXEMPTION_FLOOR_TAG.rsplit("-", 1)[1] == sha[:12]
+    assert RECEIPT_GATE_PIN_TAG.rsplit("-", 1)[1] == sha[:12]
     assert _caller_pin_sha(CALLER.read_text(encoding="utf-8")) == sha
     assert _caller_pin_sha(REQUIRED_CHECKS.read_text(encoding="utf-8")) == sha
 
