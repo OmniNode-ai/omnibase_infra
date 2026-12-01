@@ -139,6 +139,11 @@ requirements:
     acceptance:
       - id: AC54
         statement: 'AC54: a signed code_ref_pin command writes a one-shot pin and self-updates at the boundary, a loaded one-shot pin is spent at the next job boundary, a release command or the time limit returns the agent to its declared ref, and a prod lane, an unsigned command or a busy agent writes no pin -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_command_omn19998.py -q'
+  - id: req-omn19998-textual-floor
+    statement: 'The dispatch and workspace venvs are built from uv.lock and omnimarket installs on top with no dependencies, so the locked textual runs the onex setup screen; the declared floor and the lock move to textual 8.2.5, the lowest release on which the omnimarket setup screen tests pass (0.89.1 through 8.2.4 fail).'
+    acceptance:
+      - id: AC55
+        statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1630,3 +1635,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC54
+  - id: dod-omn19998-textual-floor
+    description: The textual floor in pyproject and the textual lock are at 8.2.5, the lowest release on which tests/unit/nodes/node_onex_setup_effect passes in omnimarket (lab host h053, 2026-12-01). The new test fails on the merge base, which declares textual>=0.89.0 and locks 0.89.1.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC55
