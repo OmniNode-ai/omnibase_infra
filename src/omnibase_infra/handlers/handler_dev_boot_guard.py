@@ -320,9 +320,15 @@ _LEDGER_CLIENT_UNINHERITED_ENV: Final = frozenset(
 _OPERATOR_COMMANDS_SWITCH: Final = "ONEX_CLI_SHOW_ALL_COMMANDS=1"
 
 
-def _without_agent_broker_declaration(command: list[str]) -> list[str]:
+def _without_agent_broker_declaration(
+    command: list[str], *, registry_root: Path | None = None
+) -> list[str]:
     """``command`` run under ``env`` for the ledger call: the agent's own broker
     declarations unset and the operator command switch set.
+
+    ``registry_root`` binds the entry's workspace (``OMNIBASE_PATH``): the entry in the
+    agent's build worktree otherwise derives its own parent as the workspace, which holds
+    no dispatch venv, and refuses with exit 2 (OMN-26724).
 
     Both are done by ``env`` in the child, so this handler never reads the process
     environment (handlers take no direct environment access).
@@ -330,10 +336,13 @@ def _without_agent_broker_declaration(command: list[str]) -> list[str]:
     unset = [
         arg for name in sorted(_LEDGER_CLIENT_UNINHERITED_ENV) for arg in ("-u", name)
     ]
-    return ["env", *unset, _OPERATOR_COMMANDS_SWITCH, *command]
+    workspace = [f"OMNIBASE_PATH={registry_root}"] if registry_root is not None else []
+    return ["env", *unset, _OPERATOR_COMMANDS_SWITCH, *workspace, *command]
 
 
-def _prove_work_ledger_answers(execution: ModuleType) -> None:
+def _prove_work_ledger_answers(
+    execution: ModuleType, registry_root: Path | None = None
+) -> None:
     """After a dev runtime recreate verified, prove one ledger read answers (OMN-25942).
 
     The command line and the bound are ``post_roll_proof`` in
@@ -360,7 +369,10 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
         str(bound),
     ]
     try:
-        done = execution._run(_without_agent_broker_declaration(command), timeout=bound)
+        done = execution._run(
+            _without_agent_broker_declaration(command, registry_root=registry_root),
+            timeout=bound,
+        )
     except execution.subprocess.TimeoutExpired as exc:
         raise DevBootFailedError(f"work ledger: no answer within {bound}s") from exc
     except OSError as exc:
@@ -1382,7 +1394,9 @@ class HandlerDevBootGuard:
             raise DevBootFailedError("no last healthy dev revision")
         try:
             yield
-            _prove_work_ledger_answers(self.execution)
+            _prove_work_ledger_answers(
+                self.execution, registry_root=self.reporting.registry_root
+            )
             _advance_point(self, job, commit)
             _announce_start(self, job, success=True)
         except Exception as exc:

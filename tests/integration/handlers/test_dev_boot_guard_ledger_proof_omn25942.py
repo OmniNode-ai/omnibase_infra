@@ -96,3 +96,30 @@ def test_hidden_ledger_group_is_reached_through_the_operator_switch(
         "echo '{\"rows\": []}'\n",
     )
     guard._prove_work_ledger_answers(execution)
+
+
+def test_proof_runs_the_build_worktree_entry_against_the_registry_root(
+    tmp_path: Path,
+) -> None:
+    """The entry in a build worktree reads its workspace from ``OMNIBASE_PATH`` (OMN-26724).
+
+    The dev agent builds in ``deploy-build/omnibase_infra``; ``scripts/onex`` there derives
+    ``deploy-build`` as its workspace, which holds no dispatch venv, and refuses with
+    exit 2 ("CLI entrypoint missing", dev jobs 665a162c to b40ce4fd). The stand-in refuses
+    the same way unless the registry root the agent reports on is passed as OMNIBASE_PATH.
+    """
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    build = tmp_path / "build"
+    build.mkdir()
+    body = (
+        f'if [ "${{OMNIBASE_PATH:-}}" != "{registry}" ]; then\n'
+        "  echo '[onex] REFUSED: the ONEX CLI entrypoint does not exist.' >&2\n"
+        "  exit 2\n"
+        "fi\n"
+        "echo '{\"rows\": []}'\n"
+    )
+    execution = _checkout(build, body)
+    guard._prove_work_ledger_answers(execution, registry_root=registry)
+    with pytest.raises(guard.DevBootFailedError, match="exited 2"):
+        guard._prove_work_ledger_answers(execution)
