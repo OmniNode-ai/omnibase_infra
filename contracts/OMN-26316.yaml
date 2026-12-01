@@ -678,12 +678,25 @@ dod_evidence:
         cwd: .
   - id: dod-omn26316-ac4-live-health-no-restore
     description: >-
-      The ticket's own AC4 read on the dev host after the deploy agent rolled a build that carries the startup health answer: docker health of omninode-runtime reads healthy with no failing streak and no restart, and no job record under jobs-dev changed in the last 24 hours names onex-boot-good. It reads the live container and the agent's job records, so a pull request runner cannot pass it; only the local Done gate runs it on the dev host.
+      The ticket's own AC4 read on the dev host after the deploy agent rolled a build that carries the startup health answer: docker health of omninode-runtime reads healthy with no failing streak and no restart, and no job record under jobs-dev changed in the last 24 hours names onex-boot-good. It reads the live container and the agent's job records on h201, so a pull request runner cannot pass it; only the local Done gate runs it, through the workspace onex lab-work run on the dev lane at the checked-out sha (the shape of contracts/OMN-26709.yaml).
     source: manual
     execution_scope: local_done_gate
     binds_ac: [AC4]
     checks:
       - check_type: command
-        check_value: bash -c 'test "$(docker inspect omninode-runtime --format "{{.State.Health.Status}} {{.State.Health.FailingStreak}} {{.RestartCount}}")" = "healthy 0 0"'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-ac4-health-26316 --kind other -- python3 -c 'import subprocess;o=subprocess.run(["docker","inspect","omninode-runtime","--format","{{.State.Health.Status}} {{.State.Health.FailingStreak}} {{.RestartCount}}"],check=True,capture_output=True,text=True).stdout.strip();assert o=="healthy 0 0",o'
+        cwd: .
       - check_type: command
-        check_value: bash -c '! find /data/omninode/deploy-agent/state/jobs-dev -maxdepth 1 -name "*.json" -mmin -1440 -print0 | xargs -0 -r grep -l onex-boot-good'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-ac4-restore-26316 --kind other -- python3 -c 'import pathlib,time;d=pathlib.Path("/data/omninode/deploy-agent/state/jobs-dev");bad=[p.name for p in d.glob("*.json") if time.time()-p.stat().st_mtime<86400 and "onex-boot-good" in p.read_text()];assert not bad,bad'
+        cwd: .
+  - id: dod-omn26316-ac4-live-read-shape
+    description: >-
+      The live AC4 read item is host-bound (local Done gate), binds AC4, reaches h201 through onex lab-work run at the checked-out sha with a 15 s placement window, and reads the container health, failing streak and restart count and the jobs-dev records for onex-boot-good; the merge base holds no such item, so the test fails at origin/dev and passes on this branch.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26316_ac4_live_read.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
