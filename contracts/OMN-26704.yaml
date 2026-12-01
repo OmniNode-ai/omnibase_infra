@@ -1,0 +1,65 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26704"
+title: "The dev deploy agent never publishes a rebuild-completed event with an empty build sha"
+summary: "A deploy job that ends before git_pull resolved no revision; the agent now publishes no rebuild-completed event for it, on the terminal path and on the retry path, and a normal job still publishes the pulled sha."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn26704-ac1-no-empty-sha:
+      - label: AC1
+        criterion_hash: e44b97e103145361dee82b0aeb99dffed405566c2ccffc841ee3948a28ba0c92
+        proposed_by: lane=dod-closeout-bind-2026-11-30T2345Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-11-30T2345Z-c0
+    dod-omn26704-ac2-pulled-sha:
+      - label: AC2
+        criterion_hash: d31d03347d38bd40adea343c156fcdb2eff985569d14406fce5650ad2f0dca8f
+        proposed_by: lane=dod-closeout-bind-2026-11-30T2345Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-11-30T2345Z-c0
+    dod-omn26704-ac2-pulled-sha-in-budget:
+      - label: AC2
+        criterion_hash: d31d03347d38bd40adea343c156fcdb2eff985569d14406fce5650ad2f0dca8f
+        proposed_by: lane=dod-closeout-bind-2026-11-30T2345Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-11-30T2345Z-c0
+requirements:
+  - id: "req-no-empty-sha-completed-event"
+    statement: "The deploy agent publishes a rebuild-completed event only with the revision its job resolved."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: a job that ends before git_pull publishes no rebuild-completed event, or one carrying the revision it actually ran, never an empty sha -- falsifier: a unit test drives a job that fails before git_pull and asserts no published event has an empty git_sha"
+      - id: "AC2"
+        statement: "AC2: a normal job still publishes the pulled sha -- falsifier: a unit test asserts the published git_sha equals the pulled revision"
+evidence_requirements:
+  - kind: "tests"
+    description: "The tests pass at the head; the test file is absent at the merge base."
+    command: "uv run --frozen pytest scripts/deploy-agent/tests/unit/test_terminal_event_never_empty_sha_omn26704.py -q -n 0"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn26704-ac1-no-empty-sha"
+    description: "A job failing before git_pull publishes no event with an empty git_sha; fails at the merge base."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest scripts/deploy-agent/tests/unit/test_terminal_event_never_empty_sha_omn26704.py::test_job_failing_before_git_pull_publishes_no_empty_sha -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn26704-ac2-pulled-sha"
+    description: "A normal job publishes the pulled sha."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest scripts/deploy-agent/tests/unit/test_terminal_event_never_empty_sha_omn26704.py::test_normal_job_publishes_the_pulled_sha -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2"]
+  - id: "dod-omn26704-ac2-pulled-sha-in-budget"
+    description: "The pulled-sha test settles without a real image build, so it finishes inside the verifier's 30 s per-check ceiling and still fails if the published git_sha is not the pulled revision."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest scripts/deploy-agent/tests/unit/test_terminal_event_never_empty_sha_omn26704.py::test_normal_job_publishes_the_pulled_sha -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2"]

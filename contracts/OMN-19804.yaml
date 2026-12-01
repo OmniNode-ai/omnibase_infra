@@ -1,0 +1,38 @@
+schema_version: 1.0.0
+ticket_id: OMN-19804
+title: 'Re-route evidence envelopes carry no tenant: quality-gate-result and routing-decision on a retried delegation record tenant_id at neither the envelope nor the payload'
+summary: The subcontract wiring callback published retry-path outputs without the consumed envelope's tenant. omnibase_infra#4508 (df9aef2b6) binds the consumed envelope so every retry-path output carries its tenant.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn19804-ac1-accepted-20261130t0945z:
+      - label: AC1
+        criterion_hash: 427da34af7ba4228bb79883dfede5e4041cb9505651dbef29bc83e6bf5b8a3c9
+        proposed_by: lane=dod-closeout-bind-2026-11-30T0945Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-11-30T0945Z-c0
+requirements:
+  - id: req-omn-19804-criteria
+    statement: The ticket's labelled acceptance criteria.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the labelled criterion of the same name on the ticket; its recorded criterion_hash and lane acceptance are retained in context.ac_binding_provenance.'
+evidence_requirements:
+  - kind: tests
+    description: 'AC1: the published topics are exactly the four retry-path topics and each output envelope carries the consumed envelope''s tenant. Fails with event_bus_subcontract_wiring.py reverted to the parent of omnibase_infra#4508.'
+    command: uv run pytest tests/unit/runtime/test_wiring_callback_tenant_carry_omn19804.py::test_every_retry_path_output_carries_the_consumed_tenant -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn19804-ac1-accepted-20261130t0945z
+    description: 'AC1: the published topics are exactly the four retry-path topics (routing request, routing decision, quality-gate result, inference response) and each output envelope carries the consumed envelope''s tenant. Fails with event_bus_subcontract_wiring.py reverted to the parent of omnibase_infra#4508.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_wiring_callback_tenant_carry_omn19804.py::test_every_retry_path_output_carries_the_consumed_tenant -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC1

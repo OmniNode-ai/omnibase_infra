@@ -119,6 +119,31 @@ requirements:
     statement: The pre-merge pool prover's image build for an isolated member passes the pre-PR slot first-party audit context the tree under test declares, so the runtime image audit no longer refuses the unmerged target built from a branch, and the prover stages the siblings at dev-merge tags for an infra proof as for every other, so lab proofs stop reading INCONCLUSIVE at the image audit.
   - id: req-omn19998-pool-proof-log-kept
     statement: A pool proof reads its build logs back over its transport before the teardown phase removes the work directory, keeps them in a directory beside the pr-head receipts that the receipt's stack_built evidence names, and prints the failing build step instead of the last four log lines, so a proof that ends INCONCLUSIVE leaves its cause readable; two INCONCLUSIVE proofs in a row for one repository write one lab-proof-alarm STATUS row naming the repository and both proof ids, and an INCONCLUSIVE after a PASS, or two INCONCLUSIVE proofs of different repositories, write none.
+  - id: req-omn19998-dev-service-install
+    statement: The dev-lane branch install can declare a compose service by a pinned branch compose file, which the deploy agent starts with docker compose up of that one service when it has no running container, re-applies after every recreate until the record expires, and removes on expiry, with the same expiry bound, hash pinning and audit as a file record.
+    acceptance:
+      - id: AC51
+        statement: 'AC51: a service record keeps the compose file by sha256, apply runs only compose up of that one service over the lane files with the pinned file in place of its twin, reapplies after a recreate, refuses a corrupt stored copy, and expiry removes the service and drops the record only when the removal worked -- falsifier: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-exempt-lapse-2026-12-01
+    statement: A subscribe-wiring exemption dated 2026-12-01 is resolved by naming the publisher read from its own source, never by moving the date. The runtime publisher inventory declares each topic whose publisher was found, the Pattern B routes are re-derived from the live contracts, and no allowlist entry remains whose topic already has a declared publisher.
+    acceptance:
+      - id: AC52
+        statement: 'AC52: no allowlist entry is redundant and every Pattern B route in the runtime inventory is still a discovered local-ingress route on its topic -- falsifier: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"'
+  - id: req-omn19998-h051-ephemeral-pool
+    statement: 'Operator consent 2026-11-30T20:07:06Z item (3): the h051 general pool is declared as throwaway runners under the persistent pool''s own labels, and deploy-runners.sh stands a real pool up in that shape with --ephemeral, so routing is unchanged and no job folder outlives its job.'
+    acceptance:
+      - id: AC53
+        statement: 'AC53: the h051 ephemeral compose carries the persistent pool''s RUNNER_LABELS, limits and image, registers every runner ephemeral with no _work or credential mount and no in-place restart, and deploy-runners.sh --ephemeral targets its <prefix>-eph-N services while the persistent mode stays unchanged -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-dev-agent-branch-install
+    statement: The dev deploy agent loads a named pull request head once, on a signed command on its existing command topic, so a change to the agent's own code can be read live before its merge. The agent self-updates onto the head at the job boundary, records the sha it loaded, and returns to its declared ref at the first job boundary after the load, on a release command, or when the time limit passes. Dev only.
+    acceptance:
+      - id: AC54
+        statement: 'AC54: a signed code_ref_pin command writes a one-shot pin and self-updates at the boundary, a loaded one-shot pin is spent at the next job boundary, a release command or the time limit returns the agent to its declared ref, and a prod lane, an unsigned command or a busy agent writes no pin -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_command_omn19998.py -q'
+  - id: req-omn19998-textual-floor
+    statement: 'The dispatch and workspace venvs are built from uv.lock and omnimarket installs on top with no dependencies, so the locked textual runs the onex setup screen; the declared floor and the lock move to textual 8.2.5, the lowest release on which the omnimarket setup screen tests pass (0.89.1 through 8.2.4 fail).'
+    acceptance:
+      - id: AC55
+        statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -222,6 +247,15 @@ evidence_requirements:
   - kind: tests
     description: The proof-log tests run the driver's real read-back command in a real shell against a work directory that the fake host's teardown phase removes, and read the full build log back at the path the receipt's stack_built evidence names; a failed build prints its failing step; two INCONCLUSIVE proofs in a row for one repository write the alarm row, an INCONCLUSIVE after a PASS or for another repository writes none.
     command: uv run pytest tests/unit/scripts/test_prepr_pool_proof_logs_omn19998.py -q -n 0 --no-cov
+  - kind: tests
+    description: The service-install tests run the real handler over a fake Docker that creates the service container on compose up and removes it on rm; they fail on the merge base, which has no service record.
+    command: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov
+  - kind: tests
+    description: The redundancy test empties both allowlists and checks every live entry still needs its exemption; the route tests re-derive each Pattern B route from the live contracts. Both fail on the merge base, which holds three redundant entries and keeps the route claims in a dated allowlist.
+    command: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"
+  - kind: tests
+    description: The ephemeral pool tests compare the new compose with the persistent pool's labels and limits and run the installer in dry-run with and without --ephemeral; they fail on the merge base, which has no ephemeral compose and no --ephemeral flag.
+    command: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
@@ -1502,3 +1536,111 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1
+  - id: dod-omn19998-register-state-dir-agent-read
+    description: A branch-install register writes only to the store the deploy agent reads, resolved from the agent's declared DEPLOY_AGENT_STATE_DIR. A register naming jobs-dev/branch-installs, its double-nested form or the legacy jobs store is refused with the right path named and writes nothing; the agent's own state dir, or none, registers there. The refused cases fail at the merge base, whose register wrote the record wherever it was told.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_lane_branch_install_state_dir_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-dev-service-install
+    description: The dev-lane branch install declares a compose service by a pinned compose file and the agent starts, re-applies and expires it. The tests fail on the merge base, which has no register_service.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC51
+  - id: dod-omn19998-exempt-lapse-2026-12-01
+    description: The subscribe-wiring allowlists hold no entry whose topic already has a declared publisher, and the Pattern B route claims are checked against the live contracts rather than a date. The redundancy test fails on the merge base, which holds three such entries.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-cli-node-first-subscribe
+    description: Command topics that cli_node publishes are declared in the runtime inventory with a test that each is its node's first subscribe topic; the ledger-query command, a second subscribe topic that is never published, is retired from the node contract and the generated enum; the kernel subscribes the topic the core mixin publishes for contract deregistration. The claim tests and the kernel test fail on the merge base, which holds no cli_node inventory and subscribes the platform string.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py tests/unit/runtime/test_contract_deregistered_topic_omn19998.py -q -n 0 --no-cov -k "CliNodeFirstSubscribe or deregistered or mixin"
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-reducer-archetype
+    description: The contract registry reducer declares descriptor.node_archetype so the core no-I/O hook accepts an edit of its contract, drops the platform deregistration subscription that nothing publishes, and its router dispatches the topic the core mixin publishes. The tests fail on the merge base, whose contract declares no archetype, still subscribes the platform topic, and whose router returns no event type for the mixin topic.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_contract_deregistered_topic_omn19998.py -q -n 0 --no-cov -k "router_dispatches or archetype"
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-last-three
+    description: The last three 2026-12-01 allowlist entries are resolved on evidence. The nightly-promotion and runtime-deployment-proof subscriptions are retired from node_ledger_projection_compute because no repository read publishes either, and the steel_onslaught terminal topic is declared in topics.yaml with its publisher. The tests fail on the merge base, whose ledger projection contract still subscribes both retired topics and whose topics.yaml does not declare the steel topic.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_retired_subscriptions_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-deregistered-provision
+    description: The kernel creates the four-segment deregistration topic the core mixin publishes before it subscribes to it, because the contract-first provisioner skips four-segment topics and the unprovisioned consumer start timed out and crash-looped the runtime. The test fails on the merge base, whose kernel subscribes without creating the topic.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_contract_deregistered_provisioning_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-consequential-tests
+    description: The ledger write node routes its append and query handlers by payload type on the one subscribe topic so a query payload no longer reaches the append handler and an append payload no longer reaches the query handler, the two boot topic baselines carry the lowered counts after the retired topics, the projection source-topic check names the one core-owned deregistration topic exactly, and the contract label test declares AC52. The dispatch seam test fails on the previous head, where operation_match sent the append payload to the query handler.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_ledger_write_effect_dispatch_seam.py tests/integration/test_projection_contract_registry_integration.py tests/unit/event_bus/test_topic_boot_baseline_omn21288.py tests/unit/event_bus/test_boot_topic_baseline_omn22166.py tests/ci/test_contract_retired_labels_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-h051-ephemeral-pool
+    description: The h051 ephemeral pool compose keeps the persistent pool's labels and limits, registers one-job runners with no persistent job folder, and deploy-runners.sh --ephemeral targets them. The tests fail on the merge base, which has neither the compose nor the flag.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC53
+  - id: dod-omn19998-stability-follow-keeps-dev-window
+    description: The stability follow no longer asks the dev recreate window, so a stability-lane rebuild does not spend the dev runtime's hourly window. On 2026-11-30 the follow spent the 20:00Z window at 20:00:21Z, failed on its operator env, and the dev merge build of b2ee7ddc8bf4 read window_spent at 20:03:39Z and waited for 21:00Z. The new test fails on the merge base, where the dev merge build reads window_spent after the follow ran.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_stability_follow_dev_window_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-dev-agent-branch-install
+    description: A signed code_ref_pin command on the dev deploy agent's command topic loads a named PR head once over a real git clone, records the loaded sha, and returns to dev at the next job boundary; a release command and the time limit also return it; prod, unsigned and busy commands write no pin. The tests fail on the merge base, whose pin model has no one_shot or loaded_sha and whose consumer has no pin command.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_command_omn19998.py -q -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC54
+  - id: dod-omn19998-textual-floor
+    description: The textual floor in pyproject and the textual lock are at 8.2.5, the lowest release on which tests/unit/nodes/node_onex_setup_effect passes in omnimarket (lab host h053, 2026-12-01). The new test fails on the merge base, which declares textual>=0.89.0 and locks 0.89.1.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC55

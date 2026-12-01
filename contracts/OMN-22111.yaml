@@ -14,6 +14,11 @@ requirements:
         statement: The fleet config declares h053 with the action and action-multiarch classes and five runners, the compose file names exactly those five runners with the general and opt-in labels and the h051 anchor's limits, and the pool slice bounds the whole pool.
       - id: AC3
         statement: Every h051 runner is declared without the omnibase-ci label and the fleet row declares no action class for h051, so a job of the private repository whose tests import the pedalboard wheel (it runs on omnibase-ci) cannot be assigned to a host that cannot import its pedalboard wheel.
+  - id: req-ephemeral-runners
+    statement: A throwaway runner pool is declared that registers with --ephemeral, keeps its job folder inside the container, is replaced by the supervisor after each job, and bounds its shared host caches; no real pool is switched by this change.
+    acceptance:
+      - id: AC5
+        statement: The entrypoint registers with --ephemeral and exits after one job, the ephemeral compose has no persistent _work bind and no in-place restart, and the runner monitor replaces a finished ephemeral container and caps the shared caches.
 evidence_requirements:
   - kind: tests
     description: The h053 pool declaration, the h051 opt-in invariant and the fleet totals tests pass.
@@ -47,4 +52,12 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F "x-runner-ram-dirs" > /dev/null'
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-ephemeral-runners
+    description: The entrypoint, compose and supervisor tests for throwaway runners pass.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/ci/test_runner_ephemeral_omn22111.py tests/unit/observability/runner_health/test_runner_monitor_ephemeral_omn22111.py -q --no-cov -p no:randomly
         cwd: ${OMNI_HOME}/omnibase_infra

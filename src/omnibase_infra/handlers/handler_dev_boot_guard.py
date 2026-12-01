@@ -20,6 +20,7 @@ import math
 import re
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
@@ -69,6 +70,11 @@ WORK_LEDGER_CONTRACT: Final = (
     "src/omnibase_infra/contracts/work_ledger_query_client.contract.yaml"
 )
 ONEX_ENTRY: Final = "scripts/onex"
+# A failed proof reports the end of its stderr: a Python stderr opens with warnings and
+# ends with the exception that stopped the command. The read window sits under the
+# sanitizer's own bound so that bound never cuts the end off.
+PROOF_FAILURE_READ_CHARS: Final = 1500
+PROOF_FAILURE_TAIL_CHARS: Final = 240
 REPORT_SECONDS = 20
 # A full container log (json-file rotation holds up to 30 MB) is read before recovery.
 LOG_READ_SECONDS = 60
@@ -232,11 +238,13 @@ def _require_canary_receipt(command: Mapping[str, JsonValue], state_dir: Path) -
     _canary_gate().require_for_roll(command, state_dir)
 
 
-def _load_roll_events(execution: ModuleType) -> ProtocolDevRollEvents:
-    """The real events object of the running deploy agent."""
+def _load_roll_events(
+    execution: ModuleType, state_dir: Path | None = None
+) -> ProtocolDevRollEvents:
+    """The real events object of the running deploy agent (journaling under ``state_dir``)."""
     return cast(
         "ProtocolDevRollEvents",
-        _roll_events_module(execution).build_events(execution),
+        _roll_events_module(execution).build_events(execution, state_dir),
     )
 
 
@@ -252,10 +260,18 @@ def run_preflight(
     naming the issuer and the failed phase (OMN-24048). Evidence only: announcing never
     raises and never replaces the preflight's own error.
     """
+    execution = sys.modules["deploy_agent.executor"]
+    # OMN-24562: a stability build declares only its live pin's own open PR; the
+    # pin is read from the agent's STATE_DIR, where the stability follow reads it.
+    lane = getattr(command, "runtime_lane", None)
+    execution.load_dev_boot_guard("handler_dev_lane_code_ref_pin").admit_open_pr(
+        lane is execution.EnumRuntimeLane.STABILITY_TEST,
+        str(getattr(command, "open_pr", "") or ""),
+        Path(sys.modules["deploy_agent.agent"].STATE_DIR),
+    )
     try:
         executor.preflight(on_phase_update=on_phase_update)
     except Exception as error:
-        execution = sys.modules["deploy_agent.executor"]
         _roll_events_module(execution).announce_preflight_failure(
             execution,
             command.model_dump(mode="json"),
@@ -282,6 +298,39 @@ def _checked(
         if argv[:2] == ["docker", "logs"]
         else result.stdout
     )
+
+
+# The agent's own consumer transport declaration (the unit's ``KAFKA_SASL_MECHANISM``,
+# ``KAFKA_SECURITY_PROTOCOL`` and ``KAFKA_SASL_ENV_PREFIX``, OMN-18012). The agent's lane login
+# lives only under that prefix, so the unprefixed pair the append command's client config reads
+# is absent, and ``ModelKafkaEventBusConfig.default()`` rejects a SASL mechanism with no
+# credentials before the lane's stored identity is bound (OMN-26316). The append command takes
+# its broker, protocol, mechanism and login from the ``dev`` lane declaration and the machine's
+# lane store, so none of these three reaches it; the post-roll ledger proof reads the same client
+# config and met the same refusal (dev job 02059fe5, 2026-11-24T06:38Z).
+_LEDGER_CLIENT_UNINHERITED_ENV: Final = frozenset(
+    {"KAFKA_SASL_MECHANISM", "KAFKA_SECURITY_PROTOCOL", "KAFKA_SASL_ENV_PREFIX"}
+)
+
+
+# omnibase_core 0.47.77 and later list the internal command groups, ``ledger`` among
+# them, only when this variable is truthy; the post-roll proof calls ``onex ledger`` and
+# exited 2 ("No such command 'ledger'") on a healthy new runtime (dev job d7149818,
+# 2026-11-25T23:27Z, OMN-26316). It is set by ``env`` for that one call, never the process.
+_OPERATOR_COMMANDS_SWITCH: Final = "ONEX_CLI_SHOW_ALL_COMMANDS=1"
+
+
+def _without_agent_broker_declaration(command: list[str]) -> list[str]:
+    """``command`` run under ``env`` for the ledger call: the agent's own broker
+    declarations unset and the operator command switch set.
+
+    Both are done by ``env`` in the child, so this handler never reads the process
+    environment (handlers take no direct environment access).
+    """
+    unset = [
+        arg for name in sorted(_LEDGER_CLIENT_UNINHERITED_ENV) for arg in ("-u", name)
+    ]
+    return ["env", *unset, _OPERATOR_COMMANDS_SWITCH, *command]
 
 
 def _prove_work_ledger_answers(execution: ModuleType) -> None:
@@ -311,7 +360,7 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
         str(bound),
     ]
     try:
-        done = execution._run(command, timeout=bound)
+        done = execution._run(_without_agent_broker_declaration(command), timeout=bound)
     except execution.subprocess.TimeoutExpired as exc:
         raise DevBootFailedError(f"work ledger: no answer within {bound}s") from exc
     except OSError as exc:
@@ -321,7 +370,7 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
     if done.returncode != 0:
         raise DevBootFailedError(
             f"work ledger: {argv[0]} exited {done.returncode}: "
-            f"{_safe(done.stderr or done.stdout)[:240]}"
+            f"{_safe((done.stderr or done.stdout)[-PROOF_FAILURE_READ_CHARS:])[-PROOF_FAILURE_TAIL_CHARS:]}"
         )
     try:
         answer = json.loads(done.stdout)
@@ -351,6 +400,9 @@ def _step_failed(
 def _declares_installs_for(state_dir: Path, service: str) -> bool:
     """Whether the agent's single store declares an install for ``service`` (OMN-26314).
 
+    A declared service record counts for every roll step: the in-job apply starts the
+    ones whose container is missing (OMN-19998).
+
     Unreadable or absent reads as none: the roll then goes as it always did and the
     post-rebuild apply and the idle apply still carry the install.
     """
@@ -358,7 +410,7 @@ def _declares_installs_for(state_dir: Path, service: str) -> bool:
         records = json.loads(
             (state_dir / "branch-installs" / "records.json").read_text(encoding="utf-8")
         )
-        return any(
+        return bool(records.get("service_installs")) or any(
             service in install["services"] for install in records.get("installs", [])
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -408,6 +460,11 @@ def apply_installs_before_wait(
         execution.lane_config_for(lane).compose_project,
         "--service",
         service,
+        *(
+            arg
+            for path in execution.lane_config_for(lane).compose_files
+            for arg in ("--compose-file", path)
+        ),
     ]
     apply_env = {
         **env,
@@ -1196,7 +1253,9 @@ class HandlerDevBootGuard:
             self._command = command
             if self.events is None:
                 try:
-                    self.events = _load_roll_events(self.execution)
+                    self.events = _load_roll_events(
+                        self.execution, self.root.parents[1]
+                    )
                 except Exception:
                     # The events are evidence; a sender that cannot be built (no
                     # broker settings) never fails or delays a roll.
@@ -1593,10 +1652,113 @@ def causes_from_logs(logs: str) -> str:
     )
 
 
+# The receipt statuses of the bus append command that mean the ledger holds the row. A
+# ``spooled`` receipt (the durable bus was down, the row waits in the local outbox) is not one.
+_LEDGER_ACCEPTED: Final = frozenset({"accepted", "duplicate", "already-present"})
+
+# One shell, so the environment the launcher gave the agent (the bus append command with its own
+# quoting, and the host name) is read by the shell and never by this handler. The row, the lane
+# and the request id arrive as positional parameters, never inside the script text.
+_APPEND_STATUS_SCRIPT: Final = (
+    'eval "append=(${ONEX_LEDGER_BUS_APPEND_COMMAND:?})"; '
+    'printf "%s\\n" "$1" | "${append[@]}" --lane "$2" --host "${ONEX_LEDGER_HOST_NAME:?}" '
+    '--request-id "$3" --rows-file -'
+)
+
+
+def _append_status_over_bus(
+    execution: ModuleType, row: str, *, lane: str, request_id: str
+) -> bool:
+    """Append one STATUS row through the bus append command (OMN-26507).
+
+    The row goes on the stdin of the command the launcher exports, with ``--lane``, ``--host``,
+    ``--request-id`` and ``--rows-file -``; no ledger file path is passed or read. True only when
+    the command exited 0 and its receipt says the ledger took the row, so a spooled or refused
+    row stays pending for the next delivery.
+    """
+    try:
+        done = execution._run(
+            _without_agent_broker_declaration(
+                [
+                    "bash",
+                    "-c",
+                    _APPEND_STATUS_SCRIPT,
+                    "ledger-append",
+                    row,
+                    lane,
+                    request_id,
+                ]
+            ),
+            timeout=REPORT_SECONDS,
+        )
+    except (OSError, execution.subprocess.SubprocessError):
+        logger.warning("Dev boot STATUS delivery still pending: append command failed")
+        return False
+    if done.returncode != 0:
+        answer = done.stderr.strip().splitlines()[-1:]
+        logger.warning(
+            "Dev boot STATUS delivery still pending: append command refused: %s",
+            _safe(answer[0]) if answer else f"exit {done.returncode}, no stderr",
+        )
+        return False
+    try:
+        receipt = json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return False
+    return isinstance(receipt, dict) and receipt.get("status") in _LEDGER_ACCEPTED
+
+
+class BackgroundPass:
+    """Runs one pass at a time on its own daemon thread; a start while one runs starts none."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+
+    def start(self, work: Callable[..., None], *args: object) -> bool:
+        """Start ``work`` on the pass thread and return at once; False when a pass is running."""
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return False
+            self._thread = threading.Thread(
+                target=self._run, args=(work, args), name=self._name, daemon=True
+            )
+            self._thread.start()
+            return True
+
+    def join(self, timeout: float | None = None) -> None:
+        with self._lock:
+            thread = self._thread
+        if thread is not None:
+            thread.join(timeout)
+
+    def _run(self, work: Callable[..., None], args: tuple[object, ...]) -> None:
+        try:
+            work(*args)
+        except (OSError, ValueError, RuntimeError):
+            logger.exception("Dev boot failure reports remain pending")
+
+
+def _incident_age_seconds(at: object, now: datetime) -> float | None:
+    """Seconds since the incident's own stamp, None when the stamp cannot be read."""
+    try:
+        stamped = datetime.strptime(str(at), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    return (now - stamped).total_seconds()
+
+
 def deliver_reports(
     root: Path, *, execution: ModuleType, config: ModelDevBootReportConfig
 ) -> None:
-    """Retry durable STATUS and exception deliveries independently of the bus."""
+    """Retry durable STATUS and exception deliveries independently of the bus.
+
+    One pass is bounded (OMN-26316): it starts no new incident once ``config.pass_seconds``
+    have passed, oldest first, so a backlog of refused incidents costs one bound per pass and
+    never an unbounded run. An incident older than ``config.abandon_after_seconds`` moves to
+    the delivered-abandoned state with one log line and is not retried again.
+    """
     if config.plugin_dir is None:
         logger.warning(
             "Dev boot reports pending: configure DEPLOY_AGENT_REPORT_PLUGIN_DIR"
@@ -1604,12 +1766,38 @@ def deliver_reports(
         return
     plugin = config.plugin_dir
     interpreter = str(config.registry_root / ".onex-dispatch-venv" / "bin" / "python")
-    for path in root.glob("incident-*.json"):
+    deadline = execution._dev_boot_clock() + config.pass_seconds
+    stamp = execution._dev_boot_timestamp()
+    now = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    paths = sorted(root.glob("incident-*.json"))
+    for index, path in enumerate(paths):
         incident = (
             RootModel[dict[str, JsonValue]]
             .model_validate_json(execution._read_private_text(path))
             .root
         )
+        if not (incident["ledger_pending"] or incident["exception_pending"]):
+            continue
+        age = _incident_age_seconds(incident["at"], now)
+        if age is None or age > config.abandon_after_seconds:
+            incident["ledger_pending"] = False
+            incident["exception_pending"] = False
+            incident["delivered_abandoned_at"] = stamp
+            execution._atomic_write_private_json(path, incident)
+            logger.warning(
+                "Dev boot incident %s delivered-abandoned: stamp %s older than the bound of %d seconds",
+                incident["job"],
+                incident["at"],
+                int(config.abandon_after_seconds),
+            )
+            continue
+        if execution._dev_boot_clock() >= deadline:
+            logger.warning(
+                "Dev boot report pass bound of %d seconds reached: %d incident files left for the next pass",
+                int(config.pass_seconds),
+                len(paths) - index,
+            )
+            return
         evidence = (
             f"commit={incident['commit']} job={incident['job']} error={incident['error']} "
             f"restored_revision={incident['restored_revision']} recovery_verified={incident['recovery_verified']}"
@@ -1619,17 +1807,16 @@ def deliver_reports(
         request_id = uuid5(
             NAMESPACE_URL, f"deploy-boot:{incident['project']}:{incident['job']}"
         )
+        # The row is stamped with the delivery time, never the incident's: the ledger refuses a
+        # row stamped more than a day behind its own clock, so a retried row carrying the
+        # incident's stamp could never land once the incident was a day old (OMN-26316). The
+        # incident's own time rides in the evidence cell.
         status_row = (
-            f"{incident['at']} | STATUS | lane=deploy-agent-{incident['project']} "
-            f"| actor=script:deploy-agent | model=none | req={request_id} | {evidence}"
+            f"{stamp} | STATUS | lane=deploy-agent-{incident['project']} "
+            f"| actor=script:deploy-agent | model=none | req={request_id} "
+            f"| incident_at={incident['at']} {evidence}"
         )
         commands = {
-            "ledger_pending": [
-                interpreter,
-                str(plugin / "scripts" / "onex_ledger.py"),
-                "--append",
-                status_row,
-            ],
             "exception_pending": [
                 interpreter,
                 str(plugin / "skills" / "queue-status" / "scripts" / "queue_status.py"),
@@ -1652,23 +1839,26 @@ def deliver_reports(
                 "--no-dispatch",
             ],
         }
-        for pending, argv in commands.items():
-            if not incident[pending]:
-                continue
-            if pending == "ledger_pending" and not config.ledger_via_bus:
+        if incident["ledger_pending"]:
+            if not config.ledger_via_bus:
                 logger.warning(
                     "Dev boot STATUS pending: declare ONEX_LEDGER_WRITE_VIA=bus"
                 )
+            elif _append_status_over_bus(
+                execution,
+                status_row,
+                lane=f"deploy-agent-{incident['project']}",
+                request_id=str(request_id),
+            ):
+                incident["ledger_pending"] = False
+                execution._atomic_write_private_json(path, incident)
+        for pending, argv in commands.items():
+            if not incident[pending]:
                 continue
             try:
                 result = execution._run(argv, timeout=REPORT_SECONDS)
-                # A ledger relay being queued is NOT an acknowledgement from
-                # the ledger. Keep the source incident until it is accepted.
                 acknowledged = result.returncode == 0 and bool(
-                    re.search(r"(?m)^OK\b", result.stdout)
-                    and "queued" not in result.stdout.lower()
-                    if pending == "ledger_pending"
-                    else re.search(
+                    re.search(
                         r"(?m)^EXCEPTION-QUEUE (appended|repeat)\b", result.stdout
                     )
                 )

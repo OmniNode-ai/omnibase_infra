@@ -1,3 +1,152 @@
+## v0.38.89 (2026-11-30)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.89 by the scheduled release train.
+- 5 release-relevant commit(s) merged since v0.38.88.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.88
+- : stability consumers skill-lifecycle and agent-actions get their own SASL principals (#6420)
+- : run Done gate deploy probes on the runtime host (#6415)
+- chore: advance omnimarket contract pin to 0c535f960f48 (#6341)
+- : Dev settings store gets its own Valkey with noeviction and persistence (#6393)
+- : dev container reader ignores a stray container so the build health event publishes (#6406)
+
+## v0.38.88 (2026-11-29)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.88 by the scheduled release train.
+- 4 release-relevant commit(s) merged since v0.38.87.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.87
+- fix: align identity checks and remove internal tags and tenant details (#6339)
+- feat: vendor node_projection_delegation 0070, the weekly delegation-quality view (#6315)
+- : bind AC1 to AC3 of the dev deploy agent ticket to lab readings (#6368)
+- [] Grant tenant_identity_writer SELECT on plan_entitlements and UPDATE (is_active, ended_at) on tenant_plans (#6366)
+
+## v0.38.87 (2026-11-28)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.87 by the scheduled release train.
+- 9 release-relevant commit(s) merged since v0.38.86.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.86
+- feat: AC3 test that onex --help does not import extension command modules (#6363)
+- : a dev-lane branch install takes a repository, branch and sha with no pull request number (#6358)
+- : Dev-lane branch installer creates parent directories of new files under the package root (#6359)
+- : build stability follow of a pinned head as a declared open PR (#6019)
+- : the stability lane runs the integration build (#6328)
+- fix: declare and deliver the writer grant on savings_priced_models (#6183)
+- : grant the runtime account the lane_work_workflow table in the topology profiles (#6337)
+- : refuse a queued build whose ref the deploy clone lacks (#6336)
+- : the overdue dev build event ensures its topic before publishing (#6305)
+
+## v0.38.86 (2026-11-27)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.86 by the scheduled release train.
+- 11 release-relevant commit(s) merged since v0.38.85.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.85
+- : boot only the gate-required contracts, hot-load the rest on their first record (#6265)
+- : the evidence close sweep declares the dod-verify start budget (#6306)
+- : an operator-path dev build is never superseded by an automatic one (#6326)
+- : cloud mode refuses to start while a setting holds a lab address (#6321)
+- : overdue dev build names the newest unbuilt merge; build repo head routed to dev build (#6335)
+- : each dev build publishes its health time and a rollback flag on the bus (#6327)
+- : the overdue dev build request carries an omnibase_infra commit as git_ref for a sibling merge (#6322)
+- : cloud grant scripts, cloud-mode secret names and an idempotent cloud migration command (#6319)
+- : each dev build records how long it took to answer health (#6307)
+- : the overdue dev build check reads every repository the dev build composes (#6302)
+- : bump omnibase-core dev tag to ce48c176d269 (#6309)
+
+## v0.38.85 (2026-11-26)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.85 by the scheduled release train.
+- 8 release-relevant commit(s) merged since v0.38.84.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.84
+- : the cloud database joins the deployment topology with its version_checksum ledger (#6295)
+- : quarantine dispatch-deadline dead letters instead of replaying them in a loop (#6288)
+- : a publisher_malformed command emits its contract's declared failure terminal (#6277)
+- : the dev boot guard's ledger proof runs with the operator command switch (#6293)
+- : price Inkling-2-Mini at zero marginal API cost in the pricing manifest (#6285)
+- : log one run line per published runtime loop reading (#6291)
+- : move omnibase-core to 0.47.80 (#6289)
+- : grant the runtime account the lab_alerts table in the topology profiles (#6258)
+
+## v0.38.84 (2026-11-25)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.84 by the scheduled release train.
+- 13 release-relevant commit(s) merged since v0.38.83.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.83
+- : an abandoned dispatch names its consumer group on the health line and in the deadline log (#6261)
+- : Coalesce dev merge build requests inside a declared window (#6276)
+- : Vendor overlay store write tables and grant them in the database topologies (#6274)
+- : chain canary command carries the headers the ledger chain reads (#6264)
+- : overdue renumber ac17 ac18 (#6238)
+- : stop judging lazy-start dormant projections as unattached (#6259)
+- : the dead letter replay never replays an unsequenced live row (#6252)
+- : the sweep verifier anchors a relative check cwd at the product clone (#6246)
+- : dev deploy agent STATUS append runs without the agent's SASL declaration (#6234)
+- : refuse publisher_malformed dead letters in node_dlq_replay_effect (#6253)
+- : the delegation dispatch port publishes system prompt, temperature and response format (#6247)
+- : bound dev boot report delivery and abandon stale incidents (#6240)
+- : dispatch engine writes no INFO line and builds no log context for a successful dispatch (#6236)
+
+## v0.38.83 (2026-11-24)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.83 by the scheduled release train.
+- 36 release-relevant commit(s) merged since v0.38.82.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.82
+- : container recreate event (#6225)
+- : ledger proof sasl env (#6223)
+- : run the runner image roll from a lab host with a declared registry snapshot (#6222)
+- : linear dispatcher owner scope (#6230)
+- : prebuilt manifest stale summary (#6226)
+- : idle restore and converge build the dev head only once its dev-merge tag exists (#6232)
+- : roll proof failure tail (#6231)
+- : lazy attach no live dispatcher (#6227)
+- : the chain canary submits over the bus, not the separate HTTP API (#6215)
+- : boot phase owner (#6200)
+- : overdue dev merge build (#6210)
+- : journal passing self check (#6220)
+- : the prepr runtime pool driver reads and writes the work ledger over the bus (#6176)
+- : boot failure cause (#6209)
+- : serialize projection dispatch per handler that owns its database adapter (#6212)
+- : read the dev recreate events and flag each broken window rule (#6208)
+- : wake all dormant topic consumers together so the first heartbeat is not held (#6211)
+- : dev roll runs one declared ledger query and fails on no answer (#6203)
+- : stability readback lanes (#6199)
+- : wake dormant contracts on first HTTP request or broker message (#6204)
+- : the C28 consumer-flow probe reads the SASL stability broker with its own login (#6181)
+- : /ready reports the lazy-start front door's serving set and wake failures (#6195)
+- : resolve bare sequence ownership entries in the ownership lookup (#6194)
+- : lazy start db io topology (#6191)
+- : EvalResults projection stops writing zero rows (infra side) (#6166)
+- : boot summary line (#6186)
+- : boot loop holds (#6192)
+- : deploy job reading callers (#6185)
+- : ratchet the boot wiring report so failed and duplicate contract counts can only go down (#6146)
+- : concurrent dev health probes no longer read as unreachable (#6148)
+- : report filtered projection events, not as a silent zero (#6180)
+- chore: fire-build-loop.sh runs the core CLI as a module (#6152)
+- : runtime-only canary lane and the dev roll's receipt read (#6161)
+- : idle restore skips a head that already failed its boot (#6165)
+- : fold TRIM(BOTH FROM x) to btrim(x) in the tenant identity readback (#6175)
+- : least-grant tenant identity writer role and omninode_cloud topology entry (#6167)
+
 ## v0.38.82 (2026-11-23)
 
 ### Release
