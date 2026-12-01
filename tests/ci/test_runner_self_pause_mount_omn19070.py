@@ -129,7 +129,7 @@ def test_the_population_is_not_empty() -> None:
     ) in services
     assert (
         "docker-compose.runners-omnipc2-verify-runner.yml",
-        "omnipc2-verify-runner-1",
+        "verify-runner-1",
     ) in services
     assert ("docker-compose.runners.yml", "omninode-verify-runner-1") in services
     # Floor, not a count: it fails if discovery collapses. OMN-19077 cut the

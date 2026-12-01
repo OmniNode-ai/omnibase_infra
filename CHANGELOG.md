@@ -1,3 +1,19 @@
+## v0.38.90 (2026-12-01)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.90 by the scheduled release train.
+- 7 release-relevant commit(s) merged since v0.38.89.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.89
+- : raise textual floor to 8.2.5 and relock (#6450)
+- : dev deploy agent loads a named PR head once on a signed command (#6448)
+- : h051 omnibase-ci pool as throwaway runners; deploy-runners.sh --ephemeral (#6446)
+- : infra MCP consumers read the typed tools list (#6323)
+- : pre-PR slot builds install the omnibase-core version the target pins (#6425)
+- : read the old dev reading file; render stability broker passwords for the agent's stability job (#6433)
+- : subscribe-wiring exemptions dated 2026-12-01 resolved by publisher evidence, 19 left for owners (#6422)
+
 ## v0.38.89 (2026-11-30)
 
 ### Release

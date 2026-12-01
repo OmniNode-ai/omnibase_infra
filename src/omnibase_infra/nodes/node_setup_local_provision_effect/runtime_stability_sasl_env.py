@@ -24,12 +24,14 @@ is required; none has a default.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import secrets
 import shlex
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import ModuleType
 from typing import NamedTuple, TextIO, cast
 from uuid import UUID
 
@@ -150,6 +152,70 @@ def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
     )
     # InfisicalSecretStore.close narrows timeout_seconds to float; resolve never calls close.
     return cast("ProtocolSecretStore", store)
+
+
+def parse_store_location(text: str, *, lane_id: str, source: str) -> dict[str, str]:
+    """The store location a lane env document sets; any other key refuses, naming it."""
+    env: dict[str, str] = json.loads(text)["env"]
+    stray = sorted(set(env) - set(_STORE_ENV))
+    if stray:
+        raise RuntimeError(
+            f"{source}: the {lane_id} lane env may set only {', '.join(_STORE_ENV)}; "
+            f"it sets {', '.join(stray)}"
+        )
+    return env
+
+
+def _overlay_store_location(
+    execution: ModuleType, environ: Mapping[str, str]
+) -> dict[str, str]:
+    """The stability lane's store location from the overlay home's ``runtime_lane_env`` overlay.
+
+    The store location is declared there (OMN-26789); the operator env keeps only the write
+    identity, and a host env file is never where the location is set by hand. A unit that names
+    no overlay home clone reads none. A name the overlay sets wins over the operator env's.
+    """
+    lane_env = execution.load_dev_boot_guard(execution._LANE_ENV)
+    clone = lane_env.overlay_home_clone(environ, lane_env.declaration(execution))
+    if clone is None:
+        return {}
+    declared = lane_env.read_overlay_home_lane_env(
+        clone,
+        execution.EnumRuntimeLane.STABILITY_TEST.value,
+        declared=lane_env.declaration(execution),
+        parse_fragment=parse_store_location,
+    )
+    return declared
+
+
+def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[str, str]:
+    """The overlay's password names a stability job's environment lacks, from the store (OMN-24562).
+
+    ``refresh_stability_lane.sh`` runs this render before it deploys; the deploy agent's own
+    stability job read only the operator store, so a name the overlay gained after the store
+    was filled failed ``REQUIRED_COMPOSE_ENV_MISSING`` (job 4dddb312, 2026-11-30T08:00Z). A name
+    the environment holds is left alone. With no operator env file declared there is nothing to
+    render from and the required-env preflight names every unset variable. A failed render
+    raises with the renderer's own names-only message.
+    """
+    operator_env_file = environ.get(execution.ENV_OPERATOR_ENV_STORE, "").strip()
+    if execution._ActiveDeployLane.lane != execution.EnumRuntimeLane.STABILITY_TEST:
+        return {}
+    if not operator_env_file:
+        return {}
+    overlay = Path(execution._STABILITY_OVERLAY).read_text(encoding="utf-8")
+    missing = [n for n in declared_password_vars(overlay) if not environ.get(n)]
+    if not missing:
+        return {}
+    try:
+        operator_env = parse_dotenv(Path(operator_env_file).read_text(encoding="utf-8"))
+        operator_env.update(_overlay_store_location(execution, environ))
+        _, values = asyncio.run(resolve(missing, build_store(operator_env)))
+    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+        raise RuntimeError(
+            f"STABILITY_SASL_RENDER_FAILED {type(exc).__name__}: {exc}"
+        ) from exc
+    return values
 
 
 def _say(stream: TextIO, text: str) -> None:
