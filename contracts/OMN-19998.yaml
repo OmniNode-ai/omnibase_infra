@@ -147,8 +147,8 @@ requirements:
   - id: req-omn19998-stability-sasl-store-from-overlay
     statement: 'Operator RULING 2026-11-29T00:24:56Z (settings live in the store; an overlay only bootstraps where the store is): a stability deploy job addresses the broker SASL store from the overlay home''s runtime_lane_env env for the stability lane, not from the deploy host''s operator env file, so stability deploy jobs stop failing at compose_gen with STABILITY_SASL_RENDER_FAILED.'
     acceptance:
-      - id: AC55
-        statement: 'AC55: render_missing passes the overlay home''s stability lane store location to the store builder over an operator env that holds only the write identity, and refuses any other key in that lane env -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py -q -n 0 --no-cov'
+      - id: AC56
+        statement: 'AC56: render_missing passes the overlay home''s stability lane store location to the store builder over an operator env that holds only the write identity, and refuses any other key in that lane env -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1660,4 +1660,4 @@ dod_evidence:
         check_value: uv run pytest tests/integration/runtime/test_stability_sasl_store_location_omn19998.py -q -n 0 --no-cov
         cwd: .
     binds_ac:
-      - AC55
+      - AC56
