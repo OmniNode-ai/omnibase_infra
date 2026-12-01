@@ -32,19 +32,17 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple, TextIO, cast
-from uuid import UUID
 
+from omnibase_infra.handlers.handler_stability_integration_refresh import (
+    LANE_SETTING_NAMES,
+    build_store,
+    parse_dotenv,
+    read_lane_settings,
+)
 from omnibase_spi.protocols.services import ProtocolSecretStore
 
 PASSWORD_VAR_PREFIX = "STABILITY_TEST_KAFKA_SASL_PASSWORD_"
 _REFERENCE = re.compile(r"\$\{(" + PASSWORD_VAR_PREFIX + r"[A-Z0-9_]+):\?")
-_STORE_ENV = (
-    "STABILITY_TEST_SASL_STORE_HOST",
-    "STABILITY_TEST_SASL_STORE_PROJECT_ID",
-    "STABILITY_TEST_SASL_STORE_ENVIRONMENT",
-    "STABILITY_TEST_SASL_STORE_PATH",
-)
-_IDENTITY_ENV = ("INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET")
 _PASSWORD_BYTES = 36
 
 
@@ -99,58 +97,6 @@ def summary(result: RenderResult) -> str:
         f"STABILITY_SASL_RENDERED generated={','.join(result.generated) or '-'} "
         f"reused={','.join(result.reused) or '-'}"
     )
-
-
-def parse_dotenv(text: str) -> dict[str, str]:
-    """``NAME=VALUE`` lines of an operator env file (``export`` and quotes tolerated)."""
-    parsed: dict[str, str] = {}
-    for raw in text.splitlines():
-        line = raw.strip().removeprefix("export ").strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, _, value = line.partition("=")
-        parts = shlex.split(value, comments=True)
-        parsed[name.strip()] = parts[0] if parts else ""
-    return parsed
-
-
-def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
-    """The Infisical-backed store, addressed and authenticated from the operator env file.
-
-    Refuses by name when an address or identity value is missing; never echoes a value.
-    """
-    from pydantic import SecretStr
-
-    from omnibase_infra.adapters._internal.adapter_infisical import AdapterInfisical
-    from omnibase_infra.adapters.models.model_infisical_config import (
-        ModelInfisicalAdapterConfig,
-    )
-    from omnibase_infra.secret_stores.infisical_secret_store import (
-        InfisicalSecretStore,
-    )
-
-    needed = (*_STORE_ENV, *_IDENTITY_ENV)
-    missing = [name for name in needed if not operator_env.get(name, "").strip()]
-    if missing:
-        raise RuntimeError(f"operator env lacks: {', '.join(missing)}")
-    config = ModelInfisicalAdapterConfig(
-        host=operator_env["STABILITY_TEST_SASL_STORE_HOST"],
-        client_id=SecretStr(operator_env["INFISICAL_CLIENT_ID"]),
-        client_secret=SecretStr(operator_env["INFISICAL_CLIENT_SECRET"]),
-        project_id=UUID(operator_env["STABILITY_TEST_SASL_STORE_PROJECT_ID"]),
-        environment_slug=operator_env["STABILITY_TEST_SASL_STORE_ENVIRONMENT"],
-        secret_path=operator_env["STABILITY_TEST_SASL_STORE_PATH"],
-    )
-    adapter = AdapterInfisical(config)
-    adapter.initialize()
-    store = InfisicalSecretStore(
-        adapter,
-        project_id=str(config.project_id),
-        environment_slug=config.environment_slug,
-        secret_path=config.secret_path,
-    )
-    # InfisicalSecretStore.close narrows timeout_seconds to float; resolve never calls close.
-    return cast("ProtocolSecretStore", store)
 
 
 def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[str, str]:

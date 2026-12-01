@@ -35,6 +35,7 @@ def _host(tmp_path: Path) -> DockerStabilityIntegrationHost:
         health_timeout_seconds=5.0,
         lane_declaration_dir=tmp_path / "config" / "lab",
         lane_overlay_dir=tmp_path / "config" / "lab" / "lane-overlays",
+        lane_settings=dict,
     )
 
 
@@ -103,7 +104,9 @@ def test_the_host_passes_its_injected_lane_dirs_to_the_recreate(
 ) -> None:
     calls: list[list[str]] = []
 
-    def fake_run(argv: Sequence[str], *, cwd: Path | None = None) -> str:
+    def fake_run(
+        argv: Sequence[str], *, cwd: Path | None = None, env: object = None
+    ) -> str:
         calls.append(list(argv))
         if argv[:2] == ["docker", "ps"]:
             return "container-1"
@@ -115,6 +118,9 @@ def test_the_host_passes_its_injected_lane_dirs_to_the_recreate(
         return ""
 
     monkeypatch.setattr(module, "_run", fake_run)
+    monkeypatch.setattr(
+        DockerStabilityIntegrationHost, "_lane_settings", lambda self: {}
+    )
     host = _host(tmp_path)
     host._recreate_on("proj", (("svc", "sha256:new"),))
     script = next(argv for argv in calls if argv[:2] == ["bash", "-c"])

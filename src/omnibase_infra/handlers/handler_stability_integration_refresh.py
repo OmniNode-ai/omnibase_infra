@@ -26,15 +26,18 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
+import shlex
 import shutil
 import subprocess
 import time
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.model_stability_integration_refresh_request import (
@@ -49,6 +52,98 @@ if TYPE_CHECKING:
     from omnibase_infra.protocols.protocol_stability_integration_host import (
         ProtocolStabilityIntegrationHost,
     )
+    from omnibase_spi.protocols.services import ProtocolSecretStore
+
+
+# The lane store's reader, shared with the stability SASL render (OMN-26789, OMN-19998).
+# The store is addressed, from the operator env file, by STABILITY_TEST_SASL_STORE_HOST,
+# _PROJECT_ID, _ENVIRONMENT and _PATH, with its identity in INFISICAL_CLIENT_ID and
+# INFISICAL_CLIENT_SECRET. Every one is required; none has a default, and no value is
+# ever printed or put in an error message.
+_STORE_ENV = (
+    "STABILITY_TEST_SASL_STORE_HOST",
+    "STABILITY_TEST_SASL_STORE_PROJECT_ID",
+    "STABILITY_TEST_SASL_STORE_ENVIRONMENT",
+    "STABILITY_TEST_SASL_STORE_PATH",
+)
+_IDENTITY_ENV = ("INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET")
+
+#: Names the integration refresh reads from the lane's store and exports into the recreate (OMN-19998).
+#: The dev lane's compose passes them from its host settings; the integration lane has none there.
+LANE_SETTING_NAMES = ("SLACK_CHANNEL_ID",)
+
+
+async def read_lane_settings(
+    names: Sequence[str], store: ProtocolSecretStore
+) -> dict[str, str]:
+    """Read every name from the store; refuse by name when one is absent. Never writes (OMN-19998).
+
+    Unlike :func:`resolve`, nothing is generated: a channel id cannot be invented, and an alert
+    that has no destination must stop the refresh instead of booting a runtime that drops it.
+    """
+    values: dict[str, str] = {}
+    absent: list[str] = []
+    for name in names:
+        held = await store.get_secret(name)
+        if held:
+            values[name] = held
+        else:
+            absent.append(name)
+    if absent:
+        raise RuntimeError(f"the lane store holds no value for: {', '.join(absent)}")
+    return values
+
+
+def parse_dotenv(text: str) -> dict[str, str]:
+    """``NAME=VALUE`` lines of an operator env file (``export`` and quotes tolerated)."""
+    parsed: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip().removeprefix("export ").strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        parts = shlex.split(value, comments=True)
+        parsed[name.strip()] = parts[0] if parts else ""
+    return parsed
+
+
+def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
+    """The Infisical-backed store, addressed and authenticated from the operator env file.
+
+    Refuses by name when an address or identity value is missing; never echoes a value.
+    """
+    from pydantic import SecretStr
+
+    from omnibase_infra.adapters._internal.adapter_infisical import AdapterInfisical
+    from omnibase_infra.adapters.models.model_infisical_config import (
+        ModelInfisicalAdapterConfig,
+    )
+    from omnibase_infra.secret_stores.infisical_secret_store import (
+        InfisicalSecretStore,
+    )
+
+    needed = (*_STORE_ENV, *_IDENTITY_ENV)
+    missing = [name for name in needed if not operator_env.get(name, "").strip()]
+    if missing:
+        raise RuntimeError(f"operator env lacks: {', '.join(missing)}")
+    config = ModelInfisicalAdapterConfig(
+        host=operator_env["STABILITY_TEST_SASL_STORE_HOST"],
+        client_id=SecretStr(operator_env["INFISICAL_CLIENT_ID"]),
+        client_secret=SecretStr(operator_env["INFISICAL_CLIENT_SECRET"]),
+        project_id=UUID(operator_env["STABILITY_TEST_SASL_STORE_PROJECT_ID"]),
+        environment_slug=operator_env["STABILITY_TEST_SASL_STORE_ENVIRONMENT"],
+        secret_path=operator_env["STABILITY_TEST_SASL_STORE_PATH"],
+    )
+    adapter = AdapterInfisical(config)
+    adapter.initialize()
+    store = InfisicalSecretStore(
+        adapter,
+        project_id=str(config.project_id),
+        environment_slug=config.environment_slug,
+        secret_path=config.secret_path,
+    )
+    # InfisicalSecretStore.close narrows timeout_seconds to float; resolve never calls close.
+    return cast("ProtocolSecretStore", store)
 
 
 _AUDIT_CONTEXT = "stability-integration"
@@ -56,6 +151,7 @@ _STAGE_SCRIPT = "scripts/runtime_build/stage_workspace.sh"
 _RECREATE_SH = (
     'set -euo pipefail; set -a; source "$1/docker/runtime-policy.env"; '
     '[ -r "$2" ] && source "$2"; set +a; '
+    'for n in ${ONEX_LANE_SETTING_NAMES:-}; do v="ONEX_LANE_SETTING_$n"; export "$n=${!v}"; done; '
     'export ONEX_LANE_OVERLAY_DIR="$3" ONEX_LANE_DECLARATION_DIR="$4"; shift 4; '
     "export ONEX_DECLARED_HANDLER=handler_stability_integration_refresh "
     f"ONEX_BUILD_CONTEXT={_AUDIT_CONTEXT}; "
@@ -63,9 +159,14 @@ _RECREATE_SH = (
 )
 
 
-def _run(argv: Sequence[str], *, cwd: Path | None = None) -> str:
+def _run(
+    argv: Sequence[str],
+    *,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> str:
     done = subprocess.run(
-        list(argv), cwd=cwd, capture_output=True, text=True, check=False
+        list(argv), cwd=cwd, env=env, capture_output=True, text=True, check=False
     )
     if done.returncode != 0:
         tail = "\n".join((done.stdout + done.stderr).splitlines()[-12:])
@@ -100,12 +201,15 @@ class DockerStabilityIntegrationHost:
         health_timeout_seconds: float,
         lane_declaration_dir: Path,
         lane_overlay_dir: Path,
+        lane_settings: Callable[[], Mapping[str, str]],
     ) -> None:
         # The lane declaration's folders are injected, never guessed: the lane
         # compose files refuse a recreate that names neither.
         self._lane_declaration = lane_declaration_dir
         self._lane_overlays = lane_overlay_dir
         self._operator_env = operator_env_file
+        # Reads the lane's store-held settings (OMN-19998); injected by the composition root.
+        self._read_lane_settings = lane_settings
         self._health_timeout = health_timeout_seconds
         self._registry_root = registry_root
         self._infra = infra_checkout
@@ -284,6 +388,7 @@ class DockerStabilityIntegrationHost:
     def _recreate_on(
         self, compose_project: str, services: Sequence[tuple[str, str]]
     ) -> None:
+        settings = self._lane_settings()
         for service, image_id in services:
             _run(["docker", "tag", image_id, f"{compose_project}-{service}:latest"])
         first = services[0][0]
@@ -305,6 +410,11 @@ class DockerStabilityIntegrationHost:
         )
         files = labels["com.docker.compose.project.config_files"].split(",")
         file_args = [arg for path in files for arg in ("-f", path)]
+        recreate_env = {
+            **os.environ,
+            "ONEX_LANE_SETTING_NAMES": " ".join(sorted(settings)),
+            **{f"ONEX_LANE_SETTING_{k}": v for k, v in settings.items()},
+        }
         _run(
             [
                 "bash",
@@ -326,7 +436,12 @@ class DockerStabilityIntegrationHost:
                 *[service for service, _ in services],
             ],
             cwd=Path(labels["com.docker.compose.project.working_dir"]),
+            env=recreate_env,
         )
+
+    def _lane_settings(self) -> Mapping[str, str]:
+        """The lane's store-held settings (OMN-19998); a name the store lacks refuses the recreate."""
+        return self._read_lane_settings()
 
     def health_status(self, url: str) -> int:
         parts = urlsplit(url)

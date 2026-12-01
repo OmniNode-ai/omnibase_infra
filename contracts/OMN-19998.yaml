@@ -144,6 +144,11 @@ requirements:
     acceptance:
       - id: AC55
         statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-integration-lane-settings
+    statement: 'The stability integration refresh reads the lane settings it needs (SLACK_CHANNEL_ID) from the lane store and exports them into the compose recreate, so consumer_flow_stall_alert_effect is not dropped by discovery.gate_manifest_on_required_secrets for lack of its channel; a name the store lacks refuses the refresh before any image is retagged, and nothing is generated or written to the store.'
+    acceptance:
+      - id: AC56
+        statement: 'AC56: the recreate exports the store value over any raw operator-file value, the host hands the store settings to the recreate and refuses before a docker call when the store lacks a name, and the store read never writes -- falsifier: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1644,3 +1649,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC55
+  - id: dod-omn19998-integration-lane-settings
+    description: The integration refresh's recreate carries SLACK_CHANNEL_ID from the lane store. The new tests fail on the merge base, whose recreate sources only the operator env file and has no store read of lane settings.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC56

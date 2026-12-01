@@ -52,6 +52,7 @@ def _host(tmp_path: Path) -> DockerStabilityIntegrationHost:
         health_timeout_seconds=5.0,
         lane_declaration_dir=tmp_path / "config" / "lab",
         lane_overlay_dir=tmp_path / "config" / "lab" / "lane-overlays",
+        lane_settings=dict,
     )
 
 

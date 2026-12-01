@@ -20,16 +20,33 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from omnibase_core.models.container.model_onex_container import ModelONEXContainer
 from omnibase_infra.handlers.handler_stability_integration_refresh import (
+    LANE_SETTING_NAMES,
     DockerStabilityIntegrationHost,
     HandlerStabilityIntegrationRefresh,
+    build_store,
+    parse_dotenv,
+    read_lane_settings,
 )
 from omnibase_infra.models.model_stability_integration_refresh_request import (
     ModelStabilityIntegrationRefreshRequest,
 )
+
+
+def lane_settings_reader(operator_env_file: Path) -> Callable[[], dict[str, str]]:
+    """Read the lane's settings from its store, addressed by the operator env file (OMN-19998)."""
+
+    def read() -> dict[str, str]:
+        operator_env = parse_dotenv(operator_env_file.read_text(encoding="utf-8"))
+        return asyncio.run(
+            read_lane_settings(LANE_SETTING_NAMES, build_store(operator_env))
+        )
+
+    return read
 
 
 async def bootstrap_container(
@@ -70,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         health_timeout_seconds=args.health_timeout,
         lane_declaration_dir=args.lane_declaration_dir,
         lane_overlay_dir=args.lane_declaration_dir / "lane-overlays",
+        lane_settings=lane_settings_reader(args.operator_env_file),
     )
     container = asyncio.run(bootstrap_container(host))
     result = container.get_service(HandlerStabilityIntegrationRefresh).handle(request)
