@@ -1,4 +1,41 @@
 {
-  "siblings": {},
-  "_note": "Placeholder committed so the Dockerfile COPY always resolves. In workspace mode, stage_workspace.sh overwrites this with the real per-repo {vcs_ref, vcs_dirty, vcs_branch} provenance (OMN-13030). Release mode ignores it."
+  "siblings": {
+    "omnibase_core": {
+      "vcs_ref": "c880801d4deeaa1627535c8622ab6c4ab8cfbecd",
+      "vcs_dirty": false,
+      "vcs_branch": "HEAD",
+      "dev_merge_tag": "",
+      "deploy_tag": ""
+    },
+    "omnibase_spi": {
+      "vcs_ref": "7291f76b0d89fe38906a9b76b25a50d310d66ac0",
+      "vcs_dirty": false,
+      "vcs_branch": "HEAD",
+      "dev_merge_tag": "dev-20261121152632-7291f76b0d89",
+      "deploy_tag": ""
+    },
+    "omnimarket": {
+      "vcs_ref": "d857d807694b4477ad316f3df76042cc3c55081e",
+      "vcs_dirty": false,
+      "vcs_branch": "HEAD",
+      "dev_merge_tag": "",
+      "deploy_tag": ""
+    },
+    "omniintelligence": {
+      "vcs_ref": "6f87723e64e115012a0df855ee7d496d09a8f87b",
+      "vcs_dirty": false,
+      "vcs_branch": "HEAD",
+      "dev_merge_tag": "dev-20261130085336-6f87723e64e1",
+      "deploy_tag": ""
+    }
+  },
+  "build_context": {
+    "omnibase_infra": {
+      "vcs_ref": "d6f354d83e05abc567096aa2d5de947a3d11cb5e",
+      "vcs_dirty": false,
+      "vcs_branch": "omn-26789-stability-store-overlay",
+      "dev_merge_tag": "",
+      "deploy_tag": ""
+    }
+  }
 }
