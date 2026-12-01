@@ -144,6 +144,11 @@ requirements:
     acceptance:
       - id: AC55
         statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-uv-no-sync-units
+    statement: A deploy unit that runs uv against a shared venv passes --no-sync, so a timer tick never rewrites the venv another reader is importing from (onex-shadow-review.service rewrote the omnimarket venv at 2026-11-30 19:00:43 with "Uninstalled 1 package / Installed 1 package"). The venv is built only by the declared reconcile.
+    acceptance:
+      - id: AC56
+        statement: 'AC56: every uv run in a deploy/**/*.service unit carries --no-sync, including the shadow-review and rung-eval units -- falsifier: uv run pytest tests/unit/scripts/test_deploy_units_uv_no_sync_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1644,3 +1649,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC55
+  - id: dod-omn19998-uv-no-sync-units
+    description: Every uv run in a deploy unit carries --no-sync. The new test fails on the merge base, where the shadow-review and rung-eval units run uv run --frozen without it, and passes with the flag; two positive controls show the scan sees both units and flags a bad one.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_deploy_units_uv_no_sync_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC56
