@@ -144,6 +144,11 @@ requirements:
     acceptance:
       - id: AC55
         statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-ledger-proof-workspace-root
+    statement: The dev deploy agent's post-roll work-ledger proof runs scripts/onex with the workspace root bound, so a build worktree under deploy-build does not stand in for the workspace that holds the dispatch venv.
+    acceptance:
+      - id: AC56
+        statement: 'AC56: the post-roll ledger proof command carries OMNIBASE_PATH set to the agent workspace root, and scripts/onex run from a deploy-build worktree without it exits 2 naming a reconcile of deploy-build -- falsifier: uv run pytest tests/unit/handlers/test_handler_dev_boot_guard_ledger_proof_workspace_root_omn19998.py -q -p no:cacheprovider'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1644,3 +1649,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC55
+  - id: dod-omn19998-ledger-proof-workspace-root
+    description: The post-roll ledger proof names the workspace root through OMNIBASE_PATH; the same test reproduces the recorded refusal of dev job 251d9328 (exit 2, reconcile of deploy-build) when the wrapper runs from the build worktree without it. The proof-command test fails on the merge base, which passes no workspace root.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_boot_guard_ledger_proof_workspace_root_omn19998.py -q -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC56
