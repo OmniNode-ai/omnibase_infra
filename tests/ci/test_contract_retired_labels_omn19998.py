@@ -85,7 +85,7 @@ def declared_labels(contract: dict[str, Any]) -> set[str]:
     }
 
 
-def test_the_contract_retires_the_contract_only_labels_and_still_declares_ac1_to_ac3_and_ac49_to_ac53() -> (
+def test_the_contract_retires_the_contract_only_labels_and_still_declares_ac1_to_ac3_and_ac49_to_ac55() -> (
     None
 ):
     contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
