@@ -474,6 +474,31 @@ trusted_runner_variable:
           This repository publishes no OCC companion and calls neither publisher reusable -- its only cross-repository delegation is the kb-doc-gate reusable itself -- so there is no companion whose fate this shadow could share. Stated rather than left absent, on the omni_home entry's terms.
         positive_control_acceptance: >-
           Acceptance is a named fleet runner, not an absence of red: the next `kb-doc-gate / kb-doc-gate` run on a pull request here reporting conclusion success with a populated `runner_name` matching `omninode-runner-*` and labels self-hosted,omnibase-ci. The positive control that the fleet itself is healthy is a fleet-literal job in the SAME run -- `Lint & Format` -- staying green, which is the discriminator that already distinguishes this repository's failing job from its passing ones today.
+    # OMN-26783, 2026-11-30. The private infra repository's owner moved its
+    # runners to self-hosted temporarily: OMNI_TRUSTED_CI_RUNS_ON_JSON,
+    # OMNI_PUBLIC_PR_RUNS_ON_JSON and OMNI_INFRA_FLEET_RUNS_ON_JSON read the
+    # triple below since 2026-11-30T10:33Z. Declared on RULING
+    # 2026-11-30T14:54:15Z ("Yes you may"); the audit read the live value as
+    # drift against the hosted organisation value and failed
+    # runner-routing-audit / Runner Routing Audit on every open pull request
+    # here. The public-PR shadow equal to this private repository's declared
+    # trusted value is accepted by _private_fleet_shadow_check.
+    omninode_infra:
+      expected_json: '["self-hosted","omnibase-ci","arch-amd64"]'
+      revert_when: >-
+        Revert to '["ubuntu-latest"]' when the cloud owner moves the repository's runners back, and delete this entry in the same change. Never restore the broad self-hosted,omnibase-ci route: it admits runners that are excluded from this placement.
+      activation_gate:
+        sustained_samples: >-
+          Set by the cloud owner at 2026-11-30T10:33Z as a temporary placement; the sustained sample is the repository's own pull-request traffic from that timestamp forward, read from runner_name and labels on its check runs.
+        sustained_min_span_seconds: 5400
+        capacity_budget: >-
+          Eligible runners are filtered by all three labels self-hosted,omnibase-ci,arch-amd64 and must keep at least the min_idle_runners floor of route below free at every sample; a breach means moving the runners back, not restoring the broad route.
+        maintenance_roll_convergence: >-
+          Recorded when the owner next rolls the fleet: the eligible pool returns inside the capacity budget.
+        evidence_companion_fate_isolation: >-
+          The OCC autobind and companion-effect publishers read OMNI_OCC_AUTOBIND_RUNS_ON_JSON, which this declaration leaves untouched.
+        positive_control_acceptance: >-
+          A pull request run in this repository reporting a populated runner_name and labels self-hosted,omnibase-ci,arch-amd64, with a fleet control job in the same run.
     # OMN-19998: the permanently unparked repository must exclude NUC
     # runners. Publish this declaration before the separate repository-variable
     # write. The audit accepts one value, so the old shadow (or a missing one)

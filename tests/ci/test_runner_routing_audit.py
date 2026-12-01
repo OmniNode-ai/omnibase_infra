@@ -2720,24 +2720,59 @@ def _hosted_infra_trusted_findings(monkeypatch: pytest.MonkeyPatch, shadow: str)
     return repo, module._audit_trusted_style_variable(trusted, [repo])
 
 
+_INFRA_TEMP_FLEET = '["self-hosted","omnibase-ci","arch-amd64"]'
+
+
 def test_hosted_infra_trusted_seam_is_the_declared_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OMN-26287: the private infra repository's CI moved to GitHub-hosted runners.
-
-    Its trusted-seam variable reads ``["ubuntu-latest"]`` live, so the policy must
-    declare that value for it rather than the retired fleet pair.
+    """OMN-26783: the private infra repository's variables carry the temporary
+    self-hosted triple (RULING 2026-11-30T14:54:15Z), so the policy declares it.
     """
-    _, findings = _hosted_infra_trusted_findings(monkeypatch, '["ubuntu-latest"]')
+    _, findings = _hosted_infra_trusted_findings(monkeypatch, _INFRA_TEMP_FLEET)
     assert findings == []
 
 
-def test_hosted_infra_fleet_pair_shadow_is_still_drift(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "shadow", ['["ubuntu-latest"]', '["self-hosted","omnibase-ci"]']
+)
+def test_hosted_infra_other_values_are_still_drift(
+    monkeypatch: pytest.MonkeyPatch, shadow: str
 ) -> None:
-    """Positive control: the audit still reports a divergent value there."""
-    repo, findings = _hosted_infra_trusted_findings(
-        monkeypatch, '["self-hosted","omnibase-ci"]'
-    )
+    """Positive control: the audit still reports any other value there."""
+    repo, findings = _hosted_infra_trusted_findings(monkeypatch, shadow)
     assert [f.scope for f in findings] == [repo], findings
     assert "OMNI_TRUSTED_CI_RUNS_ON_JSON drifted" in findings[0].message
+
+
+def test_hosted_infra_public_pr_shadow_matches_declared_fleet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both live variables set to the declared triple leave no finding."""
+    module = _load_script()
+    policy = module._load_policy(POLICY)
+    repo = _hosted_infra_repository(policy)
+    names = {
+        policy["trusted_runner_variable"]["name"],
+        policy["public_pr_runner_variable"]["name"],
+    }
+
+    def variables(args: list[str]) -> list[dict[str, str]]:
+        if args == ["--org", "OmniNode-ai"]:
+            return [{"name": n, "value": '["ubuntu-latest"]'} for n in names]
+        if args == ["--repo", f"OmniNode-ai/{repo}"]:
+            return [{"name": n, "value": _INFRA_TEMP_FLEET} for n in names]
+        return []
+
+    monkeypatch.setattr(module, "_variables", variables)
+    monkeypatch.setattr(
+        module, "_live_repository_visibility", lambda *a, **k: [(repo, True)]
+    )
+    only = {**policy, "repositories": [repo]}
+    findings = [
+        f
+        for f in module.audit_github_variables(only)
+        if "OMNI_TRUSTED_CI_RUNS_ON_JSON" in f.message
+        or "OMNI_PUBLIC_PR_RUNS_ON_JSON" in f.message
+    ]
+    assert findings == []
