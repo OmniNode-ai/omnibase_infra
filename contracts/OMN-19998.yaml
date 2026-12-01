@@ -147,8 +147,8 @@ requirements:
   - id: req-omn19998-integration-lane-settings
     statement: 'The stability integration refresh reads the lane settings it needs (SLACK_CHANNEL_ID) from the lane store and exports them into the compose recreate, so consumer_flow_stall_alert_effect is not dropped by discovery.gate_manifest_on_required_secrets for lack of its channel; a name the store lacks refuses the refresh before any image is retagged, and nothing is generated or written to the store.'
     acceptance:
-      - id: AC56
-        statement: 'AC56: the recreate exports the store value over any raw operator-file value, the host hands the store settings to the recreate and refuses before a docker call when the store lacks a name, and the store read never writes -- falsifier: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov'
+      - id: AC57
+        statement: 'AC57: the recreate exports the store value over any raw operator-file value, the host hands the store settings to the recreate and refuses before a docker call when the store lacks a name, and the store read never writes -- falsifier: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1657,4 +1657,4 @@ dod_evidence:
         check_value: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov
         cwd: .
     binds_ac:
-      - AC56
+      - AC57
