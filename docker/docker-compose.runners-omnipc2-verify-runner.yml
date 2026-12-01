@@ -78,6 +78,15 @@ services:
     pids_limit: 2048
     environment:
       RUNNER_LABELS: self-hosted,omnibase-verify,host-202,linux,x64,arch-amd64
+      # OMN-19998: every runner of the omnibase-verify class holds the stability
+      # Infisical machine identity, because LAB_PROBE_RUNS_ON_JSON places the chain
+      # canary, C16 and C28 on the class, not on one host (OMN-19812 named only the
+      # first three members). Names only; the values come from the deployed .env
+      # beside this file, in the default form so an unset name stays empty.
+      INFISICAL_ADDR: ${INFISICAL_ADDR:-}
+      INFISICAL_PROJECT_ID: ${INFISICAL_PROJECT_ID:-}
+      INFISICAL_CLIENT_ID: ${INFISICAL_CLIENT_ID:-}
+      INFISICAL_CLIENT_SECRET: ${INFISICAL_CLIENT_SECRET:-}
       RUNNER_NAME: omnipc2-verify-runner-1
       GITHUB_ORG_URL: https://github.com/OmniNode-ai
       RUNNER_TOKEN: ${OMNIPC2_VERIFY_RUNNER_TOKEN:-}
@@ -91,8 +100,8 @@ services:
       - ./runners:/opt/onex-runner-hooks:ro
       # OMN-19070: the disk-admission self-pause marker directory every runner
       # running the job-started hook mounts.
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - omnipc2-verify-runner-1-creds:/home/runner/.runner-creds
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - verify-runner-second-host-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
     extra_hosts:
       - "host.docker.internal:host-gateway"
     group_add:
@@ -109,4 +118,4 @@ services:
         max-size: "10m"
         max-file: "3"
 volumes:
-  omnipc2-verify-runner-1-creds:
+  verify-runner-second-host-creds:

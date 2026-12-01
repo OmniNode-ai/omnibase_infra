@@ -134,6 +134,11 @@ requirements:
     acceptance:
       - id: AC53
         statement: 'AC53: the h051 ephemeral compose carries the persistent pool''s RUNNER_LABELS, limits and image, registers every runner ephemeral with no _work or credential mount and no in-place restart, and deploy-runners.sh --ephemeral targets its <prefix>-eph-N services while the persistent mode stays unchanged -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-verify-class-infisical-identity
+    statement: Every runner that carries the omnibase-verify label passes the four Infisical identity names to its container, because the scheduled stability probes are placed on the class and a runner without the names fails the credential fetch step before any request.
+    acceptance:
+      - id: AC54
+        statement: 'AC54: every service in every runners compose file whose RUNNER_LABELS name omnibase-verify passes INFISICAL_ADDR, INFISICAL_PROJECT_ID, INFISICAL_CLIENT_ID and INFISICAL_CLIENT_SECRET in the default form -- falsifier: uv run pytest tests/ci/test_every_verify_class_runner_infisical_names_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1616,3 +1621,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-verify-class-infisical-identity
+    description: The fourth verify runner and the three arm64 verify-class runners (air, mini, studio) carry the omnibase-verify label but passed none of the four Infisical names, so chain-canary runs 46498517151 and 46539266261 and a dispatched C16 run, placed on the fourth verify runner, failed at the credential fetch step. The new test discovers every verify-class service across the runners compose files and fails on the merge base for four of them.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_every_verify_class_runner_infisical_names_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC54
