@@ -134,6 +134,11 @@ requirements:
     acceptance:
       - id: AC53
         statement: 'AC53: the h051 ephemeral compose carries the persistent pool''s RUNNER_LABELS, limits and image, registers every runner ephemeral with no _work or credential mount and no in-place restart, and deploy-runners.sh --ephemeral targets its <prefix>-eph-N services while the persistent mode stays unchanged -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-stability-sasl-store-from-overlay
+    statement: 'Operator RULING 2026-11-29T00:24:56Z (settings live in the store; an overlay only bootstraps where the store is): a stability deploy job addresses the broker SASL store from the overlay home''s runtime_lane_env env for the stability lane, not from the deploy host''s operator env file, so stability deploy jobs stop failing at compose_gen with STABILITY_SASL_RENDER_FAILED.'
+    acceptance:
+      - id: AC54
+        statement: 'AC54: render_missing passes the overlay home''s stability lane store location to the store builder over an operator env that holds only the write identity, and refuses any other key in that lane env -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1616,3 +1621,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-stability-sasl-store-from-overlay
+    description: The recorded stability deploy failures (2026-11-30T20:00:22Z, 23:48:54Z, 2026-12-01T00:17:40Z, 01:13:44Z) had an operator env with the write identity and no store location while the overlay home declared it. The tests build that operator env and an overlay clone at origin/main and fail on the merge base, where the store builder gets no location.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py scripts/deploy-agent/tests/unit/test_stability_sasl_env_compose_omn24562.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC54
