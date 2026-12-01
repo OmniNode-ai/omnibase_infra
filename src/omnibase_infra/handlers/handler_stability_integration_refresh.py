@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import http.client
 import json
-import os
 import shlex
 import shutil
 import subprocess
@@ -202,6 +201,7 @@ class DockerStabilityIntegrationHost:
         lane_declaration_dir: Path,
         lane_overlay_dir: Path,
         lane_settings: Callable[[], Mapping[str, str]],
+        base_env: Mapping[str, str],
     ) -> None:
         # The lane declaration's folders are injected, never guessed: the lane
         # compose files refuse a recreate that names neither.
@@ -210,6 +210,8 @@ class DockerStabilityIntegrationHost:
         self._operator_env = operator_env_file
         # Reads the lane's store-held settings (OMN-19998); injected by the composition root.
         self._read_lane_settings = lane_settings
+        # The process environment the recreate script inherits; injected, never read here.
+        self._base_env = base_env
         self._health_timeout = health_timeout_seconds
         self._registry_root = registry_root
         self._infra = infra_checkout
@@ -411,7 +413,7 @@ class DockerStabilityIntegrationHost:
         files = labels["com.docker.compose.project.config_files"].split(",")
         file_args = [arg for path in files for arg in ("-f", path)]
         recreate_env = {
-            **os.environ,
+            **self._base_env,
             "ONEX_LANE_SETTING_NAMES": " ".join(sorted(settings)),
             **{f"ONEX_LANE_SETTING_{k}": v for k, v in settings.items()},
         }

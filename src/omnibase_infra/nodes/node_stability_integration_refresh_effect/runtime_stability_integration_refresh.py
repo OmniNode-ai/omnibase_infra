@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -88,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         lane_declaration_dir=args.lane_declaration_dir,
         lane_overlay_dir=args.lane_declaration_dir / "lane-overlays",
         lane_settings=lane_settings_reader(args.operator_env_file),
+        base_env=os.environ,
     )
     container = asyncio.run(bootstrap_container(host))
     result = container.get_service(HandlerStabilityIntegrationRefresh).handle(request)
