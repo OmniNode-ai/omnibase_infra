@@ -1,0 +1,56 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26780"
+title: "Infra MCP consumers read the typed tools list from node announcements"
+summary: "omnibase_infra reads the contract mcp block through omnibase_core's typed model (expose plus a tools list, one entry per operation) in the adapter's contract discovery, the server lifecycle's local discovery, the registry discovery and the node capabilities model. A node whose contract carries no mcp block exposes no tools and raises no error."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn26780-typed-tools-list"
+    statement: "Every infra consumer of the contract mcp block reads expose plus a tools list and exposes one tool per entry; a node with no mcp block exposes no tools and raises no error."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: the infra MCP consumer reads a node's typed tools list from its announcement and exposes those tools -- falsifier: uv run pytest tests -q -k typed_tools_list fails at the merge base and passes on the change"
+      - id: "AC2"
+        statement: "AC2: a node whose announcement carries no mcp block exposes no tools and raises no error -- falsifier: uv run pytest tests -q -k no_mcp_block fails at the merge base or passes only on the change"
+evidence_requirements:
+  - kind: "tests"
+    description: "The adapter, lifecycle, discovery and shipped-declaration tests pass at the head."
+    command: "uv run --frozen pytest tests/unit/handlers/mcp/test_adapter_onex_to_mcp.py tests/unit/handlers/mcp/test_shipped_mcp_declarations_omn15920.py tests/unit/services/mcp/test_mcp_server_lifecycle.py -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn26780-ac1-typed-tools-list"
+    description: "A two-entry mcp block yields one tool per entry in the adapter."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/handlers/mcp/test_adapter_onex_to_mcp.py -k typed_tools_list -q"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn26780-ac1-pushed-emitter-entry"
+    description: "Deploy-scope probe, hosted-runnable. The pushed head's wrapper contract emitter builds the mcp tools list from ModelMCPWrapperToolEntry; read through the GitHub contents API at the exact head."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/services/mcp/service_mcp_wrapper_contract_emitter.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -cF ModelMCPWrapperToolEntry"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn26780-ac2-no-mcp-block"
+    description: "A contract with no mcp block exposes no tools and raises no error."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/handlers/mcp/test_adapter_onex_to_mcp.py -k no_mcp_block -q"
+        cwd: "."
+    binds_ac: ["AC2"]
+  - id: "dod-omn26780-ac1-runtime-mount-lists"
+    description: "The runtime catalog entry sets the /mcp mount's host and origin lists, so the runtime boots with the mount."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_mcp_mount_settings_omn15920.py -q"
+        cwd: "."
+    binds_ac: ["AC1"]
