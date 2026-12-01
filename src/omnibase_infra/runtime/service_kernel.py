@@ -147,6 +147,7 @@ from omnibase_infra.handlers import boot_readiness_checks
 from omnibase_infra.handlers import lazy_start_boot_split as lazy
 from omnibase_infra.handlers import topic_migration_dependencies as tmd
 from omnibase_infra.handlers.boot_topic_provisioning import auto_create_missing_topics
+from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
 from omnibase_infra.handlers.handler_package_announcer import (
     build_registered_events,
@@ -253,7 +254,6 @@ from omnibase_infra.services.service_llm_endpoint_health import (
     ServiceLlmEndpointHealth,
 )
 from omnibase_infra.topics import (
-    SUFFIX_CONTRACT_DEREGISTERED,
     SUFFIX_CONTRACT_REGISTERED,
     SUFFIX_NODE_HEARTBEAT,
     SUFFIX_RUNTIME_ERROR,
@@ -5013,9 +5013,12 @@ async def bootstrap() -> int:
                         SUFFIX_CONTRACT_REGISTERED,
                         correlation_id=correlation_id,
                     )
-                    contract_deregistered_topic = topic_resolver.resolve(
-                        SUFFIX_CONTRACT_DEREGISTERED,
-                        correlation_id=correlation_id,
+                    # OMN-19998: the topic the core mixin publishes. It has four
+                    # segments, so TopicResolver (five-segment check) cannot
+                    # resolve it; the resolver is pass-through here (no trust
+                    # domain), so the mixin's own string is the topic.
+                    contract_deregistered_topic = await provision_deregistered_topic(
+                        topic_provisioner, correlation_id
                     )
                     node_heartbeat_topic = topic_resolver.resolve(
                         SUFFIX_NODE_HEARTBEAT,

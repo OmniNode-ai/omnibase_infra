@@ -549,3 +549,35 @@ def test_the_recorded_gateway_refusal_reaches_the_probe_record(
     assert submitted.submit_status == recorded["status"]
     assert submitted.error is not None
     assert recorded["body"]["code"] in submitted.error
+
+
+@pytest.mark.unit
+def test_a_failed_healthy_run_records_its_receipt_failure_class_and_code() -> None:
+    """OMN-26566 AC1: a red C16 must name why the healthy run failed.
+
+    The dying arm already records its typed cause; the healthy arm dropped it,
+    so a failed healthy receipt read only ``status='failed'`` and the stage that
+    refused stayed unmeasured.
+    """
+    payload = _load()
+    healthy = payload["observations"]["healthy"]
+    healthy["receipt"] = {
+        "status": "failed",
+        "terminal_failure_class": "PublisherMalformedError",
+        "terminal_failure_code": "ONEX_CORE_345_ENVELOPE_VALIDATION_FAILED",
+    }
+    healthy["status"] = {"status": "failed"}
+    record = probe.grade(probe.observations_from_replay(payload))
+    by_probe = {r.probe: r for r in record.results}
+    for name in ("R-DELEG-11", "R-DELEG-12"):
+        result = by_probe[name]
+        assert result.outcome == "SKIP"
+        assert (
+            result.evidence["healthy.terminal_failure_class"]
+            == "PublisherMalformedError"
+        )
+        assert (
+            result.evidence["healthy.terminal_failure_code"]
+            == "ONEX_CORE_345_ENVELOPE_VALIDATION_FAILED"
+        )
+    assert record.verdict == "fail"

@@ -51,6 +51,7 @@ def _reading(container_id: str, started_at: datetime) -> ModelDevContainerReadin
     return ModelDevContainerReading(
         container="omninode-runtime",
         container_digest=container_id,
+        created_at=started_at,
         started_at=started_at,
         restart_count=0,
         exit_code=0,

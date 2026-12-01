@@ -215,11 +215,6 @@ def _status_of(body: Mapping[str, Any] | None) -> str | None:
     return _text(body.get("status")) if body is not None else None
 
 
-def _payload_of(envelope: Mapping[str, Any]) -> Mapping[str, Any]:
-    payload = envelope.get("payload")
-    return payload if isinstance(payload, Mapping) else {}
-
-
 def _accepted_model(terminal: Mapping[str, Any]) -> Any:
     attempts = terminal.get("attempts")
     if not isinstance(attempts, list):
@@ -473,6 +468,10 @@ def grade(observations: Observations) -> Record:
         grade_identity(observations.healthy, observations.healthy_terminal),
         grade_typed_death(observations.dying),
     ]
+    # OMN-26566: a failed healthy receipt's typed cause rides on both healthy probes.
+    rc = observations.healthy.receipt or {}
+    for r in results[:2]:
+        r.evidence |= {f"healthy.{k}": v for k, v in rc.items() if "_failure_" in k}
     graded = tuple(r.probe for r in results)
     if graded != PROBES:  # pragma: no cover - a structural invariant
         raise AssertionError(f"graded {graded}, the criterion names {PROBES}")

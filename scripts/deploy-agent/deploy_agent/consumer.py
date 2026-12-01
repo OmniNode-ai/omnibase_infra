@@ -88,13 +88,11 @@ from deploy_agent.events import (
     ModelRejectionNotice,
     Scope,
 )
+from deploy_agent.executor import load_dev_boot_guard
 from deploy_agent.host_slot import HostSlot
 from deploy_agent.job_state import JobStore
 from deploy_agent.kafka_config import ModelDeployAgentKafkaConfig
-from deploy_agent.lane_policy import (
-    LaneNotAllowedError,
-    assert_lane_allowed,
-)
+from deploy_agent.lane_policy import LaneNotAllowedError, assert_lane_allowed
 from deploy_agent.lineage_fence import (
     GitRefResolver,
     ModelRunningBuild,
@@ -215,22 +213,18 @@ class UndecodableValue:
 
 def deserialize_command_value(raw: bytes) -> Any:
     """Decode one command record, returning a marker rather than raising."""
+
+    def undecodable(error: str) -> UndecodableValue:
+        return UndecodableValue(error, repr(raw[:RAW_PREVIEW_BYTES]), len(raw))
+
     try:
         decoded = json.loads(raw.decode("utf-8"))
     except Exception as exc:  # noqa: BLE001 — any decode failure is one class here
-        return UndecodableValue(
-            error=f"{type(exc).__name__}: {exc}",
-            raw_preview=repr(raw[:RAW_PREVIEW_BYTES]),
-            raw_bytes=len(raw),
-        )
+        return undecodable(f"{type(exc).__name__}: {exc}")
     if not isinstance(decoded, dict):
-        return UndecodableValue(
-            error=(
-                "command payload decoded to "
-                f"{type(decoded).__name__}, expected a JSON object"
-            ),
-            raw_preview=repr(raw[:RAW_PREVIEW_BYTES]),
-            raw_bytes=len(raw),
+        return undecodable(
+            f"command payload decoded to {type(decoded).__name__}, "
+            "expected a JSON object"
         )
     return decoded
 
@@ -563,9 +557,7 @@ class DeployConsumer:
             try:
                 self.on_rejected(
                     ModelRejectionNotice(
-                        reason=reason,
-                        correlation_id=correlation_id,
-                        scope=scope,
+                        reason=reason, correlation_id=correlation_id, scope=scope
                     )
                 )
             except Exception as exc:  # noqa: BLE001 — boundary: refusal still stands
@@ -610,6 +602,11 @@ class DeployConsumer:
                 EnumRejectionReason.INVALID_SIGNATURE, raw=payload
             )
 
+        # Step 2a: a signed code-ref pin command (OMN-19998) loads or releases a named
+        # PR head in this agent and runs no job.
+        if payload.get("command") == "code_ref_pin":
+            return self._apply_pin_command(msg, payload, replay_from)
+
         # Step 3: Validate payload. The signature is transport metadata, not
         # part of the command contract itself.
         try:
@@ -623,10 +620,7 @@ class DeployConsumer:
             # the trigger script published `reason` and omitted `runtime_lane`
             # for weeks and the only trace was a warning line.
             self._quarantine_record(
-                msg,
-                reason="invalid_payload",
-                detail=str(e),
-                raw_preview=None,
+                msg, reason="invalid_payload", detail=str(e), raw_preview=None
             )
             self._commit_through(msg, replay_from=replay_from)
             return None, self._reject(EnumRejectionReason.INVALID_PAYLOAD, raw=payload)
@@ -737,9 +731,7 @@ class DeployConsumer:
                 "Superseding %s: %s", cmd.correlation_id, lineage.journal_line()
             )
             self.job_store.record_superseded_by_running_build(
-                cmd.correlation_id,
-                command=self._command_payload(msg),
-                lineage=lineage,
+                cmd.correlation_id, command=self._command_payload(msg), lineage=lineage
             )
             self._commit_through(msg, replay_from=replay_from)
             return None, self._reject(
@@ -866,6 +858,23 @@ class DeployConsumer:
             len(superseded_ids),
         )
         return runner_cmd, None
+
+    def _apply_pin_command(
+        self, msg: Any, payload: dict[str, Any], replay_from: Any
+    ) -> tuple[None, str | None]:
+        """Apply a pin command at this boundary, then self-update (OMN-19998).
+
+        The offset is committed BEFORE the self-update, which may replace the process
+        image, so the command is never replayed onto the head it loaded.
+        """
+        pins = load_dev_boot_guard("handler_dev_lane_code_ref_pin")
+        busy = self.job_store.has_active_job()
+        reason = pins.apply_pin_command(payload, self.allowed_lanes, busy, os.environ)
+        self._commit_through(msg, replay_from=replay_from)
+        if reason:
+            return None, self._reject(EnumRejectionReason(reason), raw=payload)
+        self.self_update_hook(lambda: None)
+        return None, None
 
     def _lineage_decision(
         self, cmd: ModelRebuildRequested, msg: Any
@@ -1439,12 +1448,7 @@ class DeployConsumer:
         return "undecodable_fetch"
 
     def _quarantine_record(
-        self,
-        msg: Any,
-        *,
-        reason: str,
-        detail: str,
-        raw_preview: str | None,
+        self, msg: Any, *, reason: str, detail: str, raw_preview: str | None
     ) -> None:
         """Record one permanently-unprocessable message before committing past it."""
         record = {
