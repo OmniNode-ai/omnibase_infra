@@ -1608,6 +1608,42 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-verify-label-infisical-identity
+    description: Every runner carrying the omnibase-verify label passes the four INFISICAL_* names, so the chain canary job has a stability identity on whichever verify host it lands. The test fails on the merge base for the four services in the four verify compose files (air, mini, studio, verify-runner) that pass none of them, and the twelve lines with a literal runner-home path in those files now use the runner-home variable the other compose files use.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_verify_label_infisical_identity_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-host-row-declares-compose-svc
+    description: deploy-runners.sh reads the compose file and the compose service prefix from the runner host row and falls back to the names it derives from the runner name prefix. The verify host row declares service prefix verify-runner, so a dry run of the host deploy names the service verify-runner-1 while the runner keeps its registered name. The test fails on the merge base script, which names the service after the runner prefix.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_deploy_runners_declared_compose_service_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-roll-reads-declared-compose-svc
+    description: The runner image roll reads the compose file and compose service prefix from the same runner host row deploy-runners.sh reads, so a rolling dry run of the verify host with only the verify runner plans that runner instead of refusing that the compose services disagree with the declared pool. The test fails on the previous head, whose roll required service names equal to the runner names, and a compose with a foreign service name is still refused.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_runner_image_roll_declared_service_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-roll-syncs-and-survives-rename
+    description: The secondary rolling path syncs the declared Compose file and the hooks it mounts to the host before it reads the host's Compose, stages build inputs as one tar stream with a presence check and returns the build's own last lines with a nonzero exit, and sets the previous container aside by rename at the recreate (restoring it if the up fails) and removes it only after the new container reads back online. A dry run names the files it would sync. The test fails on the previous head, which synced nothing, refused a container carrying the pre-rename service label, and reported only the exit code.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_runner_image_roll_sync_rename_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
   - id: dod-omn19998-h051-ephemeral-pool
     description: The h051 ephemeral pool compose keeps the persistent pool's labels and limits, registers one-job runners with no persistent job folder, and deploy-runners.sh --ephemeral targets them. The tests fail on the merge base, which has neither the compose nor the flag.
     source: manual

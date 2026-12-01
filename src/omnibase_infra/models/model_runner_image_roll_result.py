@@ -11,5 +11,7 @@ class ModelRunnerImageRollResult(BaseModel):
     success: bool
     image: str = ""
     planned: tuple[str, ...] = ()
+    # OMN-19998: repo-relative files the roll syncs to the host before it reads the host's Compose (dry run: would sync).
+    synced: tuple[str, ...] = ()
     recreated: tuple[str, ...] = ()
     error_message: str | None = None
