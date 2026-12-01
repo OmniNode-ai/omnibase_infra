@@ -144,6 +144,11 @@ requirements:
     acceptance:
       - id: AC55
         statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-stability-sasl-store-from-overlay
+    statement: 'Operator RULING 2026-11-29T00:24:56Z (settings live in the store; an overlay only bootstraps where the store is): a stability deploy job addresses the broker SASL store from the overlay home''s runtime_lane_env env for the stability lane, not from the deploy host''s operator env file, so stability deploy jobs stop failing at compose_gen with STABILITY_SASL_RENDER_FAILED.'
+    acceptance:
+      - id: AC56
+        statement: 'AC56: render_missing passes the overlay home''s stability lane store location to the store builder over an operator env that holds only the write identity, and refuses any other key in that lane env -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1608,6 +1613,42 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-verify-label-infisical-identity
+    description: Every runner carrying the omnibase-verify label passes the four INFISICAL_* names, so the chain canary job has a stability identity on whichever verify host it lands. The test fails on the merge base for the four services in the four verify compose files (air, mini, studio, verify-runner) that pass none of them, and the twelve lines with a literal runner-home path in those files now use the runner-home variable the other compose files use.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_verify_label_infisical_identity_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-host-row-declares-compose-svc
+    description: deploy-runners.sh reads the compose file and the compose service prefix from the runner host row and falls back to the names it derives from the runner name prefix. The verify host row declares service prefix verify-runner, so a dry run of the host deploy names the service verify-runner-1 while the runner keeps its registered name. The test fails on the merge base script, which names the service after the runner prefix.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_deploy_runners_declared_compose_service_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-roll-reads-declared-compose-svc
+    description: The runner image roll reads the compose file and compose service prefix from the same runner host row deploy-runners.sh reads, so a rolling dry run of the verify host with only the verify runner plans that runner instead of refusing that the compose services disagree with the declared pool. The test fails on the previous head, whose roll required service names equal to the runner names, and a compose with a foreign service name is still refused.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_runner_image_roll_declared_service_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-roll-syncs-and-survives-rename
+    description: The secondary rolling path syncs the declared Compose file and the hooks it mounts to the host before it reads the host's Compose, stages build inputs as one tar stream with a presence check and returns the build's own last lines with a nonzero exit, and sets the previous container aside by rename at the recreate (restoring it if the up fails) and removes it only after the new container reads back online. A dry run names the files it would sync. The test fails on the previous head, which synced nothing, refused a container carrying the pre-rename service label, and reported only the exit code.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_runner_image_roll_sync_rename_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
   - id: dod-omn19998-h051-ephemeral-pool
     description: The h051 ephemeral pool compose keeps the persistent pool's labels and limits, registers one-job runners with no persistent job folder, and deploy-runners.sh --ephemeral targets them. The tests fail on the merge base, which has neither the compose nor the flag.
     source: manual
@@ -1644,3 +1685,15 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC55
+  - id: dod-omn19998-stability-sasl-store-from-overlay
+    description: The recorded stability deploy failures (2026-11-30T20:00:22Z, 23:48:54Z, 2026-12-01T00:17:40Z, 01:13:44Z) had an operator env with the write identity and no store location while the overlay home declared it. The tests build that operator env and an overlay clone at origin/main and fail on the merge base, where the store builder gets no location.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py scripts/deploy-agent/tests/unit/test_stability_sasl_env_compose_omn24562.py -q -n 0 --no-cov
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_stability_sasl_store_location_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC56
