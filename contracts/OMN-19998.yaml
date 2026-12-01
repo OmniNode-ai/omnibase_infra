@@ -144,6 +144,11 @@ requirements:
     acceptance:
       - id: AC55
         statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-queue-test-shape
+    statement: Two unit and CI tests no longer fail a merge group for a change in another pull request in it - the broker topology fake reads the rpk user from either argv shape, and the OMN-19998 label test derives the declared set from the contract.
+    acceptance:
+      - id: AC57
+        statement: 'AC57: test_omn18012_harness_runner_topology.py passes against the harness before and after the rpk password moved to stdin, and test_contract_retired_labels_omn19998.py passes on a contract that adds a criterion with no edit to the test -- falsifier: uv run pytest tests/unit/docker/test_omn18012_harness_runner_topology.py tests/ci/test_contract_retired_labels_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1644,3 +1649,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC55
+  - id: dod-omn19998-queue-test-shape
+    description: The topology fake and the label test no longer depend on the argv shape or the criterion set of a neighbouring pull request; run against the merge-group tree (password on stdin, AC56 declared) both pass, and the same tests failed there before this change.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/docker/test_omn18012_harness_runner_topology.py tests/ci/test_contract_retired_labels_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC57

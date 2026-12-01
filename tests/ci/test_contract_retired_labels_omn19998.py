@@ -21,7 +21,10 @@ import yaml
 pytestmark = pytest.mark.unit
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "OMN-19998.yaml"
-KEPT = {"AC1", "AC2", "AC3", "AC49", "AC50", "AC51", "AC52", "AC53", "AC54", "AC55"}
+# The criteria the contract has always declared. A floor, not the whole set: a pull request
+# that adds a criterion must not have to edit this file in lockstep, because two concurrent
+# pull requests then break each other in the merge queue (AC55/AC56, 2026-12-01).
+FLOOR = {"AC1", "AC2", "AC3", "AC49", "AC50", "AC51", "AC52", "AC53", "AC54", "AC55"}
 RETIRED = {
     "AC4",
     "AC5",
@@ -85,14 +88,29 @@ def declared_labels(contract: dict[str, Any]) -> set[str]:
     }
 
 
+def bound_labels(contract: dict[str, Any]) -> set[str]:
+    """Labels some evidence item binds, less the labels the contract retired."""
+    labels = {
+        str(label).upper()
+        for item in contract.get("dod_evidence", [])
+        for label in (item.get("binds_ac") or [])
+    }
+    return labels - retired_labels(contract)
+
+
 def test_the_contract_retires_the_contract_only_labels_and_still_declares_ac1_to_ac3_and_ac49_to_ac55() -> (
     None
 ):
     contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
     assert retired_labels(contract) >= RETIRED
     declared = declared_labels(contract)
-    assert declared == KEPT
+    assert declared >= FLOOR
     assert not declared & retired_labels(contract)
+
+
+def test_every_declared_criterion_is_bound_and_every_bound_label_is_declared() -> None:
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    assert declared_labels(contract) == bound_labels(contract)
 
 
 def test_every_retired_label_names_the_item_that_bound_it() -> None:
@@ -110,3 +128,17 @@ def test_control_a_contract_declaring_a_retired_label_is_caught() -> None:
         {"id": "AC4", "statement": "AC4: back again -- falsifier: none"}
     )
     assert declared_labels(contract) & retired_labels(contract) == {"AC4"}
+
+
+def test_control_a_criterion_no_evidence_binds_is_caught() -> None:
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    contract["requirements"][0]["acceptance"].append(
+        {"id": "AC9999", "statement": "AC9999: nothing binds this -- falsifier: none"}
+    )
+    assert declared_labels(contract) - bound_labels(contract) == {"AC9999"}
+
+
+def test_control_an_evidence_label_no_requirement_declares_is_caught() -> None:
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    contract["dod_evidence"][0].setdefault("binds_ac", []).append("AC9998")
+    assert bound_labels(contract) - declared_labels(contract) == {"AC9998"}
