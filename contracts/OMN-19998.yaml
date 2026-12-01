@@ -1599,3 +1599,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-host-row-declares-compose-svc
+    description: deploy-runners.sh reads the compose file and the compose service prefix from the runner host row and falls back to the names it derives from the runner name prefix. The verify host row declares service prefix verify-runner, so a dry run of the host deploy names the service verify-runner-1 while the runner keeps its registered name. The test fails on the merge base script, which names the service after the runner prefix.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_deploy_runners_declared_compose_service_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52

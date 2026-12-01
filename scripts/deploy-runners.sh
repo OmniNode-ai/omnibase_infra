@@ -377,6 +377,11 @@ RUNNER_GROUP="$(runner_config_field runner_group)"
 RUNNER_NAME_PREFIX="$(runner_config_field runner_name_prefix)"
 RUNNER_COUNT="$(runner_config_field expected_count)"
 COMPOSE_FILE="docker/docker-compose.runners.yml"
+# OMN-19998: compose service names are `<COMPOSE_SERVICE_PREFIX>-<N>`. They equal
+# the runner and container names (`<RUNNER_NAME_PREFIX>-<N>`) unless the host row
+# declares `compose_service_prefix`, so a service can take a host-neutral name
+# while the registered runner keeps the name it registered under.
+COMPOSE_SERVICE_PREFIX="${RUNNER_NAME_PREFIX}"
 POLL_MAX_SECONDS=300
 POLL_INTERVAL_SECONDS=15
 
@@ -569,7 +574,10 @@ if [[ -n "${TARGET_HOST}" && "${TARGET_HOST}" != "${RUNNER_HOST}" ]]; then
     # Each non-primary host brings its own compose file. The primary host's
     # file hand-writes 60 literal service blocks bound to its own container
     # names, so reusing it on a second host would collide on every one of them.
-    COMPOSE_FILE="docker/docker-compose.runners-${RUNNER_NAME_PREFIX}.yml"
+    # OMN-19998: a host row (never a pool) may declare `compose_file` and
+    # `compose_service_prefix`; an undeclared field keeps the derived name.
+    COMPOSE_FILE="docker/$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_file) 2>/dev/null || echo "docker-compose.runners-${RUNNER_NAME_PREFIX}.yml")"
+    COMPOSE_SERVICE_PREFIX="$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_service_prefix) 2>/dev/null || echo "${RUNNER_NAME_PREFIX}")"
     [[ -f "${COMPOSE_FILE}" ]] || {
         echo "[deploy-runners] ERROR: host ${RUNNER_HOST} declares prefix ${RUNNER_NAME_PREFIX} but ${COMPOSE_FILE} does not exist" >&2
         exit 1
@@ -698,7 +706,7 @@ _runner_cache_key_for_service() {
     local name="${1}"
     local compose_cmd="docker compose -f ${RUNNER_HOST_DIR}/docker/docker-compose.runners.yml -f ${RUNNER_HOST_DIR}/docker/docker-compose.model-review-canary.yml"
     local rendered labels org
-    rendered=$(ssh "${RUNNER_HOST}" "${compose_cmd} config ${name} 2>/dev/null") || return 1
+    rendered=$(ssh "${RUNNER_HOST}" "${compose_cmd} config ${COMPOSE_SERVICE_PREFIX}-${name##*-} 2>/dev/null") || return 1
     labels=$(printf '%s\n' "${rendered}" | awk -F': ' '/^[[:space:]]*RUNNER_LABELS:/ {print $2; exit}')
     org=$(printf '%s\n' "${rendered}" | awk -F': ' '/^[[:space:]]*GITHUB_ORG_URL:/ {print $2; exit}')
     [[ -n "${labels}" && -n "${org}" ]] || return 1
@@ -1368,7 +1376,7 @@ validate_add_services() {
     local declared name
     declared="$(declared_compose_services)"
     for name in ${ADD_SERVICES}; do
-        if [[ "${name}" =~ ^${RUNNER_NAME_PREFIX}-[0-9]+$ ]]; then
+        if [[ "${name}" =~ ^${COMPOSE_SERVICE_PREFIX}-[0-9]+$ ]]; then
             err "--add refuses the general-pool service '${name}'. General-pool runners belong to the default path and to --rolling, which bracket a recreate with the toolcache seeding and the two-signal busy check --add has neither of. Use --rolling --only=${name}."
         fi
         if ! printf '%s\n' "${declared}" | grep -qx "${name}"; then
@@ -1531,12 +1539,12 @@ fleet_services() {
     # `seq 1 ${RUNNER_COUNT}` would silently invent service names if the two
     # ever disagreed; this fails closed instead.
     local names
-    names=$(grep -E "^  ${RUNNER_NAME_PREFIX}-[0-9]+:$" "${REPO_ROOT}/${COMPOSE_FILE}" \
+    names=$(grep -E "^  ${COMPOSE_SERVICE_PREFIX}-[0-9]+:$" "${REPO_ROOT}/${COMPOSE_FILE}" \
         | tr -d ' :' || true)
     local count
     count=$(printf '%s\n' "${names}" | grep -c . || true)
     if [[ "${count}" -ne "${RUNNER_COUNT}" ]]; then
-        err "compose declares ${count} ${RUNNER_NAME_PREFIX}-N services but config/runner_fleet.yaml expects ${RUNNER_COUNT}; refusing to roll against a disagreeing fleet definition."
+        err "compose declares ${count} ${COMPOSE_SERVICE_PREFIX}-N services but config/runner_fleet.yaml expects ${RUNNER_COUNT}; refusing to roll against a disagreeing fleet definition."
     fi
     printf '%s\n' "${names}"
 }
@@ -2033,7 +2041,6 @@ secondary_registry_states() {
 # failure in here exits through errexit or through err.
 secondary_deploy() {
     log "=== Secondary-host stand-up: ${RUNNER_NAME_PREFIX} on ${RUNNER_HOST} ==="
-    [[ -f "${REPO_ROOT}/${COMPOSE_FILE}" ]] || err "missing ${COMPOSE_FILE}"
     local token_vars
     token_vars=$(relabel_token_vars)
     [[ -n "${token_vars}" ]] || err "${COMPOSE_FILE} reads no RUNNER_TOKEN variable; refusing to create runners that cannot register."
@@ -2107,7 +2114,7 @@ secondary_deploy() {
             handle=\$(cat)
             if [ -z \"\${handle}\" ]; then echo '[deploy-runners] no registration token arrived on stdin' >&2; exit 64; fi
             ${exports}
-            ${compose_cmd} up -d ${flags} ${name}
+            ${compose_cmd} up -d ${flags} ${COMPOSE_SERVICE_PREFIX}-${name##*-}
         " "${SECONDARY_PATH_PREAMBLE} " || err "compose up failed for ${name} on ${RUNNER_HOST}"
     done <<< "${states}"
 
@@ -2249,7 +2256,7 @@ relabel_rendered_labels() {
     for v in $(relabel_token_vars); do
         exports="${exports} export ${v}=preflight;"
     done
-    relabel_remote "${exports} $(relabel_compose_cmd) config ${name} 2>/dev/null" |
+    relabel_remote "${exports} $(relabel_compose_cmd) config ${COMPOSE_SERVICE_PREFIX}-${name##*-} 2>/dev/null" |
         awk -F': ' '/^[[:space:]]*RUNNER_LABELS:/ { gsub(/["[:space:]]/, "", $2); print tolower($2); exit }'
 }
 
@@ -2323,7 +2330,7 @@ relabel_recreate() {
             if [ \"\$($(relabel_job_log_probe "${name}"))\" = busy ]; then exit 42; fi
         fi
         docker stop -t 30 ${name}
-        ${compose_cmd} up -d --force-recreate --no-deps --no-build --pull never ${name}
+        ${compose_cmd} up -d --force-recreate --no-deps --no-build --pull never ${COMPOSE_SERVICE_PREFIX}-${name##*-}
     "
 }
 
@@ -2335,7 +2342,7 @@ relabel_require_image() {
     for v in $(relabel_token_vars); do
         exports="${exports} export ${v}=preflight;"
     done
-    image=$(relabel_remote "${exports} $(relabel_compose_cmd) config ${name} 2>/dev/null" |
+    image=$(relabel_remote "${exports} $(relabel_compose_cmd) config ${COMPOSE_SERVICE_PREFIX}-${name##*-} 2>/dev/null" |
         awk '/^[[:space:]]*image:/ { print $2; exit }') || image=""
     [[ -n "${image}" ]] || err "could not read the image ${name} would start from the host's compose."
     relabel_remote "docker image inspect ${image} >/dev/null 2>&1" ||
@@ -2436,7 +2443,6 @@ relabel_roll() {
     [[ "${RELABEL_LABEL}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || err "--relabel label '${RELABEL_LABEL}' is not a plain label name."
     [[ "${RELABEL_DRAIN_TIMEOUT_SECONDS}" =~ ^[0-9]+$ ]] || err "--drain-timeout must be a whole number of seconds."
     [[ "${ROLL_LIMIT}" =~ ^[0-9]+$ ]] || err "--limit must be a whole number."
-    [[ -f "${REPO_ROOT}/${COMPOSE_FILE}" ]] || err "missing ${COMPOSE_FILE}"
 
     local supplied_token="${DEPLOY_RUNNER_TOKEN:-}"
     if [[ -n "${TOKEN_FILE}" ]]; then
