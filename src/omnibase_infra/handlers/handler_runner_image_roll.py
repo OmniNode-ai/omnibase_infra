@@ -96,6 +96,42 @@ class RunnerUncertainRecreateError(RunnerRollError):
     """The remote recreate may still be running."""
 
 
+def _declared_layout(host: ModelRunnerFleetHost, prefix: str) -> tuple[str, str]:
+    """OMN-19998: the compose file and service prefix the fleet file declares for a pool.
+
+    Only the host row's own pool may declare them (``compose_file`` and ``compose_service_prefix``), the same two
+    fields ``deploy-runners.sh`` reads; any other pool, or an undeclared field, keeps the names derived from the
+    runner name prefix. The runner and container keep their registered name either way.
+    """
+    if prefix != host.runner_name_prefix:
+        return f"docker-compose.runners-{prefix}.yml", prefix
+    return (
+        host.compose_file or f"docker-compose.runners-{prefix}.yml",
+        host.compose_service_prefix or prefix,
+    )
+
+
+def _service(runner: str, prefix: str, service_prefix: str) -> str:
+    """The compose service of a runner: ``<prefix>-<N>`` becomes ``<service_prefix>-<N>``."""
+    return service_prefix + runner.removeprefix(prefix)
+
+
+def _archive(root: Path, members: tuple[str, ...]) -> bytes:
+    """The members as one tar stream, built here so neither end needs a particular rsync."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for member in members:
+            path = root / member
+            if not path.is_file() or path.is_symlink():
+                raise RunnerRollError(f"Declared input is missing: {member}.")
+            info = archive.gettarinfo(str(path), arcname=member)
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            with path.open("rb") as handle:
+                archive.addfile(info, handle)
+    return buffer.getvalue()
+
+
 class HandlerRunnerImageRoll:
     """Plan the pool locally, then recreate only verified idle pool members."""
 
@@ -167,32 +203,12 @@ class HandlerRunnerImageRoll:
         return token
 
     @staticmethod
-    def _declared_layout(host: ModelRunnerFleetHost, prefix: str) -> tuple[str, str]:
-        """OMN-19998: the compose file and service prefix the fleet file declares for a pool.
-
-        Only the host row's own pool may declare them (``compose_file`` and ``compose_service_prefix``), the same two
-        fields ``deploy-runners.sh`` reads; any other pool, or an undeclared field, keeps the names derived from the
-        runner name prefix. The runner and container keep their registered name either way.
-        """
-        if prefix != host.runner_name_prefix:
-            return f"docker-compose.runners-{prefix}.yml", prefix
-        return (
-            host.compose_file or f"docker-compose.runners-{prefix}.yml",
-            host.compose_service_prefix or prefix,
-        )
-
-    @staticmethod
-    def _service(runner: str, prefix: str, service_prefix: str) -> str:
-        """The compose service of a runner: ``<prefix>-<N>`` becomes ``<service_prefix>-<N>``."""
-        return service_prefix + runner.removeprefix(prefix)
-
-    @staticmethod
     def _layout(request: ModelRunnerImageRollRequest) -> tuple[str, str]:
         fleet = load_runner_fleet_config(request.fleet_config)
         host = next((h for h in fleet.hosts if h.host == request.host), None)
         if host is None:
             raise RunnerRollError("Image roll requires a declared secondary host.")
-        return HandlerRunnerImageRoll._declared_layout(host, request.prefix)
+        return _declared_layout(host, request.prefix)
 
     @staticmethod
     def _pool_plan(
@@ -217,17 +233,14 @@ class HandlerRunnerImageRoll:
             raise RunnerRollError(
                 "--only must name a service in the selected host's declared pool."
             )
-        compose_file, service_prefix = HandlerRunnerImageRoll._declared_layout(
-            host, request.prefix
-        )
+        compose_file, service_prefix = _declared_layout(host, request.prefix)
         source = (request.repo_root / "docker" / compose_file).read_text()
         declaration: object = yaml.safe_load(source)
         services: object = (
             declaration.get("services") if isinstance(declaration, dict) else None
         )
         declared_services = {
-            HandlerRunnerImageRoll._service(target, request.prefix, service_prefix)
-            for target in all_targets
+            _service(target, request.prefix, service_prefix) for target in all_targets
         }
         if not isinstance(services, dict) or set(services) != declared_services:
             raise RunnerRollError("Compose services disagree with the declared pool.")
@@ -371,22 +384,6 @@ class HandlerRunnerImageRoll:
         compose_file, _ = self._layout(request)
         return (f"docker/{compose_file}", *_RUNNER_HOOKS)
 
-    @staticmethod
-    def _archive(root: Path, members: tuple[str, ...]) -> bytes:
-        """The members as one tar stream, built here so neither end needs a particular rsync."""
-        buffer = io.BytesIO()
-        with tarfile.open(fileobj=buffer, mode="w") as archive:
-            for member in members:
-                path = root / member
-                if not path.is_file() or path.is_symlink():
-                    raise RunnerRollError(f"Declared input is missing: {member}.")
-                info = archive.gettarinfo(str(path), arcname=member)
-                info.uid = info.gid = 0
-                info.uname = info.gname = ""
-                with path.open("rb") as handle:
-                    archive.addfile(info, handle)
-        return buffer.getvalue()
-
     async def _push(
         self,
         request: ModelRunnerImageRollRequest,
@@ -397,7 +394,7 @@ class HandlerRunnerImageRoll:
         rc, _ = await self._remote(
             request.host,
             f'set -eu; mkdir -p "$HOME/{destination}"; tar -x -f - -C "$HOME/{destination}"',
-            stdin=self._archive(request.repo_root, members),
+            stdin=_archive(request.repo_root, members),
             timeout=_STAGE_LIMIT_SECONDS,
         )
         if rc:
@@ -596,7 +593,7 @@ class HandlerRunnerImageRoll:
             f"docker inspect --type container --format {shlex.quote(_CONTAINER_FORMAT)} {name}",
         )
         fields = output.split()
-        service = self._service(name, request.prefix, self._layout(request)[1])
+        service = _service(name, request.prefix, self._layout(request)[1])
         # OMN-19998: before a service rename the container carries the old service label, which was the runner name.
         if (
             rc
@@ -638,7 +635,7 @@ class HandlerRunnerImageRoll:
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "
             f"{exports} {self._compose(request)} config --format json | "
-            f"jq -c --arg n {shlex.quote(self._service(name, request.prefix, self._layout(request)[1]))} --argjson keys {keys} {shlex.quote(policy.RENDERED_FILTER)}; "
+            f"jq -c --arg n {shlex.quote(_service(name, request.prefix, self._layout(request)[1]))} --argjson keys {keys} {shlex.quote(policy.RENDERED_FILTER)}; "
             f"docker inspect --type container {shlex.quote(container_id)} | "
             f"jq -c --argjson keys {keys} {shlex.quote(policy.RUNNING_FILTER)}",
         )
@@ -664,7 +661,7 @@ class HandlerRunnerImageRoll:
         # Do the process check and stop back-to-back on the host. Use the inspected
         # ID so a concurrent replacement cannot cause us to stop a different runner.
         exports = " ".join(f'export {var}="$handle";' for var in token_vars)
-        service = self._service(name, request.prefix, self._layout(request)[1])
+        service = _service(name, request.prefix, self._layout(request)[1])
         override = json.dumps({"services": {service: {"image": image_tag}}})
         retiring = f"{name}-retiring-{previous_id[:12]}"
         script = f"""
