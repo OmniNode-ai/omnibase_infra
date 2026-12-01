@@ -903,10 +903,9 @@ class TopicProvisioner:
                         ) from e
                     failed.append(topic_name)
                     logger.warning(
-                        "Failed to create topic %s: %s: %s",
+                        "Failed to create topic %s: %s",
                         topic_name,
-                        type(e).__name__,
-                        sanitize_error_message(e),
+                        f"{type(e).__name__}: {sanitize_error_message(e)}",
                         extra={
                             "correlation_id": str(correlation_id),
                             "error": sanitize_error_message(e),
@@ -919,10 +918,9 @@ class TopicProvisioner:
 
         except Exception as e:  # noqa: BLE001 — boundary: logs warning and degrades
             logger.warning(
-                "Topic auto-creation interrupted by %s: %s. "
+                "Topic auto-creation interrupted by %s. "
                 "Topics may need to be created manually or via broker auto-create.",
-                type(e).__name__,
-                sanitize_error_message(e),
+                f"{type(e).__name__}: {sanitize_error_message(e)}",
                 extra={
                     "bootstrap_servers": self._bootstrap_servers,
                     "correlation_id": str(correlation_id),
@@ -1240,10 +1238,9 @@ class TopicProvisioner:
                     cause=e,
                 ) from e
             logger.warning(
-                "Failed to create topic %s: %s: %s",
+                "Failed to create topic %s: %s",
                 topic_name,
-                type(e).__name__,
-                sanitize_error_message(e),
+                f"{type(e).__name__}: {sanitize_error_message(e)}",
                 extra={
                     "correlation_id": str(correlation_id),
                     "error": sanitize_error_message(e),
@@ -1365,9 +1362,8 @@ class TopicProvisioner:
 
         except Exception as e:  # noqa: BLE001 — boundary: degrades to not-ready
             logger.warning(
-                "Topic readiness confirm interrupted by %s: %s",
-                type(e).__name__,
-                sanitize_error_message(e),
+                "Topic readiness confirm interrupted by %s",
+                f"{type(e).__name__}: {sanitize_error_message(e)}",
                 extra={
                     "correlation_id": str(correlation_id),
                     "error": sanitize_error_message(e),
