@@ -80,6 +80,11 @@ requirements:
     acceptance:
       - id: AC14
         statement: 'AC14: every dev broker image site (the catalog redpanda, redpanda-partition-cap and redpanda-local-sasl services, and the four dev redpanda services of docker-compose.infra.yml and docker-compose.dev-lane.yml) pins redpandadata/redpanda:v25.2.14, the next hop of dev_broker_upgrade_path.yaml after a healthy, finalized v25.1.12 readback on h201, and a dev pin past the deployed feature release is refused unless it is the next path hop and is listed in proven_on_data_copy -- falsifier: test_dev_broker_upgrade_path_omn21279.py and test_dev_broker_image_pin_omn17427.py, whose fixtures refuse an unproven v25.1.12 as unproven, an off-path v25.1.11 as off path even when it is listed as proven, a later hop taken before the next one, and, after deployed_feature_release advances and the hop leaves path, any new pin but the new next hop; retaining the exact image already read back live is a redeploy'
+  - id: req-boot-full-gc-deferred
+    statement: Boot loop hold follow-up from lane q-bootheld-1650c (composed-runtime-boot, unsampled hold of 1.06 s); declared by this pull request under the same ticket; not transcribed from the ticket body.
+    acceptance:
+      - id: AC15
+        statement: 'AC15: the runtime kernel runs no full garbage collection on the boot event loop between the start of bootstrap and the engine freeze, and puts the thresholds back right after it, with the 1 s bound unchanged -- falsifier: uv run --frozen pytest tests/unit/runtime/test_service_kernel_boot_gc_defer_omn21279.py fails if bootstrap does not defer, and its positive control fails if CPython stops running a full collection by default'
 evidence_requirements:
   - kind: tests
     description: Exhausted-boot recovery, lane-lock release and signed tag rollback priority regressions.
@@ -90,6 +95,9 @@ evidence_requirements:
   - kind: tests
     description: The runtime-rebuild publishers' fallback requires arch-amd64, which the h203-light runners lack.
     command: env -u PYTHONPATH uv run --frozen pytest tests/ci/test_runtime_rebuild_runner_lan_label_omn21279.py -q -n 0
+  - kind: tests
+    description: The kernel defers full garbage collections while it wires and restores the thresholds after the engine freeze.
+    command: uv run --frozen pytest tests/unit/runtime/test_service_kernel_boot_gc_defer_omn21279.py -q -n 0 --no-cov -p no:randomly
 emergency_bypass:
   enabled: false
   justification: ''
@@ -400,3 +408,12 @@ dod_evidence:
         check_value: >-
           uv run --frozen pytest tests/unit/docker/test_dev_broker_upgrade_path_omn21279.py::test_deployed_release_has_a_finalized_live_readback tests/unit/docker/test_dev_broker_upgrade_path_omn21279.py::test_a_new_plan_cannot_reuse_a_stale_readback tests/unit/docker/test_dev_broker_hop_logical_versions_omn21279.py::test_declared_chain_starts_every_hop tests/unit/docker/test_dev_broker_hop_logical_versions_omn21279.py::test_repeating_the_readback_in_the_path_is_refused -q -n 0 --no-cov -p no:randomly
     binds_ac: [AC14]
+  - id: dod-omn21279-boot-full-gc-deferred
+    description: >-
+      AC15. composed-runtime-boot failed on 12 omnimarket pull requests with 'unsampled held the event loop 1.06 s, over the 1 s bound'. The sampler names a call only while it can run, and a collecting thread holds the interpreter lock, so an unnamed hold just over the bound is a full garbage collection near the end of wiring. bootstrap raises the generation 2 threshold at its start (ModelBootClock.defer_full_gc) and the engine freeze that moves the heap to the permanent generation restores it; the focused regression reads the real helpers through gc.callbacks (no generation 2 collection while the heap grows, with the default-threshold control) and the bootstrap source.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_service_kernel_boot_gc_defer_omn21279.py tests/unit/runtime/test_service_kernel_boot_gc_freeze_omn26336.py -q -n 0 --no-cov -p no:randomly
+    binds_ac:
+      - AC15

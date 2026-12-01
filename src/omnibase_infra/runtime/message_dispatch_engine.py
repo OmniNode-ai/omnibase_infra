@@ -133,7 +133,6 @@ __all__ = ["MessageDispatchEngine", "coerce_message_category"]
 
 import asyncio
 import functools
-import gc
 import inspect
 import logging
 import threading
@@ -191,6 +190,7 @@ from omnibase_infra.models.dispatch.model_failure_terminal_bindings import (
 from omnibase_infra.models.dispatch.model_materialized_dispatch import (
     ModelMaterializedDispatch,
 )
+from omnibase_infra.models.node_announce.model_boot_clock import ModelBootClock
 from omnibase_infra.runtime._enum_coercion import coerce_message_category
 from omnibase_infra.runtime.binding_resolver import OperationBindingResolver
 from omnibase_infra.runtime.dispatch_context_enforcer import DispatchContextEnforcer
@@ -1004,7 +1004,7 @@ class MessageDispatchEngine:
             freeze_gc_heap: Also move the GC heap to the permanent generation
                 (OMN-26336), so no later full collection walks the wired graph on
                 the event loop: 0.955 s for 1.56M objects on one core. Objects
-                alive now are never collected afterwards.
+                alive now are never collected afterwards; ends the boot's gc deferral.
 
         Raises:
             ModelOnexError: If any route references a non-existent dispatcher
@@ -1047,7 +1047,7 @@ class MessageDispatchEngine:
                 len(self._dispatchers),
             )
             if freeze_gc_heap:
-                gc.freeze()
+                ModelBootClock.freeze_gc_heap()
 
     @property
     def is_frozen(self) -> bool:
