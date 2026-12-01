@@ -47,6 +47,11 @@ requirements:
     acceptance:
       - id: AC8
         statement: "AC8: the OMN-17427 argv scan walks the Makefile, .github, contracts, deploy and tests as well as docker, scripts and src, flags the omni-201 launcher shape in each root, and the SASL test harness hands its password to rpk on stdin -- falsifier: uv run pytest tests/unit/infra/test_rpk_password_never_on_argv_omn17427.py tests/unit/infra/test_redpanda_sasl_harness_rpk_stdin_omn19513.py -q -p no:cacheprovider fails on the tree before this change, where the harness carries -X pass= on its docker exec argv."
+  - id: req-omn19513-topology-fake-follows-rpk-argv
+    statement: "The harness-runner topology test's docker exec fake recognises the broker login in the shape the harness now sends, so the change that moves the password to stdin and the user to -e RPK_USER= carries its own test update."
+    acceptance:
+      - id: AC9
+        statement: "AC9: tests/unit/docker/test_omn18012_harness_runner_topology.py::test_a_declared_broker_is_adopted_and_no_container_is_started passes with the user named in -e RPK_USER=<name> and fails when the fake keys only on -X user= -- falsifier: uv run pytest tests/unit/docker/test_omn18012_harness_runner_topology.py -q -p no:cacheprovider fails at origin/dev merged with the rpk argv launcher before this test update."
 evidence_requirements:
   - kind: tests
     description: "The selector keeps tests/unit/ for a compose recipe changed beside a tests/ci/ module, and the infra lane's overlay-mount expectation includes the hook-events writer."
@@ -234,3 +239,11 @@ dod_evidence:
         check_value: "uv run pytest tests/unit/infra/test_rpk_password_never_on_argv_omn17427.py tests/unit/infra/test_redpanda_sasl_harness_rpk_stdin_omn19513.py -q -p no:cacheprovider"
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: [AC8]
+  - id: "dod-omn19513-topology-fake-follows-rpk-argv"
+    description: "The topology test's exec fake finds the broker user in either -X user= or -e RPK_USER=; with the launcher's stdin-password argv and the old -X user= only fake, the adoption test fails (HarnessError), with the updated fake it passes."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/docker/test_omn18012_harness_runner_topology.py -q -p no:cacheprovider"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: [AC9]
