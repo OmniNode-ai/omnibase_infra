@@ -37,10 +37,12 @@ def _commands() -> list[str]:
     ]
 
 
-def test_item_is_local_done_gate_and_binds_ac4() -> None:
+def test_item_is_local_done_gate_and_binds_no_hosted_ac() -> None:
     item = _item()
     assert item.get("execution_scope") == "local_done_gate"
-    assert item.get("binds_ac") == ["AC4"]
+    # A bound item must run on the hosted runner, which refuses a local_done_gate scope;
+    # the AC4 binding lives on the hosted shape item below (the shape of OMN-26709).
+    assert item.get("binds_ac") == []
 
 
 def test_reads_go_through_lab_work_on_h201_at_head() -> None:
