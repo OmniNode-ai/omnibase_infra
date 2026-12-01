@@ -6,9 +6,13 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from typing import TypeVar
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
+from omnibase_infra.models.model_dev_lane_branch_install_entry_point import (
+    ModelDevLaneBranchInstallEntryPoint,
+)
 from omnibase_infra.models.model_dev_lane_branch_install_file import (
     ModelDevLaneBranchInstallFile,
 )
@@ -21,6 +25,9 @@ __all__ = ["COMMIT_PATTERN", "ModelDevLaneBranchInstall"]
 
 _SERVICE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 _LANE_TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+_PathT = TypeVar(
+    "_PathT", ModelDevLaneBranchInstallFile, ModelDevLaneBranchInstallEntryPoint
+)
 
 
 class ModelDevLaneBranchInstall(ModelDevLaneInstallBase):
@@ -37,6 +44,7 @@ class ModelDevLaneBranchInstall(ModelDevLaneInstallBase):
 
     services: tuple[str, ...] = Field(min_length=1)
     files: tuple[ModelDevLaneBranchInstallFile, ...] = Field(min_length=1)
+    entry_points: tuple[ModelDevLaneBranchInstallEntryPoint, ...] = ()
     restart: bool = True
 
     @field_validator("registered_by")
@@ -53,11 +61,13 @@ class ModelDevLaneBranchInstall(ModelDevLaneInstallBase):
             raise ValueError("services must be distinct compose service names")
         return value
 
-    @field_validator("files")
+    @field_validator("files", "entry_points")
     @classmethod
-    def _files_distinct(
-        cls, value: tuple[ModelDevLaneBranchInstallFile, ...]
-    ) -> tuple[ModelDevLaneBranchInstallFile, ...]:
-        if len({f.path for f in value}) != len(value):
-            raise ValueError("files must name distinct container paths")
+    def _paths_distinct(
+        cls, value: tuple[_PathT, ...], info: ValidationInfo
+    ) -> tuple[_PathT, ...]:
+        if len({item.path for item in value}) != len(value):
+            if info.field_name == "files":
+                raise ValueError("files must name distinct container paths")
+            raise ValueError("entry_points must name distinct paths")
         return value

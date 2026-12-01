@@ -73,7 +73,8 @@ Command line::
     python -m omnibase_infra.handlers.handler_dev_lane_branch_install register \\
         [--state-dir D, only the deploy agent's own] --lane dev [--id ID] --repo omnimarket [--pr 4312] --branch B \\
         --head SHA --ticket OMN-n --registered-by LANE --service omninode-runtime \\
-        --expires-in-hours 48 --file /app/.../handler.py=/local/copy/handler.py
+        --expires-in-hours 48 --file /app/.../handler.py=/local/copy/handler.py \\
+        [--entry-point DIST:GROUP:NAME=VALUE]
     python -m omnibase_infra.handlers.handler_dev_lane_branch_install register-service \\
         --state-dir D --lane dev --repo omnibase_infra --pr 6393 --branch B --head SHA \\
         --ticket OMN-n --registered-by LANE --service settings-store-valkey \\
@@ -158,9 +159,16 @@ from omnibase_infra.handlers.util_dev_lane_branch_install_args import (
     build_parser,
     register_state_dir,
 )
+from omnibase_infra.handlers.util_dev_lane_branch_install_entry_points import (
+    parse_entry_points,
+    put_entry_point,
+)
 from omnibase_infra.models.model_dev_lane_branch_install import (
     COMMIT_PATTERN,
     ModelDevLaneBranchInstall,
+)
+from omnibase_infra.models.model_dev_lane_branch_install_entry_point import (
+    ModelDevLaneBranchInstallEntryPoint,
 )
 from omnibase_infra.models.model_dev_lane_branch_install_file import (
     SHA256_PATTERN,
@@ -229,6 +237,7 @@ def register(
     restart: bool = True,
     replace: bool = False,
     expected_sha256: Mapping[str, str] | None = None,
+    entry_points: Sequence[ModelDevLaneBranchInstallEntryPoint] = (),
     now: datetime | None = None,
 ) -> ModelDevLaneBranchInstall:
     """Declare one install, keeping its bytes; refuse rather than guess.
@@ -283,6 +292,7 @@ def register(
                 registered_by=registered_by,
                 services=tuple(services),
                 files=tuple(files),
+                entry_points=tuple(entry_points),
                 restart=restart,
                 registered_at=when,
                 expires_at=expires,
@@ -477,6 +487,7 @@ class HandlerDevLaneBranchInstall:
                 continue
             report_one(before)
             by_path = {f.path: f for f in install.files}
+            entry_points_by_path = {ep.path: ep for ep in install.entry_points}
             for row in before.files:
                 key = (install.id, row.service, row.path)
                 was[key] = row.state
@@ -488,7 +499,14 @@ class HandlerDevLaneBranchInstall:
                 ):
                     failed[key] = row.detail or row.state.value
                     continue
-                problem = self._writer.copy_in(row.container, by_path[row.path])
+                entry_point = entry_points_by_path.get(row.path)
+                problem = (
+                    self._writer.copy_in(row.container, by_path[row.path])
+                    if entry_point is None
+                    else put_entry_point(
+                        self._writer.cmd_ok, row.container, entry_point
+                    )
+                )
                 if problem:
                     failed[key] = problem
                 elif install.restart:
@@ -696,6 +714,15 @@ def _emit(line: str) -> None:
     sys.stdout.write(line + "\n")
 
 
+def _entry_points_or_refuse(
+    values: Sequence[str],
+) -> tuple[ModelDevLaneBranchInstallEntryPoint, ...]:
+    try:
+        return parse_entry_points(values)
+    except ValueError as exc:
+        raise DevLaneBranchInstallRefusedError(str(exc)) from exc
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -736,6 +763,7 @@ def main(
                 restart=not args.no_restart,
                 replace=args.replace,
                 expected_sha256=_pairs(args.expect, "--expect-sha256"),
+                entry_points=_entry_points_or_refuse(args.entry_points),
                 now=clock() if clock else None,
             )
             _emit(f"REGISTERED {install.model_dump_json()}")
