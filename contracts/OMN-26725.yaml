@@ -27,6 +27,6 @@ dod_evidence:
     source: manual
     binds_ac: [AC26725001]
     checks:
-      - check_type: command_succeeds
+      - check_type: command_exit_0
         check_value: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github
         cwd: .
