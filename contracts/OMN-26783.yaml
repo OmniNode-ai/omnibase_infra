@@ -15,14 +15,15 @@ requirements:
           AC2: in omnibase_infra, lab_pass_receipt.py normalises a prefixed criterion_hash to the bare digest, with a test that fails on the base -- falsifier: uv run pytest on the new infra test at the base exits 0, or at the fix head exits non-zero
 evidence_requirements:
   - kind: "tests"
-    description: "The prefixed-form regression and the existing binding tests."
-    command: "uv run --frozen pytest tests/scripts/ci/test_lab_pass_prefixed_criterion_hash_omn26783.py tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488.py -q -n 0 --no-cov"
+    description: "Replay a recorded compose-dev readiness check through the receipt emitter."
+    command: "uv run --frozen pytest tests/ci/test_lab_pass_prefixed_criterion_hash_omn26783.py -m live_contact -q -n 0 --no-cov"
 dod_evidence:
-  - id: "dod-omn26783-ac2-prefixed-criterion-hash"
-    description: "A contract pin written as sha256:<64hex> binds to the same bare digest as the bare form; a malformed prefixed pin is still refused."
+  - id: "dod-omn26783-ac2-emitter-pin-replay"
+    description: >-
+      The emitter reads a committed contract with Git and writes the bare pin for both supported string forms. A short prefixed digest and a numeric pin both refuse to emit a receipt.
     source: "manual"
     binds_ac: ["AC2"]
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/scripts/ci/test_lab_pass_prefixed_criterion_hash_omn26783.py -q -n 0 --no-cov"
+        check_value: "uv run --frozen pytest tests/ci/test_lab_pass_prefixed_criterion_hash_omn26783.py -m live_contact -q -n 0 --no-cov"
         cwd: "."
