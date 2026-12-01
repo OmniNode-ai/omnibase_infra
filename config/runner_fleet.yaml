@@ -150,6 +150,10 @@ hosts:
     runner_name_prefix: omnipc2-verify-runner
     expected_count: 1
     classes: [verify]
+    # OMN-19998 -- the compose service takes a host-neutral name; the runner
+    # keeps its registered name.
+    compose_file: docker-compose.runners-omnipc2-verify-runner.yml
+    compose_service_prefix: verify-runner
     # OMN-22898 -- the action pool below is now the largest share of the action
     # fleet (16 of 21). A three-runner merge-queue project also ran on this
     # host from a compose file kept in a lane directory; it is declared nowhere
