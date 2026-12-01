@@ -17,7 +17,8 @@ revision label and the git order of the two revisions. Returns one ``ModelDevBui
 once the container's health has settled (``healthy`` or ``unhealthy``) and ``None`` while it
 is ``starting`` or unread, so the event is published once, after the answer.
 
-* ``health_seconds``: first passing health check minus ``StartedAt``; ``None`` when no
+* ``health_seconds``: first passing health check minus the container's ``Created`` (the
+  recreate, not the last ``StartedAt``, which a restart moves: OMN-24562); ``None`` when no
   passing check was read, in which case ``under_limit`` is ``None`` too (unread is never a
   pass).
 * ``rolled_back``: only when ``revision_order`` is ``back`` (the running revision is an
@@ -59,8 +60,8 @@ class HandlerDevBuildHealth:
         health_seconds: float | None = None
         under_limit: bool | None = None
         healthy_at = reading.first_healthy_at
-        if healthy_at is not None and healthy_at >= reading.started_at:
-            health_seconds = round((healthy_at - reading.started_at).total_seconds(), 3)
+        if healthy_at is not None and healthy_at >= reading.created_at:
+            health_seconds = round((healthy_at - reading.created_at).total_seconds(), 3)
             under_limit = health_seconds <= request.limit_seconds
         rolled_back = request.revision_order == "back"
         since = (
@@ -75,7 +76,9 @@ class HandlerDevBuildHealth:
             ),
             runtime_lane="dev",
             container=reading.container,
+            created_at=reading.created_at,
             started_at=reading.started_at,
+            restart_count=reading.restart_count,
             first_healthy_at=healthy_at,
             health_seconds=health_seconds,
             limit_seconds=request.limit_seconds,

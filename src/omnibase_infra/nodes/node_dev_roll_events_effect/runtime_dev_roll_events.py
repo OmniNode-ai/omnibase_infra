@@ -832,6 +832,7 @@ def read_container(
         return reading.ModelDevContainerReading(
             container=str(raw["Name"]).lstrip("/"),
             container_digest=str(raw["Id"]),
+            created_at=docker_started_at(raw.get("Created"), fallback=started),
             started_at=started,
             restart_count=int(raw.get("RestartCount", 0)),
             exit_code=exit_code if isinstance(exit_code, int) else None,
@@ -965,6 +966,17 @@ def _publish_build_health(
     }
 
 
+def _with_created_at(saved: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A saved reading as the current model reads it (OMN-24562).
+
+    The file an agent wrote before the reading carried ``created_at`` has none; that start
+    is the only moment it names, so it stands in. The next save writes the field.
+    """
+    if "created_at" in saved:
+        return saved
+    return {**saved, "created_at": saved.get("started_at")}
+
+
 def observe_dev_container(
     state_dir: Path,
     compose_project: str,
@@ -1013,7 +1025,9 @@ def observe_dev_container(
         compose_project, _setting_str(settings, "observed_service"), run=run
     )
     previous = (
-        reading_module.ModelDevContainerReading.model_validate(state["reading"])
+        reading_module.ModelDevContainerReading.model_validate(
+            _with_created_at(state["reading"])
+        )
         if "reading" in state
         else None
     )

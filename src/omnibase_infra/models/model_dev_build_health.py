@@ -12,8 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field
 class ModelDevBuildHealth(BaseModel):
     """Published once per start of the dev runtime container, when its health has settled.
 
-    ``health_seconds`` is the time from the container's ``StartedAt`` to its first passing
-    health check; it is ``None`` (and ``under_limit`` is ``None``) when no passing check was
+    ``health_seconds`` is the time from the container's creation (the recreate) to its first
+    passing health check, so a restart loop reads as slow and ``restart_count`` names the
+    restarts it hid (OMN-24562); it is ``None`` (and ``under_limit`` is ``None``) when no passing check was
     read, which is a build that never answered or one whose first pass left docker's short
     health log. ``rolled_back`` is true only when git proves the running image revision is
     an ancestor of the previous build's. ``no_rollback_since`` is where the 24 hour
@@ -26,7 +27,9 @@ class ModelDevBuildHealth(BaseModel):
     event_id: UUID
     runtime_lane: Literal["dev"]
     container: str = Field(min_length=1)
+    created_at: datetime
     started_at: datetime
+    restart_count: int = Field(ge=0)
     first_healthy_at: datetime | None = None
     health_seconds: float | None = None
     limit_seconds: int = Field(gt=0)
