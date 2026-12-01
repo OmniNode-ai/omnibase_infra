@@ -1750,3 +1750,13 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC60
+  - id: dod-omn19998-integration-proof-overlay-default
+    description: The real apply with the real node contract declaration, over a real folder tree, names the overlay clone folder as the store root for an empty overlay_ref and leaves a root set another way alone.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_overlay_store_default_clone_integration_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC60
