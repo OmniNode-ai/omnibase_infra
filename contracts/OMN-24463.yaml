@@ -11,6 +11,8 @@ requirements:
     acceptance:
       - id: AC1
         statement: 'AC1: the node inventory stamping pass hands the inventory to the build by file and succeeds for an inventory over 128 KiB, and the old argument route fails with the kernel''s argument-too-long error -- falsifier: pytest tests/scripts/test_stamp_node_inventory_by_file_omn19998.py -q in omnibase_infra'
+      - id: AC2
+        statement: 'AC2: cut-lab-ref --execute exports EXPECTED_BUILD_SOURCE equal to BUILD_SOURCE so the Dockerfile selector check passes for a branch or tag ref -- falsifier: pytest tests/scripts/test_cut_lab_ref.py -k build_source in omnibase_infra'
 evidence_requirements:
   - kind: tests
     description: The stamping tests, the wiring tests and the verify CLI tests pass at the pushed head; the stamping tests fail on the merge base because the old argument route cannot exec a value over 128 KiB.
@@ -76,6 +78,8 @@ dod_evidence:
   - id: dod-omn24463-cut-lab-ref-selector
     description: 'cut-lab-ref --execute exports EXPECTED_BUILD_SOURCE equal to BUILD_SOURCE, so the Dockerfile selector check no longer exits 64 for a branch or tag ref; the test replays the recorded mismatch line against a stub that applies the same check'
     source: manual
+    binds_ac:
+      - AC2
     checks:
       - check_type: command
         check_value: uv run pytest tests/scripts/test_cut_lab_ref.py -q -p no:randomly --no-cov -k "build_source"
