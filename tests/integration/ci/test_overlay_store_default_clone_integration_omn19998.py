@@ -26,7 +26,7 @@ def _execution() -> ModuleType:
     """A stand-in for the deploy agent's executor module, located in this checkout."""
     execution = ModuleType("deploy_agent.executor")
     execution.__file__ = str(
-        REPO_ROOT / "scripts" / "deploy-agent" / "deploy_agent" / "executor.py"
+        REPO_ROOT / "scripts/deploy-agent/deploy_agent/executor.py"
     )
     return execution
 
