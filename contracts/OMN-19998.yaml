@@ -161,6 +161,11 @@ requirements:
     acceptance:
       - id: AC58
         statement: 'AC58: every uv run in a deploy/**/*.service unit carries --no-sync, including the shadow-review and rung-eval units -- falsifier: uv run pytest tests/unit/scripts/test_deploy_units_uv_no_sync_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-dev-overlay-store-default-clone
+    statement: 'The scheduled delegation check probe on h201 failed C13 C14 C15 C16 C28 C29 C30 at 14:35Z and 15:35Z on 2026-12-01 (published, never routed) after passing at 13:35Z: the dev runtime logged "no call budget declared for task class document in the code budget overlay node_delegation_code_budget_compute" for every healthy run because /etc/onex/skill-overlays-store was an empty folder, since the dev agent builds in deploy-build/omnibase_infra (OMN-26724) whose compose default store mount holds no overlay clone. A dev job with no overlay revision names the declared overlay clone folder as the store root.'
+    acceptance:
+      - id: AC60
+        statement: 'AC60: an empty overlay_ref names the DEPLOY_AGENT_OVERLAY_HOME_CLONE overlay folder as the dev store root, clears a rendered revision to that folder, and leaves a root set another way alone -- falsifier: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overlay_store_default_clone_omn19998.py -q -p no:cacheprovider'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1736,3 +1741,21 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC58
+  - id: dod-omn19998-dev-overlay-store-default-clone
+    description: The recorded dev state (store root empty, no budget overlay, probe runs published) is the first test; an empty overlay_ref now names the overlay clone folder. The behaviour tests fail on the merge base, where an empty overlay_ref names no store root.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overlay_store_default_clone_omn19998.py scripts/deploy-agent/tests/unit/test_overlay_revision_omn24216.py scripts/deploy-agent/tests/unit/test_overlay_ref_declaration_omn24216.py -q -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC60
+  - id: dod-omn19998-integration-proof-overlay-default
+    description: The real apply with the real node contract declaration, over a real folder tree, names the overlay clone folder as the store root for an empty overlay_ref and leaves a root set another way alone.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_overlay_store_default_clone_integration_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC60
