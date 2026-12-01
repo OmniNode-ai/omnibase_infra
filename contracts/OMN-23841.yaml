@@ -6,18 +6,6 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-context:
-  ac_binding_provenance:
-    dod-omn23841-ac1-no-version-line:
-      - label: AC1
-        criterion_hash: 0a8eb487d757a9cc7c183bcf9e9ea0a6f2b147ef711302a89aa326082ae39c2e
-        proposed_by: lane=dod-closeout-bind-2026-12-01T1345Z-c3
-        accepted_by: lane=dod-closeout-accept-2026-12-01T1345Z-c3
-    dod-omn23841-ac3-published-matches-notes:
-      - label: AC3
-        criterion_hash: 241c2046828785923a999ca7c4a95874180075cf68f5264b5973f64d0bbba746
-        proposed_by: lane=dod-closeout-bind-2026-12-01T1345Z-c3
-        accepted_by: lane=dod-closeout-accept-2026-12-01T1345Z-c3
 requirements:
   - id: req-omn23841-core-cut-no-version-line
     statement: The core release cut computes its version from the newest release tag and writes no version line to the core project file.
@@ -47,6 +35,12 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC1
+    ac_bindings:
+      - label: AC1
+        criterion_hash: 0a8eb487d757a9cc7c183bcf9e9ea0a6f2b147ef711302a89aa326082ae39c2e
+        proposed_by: lane=dod-closeout-bind-2026-12-01T1345Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-01T1345Z-c3
+        accepted_at: '2026-12-01T13:45:00Z'
   - id: dod-omn23841-ac2-cut-pr-shape
     description: >-
       The cut job writes the release notes through node_release_notes_apply_effect, which puts a README-only repo's block in root README.md with its release-cut contract item and identity test, and it bumps the manifest only when the decision asks for it, which a dynamic-version tree never does. The tag step on the merged cut pull request lives in omnibase_core and is read there once core makes its version dynamic.
@@ -71,3 +65,9 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC3
+    ac_bindings:
+      - label: AC3
+        criterion_hash: 241c2046828785923a999ca7c4a95874180075cf68f5264b5973f64d0bbba746
+        proposed_by: lane=dod-closeout-bind-2026-12-01T1345Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-01T1345Z-c3
+        accepted_at: '2026-12-01T13:45:00Z'
