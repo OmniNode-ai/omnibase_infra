@@ -1642,5 +1642,8 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py scripts/deploy-agent/tests/unit/test_stability_sasl_env_compose_omn24562.py -q -n 0 --no-cov
         cwd: .
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_stability_sasl_store_location_omn19998.py -q -n 0 --no-cov
+        cwd: .
     binds_ac:
       - AC55
