@@ -320,9 +320,16 @@ _LEDGER_CLIENT_UNINHERITED_ENV: Final = frozenset(
 _OPERATOR_COMMANDS_SWITCH: Final = "ONEX_CLI_SHOW_ALL_COMMANDS=1"
 
 
-def _without_agent_broker_declaration(command: list[str]) -> list[str]:
+def _without_agent_broker_declaration(
+    command: list[str], workspace_root: str = ""
+) -> list[str]:
     """``command`` run under ``env`` for the ledger call: the agent's own broker
-    declarations unset and the operator command switch set.
+    declarations unset, the operator command switch set and, when given, the workspace root bound.
+
+    ``scripts/onex`` derives its workspace from its own location and reads the dispatch
+    venv there. The agent builds in ``<root>/deploy-build/omnibase_infra`` (OMN-26724), so
+    the derived root held no venv and the wrapper refused with exit 2 (dev job 251d9328,
+    2026-12-01T03:15Z, OMN-19998). ``OMNIBASE_PATH`` is the wrapper's own override.
 
     Both are done by ``env`` in the child, so this handler never reads the process
     environment (handlers take no direct environment access).
@@ -330,7 +337,13 @@ def _without_agent_broker_declaration(command: list[str]) -> list[str]:
     unset = [
         arg for name in sorted(_LEDGER_CLIENT_UNINHERITED_ENV) for arg in ("-u", name)
     ]
-    return ["env", *unset, _OPERATOR_COMMANDS_SWITCH, *command]
+    return [
+        "env",
+        *unset,
+        _OPERATOR_COMMANDS_SWITCH,
+        *([f"OMNIBASE_PATH={workspace_root}"] if workspace_root else []),
+        *command,
+    ]
 
 
 def _prove_work_ledger_answers(execution: ModuleType) -> None:
@@ -360,7 +373,10 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
         str(bound),
     ]
     try:
-        done = execution._run(_without_agent_broker_declaration(command), timeout=bound)
+        done = execution._run(
+            _without_agent_broker_declaration(command, execution.WORKSPACE_ROOT),
+            timeout=bound,
+        )
     except execution.subprocess.TimeoutExpired as exc:
         raise DevBootFailedError(f"work ledger: no answer within {bound}s") from exc
     except OSError as exc:
