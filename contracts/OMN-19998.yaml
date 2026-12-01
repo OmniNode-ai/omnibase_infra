@@ -137,6 +137,8 @@ requirements:
     statement: Infra's omnibase-core pin is the dev merge tag at core release 0.47.85, so the dependency-pins release-behind count no longer exceeds the policy bound.
   - id: req-omn19998-broker-probe-deferral-window
     statement: 'The dev broker readiness probe judges the consumer groups of the deploy agent against a declared bound of one recreate window plus the base window, so a command the agent deferred to the next recreate window (partition paused, nothing committed) no longer holds redpanda unhealthy with group_not_synced, while a deploy agent group frozen past that bound and every other frozen group stay NOT READY. Recorded: command 177c0789 deferred at 2026-12-01T18:43:49Z to the 19:00Z window.'
+  - id: req-omn19998-integration-lane-settings
+    statement: 'The stability integration refresh reads the lane settings it needs (SLACK_CHANNEL_ID) from the lane store and exports them into the compose recreate, so consumer_flow_stall_alert_effect is not dropped by discovery.gate_manifest_on_required_secrets for lack of its channel; a name the store lacks refuses the refresh before any image is retagged, and nothing is generated or written to the store.'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1964,6 +1966,15 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/docker/test_omn19998_deploy_agent_deferral_window.py tests/unit/docker/test_omn18789_broker_readiness_probe.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-integration-lane-settings
+    description: Hosted deployment artifact probe for the integration-lane settings requirement. Exercises the refresh's store address from the declared overlay ref and its recreate with a held and absent channel. The missing-channel control checks that the host refuses before Docker is invoked. The probe uses a synthetic store and a Docker shim.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov
         cwd: .
     binds_ac:
       - AC1
