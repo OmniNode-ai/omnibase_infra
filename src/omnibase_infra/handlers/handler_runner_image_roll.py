@@ -32,6 +32,9 @@ from omnibase_infra.models.model_runner_lab_host_table_policy import (
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
+from omnibase_infra.observability.runner_health.model_runner_fleet_host import (
+    ModelRunnerFleetHost,
+)
 
 _LOG = logging.getLogger(__name__)
 _COMMAND_LIMIT_SECONDS = 30
@@ -143,6 +146,34 @@ class HandlerRunnerImageRoll:
         return token
 
     @staticmethod
+    def _declared_layout(host: ModelRunnerFleetHost, prefix: str) -> tuple[str, str]:
+        """OMN-19998: the compose file and service prefix the fleet file declares for a pool.
+
+        Only the host row's own pool may declare them (``compose_file`` and ``compose_service_prefix``), the same two
+        fields ``deploy-runners.sh`` reads; any other pool, or an undeclared field, keeps the names derived from the
+        runner name prefix. The runner and container keep their registered name either way.
+        """
+        if prefix != host.runner_name_prefix:
+            return f"docker-compose.runners-{prefix}.yml", prefix
+        return (
+            host.compose_file or f"docker-compose.runners-{prefix}.yml",
+            host.compose_service_prefix or prefix,
+        )
+
+    @staticmethod
+    def _service(runner: str, prefix: str, service_prefix: str) -> str:
+        """The compose service of a runner: ``<prefix>-<N>`` becomes ``<service_prefix>-<N>``."""
+        return service_prefix + runner.removeprefix(prefix)
+
+    @staticmethod
+    def _layout(request: ModelRunnerImageRollRequest) -> tuple[str, str]:
+        fleet = load_runner_fleet_config(request.fleet_config)
+        host = next((h for h in fleet.hosts if h.host == request.host), None)
+        if host is None:
+            raise RunnerRollError("Image roll requires a declared secondary host.")
+        return HandlerRunnerImageRoll._declared_layout(host, request.prefix)
+
+    @staticmethod
     def _pool_plan(
         request: ModelRunnerImageRollRequest,
     ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
@@ -165,17 +196,19 @@ class HandlerRunnerImageRoll:
             raise RunnerRollError(
                 "--only must name a service in the selected host's declared pool."
             )
-        compose = (
-            request.repo_root
-            / "docker"
-            / f"docker-compose.runners-{request.prefix}.yml"
+        compose_file, service_prefix = HandlerRunnerImageRoll._declared_layout(
+            host, request.prefix
         )
-        source = compose.read_text()
+        source = (request.repo_root / "docker" / compose_file).read_text()
         declaration: object = yaml.safe_load(source)
         services: object = (
             declaration.get("services") if isinstance(declaration, dict) else None
         )
-        if not isinstance(services, dict) or set(services) != set(all_targets):
+        declared_services = {
+            HandlerRunnerImageRoll._service(target, request.prefix, service_prefix)
+            for target in all_targets
+        }
+        if not isinstance(services, dict) or set(services) != declared_services:
             raise RunnerRollError("Compose services disagree with the declared pool.")
         token_vars = tuple(
             sorted(set(re.findall(r"RUNNER_TOKEN:\s*\$\{([A-Z0-9_]+)", source)))
@@ -312,9 +345,9 @@ class HandlerRunnerImageRoll:
             ) from exc
         return "unknown", None
 
-    @staticmethod
-    def _compose(prefix: str) -> str:
-        return f"docker compose -p {prefix} -f docker-compose.runners-{prefix}.yml"
+    def _compose(self, request: ModelRunnerImageRollRequest) -> str:
+        compose_file, _ = self._layout(request)
+        return f"docker compose -p {request.prefix} -f {compose_file}"
 
     async def _run_with_lock(
         self,
@@ -369,11 +402,7 @@ class HandlerRunnerImageRoll:
         Only a pool whose own Compose file names the key is touched. A refusal halts before any container is stopped.
         """
         table = ModelRunnerLabHostTablePolicy()
-        compose = (
-            request.repo_root
-            / "docker"
-            / f"docker-compose.runners-{request.prefix}.yml"
-        )
+        compose = request.repo_root / "docker" / self._layout(request)[0]
         if table.env_key not in compose.read_text():
             return
 
@@ -414,14 +443,13 @@ class HandlerRunnerImageRoll:
         exports = " ".join(f"{var}=onex-roll-preflight" for var in token_vars)
         # Keep the rendered environment on the host. Return only checked runner names.
         guard = (
-            ".services | to_entries[] | select(.key == .value.container_name and "
-            ".key == .value.environment.RUNNER_NAME and "
-            '.value.environment.RUNNER_TOKEN == "onex-roll-preflight") | .key'
+            ".services | to_entries[] | select(.value.container_name == .value.environment.RUNNER_NAME and "
+            '.value.environment.RUNNER_TOKEN == "onex-roll-preflight") | .value.container_name'
         )
         rc, output = await self._remote(
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "
-            f"{exports} {self._compose(request.prefix)} config --format json | jq -r {shlex.quote(guard)}",
+            f"{exports} {self._compose(request)} config --format json | jq -r {shlex.quote(guard)}",
         )
         if rc or not set(targets).issubset(output.splitlines()):
             raise RunnerRollError(
@@ -504,7 +532,8 @@ class HandlerRunnerImageRoll:
             f"docker inspect --type container --format {shlex.quote(_CONTAINER_FORMAT)} {name}",
         )
         fields = output.split()
-        if rc or len(fields) != 5 or fields[2:] != ["running", request.prefix, name]:
+        service = self._service(name, request.prefix, self._layout(request)[1])
+        if rc or len(fields) != 5 or fields[2:] != ["running", request.prefix, service]:
             return None
         return fields[0], fields[1]
 
@@ -538,8 +567,8 @@ class HandlerRunnerImageRoll:
         rc, output = await self._remote(
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "
-            f"{exports} {self._compose(request.prefix)} config --format json | "
-            f"jq -c --arg n {shlex.quote(name)} --argjson keys {keys} {shlex.quote(policy.RENDERED_FILTER)}; "
+            f"{exports} {self._compose(request)} config --format json | "
+            f"jq -c --arg n {shlex.quote(self._service(name, request.prefix, self._layout(request)[1]))} --argjson keys {keys} {shlex.quote(policy.RENDERED_FILTER)}; "
             f"docker inspect --type container {shlex.quote(container_id)} | "
             f"jq -c --argjson keys {keys} {shlex.quote(policy.RUNNING_FILTER)}",
         )
@@ -565,7 +594,8 @@ class HandlerRunnerImageRoll:
         # Do the process check and stop back-to-back on the host. Use the inspected
         # ID so a concurrent replacement cannot cause us to stop a different runner.
         exports = " ".join(f'export {var}="$handle";' for var in token_vars)
-        override = json.dumps({"services": {name: {"image": image_tag}}})
+        service = self._service(name, request.prefix, self._layout(request)[1])
+        override = json.dumps({"services": {service: {"image": image_tag}}})
         script = f"""
 set +x
 set -euo pipefail
@@ -581,7 +611,7 @@ processes=$(docker top "$current") || exit {_BUSY}
 docker stop -t 30 "$current"
 {exports}
 printf '%s\n' {shlex.quote(override)} |
-    {self._compose(request.prefix)} -f - up -d --force-recreate --no-deps --no-build --pull never {name}
+    {self._compose(request)} -f - up -d --force-recreate --no-deps --no-build --pull never {service}
 """
         try:
             rc, _ = await self._remote(
