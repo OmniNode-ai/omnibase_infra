@@ -73,3 +73,10 @@ dod_evidence:
       - check_type: command
         check_value: uv run pytest tests/scripts/test_stamp_node_inventory_by_file_omn19998.py -q -p no:randomly --no-cov -k "tag_referenced or no_built_service"
         cwd: .
+  - id: dod-omn24463-cut-lab-ref-selector
+    description: 'cut-lab-ref --execute exports EXPECTED_BUILD_SOURCE equal to BUILD_SOURCE, so the Dockerfile selector check no longer exits 64 for a branch or tag ref; the test replays the recorded mismatch line against a stub that applies the same check'
+    source: manual
+    checks:
+      - check_type: command
+        check_value: uv run pytest tests/scripts/test_cut_lab_ref.py -q -p no:randomly --no-cov -k "build_source"
+        cwd: .
