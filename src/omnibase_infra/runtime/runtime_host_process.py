@@ -2618,7 +2618,9 @@ class RuntimeHostProcess:
         fault, not an ephemeral-lane cold start.
         """
         try:
-            provisioner = self._build_kafka_topic_provisioner()
+            # OMN-26338: the constructor scans every contract for topics; run it
+            # on a worker thread so the scan never holds the event loop.
+            provisioner = await asyncio.to_thread(self._build_kafka_topic_provisioner)
         except Exception:  # noqa: BLE001 — boundary: must not add a new boot failure
             logger.warning(
                 "Pattern B command topic provisioner could not be built for %s "
