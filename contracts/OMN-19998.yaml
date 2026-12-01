@@ -171,6 +171,11 @@ requirements:
     acceptance:
       - id: AC61
         statement: 'AC61: pyproject names core tag dev-20261203015923-01b6a16081b3 and uv.lock locks version 0.47.85 at commit 01b6a16081b3db2d544d4279117b6a03d6a1723f -- falsifier: uv run pytest tests/ci/test_core_dev_tag_pin_omn17427.py -n 0 -q'
+  - id: req-omn19998-integration-lane-settings
+    statement: 'The stability integration refresh reads the lane settings it needs (SLACK_CHANNEL_ID) from the lane store and exports them into the compose recreate, so consumer_flow_stall_alert_effect is not dropped by discovery.gate_manifest_on_required_secrets for lack of its channel; a name the store lacks refuses the refresh before any image is retagged, and nothing is generated or written to the store.'
+    acceptance:
+      - id: AC63
+        statement: 'AC63: the recreate exports the store value over any raw operator-file value, the host hands the store settings to the recreate and refuses before a docker call when the store lacks a name, and the store read never writes -- falsifier: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1808,3 +1813,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_core_cli_adaptation_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn19998-integration-lane-settings
+    description: Hosted deployment artifact probe for AC63. Exercises the refresh's store address from the declared overlay ref and its recreate with a held and absent channel. The missing-channel control checks that the host refuses before Docker is invoked. The probe uses a synthetic store and a Docker shim.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC63

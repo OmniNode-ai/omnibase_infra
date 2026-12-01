@@ -216,6 +216,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "handlers/handler_cost_estimator_build.py",
         "nodes/node_setup_local_provision_effect/runtime_cost_estimator_build.py",
         "models/runtime/model_node_exclusion_lane_env.py",
+        "handlers/util_runtime_lane_store.py",
         "nodes/node_setup_local_provision_effect/runtime_lane_env_overlay.py",
         "models/contracts/enum_llm_endpoint_status.py",
         "models/contracts/model_llm_endpoint_lane_overlay_binding.py",
