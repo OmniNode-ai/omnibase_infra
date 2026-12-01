@@ -196,6 +196,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "nodes/node_dev_roll_events_effect/runtime_dev_roll_events.py",
         "nodes/node_dev_roll_events_effect/runtime_dev_agent_adoption.py",
         "models/model_dev_lane_code_ref_pin.py",
+        "models/model_dev_lane_code_ref_pin_command.py",
         "handlers/handler_dev_lane_code_ref_pin.py",
         "nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py",
         "models/model_onex_api_image_import_request.py",
@@ -3598,10 +3599,13 @@ class DeployExecutor:
         # deployment missing BOTH is told about the one it has always had to
         # declare.
         loaded_sha = loaded_code_sha()
+        # OMN-19998: once this process runs the live pin's head, record the sha it loaded.
+        load_dev_boot_guard(_CODE_REF_PIN_MODULE).note_loaded(os.environ, loaded_sha)
 
         remote_ref = f"origin/{branch}"
         agent_dir = os.environ.get("DEPLOY_AGENT_DIR", DEPLOY_AGENT_DIR)
         timeout = 60
+        git = ["git", "-C", agent_dir]
 
         # Discard a job's rewrite of the known TRACKED byproducts BEFORE the dirty-check, one
         # dirty path at a time, so it never blocks the pull below (OMN-19376). The ":/<path>"
@@ -3611,16 +3615,7 @@ class DeployExecutor:
         for byproduct_path in SELF_UPDATE_KNOWN_BYPRODUCT_PATHS:
             pathspec = f":/{byproduct_path}"
             byproduct_status = _run(
-                [
-                    "git",
-                    "-C",
-                    agent_dir,
-                    "status",
-                    "--porcelain",
-                    "--untracked-files=no",
-                    "--",
-                    pathspec,
-                ],
+                [*git, "status", "--porcelain", "--untracked-files=no", "--", pathspec],
                 timeout=timeout,
             )
             if byproduct_status.returncode != 0 or not byproduct_status.stdout.strip():
