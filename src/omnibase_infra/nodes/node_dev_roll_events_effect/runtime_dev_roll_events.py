@@ -512,6 +512,9 @@ def window_admits(agent: object, requested_by: str) -> bool:
 
 _DEV_TAG_REF = re.compile(r"(?:refs/tags/)?dev-[0-9]{14}-[0-9a-f]{7,40}")
 
+#: The deploy scopes that recreate the dev runtime container; ``core`` leaves it running.
+_RECREATING_SCOPES = frozenset({"full", "runtime"})
+
 
 def is_lane_build(cmd: object) -> bool:
     """A dev build a lane asked for under a rollback declaration (OMN-25912).
@@ -523,6 +526,25 @@ def is_lane_build(cmd: object) -> bool:
     return bool(
         str(getattr(getattr(cmd, "runtime_lane", None), "value", "")) == "dev"
         and getattr(cmd, "rollback", None) is not None
+        and not getattr(cmd, "image_ref", None)
+        and not getattr(cmd, "image_digest", None)
+        and not _DEV_TAG_REF.fullmatch(str(getattr(cmd, "git_ref", "")))
+    )
+
+
+def is_ci_merge_build(cmd: object) -> bool:
+    """A dev build a CI requester (``gha/<repo>/...``) asked for that recreates the runtime (OMN-25912).
+
+    A post-merge build carries no rollback declaration, so ``is_lane_build`` never held it,
+    and one recreated dev at 20:17:00Z on h201 inside an hour that already held a recreate.
+    A build of a pinned good dev tag or image never asks the window, as a real rollback does.
+    """
+    routing = importlib.import_module("deploy_agent.routing")
+    return bool(
+        str(getattr(getattr(cmd, "runtime_lane", None), "value", "")) == "dev"
+        and routing.requester_repository(str(getattr(cmd, "requested_by", "")))
+        is not None
+        and str(getattr(getattr(cmd, "scope", None), "value", "")) in _RECREATING_SCOPES
         and not getattr(cmd, "image_ref", None)
         and not getattr(cmd, "image_digest", None)
         and not _DEV_TAG_REF.fullmatch(str(getattr(cmd, "git_ref", "")))
@@ -570,7 +592,7 @@ class LaneBuildWindowGate:
         if cmd is None:
             if self._until is not None and datetime.now(UTC) < self._until:
                 held = (self._until, "the recreate window has not opened")
-        elif is_lane_build(cmd):
+        elif is_lane_build(cmd) or is_ci_merge_build(cmd):
             held = window_deferral(self._agent, str(getattr(cmd, "requested_by", "")))
         self._until = held[0] if held else None
         if held is None:
