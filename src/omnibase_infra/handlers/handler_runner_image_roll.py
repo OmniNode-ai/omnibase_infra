@@ -5,11 +5,13 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import logging
 import re
 import shlex
 import stat
+import tarfile
 import time
 from pathlib import Path
 from typing import cast
@@ -35,6 +37,7 @@ from omnibase_infra.observability.runner_health.model_runner_fleet_config import
 from omnibase_infra.observability.runner_health.model_runner_fleet_host import (
     ModelRunnerFleetHost,
 )
+from omnibase_infra.utils.util_error_sanitization import sanitize_error_string
 
 _LOG = logging.getLogger(__name__)
 _COMMAND_LIMIT_SECONDS = 30
@@ -57,7 +60,18 @@ _BUILD_INPUTS = (
     "scripts/ci/ensure_ci_env.sh",
     "scripts/ci/runner_image_identity.py",
 )
+# OMN-19998: the files a pool's Compose mounts from ``./runners`` (the hooks, entrypoint and healthcheck). They sync
+# with the declared Compose file, so a recreate never starts a container on a stale copy of either.
+_RUNNER_HOOKS = (
+    "docker/runners/entrypoint.sh",
+    "docker/runners/healthcheck.sh",
+    "docker/runners/runner-job-started.sh",
+    "docker/runners/cgroup-cpu-env.sh",
+    "docker/runners/omni-curl",
+    "docker/runners/omni-curl.sh",
+)
 _DOCKER_RELATIVE = ".omnibase/runners/docker"
+_RUNNERS_RELATIVE = ".omnibase/runners"
 _DOCKER_DIR = f'"$HOME/{_DOCKER_RELATIVE}"'
 _DOCKER_ENV = (
     'export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"; '
@@ -109,8 +123,15 @@ class HandlerRunnerImageRoll:
                     request.host,
                     ", ".join(plan),
                 )
+                synced = self._sync_files(request)
+                _LOG.info(
+                    "[DRY RUN] would sync to %s:%s: %s",
+                    request.host,
+                    _RUNNERS_RELATIVE,
+                    ", ".join(synced),
+                )
                 return ModelRunnerImageRollResult(
-                    success=True, image=image_tag, planned=plan
+                    success=True, image=image_tag, planned=plan, synced=synced
                 )
             return await self._run_with_lock(
                 request, org, targets, token_vars, image_tag, token
@@ -345,6 +366,54 @@ class HandlerRunnerImageRoll:
             ) from exc
         return "unknown", None
 
+    def _sync_files(self, request: ModelRunnerImageRollRequest) -> tuple[str, ...]:
+        """OMN-19998: the declared Compose file and the hooks it mounts, repo-relative."""
+        compose_file, _ = self._layout(request)
+        return (f"docker/{compose_file}", *_RUNNER_HOOKS)
+
+    @staticmethod
+    def _archive(root: Path, members: tuple[str, ...]) -> bytes:
+        """The members as one tar stream, built here so neither end needs a particular rsync."""
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w") as archive:
+            for member in members:
+                path = root / member
+                if not path.is_file() or path.is_symlink():
+                    raise RunnerRollError(f"Declared input is missing: {member}.")
+                info = archive.gettarinfo(str(path), arcname=member)
+                info.uid = info.gid = 0
+                info.uname = info.gname = ""
+                with path.open("rb") as handle:
+                    archive.addfile(info, handle)
+        return buffer.getvalue()
+
+    async def _push(
+        self,
+        request: ModelRunnerImageRollRequest,
+        members: tuple[str, ...],
+        destination: str,
+    ) -> None:
+        """Extract ``members`` under ``$HOME/<destination>`` on the host, keeping their relative paths."""
+        rc, _ = await self._remote(
+            request.host,
+            f'set -eu; mkdir -p "$HOME/{destination}"; tar -x -f - -C "$HOME/{destination}"',
+            stdin=self._archive(request.repo_root, members),
+            timeout=_STAGE_LIMIT_SECONDS,
+        )
+        if rc:
+            raise RunnerRollError(
+                f"Could not stage {len(members)} declared file(s) on {request.host} (exit {rc})."
+            )
+
+    async def _sync_declared(self, request: ModelRunnerImageRollRequest) -> None:
+        """OMN-19998: put the declared Compose file and hooks on the host before anything reads them there.
+
+        The secondary rolling path used whatever Compose file the host already held, so a host with the file from
+        before a service rename waited on a service label no container carried. Only the declared pool's Compose
+        file and the hooks it mounts sync; the host's ``.env`` and every other pool's file are left alone.
+        """
+        await self._push(request, self._sync_files(request), _RUNNERS_RELATIVE)
+
     def _compose(self, request: ModelRunnerImageRollRequest) -> str:
         compose_file, _ = self._layout(request)
         return f"docker compose -p {request.prefix} -f {compose_file}"
@@ -368,6 +437,7 @@ class HandlerRunnerImageRoll:
             )
         release = True
         try:
+            await self._sync_declared(request)
             await self._converge_lab_host_table(request)
             await self._verify_compose(request, targets, token_vars)
             return await self._roll(
@@ -473,27 +543,21 @@ class HandlerRunnerImageRoll:
                 )
             stage = f"{stage_root}/{name}"
             try:
-                rc, _ = await self._command(
-                    "rsync",
-                    "-aR",
-                    "-e",
-                    "ssh -o BatchMode=yes -o ConnectTimeout=10",
-                    *(f"{request.repo_root}/./{name}" for name in _BUILD_INPUTS),
-                    f"{request.host}:{stage}/",
-                    timeout=_STAGE_LIMIT_SECONDS,
-                )
-                if rc:
-                    raise RunnerRollError(
-                        f"Could not stage the runner build inputs (rsync exit {rc})."
-                    )
-                rc, _ = await self._remote(
+                await self._push(request, _BUILD_INPUTS, stage)
+                # An absent input would otherwise end as bash's exit 127 with nothing named.
+                inputs = " ".join(_BUILD_INPUTS)
+                rc, output = await self._remote(
                     request.host,
-                    f'cd "$HOME/{stage}" && bash scripts/ci/build_runner_image.sh --tag {image_tag}',
+                    f'cd "$HOME/{stage}" && '
+                    f'for f in {inputs}; do test -f "$f" || {{ echo "staged input missing: $f"; exit 66; }}; done && '
+                    f"{{ bash scripts/ci/build_runner_image.sh --tag {image_tag} 2>&1 | tail -n 8; "
+                    f"exit ${{PIPESTATUS[0]}}; }}",
                     timeout=_BUILD_LIMIT_SECONDS,
                 )
                 if rc:
+                    tail = sanitize_error_string(output, max_length=400)
                     raise RunnerRollError(
-                        f"Declared runner image build failed (exit {rc})."
+                        f"Declared runner image build failed (exit {rc}): {tail}"
                     )
             finally:
                 rc, _ = await self._remote(request.host, f'rm -rf -- "$HOME/{stage}"')
@@ -533,7 +597,13 @@ class HandlerRunnerImageRoll:
         )
         fields = output.split()
         service = self._service(name, request.prefix, self._layout(request)[1])
-        if rc or len(fields) != 5 or fields[2:] != ["running", request.prefix, service]:
+        # OMN-19998: before a service rename the container carries the old service label, which was the runner name.
+        if (
+            rc
+            or len(fields) != 5
+            or fields[2:4] != ["running", request.prefix]
+            or fields[4] not in {service, name}
+        ):
             return None
         return fields[0], fields[1]
 
@@ -596,6 +666,7 @@ class HandlerRunnerImageRoll:
         exports = " ".join(f'export {var}="$handle";' for var in token_vars)
         service = self._service(name, request.prefix, self._layout(request)[1])
         override = json.dumps({"services": {service: {"image": image_tag}}})
+        retiring = f"{name}-retiring-{previous_id[:12]}"
         script = f"""
 set +x
 set -euo pipefail
@@ -608,10 +679,25 @@ current=$(docker inspect --type container --format '{{{{.Id}}}}' {name}) || exit
 test "$current" = {shlex.quote(previous_id)} || exit {_BUSY}
 processes=$(docker top "$current") || exit {_BUSY}
 [[ "$processes" == *Runner.Listener* && "$processes" != *Runner.Worker* ]] || exit {_BUSY}
+old_service=$(docker inspect --type container --format '{{{{index .Config.Labels "com.docker.compose.service"}}}}' "$current")
 docker stop -t 30 "$current"
+set_aside=no
+if [ "$old_service" != {service} ]; then
+    # The renamed service keeps container_name, so the old container must free the name for the new one. It is only
+    # renamed and stays stopped; it is removed after the new container reads back online.
+    docker rename "$current" {retiring}
+    set_aside=yes
+fi
 {exports}
-printf '%s\n' {shlex.quote(override)} |
-    {self._compose(request)} -f - up -d --force-recreate --no-deps --no-build --pull never {service}
+if ! printf '%s\n' {shlex.quote(override)} |
+    {self._compose(request)} -f - up -d --force-recreate --no-deps --no-build --pull never {service}; then
+    if [ "$set_aside" = yes ]; then
+        docker rm -f {name} || true
+        docker rename {retiring} {name}
+        docker start {name}
+    fi
+    exit 1
+fi
 """
         try:
             rc, _ = await self._remote(
@@ -658,6 +744,28 @@ printf '%s\n' {shlex.quote(override)} |
                     return True
             await asyncio.sleep(_POLL_INTERVAL_SECONDS)
         return False
+
+    async def _remove_set_aside(
+        self, request: ModelRunnerImageRollRequest, name: str, previous_id: str
+    ) -> None:
+        """OMN-19998: remove the previous container once its replacement has read back online.
+
+        Compose removes the old container itself when the service name did not change; only a renamed service leaves
+        one behind. It is addressed by the ID inspected before the recreate and removed only if still present.
+        """
+        quoted = shlex.quote(previous_id)
+        rc, _ = await self._remote(
+            request.host,
+            f"if docker inspect --type container {quoted} >/dev/null 2>&1; then docker rm {quoted}; fi",
+        )
+        if rc:
+            _LOG.warning(
+                "%s: replaced container %s could not be removed on %s (exit %s)",
+                name,
+                previous_id[:12],
+                request.host,
+                rc,
+            )
 
     @staticmethod
     async def _retry_pause() -> None:
@@ -712,8 +820,10 @@ printf '%s\n' {shlex.quote(override)} |
                         request, name, previous_id, image, org
                     ):
                         raise RunnerRollError(
-                            f"HALT: {name} did not return online on {image_tag}."
+                            f"HALT: {name} did not return online on {image_tag}; "
+                            f"the previous container {previous_id[:12]} was stopped, not removed."
                         )
+                    await self._remove_set_aside(request, name, previous_id)
                     if drift:
                         # A comparison that cannot converge stops at this runner, not the pool.
                         replaced = await self._container(request, name)
