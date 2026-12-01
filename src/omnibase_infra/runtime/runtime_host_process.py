@@ -2571,14 +2571,9 @@ class RuntimeHostProcess:
 
         Returns None for an in-memory bus (no admin client, nothing to
         provision) and for a Kafka bus with no bootstrap servers configured.
-
-        This is synchronous and slow: ``TopicProvisioner.__init__`` walks the
-        contracts root and parses every contract, 1.0 to 1.2 s inside CI and
-        3.9 s against the omnimarket contract set. A coroutine must therefore
-        call it through ``asyncio.to_thread``, or it holds the event loop for
-        that whole walk and the composed-runtime boot check goes red on its 1 s
-        loop-hold bound (OMN-25728, OMN-26336).
         """
+        # Slow and synchronous (walks every contract): coroutines must call it
+        # via asyncio.to_thread or the boot loop-hold check fails (OMN-25728).
         event_bus = getattr(self, "_event_bus", None)
         bootstrap = (
             # Why: Control flow narrows this union at runtime before the attribute access.
@@ -3960,11 +3955,9 @@ class RuntimeHostProcess:
             # Provision new contract's topics before subscribing (OMN-11242).
             # Best-effort: failure logs a warning but never blocks materialization.
             try:
-                _provisioner = await asyncio.to_thread(
-                    self._build_kafka_topic_provisioner
-                )
+                _prov = await asyncio.to_thread(self._build_kafka_topic_provisioner)
             except Exception:  # noqa: BLE001 — boundary: best-effort, never blocks
-                _provisioner = None
+                _prov = None
                 logger.warning(
                     "Topic pre-provisioning failed for live contract (non-blocking): "
                     "node=%s topics=%s",
@@ -3972,10 +3965,10 @@ class RuntimeHostProcess:
                     subcontract.subscribe_topics,
                     exc_info=True,
                 )
-            if _provisioner is not None:
+            if _prov is not None:
                 for _topic in subcontract.subscribe_topics:
                     try:
-                        await _provisioner.ensure_topic_exists(topic_name=_topic)
+                        await _prov.ensure_topic_exists(topic_name=_topic)
                     except TopicReplicationPolicyError:
                         # OMN-15395: durability violations are fail-closed
                         # and must escape this best-effort boundary.

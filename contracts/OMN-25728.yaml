@@ -30,3 +30,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/test_omn25728_provisioner_build_off_the_loop.py -q --no-cov
         cwd: .
+  - id: dod-omn25728-integration-proof
+    description: The real builder, called through the real boot path, runs on a worker thread.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: [AC25728001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_omn25728_provisioner_off_the_loop_integration.py -q --no-cov
+        cwd: .
