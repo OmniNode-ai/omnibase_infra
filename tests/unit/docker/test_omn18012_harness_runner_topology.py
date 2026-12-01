@@ -364,6 +364,19 @@ def test_an_unrelated_docker_run_failure_is_not_retried(
 # green on a broker nobody declared says nothing about the one that was.
 
 
+def _rpk_user(cmd: list[str]) -> str | None:
+    """The SASL user a ``docker exec ... rpk`` argv carries, whichever shape it uses.
+
+    The harness names the user in ``-X user=<name>`` or, once the password moved
+    to stdin (OMN-19513), in ``-e RPK_USER=<name>``. Neither form is a secret.
+    """
+    for arg in cmd:
+        for prefix in ("user=", "RPK_USER="):
+            if arg.startswith(prefix):
+                return arg[len(prefix) :]
+    return None
+
+
 class _FakeExec:
     """Answers ``docker exec ... rpk`` by whether credentials were passed."""
 
@@ -375,7 +388,7 @@ class _FakeExec:
     def __call__(self, cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         self.calls.append(list(cmd))
         if cmd[:2] == ["docker", "exec"]:
-            credentialled = any(a.startswith("user=") for a in cmd)
+            credentialled = _rpk_user(cmd) is not None
             rc = self.authed_rc if credentialled else self.anon_rc
             out = "CLUSTER\n" if rc == 0 else ""
             err = "" if rc == 0 else "unable to request metadata: SASL required\n"
@@ -442,7 +455,7 @@ def test_a_declared_broker_is_adopted_and_no_container_is_started(
     # the client env and in-container rpk carry.
     assert broker.env()["KAFKA_SASL_USERNAME"] == "lane-principal"
     assert broker.env()["KAFKA_SASL_MECHANISM"] == "SCRAM-SHA-512"
-    assert any("user=lane-principal" in a for c in exec_fake.calls for a in c)
+    assert any(_rpk_user(c) == "lane-principal" for c in exec_fake.calls)
 
 
 def test_resolve_broker_starts_a_container_only_when_nothing_is_declared(

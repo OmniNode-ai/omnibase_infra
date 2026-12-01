@@ -47,7 +47,10 @@ def _checkout(tmp_path: Path, script_body: str) -> types.SimpleNamespace:
         )
 
     return types.SimpleNamespace(
-        REPO_DIR=str(tmp_path), _run=run, subprocess=subprocess
+        REPO_DIR=str(tmp_path),
+        WORKSPACE_ROOT=str(tmp_path),
+        _run=run,
+        subprocess=subprocess,
     )
 
 
