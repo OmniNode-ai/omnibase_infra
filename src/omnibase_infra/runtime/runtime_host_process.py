@@ -2571,6 +2571,13 @@ class RuntimeHostProcess:
 
         Returns None for an in-memory bus (no admin client, nothing to
         provision) and for a Kafka bus with no bootstrap servers configured.
+
+        This is synchronous and slow: ``TopicProvisioner.__init__`` walks the
+        contracts root and parses every contract, 1.0 to 1.2 s inside CI and
+        3.9 s against the omnimarket contract set. A coroutine must therefore
+        call it through ``asyncio.to_thread``, or it holds the event loop for
+        that whole walk and the composed-runtime boot check goes red on its 1 s
+        loop-hold bound (OMN-25728, OMN-26336).
         """
         event_bus = getattr(self, "_event_bus", None)
         bootstrap = (
@@ -2618,7 +2625,7 @@ class RuntimeHostProcess:
         fault, not an ephemeral-lane cold start.
         """
         try:
-            provisioner = self._build_kafka_topic_provisioner()
+            provisioner = await asyncio.to_thread(self._build_kafka_topic_provisioner)
         except Exception:  # noqa: BLE001 — boundary: must not add a new boot failure
             logger.warning(
                 "Pattern B command topic provisioner could not be built for %s "
@@ -3953,7 +3960,9 @@ class RuntimeHostProcess:
             # Provision new contract's topics before subscribing (OMN-11242).
             # Best-effort: failure logs a warning but never blocks materialization.
             try:
-                _provisioner = self._build_kafka_topic_provisioner()
+                _provisioner = await asyncio.to_thread(
+                    self._build_kafka_topic_provisioner
+                )
             except Exception:  # noqa: BLE001 — boundary: best-effort, never blocks
                 _provisioner = None
                 logger.warning(
