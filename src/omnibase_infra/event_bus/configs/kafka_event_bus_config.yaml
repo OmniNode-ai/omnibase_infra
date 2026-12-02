@@ -86,8 +86,9 @@ session_timeout_ms: ${KAFKA_SESSION_TIMEOUT_MS:-45000}
 # Heartbeat interval (ms) — should be ~1/3 of session_timeout_ms.
 heartbeat_interval_ms: ${KAFKA_HEARTBEAT_INTERVAL_MS:-15000}
 # Max poll interval (ms) — max time between poll() calls before consumer is evicted.
-# Set high enough to accommodate slow batch processing (default 5 min).
-max_poll_interval_ms: ${KAFKA_MAX_POLL_INTERVAL_MS:-300000}
+# Set high enough to accommodate slow batch processing (default 30 min, the
+# model default; OMN-26724).
+max_poll_interval_ms: ${KAFKA_MAX_POLL_INTERVAL_MS:-1800000}
 # Maximum bytes the broker returns per partition per fetch request (passed to
 # AIOKafkaConsumer). OMN-15837: this is a PER-CONSUMER buffer ceiling and an
 # auto-wired runtime holds one consumer per wired topic, so the value is
