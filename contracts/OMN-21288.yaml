@@ -103,6 +103,16 @@ requirements:
       - id: AC21288401
         statement: |-
           AC21288401: config/validation/lane_runtime_counts.yaml holds, per lab lane, the application container count a docker ps read found with its read time, and a lane that runs more containers than its budget, a budget above its count or above the merge base's, a lane listed twice or a cloud entry with neither reading nor reason each fail -- falsifier: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov fails at the merge base (no such file) and passes on the branch, and planting one container in the real data fails the real-data test
+          AC21288401: config/validation/lane_runtime_counts.yaml holds, per lab lane, the application container count a docker ps read found with its read time, and a lane that runs more containers than its budget, a budget above its count or above the merge base's, a lane listed twice or a cloud entry with neither reading nor reason each fail -- falsifier: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov fails at the merge base (no such file) and passes on the branch, and planting one container in the real data fails the real-data test
+  - id: req-omn21288-ingress-runtime-owned-http
+    statement: "First milestone of one runtime-owned HTTP ingress: contract http_route and http_routes blocks (one model) become an exact method-and-path table dispatched to typed handlers, with auth modes, a body cap, handler lifespan, lazy secrets and declared CORS; node packages ship no web framework."
+    acceptance:
+      - id: AC21288411
+        statement: |-
+          AC21288411: the runtime's HTTP server serves a route a contract declares through the ingress table, with HMAC-over-body, bearer, tenant-identity and anonymous modes, 413 and 400 body-cap refusals, lazy secret resolution and declared CORS -- falsifier: tests/unit/handlers/http_ingress/test_http_ingress_omn21288.py fails at the merge base (no ingress module) and passes on the branch
+      - id: AC21288412
+        statement: |-
+          AC21288412: a node package that imports a web framework is refused -- falsifier: tests/ci/test_no_web_framework_in_node_packages_omn21288.py planted-offender cases fail when the scan is emptied and pass on the branch
 evidence_requirements:
   - kind: tests
     description: "The stack check over the fixture compose files and over the real dev stack."
@@ -504,7 +514,44 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC21288401]
+  - id: dod-omn21288-t23-live-runtime-count
+    description: >-
+      One-runtime plan T23: the lane census node counts each lane's runtime containers against the declared count in deploy/lane-census/runtime-entry-points.yaml (expected_runtime_containers, 1; a service the stack-shape data keeps outside the runtime is not counted). A lane that differs is named in shape_differences, a request with fail_on_shape_difference set is refused with the lane named, and a one-runtime lane matches. The recorded dev inspection reads 17 runtime containers against 1. The tests fail at the merge base, where the policy declares no count, and pass on the branch.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_lane_entry_point_census_effect/test_lane_runtime_count_omn21288.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
+  - id: dod-omn21288-t23-lane-runtime-counts
+    description: >-
+      Hosted-runner check of the T23 count ratchet: the fixture cases (a lane one container over its budget, a stale budget, a budget grown against the merge base, a lane listed twice, a cloud entry with no reading or reason) each fail with their own message and pass without the planted fault, and the real data file passes. The test file is new on this branch, so the check fails at the merge base. The counts are docker ps reads at 2026-12-02T16:34Z; no lane is converted by this change, and the cloud namespace entry records that its 16:20Z reading was unavailable to this lane.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC21288401]
+  - id: dod-omn21288-ingress-table-and-modes
+    description: >-
+      Real aiohttp server, routes parsed from contract text by the production discovery code: the GitHub-webhook-shaped route (HMAC over the raw body, header-mapped typed request, 413 over the cap, lazy secret) and a tenant-read-shaped route (identity gate, 401, 503 unbound, 405, fall-through to the runtime's own routes), bearer, CORS preflight, handler lifespan and the build refusals. The module does not exist at the merge base.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/http_ingress/test_http_ingress_omn21288.py -q --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC21288411]
+  - id: dod-omn21288-no-web-framework-in-nodes
+    description: >-
+      AST scan of src/omnibase_infra/nodes for web-framework imports with an empty baseline, no allowlist, and planted-offender and clean-source controls.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_no_web_framework_in_node_packages_omn21288.py -q --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC21288412]
 context:
+  ingress_remaining: "Milestone 1 is the omnibase_infra half. Owed: omnimarket removal of the github-webhook and tenant-savings http_app.py files and migration of their contract blocks to the one route shape, the other ten nodes, and the 46 private routes."
   remaining_after_this_change: "AC2 end state remains pending the remaining baselined workload folds; the stack-shape data and baseline are unchanged in this revision."
   tenant_fold_proof: "The live fold readings are post-merge through the deploy agent. This revision's unit and broker proofs do not deploy dev."
   worker_integration: "The separately owned worker fold must preserve the policy's existing folded profiles and remove its stack-shape baseline entries only when their declarations disappear."
