@@ -1,0 +1,144 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+"""The dev boot report names a product clone that is not a pinned, readable git clone (OMN-26725).
+
+The OMN-26724 layout change left the runtime's /app/<repo> mounts empty for a day and
+nothing in the boot report said so. Control: a real clone with a pin reads green.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from omnibase_infra.handlers import handler_dev_boot_guard as guard_mod
+
+pytestmark = pytest.mark.unit
+
+PIN_FILE = "/etc/onex/product-clone-pin/pins.json"
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.invalid",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.invalid",
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+        },
+    ).stdout.strip()
+
+
+def _clone(path: Path) -> str:
+    path.mkdir()
+    _git(path, "init", "-q")
+    _git(path, "commit", "-q", "--allow-empty", "-m", "root")
+    return _git(path, "rev-parse", "HEAD")
+
+
+def _container(names: list[str]) -> Any:
+    return {
+        "Id": "runtime-id",
+        "Image": "img",
+        "Config": {"Labels": {}},
+        "Mounts": [
+            {"Type": "bind", "Destination": f"/app/{n}", "RW": False} for n in names
+        ]
+        + [{"Type": "bind", "Destination": "/etc/onex/x", "RW": False}],
+    }
+
+
+def _execution(root: Path, pins: dict[str, str] | None) -> ModuleType:
+    """``docker exec`` answered by real git over ``root``, which stands for /app."""
+
+    def run(argv: list[str], timeout: int, **_kw: object) -> Any:
+        assert argv[:3] == ["docker", "exec", "runtime-id"], argv
+        inner = argv[3:]
+        if inner[0] == "cat":
+            assert inner[1] == PIN_FILE
+            if pins is None:
+                return subprocess.CompletedProcess(argv, 1, "", "no such file")
+            body = {
+                "version": 1,
+                "pins": [
+                    {"repo_root": f"/app/{n}", "pinned_sha": s} for n, s in pins.items()
+                ],
+            }
+            return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
+        assert inner[:2] == ["git", "-C"]
+        target = root / inner[2].removeprefix("/app/")
+        found = subprocess.run(
+            ["git", "-C", str(target), *inner[3:]],
+            check=False,
+            capture_output=True,
+            text=True,
+            env={"GIT_CEILING_DIRECTORIES": str(root), "PATH": "/usr/bin:/bin"},
+        )
+        out = found.stdout.replace(str(root), "/app")
+        return subprocess.CompletedProcess(argv, found.returncode, out, found.stderr)
+
+    module = ModuleType("fake_exec")
+    module.__dict__.update(_run=run)
+    return module
+
+
+def test_a_pinned_readable_clone_reads_green(tmp_path: Path) -> None:
+    sha = _clone(tmp_path / "omnimarket")
+    failures = guard_mod.product_clone_failures(
+        _container(["omnimarket"]),
+        execution=_execution(tmp_path, {"omnimarket": sha}),
+    )
+    assert failures == []
+
+
+def test_an_empty_directory_and_a_worktree_of_an_unmounted_gitdir_are_named(
+    tmp_path: Path,
+) -> None:
+    good = _clone(tmp_path / "omnimarket")
+    (tmp_path / "omnidash").mkdir()  # the empty mount
+    wt = tmp_path / "omniclaude"
+    wt.mkdir()
+    (wt / ".git").write_text(
+        "gitdir: /host/omniclaude/.git/worktrees/gone\n", encoding="utf-8"
+    )
+    failures = guard_mod.product_clone_failures(
+        _container(["omnimarket", "omnidash", "omniclaude"]),
+        execution=_execution(
+            tmp_path, {"omnimarket": good, "omnidash": "a" * 40, "omniclaude": "b" * 40}
+        ),
+    )
+    assert len(failures) == 2
+    assert any("/app/omnidash" in f for f in failures)
+    assert any("/app/omniclaude" in f for f in failures)
+    assert not any("omnimarket" in f for f in failures)
+
+
+def test_a_readable_clone_with_no_pin_is_named(tmp_path: Path) -> None:
+    sha = _clone(tmp_path / "omnimarket")
+    _clone(tmp_path / "omnibase_core")
+    failures = guard_mod.product_clone_failures(
+        _container(["omnimarket", "omnibase_core"]),
+        execution=_execution(tmp_path, {"omnimarket": sha}),
+    )
+    assert len(failures) == 1
+    assert "/app/omnibase_core" in failures[0]
+    assert "pin" in failures[0]
+
+
+def test_a_missing_pin_file_names_every_clone(tmp_path: Path) -> None:
+    _clone(tmp_path / "omnimarket")
+    failures = guard_mod.product_clone_failures(
+        _container(["omnimarket"]), execution=_execution(tmp_path, None)
+    )
+    assert len(failures) == 1
+    assert "/app/omnimarket" in failures[0]
