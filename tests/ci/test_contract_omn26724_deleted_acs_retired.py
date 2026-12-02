@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""OMN-26724: ``contracts/OMN-26724.yaml`` no longer claims the deleted AC6 and AC7.
+"""OMN-26724: ``contracts/OMN-26724.yaml`` no longer claims the deleted AC4, AC6 and AC7.
 
 The ticket carries AC1, AC2, AC3 and AC5 only. A contract that still declares AC6 or AC7
 as acceptance criteria claims criteria the ticket no longer has, and the items that
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.unit
 _ROOT = Path(__file__).resolve().parents[2]
 _CONTRACT = "contracts/OMN-26724.yaml"
 _LIVE = {"AC1", "AC2", "AC3", "AC5"}
-_DELETED = {"AC6", "AC7"}
+_DELETED = {"AC4", "AC6", "AC7"}
 
 
 def _committed_contract() -> dict[str, Any]:
