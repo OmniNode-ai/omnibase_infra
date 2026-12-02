@@ -2113,8 +2113,12 @@ def _compose_env(extra_env: Mapping[str, str] | None = None) -> dict[str, str]:
     env.update(_lane_env_overlay())
     # OMN-24025: the rendered LLM endpoint env wins over the operator store, like the lane
     # fragment, and the compose mount reads the rewritten lane overlay directory.
+    # OMN-26725: the dev lane compose files mount the product clones and their pin file from this
+    # registry root. A path relative to the compose file resolves inside the build worktree, where
+    # the clones are not. Set after the llm env, never defaulted, so an operator value cannot
+    # point /app elsewhere.
     llm_env, rendered_lane_overlay_dir = _llm_endpoint_env_overlay(env)
-    env.update(llm_env)
+    env.update({**llm_env, "ONEX_PRODUCT_CLONE_ROOT": WORKSPACE_ROOT})
     if rendered_lane_overlay_dir is not None:
         env[LANE_OVERLAY_DIR_ENV] = rendered_lane_overlay_dir
     if _ActiveDeployLane.lane == EnumRuntimeLane.STABILITY_TEST:
