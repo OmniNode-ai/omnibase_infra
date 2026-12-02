@@ -166,6 +166,11 @@ requirements:
     acceptance:
       - id: AC60
         statement: 'AC60: an empty overlay_ref names the DEPLOY_AGENT_OVERLAY_HOME_CLONE overlay folder as the dev store root, clears a rendered revision to that folder, and leaves a root set another way alone -- falsifier: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overlay_store_default_clone_omn19998.py -q -p no:cacheprovider'
+  - id: req-omn19998-overdue-sibling-fence-clocks
+    statement: 'On 2026-12-02 an overdue omnimarket merge at 10:53Z got no build because the lineage fence judged the command by the infra ref the lane already ran, and a self-update re-exec reset the lag and idle clocks. An overdue command carries the merge repository and time and a sibling merge is contained only when the running whole-workspace build started at or after it; the agent keeps its lag start and idle clock across a re-exec.'
+    acceptance:
+      - id: AC61
+        statement: 'AC61: an overdue command whose requested ref equals the running infra ref but whose omnimarket merge is newer than the running build is not contained, a build started at or after the merge is, and a restart with a stored older behind_since reads overdue -- falsifier: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overdue_sibling_fence_and_clocks_omn19998.py -q -n 0 --no-cov -p no:cacheprovider'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1759,3 +1764,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC60
+  - id: dod-omn19998-overdue-sibling-fence-clocks
+    description: The 10:53Z case (requested ref equal to the running infra ref, newer omnimarket merge) is not contained and a restart with a stored older behind_since is overdue. The sibling-merge tests fail on the merge base, where the fence ignores the merge repository and time.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overdue_sibling_fence_and_clocks_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC61
