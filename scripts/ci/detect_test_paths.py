@@ -399,9 +399,8 @@ def _repo_unique_basenames(repo_root: Path) -> frozenset[str]:
     remove, one level down.
     """
     counts: Counter[str] = Counter()
-    for dirpath, dirnames, filenames in repo_root.walk():
+    for _dirpath, dirnames, filenames in repo_root.walk():
         dirnames[:] = [d for d in dirnames if d not in _SCAN_SKIP_DIR_NAMES]
-        del dirpath
         counts.update(filenames)
     return frozenset(name for name, count in counts.items() if count == 1)
 
@@ -434,7 +433,7 @@ def script_reference_test_paths(
     changed_files: list[str],
     repo_root: Path = REPO_ROOT,
 ) -> ModelScriptReferenceScan:
-    """Test paths that reference a changed `scripts/` file, derived by scanning.
+    """Test paths that reference a changed `scripts/` or `contracts/` file, derived by scanning.
 
     Fails CLOSED. Any failure to complete the walk -- no `tests/` tree, an
     unreadable directory or module, a file that is not valid UTF-8 -- raises
@@ -449,7 +448,9 @@ def script_reference_test_paths(
     changed_scripts = [
         path
         for path in changed_files
-        if path.startswith(SCRIPTS_PREFIX) and not _is_docs_only_path(path)
+        # OMN-19998: a ticket contract is read off disk by tests as a script is.
+        if path.startswith((SCRIPTS_PREFIX, "contracts/"))
+        and not _is_docs_only_path(path)
     ]
     if not changed_scripts:
         return ModelScriptReferenceScan()

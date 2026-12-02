@@ -119,6 +119,33 @@ requirements:
     acceptance:
       - id: AC33
         statement: 'AC33: admit_open_pr refuses a different pull request, another head of the pinned pull request and a declaration with no live pin on the stability lane, admits the pin''s own, and does not read the dev lane -- falsifier: scripts/deploy-agent/tests/unit/test_stability_follow_builds_pinned_head_omn24562.py fails at the merge base'
+  - id: req-omn24562-redeploy-boot-priority
+    statement: The dev main runtime attaches the redeploy deploy effect's consumer in the boot-priority wave, so the deploy agent's rebuild-completed event reaches a running consumer.
+    acceptance:
+      - id: AC34
+        statement: "AC34: node_redeploy_deploy_effect is declared in the dev main boot priority set through the policy contract and rendered into docker/runtime-policy.env -- falsifier: the named test in test_omn18087_boot_bound_and_policy.py fails at the parent head"
+  - id: req-omn24562-stability-runtime-lane-test
+    statement: The stability runtime lane test reads the runtime services as the composed build the overlay declares.
+    acceptance:
+      - id: AC35
+        statement: 'AC35: the stability runtime lane unit test asserts the runtime services build with the infra-runtime additional context bound to service:composed-runtime-base-image -- falsifier: tests/unit/infra/test_stability_test_runtime_lane.py fails when the overlay runtime build drops that additional context'
+  - id: req-omn24562-build-health-from-recreate
+    statement: The dev build-health reading is timed from the container's creation and carries its restart count, so a restart loop cannot read as healthy-fast.
+    acceptance:
+      - id: AC36
+        statement: "AC36: for the recorded 22:00Z dev build (created 22:12:02, last start 22:16:10, first health 22:17:50, RestartCount 2) the event reads health_seconds 348.0, under_limit false and restart_count 2 -- falsifier: the restart-loop cases of tests/unit/handlers/test_dev_build_health_omn26703.py fail at the pushed head's parent"
+  - id: req-omn24562-subscribe-retries-slow-join
+    statement: A consumer group join that outlasts the start budget on subscribe() is retried the declared number of times, as start_consuming() already does, instead of ending the runtime start.
+    acceptance:
+      - id: AC37
+        statement: "AC37: a first join that raises InfraTimeoutError and a second that lands yields one subscription after two attempts, and a join that never lands raises after consumer_start_max_retries + 1 attempts and leaves no callback -- falsifier: tests/unit/event_bus/test_kafka_subscribe_retries_slow_join_omn24562.py fails at the pushed head's parent"
+  - id: req-omn24562-reading-file-and-stability-sasl
+    statement: The dev container observer reads the reading file an agent wrote before created_at existed, and a stability job of the deploy agent takes the broker SASL passwords its overlay declares from the store through the declared renderer.
+    acceptance:
+      - id: AC38
+        statement: "AC38: a dev-container-reading.json without created_at is read, one build-health event is published and the file is rewritten with created_at, and a file that carries created_at round-trips -- falsifier: the two created_at file tests of tests/unit/handlers/test_dev_build_health_omn26703.py fail at the pushed head's parent"
+      - id: AC39
+        statement: "AC39: the compose environment of a stability job carries the overlay's SASL password names its environment lacks, rendered by runtime_stability_sasl_env.py, renders nothing when every name is held or for a dev job, and a failed render raises with names only -- falsifier: scripts/deploy-agent/tests/unit/test_stability_sasl_env_compose_omn24562.py fails at the pushed head's parent"
 evidence_requirements:
   - kind: tests
     description: The alarm row tests and the job reading tests.
@@ -433,3 +460,65 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_stability_follow_open_pr_pin_omn24562.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac34-redeploy-boot-priority
+    description: The redeploy deploy effect is in the dev main boot priority set in the policy contract and in the rendered env.
+    source: manual
+    binds_ac:
+      - AC34
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_omn18087_boot_bound_and_policy.py -q -n 0 --no-cov -p no:cacheprovider -k redeploy_deploy
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac35-stability-runtime-lane-test
+    description: The stability runtime lane unit test passes with the composed build context asserted on the runtime services.
+    source: manual
+    binds_ac:
+      - AC35
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_stability_test_runtime_lane.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac36-build-health-from-recreate
+    description: The build-health event is timed from container creation and carries RestartCount, read from the recorded 22:00Z dev build.
+    source: manual
+    binds_ac:
+      - AC36
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_health_omn26703.py tests/unit/handlers/test_dev_container_recreate_omn25912.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac37-subscribe-retries-slow-join
+    description: subscribe() retries a slow group join the declared number of times and fails after them.
+    source: manual
+    binds_ac:
+      - AC37
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_kafka_subscribe_retries_slow_join_omn24562.py tests/unit/event_bus/test_omn21229_subscription_lifecycle.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac38-legacy-reading-file
+    description: The observer reads a reading file written before created_at and rewrites it with the field.
+    source: manual
+    binds_ac:
+      - AC38
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_health_omn26703.py -q -n 0 --no-cov -p no:cacheprovider -k "created_at or round_trips"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac39-stability-sasl-compose-env
+    description: A stability job's compose environment carries the missing SASL password names from the declared renderer.
+    source: manual
+    binds_ac:
+      - AC39
+    checks:
+      - check_type: test_passes
+        check_value: cd scripts/deploy-agent && env PYTHONDONTWRITEBYTECODE=1 uv run --frozen --extra dev python -m pytest tests/unit/test_stability_sasl_env_compose_omn24562.py tests/unit/test_llm_endpoint_env_compose_omn24025.py -q -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-integration-proof-sasl-render
+    description: The stability SASL renderer runs against the real stability overlay on a lab host through onex lab-work.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-24562 --kind test -- uv run --frozen pytest tests/integration/runtime/test_stability_sasl_render_missing_omn24562.py -q -n 0 --no-cov
+        cwd: .

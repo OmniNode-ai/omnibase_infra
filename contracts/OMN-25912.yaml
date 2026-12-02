@@ -227,3 +227,12 @@ dod_evidence:
         reason: 'The live ticket names the selector scripts/deploy-agent/tests/unit for this criterion, so the check runs under that path; the older item ran the same cases under tests/unit/handlers only.'
         retired_by: q-tri25912-071500
         retired_at: '2026-11-27T19:00:00Z'
+  - id: dod-omn25912-ci-merge-build-window
+    description: A dev build a gha/ requester asks for with scope full or runtime and no pinned dev tag or image is deferred to the recreate window with a named reason, and a build of a pinned good tag or image still runs at once; at the merge base the build of omnibase_infra#6393 recreated dev at 20:17:00Z, off the hour in an hour that already held a recreate, because only a rollback-declared build asked the window.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_recreate_window_lane_build_omn25912.py -q --no-cov -n 0 -p no:randomly -k recreate_window_defers_a_ci_merge_build
+        cwd: .

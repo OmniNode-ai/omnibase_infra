@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omnibase_infra"
-version = "0.38.89"
+version = "0.38.91"
 description = "ONEX Infrastructure - Service integration and database infrastructure tools"
 authors = [{ name = "OmniNode.ai", email = "contact@omninode.ai" }]
 license = {text = "MIT"}
@@ -108,7 +108,7 @@ dependencies = [
     # argv list and drops shell=True. Blocks Lockfile CVE Scan (OMN-16228).
     "click>=8.3.3,<9.0.0",
     "rich>=13.7.0,<16.0.0",
-    "textual>=0.89.0,<9.0.0", # Terminal UI framework for onex-status TUI (OMN-2657)
+    "textual>=8.2.5,<9.0.0", # Terminal UI framework for onex-status TUI (OMN-2657); floor 8.2.5 = lowest release the onex setup screen tests pass on (OMN-19998)
     # System utilities
     # cryptography: Transitive dependency (via omnibase_core -> paramiko/pyopenssl).
     # Explicitly declared here to enforce minimum version for security compliance.

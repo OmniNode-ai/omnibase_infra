@@ -349,12 +349,13 @@ _register() {
         --disableupdate
         --replace
     )
+    # OMN-22111: a throwaway runner takes ONE job and is removed by GitHub when it
+    # finishes. The supervisor (runner-monitor.sh) replaces the container.
+    [[ "${RUNNER_EPHEMERAL:-0}" == "1" ]] && config_args+=(--ephemeral)
     # OMN-14900: --runnergroup only when a group is actually set. Repo-scoped
     # registration (GITHUB_ORG_URL pointing at a repository, as the deploy
     # runner does) rejects --runnergroup outright.
-    if [[ -n "${RUNNER_GROUP}" ]]; then
-        config_args+=(--runnergroup "${RUNNER_GROUP}")
-    fi
+    if [[ -n "${RUNNER_GROUP}" ]]; then config_args+=(--runnergroup "${RUNNER_GROUP}"); fi
 
     ACTIONS_RUNNER_INPUT_TOKEN="${RUNNER_TOKEN}" _as_runner "${RUNNER_HOME}/config.sh" "${config_args[@]}"
 }
@@ -442,9 +443,7 @@ _recycle_runner_tree() {
 _reap_orphaned_listeners() {
     local pids
     pids=$(pgrep -f "${LISTENER_PGREP_PATTERN}" 2>/dev/null || true)
-    if [[ -z "${pids}" ]]; then
-        return 0
-    fi
+    [[ -z "${pids}" ]] && return 0
     echo "[entrypoint] REAP: Runner.Listener survived from a previous incarnation (pids: ${pids//$'\n'/ }) — killing before spawning a replacement (OMN-15233: spawn-without-reap manufactures TaskAgentSessionConflictException)"
     pkill -TERM -f "${LISTENER_PGREP_PATTERN}" 2>/dev/null || true
     local waited=0
@@ -470,7 +469,11 @@ _reap_orphaned_listeners() {
 # 1. In-place (container restart — files already in RUNNER_HOME)
 # 2. Volume cache (fresh container — restore from mounted volume)
 # 3. Fresh registration (first-time setup — requires RUNNER_TOKEN)
-if [[ -f "${RUNNER_HOME}/.runner" && -f "${RUNNER_HOME}/.credentials" ]]; then
+if [[ "${RUNNER_EPHEMERAL:-0}" == "1" ]]; then
+    # OMN-22111: every ephemeral container registers afresh from a new token; credentials
+    # of a runner GitHub has already deleted are never reused or cached.
+    _register
+elif [[ -f "${RUNNER_HOME}/.runner" && -f "${RUNNER_HOME}/.credentials" ]]; then
     echo "[entrypoint] Found in-place credentials — skipping registration (container restart)"
 elif _restore_cached_creds; then
     echo "[entrypoint] Restored credentials from volume cache — skipping registration"
@@ -579,6 +582,10 @@ while true; do
         echo "[entrypoint] Runner exited during shutdown; stopping entrypoint loop."
         exit 0
     fi
+
+    # OMN-22111: an ephemeral listener exits after its one job. Exit with its code and
+    # never relaunch: the container (and its work folder) is replaced, not reused.
+    [[ "${RUNNER_EPHEMERAL:-0}" == "1" && ${supervised_kill} -eq 0 ]] && { echo "[entrypoint] Ephemeral runner finished (exit ${exit_code}); the supervisor replaces this container."; exit "${exit_code}"; }
 
     if [[ ${supervised_kill} -eq 1 ]]; then
         listener_restarts=$((listener_restarts + 1))

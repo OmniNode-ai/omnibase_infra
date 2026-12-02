@@ -25,8 +25,7 @@ Capabilities:
 
 Event Topics:
     Consumed:
-        - onex.cmd.platform.ledger-append.v1
-        - onex.cmd.platform.ledger-query.v1
+        - onex.cmd.platform.ledger-append.v1 (the ledger.query operation is served on it)
     Published:
         - onex.evt.platform.ledger-appended.v1
         - onex.evt.platform.ledger-query-result.v1

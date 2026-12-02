@@ -106,6 +106,14 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/unit/topology/test_omninode_cloud_topology_omn26471.py -q -n 0 --no-cov"
         cwd: "."
+  - id: "dod-omn26471-ac1-unjustified-extra-grants-removed"
+    description: "The two grants omnibase_infra#6366 added beyond the ticket's listed set (SELECT on plan_entitlements, UPDATE (is_active, ended_at) on tenant_plans) are removed from the seam, its readback literals and its object-presence counts; no writer-side code in omnimarket reads plan_entitlements or updates tenant_plans (the provision node only inserts, the gateway reads plan_entitlements as gateway_runtime), so neither had a justification; the focused test pins the listed set and was red at the first commit of the branch."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q -n 0 --no-cov"
+        cwd: "."
   - id: "dod-omn26471-retired-labels-pinned"
     description: "The contract declares only the live ticket's AC1 to AC6 and retires the deleted AC8 through supersedes_ac_binding, with a control that a retired label returning is caught; the AC8 check keeps running under its own item."
     source: "manual"
@@ -121,6 +129,30 @@ dod_evidence:
         reason: "AC8 was deleted from the live OMN-26471 ticket (read 2026-11-28 by q-donesweep2-164500); the live ticket carries AC1 to AC6. Its statement stays in this file's history and its check keeps running under its own item."
         retired_by: "q-close26471x-181500h"
         retired_at: "2026-11-28T14:40:00Z"
+  - id: "dod-omn26471-ac2-dev-warm-volume-login-read"
+    description: "AC2 read on h201, warm volume: installed=h201:d31bdace4965 observed=select session_user, current_user, current_database() through the TENANT_IDENTITY_DATABASE_DSN of container omninode-runtime printed (tenant_identity_writer, tenant_identity_writer, omninode_cloud) at 2026-12-01T22:55Z. Fresh-slot half not read in this lane. Hosted part: the focused seam test, which fails with the merged seam commit 8630a7bc4 reverted."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q -n 0 --no-cov"
+        cwd: "."
+  - id: "dod-omn26471-ac3-dev-forward-migration-log-read"
+    description: "AC3 read on h201: installed=h201:d31bdace4965 observed=the dev forward-migration run finished 2026-12-01T21:09:59Z printed 'ok tenant_identity_writer LOGIN credential asserted' and 'ok tenant_identity_writer holds exactly the declared grants on omninode_cloud' and no skip line for tenant_identity_writer. Hosted part: the focused seam test, which fails with the merged seam commit 8630a7bc4 reverted."
+    source: "manual"
+    binds_ac: ["AC3"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q -n 0 --no-cov"
+        cwd: "."
+  - id: "dod-omn26471-ac4-dev-gateway-nine-grants-read"
+    description: "AC4 read on h201: installed=h201:d31bdace4965 observed=the dev forward-migration log printed 'ok gateway_runtime holds exactly the nine gateway grants on omninode_cloud', not a skip line. Hosted part: the focused test's gateway psql run case, which fails with the merged seam commit 8630a7bc4 reverted."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -k gateway_grants_psql_run -q -n 0 --no-cov"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""

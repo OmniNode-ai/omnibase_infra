@@ -512,6 +512,9 @@ def window_admits(agent: object, requested_by: str) -> bool:
 
 _DEV_TAG_REF = re.compile(r"(?:refs/tags/)?dev-[0-9]{14}-[0-9a-f]{7,40}")
 
+#: The deploy scopes that recreate the dev runtime container; ``core`` leaves it running.
+_RECREATING_SCOPES = frozenset({"full", "runtime"})
+
 
 def is_lane_build(cmd: object) -> bool:
     """A dev build a lane asked for under a rollback declaration (OMN-25912).
@@ -523,6 +526,25 @@ def is_lane_build(cmd: object) -> bool:
     return bool(
         str(getattr(getattr(cmd, "runtime_lane", None), "value", "")) == "dev"
         and getattr(cmd, "rollback", None) is not None
+        and not getattr(cmd, "image_ref", None)
+        and not getattr(cmd, "image_digest", None)
+        and not _DEV_TAG_REF.fullmatch(str(getattr(cmd, "git_ref", "")))
+    )
+
+
+def is_ci_merge_build(cmd: object) -> bool:
+    """A dev build a CI requester (``gha/<repo>/...``) asked for that recreates the runtime (OMN-25912).
+
+    A post-merge build carries no rollback declaration, so ``is_lane_build`` never held it,
+    and one recreated dev at 20:17:00Z on h201 inside an hour that already held a recreate.
+    A build of a pinned good dev tag or image never asks the window, as a real rollback does.
+    """
+    routing = importlib.import_module("deploy_agent.routing")
+    return bool(
+        str(getattr(getattr(cmd, "runtime_lane", None), "value", "")) == "dev"
+        and routing.requester_repository(str(getattr(cmd, "requested_by", "")))
+        is not None
+        and str(getattr(getattr(cmd, "scope", None), "value", "")) in _RECREATING_SCOPES
         and not getattr(cmd, "image_ref", None)
         and not getattr(cmd, "image_digest", None)
         and not _DEV_TAG_REF.fullmatch(str(getattr(cmd, "git_ref", "")))
@@ -570,7 +592,7 @@ class LaneBuildWindowGate:
         if cmd is None:
             if self._until is not None and datetime.now(UTC) < self._until:
                 held = (self._until, "the recreate window has not opened")
-        elif is_lane_build(cmd):
+        elif is_lane_build(cmd) or is_ci_merge_build(cmd):
             held = window_deferral(self._agent, str(getattr(cmd, "requested_by", "")))
         self._until = held[0] if held else None
         if held is None:
@@ -832,6 +854,7 @@ def read_container(
         return reading.ModelDevContainerReading(
             container=str(raw["Name"]).lstrip("/"),
             container_digest=str(raw["Id"]),
+            created_at=docker_started_at(raw.get("Created"), fallback=started),
             started_at=started,
             restart_count=int(raw.get("RestartCount", 0)),
             exit_code=exit_code if isinstance(exit_code, int) else None,
@@ -965,6 +988,17 @@ def _publish_build_health(
     }
 
 
+def _with_created_at(saved: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A saved reading as the current model reads it (OMN-24562).
+
+    The file an agent wrote before the reading carried ``created_at`` has none; that start
+    is the only moment it names, so it stands in. The next save writes the field.
+    """
+    if "created_at" in saved:
+        return saved
+    return {**saved, "created_at": saved.get("started_at")}
+
+
 def observe_dev_container(
     state_dir: Path,
     compose_project: str,
@@ -1013,7 +1047,9 @@ def observe_dev_container(
         compose_project, _setting_str(settings, "observed_service"), run=run
     )
     previous = (
-        reading_module.ModelDevContainerReading.model_validate(state["reading"])
+        reading_module.ModelDevContainerReading.model_validate(
+            _with_created_at(state["reading"])
+        )
         if "reading" in state
         else None
     )
