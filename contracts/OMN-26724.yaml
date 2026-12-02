@@ -160,3 +160,10 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_git_pull_build_worktree_omn26724.py -q -p no:cacheprovider
         cwd: .
+  - id: dod-omn26724-lab-broker-ceiling-above-corpus
+    description: The candidate render/wiring smoke sizes the lab broker's partition ceiling above the 2315-topic contract corpus before the provisioner Job runs, reads the values back and fails closed when the broker does not hold them; without the step the ceiling is 1536 and 781 topics are refused. The provisioner Job and its refusal check are unchanged.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py tests/ci/test_boot_gate_topic_provision_omn18264.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
