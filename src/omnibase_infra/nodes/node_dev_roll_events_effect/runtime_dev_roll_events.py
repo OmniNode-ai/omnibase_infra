@@ -335,8 +335,9 @@ IDLE_RESTORE_REQUESTER = "agent/idle-restore"
 #: ``contracts/services/runtime_policy.contract.yaml``, so the window admits it off the hour.
 MERGE_RESTORE_REQUESTER = "agent/merge-restore"
 
-#: The clone's own upstream: the branch the deploy agent's checkout tracks.
-UPSTREAM_REF = "@{upstream}"
+#: OMN-26703: the dev head as the clone holds it. The build worktree is detached, so
+#: ``@{upstream}`` names nothing there; ``origin/dev`` is a ref of the same clone.
+DEV_HEAD_REF = "origin/dev"
 
 #: OMN-26369: what ``docker/Dockerfile.runtime`` copies from this repository into the runtime
 #: image, plus the lane state a compose up applies. A commit that touches none of these
@@ -444,14 +445,13 @@ def read_runtime_merge(
 def _runtime_merge_waiting(state_dir: Path) -> datetime | None:
     """The newest runtime-image commit on the clone's tracked dev head that no dev job has built.
 
-    The tracked head is the clone's own upstream: the deploy agent's checkout follows the
-    branch ``DEPLOY_AGENT_TRACKING_REF`` declares, so no branch name is spelled here.
+    The head is ``origin/dev`` (``DEV_HEAD_REF``): the build worktree is detached and has no upstream.
     """
     newest_job = newest_dev_job_accepted(state_dir)
     if newest_job is None:
         return None
     return read_runtime_merge(
-        Path(__file__).resolve().parents[4], UPSTREAM_REF, newest_job
+        Path(__file__).resolve().parents[4], DEV_HEAD_REF, newest_job
     )
 
 
