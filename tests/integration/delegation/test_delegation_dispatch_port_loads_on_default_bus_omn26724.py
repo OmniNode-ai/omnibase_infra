@@ -38,7 +38,7 @@ from tests.helpers.cli_registry_stand_in import (
     wiring_authority,
 )
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 # The shipped task-class contract: ceiling 240 s, terminal delivery margin 60 s.
 _CLASS_BUDGET_SECONDS = 240 + 60
