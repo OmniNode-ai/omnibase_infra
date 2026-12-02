@@ -170,3 +170,10 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py tests/ci/test_boot_gate_topic_provision_omn18264.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26724-boot-wait-probes-topic-every-poll
+    description: The candidate boot wait asks the broker about the projection snapshot topic on every poll, so a plane that never becomes ready reports the topic as read from a probe and not as an absence the gate never measured (run 46866405954 listed the topic as provisioned and then reported it ABSENT and never provisioned); a ready plane with the topic still passes and one without it still fails. Fails at the merge base, where the probe runs only once every Deployment is ready.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_topic_probe_omn26724.py tests/ci/test_candidate_boot_gate_omn17534.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
