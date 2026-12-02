@@ -189,6 +189,7 @@ def _rendered_declaration_mount(stack: tuple[str, ...], name: str) -> dict[str, 
         {
             "ONEX_LANE_OVERLAY_DIR": "/srv/state/rendered-lane-overlays",
             "ONEX_LANE_DECLARATION_DIR": "/srv/workspace/config/lab",
+            "ONEX_PRODUCT_CLONE_ROOT": "/srv/workspace",
         },
     )
     volumes = services[name]["volumes"]

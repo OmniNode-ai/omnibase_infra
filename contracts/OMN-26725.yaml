@@ -13,10 +13,19 @@ requirements:
       - id: AC26725001
         statement: >-
           AC26725001: the workflow pin and the required-checks cross_repo_ref both name receipt-gate.yml at 8d3e8407c31530d5125665e66b9a2a9d27b9d246 -- falsifier: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github returns 2
+  - id: req-omn26725-clones-mount-from-the-workspace-root
+    statement: The dev lane compose files mount the product clones and their pin file from the registry root the deploy agent names, never from a path relative to the build worktree.
+    acceptance:
+      - id: AC26725002
+        statement: >-
+          AC26725002: both dev compose files mount each product clone and the pin directory from ONEX_PRODUCT_CLONE_ROOT and none from a path relative to the compose file -- falsifier: git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' returns fewer than 9 per file, or git grep finds a '../../omni' mount in either file
 evidence_requirements:
   - kind: manual
     description: The two pin sites read the new ref and no site still reads the old one.
     command: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github && test -z "$(git grep -l 'receipt-gate.yml@fe0d8082717eec6717f138825c0aad71efc27ee0' .github)"
+  - kind: manual
+    description: Each dev compose file reads the required root variable nine times and holds no relative clone mount.
+    command: git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml && test -z "$(git grep -l -e '- \.\./\.\./omni' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml)"
 emergency_bypass:
   enabled: false
   justification: ""
@@ -29,4 +38,15 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github
+        cwd: .
+  - id: dod-omn26725-clones-mount-from-the-workspace-root
+    description: Both dev compose files mount the clones and the pin directory from the required root variable, none from a relative path, and the focused compose and pin tests pass.
+    source: manual
+    binds_ac: [AC26725002]
+    checks:
+      - check_type: command
+        check_value: test -z "$(git grep -l -e '- \.\./\.\./omni' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml)" && test "$(git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml)" -ge 9
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_product_clone_pin_omn25901.py tests/scripts/test_dev_lane_required_env_omn17530.py -q -n 0
         cwd: .
