@@ -144,3 +144,10 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py tests/ci/test_runtime_env_anchor.py -q -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-dev-runtime-env-read-back
+    description: The dev runtime container holds the config root its ticket read resolves and the lane declaration file under it. Only the local Done gate runs it, after the dev deploy, so it binds no acceptance criterion.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "docker exec omninode-runtime sh -c 'test \"$ONEX_WORKSPACE_CONFIG_ROOT\" = /etc/onex/workspace-config && test -f \"$ONEX_WORKSPACE_CONFIG_ROOT/config/lab/ci_bus_lanes.yaml\"'"
+        cwd: .
