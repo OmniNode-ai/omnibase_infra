@@ -567,8 +567,9 @@ _OVERDUE_MODULES = (
     "handlers/handler_dev_merge_build_publish.py",
 )
 _overdue_last: list[float] = []
-#: The branch the agent's checkout tracks; no branch name is spelled here.
-_TRACKED_HEAD = "@{upstream}"
+#: OMN-26703: the dev head as the clone holds it. The agent builds from a detached worktree,
+#: where ``@{upstream}`` names nothing and the overdue net never fired; ``origin/dev`` is a ref.
+_TRACKED_HEAD = "origin/dev"
 #: The repository whose checkout is the agent's own (its jobs' built shas are shas of it).
 _OWN_REPOSITORY = "omnibase_infra"
 
