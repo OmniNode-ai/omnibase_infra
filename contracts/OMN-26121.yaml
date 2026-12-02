@@ -113,13 +113,37 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_stability_lane_declaration_mount_omn26121.py -q --no-cov
         cwd: .
-  - id: dod-omn26121-ac8-stability-declaration-env
-    description: The agent's stability job and the stability refresh hold the real folder and refuse a stale one; only dev and stability take it.
+  - id: dod-omn26121-ac8-env-overlay-and-real-folder
+    description: The compose env takes the address from the overlay and keeps the lane declaration folder on the real folder (first slice of the AC8 check, split to fit the 30 s check budget).
     source: manual
     binds_ac: [AC8]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_llm_endpoint_env_compose_omn24025.py scripts/deploy-agent/tests/unit/test_stability_refresh_llm_endpoint_env_omn24119.py -q --no-cov
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_llm_endpoint_env_compose_omn24025.py -k "takes_the_address_from_the_overlay or keeps_the_lane_declaration_dir_on_the_real_folder" -q --no-cov
+        cwd: .
+  - id: dod-omn26121-ac8-env-seam-and-guard
+    description: Only the lanes that mount the declaration take the declaration folder, and the guard checks the rendered environment (second slice of the AC8 check, split to fit the 30 s check budget).
+    source: manual
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_llm_endpoint_env_compose_omn24025.py -k "seam_only_the_lanes_that_mount or guard_checks_the_rendered_environment" -q --no-cov
+        cwd: .
+  - id: dod-omn26121-ac8-env-remaining-and-refresh
+    description: The rest of the compose env tests and the stability refresh env tests (third slice of the AC8 check, split to fit the 30 s check budget).
+    source: manual
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_llm_endpoint_env_compose_omn24025.py scripts/deploy-agent/tests/unit/test_stability_refresh_llm_endpoint_env_omn24119.py -k "not ((takes_the_address_from_the_overlay or keeps_the_lane_declaration_dir_on_the_real_folder) or (seam_only_the_lanes_that_mount or guard_checks_the_rendered_environment))" -q --no-cov
+        cwd: .
+  - id: dod-omn26121-ac8-slice-coverage
+    description: The three AC8 env slices together select every test of the two env test files exactly once, so the split drops and repeats none.
+    source: manual
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_omn26121_ac8_slices.py -q --no-cov -n 0
         cwd: .
   - id: dod-omn26121-stability-declaration-deploy
     description: Hermetic probe of the landing branch, run by the hosted runner. It reads the stability refresh script from the checked-out tree and the PR branch and requires the with-declaration mode of the lane env render; the script is a product path the merge-base control does not overlay, and the merge base's copy calls the render without the declaration, so the command exits non-zero before this change.
@@ -295,10 +319,28 @@ dod_evidence:
         reason: "The live ticket OMN-26121 carries AC1 to AC3 only, so AC7 is no longer on it; dod-omn26121-ac7-stability-declaration-render still runs its own checks."
         retired_by: "q-close26121-1003"
         retired_at: "2026-11-30T10:55:00Z"
-      - item: "dod-omn26121-ac8-stability-declaration-env"
+      - item: "dod-omn26121-ac8-env-overlay-and-real-folder"
         label: "AC8"
         reason_kind: no_longer_applicable
-        reason: "The live ticket OMN-26121 carries AC1 to AC3 only, so AC8 is no longer on it; dod-omn26121-ac8-stability-declaration-env still runs its own checks."
+        reason: "The live ticket OMN-26121 carries AC1 to AC3 only, so AC8 is no longer on it; dod-omn26121-ac8-env-overlay-and-real-folder still runs its own checks."
+        retired_by: "q-close26121-1003"
+        retired_at: "2026-11-30T10:55:00Z"
+      - item: "dod-omn26121-ac8-env-seam-and-guard"
+        label: "AC8"
+        reason_kind: no_longer_applicable
+        reason: "The live ticket OMN-26121 carries AC1 to AC3 only, so AC8 is no longer on it; dod-omn26121-ac8-env-seam-and-guard still runs its own checks."
+        retired_by: "q-close26121-1003"
+        retired_at: "2026-11-30T10:55:00Z"
+      - item: "dod-omn26121-ac8-env-remaining-and-refresh"
+        label: "AC8"
+        reason_kind: no_longer_applicable
+        reason: "The live ticket OMN-26121 carries AC1 to AC3 only, so AC8 is no longer on it; dod-omn26121-ac8-env-remaining-and-refresh still runs its own checks."
+        retired_by: "q-close26121-1003"
+        retired_at: "2026-11-30T10:55:00Z"
+      - item: "dod-omn26121-ac8-slice-coverage"
+        label: "AC8"
+        reason_kind: no_longer_applicable
+        reason: "The live ticket OMN-26121 carries AC1 to AC3 only, so AC8 is no longer on it; dod-omn26121-ac8-slice-coverage still runs its own checks."
         retired_by: "q-close26121-1003"
         retired_at: "2026-11-30T10:55:00Z"
       - item: "dod-omn26121-ac9-readback-rendering"

@@ -162,12 +162,14 @@ def apply(
     environ: MutableMapping[str, str],
     revision: str,
 ) -> None:
-    """Render ``revision`` into the state dir, or clear the store root when empty.
+    """Render ``revision`` into the state dir, or name the clone's folder when empty.
 
     ``execution`` is a module of the deploy agent, which locates the node contract.
 
     An empty revision clears the store root only when it points at a folder this
     module rendered under the state dir; a value set any other way is left alone.
+    With no store root left, the declared clone's overlay folder becomes the root,
+    because compose's relative default resolves inside the build worktree (OMN-19998).
     A non-empty revision must name a commit the clone holds; nothing is written
     until the revision is verified and rendered.
     """
@@ -194,6 +196,15 @@ def apply(
         rendered_root = state_dir / rendered_dir_name
         if value and Path(value).is_relative_to(rendered_root):
             del environ[store_root_env]
+        # Compose's relative default resolves from the build tree, which is not the registry
+        # root, so name the declared clone's folder (OMN-19998).
+        clone_default = Path(environ.get(clone_env, "").strip()) / overlay_dir
+        if (
+            environ.get(clone_env, "").strip()
+            and not environ.get(store_root_env)
+            and clone_default.is_dir()
+        ):
+            environ[store_root_env] = str(clone_default)
         return
 
     if not _REVISION_RE.match(revision):

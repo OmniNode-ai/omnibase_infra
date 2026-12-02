@@ -581,35 +581,9 @@ def _legacy_delegation_envelope_unwrap(
     return None
 
 
-# OMN-14403 P3a §6ii — the def-B multi-event (fan-out) publish seam. Default OFF;
-# flipped in a separate PR once every wired fan-out handler is coverage-clean (repo
-# rule: a gate that tightens acceptance ships behind an env flag, default OFF). A
-# Sequence[BaseModel] return stops being silently dropped to output_events=[] /
-# SUCCESS and becomes the published batch. This is the ONE env read for the seam
-# (the OMN-11069 env-read gate approves this module); the pure logic + the mirror
-# read on the RuntimeLocal path (LocalRuntimeBusAdapter) both gate on this same
-# flag so the two runtimes agree. NOTE: this PR is §6ii ONLY — the §8.1
-# causation/tenant carry (seam_apply_context) is a separate lane.
-ENV_MULTI_EVENT_PUBLISH_SEAM = "ONEX_MULTI_EVENT_PUBLISH_SEAM"
-
-
-def multi_event_seam_enabled() -> bool:
-    """Return True when the def-B fan-out publish seam is enabled (default: False)."""
-    return os.environ.get(ENV_MULTI_EVENT_PUBLISH_SEAM, "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
-
-
 def _check_fanout_publish_coverage(contract: ModelDiscoveredContract) -> None:
     """Prove fan-out handlers' emittable classes are contract-declared (§2C)."""
-    check_fanout_publish_coverage(
-        contract,
-        seam_enabled=multi_event_seam_enabled(),
-        env_flag=ENV_MULTI_EVENT_PUBLISH_SEAM,
-    )
+    check_fanout_publish_coverage(contract)
 
 
 def _sanitize_exc(exc: BaseException) -> str:
@@ -2133,8 +2107,6 @@ def _normalize_handler_result(
         output_events = normalize_fanout_sequence(
             cast("Sequence[object]", result),
             message_type,
-            seam_enabled=multi_event_seam_enabled(),
-            env_flag=ENV_MULTI_EVENT_PUBLISH_SEAM,
         )
 
     return ModelDispatchResult(
