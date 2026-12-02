@@ -13,6 +13,12 @@ requirements:
       - id: AC26725001
         statement: >-
           AC26725001: the workflow pin and the required-checks cross_repo_ref both name receipt-gate.yml at 8d3e8407c31530d5125665e66b9a2a9d27b9d246 -- falsifier: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github returns 2
+  - id: req-omn26725-refusal-names-check
+    statement: A Done refusal names the first failed or skipped check inside the 300 chars omnimarket keeps.
+    acceptance:
+      - id: AC26725002
+        statement: >-
+          AC26725002: a non-PASS verdict holding one CONTRACT_MISSING check yields a refusal reason whose first 300 chars name that check and carry the counts -- falsifier: the focused regression fails
 evidence_requirements:
   - kind: manual
     description: The two pin sites read the new ref and no site still reads the old one.
@@ -30,3 +36,27 @@ dod_evidence:
       - check_type: command
         check_value: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github
         cwd: .
+  - id: dod-omn26725-refusal-names-check
+    description: The focused regression shows the refusal reason leads with the failing check and keeps the counts within 300 chars.
+    source: manual
+    binds_ac: [AC26725002]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_done_write_receipt_guard_refusal_names_check_omn26725.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-deploy-reads-dev
+    description: The tree carries the refusal head helper in the Done-write guard, read from the checked-out tree.
+    source: manual
+    binds_ac: [AC26725002]
+    checks:
+      - check_type: command
+        check_value: gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/done_write_receipt_guard.py?ref=omn-26725-refusal-names-failing-check' --jq .sha >/dev/null && grep -qF 'def lead_with_failing_check' src/omnibase_infra/handlers/done_write_receipt_guard.py
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-integration-proof-refusal-names-check
+    description: The real Done-write guard path names the failing check inside the 300-character cap.
+    source: manual
+    binds_ac: [AC26725002]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_done_write_refusal_names_check_integration_omn26725.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
