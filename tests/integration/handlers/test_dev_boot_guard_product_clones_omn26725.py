@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -24,6 +25,7 @@ from tests.unit.handlers.test_handler_dev_boot_guard_companion_lane import (
     _Host,
 )
 from tests.unit.handlers.test_handler_dev_boot_guard_product_clones_omn26725 import (
+    DECLARED_ROOTS,
     PIN_FILE,
     _clone,
 )
@@ -34,6 +36,15 @@ pytestmark = pytest.mark.integration
 class _HostWithClones(_Host):
     root: Path
     pins: dict[str, str]
+
+    def execution(self) -> ModuleType:
+        module = super().execution()
+        module.__dict__.update(
+            load_dev_boot_guard=lambda _effect: SimpleNamespace(
+                product_clone_roots=lambda _execution: DECLARED_ROOTS
+            )
+        )
+        return module
 
     def run(
         self,
@@ -100,4 +111,16 @@ def test_wait_names_an_empty_product_clone(tmp_path: Path) -> None:
 def test_wait_passes_a_pinned_readable_clone(tmp_path: Path) -> None:
     sha = _clone(tmp_path / "omnimarket")
     host = _host(tmp_path, ["omnimarket"], {"omnimarket": sha})
+    _guard(host, tmp_path / "state").wait()
+
+
+def test_wait_does_not_judge_read_only_mounts_that_are_not_declared_clones(
+    tmp_path: Path,
+) -> None:
+    """OMN-26122: /app/contracts and the log volumes hold no clone and are not judged."""
+    sha = _clone(tmp_path / "omnimarket")
+    others = ["contracts", "skills", "effects-logs"]
+    for name in others:
+        (tmp_path / name).mkdir()
+    host = _host(tmp_path, ["omnimarket", *others], {"omnimarket": sha})
     _guard(host, tmp_path / "state").wait()

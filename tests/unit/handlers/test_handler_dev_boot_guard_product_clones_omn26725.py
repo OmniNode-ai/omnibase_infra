@@ -11,8 +11,8 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
-from types import ModuleType
-from typing import Any
+from types import ModuleType, SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -21,6 +21,19 @@ from omnibase_infra.handlers import handler_dev_boot_guard as guard_mod
 pytestmark = pytest.mark.unit
 
 PIN_FILE = "/etc/onex/product-clone-pin/pins.json"
+DECLARED_ROOTS = frozenset(
+    f"/app/{n}"
+    for n in (
+        "omnibase_core",
+        "omnibase_infra",
+        "omnibase_spi",
+        "omniclaude",
+        "omnidash",
+        "omniintelligence",
+        "omnimarket",
+        "omnimemory",
+    )
+)
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -88,7 +101,12 @@ def _execution(root: Path, pins: dict[str, str] | None) -> ModuleType:
         return subprocess.CompletedProcess(argv, found.returncode, out, found.stderr)
 
     module = ModuleType("fake_exec")
-    module.__dict__.update(_run=run)
+    module.__dict__.update(
+        _run=run,
+        load_dev_boot_guard=lambda _effect: SimpleNamespace(
+            product_clone_roots=lambda _execution: DECLARED_ROOTS
+        ),
+    )
     return module
 
 
@@ -138,7 +156,101 @@ def test_a_readable_clone_with_no_pin_is_named(tmp_path: Path) -> None:
 def test_a_missing_pin_file_names_every_clone(tmp_path: Path) -> None:
     _clone(tmp_path / "omnimarket")
     failures = guard_mod.product_clone_failures(
-        _container(["omnimarket"]), execution=_execution(tmp_path, None)
+        _container(["omnimarket"]),
+        execution=_execution(tmp_path, None),
     )
     assert len(failures) == 1
     assert "/app/omnimarket" in failures[0]
+
+
+def test_a_read_only_mount_that_is_not_a_declared_product_clone_is_not_judged(
+    tmp_path: Path,
+) -> None:
+    """OMN-26122: /app/contracts, /app/skills and the log volumes are read-only mounts
+    under /app but hold no clone; the node contract's ``product_clone_pin`` block names
+    the clones, so only those are judged. Live job 95dfd4be failed on six such mounts."""
+    sha = _clone(tmp_path / "omnimarket")
+    for name in ("contracts", "skills", "effects-logs", "worker-logs"):
+        (tmp_path / name).mkdir()
+    failures = guard_mod.product_clone_failures(
+        _container(
+            ["omnimarket", "contracts", "skills", "effects-logs", "worker-logs"]
+        ),
+        execution=_execution(tmp_path, {"omnimarket": sha}),
+    )
+    assert failures == []
+
+
+def test_the_declared_roots_are_the_node_contracts_pin_repositories() -> None:
+    """The roots the guard judges come from the node contract, read by the overlay module."""
+    from omnibase_infra.nodes.node_setup_local_provision_effect import (
+        runtime_overlay_revision as overlay,
+    )
+
+    execution = ModuleType("fake_exec")
+    execution.__dict__.update(
+        __file__=str(
+            Path(overlay.__file__).parents[4]
+            / "scripts/deploy-agent/deploy_agent/executor.py"
+        )
+    )
+    assert overlay.product_clone_roots(execution) == DECLARED_ROOTS
+
+
+# The dev runtime's /app mounts as the 2026-12-02 job 95dfd4be recorded them: seven
+# repository clones, /app/omnidash an empty directory, five read-only mounts that
+# hold no clone.
+RECORDED_DEV_MOUNTS = (
+    "omnibase_core",
+    "omnibase_infra",
+    "omnibase_spi",
+    "omniclaude",
+    "omnidash",
+    "omniintelligence",
+    "omnimarket",
+    "omnimemory",
+    "contracts",
+    "skills",
+    "effects-logs",
+    "worker-logs",
+    "tenant-projection-logs",
+)
+
+
+def test_the_guard_verdict_on_the_recorded_dev_mounts_equals_the_pin_writers(
+    tmp_path: Path,
+) -> None:
+    """OMN-26122: the clones the guard names are exactly the declared clones the pin
+    writer left without a pin; the five non-clone mounts are in neither."""
+    from omnibase_infra.nodes.node_setup_local_provision_effect import (
+        runtime_overlay_revision as overlay,
+    )
+
+    executor = str(
+        Path(overlay.__file__).parents[4]
+        / "scripts/deploy-agent/deploy_agent/executor.py"
+    )
+    for name in RECORDED_DEV_MOUNTS:
+        if name.startswith("omni") and name != "omnidash":
+            _clone(tmp_path / name)
+        else:
+            (tmp_path / name).mkdir()
+    registry = ModuleType("registry_exec")
+    registry.__dict__.update(__file__=executor)
+    written = overlay.render_product_clone_pins(
+        tmp_path, overlay.product_clone_pin_declaration(registry)
+    )
+    pins = {
+        str(p["repo_root"]).removeprefix("/app/"): str(p["pinned_sha"])
+        for p in cast("list[dict[str, str]]", written["pins"])
+    }
+    unpinned = set(overlay.product_clone_roots(registry)) - {f"/app/{n}" for n in pins}
+    assert unpinned == {"/app/omnidash"}
+
+    execution = _execution(tmp_path, pins)
+    execution.__dict__.update(__file__=executor, load_dev_boot_guard=lambda _e: overlay)
+    failures = guard_mod.product_clone_failures(
+        _container(list(RECORDED_DEV_MOUNTS)), execution=execution
+    )
+
+    assert {f.split(" ", 1)[0] for f in failures} == unpinned
