@@ -34,9 +34,9 @@ requirements:
   - id: req-omn26725-agent-writes-pins-from-workspace-root
     statement: The deploy agent runs the overlay revision step with the module that owns WORKSPACE_ROOT, and the step refuses a module without it.
     acceptance:
-      - id: AC26725004
+      - id: AC26725005
         statement: >-
-          AC26725004: the real agent overlay step writes pins.json with eight pins under WORKSPACE_ROOT, and apply raises OverlayRevisionError for a module with no WORKSPACE_ROOT -- falsifier: the focused regression fails
+          AC26725005: the real agent overlay step writes pins.json with eight pins under WORKSPACE_ROOT, and apply raises OverlayRevisionError for a module with no WORKSPACE_ROOT -- falsifier: the focused regression fails
 evidence_requirements:
   - kind: manual
     description: The two pin sites read the new ref and no site still reads the old one.
@@ -114,7 +114,7 @@ dod_evidence:
   - id: dod-omn26725-agent-writes-pins-from-workspace-root
     description: The real agent module writes the pin file with eight pins under the workspace root, and a module without WORKSPACE_ROOT raises.
     source: manual
-    binds_ac: [AC26725004]
+    binds_ac: [AC26725005]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_agent_pin_writer_workspace_root_omn26725.py scripts/deploy-agent/tests/unit/test_product_clone_pin_writer_omn25901.py -q -n 0
@@ -122,7 +122,7 @@ dod_evidence:
   - id: dod-omn26725-integration-proof-pin-writer
     description: The real overlay revision step writes eight pins under the workspace root through git clones, and refuses a module with no WORKSPACE_ROOT.
     source: manual
-    binds_ac: [AC26725004]
+    binds_ac: [AC26725005]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_overlay_revision_pin_writer_integration_omn26725.py -q -n 0 --no-cov
