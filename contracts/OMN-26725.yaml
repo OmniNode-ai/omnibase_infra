@@ -45,7 +45,7 @@ dod_evidence:
     binds_ac: [AC26725002]
     checks:
       - check_type: command
-        check_value: test -z "$(git grep -l -e '- \.\./\.\./omni' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml)" && test "$(git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml)" -ge 9
+        check_value: test -z "$(git grep -l -e '- \.\./\.\./omni' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml)" && test "$(grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml)" -ge 9
         cwd: .
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dev_runtime_product_clone_pin_omn25901.py tests/scripts/test_dev_lane_required_env_omn17530.py -q -n 0
