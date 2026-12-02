@@ -1970,11 +1970,11 @@ class DeployAgent:
                 ):
                     # OMN-24216: mount the command's overlays revision, or clear it; a
                     # refusal ends the job before any build.
-                    load_dev_boot_guard(
+                    # OMN-26725: WORKSPACE_ROOT lives in the executor module, not here.
+                    exec_mod = sys.modules["deploy_agent.executor"]
+                    exec_mod.load_dev_boot_guard(
                         "nodes.node_setup_local_provision_effect.runtime_overlay_revision"
-                    ).apply(
-                        sys.modules[__name__], STATE_DIR, os.environ, cmd.overlay_ref
-                    )
+                    ).apply(exec_mod, STATE_DIR, os.environ, cmd.overlay_ref)
                     dev_guard = DevBootGuard(self.executor, STATE_DIR)
                     dev_guard.prepare(cmd.model_dump(mode="json"))
 
