@@ -98,10 +98,10 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/integration/handlers/test_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
         cwd: .
   - id: dod-omn26725-product-clone-deploy
-    description: The merged dev branch carries the product clone check the deploy agent runs after a roll.
+    description: The checked-out head carries the product clone check the deploy agent runs after a roll.
     source: manual
     binds_ac: [AC26725004]
     checks:
       - check_type: command
-        check_value: gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=dev' --jq .content | base64 -d | grep -q 'def product_clone_failures'
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -q 'def product_clone_failures'
         cwd: .
