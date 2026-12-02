@@ -11,6 +11,9 @@ and still fail closed when the pull never succeeds.
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -19,6 +22,9 @@ import yaml
 pytestmark = pytest.mark.unit
 
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+RECORDED = (
+    Path(__file__).parent / "fixtures" / "harness_broker_pull_tls_timeout_omn25942.json"
+)
 STEP_NAME = "Pre-pull the harness broker image"
 REDPANDA = "docker.redpanda.com/redpandadata/redpanda"
 
@@ -45,3 +51,44 @@ def test_prepull_retries_and_fails_closed(job_id: str, script: str) -> None:
         "a registry TLS timeout turns the required check red"
     )
     assert "exit 1" in script, f"{job_id}: retries must still fail closed"
+
+
+@pytest.fixture
+def recorded_response() -> dict[str, object]:
+    recording: dict[str, object] = json.loads(RECORDED.read_text(encoding="utf-8"))
+    return recording
+
+
+@pytest.mark.live_contact(
+    "tests/ci/fixtures/harness_broker_pull_tls_timeout_omn25942.json"
+)
+@pytest.mark.parametrize(("job_id", "script"), _prepull_steps())
+def test_prepull_recovers_from_recorded_registry_timeout(
+    job_id: str, script: str, tmp_path: Path, recorded_response: dict[str, object]
+) -> None:
+    first = recorded_response["first_pull"]
+    assert isinstance(first, dict)
+    (tmp_path / "stderr.txt").write_text(str(first["stderr"]) + "\n", encoding="utf-8")
+    docker = tmp_path / "bin" / "docker"
+    docker.parent.mkdir()
+    docker.write_text(
+        "#!/bin/bash\n"
+        f'echo x >> "{tmp_path}/calls"\n'
+        f'if [ "$(wc -l < "{tmp_path}/calls")" -eq 1 ]; then\n'
+        f'  cat "{tmp_path}/stderr.txt" >&2\n'
+        f"  exit {first['exit_code']}\n"
+        "fi\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    done = subprocess.run(
+        ["bash", "-c", script],
+        env={"PATH": f"{docker.parent}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, (job_id, done.stderr)
+    assert "TLS handshake timeout" in done.stderr
+    assert (tmp_path / "calls").read_text(encoding="utf-8").count("x") == 2
