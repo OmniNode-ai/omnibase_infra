@@ -721,6 +721,7 @@ DEPLOY_ENV = {
     "OMNI_HOME": "/srv/registry",
     "HOME": "/srv/home",
     "ONEX_LANE_DECLARATION_DIR": "/srv/registry/config/lab",
+    "ONEX_PRODUCT_CLONE_ROOT": "/srv/registry",
 }
 OPERATOR_UNIT = (
     REPO / "scripts" / "deploy-agent" / "deploy" / "deploy-agent-dev.service"
