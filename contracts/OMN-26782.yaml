@@ -6,6 +6,13 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn26782-ac1-accepted-20261202t0545z:
+      - label: AC1
+        criterion_hash: d4d40ed6f9fb7ba9fadb54a15ec57987d41ae50a31c35ada42542b72715211f2
+        proposed_by: lane=dod-closeout-bind-2026-12-02T0545Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-12-02T0545Z-c0
 requirements:
   - id: req-omn26782-tenant-boot-priority
     statement: The dev main runtime attaches both tenant nodes at boot, ahead of the demand deferral.
@@ -33,7 +40,7 @@ dod_evidence:
       - AC1
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/runtime/test_omn26782_tenant_nodes_boot_priority.py -q -p no:cacheprovider
+        check_value: uv run pytest tests/unit/runtime/test_omn26782_tenant_nodes_boot_priority.py -q -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn26782-ac2-policy-env-names-tenant-nodes
     description: >-
@@ -53,5 +60,15 @@ dod_evidence:
       - AC3
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/runtime/test_omn26782_tenant_nodes_boot_priority.py -k boot_split_attaches -q -p no:cacheprovider
+        check_value: uv run pytest tests/unit/runtime/test_omn26782_tenant_nodes_boot_priority.py -k boot_split_attaches -q -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26782-ac1-accepted-20261202t0545z
+    description: >-
+      AC1 accepted by a second lane: with the real dev main boot policy the boot split attaches node_tenant_provision_effect and node_tenant_api_key_effect at boot; the module passes on dev and both tests fail with the policy and rendered env of merged fix b2ee7ddc8 reverted.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_omn26782_tenant_nodes_boot_priority.py -q --no-cov
+        cwd: .
