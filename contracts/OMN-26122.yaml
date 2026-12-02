@@ -127,3 +127,22 @@ dod_evidence:
       - check_type: command
         check_value: grep -F "executor_module," scripts/deploy-agent/deploy_agent/agent.py
         cwd: .
+  - id: dod-omn26122-integration-proof-boot-report-clones
+    description: The real boot guard wait passes a pinned clone beside read-only mounts that are not declared clones.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26122-deploy-reads-head
+    description: The checked-out head passes the executor module to the overlay step and reads the declared clone roots in the boot report.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: command
+        check_value: grep -qF 'executor_module,' scripts/deploy-agent/deploy_agent/agent.py && grep -qF 'product_clone_roots' src/omnibase_infra/handlers/handler_dev_boot_guard.py
+        cwd: .
