@@ -89,6 +89,15 @@ def product_clone_pin_declaration(execution: ModuleType) -> Mapping[str, object]
     return declared
 
 
+def product_clone_roots(execution: ModuleType) -> frozenset[str]:
+    """The container paths of the clones the contract's ``product_clone_pin`` block names (OMN-26122)."""
+    declared = product_clone_pin_declaration(execution)
+    root = str(declared["container_root"])
+    return frozenset(
+        f"{root}/{name}" for name in cast("Sequence[object]", declared["repositories"])
+    )
+
+
 def product_clone_pin_path(registry_root: Path, declared: Mapping[str, object]) -> Path:
     """Host path of the pin file: the directory both dev compose files mount."""
     parts = [str(part) for part in cast("Sequence[object]", declared["pin_dir_parts"])]

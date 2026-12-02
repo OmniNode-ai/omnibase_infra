@@ -698,17 +698,25 @@ def product_clone_failures(
 ) -> list[str]:
     """One line per declared /app/<repo> that is not a git-readable clone with a pin.
 
-    Declared means a read-only bind mount directly under /app. A clone is readable
+    Declared means a read-only bind mount directly under /app named in ``clone_roots``, the
+    node contract's ``product_clone_pin`` block; /app/contracts, /app/skills and the log volumes
+    are read-only mounts that hold no clone and are not judged (OMN-26122). A clone is readable
     when git inside the container resolves its own top level to the mount path, so an
     empty directory, and a worktree ``.git`` naming a gitdir that is not mounted, both
     fail (OMN-26725). The pin is read from the pin file the container mounts.
     """
     mounts = container.get("Mounts", [])
-    declared = sorted(
+    candidates = [
         m["Destination"]
         for m in mounts
         if _PRODUCT_CLONE_MOUNT.fullmatch(m["Destination"]) and not m.get("RW", True)
-    )
+    ]
+    if not candidates:
+        return []
+    clone_roots = execution.load_dev_boot_guard(
+        "nodes.node_setup_local_provision_effect.runtime_overlay_revision"
+    ).product_clone_roots(execution)
+    declared = sorted(path for path in candidates if path in clone_roots)
     if not declared:
         return []
     pinned: set[str] = set()
