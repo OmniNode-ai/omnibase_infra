@@ -171,7 +171,9 @@ def shape_differences(
         f"lane {c.lane} runs {c.runtime_count} runtime containers; "
         f"the declared shape is {c.expected_runtime_count}"
         for c in censuses
-        if c.runtime_count != c.expected_runtime_count
+        # A lane that holds only a kept-outside service (the lane mirror's forwarder)
+        # declares no runtime, so it has nothing to count against the shape.
+        if c.runtime_count != c.expected_runtime_count and c.runtime_count > 0
     )
 
 

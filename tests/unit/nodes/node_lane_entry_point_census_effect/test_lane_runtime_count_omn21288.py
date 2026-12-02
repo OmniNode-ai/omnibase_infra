@@ -130,3 +130,10 @@ def test_the_standing_check_fails_loud_on_a_difference_and_passes_a_match() -> N
         _named("/proj-a-runtime", "/proj-a-postgres"), fail_on_shape_difference=True
     )
     assert good.success is True and good.shape_matches is True
+
+
+def test_a_lane_holding_only_the_kept_outside_service_is_not_graded() -> None:
+    result = _run(_named("/proj-b-gateway-forwarder"), fail_on_shape_difference=True)
+    (lane,) = result.censuses
+    assert (lane.container_count, lane.runtime_count) == (1, 0)
+    assert result.success is True and result.shape_matches is True
