@@ -119,12 +119,11 @@ dod_evidence:
     binds_ac:
       - AC2
   - id: dod-omn23988-ac3-accepted-20261202t0345z
-    description: 'AC3: the lab-proof, plan-compute and deploy-agent cache-bust tests pass without the retired package (152 passed / 12 passed at origin/dev d8ba3004).'
+    description: 'AC3: the candidate build reads its scoped source pins from the active sibling set, with no retired package (30 passed at HEAD; fails with the product change of bba614d1c reverted).'
     source: manual
     checks:
       - check_type: command
-        check_value: |-
-          bash -c 'set -o pipefail; uv run --frozen pytest tests/integration/lab_proof tests/unit/nodes/node_lab_proof_plan_compute -q -n 0 --no-cov -p no:randomly 2>&1 | tail -1 && cd scripts/deploy-agent && uv run --frozen --extra dev pytest tests/unit/test_executor_cache_bust.py -q -n 0 -p no:randomly 2>&1 | tail -1'
+        check_value: uv run pytest tests/scripts/test_build_effects_candidate.py -q -n 0 --no-cov -p no:randomly
         cwd: .
     binds_ac:
       - AC3
