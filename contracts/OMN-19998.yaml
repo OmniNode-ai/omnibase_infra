@@ -135,6 +135,11 @@ requirements:
     statement: 'The scheduled delegation check probe on h201 failed C13 C14 C15 C16 C28 C29 C30 at 14:35Z and 15:35Z on 2026-12-01 (published, never routed) after passing at 13:35Z: the dev runtime logged "no call budget declared for task class document in the code budget overlay node_delegation_code_budget_compute" for every healthy run because /etc/onex/skill-overlays-store was an empty folder, since the dev agent builds in deploy-build/omnibase_infra (OMN-26724) whose compose default store mount holds no overlay clone. A dev job with no overlay revision names the declared overlay clone folder as the store root.'
   - id: req-omn19998-core-pin-0-47-85
     statement: Infra's omnibase-core pin is the dev merge tag at core release 0.47.85, so the dependency-pins release-behind count no longer exceeds the policy bound.
+  - id: req-omn19998-topic-corpus-ceiling-headroom
+    statement: 'The cloud candidate smoke failed because the contract corpus (2315 one-partition topics) passed the lane broker ceiling (1536) with no check between them; omnibase_infra#6484 sets the ceiling to 4096 at run time. A tests/ci check must count the topics the topic-provision Job would create, over this repository and the omnimarket contract tree, and fail above 75 percent of the ceiling the delivery workflow sets, naming the count and the ceiling.'
+    acceptance:
+      - id: AC3
+        statement: 'AC3: the count of topics the topic-provision Job would create over this repository and omnimarket passes at today''s corpus against the ceiling deliver-dev-candidate-to-staging.yml sets, and fails with the count and the ceiling named when that ceiling is lowered to the 1536 of the failed smoke -- falsifier: uv run --frozen pytest tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py -q -n 0 --no-cov -p no:randomly -m cross_repo_consumer, with the omnimarket tree at .proof-dependencies/omnimarket or under OMNI_HOME'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1953,3 +1958,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py tests/ci/test_dependency_pins_wired_omn22360.py tests/ci/test_contract_retired_labels_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn19998-topic-corpus-under-broker-ceiling
+    description: The topics the topic-provision Job would create over this repository and the omnimarket contract tree stay at or under 75 percent of the partition ceiling the delivery workflow sets; the same count fails, naming count and ceiling, against the 1536 ceiling of the failed smoke, and the rule is exercised on synthetic trees in every run.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py -q -n 0 --no-cov -p no:randomly -m "not cross_repo_consumer"
+        cwd: .
+    binds_ac:
+      - AC3
