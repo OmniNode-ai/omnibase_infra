@@ -157,3 +157,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_detached_worktree_dev_head_real_git_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26703-ac1-coalesce-needs-a-carrying-build
+    description: >-
+      A build pinned to an older sha no longer holds a later merge's request for the coalesce window. The dev deploy agent on the dev lab host logged waiting=3 requests=0 at 05:58Z and 06:03Z for omnibase_infra f63e12f35 (merged 04:44:38Z, due 05:44:38Z) because its own 05:05:11Z build, pinned to 39805f8a6 which does not contain f63e12f35, read as the hourly build and answered WAIT coalesced until 06:05:11Z. Known good (replayed from the recorded job rows): at 05:58:27Z and 06:03:31Z the decision is REQUEST overdue_no_build; a build pinned to a descendant still satisfies the merge and a dev-head build of unread lineage still coalesces. Known bad (the base handler): the same rows read WAIT coalesced.
+    source: manual
+    binds_ac:
+      - AC1
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_merge_build_coalesce_pinned_older_omn26703.py tests/unit/handlers/test_dev_merge_build_coalesce_omn26316.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
