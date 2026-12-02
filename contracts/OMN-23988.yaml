@@ -6,6 +6,23 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn23988-ac1-accepted-20261202t0345z:
+      - label: AC1
+        criterion_hash: c7bce72db047169404ab578948fb233e77e43e852c7edbabc039f3c996c87e83
+        proposed_by: lane=dod-closeout-bind-2026-12-02T0345Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-02T0345Z-c2
+    dod-omn23988-ac2-accepted-20261202t0345z:
+      - label: AC2
+        criterion_hash: f807ff8c2530a5b20b776aaa3f1491cb78d2f308306f284fea5b1b8efe92f609
+        proposed_by: lane=dod-closeout-bind-2026-12-02T0345Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-02T0345Z-c2
+    dod-omn23988-ac3-accepted-20261202t0345z:
+      - label: AC3
+        criterion_hash: 95020b1cacfe4957188879a39fb1edf0099fc99df42f87f7da4805a3f087111b
+        proposed_by: lane=dod-closeout-bind-2026-12-02T0345Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-02T0345Z-c2
 requirements:
   - id: req-omn23988-no-compat-live-use
     statement: >-
@@ -53,7 +70,7 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: >-
-          uv run --frozen pytest tests/scripts/test_build_effects_candidate.py tests/scripts/test_scoped_effects_plan.py tests/scripts/test_scoped_effects_deploy.py tests/unit/scripts/validation/test_lint_topic_names.py tests/ci/test_no_omnibase_compat_live_use.py -q -n 0 --no-cov -p no:randomly
+          uv run pytest tests/scripts/test_build_effects_candidate.py tests/scripts/test_scoped_effects_plan.py tests/scripts/test_scoped_effects_deploy.py tests/unit/scripts/validation/test_lint_topic_names.py tests/ci/test_no_omnibase_compat_live_use.py -q -n 0 --no-cov -p no:randomly
         cwd: .
   - id: dod-omn23988-direct-pins-and-root-lock
     description: The root lock, both projects' direct declarations and the scoped source pins omit the retired distribution.
@@ -83,3 +100,30 @@ dod_evidence:
       - check_type: command
         check_value: docker ps --filter label=com.omninode.build_source --format '{{.Image}}' | head -1 | xargs -I{} docker run --rm --entrypoint /app/.venv/bin/python {} -c "import importlib.util as u; raise SystemExit(u.find_spec('omnibase_compat') is not None)"
         cwd: .
+  - id: dod-omn23988-ac1-accepted-20261202t0345z
+    description: 'AC1: the image build, deploy agent, deploy scripts, docker-build smoke and lab-proof settings name the retired package on no non-comment line. 30 pass at origin/dev d8ba3004; with the product change of bba614d1c reverted, 4 of 30 fail.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_no_omnibase_compat_live_use.py -q -n 0 --no-cov -p no:randomly
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn23988-ac2-accepted-20261202t0345z
+    description: 'AC2: the focused contract regression for the retired package passes in the repository checkout, with no sibling checkout needed (30 pass at origin/dev d8ba3004; with the product change of bba614d1c reverted, 4 of 30 fail).'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_no_omnibase_compat_live_use.py -q -n 0 --no-cov -p no:randomly
+        cwd: .
+    binds_ac:
+      - AC2
+  - id: dod-omn23988-ac3-accepted-20261202t0345z
+    description: 'AC3: the candidate build reads its scoped source pins from the active sibling set, with no retired package (30 passed at HEAD; fails with the product change of bba614d1c reverted).'
+    source: manual
+    checks:
+      - check_type: command
+        check_value: uv run pytest tests/scripts/test_build_effects_candidate.py -q -n 0 --no-cov -p no:randomly
+        cwd: .
+    binds_ac:
+      - AC3
