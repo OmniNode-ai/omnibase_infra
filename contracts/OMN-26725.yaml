@@ -50,7 +50,7 @@ dod_evidence:
     binds_ac: [AC26725002]
     checks:
       - check_type: command
-        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/done_write_receipt_guard.py?ref=7dc113ac928c0b3ba05d3af55eee93b301ab7585 --jq .content | base64 -d | grep -qF 'def lead_with_failing_check'
+        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/done_write_receipt_guard.py?ref=7dc113ac928c0b3ba05d3af55eee93b301ab7585 --jq .content | base64 -d | grep -cF 'def lead_with_failing_check' >/dev/null
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn26725-integration-proof-refusal-names-check
     description: The real Done-write guard path names the failing check inside the 300-character cap.
