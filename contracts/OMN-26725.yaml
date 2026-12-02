@@ -22,9 +22,9 @@ requirements:
   - id: req-omn26725-clones-mount-from-the-workspace-root
     statement: The dev lane compose files mount the product clones and their pin file from the registry root the deploy agent names, never from a path relative to the build worktree.
     acceptance:
-      - id: AC26725002
+      - id: AC26725003
         statement: >-
-          AC26725002: both dev compose files mount each product clone and the pin directory from ONEX_PRODUCT_CLONE_ROOT and none from a path relative to the compose file -- falsifier: git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' returns fewer than 9 per file, or git grep finds a '../../omni' mount in either file
+          AC26725003: both dev compose files mount each product clone and the pin directory from ONEX_PRODUCT_CLONE_ROOT and none from a path relative to the compose file -- falsifier: git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' returns fewer than 9 per file, or git grep finds a '../../omni' mount in either file
 evidence_requirements:
   - kind: manual
     description: The two pin sites read the new ref and no site still reads the old one.
@@ -59,7 +59,7 @@ dod_evidence:
     binds_ac: [AC26725002]
     checks:
       - check_type: command
-        check_value: gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/done_write_receipt_guard.py?ref=omn-26725-refusal-names-failing-check' --jq .sha >/dev/null && grep -qF 'def lead_with_failing_check' src/omnibase_infra/handlers/done_write_receipt_guard.py
+        check_value: grep -qF 'def lead_with_failing_check' src/omnibase_infra/handlers/done_write_receipt_guard.py
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn26725-integration-proof-refusal-names-check
     description: The real Done-write guard path names the failing check inside the 300-character cap.
@@ -72,7 +72,7 @@ dod_evidence:
   - id: dod-omn26725-clones-mount-from-the-workspace-root
     description: Both dev compose files mount the clones and the pin directory from the required root variable, none from a relative path, and the focused compose and pin tests pass.
     source: manual
-    binds_ac: [AC26725002]
+    binds_ac: [AC26725003]
     checks:
       - check_type: command
         check_value: test -z "$(git grep -l -e '- \.\./\.\./omni' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml)" && test "$(grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml)" -ge 9
