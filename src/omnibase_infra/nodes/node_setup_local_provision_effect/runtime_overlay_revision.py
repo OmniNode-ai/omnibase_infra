@@ -174,13 +174,13 @@ def apply(
     A non-empty revision must name a commit the clone holds; nothing is written
     until the revision is verified and rendered.
     """
+    if "WORKSPACE_ROOT" not in vars(execution):
+        raise OverlayRevisionError(
+            "OMN-26725: the execution module names no WORKSPACE_ROOT; "
+            "no product clone pin can be written"
+        )
     try:
-        if "WORKSPACE_ROOT" in vars(execution):
-            write_product_clone_pins(execution)
-        else:
-            logger.warning(
-                "OMN-25901: the execution module names no WORKSPACE_ROOT; no product clone pin written"
-            )
+        write_product_clone_pins(execution)
     except OSError:
         # The clones stay refused PRODUCT_CLONE_NOT_FRESH; the deploy is not stopped.
         logger.exception("OMN-25901: the product clone pin file was not written")

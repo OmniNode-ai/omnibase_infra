@@ -25,6 +25,12 @@ requirements:
       - id: AC26725003
         statement: >-
           AC26725003: both dev compose files mount each product clone and the pin directory from ONEX_PRODUCT_CLONE_ROOT and none from a path relative to the compose file -- falsifier: git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' returns fewer than 9 per file, or git grep finds a '../../omni' mount in either file
+  - id: req-omn26725-agent-writes-pins-from-workspace-root
+    statement: The deploy agent runs the overlay revision step with the module that owns WORKSPACE_ROOT, and the step refuses a module without it.
+    acceptance:
+      - id: AC26725004
+        statement: >-
+          AC26725004: the real agent overlay step writes pins.json with eight pins under WORKSPACE_ROOT, and apply raises OverlayRevisionError for a module with no WORKSPACE_ROOT -- falsifier: the focused regression fails
 evidence_requirements:
   - kind: manual
     description: The two pin sites read the new ref and no site still reads the old one.
@@ -80,3 +86,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dev_runtime_product_clone_pin_omn25901.py tests/scripts/test_dev_lane_required_env_omn17530.py -q -n 0
         cwd: .
+  - id: dod-omn26725-agent-writes-pins-from-workspace-root
+    description: The real agent module writes the pin file with eight pins under the workspace root, and a module without WORKSPACE_ROOT raises.
+    source: manual
+    binds_ac: [AC26725004]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_agent_pin_writer_workspace_root_omn26725.py scripts/deploy-agent/tests/unit/test_product_clone_pin_writer_omn25901.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
