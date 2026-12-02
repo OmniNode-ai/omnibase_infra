@@ -16,6 +16,8 @@ requirements:
         statement: "AC2: the next hourly window builds dev from the build repository's own ref and the new runtime answers health within 5 minutes -- falsifier: the job record (git ref, success) and the health time from start"
       - id: AC3
         statement: "AC3: the stability and prod agents are untouched -- falsifier: their PIDs and start times read before and after"
+      - id: AC5
+        statement: "AC5: the candidate render/wiring smoke sizes the lab broker's partition ceiling above the 2315-topic contract corpus before the provisioner Job runs -- falsifier: tests/ci/test_boot_gate_size_lane_broker_omn26724.py fails at the head, or passes at the merge base where the step is absent"
 evidence_requirements:
   - kind: tests
     description: The build repository ref node and the consumer refusal.
@@ -163,6 +165,7 @@ dod_evidence:
   - id: dod-omn26724-lab-broker-ceiling-above-corpus
     description: The candidate render/wiring smoke sizes the lab broker's partition ceiling above the 2315-topic contract corpus before the provisioner Job runs, reads the values back and fails closed when the broker does not hold them; without the step the ceiling is 1536 and 781 topics are refused. The provisioner Job and its refusal check are unchanged.
     source: manual
+    binds_ac: [AC5]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py tests/ci/test_boot_gate_topic_provision_omn18264.py -q --no-cov -n 0 -p no:cacheprovider
