@@ -153,6 +153,14 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -k gateway_grants_psql_run -q -n 0 --no-cov"
         cwd: "."
+  - id: "dod-omn26471-ac1-dev-effective-privilege-read"
+    description: "AC1 read on h201 after omnibase_infra#6471 deployed: installed=h201:39805f8a6ecd (omnibase-infra-omninode-runtime revision label) observed=the dev forward-migration run finished 2026-12-02T05:14:41Z printed 'ok tenant_identity_writer holds exactly the declared grants on omninode_cloud'; information_schema.role_column_grants for tenant_identity_writer on omninode_cloud printed UPDATE only on tenants (provisioning_state, kc_patch_attempt_count, kc_patch_last_error, principal_id, name), tenant_api_keys (is_active, revoked_at) and tenant_event_outbox (published_at, attempts, last_error), and no plan_entitlements row or tenant_plans UPDATE; role_table_grants printed SELECT, INSERT only on tenants, tenant_plans, tenant_api_keys and tenant_event_outbox and SELECT on plan_tiers, with is_grantable NO throughout, no DELETE and no TRUNCATE; has_database_privilege CONNECT t, has_schema_privilege USAGE t and CREATE f on public; USAGE on tenant_event_outbox_id_seq only; role LOGIN, not superuser, createdb or createrole. Hosted part: the focused seam test, which fails with the merged seam commit 8630a7bc4 reverted."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q -n 0 --no-cov"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""
