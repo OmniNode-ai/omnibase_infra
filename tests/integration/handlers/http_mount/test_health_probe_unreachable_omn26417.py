@@ -61,7 +61,8 @@ def _healthy_runtime() -> MagicMock:
 class _ContainerProbe:
     """The container healthcheck's own read, from a thread: fetch_health + verdict."""
 
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, start_delay: float = 0.0) -> None:
+        self.start_delay = start_delay
         self.url = f"http://127.0.0.1:{port}/health"
         self.reason = ""
         self.http_status: int | None = None
@@ -69,6 +70,7 @@ class _ContainerProbe:
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def _run(self) -> None:
+        time.sleep(self.start_delay)
         started = time.monotonic()
         self.http_status, payload = fetch_health(self.url, _PROBE_TIMEOUT_SECONDS)
         self.elapsed = time.monotonic() - started
@@ -105,10 +107,17 @@ async def test_probe_unreachable_not_read_by_concurrent_probes_while_loop_blocke
     assert all(p.elapsed < _PROBE_TIMEOUT_SECONDS for p in probes), readings
 
 
+@pytest.mark.parametrize("first_connect_delay", [0.0, 0.8])
 async def test_probe_unreachable_connections_past_inflight_cap_are_closed(
     monkeypatch: pytest.MonkeyPatch,
+    first_connect_delay: float,
 ) -> None:
-    """A connection past the in-flight cap is closed, not queued behind a stalled wait."""
+    """A connection past the in-flight cap is closed, not queued behind a stalled wait.
+
+    The second probe starts only once the first holds the single in-flight slot, so
+    a starved first thread on a loaded runner (the delay case) cannot lose the slot
+    to the second and read ``None`` (the OMN-25942 head's Tests (Split 3/15) red).
+    """
     from omnibase_infra.handlers.http_mount import health_probe_acceptor
 
     monkeypatch.setattr(health_probe_acceptor, "_MAX_INFLIGHT_CONNECTIONS", 1)
@@ -118,12 +127,19 @@ async def test_probe_unreachable_connections_past_inflight_cap_are_closed(
     )
     await server.start()
     await asyncio.sleep(0.5)
-    first = _ContainerProbe(port)
+    acceptor = server._site
+    assert acceptor is not None
+    first = _ContainerProbe(port, start_delay=first_connect_delay)
     second = _ContainerProbe(port)
     try:
         first.thread.start()
-        await asyncio.sleep(0)  # let the first connect before the loop blocks
-        time.sleep(0.3)
+        await asyncio.sleep(0)  # let the first thread start before the loop blocks
+        # Block the loop (the stalled-loop condition) until the first probe holds
+        # the only in-flight slot: the slot is the observable, not a fixed sleep.
+        deadline = time.monotonic() + 3.0
+        while acceptor._inflight._value != 0 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert acceptor._inflight._value == 0, "first probe never took the slot"
         second.thread.start()
         time.sleep(_PROBE_TIMEOUT_SECONDS + 1.5)
         first.thread.join(timeout=_PROBE_TIMEOUT_SECONDS + 5.0)
