@@ -158,9 +158,20 @@ from omnibase_infra.handlers.util_dev_lane_branch_install_args import (
     build_parser,
     register_state_dir,
 )
+from omnibase_infra.handlers.util_dev_lane_branch_install_entry_points import (
+    parse_entry_points,
+    put_entry_point,
+)
+from omnibase_infra.handlers.util_dev_lane_branch_install_report import (
+    report,
+    report_one,
+)
 from omnibase_infra.models.model_dev_lane_branch_install import (
     COMMIT_PATTERN,
     ModelDevLaneBranchInstall,
+)
+from omnibase_infra.models.model_dev_lane_branch_install_entry_point import (
+    ModelDevLaneBranchInstallEntryPoint,
 )
 from omnibase_infra.models.model_dev_lane_branch_install_file import (
     SHA256_PATTERN,
@@ -197,10 +208,6 @@ GOVERNED_PROJECT_MARKERS = ("prod", "stability")
 Guard = Callable[[], contextlib.AbstractContextManager[object]]
 
 
-def _short(sha: str) -> str:
-    return sha[:12] if sha else "absent"
-
-
 def assert_dev_project(compose_project: str) -> None:
     """Fail closed on anything that is not the dev lane's compose project."""
     if not compose_project or any(
@@ -229,6 +236,7 @@ def register(
     restart: bool = True,
     replace: bool = False,
     expected_sha256: Mapping[str, str] | None = None,
+    entry_points: Sequence[ModelDevLaneBranchInstallEntryPoint] = (),
     now: datetime | None = None,
 ) -> ModelDevLaneBranchInstall:
     """Declare one install, keeping its bytes; refuse rather than guess.
@@ -283,6 +291,7 @@ def register(
                 registered_by=registered_by,
                 services=tuple(services),
                 files=tuple(files),
+                entry_points=tuple(entry_points),
                 restart=restart,
                 registered_at=when,
                 expires_at=expires,
@@ -477,6 +486,7 @@ class HandlerDevLaneBranchInstall:
                 continue
             report_one(before)
             by_path = {f.path: f for f in install.files}
+            ep_by_path = {e.path: e for e in install.entry_points}
             for row in before.files:
                 key = (install.id, row.service, row.path)
                 was[key] = row.state
@@ -488,7 +498,13 @@ class HandlerDevLaneBranchInstall:
                 ):
                     failed[key] = row.detail or row.state.value
                     continue
-                problem = self._writer.copy_in(row.container, by_path[row.path])
+                problem = (
+                    put_entry_point(
+                        self._writer.cmd_ok, row.container, ep_by_path[row.path]
+                    )
+                    if row.path in ep_by_path
+                    else self._writer.copy_in(row.container, by_path[row.path])
+                )
                 if problem:
                     failed[key] = problem
                 elif install.restart:
@@ -587,59 +603,6 @@ class HandlerDevLaneBranchInstall:
             return self.apply()
 
 
-def report_one(readback: ModelDevLaneBranchInstallReadback) -> None:
-    """The detector line for each file of an install that is not whole."""
-    for row in readback.files:
-        if row.state in WHOLE_FILE_STATES:
-            continue
-        logger.error(
-            "BRANCH-INSTALL-MISSING: id=%s repo=%s pr=%s head=%s ticket=%s service=%s "
-            "container=%s file=%s state=%s expected_sha256=%s observed_sha256=%s "
-            "detail=%s friction_type=branch_install_missing",
-            readback.install_key,
-            readback.repo,
-            readback.pr_text,
-            readback.head[:12],
-            readback.ticket,
-            row.service,
-            row.container[:12] or "none",
-            row.path,
-            row.state.value,
-            _short(row.expected_sha256),
-            _short(row.observed_sha256),
-            row.detail or "-",
-        )
-
-
-def report(receipt: ModelDevLaneBranchInstallReceipt) -> None:
-    """One summary line, and the detector line for every file that is not whole."""
-    for readback in receipt.readbacks:
-        if readback.state is EnumDevLaneBranchInstallState.PRESENT:
-            continue
-        if readback.state is EnumDevLaneBranchInstallState.REAPPLIED:
-            logger.warning(
-                "branch install REAPPLIED: id=%s repo=%s pr=%s head=%s files=%s "
-                "readback=sha256-match restarted=%s",
-                readback.install_key,
-                readback.repo,
-                readback.pr_text,
-                readback.head[:12],
-                len(readback.files),
-                ",".join(c[:12] for c in receipt.restarted) or "none",
-            )
-        else:
-            report_one(readback)
-    states = [r.state for r in receipt.readbacks]
-    logger.info(
-        "branch installs: declared=%s present=%s reapplied=%s missing=%s released=%s",
-        len(states),
-        states.count(EnumDevLaneBranchInstallState.PRESENT),
-        states.count(EnumDevLaneBranchInstallState.REAPPLIED),
-        len(receipt.missing),
-        len(receipt.released),
-    )
-
-
 def status_payload(
     store: StoreDevLaneBranchInstall, now: datetime
 ) -> dict[str, object]:
@@ -696,6 +659,15 @@ def _emit(line: str) -> None:
     sys.stdout.write(line + "\n")
 
 
+def entry_points_or_refuse(
+    values: Sequence[str],
+) -> tuple[ModelDevLaneBranchInstallEntryPoint, ...]:
+    try:
+        return parse_entry_points(values)
+    except ValueError as exc:
+        raise DevLaneBranchInstallRefusedError(str(exc)) from exc
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -736,6 +708,7 @@ def main(
                 restart=not args.no_restart,
                 replace=args.replace,
                 expected_sha256=_pairs(args.expect, "--expect-sha256"),
+                entry_points=entry_points_or_refuse(args.entry_points),
                 now=clock() if clock else None,
             )
             _emit(f"REGISTERED {install.model_dump_json()}")

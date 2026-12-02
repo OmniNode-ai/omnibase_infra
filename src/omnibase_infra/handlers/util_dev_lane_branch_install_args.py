@@ -123,6 +123,13 @@ def build_parser() -> argparse.ArgumentParser:
     reg.add_argument("--registered-by", required=True)
     reg.add_argument("--service", required=True, action="append", dest="services")
     reg.add_argument("--file", required=True, action="append", dest="files")
+    reg.add_argument(
+        "--entry-point",
+        action="append",
+        default=[],
+        dest="entry_points",
+        help="DIST:GROUP:NAME=MODULE[:ATTR] to write into the installed dist-info",
+    )
     reg.add_argument("--expect-sha256", action="append", default=[], dest="expect")
     reg.add_argument("--expires-in-hours", required=True, type=float)
     reg.add_argument("--no-restart", action="store_true")
