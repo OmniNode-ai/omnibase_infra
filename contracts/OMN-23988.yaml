@@ -110,13 +110,12 @@ dod_evidence:
     binds_ac:
       - AC1
   - id: dod-omn23988-ac2-accepted-20261202t0345z
-    description: 'AC2: the hourly host check retired-repository finder returns no omnibase_compat finding over a copy of the omnibase_infra origin/dev tree (0 at origin/dev d8ba3004; positive control at cf9b79fdc returns 2).'
+    description: 'AC2: the focused contract regression for the retired package passes in the repository checkout, with no sibling checkout needed (30 pass at origin/dev d8ba3004; with the product change of bba614d1c reverted, 4 of 30 fail).'
     source: manual
     checks:
-      - check_type: command
-        check_value: |-
-          bash -c 'T=$(mktemp -d); git -C "$OMNI_HOME/omnibase_infra" archive origin/dev | tar -x -C "$T"; uv run --frozen python -c "import sys; from pathlib import Path; from omnimarket.handlers.repository_retirement_policy import load_retirement_policy as L; from omnimarket.nodes.node_host_reconcile_effect.handlers.retired_repositories import retired_repository_findings as F; p=L(); assert \"omnibase_compat\" in p.retired_repositories, \"omnibase_compat not in retirement policy\"; f=[x for x in F(Path(sys.argv[1]), p) if x.repository==\"omnibase_compat\"]; print(\"omnibase_compat findings:\", len(f), [(x.path, x.kind) for x in f[:5]]); sys.exit(1 if f else 0)" "$T"'
-        cwd: ${OMNI_HOME}/omnimarket
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_no_omnibase_compat_live_use.py -q -n 0 --no-cov -p no:randomly
+        cwd: .
     binds_ac:
       - AC2
   - id: dod-omn23988-ac3-accepted-20261202t0345z
