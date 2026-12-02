@@ -144,6 +144,34 @@ def render_product_clone_pins(
     return {"version": int(str(declared["schema_version"])), "pins": pins}
 
 
+def _ensure_pin_dir_writable(folder: Path) -> None:
+    """Make the pin folder world-readable, or accept it when it is already writable.
+
+    A docker bind mount can create the folder root-owned before the agent first writes
+    it; ``chmod`` then raises ``PermissionError`` for the agent user although the folder
+    may still take the file. Only a folder the agent can neither chmod nor write is
+    refused, naming the path and its owner (OMN-26122).
+    """
+    try:
+        folder.chmod(0o755)
+    except PermissionError as error:
+        if os.access(folder, os.W_OK | os.X_OK):
+            logger.warning(
+                "OMN-26122: cannot chmod the pin folder %s (uid %d owns it); "
+                "it is writable, so the pin file is written",
+                folder,
+                folder.stat().st_uid,
+            )
+            return
+        raise PermissionError(
+            error.errno,
+            f"OMN-26122: the product clone pin folder {folder} is owned by uid "
+            f"{folder.stat().st_uid} and agent uid {os.getuid()} can neither chmod "
+            "nor write it; chown it to the agent user",
+            str(folder),
+        ) from error
+
+
 def write_product_clone_pins(execution: ModuleType) -> Path:
     """Write the dev runtime's pin file from the clones as they are now (OMN-25901).
 
@@ -157,7 +185,7 @@ def write_product_clone_pins(execution: ModuleType) -> Path:
     path = product_clone_pin_path(registry_root, declared)
     payload = render_product_clone_pins(registry_root, declared)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.parent.chmod(0o755)
+    _ensure_pin_dir_writable(path.parent)
     staging = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     staging.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     staging.chmod(0o644)
