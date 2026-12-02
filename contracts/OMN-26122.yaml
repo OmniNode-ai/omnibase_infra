@@ -152,3 +152,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_pin_folder_not_owned_omn26122.py scripts/deploy-agent/tests/unit/test_product_clone_pin_writer_omn25901.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26122-integration-proof-pin-folder-writable
+    description: The pin folder check runs against real directories; an owned folder is made 0755 and a folder the agent can neither chmod nor write is refused naming path and owner.
+    source: manual
+    binds_ac:
+      - AC2
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_pin_folder_writable_omn26122.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

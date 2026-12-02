@@ -155,7 +155,7 @@ def _ensure_pin_dir_writable(folder: Path) -> None:
     try:
         folder.chmod(0o755)
     except PermissionError as error:
-        if os.access(folder, os.W_OK | os.X_OK):
+        if os.access(folder, os.W_OK) and os.access(folder, os.X_OK):
             logger.warning(
                 "OMN-26122: cannot chmod the pin folder %s (uid %d owns it); "
                 "it is writable, so the pin file is written",
