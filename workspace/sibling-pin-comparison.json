@@ -1,7 +1,66 @@
 {
-  "lock_source": "placeholder",
+  "lock_source": "/data/omninode/.omnibase/state/deploy_source_trees/_data_omninode_omni_home_omni_worktrees_q-ac26471-1841_omnibase_infra/2be72af14fc34d511c2fe0302580b416a4426162e10651c0bee8853813d1da79/omnimarket/uv.lock",
+  "workspace_mode": true,
   "allow_drift": false,
   "drift_count": 0,
-  "comparisons": [],
-  "_note": "Placeholder committed so the Dockerfile COPY always resolves. In workspace mode, stage_workspace.sh overwrites this with the real expected-vs-actual sibling-pin comparison (OMN-12977). Release mode ignores it."
+  "clone_ahead_count": 1,
+  "forward_drift_allowed_count": 2,
+  "comparisons": [
+    {
+      "package": "omnibase-infra",
+      "expected_version": "0.38.87",
+      "actual_version": "0.38.91",
+      "expected_git_rev": null,
+      "actual_git_sha": "579b2b35e28fb145329e9dedbe82abfc17af6494",
+      "matches": true,
+      "drift_direction": "forward",
+      "clone_ahead": false,
+      "forward_drift_allowed": true,
+      "note": "forward-drift allowed (OMN-13902): workspace build vendors clone 0.38.91, which is forward of the registry-sourced lock pin 0.38.87 (OMN-13929 disarm-bump / unreleased-dev steady state). Recorded, non-fatal.",
+      "mismatch_reason": "",
+      "version_derived": false
+    },
+    {
+      "package": "omnibase-core",
+      "expected_version": "0.47.82.dev3+g94ed7507",
+      "actual_version": "0.47.84.dev3+g2e0733c7",
+      "expected_git_rev": null,
+      "actual_git_sha": "2e0733c773052ca0d0e19d5d5276ba1d76cf7d84",
+      "matches": true,
+      "drift_direction": "none",
+      "clone_ahead": true,
+      "forward_drift_allowed": false,
+      "note": "clone-ahead (OMN-13403): version 0.47.84.dev3+g2e0733c7 matches the lock; clone HEAD 2e0733c773052ca0d0e19d5d5276ba1d76cf7d84 is a descendant of locked 94ed7507315d434710d69fc71762430d5e646f47. Recorded, non-fatal.",
+      "mismatch_reason": "",
+      "version_derived": true
+    },
+    {
+      "package": "omnibase-spi",
+      "expected_version": "0.23.15",
+      "actual_version": "0.23.16",
+      "expected_git_rev": null,
+      "actual_git_sha": "7291f76b0d89fe38906a9b76b25a50d310d66ac0",
+      "matches": true,
+      "drift_direction": "forward",
+      "clone_ahead": false,
+      "forward_drift_allowed": true,
+      "note": "forward-drift allowed (OMN-13902): workspace build vendors clone 0.23.16, which is forward of the registry-sourced lock pin 0.23.15 (OMN-13929 disarm-bump / unreleased-dev steady state). Recorded, non-fatal.",
+      "mismatch_reason": "",
+      "version_derived": false
+    },
+    {
+      "package": "omnimarket",
+      "expected_version": "0.4.333",
+      "actual_version": "0.4.333",
+      "expected_git_rev": null,
+      "actual_git_sha": "88d825c7ac6c4db2a72f21275fbd2774ef1075aa",
+      "matches": true,
+      "drift_direction": "none",
+      "clone_ahead": false,
+      "forward_drift_allowed": false,
+      "note": "",
+      "mismatch_reason": "",
+      "version_derived": false
+    }
+  ]
 }

@@ -1,4 +1,41 @@
 {
-  "siblings": {},
-  "_note": "Placeholder committed so the Dockerfile COPY always resolves. In workspace mode, stage_workspace.sh overwrites this with the real per-repo {vcs_ref, vcs_dirty, vcs_branch} provenance (OMN-13030). Release mode ignores it."
+  "siblings": {
+    "omnibase_core": {
+      "vcs_ref": "2e0733c773052ca0d0e19d5d5276ba1d76cf7d84",
+      "vcs_dirty": false,
+      "vcs_branch": "HEAD",
+      "dev_merge_tag": "dev-20261201175243-2e0733c77305",
+      "deploy_tag": ""
+    },
+    "omnibase_spi": {
+      "vcs_ref": "7291f76b0d89fe38906a9b76b25a50d310d66ac0",
+      "vcs_dirty": false,
+      "vcs_branch": "HEAD",
+      "dev_merge_tag": "dev-20261121152632-7291f76b0d89",
+      "deploy_tag": ""
+    },
+    "omnimarket": {
+      "vcs_ref": "88d825c7ac6c4db2a72f21275fbd2774ef1075aa",
+      "vcs_dirty": false,
+      "vcs_branch": "HEAD",
+      "dev_merge_tag": "dev-20261201185840-88d825c7ac6c",
+      "deploy_tag": ""
+    },
+    "omniintelligence": {
+      "vcs_ref": "6f87723e64e115012a0df855ee7d496d09a8f87b",
+      "vcs_dirty": false,
+      "vcs_branch": "HEAD",
+      "dev_merge_tag": "dev-20261130085336-6f87723e64e1",
+      "deploy_tag": ""
+    }
+  },
+  "build_context": {
+    "omnibase_infra": {
+      "vcs_ref": "e378e48b13a89769ef6cfe5a01fe9628fd7acff2",
+      "vcs_dirty": false,
+      "vcs_branch": "omn-26471-remove-unjustified-writer-grants-lane",
+      "dev_merge_tag": "",
+      "deploy_tag": ""
+    }
+  }
 }
