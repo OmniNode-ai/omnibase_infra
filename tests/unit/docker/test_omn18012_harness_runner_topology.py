@@ -269,7 +269,10 @@ def test_harness_pulls_from_the_vendor_registry() -> None:
     workflow = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     for job in ("customer-path-boundary", "bus-acl-boundary"):
         job_body = workflow.split(f"\n  {job}:\n", 1)[1].split("\n  #", 1)[0]
-        assert f"docker pull {harness.REDPANDA_IMAGE}" in job_body
+        # The pre-pull step binds the harness's pinned image to ``image`` and
+        # pulls that variable inside its bounded retry loop (OMN-25942).
+        assert f"image={harness.REDPANDA_IMAGE}\n" in job_body
+        assert 'docker pull "${image}"' in job_body
 
 
 # ---------------------------------------------------------------------------
