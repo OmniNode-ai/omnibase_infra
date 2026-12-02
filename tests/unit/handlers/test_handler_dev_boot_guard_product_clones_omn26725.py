@@ -12,7 +12,7 @@ import json
 import subprocess
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -195,3 +195,62 @@ def test_the_declared_roots_are_the_node_contracts_pin_repositories() -> None:
         )
     )
     assert overlay.product_clone_roots(execution) == DECLARED_ROOTS
+
+
+# The dev runtime's /app mounts as the 2026-12-02 job 95dfd4be recorded them: seven
+# repository clones, /app/omnidash an empty directory, five read-only mounts that
+# hold no clone.
+RECORDED_DEV_MOUNTS = (
+    "omnibase_core",
+    "omnibase_infra",
+    "omnibase_spi",
+    "omniclaude",
+    "omnidash",
+    "omniintelligence",
+    "omnimarket",
+    "omnimemory",
+    "contracts",
+    "skills",
+    "effects-logs",
+    "worker-logs",
+    "tenant-projection-logs",
+)
+
+
+def test_the_guard_verdict_on_the_recorded_dev_mounts_equals_the_pin_writers(
+    tmp_path: Path,
+) -> None:
+    """OMN-26122: the clones the guard names are exactly the declared clones the pin
+    writer left without a pin; the five non-clone mounts are in neither."""
+    from omnibase_infra.nodes.node_setup_local_provision_effect import (
+        runtime_overlay_revision as overlay,
+    )
+
+    executor = str(
+        Path(overlay.__file__).parents[4]
+        / "scripts/deploy-agent/deploy_agent/executor.py"
+    )
+    for name in RECORDED_DEV_MOUNTS:
+        if name.startswith("omni") and name != "omnidash":
+            _clone(tmp_path / name)
+        else:
+            (tmp_path / name).mkdir()
+    registry = ModuleType("registry_exec")
+    registry.__dict__.update(__file__=executor)
+    written = overlay.render_product_clone_pins(
+        tmp_path, overlay.product_clone_pin_declaration(registry)
+    )
+    pins = {
+        str(p["repo_root"]).removeprefix("/app/"): str(p["pinned_sha"])
+        for p in cast("list[dict[str, str]]", written["pins"])
+    }
+    unpinned = set(overlay.product_clone_roots(registry)) - {f"/app/{n}" for n in pins}
+    assert unpinned == {"/app/omnidash"}
+
+    execution = _execution(tmp_path, pins)
+    execution.__dict__.update(__file__=executor, load_dev_boot_guard=lambda _e: overlay)
+    failures = guard_mod.product_clone_failures(
+        _container(list(RECORDED_DEV_MOUNTS)), execution=execution
+    )
+
+    assert {f.split(" ", 1)[0] for f in failures} == unpinned
