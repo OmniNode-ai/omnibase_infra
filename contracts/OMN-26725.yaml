@@ -25,6 +25,12 @@ requirements:
       - id: AC26725003
         statement: >-
           AC26725003: both dev compose files mount each product clone and the pin directory from ONEX_PRODUCT_CLONE_ROOT and none from a path relative to the compose file -- falsifier: git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' returns fewer than 9 per file, or git grep finds a '../../omni' mount in either file
+  - id: req-omn26725-product-clone-boot-report
+    statement: The dev boot report goes red naming each declared /app/<repo> that is not a git-readable clone with a pin.
+    acceptance:
+      - id: AC26725004
+        statement: >-
+          AC26725004: an empty /app/<repo> and a worktree .git naming an unmounted gitdir are each refused by name, and a pinned clone passes -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_product_clones_omn26725.py -q fails at origin/dev
   - id: req-omn26725-agent-writes-pins-from-workspace-root
     statement: The deploy agent runs the overlay revision step with the module that owns WORKSPACE_ROOT, and the step refuses a module without it.
     acceptance:
@@ -85,6 +91,25 @@ dod_evidence:
         cwd: .
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dev_runtime_product_clone_pin_omn25901.py tests/scripts/test_dev_lane_required_env_omn17530.py -q -n 0
+        cwd: .
+  - id: dod-omn26725-product-clone-boot-report
+    description: The boot guard names an empty clone and an unmounted-gitdir worktree, and passes a pinned clone.
+    source: manual
+    binds_ac: [AC26725004]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26725-product-clone-deploy
+    description: The checked-out head carries the product clone check the deploy agent runs after a roll.
+    source: manual
+    binds_ac: [AC26725004]
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'def product_clone_failures' | grep -qv '^0$'
         cwd: .
   - id: dod-omn26725-agent-writes-pins-from-workspace-root
     description: The real agent module writes the pin file with eight pins under the workspace root, and a module without WORKSPACE_ROOT raises.
