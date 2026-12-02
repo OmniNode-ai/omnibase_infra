@@ -257,6 +257,66 @@ class TestPinnedBranchIsLoadedAndHeld:
         assert load_tracking_ref_from_env() == "dev"
 
 
+class TestPinForAMergedPullRequestIsReleased:
+    """OMN-26703: the pin of #6393 outlived its merge and kept the agent off dev head.
+
+    The agent on omni-201 stayed on branch ``omn-26774-dev-settings-store-valkey``
+    for hours after #6393 squash-merged into ``dev`` (19:00Z), so it never ran the
+    merged observer fix (#6406) and no build-health event was published. A pin whose
+    pull request has landed on the tracking ref is released at the next heartbeat.
+    """
+
+    @staticmethod
+    def _land(world: _Fixture, subject: str) -> None:
+        seed = world.clone.parent / "seed"
+        _git(seed, "checkout", "--quiet", "dev")
+        (seed / "squash.txt").write_text(subject, encoding="utf-8")
+        _git(seed, "add", "squash.txt")
+        _git(seed, "commit", "--quiet", "-m", subject)
+        _git(seed, "push", "--quiet", "origin", "dev")
+
+    def test_squash_merged_pin_is_released_and_the_clone_returns_to_dev(
+        self, world: _Fixture, declare_loaded_code_sha
+    ) -> None:
+        world.pin()
+        _heartbeat(declare_loaded_code_sha, world.dev_sha)
+        assert world.clone_branch() == _PINNED_BRANCH
+
+        self._land(world, "OMN-23039: the fix (#5772)")
+        _heartbeat(declare_loaded_code_sha, world.branch_sha)
+
+        assert not (world.state / PIN_FILE_NAME).exists(), "the merged pin stayed"
+        assert world.clone_branch() == "dev"
+
+    def test_control_a_pin_whose_pull_request_has_not_landed_stays(
+        self, world: _Fixture, declare_loaded_code_sha
+    ) -> None:
+        world.pin()
+        _heartbeat(declare_loaded_code_sha, world.dev_sha)
+
+        self._land(world, "OMN-1: an unrelated change (#9999)")
+        _heartbeat(declare_loaded_code_sha, world.branch_sha)
+
+        assert (world.state / PIN_FILE_NAME).exists()
+        assert world.clone_branch() == _PINNED_BRANCH
+
+    def test_a_pin_head_contained_in_the_tracking_ref_is_released(
+        self, world: _Fixture, declare_loaded_code_sha
+    ) -> None:
+        world.pin()
+        _heartbeat(declare_loaded_code_sha, world.dev_sha)
+
+        seed = world.clone.parent / "seed"
+        _git(seed, "checkout", "--quiet", "dev")
+        _git(seed, "merge", "--quiet", "--ff-only", _PINNED_BRANCH)
+        _commit(seed, "after-merge.txt")
+        _git(seed, "push", "--quiet", "origin", "dev")
+        _heartbeat(declare_loaded_code_sha, world.branch_sha)
+
+        assert not (world.state / PIN_FILE_NAME).exists()
+        assert world.clone_branch() == "dev"
+
+
 class TestPinRecord:
     def _fields(self, **override: object) -> dict[str, object]:
         base: dict[str, object] = {
