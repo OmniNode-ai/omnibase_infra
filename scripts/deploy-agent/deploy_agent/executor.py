@@ -180,6 +180,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/model_dev_boot_state.py",
         "models/model_dev_boot_healthcheck.py",
         "models/model_dev_boot_container_config.py",
+        "models/model_dev_boot_mount.py",
         "models/model_dev_boot_container.py",
         "models/model_dev_boot_report_config.py",
         "models/model_dev_boot_point.py",
@@ -250,9 +251,7 @@ def _rcb() -> ModuleType:
 def dev_boot_report_config() -> ModelDevBootReportConfig:
     """Resolve host transport settings before crossing the canonical effect port."""
     load_dev_boot_guard()
-    from omnibase_infra.models.model_dev_boot_report_config import (
-        ModelDevBootReportConfig,
-    )
+    from omnibase_infra.models import model_dev_boot_report_config as report_config
 
     registry_root = Path(
         os.environ.get("UNIT_DRIFT_REGISTRY_ROOT") or WORKSPACE_ROOT
@@ -260,7 +259,7 @@ def dev_boot_report_config() -> ModelDevBootReportConfig:
     plugin_setting = os.environ.get("DEPLOY_AGENT_REPORT_PLUGIN_DIR") or os.environ.get(
         "CLAUDE_PLUGIN_ROOT"
     )
-    return ModelDevBootReportConfig(
+    return report_config.ModelDevBootReportConfig(
         registry_root=registry_root,
         plugin_dir=Path(plugin_setting) if plugin_setting else None,
         ledger_via_bus=os.environ.get("ONEX_LEDGER_WRITE_VIA") == "bus",
