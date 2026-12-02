@@ -2014,6 +2014,9 @@ jobs:
           tests/integration/runtime/test_lane_entry_point_census_omn21923.py
           -m "not kafka" -q --no-cov
 
+      - name: Lane runtime count against the declared shape (OMN-21288)
+        run: uv run --frozen pytest tests/unit/nodes/node_lane_entry_point_census_effect/test_lane_runtime_count_omn21288.py -q --no-cov
+
       - name: Operator script topic namespace gate (OMN-18913)
         run: uv run --frozen pytest tests/ci/test_operator_script_topic_namespace_omn18913.py -q
 
