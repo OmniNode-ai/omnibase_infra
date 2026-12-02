@@ -32,7 +32,17 @@ dod_evidence:
       - check_type: test_passes
         check_value: "uv run --frozen pytest tests/unit/runtime/test_fanout_seam_reconcile.py -q -n 0 --no-cov"
         cwd: "."
-  - id: dod-omn26800-deploy-switch-gone-live
+  - id: dod-omn26800-integration-fanout
+    description: >-
+      The wired dispatch callback publishes a two-event fan-out batch with the variable unset, 0 or 1.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/integration/runtime/test_fanout_publish_without_env_switch_omn26800.py -q -n 0 --no-cov"
+        cwd: "."
+  - id: dod-omn26800-integration-proof-switch-gone-live
     description: >-
       Post-deploy probe: the rebuilt dev runtime container's handler_wiring module no longer defines the switch. It reads the live container, which carries the change only after the deploy agent has rebuilt it, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion.
     source: manual
