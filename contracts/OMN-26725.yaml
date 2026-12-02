@@ -136,3 +136,11 @@ dod_evidence:
         check_value: |-
           ssh "$DEPLOY_PROBE_HOST" 'cat "${OMNI_HOME:?}/.onex_state/product-clone-pin/pins.json"' | python3 -c 'import json,re,sys;p=json.load(sys.stdin)["pins"];sys.exit(0 if len(p)==8 and all(re.fullmatch("[0-9a-f]{40}",x["pinned_sha"]) for x in p) else 1)'
         cwd: .
+  - id: dod-omn26725-dev-runtime-env-names
+    description: The dev lane compose file gives the runtime-effects container its config root, the base file passes the lane chain tenant ids through value-less, the lane env allowlist admits the name, and the focused tests pass.
+    source: manual
+    binds_ac: [AC26725003]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py tests/ci/test_runtime_env_anchor.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
