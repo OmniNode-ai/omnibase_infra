@@ -147,6 +147,7 @@ dod_evidence:
   - id: dod-omn26725-dev-runtime-env-read-back
     description: The dev runtime container holds the config root its ticket read resolves and the lane declaration file under it. Only the local Done gate runs it, after the dev deploy, so it binds no acceptance criterion.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "docker exec omninode-runtime sh -c 'test \"$ONEX_WORKSPACE_CONFIG_ROOT\" = /etc/onex/workspace-config && test -f \"$ONEX_WORKSPACE_CONFIG_ROOT/config/lab/ci_bus_lanes.yaml\"'"
