@@ -23,21 +23,6 @@ requirements:
     acceptance:
       - id: AC4
         statement: 'AC4: the three stability lane jobs recorded on 2026-11-19 (1f7f39c6, 6ff2c3f5, 914b6b79) replay from their fixture; verification of one lane probes only that lane''s own ports and postgres and waits out a runtime that resets the connection while it starts -- falsifier: uv run pytest scripts/deploy-agent/tests/unit -q -k verification_probe exits non-zero on the fix branch'
-  - id: req-omn25942-untagged-head-idle-build
-    statement: The deploy agent's idle restore and idle converge build the omnibase_infra dev head only once a dev-merge tag on origin names it, so the dev-lane first-party audit accepts the staged tree.
-    acceptance:
-      - id: AC5
-        statement: 'AC5: job 7dfb1bc9 (agent/idle-restore, 2026-11-24T02:46:16Z, head 5cafc841f7de, tag cut by run 45314704581 at 02:48:12Z) replays from its fixture; the idle restore and idle converge start no job for a head no dev tag names, write one build-decision ledger row per head (reason=untagged_head), start the job on the first check after the tag exists, and leave signed requests and the audit untouched -- falsifier: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_untagged_head_idle_build_omn25942.py -q exits non-zero on the fix branch, or exits zero at the merge base'
-  - id: req-omn25942-overdue-names-newest-unbuilt
-    statement: The overdue dev merge build names the newest runtime merge the running build lacks once the merge it would name is contained in that build, and the build repository's newer dev head is routed to the dev build by an instance that declares a lag bound instead of refused not_routed_elsewhere.
-    acceptance:
-      - id: AC6
-        statement: 'AC6: the rows recorded at 2026-11-26T23:10Z (fixture tests/fixtures/overdue_build_oldest_contained_omn25942/build_decision_rows.json: 9f77818e contained in the 22:01Z build, heads 48ccf8bc, b04b1de3, 02a88529, 2a442a5b, 06ca1e58 refused not_routed_elsewhere) replay; the publisher requests the newest unbuilt runtime merge in place of the contained one and the idle converge of the build repository converges on a newer head inside its bound -- falsifier: uv run --frozen pytest tests/unit/handlers/test_overdue_names_newest_unbuilt_merge_omn25942.py scripts/deploy-agent/tests/unit/test_own_repo_lag_bound_omn26316.py -q exits non-zero on the fix branch, or exits zero at the merge base'
-  - id: req-omn25942-h201-install-proof
-    statement: The fix is installed on the h201 dev lane through the declared deploy agent path and a dev job reads success on the installed revision.
-    acceptance:
-      - id: AC7
-        statement: 'AC7: a dev deploy job record on h201 reads status success with phase verification success, and omninode-runtime runs the image built from the same revision -- falsifier: the jobs-dev record of the job shows another terminal, or docker inspect omninode-runtime shows an image revision that differs from the job git_sha'
 evidence_requirements:
   - kind: tests
     description: Dev boot guard settings-drift tests.
@@ -157,4 +142,52 @@ dod_evidence:
       - check_type: command
         check_value: >-
           gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | python3 -c 'import sys; src = sys.stdin.read(); assert "def _newest_unbuilt_decision" in src'
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn25942-ac8-builder-lost-retry
+    description: The recorded builder-lost text retries the build once after the builder is ensured, a real step failure is not retried, and a builder lost twice fails with the named build outcome; the first test fails on omnibase_infra dev.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_build_retry_builder_lost_omn25942.py -q --no-header -p no:cacheprovider
+        cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn25942-ac5-untagged-head-idle-build
+        label: AC5
+        reason_kind: no_longer_applicable
+        reason: "OMN-25942 carries only AC1 to AC4 on the live ticket (read 2026-12-02T07:11:48Z), so AC5 was deleted from it: the item proves a criterion the ticket no longer has."
+        retired_by: q-auto6440-0711
+        retired_at: '2026-12-02T07:30:00Z'
+      - item: dod-omn25942-ac5-deploy
+        label: AC5
+        reason_kind: no_longer_applicable
+        reason: "OMN-25942 carries only AC1 to AC4 on the live ticket (read 2026-12-02T07:11:48Z), so AC5 was deleted from it: the item proves a criterion the ticket no longer has."
+        retired_by: q-auto6440-0711
+        retired_at: '2026-12-02T07:30:00Z'
+      - item: dod-omn25942-ac6-overdue-names-newest-unbuilt
+        label: AC6
+        reason_kind: no_longer_applicable
+        reason: "OMN-25942 carries only AC1 to AC4 on the live ticket (read 2026-12-02T07:11:48Z), so AC6 was deleted from it: the item proves a criterion the ticket no longer has."
+        retired_by: q-auto6440-0711
+        retired_at: '2026-12-02T07:30:00Z'
+      - item: dod-omn25942-ac6-deploy
+        label: AC6
+        reason_kind: no_longer_applicable
+        reason: "OMN-25942 carries only AC1 to AC4 on the live ticket (read 2026-12-02T07:11:48Z), so AC6 was deleted from it: the item proves a criterion the ticket no longer has."
+        retired_by: q-auto6440-0711
+        retired_at: '2026-12-02T07:30:00Z'
+      - item: dod-omn25942-ac7-install-binding
+        label: AC7
+        reason_kind: no_longer_applicable
+        reason: "OMN-25942 carries only AC1 to AC4 on the live ticket (read 2026-12-02T07:11:48Z), so AC7 was deleted from it: the item proves a criterion the ticket no longer has."
+        retired_by: q-auto6440-0711
+        retired_at: '2026-12-02T07:30:00Z'
+  - id: dod-omn25942-ac8-deploy
+    description: Hosted-runner probe that reads the committed executor at the checked-out commit and requires the builder-lost retry.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: >-
+          gh api "repos/OmniNode-ai/omnibase_infra/contents/scripts/deploy-agent/deploy_agent/executor.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | python3 -c 'import sys; src = sys.stdin.read(); assert "error reading from server: EOF" in src'
         cwd: ${OMNI_HOME}/omnibase_infra

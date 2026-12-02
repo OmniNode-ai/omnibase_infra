@@ -253,3 +253,13 @@ def test_the_pin_file_of_a_build_worktree_deploy_lands_under_the_workspace_root(
     pins = _pins(_written(tmp_path))
     assert sorted(p["repo_root"] for p in pins) == sorted(f"/app/{n}" for n in _names())
     assert not (tmp_path / "deploy-build" / ".onex_state").exists()
+
+
+def test_apply_with_a_module_that_names_no_workspace_root_raises(
+    tmp_path: Path,
+) -> None:
+    execution = SimpleNamespace(
+        __file__=executor_mod.__file__, REPO_DIR=str(tmp_path / "x")
+    )
+    with pytest.raises(_module().OverlayRevisionError, match="WORKSPACE_ROOT"):
+        _module().apply(execution, tmp_path / "state", {}, "")
