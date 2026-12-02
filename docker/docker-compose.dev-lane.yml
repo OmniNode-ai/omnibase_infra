@@ -1188,6 +1188,27 @@ services:
       # longer contains its pin, a check run in the clone stays refused
       # PRODUCT_CLONE_NOT_FRESH.
       DOD_VERIFY_PRODUCT_CLONE_PIN_FILE: /etc/onex/product-clone-pin/pins.json
+      # OMN-26723: the clones are bind mounts owned by the host's operator account, a uid other than
+      # the container's, so git refuses them ("detected dubious ownership") and the freshness
+      # measure cannot read a clone's HEAD. Each mounted clone is declared a safe directory through
+      # git's environment configuration; the mounts are read-only, so git reads and never writes.
+      GIT_CONFIG_COUNT: "8"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /app/omnibase_core
+      GIT_CONFIG_KEY_1: safe.directory
+      GIT_CONFIG_VALUE_1: /app/omnibase_infra
+      GIT_CONFIG_KEY_2: safe.directory
+      GIT_CONFIG_VALUE_2: /app/omnibase_spi
+      GIT_CONFIG_KEY_3: safe.directory
+      GIT_CONFIG_VALUE_3: /app/omniclaude
+      GIT_CONFIG_KEY_4: safe.directory
+      GIT_CONFIG_VALUE_4: /app/omnidash
+      GIT_CONFIG_KEY_5: safe.directory
+      GIT_CONFIG_VALUE_5: /app/omniintelligence
+      GIT_CONFIG_KEY_6: safe.directory
+      GIT_CONFIG_VALUE_6: /app/omnimarket
+      GIT_CONFIG_KEY_7: safe.directory
+      GIT_CONFIG_VALUE_7: /app/omnimemory
       # OMN-25856: total time limit, in seconds, for one hosted dod-verify-start command. omnimarket
       # has no code default and refuses to start a hosted run without it. Above 0 and below the 600 s
       # dispatch deadline, so the verdict is written and published inside it.
