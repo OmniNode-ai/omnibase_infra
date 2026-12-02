@@ -298,3 +298,22 @@ def test_recorded_ephemeral_image_block_moves_only_its_tag(
         f"  image: omninode-runner-{module.POOL}:"
         f"v{lock['image_version']}-{lock['identity_digest']}"
     )
+
+
+@pytest.mark.live_contact(
+    "tests/ci/fixtures/ci_live_contact/runner_image_ephemeral_tag_omn13912.json"
+)
+def test_generate_skips_the_ephemeral_tag_when_the_overlay_has_no_compose(
+    recorded_response, tmp_path: Path
+) -> None:
+    """The dependabot lock-refresh overlay carries no compose file (OMN-13912)."""
+    module = _load_identity_module()
+    assert "image: omninode-runner-" in recorded_response["response"]["image_block"]
+    for manifest in ("pyproject.toml", "uv.lock"):
+        (tmp_path / manifest).write_bytes((REPO_ROOT / manifest).read_bytes())
+    lock_path = tmp_path / "runner-image.lock.json"
+    lock_path.write_text(LOCK_FILE.read_text(encoding="utf-8"), encoding="utf-8")
+
+    assert module.generate_lock(tmp_path, lock_path) == 0
+
+    assert not (tmp_path / module.COMPOSE).exists()

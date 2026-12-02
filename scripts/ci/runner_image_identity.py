@@ -137,7 +137,10 @@ def generate_lock(repo_root: Path, lock_path: Path) -> int:
     compose = repo_root / COMPOSE
     tag = f"v{lock['image_version']}-{lock['identity_digest']}"
     image = rf"(image: omninode-runner-{POOL}):\S+"
-    compose.write_text(re.sub(image, rf"\1:{tag}", compose.read_text("utf-8")), "utf-8")
+    if compose.is_file():
+        compose.write_text(
+            re.sub(image, rf"\1:{tag}", compose.read_text("utf-8")), "utf-8"
+        )
     print(f"runner image identity: v{lock['image_version']} {lock['identity_digest']}")
     return 0
 
@@ -157,10 +160,7 @@ def verify_lock(repo_root: Path, lock_path: Path) -> int:
                 "scripts/ci/runner_image_identity.py --mode generate"
             )
             return 1
-    print(
-        f"runner image identity verified: v{lock['image_version']} "
-        f"{lock['identity_digest']}"
-    )
+    print(f"identity verified: v{lock['image_version']} {lock['identity_digest']}")
     return 0
 
 
@@ -192,9 +192,7 @@ def main() -> int:
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--lock-file", type=Path, default=DEFAULT_LOCK_FILE)
     parser.add_argument(
-        "--mode",
-        choices=("generate", "verify", "emit"),
-        default="verify",
+        "--mode", choices=("generate", "verify", "emit"), default="verify"
     )
     args = parser.parse_args()
 
