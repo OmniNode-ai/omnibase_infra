@@ -30,3 +30,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dev_runtime_clone_safe_directory_omn26723.py -q -n 0
         cwd: .
+  - id: dod-omn26723-deploy-compose-safe-directory
+    description: The dev lane compose file at the checked-out head declares the mounted clones as git safe directories, read from the repository at that revision.
+    source: manual
+    binds_ac: [AC26723001]
+    checks:
+      - check_type: command
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-lane.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -cF GIT_CONFIG_COUNT"
+        cwd: .
