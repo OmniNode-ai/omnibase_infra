@@ -69,17 +69,22 @@ def test_dependency_pins_job_still_calls_the_core_workflow_unconditionally() -> 
     assert "needs" not in job
 
 
-def test_held_back_hook_rev_is_the_ruled_one_and_alone() -> None:
+def test_every_core_hook_rev_names_the_core_tag_the_package_pin_names() -> None:
+    """No hook is held back any more (OMN-22867 bump): every core hook rev is the pinned tag."""
     config = yaml.safe_load(
         (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
     )
-    held = [
-        (str(entry["rev"]), [str(hook["id"]) for hook in entry["hooks"]])
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(
+        r'omnibase-core = \{ git = "[^"]+", tag = "([^"]+)" \}', pyproject
+    )
+    assert match is not None
+    core_tag = match.group(1)
+    revs = [
+        str(entry["rev"])
         for entry in config["repos"]
-        if any(hook["id"] == "check-public-runner-placement" for hook in entry["hooks"])
+        if str(entry["repo"]).endswith("/omnibase_core")
     ]
-    assert len(held) == 1
-    rev, hooks = held[0]
-    assert rev.startswith(HELD_BACK_REV_PREFIX)
-    assert FULL_SHA.fullmatch(rev)
-    assert hooks == ["check-public-runner-placement"]
+    assert len(revs) >= 11
+    assert set(revs) == {core_tag}
+    assert not any(rev.startswith(HELD_BACK_REV_PREFIX) for rev in revs)
