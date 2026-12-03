@@ -71,6 +71,17 @@ def test_dependency_pins_job_uses_the_core_hook_tag() -> None:
     assert set(revs.values()) == {tag}
 
 
+def test_dependency_pins_job_tag_is_the_package_pin_tag() -> None:
+    """The job calls the reusable workflow at the tag pyproject pins core to."""
+    tag = str(_jobs()["dependency-pins"]["uses"]).removeprefix(WORKFLOW)
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(
+        r'omnibase-core = \{ git = "[^"]+", tag = "([^"]+)" \}', pyproject
+    )
+    assert match is not None
+    assert tag == match.group(1)
+
+
 def test_held_back_block_holds_only_the_placement_hook() -> None:
     """No other hook rides on the held-back rev."""
     config = yaml.safe_load(
