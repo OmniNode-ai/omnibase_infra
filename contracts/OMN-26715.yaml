@@ -106,3 +106,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_stability_integration_refresh_omn26715.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26715-dev-merge-parity-fixtures
+    description: >-
+      After merging origin/dev a07088c64 into the infra integration head, the three dispatch-parity fixtures taken from dev still match the live selection engine: the refresh handler refuses a planted stale count, probe or readback digest and the oracle path and topic-free fixture checks pass.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_dispatch_parity_refresh_omn22478.py tests/ci/test_dispatch_parity_oracle_path_omn18648.py tests/ci/test_dispatch_parity_fixture_topic_free_omn22002.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
