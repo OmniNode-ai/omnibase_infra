@@ -51,6 +51,8 @@ requirements:
     acceptance:
       - id: AC9
         statement: 'AC9: the vendored file matches the omnimarket#6306 bytes, has one checksum-bound ledger row and the expand-only class, and is not fenced -- falsifier: uv run pytest tests/unit/migrations/test_omn20413_work_ledger_seq_provisional_vendor.py -q'
+      - id: AC10
+        statement: 'AC10: pyproject names core tag dev-20261203013920-ae9034da8c4b and uv.lock locks commit ae9034da8c4b2949e732317a8fec08dae4f55b87 (0.47.85.dev4), inside the three-release window of dependency pins -- falsifier: uv run pytest tests/ci/test_core_dev_tag_pin_omn17427.py'
 evidence_requirements:
   - kind: tests
     description: The rendering lines of both producer workflows run as written against a refreshed and a pre-refresh file.
@@ -162,3 +164,12 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC9
+  - id: dod-omn20413-ac10-core-pin-newest-dev-tag
+    description: AC10 the core tag test reads the declared pin and the lock identity at the core dev-merge tag that still ships the onex console script; it fails at the merge base, which pins the older tag that dependency-pins refuses as four releases behind.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: env -u PYTHONPATH uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py -n 0 -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC10
