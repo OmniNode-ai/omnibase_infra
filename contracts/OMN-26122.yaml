@@ -63,7 +63,7 @@ dod_evidence:
       Run 44919897557 (2026-11-21T15:34Z) spent its 2400 s lane-resolve budget behind a dev idle-restore job; the agent job store held fourteen jobs from 2026-11-20T15:21Z to 2026-11-21T18:15Z, all of the dev lane. The check holds that the resolver ignores another named lane's job, still waits for the graded lane's own job and for a job that names no lane, and that the agent's health names the lane of its active and last job.
     source: manual
     binds_ac:
-      - AC2
+      - AC4
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_resolve_lab_lane_other_lane_job_omn26122.py tests/ci/test_resolve_lab_lane_deploy_wait_omn19811.py tests/ci/test_resolve_lab_lane_wait_while_busy_omn20410.py -q --no-cov -n 0 -p no:randomly
@@ -169,4 +169,14 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_dev_merge_build_spent_request_omn26122.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26122-integration-proof-spent-request
+    description: The spent request expiry is exercised over the shipped node contract's window and real request record files; a request older than the window is sent again and a fresh one is not.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_merge_build_spent_request_omn26122.py -q --no-cov -n 0 -p no:randomly
         cwd: .
