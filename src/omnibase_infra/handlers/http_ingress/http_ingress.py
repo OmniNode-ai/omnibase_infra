@@ -105,6 +105,14 @@ def _shape(path: str) -> tuple[str, ...]:
     return tuple("{}" if _PARAM.match(part) else part for part in _segments(path))
 
 
+class IngressRefusalError(Exception):
+    """A request the ingress refuses; carries the response to send."""
+
+    def __init__(self, response: web.Response) -> None:
+        super().__init__(response.text or "")
+        self.response = response
+
+
 class IngressBinding:
     """A route with its built handler and request model."""
 
@@ -298,7 +306,7 @@ class HttpIngress:
         if self.failure:
             return web.json_response({"detail": "ingress_unavailable"}, status=503)
         if request.method == hdrs.METH_OPTIONS:
-            return self._preflight(request, allowed)
+            return _preflight(self._cors_route(request, allowed), request)
         matched = self._match(request.method, request.path)
         if matched is None:
             return web.json_response(
@@ -308,7 +316,7 @@ class HttpIngress:
             )
         bound, path_params = matched
         response = await self._serve(bound, path_params, request)
-        self._cors(bound.route, request, response)
+        _apply_cors(bound.route, request, response)
         return response
 
     def _cors_route(
@@ -319,71 +327,6 @@ class HttpIngress:
             if found and found[0].route.cors is not None:
                 return found[0]
         return None
-
-    def _preflight(
-        self, request: web.Request, allowed: list[str]
-    ) -> web.StreamResponse:
-        bound = self._cors_route(request, allowed)
-        origin = request.headers.get(hdrs.ORIGIN, "")
-        if (
-            bound is None
-            or bound.route.cors is None
-            or not self._origin_ok(bound.route, origin)
-        ):
-            return web.Response(status=404)
-        cors = bound.route.cors
-        return web.Response(
-            status=204,
-            headers={
-                hdrs.ACCESS_CONTROL_ALLOW_ORIGIN: origin
-                if "*" not in cors.allow_origins
-                else "*",
-                hdrs.ACCESS_CONTROL_ALLOW_METHODS: ", ".join(bound.route.methods),
-                hdrs.ACCESS_CONTROL_ALLOW_HEADERS: ", ".join(cors.allow_headers),
-                hdrs.ACCESS_CONTROL_MAX_AGE: str(cors.max_age_seconds),
-                hdrs.VARY: "Origin",
-            },
-        )
-
-    @staticmethod
-    def _origin_ok(route: ModelHttpIngressRoute, origin: str) -> bool:
-        cors = route.cors
-        return bool(
-            cors
-            and origin
-            and ("*" in cors.allow_origins or origin in cors.allow_origins)
-        )
-
-    def _cors(
-        self,
-        route: ModelHttpIngressRoute,
-        request: web.Request,
-        response: web.StreamResponse,
-    ) -> None:
-        origin = request.headers.get(hdrs.ORIGIN, "")
-        if self._origin_ok(route, origin):
-            response.headers[hdrs.ACCESS_CONTROL_ALLOW_ORIGIN] = (
-                "*" if route.cors and "*" in route.cors.allow_origins else origin
-            )
-            response.headers[hdrs.VARY] = "Origin"
-
-    async def _read_body(
-        self, request: web.Request, limit: int
-    ) -> bytes | web.Response:
-        if request.headers.get(hdrs.CONTENT_ENCODING, "identity").lower() != "identity":
-            return _refusal(415, "unsupported_content_encoding")
-        declared = request.headers.get(hdrs.CONTENT_LENGTH)
-        if declared is not None:
-            if not declared.isdigit():
-                return _refusal(400, "malformed_content_length")
-            if int(declared) > limit:
-                return _refusal(413, "body_too_large")
-        body = bytearray()
-        async for chunk in request.content.iter_chunked(65536):
-            body.extend(chunk)
-            if len(body) > limit:
-                return _refusal(413, "body_too_large")
-        return bytes(body)
 
     async def _secret(self, name: str) -> str | None:
         if name in self._secret_cache:
@@ -401,23 +344,25 @@ class HttpIngress:
 
     async def _authenticate(
         self, route: ModelHttpIngressRoute, request: web.Request, body: bytes
-    ) -> str | web.Response:
-        """The tenant id ('' when the mode has none), or the refusal to send."""
+    ) -> str:
+        """The tenant id ('' when the mode has none), or raises IngressRefusalError."""
         mode = route.auth
         if mode is EnumHttpIngressAuth.ANONYMOUS:
             return ""
         if mode is EnumHttpIngressAuth.TENANT_IDENTITY:
             if self._identity is None:
-                return _refusal(503, "identity_not_configured")
+                raise IngressRefusalError(_refusal(503, "identity_not_configured"))
             try:
                 tenant = await self._identity.resolve(dict(request.headers))
             except (RuntimeHostError, OSError, TimeoutError, ValueError):
                 logger.warning("http ingress: identity resolver failed")
-                return _refusal(503, "identity_not_configured")
-            return tenant if tenant else _refusal(401, "unauthenticated")
+                raise IngressRefusalError(_refusal(503, "identity_not_configured"))
+            if not tenant:
+                raise IngressRefusalError(_refusal(401, "unauthenticated"))
+            return tenant
         secret = await self._secret(route.auth_secret)
         if secret is None:
-            return _refusal(503, "secret_not_configured")
+            raise IngressRefusalError(_refusal(503, "secret_not_configured"))
         if mode is EnumHttpIngressAuth.BEARER_TOKEN:
             scheme, _, token = request.headers.get(hdrs.AUTHORIZATION, "").partition(
                 " "
@@ -426,64 +371,26 @@ class HttpIngress:
                 token.strip().encode(), secret.encode()
             ):
                 return ""
-            return _refusal(401, "unauthenticated")
+            raise IngressRefusalError(_refusal(401, "unauthenticated"))
         expected = (
             "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
         )
         given = request.headers.get(route.signature_header, "").strip()
         if hmac.compare_digest(given.encode(), expected.encode()):
             return ""
-        return _refusal(401, "invalid_signature")
-
-    def _build_request(
-        self,
-        bound: IngressBinding,
-        request: web.Request,
-        path_params: dict[str, str],
-        body: bytes,
-        tenant: str,
-    ) -> BaseModel:
-        fields = set(bound.request_model.model_fields)
-        values: dict[str, object] = {}
-        sources: list[Mapping[str, object]] = []
-        sources.append(_json_object(body) if body and fields - _CARRIER_FIELDS else {})
-        sources.append(dict(request.query))
-        sources.append(path_params)
-        headers = {k.lower(): v for k, v in request.headers.items()}
-        sources.append(
-            {
-                field: headers.get(header, "").strip()
-                for field, header in bound.route.request_headers.items()
-            }
-        )
-        sources.append(
-            {
-                "method": request.method,
-                "path": request.path,
-                "path_params": path_params,
-                "query": dict(request.query),
-                "headers": headers,
-                "body": body,
-                "tenant_id": tenant,
-                "correlation_id": headers.get("x-correlation-id") or str(uuid4()),
-            }
-        )
-        for source in sources:  # later sources win
-            values.update({k: v for k, v in source.items() if k in fields})
-        return bound.request_model.model_validate(values)
+        raise IngressRefusalError(_refusal(401, "invalid_signature"))
 
     async def _serve(
         self, bound: IngressBinding, path_params: dict[str, str], request: web.Request
     ) -> web.StreamResponse:
         route = bound.route
-        body = await self._read_body(request, route.max_body_bytes)
-        if isinstance(body, web.Response):
-            return body
-        tenant = await self._authenticate(route, request, body)
-        if isinstance(tenant, web.Response):
-            return tenant
         try:
-            model = self._build_request(bound, request, path_params, body, tenant)
+            body = await _read_body(request, route.max_body_bytes)
+            tenant = await self._authenticate(route, request, body)
+        except IngressRefusalError as refusal:
+            return refusal.response
+        try:
+            model = _build_request(bound, request, path_params, body, tenant)
         except ValidationError:
             return _refusal(400, "invalid_request")
         try:
@@ -492,6 +399,101 @@ class HttpIngress:
             logger.exception("http ingress: handler %s raised", route.handler.name)
             return _refusal(500, "handler_error")
         return _result_response(result)
+
+
+def _preflight(
+    bound: IngressBinding | None, request: web.Request
+) -> web.StreamResponse:
+    origin = request.headers.get(hdrs.ORIGIN, "")
+    if bound is None or bound.route.cors is None or not _origin_ok(bound.route, origin):
+        return web.Response(status=404)
+    cors = bound.route.cors
+    return web.Response(
+        status=204,
+        headers={
+            hdrs.ACCESS_CONTROL_ALLOW_ORIGIN: origin
+            if "*" not in cors.allow_origins
+            else "*",
+            hdrs.ACCESS_CONTROL_ALLOW_METHODS: ", ".join(bound.route.methods),
+            hdrs.ACCESS_CONTROL_ALLOW_HEADERS: ", ".join(cors.allow_headers),
+            hdrs.ACCESS_CONTROL_MAX_AGE: str(cors.max_age_seconds),
+            hdrs.VARY: "Origin",
+        },
+    )
+
+
+def _origin_ok(route: ModelHttpIngressRoute, origin: str) -> bool:
+    cors = route.cors
+    return bool(
+        cors and origin and ("*" in cors.allow_origins or origin in cors.allow_origins)
+    )
+
+
+def _apply_cors(
+    route: ModelHttpIngressRoute,
+    request: web.Request,
+    response: web.StreamResponse,
+) -> None:
+    origin = request.headers.get(hdrs.ORIGIN, "")
+    if _origin_ok(route, origin):
+        response.headers[hdrs.ACCESS_CONTROL_ALLOW_ORIGIN] = (
+            "*" if route.cors and "*" in route.cors.allow_origins else origin
+        )
+        response.headers[hdrs.VARY] = "Origin"
+
+
+async def _read_body(request: web.Request, limit: int) -> bytes:
+    if request.headers.get(hdrs.CONTENT_ENCODING, "identity").lower() != "identity":
+        raise IngressRefusalError(_refusal(415, "unsupported_content_encoding"))
+    declared = request.headers.get(hdrs.CONTENT_LENGTH)
+    if declared is not None:
+        if not declared.isdigit():
+            raise IngressRefusalError(_refusal(400, "malformed_content_length"))
+        if int(declared) > limit:
+            raise IngressRefusalError(_refusal(413, "body_too_large"))
+    body = bytearray()
+    async for chunk in request.content.iter_chunked(65536):
+        body.extend(chunk)
+        if len(body) > limit:
+            raise IngressRefusalError(_refusal(413, "body_too_large"))
+    return bytes(body)
+
+
+def _build_request(
+    bound: IngressBinding,
+    request: web.Request,
+    path_params: dict[str, str],
+    body: bytes,
+    tenant: str,
+) -> BaseModel:
+    fields = set(bound.request_model.model_fields)
+    values: dict[str, object] = {}
+    sources: list[Mapping[str, object]] = []
+    sources.append(_json_object(body) if body and fields - _CARRIER_FIELDS else {})
+    sources.append(dict(request.query))
+    sources.append(path_params)
+    headers = {k.lower(): v for k, v in request.headers.items()}
+    sources.append(
+        {
+            field: headers.get(header, "").strip()
+            for field, header in bound.route.request_headers.items()
+        }
+    )
+    sources.append(
+        {
+            "method": request.method,
+            "path": request.path,
+            "path_params": path_params,
+            "query": dict(request.query),
+            "headers": headers,
+            "body": body,
+            "tenant_id": tenant,
+            "correlation_id": headers.get("x-correlation-id") or str(uuid4()),
+        }
+    )
+    for source in sources:  # later sources win
+        values.update({k: v for k, v in source.items() if k in fields})
+    return bound.request_model.model_validate(values)
 
 
 def _json_object(body: bytes) -> dict[str, object]:
