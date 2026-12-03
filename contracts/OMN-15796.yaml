@@ -6,6 +6,13 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+requirements:
+  - id: req-omn15796-no-bundled-npm
+    statement: "The runtime image ships no npm bundle for the scan to flag."
+    acceptance:
+      - id: AC15796001
+        statement: >-
+          AC15796001: docker/Dockerfile.runtime removes npm after the CLI install and keeps codex and claude -- falsifier: tests/scripts/test_dockerfile_runtime_no_bundled_npm_omn15796.py fails at the merge base (npm pack or npm install -g npm@ present, no npm removal after the CLI install) and passes at the head
 evidence_requirements:
   - kind: tests
     description: "Dockerfile.runtime deletes npm after the CLI install"
@@ -19,7 +26,7 @@ dod_evidence:
     description: >-
       The Dockerfile guard passes: no pack-over-bundle step, npm removed after the CLI install, build asserts npm absent and codex and claude on PATH.
     source: manual
-    binds_ac: []
+    binds_ac: [AC15796001]
     checks:
       - check_type: test_passes
         check_value: "uv run --frozen pytest tests/scripts/test_dockerfile_runtime_no_bundled_npm_omn15796.py -q -n 0 --no-cov"
