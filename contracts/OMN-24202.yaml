@@ -5,6 +5,18 @@ summary: "A work-ledger read refused because the lane declaration cannot be foun
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn24202-ac1-accepted-20261203t0545z:
+      - label: AC1
+        criterion_hash: 0615acd40bddcedc1a489791bb423edd3ae578ef3e5a2c63623d3cc2bc8fb3ab
+        proposed_by: lane=dod-closeout-bind-2026-12-03T0545Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-03T0545Z-c3
+    dod-omn24202-ac2-accepted-20261203t0545z:
+      - label: AC2
+        criterion_hash: 27773d2c356be35ca0498432bdc6d22ee0dc52e1e56f6fbf07d55aec8eb3a3ad
+        proposed_by: lane=dod-closeout-bind-2026-12-03T0545Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-03T0545Z-c3
 requirements:
   - id: req-omn24202-lane-selection-reason
     statement: The work-ledger read refusal line carries the lane-selection reason and no driver or broker text.
@@ -48,3 +60,21 @@ dod_evidence:
       - check_type: command
         check_value: 'onex ledger query --help'
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24202-ac1-accepted-20261203t0545z
+    description: 'AC1: a lane-selection refusal prints its reason after the error name; the refusal tests fail with the fix of omnibase_infra#5939 reverted.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/models/test_work_ledger_read_refusal_lane_selection.py tests/integration/cli/test_work_ledger_read_lane_selection_omn24202.py tests/unit/cli/test_work_ledger_query_client_omn20740.py -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn24202-ac2-accepted-20261203t0545z
+    description: 'AC2: a driver or broker refusal line ends at the error name and prints no message.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/models/test_work_ledger_read_refusal_lane_selection.py tests/integration/cli/test_work_ledger_read_lane_selection_omn24202.py tests/unit/cli/test_work_ledger_query_client_omn20740.py -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC2
