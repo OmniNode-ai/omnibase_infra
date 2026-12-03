@@ -8,6 +8,7 @@ import json
 import shlex
 import subprocess
 from collections.abc import Callable, Mapping
+from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import cast
 from uuid import UUID
@@ -25,6 +26,9 @@ _STORE_ENV = (
     "STABILITY_TEST_SASL_STORE_ENVIRONMENT",
     "STABILITY_TEST_SASL_STORE_PATH",
 )
+#: The lane id is the prefix every store-location name carries, spelled as a lane id
+#: (``<LANE>_SASL_STORE_HOST`` names the ``<lane>`` lane), so no second copy of it lives here.
+STORE_LANE_ID = _STORE_ENV[0].removesuffix("_SASL_STORE_HOST").lower().replace("_", "-")
 _IDENTITY_ENV = ("INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET")
 
 
@@ -32,7 +36,7 @@ class OverlayHomeLaneEnvError(RuntimeError):
     """The overlay home's runtime_lane_env overlay cannot be applied as written."""
 
 
-def overlay_home_lane_env_declaration(contract: Path) -> Mapping[str, object]:
+def overlay_home_lane_env_declaration(contract: Traversable) -> Mapping[str, object]:
     """Read the clone variable, ref, overlay path and timeout from the node contract."""
     config = yaml.safe_load(contract.read_text(encoding="utf-8"))["config"]
     declared: Mapping[str, object] = config["overlay_home_lane_env"]
@@ -240,7 +244,7 @@ def stability_store_location(
         return {}
     return read_overlay_home_lane_env(
         clone,
-        "stability-test",
+        STORE_LANE_ID,
         declared=declared,
         parse_fragment=parse_store_location,
     )

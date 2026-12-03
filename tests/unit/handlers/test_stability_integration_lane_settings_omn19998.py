@@ -27,6 +27,10 @@ from omnibase_infra.handlers.handler_stability_integration_refresh import (
     _RECREATE_SH,
     DockerStabilityIntegrationHost,
 )
+from omnibase_infra.handlers.util_runtime_lane_store import (
+    STORE_LANE_ID,
+    overlay_home_lane_env_declaration,
+)
 from omnibase_infra.nodes.node_stability_integration_refresh_effect import (
     runtime_stability_integration_refresh as runtime,
 )
@@ -209,8 +213,9 @@ def test_the_refresh_reads_the_store_location_from_the_declared_overlay(
         "".join(f"{name}={value}\n" for name, value in identity.items()),
         encoding="utf-8",
     )
+    declared = overlay_home_lane_env_declaration(runtime._PROVISION_CONTRACT)
     clone = tmp_path / "overlay-home"
-    overlay = clone / "overlays/runtime_lane_env/overlay.yaml"
+    overlay = clone / str(declared["overlay_path"])
     overlay.parent.mkdir(parents=True)
     address = {
         "STABILITY_TEST_SASL_STORE_HOST": "http://store.invalid:8880",
@@ -219,7 +224,7 @@ def test_the_refresh_reads_the_store_location_from_the_declared_overlay(
         "STABILITY_TEST_SASL_STORE_PATH": "/shared/env",
     }
     overlay.write_text(
-        "schema_version: runtime_lane_env.v1\nlanes:\n  stability-test:\n    env:\n"
+        f"schema_version: runtime_lane_env.v1\nlanes:\n  {STORE_LANE_ID}:\n    env:\n"
         + "".join(f"      {name}: {value}\n" for name, value in address.items()),
         encoding="utf-8",
     )

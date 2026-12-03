@@ -23,6 +23,7 @@ import os
 import sys
 from collections.abc import Callable
 from functools import cache
+from importlib import resources
 from pathlib import Path
 
 from omnibase_core.models.container.model_onex_container import ModelONEXContainer
@@ -43,7 +44,7 @@ from omnibase_infra.models.model_stability_integration_refresh_request import (
 )
 
 _PROVISION_CONTRACT = (
-    Path(__file__).resolve().parents[1]
+    resources.files("omnibase_infra.nodes")
     / "node_setup_local_provision_effect"
     / "contract.yaml"
 )

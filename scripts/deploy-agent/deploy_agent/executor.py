@@ -3172,7 +3172,6 @@ GATEWAY_ENV_PASSTHROUGH_VARS: frozenset[str] = frozenset(
 # old flat 900s, ~780s of it spent on a cold build that left the recreate half
 # nothing).
 GATEWAY_COMPOSE_FILE = f"{REPO_DIR}/docker/docker-compose.gateway.yml"
-GATEWAY_SERVICE_UNIT = f"{REPO_DIR}/docker/gateway/onex-gateway-forwarder.service"
 # A label only: neither gateway service declares a compose ``profiles:`` key,
 # so ``derive_image_build_budget`` selects both regardless of this value (see
 # ``build_budget._buildable_services``) -- named for a readable ``describe()``.
@@ -3207,7 +3206,7 @@ def gateway_deploy_budget() -> ModelGatewayDeployBudget:
     return derive_gateway_deploy_budget(
         (GATEWAY_COMPOSE_FILE,),
         GATEWAY_BUILD_PROFILE,
-        GATEWAY_SERVICE_UNIT,
+        f"{REPO_DIR}/docker/gateway/onex-gateway-forwarder.service",
         per_step_seconds=RUNTIME_IMAGE_BUILD_PER_STEP_SECONDS,
         per_image_seconds=RUNTIME_IMAGE_BUILD_PER_IMAGE_SECONDS,
         build_floor_seconds=RUNTIME_IMAGE_BUILD_FLOOR_SECONDS,
