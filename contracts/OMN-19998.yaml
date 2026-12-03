@@ -166,6 +166,11 @@ requirements:
     acceptance:
       - id: AC60
         statement: 'AC60: an empty overlay_ref names the DEPLOY_AGENT_OVERLAY_HOME_CLONE overlay folder as the dev store root, clears a rendered revision to that folder, and leaves a root set another way alone -- falsifier: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overlay_store_default_clone_omn19998.py -q -p no:cacheprovider'
+  - id: req-omn19998-core-pin-0-47-85
+    statement: Infra's omnibase-core pin is the dev merge tag at core release 0.47.85, so the dependency-pins release-behind count no longer exceeds the policy bound.
+    acceptance:
+      - id: AC61
+        statement: 'AC61: pyproject names core tag dev-20261203015923-01b6a16081b3 and uv.lock locks version 0.47.85 at commit 01b6a16081b3db2d544d4279117b6a03d6a1723f -- falsifier: uv run pytest tests/ci/test_core_dev_tag_pin_omn17427.py -n 0 -q'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1759,3 +1764,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC60
+  - id: dod-omn19998-core-pin-0-47-85
+    description: The core tag test reads the declared pin, the lock identity and the compatible range at core dev-20261203015923-01b6a16081b3, the commit of core release 0.47.85.
+    source: manual
+    binds_ac:
+      - AC61
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py -n 0 -q -p no:cacheprovider
+        cwd: .
