@@ -13,12 +13,14 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import importlib.util
 import json
 import logging
 import math
 import re
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
@@ -28,6 +30,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import NAMESPACE_URL, uuid5
 
+import yaml
 from pydantic import BaseModel, JsonValue, RootModel
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
@@ -55,6 +58,23 @@ logger = logging.getLogger(__name__)
 DEV_BOOT_SERVICES = ("omninode-runtime", "runtime-effects", "runtime-worker")
 POLL_SECONDS = 5
 DOCKER_READ_SECONDS = 10
+# OMN-26314: the roll step applies a service's registered installs before its compose wait.
+ENV_STATE_DIR: Final = "DEPLOY_AGENT_STATE_DIR"
+# Run by path from the deploy-source clone, as the agent runs its own branch-install entry.
+SERVICE_INSTALLS_ENTRY: Final = (
+    "src/omnibase_infra/nodes/node_dev_roll_events_effect/"
+    "runtime_dev_service_installs.py"
+)
+# OMN-25942: the post-roll work-ledger proof, run by path from the deploy-source clone.
+WORK_LEDGER_CONTRACT: Final = (
+    "src/omnibase_infra/contracts/work_ledger_query_client.contract.yaml"
+)
+ONEX_ENTRY: Final = "scripts/onex"
+# A failed proof reports the end of its stderr: a Python stderr opens with warnings and
+# ends with the exception that stopped the command. The read window sits under the
+# sanitizer's own bound so that bound never cuts the end off.
+PROOF_FAILURE_READ_CHARS: Final = 1500
+PROOF_FAILURE_TAIL_CHARS: Final = 240
 REPORT_SECONDS = 20
 # A full container log (json-file rotation holds up to 30 MB) is read before recovery.
 LOG_READ_SECONDS = 60
@@ -161,6 +181,14 @@ class DevOnexApiStepFailedError(DevBootFailedError):
         self.service = service
 
 
+class DevProductCloneUnreadableError(DevBootFailedError):
+    """A product clone the runtime declares at /app/<repo> is empty, unreadable or unpinned.
+
+    The runtime is up and healthy, so this is reported red naming each repo but is not
+    a reason to replace the runtime (OMN-26725).
+    """
+
+
 def roll_expected(expected: list[str], roll_error: RuntimeError | None) -> list[str]:
     """The services the executor verifies after a roll stopped at ``roll_error``.
 
@@ -181,11 +209,50 @@ def _roll_events_module(execution: ModuleType) -> ModuleType:
     )
 
 
-def _load_roll_events(execution: ModuleType) -> ProtocolDevRollEvents:
-    """The real events object of the running deploy agent."""
+#: The canary gate's modules in import order, loaded from this checkout by path: the
+#: deploy agent's environment carries no ``omnibase_infra`` package (OMN-26463).
+_CANARY_MODULES: Final = (
+    "enums/enum_runtime_canary_verdict.py",
+    "models/model_runtime_canary_candidate.py",
+    "models/model_runtime_canary_gate_decision.py",
+    "models/model_runtime_canary_receipt.py",
+    "models/model_runtime_canary_request.py",
+    "protocols/protocol_runtime_canary_probe.py",
+    "handlers/handler_runtime_canary.py",
+)
+
+
+def _canary_gate() -> ModuleType:
+    root = Path(__file__).resolve().parents[1]
+    for relative in _CANARY_MODULES:
+        name = "omnibase_infra." + relative.removesuffix(".py").replace("/", ".")
+        if name in sys.modules:
+            continue
+        spec = importlib.util.spec_from_file_location(name, root / relative)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Cannot load the runtime canary module: {relative}")
+        sys.modules[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules[name])
+    return sys.modules["omnibase_infra.handlers.handler_runtime_canary"]
+
+
+def _require_canary_receipt(command: Mapping[str, JsonValue], state_dir: Path) -> None:
+    """OMN-26463: refuse a roll whose candidate has no PASS canary receipt.
+
+    This reads a receipt file and nothing else; the health gate and this guard's boot
+    supervision are as they were. The gate is off until the agent's state directory
+    holds a ``canary-receipts`` directory.
+    """
+    _canary_gate().require_for_roll(command, state_dir)
+
+
+def _load_roll_events(
+    execution: ModuleType, state_dir: Path | None = None
+) -> ProtocolDevRollEvents:
+    """The real events object of the running deploy agent (journaling under ``state_dir``)."""
     return cast(
         "ProtocolDevRollEvents",
-        _roll_events_module(execution).build_events(execution),
+        _roll_events_module(execution).build_events(execution, state_dir),
     )
 
 
@@ -201,10 +268,18 @@ def run_preflight(
     naming the issuer and the failed phase (OMN-24048). Evidence only: announcing never
     raises and never replaces the preflight's own error.
     """
+    execution = sys.modules["deploy_agent.executor"]
+    # OMN-24562: a stability build declares only its live pin's own open PR; the
+    # pin is read from the agent's STATE_DIR, where the stability follow reads it.
+    lane = getattr(command, "runtime_lane", None)
+    execution.load_dev_boot_guard("handler_dev_lane_code_ref_pin").admit_open_pr(
+        lane is execution.EnumRuntimeLane.STABILITY_TEST,
+        str(getattr(command, "open_pr", "") or ""),
+        Path(sys.modules["deploy_agent.agent"].STATE_DIR),
+    )
     try:
         executor.preflight(on_phase_update=on_phase_update)
     except Exception as error:
-        execution = sys.modules["deploy_agent.executor"]
         _roll_events_module(execution).announce_preflight_failure(
             execution,
             command.model_dump(mode="json"),
@@ -233,6 +308,102 @@ def _checked(
     )
 
 
+# The agent's own consumer transport declaration (the unit's ``KAFKA_SASL_MECHANISM``,
+# ``KAFKA_SECURITY_PROTOCOL`` and ``KAFKA_SASL_ENV_PREFIX``, OMN-18012). The agent's lane login
+# lives only under that prefix, so the unprefixed pair the append command's client config reads
+# is absent, and ``ModelKafkaEventBusConfig.default()`` rejects a SASL mechanism with no
+# credentials before the lane's stored identity is bound (OMN-26316). The append command takes
+# its broker, protocol, mechanism and login from the ``dev`` lane declaration and the machine's
+# lane store, so none of these three reaches it; the post-roll ledger proof reads the same client
+# config and met the same refusal (dev job 02059fe5, 2026-11-24T06:38Z).
+_LEDGER_CLIENT_UNINHERITED_ENV: Final = frozenset(
+    {"KAFKA_SASL_MECHANISM", "KAFKA_SECURITY_PROTOCOL", "KAFKA_SASL_ENV_PREFIX"}
+)
+
+
+# omnibase_core 0.47.77 and later list the internal command groups, ``ledger`` among
+# them, only when this variable is truthy; the post-roll proof calls ``onex ledger`` and
+# exited 2 ("No such command 'ledger'") on a healthy new runtime (dev job d7149818,
+# 2026-11-25T23:27Z, OMN-26316). It is set by ``env`` for that one call, never the process.
+_OPERATOR_COMMANDS_SWITCH: Final = "ONEX_CLI_SHOW_ALL_COMMANDS=1"
+
+
+def _without_agent_broker_declaration(
+    command: list[str], workspace_root: str = ""
+) -> list[str]:
+    """``command`` run under ``env`` for the ledger call: the agent's own broker
+    declarations unset, the operator command switch set and, when given, the workspace root bound.
+
+    ``scripts/onex`` derives its workspace from its own location and reads the dispatch
+    venv there. The agent builds in ``<root>/deploy-build/omnibase_infra`` (OMN-26724), so
+    the derived root held no venv and the wrapper refused with exit 2 (dev job 251d9328,
+    2026-12-01T03:15Z, OMN-19998). ``OMNIBASE_PATH`` is the wrapper's own override.
+
+    Both are done by ``env`` in the child, so this handler never reads the process
+    environment (handlers take no direct environment access).
+    """
+    unset = [
+        arg for name in sorted(_LEDGER_CLIENT_UNINHERITED_ENV) for arg in ("-u", name)
+    ]
+    return [
+        "env",
+        *unset,
+        _OPERATOR_COMMANDS_SWITCH,
+        *([f"OMNIBASE_PATH={workspace_root}"] if workspace_root else []),
+        *command,
+    ]
+
+
+def _prove_work_ledger_answers(execution: ModuleType) -> None:
+    """After a dev runtime recreate verified, prove one ledger read answers (OMN-25942).
+
+    The command line and the bound are ``post_roll_proof`` in
+    ``work_ledger_query_client.contract.yaml`` of the checkout the agent runs from;
+    this module types neither. The read runs from the agent's own lab host and must
+    exit 0 inside the bound with one JSON object. Anything else fails the roll, which
+    ``protect`` turns into the previous image's restore.
+    """
+    contract = Path(execution.REPO_DIR) / WORK_LEDGER_CONTRACT
+    declared = yaml.safe_load(contract.read_text(encoding="utf-8"))["post_roll_proof"]
+    argv, bound = declared["argv"], declared["timeout_s"]
+    if not (
+        isinstance(argv, list)
+        and argv
+        and all(isinstance(part, str) for part in argv)
+        and isinstance(bound, int)
+        and bound > 0
+    ):
+        raise DevBootFailedError("work ledger proof declaration is malformed")
+    command = [
+        f"{execution.REPO_DIR}/{ONEX_ENTRY}",
+        *argv,
+        "--timeout",
+        str(bound),
+    ]
+    try:
+        done = execution._run(
+            _without_agent_broker_declaration(command, execution.WORKSPACE_ROOT),
+            timeout=bound,
+        )
+    except execution.subprocess.TimeoutExpired as exc:
+        raise DevBootFailedError(f"work ledger: no answer within {bound}s") from exc
+    except OSError as exc:
+        raise DevBootFailedError(
+            f"work ledger: {argv[0]} could not start: {_safe(str(exc))}"
+        ) from exc
+    if done.returncode != 0:
+        raise DevBootFailedError(
+            f"work ledger: {argv[0]} exited {done.returncode}: "
+            f"{_safe((done.stderr or done.stdout)[-PROOF_FAILURE_READ_CHARS:])[-PROOF_FAILURE_TAIL_CHARS:]}"
+        )
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        raise DevBootFailedError("work ledger: the answer is not one JSON object")
+
+
 def _safe(text: str) -> str:
     return " ".join(
         sanitize_error_message(RuntimeError(text), max_length=2000)
@@ -248,6 +419,107 @@ def _step_failed(
     if service == execution.ONEX_API_SERVICE:
         return DevOnexApiStepFailedError(message, service)
     return DevBootFailedError(message)
+
+
+def _declares_installs_for(state_dir: Path, service: str) -> bool:
+    """Whether the agent's single store declares an install for ``service`` (OMN-26314).
+
+    A declared service record counts for every roll step: the in-job apply starts the
+    ones whose container is missing (OMN-19998).
+
+    Unreadable or absent reads as none: the roll then goes as it always did and the
+    post-rebuild apply and the idle apply still carry the install.
+    """
+    try:
+        records = json.loads(
+            (state_dir / "branch-installs" / "records.json").read_text(encoding="utf-8")
+        )
+        return bool(records.get("service_installs")) or any(
+            service in install["services"] for install in records.get("installs", [])
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def apply_installs_before_wait(
+    argv: list[str],
+    timeout: int,
+    state_dir: Path,
+    *,
+    execution: ModuleType,
+    env: Mapping[str, str],
+) -> None:
+    """Start the replacement WITHOUT the wait and put its registered installs in (OMN-26314).
+
+    A registered install exists to make the replacement healthy, so it must be in the
+    container the compose wait reads. The caller issues the unchanged ``up --wait`` next;
+    the wait, its budget and the refusal on an unhealthy runtime are not touched here.
+    Never a verdict: an apply that fails or cannot read back whole is logged at ERROR
+    and the wait judges the runtime as it is. Dev lane only: the roll step is the dev
+    roll and the apply refuses a prod or stability compose project.
+    """
+    service = argv[-1]
+    try:
+        started = execution._run(argv, timeout=timeout, env=dict(env))
+    except execution.subprocess.TimeoutExpired as exc:
+        raise _step_failed(
+            service,
+            execution,
+            f"Runtime roll stopped at {service}: compose up timed out",
+        ) from exc
+    if started.returncode != 0:
+        raise _step_failed(
+            service,
+            execution,
+            f"Runtime roll stopped at {service}: "
+            f"{_safe(started.stderr) or 'compose up failed'}",
+        )
+    lane = execution.EnumRuntimeLane.DEV
+    apply_argv = [
+        sys.executable,
+        f"{execution.REPO_DIR}/{SERVICE_INSTALLS_ENTRY}",
+        "--state-dir",
+        str(state_dir),
+        "--compose-project",
+        execution.lane_config_for(lane).compose_project,
+        "--service",
+        service,
+        *(
+            arg
+            for path in execution.lane_config_for(lane).compose_files
+            for arg in ("--compose-file", path)
+        ),
+    ]
+    apply_env = {
+        **env,
+        "PYTHONPATH": ":".join(
+            part
+            for part in (f"{execution.REPO_DIR}/src", env.get("PYTHONPATH", ""))
+            if part
+        ),
+    }
+    try:
+        applied = execution._run(apply_argv, timeout=timeout, env=apply_env)
+    except (OSError, execution.subprocess.TimeoutExpired):
+        logger.exception(
+            "branch install before the roll wait could not run for %s "
+            "friction_type=branch_install_failed",
+            service,
+        )
+        return
+    for line in applied.stderr.splitlines():
+        if "friction_type=" in line:
+            logger.error("%s", line)
+        elif line.strip():
+            logger.info("%s", line)
+    if applied.returncode != 0:
+        logger.error(
+            "branch install before the roll wait exited %s for %s: %s "
+            "friction_type=branch_install_failed",
+            applied.returncode,
+            service,
+            _safe(applied.stdout or applied.stderr)[-300:],
+        )
 
 
 def run_runtime_roll_step(
@@ -278,13 +550,19 @@ def run_runtime_roll_step(
     command = list(argv)
     index = command.index("--no-deps")
     command[index:index] = ["--wait", "--wait-timeout", str(wait_budget)]
+    env = execution._compose_env(extra_env)
+    state_dir = env.get(ENV_STATE_DIR, "").strip()
+    if state_dir and _declares_installs_for(Path(state_dir), service):
+        apply_installs_before_wait(
+            argv, timeout, Path(state_dir), execution=execution, env=env
+        )
     try:
         result = execution._run(
             command,
             timeout=max(
                 timeout, wait_budget + execution.RUNTIME_HEALTH_PROBE_TIMEOUT_SECONDS
             ),
-            env=execution._compose_env(extra_env),
+            env=env,
         )
     except execution.subprocess.TimeoutExpired as exc:
         raise _step_failed(
@@ -409,6 +687,74 @@ def preflight_dev_images(
                 or f"candidate check exited {result.returncode}"
             )
             raise DevBootFailedError(f"{service}: {reason}")
+
+
+PRODUCT_CLONE_PIN_FILE: Final = "/etc/onex/product-clone-pin/pins.json"
+_PRODUCT_CLONE_MOUNT: Final = re.compile(r"/app/[A-Za-z0-9_.-]+")
+
+
+def product_clone_failures(
+    container: ModelDevBootContainer, *, execution: ModuleType
+) -> list[str]:
+    """One line per declared /app/<repo> that is not a git-readable clone with a pin.
+
+    Declared means a read-only bind mount directly under /app named in ``clone_roots``, the
+    node contract's ``product_clone_pin`` block; /app/contracts, /app/skills and the log volumes
+    are read-only mounts that hold no clone and are not judged (OMN-26122). A clone is readable
+    when git inside the container resolves its own top level to the mount path, so an
+    empty directory, and a worktree ``.git`` naming a gitdir that is not mounted, both
+    fail (OMN-26725). The pin is read from the pin file the container mounts.
+    """
+    mounts = container.get("Mounts", [])
+    candidates = [
+        m["Destination"]
+        for m in mounts
+        if _PRODUCT_CLONE_MOUNT.fullmatch(m["Destination"]) and not m.get("RW", True)
+    ]
+    if not candidates:
+        return []
+    clone_roots = execution.load_dev_boot_guard(
+        "nodes.node_setup_local_provision_effect.runtime_overlay_revision"
+    ).product_clone_roots(execution)
+    declared = sorted(path for path in candidates if path in clone_roots)
+    if not declared:
+        return []
+    pinned: set[str] = set()
+    pin_error = ""
+    read = execution._run(
+        ["docker", "exec", container["Id"], "cat", PRODUCT_CLONE_PIN_FILE],
+        timeout=DOCKER_READ_SECONDS,
+    )
+    if read.returncode != 0:
+        pin_error = f"pin file {PRODUCT_CLONE_PIN_FILE} is unreadable"
+    else:
+        try:
+            body = json.loads(read.stdout)
+            pinned = {str(p["repo_root"]) for p in body["pins"] if p["pinned_sha"]}
+        except (ValueError, KeyError, TypeError):
+            pin_error = f"pin file {PRODUCT_CLONE_PIN_FILE} is malformed"
+    failures: list[str] = []
+    for path in declared:
+        top = execution._run(
+            [
+                "docker",
+                "exec",
+                container["Id"],
+                "git",
+                "-C",
+                path,
+                "rev-parse",
+                "--show-toplevel",
+            ],
+            timeout=DOCKER_READ_SECONDS,
+        )
+        if top.returncode != 0 or top.stdout.strip() != path:
+            failures.append(f"{path} is not a git-readable clone")
+        elif pin_error:
+            failures.append(f"{path} has no pin: {pin_error}")
+        elif path not in pinned:
+            failures.append(f"{path} has no pin in {PRODUCT_CLONE_PIN_FILE}")
+    return failures
 
 
 def _json_object(value: JsonValue) -> dict[str, JsonValue]:
@@ -874,6 +1220,17 @@ class HandlerDevBootGuard:
                     )
                 failures.append(service)
             if not failures:
+                unreadable = [
+                    line
+                    for container in containers
+                    for line in product_clone_failures(
+                        container, execution=self.execution
+                    )
+                ]
+                if unreadable:
+                    raise DevProductCloneUnreadableError(
+                        f"product clones: {'; '.join(unreadable)}"
+                    )
                 return
             remaining = window - (self.execution._dev_boot_clock() - started)
             if remaining <= 0:
@@ -995,10 +1352,13 @@ class HandlerDevBootGuard:
         behaves as it always did and announces nothing.
         """
         if command is not None:
+            _require_canary_receipt(command, self.root.parents[1])
             self._command = command
             if self.events is None:
                 try:
-                    self.events = _load_roll_events(self.execution)
+                    self.events = _load_roll_events(
+                        self.execution, self.root.parents[1]
+                    )
                 except Exception:
                     # The events are evidence; a sender that cannot be built (no
                     # broker settings) never fails or delays a roll.
@@ -1125,6 +1485,7 @@ class HandlerDevBootGuard:
             raise DevBootFailedError("no last healthy dev revision")
         try:
             yield
+            _prove_work_ledger_answers(self.execution)
             _advance_point(self, job, commit)
             _announce_start(self, job, success=True)
         except Exception as exc:
@@ -1238,7 +1599,12 @@ class HandlerDevBootGuard:
                 left_running = False
                 if (
                     isinstance(
-                        exc, (DevCompanionLaneFailedError, DevOnexApiStepFailedError)
+                        exc,
+                        (
+                            DevCompanionLaneFailedError,
+                            DevOnexApiStepFailedError,
+                            DevProductCloneUnreadableError,
+                        ),
                     )
                     and not unchanged
                     and _all_healthy(
@@ -1271,7 +1637,7 @@ class HandlerDevBootGuard:
                     # onex-api failure never justified. The failure stays
                     # failed and reported; the next roll rolls the rest.
                     left_running = kept_revision is None and isinstance(
-                        exc, DevOnexApiStepFailedError
+                        exc, (DevOnexApiStepFailedError, DevProductCloneUnreadableError)
                     )
                 if kept_revision is not None:
                     incident["runtime_kept_revision"] = kept_revision
@@ -1394,10 +1760,113 @@ def causes_from_logs(logs: str) -> str:
     )
 
 
+# The receipt statuses of the bus append command that mean the ledger holds the row. A
+# ``spooled`` receipt (the durable bus was down, the row waits in the local outbox) is not one.
+_LEDGER_ACCEPTED: Final = frozenset({"accepted", "duplicate", "already-present"})
+
+# One shell, so the environment the launcher gave the agent (the bus append command with its own
+# quoting, and the host name) is read by the shell and never by this handler. The row, the lane
+# and the request id arrive as positional parameters, never inside the script text.
+_APPEND_STATUS_SCRIPT: Final = (
+    'eval "append=(${ONEX_LEDGER_BUS_APPEND_COMMAND:?})"; '
+    'printf "%s\\n" "$1" | "${append[@]}" --lane "$2" --host "${ONEX_LEDGER_HOST_NAME:?}" '
+    '--request-id "$3" --rows-file -'
+)
+
+
+def _append_status_over_bus(
+    execution: ModuleType, row: str, *, lane: str, request_id: str
+) -> bool:
+    """Append one STATUS row through the bus append command (OMN-26507).
+
+    The row goes on the stdin of the command the launcher exports, with ``--lane``, ``--host``,
+    ``--request-id`` and ``--rows-file -``; no ledger file path is passed or read. True only when
+    the command exited 0 and its receipt says the ledger took the row, so a spooled or refused
+    row stays pending for the next delivery.
+    """
+    try:
+        done = execution._run(
+            _without_agent_broker_declaration(
+                [
+                    "bash",
+                    "-c",
+                    _APPEND_STATUS_SCRIPT,
+                    "ledger-append",
+                    row,
+                    lane,
+                    request_id,
+                ]
+            ),
+            timeout=REPORT_SECONDS,
+        )
+    except (OSError, execution.subprocess.SubprocessError):
+        logger.warning("Dev boot STATUS delivery still pending: append command failed")
+        return False
+    if done.returncode != 0:
+        answer = done.stderr.strip().splitlines()[-1:]
+        logger.warning(
+            "Dev boot STATUS delivery still pending: append command refused: %s",
+            _safe(answer[0]) if answer else f"exit {done.returncode}, no stderr",
+        )
+        return False
+    try:
+        receipt = json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return False
+    return isinstance(receipt, dict) and receipt.get("status") in _LEDGER_ACCEPTED
+
+
+class BackgroundPass:
+    """Runs one pass at a time on its own daemon thread; a start while one runs starts none."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+
+    def start(self, work: Callable[..., None], *args: object) -> bool:
+        """Start ``work`` on the pass thread and return at once; False when a pass is running."""
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return False
+            self._thread = threading.Thread(
+                target=self._run, args=(work, args), name=self._name, daemon=True
+            )
+            self._thread.start()
+            return True
+
+    def join(self, timeout: float | None = None) -> None:
+        with self._lock:
+            thread = self._thread
+        if thread is not None:
+            thread.join(timeout)
+
+    def _run(self, work: Callable[..., None], args: tuple[object, ...]) -> None:
+        try:
+            work(*args)
+        except (OSError, ValueError, RuntimeError):
+            logger.exception("Dev boot failure reports remain pending")
+
+
+def _incident_age_seconds(at: object, now: datetime) -> float | None:
+    """Seconds since the incident's own stamp, None when the stamp cannot be read."""
+    try:
+        stamped = datetime.strptime(str(at), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    return (now - stamped).total_seconds()
+
+
 def deliver_reports(
     root: Path, *, execution: ModuleType, config: ModelDevBootReportConfig
 ) -> None:
-    """Retry durable STATUS and exception deliveries independently of the bus."""
+    """Retry durable STATUS and exception deliveries independently of the bus.
+
+    One pass is bounded (OMN-26316): it starts no new incident once ``config.pass_seconds``
+    have passed, oldest first, so a backlog of refused incidents costs one bound per pass and
+    never an unbounded run. An incident older than ``config.abandon_after_seconds`` moves to
+    the delivered-abandoned state with one log line and is not retried again.
+    """
     if config.plugin_dir is None:
         logger.warning(
             "Dev boot reports pending: configure DEPLOY_AGENT_REPORT_PLUGIN_DIR"
@@ -1405,12 +1874,38 @@ def deliver_reports(
         return
     plugin = config.plugin_dir
     interpreter = str(config.registry_root / ".onex-dispatch-venv" / "bin" / "python")
-    for path in root.glob("incident-*.json"):
+    deadline = execution._dev_boot_clock() + config.pass_seconds
+    stamp = execution._dev_boot_timestamp()
+    now = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    paths = sorted(root.glob("incident-*.json"))
+    for index, path in enumerate(paths):
         incident = (
             RootModel[dict[str, JsonValue]]
             .model_validate_json(execution._read_private_text(path))
             .root
         )
+        if not (incident["ledger_pending"] or incident["exception_pending"]):
+            continue
+        age = _incident_age_seconds(incident["at"], now)
+        if age is None or age > config.abandon_after_seconds:
+            incident["ledger_pending"] = False
+            incident["exception_pending"] = False
+            incident["delivered_abandoned_at"] = stamp
+            execution._atomic_write_private_json(path, incident)
+            logger.warning(
+                "Dev boot incident %s delivered-abandoned: stamp %s older than the bound of %d seconds",
+                incident["job"],
+                incident["at"],
+                int(config.abandon_after_seconds),
+            )
+            continue
+        if execution._dev_boot_clock() >= deadline:
+            logger.warning(
+                "Dev boot report pass bound of %d seconds reached: %d incident files left for the next pass",
+                int(config.pass_seconds),
+                len(paths) - index,
+            )
+            return
         evidence = (
             f"commit={incident['commit']} job={incident['job']} error={incident['error']} "
             f"restored_revision={incident['restored_revision']} recovery_verified={incident['recovery_verified']}"
@@ -1420,17 +1915,16 @@ def deliver_reports(
         request_id = uuid5(
             NAMESPACE_URL, f"deploy-boot:{incident['project']}:{incident['job']}"
         )
+        # The row is stamped with the delivery time, never the incident's: the ledger refuses a
+        # row stamped more than a day behind its own clock, so a retried row carrying the
+        # incident's stamp could never land once the incident was a day old (OMN-26316). The
+        # incident's own time rides in the evidence cell.
         status_row = (
-            f"{incident['at']} | STATUS | lane=deploy-agent-{incident['project']} "
-            f"| actor=script:deploy-agent | model=none | req={request_id} | {evidence}"
+            f"{stamp} | STATUS | lane=deploy-agent-{incident['project']} "
+            f"| actor=script:deploy-agent | model=none | req={request_id} "
+            f"| incident_at={incident['at']} {evidence}"
         )
         commands = {
-            "ledger_pending": [
-                interpreter,
-                str(plugin / "scripts" / "onex_ledger.py"),
-                "--append",
-                status_row,
-            ],
             "exception_pending": [
                 interpreter,
                 str(plugin / "skills" / "queue-status" / "scripts" / "queue_status.py"),
@@ -1453,23 +1947,26 @@ def deliver_reports(
                 "--no-dispatch",
             ],
         }
-        for pending, argv in commands.items():
-            if not incident[pending]:
-                continue
-            if pending == "ledger_pending" and not config.ledger_via_bus:
+        if incident["ledger_pending"]:
+            if not config.ledger_via_bus:
                 logger.warning(
                     "Dev boot STATUS pending: declare ONEX_LEDGER_WRITE_VIA=bus"
                 )
+            elif _append_status_over_bus(
+                execution,
+                status_row,
+                lane=f"deploy-agent-{incident['project']}",
+                request_id=str(request_id),
+            ):
+                incident["ledger_pending"] = False
+                execution._atomic_write_private_json(path, incident)
+        for pending, argv in commands.items():
+            if not incident[pending]:
                 continue
             try:
                 result = execution._run(argv, timeout=REPORT_SECONDS)
-                # A ledger relay being queued is NOT an acknowledgement from
-                # the ledger. Keep the source incident until it is accepted.
                 acknowledged = result.returncode == 0 and bool(
-                    re.search(r"(?m)^OK\b", result.stdout)
-                    and "queued" not in result.stdout.lower()
-                    if pending == "ledger_pending"
-                    else re.search(
+                    re.search(
                         r"(?m)^EXCEPTION-QUEUE (appended|repeat)\b", result.stdout
                     )
                 )

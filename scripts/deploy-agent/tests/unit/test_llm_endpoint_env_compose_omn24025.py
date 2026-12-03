@@ -28,6 +28,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.llm_endpoint_env_render]
 REPO_ROOT = Path(__file__).resolve().parents[4]
 STALE_ADDRESS = "http://192.0.2.50:8002"
 OVERLAY_ADDRESS = "http://192.0.2.50:8100"
+# the coder slot is also overlay-addressed (OMN-26709), so every overlay names it
+CODER_SLOT_ID = "coder-5090"
+CODER_ADDRESS = "http://192.0.2.50:8000"
 EMBEDDING_PATH = "/v1/embeddings"
 SLOT_ID = "embeddings-201"
 ENV_STATE_DIR = "DEPLOY_AGENT_STATE_DIR"
@@ -52,7 +55,12 @@ def _overlay_home(root: Path, endpoint_urls: dict[str, str]) -> Path:
     overlay = repo / "overlays" / "llm_endpoints" / "overlay.yaml"
     overlay.parent.mkdir(parents=True)
     overlay.write_text(
-        yaml.safe_dump({"schema_version": 1, "endpoint_urls": endpoint_urls}),
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "endpoint_urls": {CODER_SLOT_ID: CODER_ADDRESS, **endpoint_urls},
+            }
+        ),
         encoding="utf-8",
     )
     _git(repo, "add", str(overlay.relative_to(repo)))
@@ -171,13 +179,14 @@ def _refresh_exports(environ: dict[str, str], state: Path) -> str:
 
 
 def _stability_refresh_exports(environ: dict[str, str], state: Path) -> str:
+    # OMN-26121: refresh_stability_lane.sh passes with-declaration, the stability runtime mounts the folder.
     guard = executor_mod.load_dev_boot_guard(executor_mod._LLM_ENV_MODULE)
     exports: str = guard.refresh_exports(
         executor_mod,
         environ,
         state / "no-clones",
         state,
-        mounts_lane_declaration=False,
+        mounts_lane_declaration=True,
     )
     return exports
 
@@ -476,7 +485,8 @@ def test_golden_guard_checks_the_rendered_environment_and_skips_the_stores_value
     file_commands = [cmd for cmd, _ in seen if "--env-file" in cmd]
     assert file_commands
     for cmd in file_commands:
-        assert cmd[cmd.index("--skip-env-var") + 1] == "LLM_EMBEDDING_URL"
+        skipped = {cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--skip-env-var"}
+        assert {"LLM_CODER_URL", "LLM_EMBEDDING_URL"} <= skipped
 
 
 def test_golden_guard_of_a_stability_job_checks_the_rendered_environment(
@@ -497,7 +507,10 @@ def test_golden_guard_of_a_stability_job_checks_the_rendered_environment(
     assert process_env["LLM_EMBEDDING_URL"] == OVERLAY_ADDRESS
     for cmd, _ in seen:
         if "--env-file" in cmd:
-            assert cmd[cmd.index("--skip-env-var") + 1] == "LLM_EMBEDDING_URL"
+            skipped = {
+                cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--skip-env-var"
+            }
+            assert {"LLM_CODER_URL", "LLM_EMBEDDING_URL"} <= skipped
 
 
 def test_control_guard_outside_the_dev_fence_skips_nothing(
@@ -555,42 +568,52 @@ def test_control_the_workspace_config_root_is_a_second_source_of_the_overlay_dir
     assert env["ONEX_LANE_DECLARATION_DIR"] == str(folder.resolve())
 
 
-def test_golden_a_stability_job_of_a_dev_agent_is_not_refused_for_a_stale_declaration_dir(
+def test_golden_a_stability_job_of_a_dev_agent_takes_the_real_declaration_dir(
     dev_agent: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """OMN-25202: the stability compose mounts no lane declaration folder, so it takes none."""
-    monkeypatch.setenv("ONEX_LANE_DECLARATION_DIR", "/stale/ambient/config/lab")
-
+    """OMN-26121: the stability runtime mounts the lane declaration folder, so its job holds the real one."""
     with executor_mod.active_deploy_lane(executor_mod.EnumRuntimeLane.STABILITY_TEST):
         env, _ = _render_dev_lane(dict(os.environ))
 
     assert env["LLM_EMBEDDING_URL"] == OVERLAY_ADDRESS
-    assert "ONEX_LANE_DECLARATION_DIR" not in env
+    assert env["ONEX_LANE_DECLARATION_DIR"] == str(dev_agent["tmp"].resolve())
 
 
-def test_golden_the_stability_refresh_exports_no_declaration_dir_and_refuses_none(
+def test_error_a_stability_job_with_a_stale_declaration_dir_is_refused(
     dev_agent: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (dev_agent["tmp"] / LANE_DECLARATION_FILE).unlink()
+    """OMN-26121: a folder with no ci_bus_lanes.yaml is never mounted into the stability runtime."""
     monkeypatch.setenv("ONEX_LANE_DECLARATION_DIR", "/stale/ambient/config/lab")
 
+    with executor_mod.active_deploy_lane(executor_mod.EnumRuntimeLane.STABILITY_TEST):
+        with pytest.raises(RuntimeError, match="ONEX_LANE_DECLARATION_DIR names no"):
+            _render_dev_lane(dict(os.environ))
+
+
+def test_golden_the_stability_refresh_exports_the_declaration_dir_and_refuses_a_stale_one(
+    dev_agent: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     exports = _stability_refresh_exports(dict(os.environ), dev_agent["state"])
 
     assert f"export LLM_EMBEDDING_URL={OVERLAY_ADDRESS}\n" in exports
-    assert "ONEX_LANE_DECLARATION_DIR" not in exports
+    assert _shell_after(exports, "ONEX_LANE_DECLARATION_DIR")[
+        "ONEX_LANE_DECLARATION_DIR"
+    ] == str(dev_agent["tmp"].resolve())
+    (dev_agent["tmp"] / LANE_DECLARATION_FILE).unlink()
+    monkeypatch.setenv("ONEX_LANE_DECLARATION_DIR", "/stale/ambient/config/lab")
     with pytest.raises(RuntimeError, match="ONEX_LANE_DECLARATION_DIR names no"):
-        _refresh_exports(dict(os.environ), dev_agent["state"])
+        _stability_refresh_exports(dict(os.environ), dev_agent["state"])
 
 
-def test_seam_only_the_lanes_that_layer_a_dev_lane_file_take_the_declaration_dir(
+def test_seam_only_the_lanes_that_mount_the_declaration_take_the_declaration_dir(
     dev_agent: dict[str, Any],
 ) -> None:
-    """OMN-25202: every job that layers either dev-lane file gets the folder from the agent.
+    """OMN-25202, OMN-26121: every job whose compose mounts the folder gets it from the agent.
 
-    A job's compose environment is ``_compose_env`` under that job's active lane. The lanes
-    whose compose files include the dev lane file or the tenant fold file are the dev lane's,
-    default and every dev instance; its jobs hold the variable. The other lanes layer neither
-    file, and their compose files never name the variable, so they hold none.
+    A job's compose environment is ``_compose_env`` under that job's active lane. The dev
+    lane's compose files include the dev lane file or the tenant fold file, and the stability
+    compose carries its own mount (OMN-26121); those lanes' jobs hold the variable. The other
+    lanes mount nothing, and their compose files never name the variable, so they hold none.
     """
     dev_files = {executor_mod._DEV_LANE_OVERLAY, executor_mod._DEV_TENANT_FOLD_OVERLAY}
     configs = dict(executor_mod._LANE_CONFIGS)
@@ -600,19 +623,20 @@ def test_seam_only_the_lanes_that_layer_a_dev_lane_file_take_the_declaration_dir
         if dev_files & set(config.compose_files)
     }
     assert layering == {executor_mod.EnumRuntimeLane.DEV}
+    mounting = layering | {executor_mod.EnumRuntimeLane.STABILITY_TEST}
     for name, instance_config in executor_mod.DEV_INSTANCE_LANE_CONFIGS.items():
         assert dev_files & set(instance_config.compose_files), name
         assert instance_config.lane == executor_mod.EnumRuntimeLane.DEV, name
     for lane in configs:
         with executor_mod.active_deploy_lane(lane):
             env = executor_mod._compose_env()
-        assert ("ONEX_LANE_DECLARATION_DIR" in env) == (lane in layering), lane
-    for other in (
-        executor_mod.EnumRuntimeLane.STABILITY_TEST,
-        executor_mod.EnumRuntimeLane.PROD,
-    ):
-        name = other.value
-        compose = (REPO_ROOT / "docker" / f"docker-compose.{name}.yml").read_text(
-            encoding="utf-8"
-        )
-        assert "ONEX_LANE_DECLARATION_DIR" not in compose, name
+        assert ("ONEX_LANE_DECLARATION_DIR" in env) == (lane in mounting), lane
+    stability_name = executor_mod.EnumRuntimeLane.STABILITY_TEST.value
+    stability = (
+        REPO_ROOT / "docker" / f"docker-compose.{stability_name}.yml"
+    ).read_text(encoding="utf-8")
+    assert "${ONEX_LANE_DECLARATION_DIR:?" in stability
+    prod = (REPO_ROOT / "docker" / "docker-compose.prod.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "ONEX_LANE_DECLARATION_DIR" not in prod

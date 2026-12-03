@@ -903,9 +903,15 @@ class TopicProvisioner:
                         ) from e
                     failed.append(topic_name)
                     logger.warning(
+                        # The broker's own error code and message go in the
+                        # format string, not only in `extra`: the console
+                        # formatter CI reads drops `extra`, so a run of
+                        # hundreds of refusals printed "RuntimeError" and
+                        # nothing else, and the cause was unreadable from the
+                        # logs alone (OMN-26693).
                         "Failed to create topic %s: %s",
                         topic_name,
-                        type(e).__name__,
+                        sanitize_error_message(e),
                         extra={
                             "correlation_id": str(correlation_id),
                             "error": sanitize_error_message(e),
@@ -1238,9 +1244,10 @@ class TopicProvisioner:
                     cause=e,
                 ) from e
             logger.warning(
+                # Same reason as the batch path above (OMN-26693).
                 "Failed to create topic %s: %s",
                 topic_name,
-                type(e).__name__,
+                sanitize_error_message(e),
                 extra={
                     "correlation_id": str(correlation_id),
                     "error": sanitize_error_message(e),

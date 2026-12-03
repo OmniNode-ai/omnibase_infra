@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# AC3 of OMN-26718: one lab run publishes an operator-path request to the deploy agent and
+# reads its terminal event on the bus. Taken on a throwaway deploy agent instance on a lab
+# host, never the shared dev or stability agents. Read by
+# tests/unit/docker/test_operator_request_lab_readback_omn26718.py. The HMAC secrets were
+# generated for this run, held only in files of the instance's own directory, shredded
+# afterwards, and never printed or recorded here.
+ticket_id: OMN-26718
+host: h051
+measured_by_lane: q-tkt26718-1445
+measured_on: "2026-11-29"
+code_revision: d26f3d33b53de23bf41c5acf6dc84d6e018665cd
+instance:
+  process: python -m deploy_agent, run from the checkout at code_revision
+  state_dir: its own directory under the lab run root, removed after
+  bus: a disposable single-node Redpanda container, removed after
+  runtime_lane_fence: one lane, not the dev lane, so no dev-lane startup convergence ran
+  docker_cli: a shim that passes read verbs and refuses and logs every mutation, so the run rebuilt nothing
+  self_update: off
+  secret: generated for this run (openssl rand -hex 32), never printed
+requester: deploy_agent.auth.sign_envelope (the agent's own signer), published with rpk to onex.cmd.deploy.rebuild-requested.v1
+known_good:
+  correlation_id: f2a123fd-b464-46ee-9e7d-8dbdb8055ad2
+  requested_by: operator-manual
+  signature: signed with the instance's secret
+  published_at: "2026-11-29T14:46:33Z"
+  accepted: true
+  terminal_topic: onex.evt.deploy.rebuild-completed.v1
+  terminal_event_correlation_id: f2a123fd-b464-46ee-9e7d-8dbdb8055ad2
+  terminal_event_status: failed
+  terminal_event_completed_at: "2026-11-29T14:46:38Z"
+  seconds_from_publish_to_terminal_event: 5
+  failure_cause: compose_gen refused by the docker shim, as designed; preflight and git phases succeeded
+  docker_mutations_refused: 2
+known_bad:
+  - correlation_id: c91bf3b3-9c16-4f20-b190-c7ff1d18ca1f
+    signature: signed with a different secret
+    terminal_topic: onex.evt.deploy.rebuild-rejected.v1
+    rejection_reason: invalid_signature
+    accepted: false
+  - correlation_id: 1a2529c5-3c81-431f-89d7-1272adc3ca20
+    signature: absent
+    terminal_topic: onex.evt.deploy.rebuild-rejected.v1
+    rejection_reason: invalid_signature
+    accepted: false
+completed_topic_events_after_both_bad_requests: 1
+teardown:
+  agent_process_stopped: true
+  redpanda_container_removed: true
+  secrets_shredded: true
+  shared_dev_and_stability_agents_touched: false

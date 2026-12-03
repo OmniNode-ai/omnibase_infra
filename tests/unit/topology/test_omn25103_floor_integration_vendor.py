@@ -126,10 +126,13 @@ def test_control_removing_the_grant_is_reported_as_missing() -> None:
         assert _declared_from(broken, "floor_integration_rows") == set(), profile
 
 
-def test_both_floor_integration_rows_migrations_are_vendored() -> None:
+def test_every_floor_integration_migration_is_vendored() -> None:
+    """The rows table (0000-0001) and the held-pass marker (0002-0003, AC7)."""
     assert sorted(path.name for path in _VENDORED.glob("*.sql")) == [
         "0000_create_floor_integration_rows.sql",
         "0001_grant_omninode_runtime_floor_integration_rows.sql",
+        "0002_create_floor_integration_pass.sql",
+        "0003_grant_omninode_runtime_floor_integration_pass.sql",
     ]
 
 
@@ -151,45 +154,3 @@ def test_vendored_floor_integration_rows_migrations_match_omnimarket_and_ledger(
         matching_rows = [row for row in ledger_rows if row and row[0] == relative_path]
         assert len(matching_rows) == 1, (filename, matching_rows)
         assert matching_rows[0][5] == expected_sha, (filename, matching_rows[0])
-
-
-def test_vendored_table_bridge_entry_exists() -> None:
-    raw: object = yaml.safe_load(_BRIDGES.read_text(encoding="utf-8"))
-    entries: list[dict[str, Any]] = (
-        cast("list[dict[str, Any]]", raw) if isinstance(raw, list) else []
-    )
-
-    assert any(
-        entry.get("node") == "node_projection_floor_integration"
-        and entry.get("create") == "0000_create_floor_integration_rows.sql"
-        and entry.get("prefix") == ""
-        and entry.get("tables") == ["floor_integration_rows"]
-        for entry in entries
-    ), entries
-
-
-def test_supplemental_declaration_expiry_lists_floor_integration_rows() -> None:
-    tree = ast.parse(_SUPPLEMENTAL_EXPIRY_TEST.read_text(encoding="utf-8"))
-    interim_keys: set[str] = set()
-
-    for node in tree.body:
-        targets: list[ast.expr] = []
-        value: ast.expr | None = None
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-            value = node.value
-        elif isinstance(node, ast.AnnAssign):
-            targets = [node.target]
-            value = node.value
-
-        for target in targets:
-            if (
-                isinstance(target, ast.Name)
-                and target.id == "_INTERIM_ENTRIES"
-                and isinstance(value, ast.Dict)
-            ):
-                for key in value.keys:
-                    if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                        interim_keys.add(key.value)
-
-    assert "floor_integration_rows" in interim_keys

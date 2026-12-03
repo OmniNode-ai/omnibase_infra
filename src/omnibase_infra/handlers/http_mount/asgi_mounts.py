@@ -26,9 +26,11 @@ from collections.abc import (
     Awaitable,
     Callable,
     Iterable,
+    Mapping,
     MutableMapping,
 )
-from typing import Any, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 from aiohttp import hdrs, web
 
@@ -43,11 +45,25 @@ from omnibase_infra.handlers.http_mount.bounded_body import (
     decoded_chunks,
     replay,
 )
+from omnibase_infra.handlers.lazy_start_boot_split import (
+    StoreLazyStartDormant,
+    StoreLazyStartWaker,
+)
 from omnibase_infra.models.model_http_mount import ModelHttpMount
+from omnibase_infra.protocols.protocol_http_mount_prefix_resolver import (
+    ProtocolHttpMountPrefixResolver,
+)
 from omnibase_infra.runtime.auto_wiring.discovery import read_contract_yaml
 from omnibase_infra.runtime.auto_wiring.models.model_discovered_contract import (
     ModelDiscoveredContract,
 )
+from omnibase_infra.utils.util_error_sanitization import sanitize_error_message
+
+if TYPE_CHECKING:
+    from omnibase_core.container import ModelONEXContainer
+    from omnibase_infra.models.runtime.model_resolved_dependencies import (
+        ModelResolvedDependencies,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -136,39 +152,91 @@ class LifespanDriver:
         self._task = None
 
 
+def _names_http_mount(contract_path: Path) -> bool:
+    """Whether the contract text names ``http_mount`` (OMN-26430).
+
+    The kernel's manifest attach runs on the event loop thread, and parsing every
+    discovered contract there held the loop for 10.3 s on a 0.5 CPU boot. A
+    contract whose text never names the key cannot declare the block.
+    """
+    return "http_mount" in contract_path.read_text(encoding="utf-8")
+
+
 class AsgiMounts:
     """The set of ASGI applications a runtime serves for its contracts."""
 
-    def __init__(self) -> None:
+    def __init__(self, container: ModelONEXContainer | None = None) -> None:
+        self._container = container
+        self._resolved_mounts: dict[Path, ModelHttpMount] = {}
+        self._resolved_dependencies: dict[Path, ModelResolvedDependencies] = {}
         self._mounts: list[tuple[ModelHttpMount, _AsgiApp, LifespanDriver]] = []
         self._started = False
         self._attached = False
+        self._reserved: list[str] = []
+        self._dormant: dict[str, tuple[Path, ModelHttpMount]] = {}
+        """Dormant contract name to the mount it declares, served once it wakes (OMN-26316)."""
+        self._dormant_locks: dict[str, asyncio.Lock] = {}
+        self._dormant_index_task: asyncio.Task[None] | None = None
         self.failure = ""
         """Why the mounts failed to start; empty while none has failed."""
 
     @staticmethod
     def _failure(mount: ModelHttpMount, reason: str) -> RuntimeHostError:
+        target = mount.path_prefix or mount.path_prefix_dependency or mount.factory
         context = ModelInfraErrorContext.with_correlation(
             transport_type=EnumInfraTransportType.HTTP,
             operation="mount_http_app",
-            target_name=mount.path_prefix,
+            target_name=target,
         )
         return RuntimeHostError(
-            f"HTTP mount {mount.path_prefix} ({mount.factory}) failed: {reason}",
-            context=context,
+            f"HTTP mount {target} ({mount.factory}) failed: {reason}", context=context
         )
 
-    @staticmethod
-    def _build(mount: ModelHttpMount) -> _AsgiApp:
+    def _build(self, mount: ModelHttpMount, contract_path: Path) -> _AsgiApp:
         module_name, _, attribute = mount.factory.partition(":")
         try:
             factory = getattr(importlib.import_module(module_name), attribute)
+            if mount.inject_dependencies:
+                return self._bind_factory(factory, contract_path)
             app = factory()
         except Exception as exc:
-            raise AsgiMounts._failure(mount, f"factory raised {exc!r}") from exc
+            raise self._failure(mount, f"factory raised {exc!r}") from exc
         if not callable(app):
-            raise AsgiMounts._failure(mount, "factory did not return an ASGI app")
+            raise self._failure(mount, "factory did not return an ASGI app")
         return cast("_AsgiApp", app)
+
+    def _bind_factory(
+        self,
+        factory: Callable[[ModelResolvedDependencies], _AsgiApp],
+        contract_path: Path,
+    ) -> _AsgiApp:
+        from omnibase_infra.runtime.contract_dependency_resolver import (
+            ContractDependencyResolver,
+        )
+
+        if self._container is None:
+            raise ValueError(
+                "http_mount dependency injection requires a runtime container"
+            )
+        resolver = ContractDependencyResolver(self._container)
+        app: _AsgiApp | None = None
+
+        async def serve(
+            scope: _AsgiScope, receive: _AsgiReceive, send: _AsgiSend
+        ) -> None:
+            nonlocal app
+            if app is None:
+                if scope["type"] != "lifespan":
+                    raise RuntimeError("http_mount dependencies have not been resolved")
+                dependencies = self._resolved_dependencies.get(contract_path)
+                if dependencies is None:
+                    dependencies = await resolver.resolve_from_path(contract_path)
+                app = factory(dependencies)
+                if not callable(app):
+                    raise TypeError("factory did not return an ASGI app")
+            await app(scope, receive, send)
+
+        return serve
 
     @staticmethod
     def declared(
@@ -179,15 +247,21 @@ class AsgiMounts:
         Raises:
             ValueError: A contract declares a malformed ``http_mount`` block.
         """
-        blocks = (
-            ModelHttpMount.from_contract_block(
-                cast("dict[str, object]", read_contract_yaml(c.contract_path)).get(
-                    "http_mount"
-                )
+        return tuple(block for _, block in AsgiMounts._declarations(contracts))
+
+    @staticmethod
+    def _declarations(
+        contracts: Iterable[ModelDiscoveredContract],
+    ) -> Iterable[tuple[Path, ModelHttpMount]]:
+        for contract in contracts:
+            path = contract.contract_path
+            if not _names_http_mount(path):
+                continue
+            mount = ModelHttpMount.from_contract_block(
+                cast("dict[str, object]", read_contract_yaml(path)).get("http_mount")
             )
-            for c in contracts
-        )
-        return tuple(block for block in blocks if block is not None)
+            if mount is not None:
+                yield path, mount
 
     def prepare(
         self, contracts: Iterable[ModelDiscoveredContract], router: web.UrlDispatcher
@@ -207,7 +281,10 @@ class AsgiMounts:
                 another mount or a runtime route, or a factory fails.
         """
         try:
-            declared = self.declared(contracts)
+            declared = tuple(
+                (path, self._resolved_mounts.get(path, mount))
+                for path, mount in self._declarations(contracts)
+            )
         except ValueError as exc:
             raise RuntimeHostError(
                 f"malformed http_mount declaration: {exc}",
@@ -216,19 +293,116 @@ class AsgiMounts:
                     operation="mount_http_app",
                 ),
             ) from exc
-        reserved = [resource.canonical for resource in router.resources()]
-        for index, mount in enumerate(declared):
-            for other in declared[index + 1 :]:
-                if mount.covers(other.path_prefix) or other.covers(mount.path_prefix):
-                    raise self._failure(mount, f"overlaps mount {other.path_prefix}")
-            for path in reserved:
-                if mount.covers(path):
-                    raise self._failure(mount, f"would shadow runtime route {path}")
-        self._mounts = [
-            (m, app, LifespanDriver(app))
-            for m, app in ((m, self._build(m)) for m in declared)
-        ]
+        self._reserved = [resource.canonical for resource in router.resources()]
+        self._validate_mounts(declared, router)
+        prepared: list[tuple[ModelHttpMount, _AsgiApp, LifespanDriver]] = []
+        for path, mount in declared:
+            app = self._build(mount, path)
+            prepared.append((mount, app, LifespanDriver(app)))
+        self._mounts = prepared
         return bool(declared)
+
+    def _validate_mounts(
+        self,
+        declared: tuple[tuple[Path, ModelHttpMount], ...],
+        router: web.UrlDispatcher,
+    ) -> None:
+        """Validate the complete effective route set before constructing any app."""
+        reserved = [resource.canonical for resource in router.resources()]
+        for index, (_, mount) in enumerate(declared):
+            for _, other in declared[index + 1 :]:
+                if mount.covers(other.resolved_path_prefix) or other.covers(
+                    mount.resolved_path_prefix
+                ):
+                    raise self._failure(
+                        mount, f"overlaps mount {other.resolved_path_prefix}"
+                    )
+            for route_path in reserved:
+                if mount.covers(route_path):
+                    raise self._failure(
+                        mount, f"would shadow runtime route {route_path}"
+                    )
+
+    async def _resolve_mount(self, path: Path, mount: ModelHttpMount) -> ModelHttpMount:
+        if mount.path_prefix_dependency is None:
+            self._resolved_mounts[path] = mount
+            return mount
+        from omnibase_infra.runtime.contract_dependency_resolver import (
+            ContractDependencyResolver,
+        )
+
+        try:
+            if self._container is None:
+                raise ValueError("prefix dependency requires a runtime container")
+            dependencies = await ContractDependencyResolver(
+                self._container
+            ).resolve_from_path(path)
+            reader = dependencies.get(mount.path_prefix_dependency)
+            if not isinstance(reader, ProtocolHttpMountPrefixResolver):
+                raise TypeError(
+                    "prefix dependency does not implement its declared protocol"
+                )
+            prefix = await reader.resolve_path_prefix(path)
+            effective = ModelHttpMount.model_validate(
+                {
+                    **mount.model_dump(mode="json"),
+                    "path_prefix": prefix,
+                    "path_prefix_dependency": None,
+                }
+            )
+        except Exception as exc:
+            raise self._failure(mount, f"prefix dependency: {exc}") from exc
+        self._resolved_mounts[path] = effective
+        self._resolved_dependencies[path] = dependencies
+        return effective
+
+    async def _prepare_resolved(
+        self,
+        contracts: tuple[ModelDiscoveredContract, ...],
+        dormant: Mapping[str, ModelDiscoveredContract],
+        router: web.UrlDispatcher,
+    ) -> None:
+        """Resolve settings for both active and dormant mounts before publishing routes."""
+        try:
+            declarations = list(self._declarations(contracts))
+            for contract in dormant.values():
+                try:
+                    declarations.extend(self._declarations((contract,)))
+                except (OSError, ValueError):
+                    # Keep the existing dormant policy for malformed declarations:
+                    # index_dormant reports them and never routes them.
+                    logger.exception("Dormant HTTP mount declaration cannot be read")
+            resolved = tuple(
+                [
+                    (path, await self._resolve_mount(path, mount))
+                    for path, mount in declarations
+                ]
+            )
+            self._validate_mounts(resolved, router)
+            declared = self.prepare(contracts, router)
+            if dormant:
+                self.index_dormant(dormant)
+            if declared:
+                await self.start()
+            else:
+                self._started = True
+        except Exception as exc:
+            error = (
+                exc
+                if isinstance(exc, RuntimeHostError)
+                else RuntimeHostError(
+                    f"HTTP mount preparation failed: {exc}",
+                    context=ModelInfraErrorContext.with_correlation(
+                        transport_type=EnumInfraTransportType.HTTP,
+                        operation="mount_http_app",
+                    ),
+                )
+            )
+            self.failure = str(error)
+            await self.stop()
+            if error is exc:
+                raise
+            raise error from exc
 
     def attach(
         self, contracts: Iterable[ModelDiscoveredContract], router: web.UrlDispatcher
@@ -241,11 +415,146 @@ class AsgiMounts:
         """
         if self._attached:
             return None
+        contracts = tuple(contracts)
+        dormant = StoreLazyStartDormant.contracts()
+        needs_resolution = any(
+            "path_prefix_dependency" in c.contract_path.read_text(encoding="utf-8")
+            for c in (*contracts, *dormant.values())
+        )
+        if needs_resolution:
+            self._attached = True
+            return asyncio.get_running_loop().create_task(
+                self._prepare_resolved(contracts, dormant, router),
+                name="asgi-mounts-resolve-prefixes",
+            )
         declared = self.prepare(contracts, router)
         self._attached = True
-        return (
-            asyncio.get_running_loop().create_task(self.start()) if declared else None
+        if dormant:
+            self._dormant_index_task = asyncio.get_running_loop().create_task(
+                asyncio.to_thread(self.index_dormant, dormant),
+                name="asgi-mounts-index-dormant",
+            )
+        if not declared:
+            # Nothing of the boot set to start; a dormant mount may still wake.
+            self._started = True
+            return None
+        return asyncio.get_running_loop().create_task(self.start())
+
+    def index_dormant(self, contracts: Mapping[str, ModelDiscoveredContract]) -> None:
+        """Remember the mounts that dormant contracts declare (OMN-26316).
+
+        A lazy-start lane leaves a contract out of the boot manifest, so its
+        ``http_mount`` is not served and a request under its prefix would answer
+        404 without ever reaching the front door. The request that names such a
+        prefix wakes the contract and mounts it (`_wake_and_mount`). A
+        declaration that is malformed, or whose prefix overlaps a mount of the
+        boot set, another dormant mount or a runtime route, is dropped and
+        logged: it can never be served, and one contract's bad block never
+        takes a boot down.
+        """
+        indexed: dict[str, tuple[Path, ModelHttpMount]] = {}
+        for name, contract in contracts.items():
+            try:
+                if not _names_http_mount(contract.contract_path):
+                    continue
+                block = ModelHttpMount.from_contract_block(
+                    cast(
+                        "dict[str, object]", read_contract_yaml(contract.contract_path)
+                    ).get("http_mount")
+                )
+            except (OSError, ValueError):
+                logger.exception(
+                    "Dormant contract '%s' declares an http_mount that cannot be "
+                    "read; it will not wake on a request (OMN-26316)",
+                    name,
+                )
+                continue
+            if block is None:
+                continue
+            block = self._resolved_mounts.get(contract.contract_path, block)
+            if block.path_prefix is None:
+                logger.error(
+                    "Dormant HTTP mount prefix is unresolved; refusing its route"
+                )
+                continue
+            taken = [m for m, _, _ in self._mounts] + [m for _, m in indexed.values()]
+            if any(
+                block.covers(m.resolved_path_prefix)
+                or m.covers(block.resolved_path_prefix)
+                for m in taken
+            ) or any(block.covers(path) for path in self._reserved):
+                logger.error(
+                    "Dormant contract '%s' http_mount %s overlaps a mount or a "
+                    "runtime route; it will not wake on a request (OMN-26316)",
+                    name,
+                    block.resolved_path_prefix,
+                )
+                continue
+            indexed[name] = (contract.contract_path, block)
+        self._dormant = indexed
+        logger.info(
+            "HTTP mounts: %d dormant contract(s) declare a mount that wakes on its "
+            "first request (OMN-26316)",
+            len(indexed),
         )
+
+    async def _wake_and_mount(
+        self, name: str, path: Path, mount: ModelHttpMount
+    ) -> _AsgiApp:
+        """Wake the dormant contract that declares ``mount``, then serve its app.
+
+        One wake and one lifespan start per mount: concurrent requests wait on
+        the first. A failure leaves the mount dormant and unmounted, so the next
+        request wakes it again; it never sets `failure`, which takes the whole
+        server out of service.
+        """
+        async with self._dormant_locks.setdefault(name, asyncio.Lock()):
+            for live, app, _ in self._mounts:
+                if live.resolved_path_prefix == mount.resolved_path_prefix:
+                    return app
+            waker = StoreLazyStartWaker.waker()
+            if waker is None:
+                raise self._failure(mount, "the lazy-start ingress is not wired")
+            await waker(name)
+            app = self._build(mount, path)
+            lifespan = LifespanDriver(app)
+            try:
+                await lifespan.startup()
+            except Exception as exc:
+                await lifespan.shutdown()
+                raise self._failure(mount, f"lifespan startup: {exc}") from exc
+            self._mounts.append((mount, app, lifespan))
+            logger.info(
+                "HTTP mount started on its first request: %s -> %s (contract %s) "
+                "(OMN-26316)",
+                mount.resolved_path_prefix,
+                mount.factory,
+                name,
+            )
+            return app
+
+    async def _serve_dormant(
+        self, name: str, path: Path, mount: ModelHttpMount, request: web.Request
+    ) -> web.StreamResponse:
+        """Answer a request under a dormant contract's mount: wake, mount, serve."""
+        try:
+            app = await self._wake_and_mount(name, path, mount)
+        except TimeoutError:
+            return web.json_response(
+                {"status": "starting", "detail": f"contract {name} is starting"},
+                status=503,
+            )
+        except Exception as exc:
+            logger.exception(
+                "Dormant contract '%s' did not wake for a request on %s (OMN-26316)",
+                name,
+                mount.resolved_path_prefix,
+            )
+            return web.json_response(
+                {"status": "unavailable", "detail": sanitize_error_message(exc)},
+                status=503,
+            )
+        return await self._serve(app, request, mount.max_body_bytes)
 
     async def start(self) -> None:
         """Run every prepared mount's lifespan startup, or none.
@@ -265,7 +574,9 @@ class AsgiMounts:
                 await self.stop()
                 raise error from exc
             logger.info(
-                "HTTP mount started: %s -> %s", mount.path_prefix, mount.factory
+                "HTTP mount started: %s -> %s",
+                mount.resolved_path_prefix,
+                mount.factory,
             )
         self._started = True
 
@@ -276,6 +587,8 @@ class AsgiMounts:
         while self._mounts:
             _, _, lifespan = self._mounts.pop()
             await lifespan.shutdown()
+        self._resolved_mounts.clear()
+        self._resolved_dependencies.clear()
 
     @web.middleware
     async def middleware(
@@ -293,6 +606,10 @@ class AsgiMounts:
                 if not self._started:
                     return web.json_response({"status": "starting"}, status=503)
                 return await self._serve(app, request, mount.max_body_bytes)
+        if self._started:
+            for name, (path, mount) in self._dormant.items():
+                if mount.covers(request.path):
+                    return await self._serve_dormant(name, path, mount, request)
         try:
             coding = content_coding(request.headers.get(hdrs.CONTENT_ENCODING))
         except UnsupportedCodingError as exc:

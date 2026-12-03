@@ -1,0 +1,38 @@
+schema_version: 1.0.0
+ticket_id: OMN-19765
+title: A pinned in-process delegation exits 1 as an escalation when the local BYOK route substitutes the pinned house rung
+summary: omnibase_infra#4173 makes the delegate CLI's pin check treat a pin answered by the local BYOK route that substituted the pinned backend as honoured, while a real escalation to another rung or a substitution of a different backend still refuses. This contract records the acceptance-criterion binding a second lane accepted.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn19765-ac2-accepted-20261130t0545z:
+      - label: AC2
+        criterion_hash: f57650e1b6f7b39948aef4171106e0d0a1da6b00dc42ddf41f36bcddc5a4dcbc
+        proposed_by: lane=dod-closeout-bind-2026-11-30T0545Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-11-30T0545Z-c0
+requirements:
+  - id: req-omn-19765-criteria
+    statement: The ticket's labelled acceptance criteria.
+    acceptance:
+      - id: AC2
+        statement: 'AC2: the labelled criterion of the same name on the ticket; its recorded criterion_hash and lane acceptance are retained in context.ac_binding_provenance.'
+evidence_requirements:
+  - kind: tests
+    description: 'AC2: the pin check honours a BYOK substitution of the pinned backend and still refuses a real escalation and a substitution of a different backend. Fails against the pre-fix pin check at the parent of omnibase_infra#4173.'
+    command: uv run pytest tests/unit/cli/test_delegate_backend_pin_omn19124.py::TestAc2PinHonoursTheLocalByokSubstitution -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn19765-ac2-accepted-20261130t0545z
+    description: 'AC2: the pin check honours a BYOK substitution of the pinned backend and still refuses a real escalation and a substitution of a different backend. Fails against the pre-fix pin check at the parent of omnibase_infra#4173.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/cli/test_delegate_backend_pin_omn19124.py::TestAc2PinHonoursTheLocalByokSubstitution -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC2
