@@ -1,0 +1,34 @@
+schema_version: "1.0.0"
+ticket_id: OMN-15796
+title: "Runtime image carries no bundled npm, so the dev candidate delivery trivy scan passes"
+summary: >-
+  The dev candidate build failed its trivy scan on node-tar 7.5.21 (CVE-2026-140230, fixed 8.0.0) inside the npm bundle at usr/lib/node_modules/npm. docker/Dockerfile.runtime now deletes npm after the codex and claude CLIs are installed instead of patching its bundled packages one CVE at a time. No ignore entry and no wider scan.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn15796-no-bundled-npm
+    statement: "The runtime image ships no npm bundle for the scan to flag."
+    acceptance:
+      - id: "AC15796001"
+        statement: >-
+          AC15796001: docker/Dockerfile.runtime removes npm after the CLI install and keeps codex and claude -- falsifier: the guard test finds npm pack, npm install -g npm@, or no npm removal after the CLI install
+evidence_requirements:
+  - kind: tests
+    description: "Dockerfile.runtime deletes npm after the CLI install"
+    command: "uv run --frozen pytest tests/scripts/test_dockerfile_runtime_no_bundled_npm_omn15796.py -q -n 0 --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn15796-no-bundled-npm
+    description: >-
+      The Dockerfile guard passes: no pack-over-bundle step, npm removed after the CLI install, build asserts npm absent and codex and claude on PATH.
+    source: manual
+    binds_ac:
+      - AC15796001
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/scripts/test_dockerfile_runtime_no_bundled_npm_omn15796.py -q -n 0 --no-cov"
+        cwd: "."
