@@ -1951,5 +1951,5 @@ dod_evidence:
       - AC1
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_dependency_pins_wired_omn22360.py tests/ci/test_contract_retired_labels_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
+        check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py tests/ci/test_dependency_pins_wired_omn22360.py tests/ci/test_contract_retired_labels_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
