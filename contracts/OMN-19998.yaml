@@ -119,6 +119,53 @@ requirements:
     statement: The pre-merge pool prover's image build for an isolated member passes the pre-PR slot first-party audit context the tree under test declares, so the runtime image audit no longer refuses the unmerged target built from a branch, and the prover stages the siblings at dev-merge tags for an infra proof as for every other, so lab proofs stop reading INCONCLUSIVE at the image audit.
   - id: req-omn19998-pool-proof-log-kept
     statement: A pool proof reads its build logs back over its transport before the teardown phase removes the work directory, keeps them in a directory beside the pr-head receipts that the receipt's stack_built evidence names, and prints the failing build step instead of the last four log lines, so a proof that ends INCONCLUSIVE leaves its cause readable; two INCONCLUSIVE proofs in a row for one repository write one lab-proof-alarm STATUS row naming the repository and both proof ids, and an INCONCLUSIVE after a PASS, or two INCONCLUSIVE proofs of different repositories, write none.
+  - id: req-omn19998-dev-service-install
+    statement: The dev-lane branch install can declare a compose service by a pinned branch compose file, which the deploy agent starts with docker compose up of that one service when it has no running container, re-applies after every recreate until the record expires, and removes on expiry, with the same expiry bound, hash pinning and audit as a file record.
+    acceptance:
+      - id: AC51
+        statement: 'AC51: a service record keeps the compose file by sha256, apply runs only compose up of that one service over the lane files with the pinned file in place of its twin, reapplies after a recreate, refuses a corrupt stored copy, and expiry removes the service and drops the record only when the removal worked -- falsifier: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-exempt-lapse-2026-12-01
+    statement: A subscribe-wiring exemption dated 2026-12-01 is resolved by naming the publisher read from its own source, never by moving the date. The runtime publisher inventory declares each topic whose publisher was found, the Pattern B routes are re-derived from the live contracts, and no allowlist entry remains whose topic already has a declared publisher.
+    acceptance:
+      - id: AC52
+        statement: 'AC52: no allowlist entry is redundant and every Pattern B route in the runtime inventory is still a discovered local-ingress route on its topic -- falsifier: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"'
+  - id: req-omn19998-h051-ephemeral-pool
+    statement: 'Operator consent 2026-11-30T20:07:06Z item (3): the h051 general pool is declared as throwaway runners under the persistent pool''s own labels, and deploy-runners.sh stands a real pool up in that shape with --ephemeral, so routing is unchanged and no job folder outlives its job.'
+    acceptance:
+      - id: AC53
+        statement: 'AC53: the h051 ephemeral compose carries the persistent pool''s RUNNER_LABELS, limits and image, registers every runner ephemeral with no _work or credential mount and no in-place restart, and deploy-runners.sh --ephemeral targets its <prefix>-eph-N services while the persistent mode stays unchanged -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-dev-agent-branch-install
+    statement: The dev deploy agent loads a named pull request head once, on a signed command on its existing command topic, so a change to the agent's own code can be read live before its merge. The agent self-updates onto the head at the job boundary, records the sha it loaded, and returns to its declared ref at the first job boundary after the load, on a release command, or when the time limit passes. Dev only.
+    acceptance:
+      - id: AC54
+        statement: 'AC54: a signed code_ref_pin command writes a one-shot pin and self-updates at the boundary, a loaded one-shot pin is spent at the next job boundary, a release command or the time limit returns the agent to its declared ref, and a prod lane, an unsigned command or a busy agent writes no pin -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_command_omn19998.py -q'
+  - id: req-omn19998-textual-floor
+    statement: 'The dispatch and workspace venvs are built from uv.lock and omnimarket installs on top with no dependencies, so the locked textual runs the onex setup screen; the declared floor and the lock move to textual 8.2.5, the lowest release on which the omnimarket setup screen tests pass (0.89.1 through 8.2.4 fail).'
+    acceptance:
+      - id: AC55
+        statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-ledger-proof-workspace-root
+    statement: The dev deploy agent's post-roll work-ledger proof runs scripts/onex with the workspace root bound, so a build worktree under deploy-build does not stand in for the workspace that holds the dispatch venv.
+  - id: req-omn19998-stability-sasl-store-from-overlay
+    statement: 'Operator RULING 2026-11-29T00:24:56Z (settings live in the store; an overlay only bootstraps where the store is): a stability deploy job addresses the broker SASL store from the overlay home''s runtime_lane_env env for the stability lane, not from the deploy host''s operator env file, so stability deploy jobs stop failing at compose_gen with STABILITY_SASL_RENDER_FAILED.'
+    acceptance:
+      - id: AC56
+        statement: 'AC56: render_missing passes the overlay home''s stability lane store location to the store builder over an operator env that holds only the write identity, and refuses any other key in that lane env -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-contract-change-selects-ci-tests
+    statement: 'A pull request that changes a contracts/ file selects the tests/ci modules that name that contract, at file grain, the way a changed script already selects the tests that name it; omnibase_infra#6453 at head 0a4dd13e5 changed contracts/OMN-19998.yaml and its selection omitted tests/ci/test_contract_retired_labels_omn19998.py.'
+    acceptance:
+      - id: AC57
+        statement: 'AC57: the selector run over the changed files of omnibase_infra#6453 at head 0a4dd13e5 selects tests/ci/test_contract_retired_labels_omn19998.py, and a changed contracts/ file selects no module that does not name its path or its repo-unique basename -- falsifier: uv run pytest tests/unit/scripts/ci/test_contract_reference_selection_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-uv-no-sync-units
+    statement: A deploy unit that runs uv against a shared venv passes --no-sync, so a timer tick never rewrites the venv another reader is importing from (onex-shadow-review.service rewrote the omnimarket venv at 2026-11-30 19:00:43 with "Uninstalled 1 package / Installed 1 package"). The venv is built only by the declared reconcile.
+    acceptance:
+      - id: AC58
+        statement: 'AC58: every uv run in a deploy/**/*.service unit carries --no-sync, including the shadow-review and rung-eval units -- falsifier: uv run pytest tests/unit/scripts/test_deploy_units_uv_no_sync_omn19998.py -q -n 0 --no-cov'
+  - id: req-omn19998-dev-overlay-store-default-clone
+    statement: 'The scheduled delegation check probe on h201 failed C13 C14 C15 C16 C28 C29 C30 at 14:35Z and 15:35Z on 2026-12-01 (published, never routed) after passing at 13:35Z: the dev runtime logged "no call budget declared for task class document in the code budget overlay node_delegation_code_budget_compute" for every healthy run because /etc/onex/skill-overlays-store was an empty folder, since the dev agent builds in deploy-build/omnibase_infra (OMN-26724) whose compose default store mount holds no overlay clone. A dev job with no overlay revision names the declared overlay clone folder as the store root.'
+    acceptance:
+      - id: AC60
+        statement: 'AC60: an empty overlay_ref names the DEPLOY_AGENT_OVERLAY_HOME_CLONE overlay folder as the dev store root, clears a rendered revision to that folder, and leaves a root set another way alone -- falsifier: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overlay_store_default_clone_omn19998.py -q -p no:cacheprovider'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -222,6 +269,15 @@ evidence_requirements:
   - kind: tests
     description: The proof-log tests run the driver's real read-back command in a real shell against a work directory that the fake host's teardown phase removes, and read the full build log back at the path the receipt's stack_built evidence names; a failed build prints its failing step; two INCONCLUSIVE proofs in a row for one repository write the alarm row, an INCONCLUSIVE after a PASS or for another repository writes none.
     command: uv run pytest tests/unit/scripts/test_prepr_pool_proof_logs_omn19998.py -q -n 0 --no-cov
+  - kind: tests
+    description: The service-install tests run the real handler over a fake Docker that creates the service container on compose up and removes it on rm; they fail on the merge base, which has no service record.
+    command: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov
+  - kind: tests
+    description: The redundancy test empties both allowlists and checks every live entry still needs its exemption; the route tests re-derive each Pattern B route from the live contracts. Both fail on the merge base, which holds three redundant entries and keeps the route claims in a dated allowlist.
+    command: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"
+  - kind: tests
+    description: The ephemeral pool tests compare the new compose with the persistent pool's labels and limits and run the installer in dry-run with and without --ephemeral; they fail on the merge base, which has no ephemeral compose and no --ephemeral flag.
+    command: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
@@ -1502,3 +1558,204 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1
+  - id: dod-omn19998-register-state-dir-agent-read
+    description: A branch-install register writes only to the store the deploy agent reads, resolved from the agent's declared DEPLOY_AGENT_STATE_DIR. A register naming jobs-dev/branch-installs, its double-nested form or the legacy jobs store is refused with the right path named and writes nothing; the agent's own state dir, or none, registers there. The refused cases fail at the merge base, whose register wrote the record wherever it was told.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_lane_branch_install_state_dir_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-dev-service-install
+    description: The dev-lane branch install declares a compose service by a pinned compose file and the agent starts, re-applies and expires it. The tests fail on the merge base, which has no register_service.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC51
+  - id: dod-omn19998-exempt-lapse-2026-12-01
+    description: The subscribe-wiring allowlists hold no entry whose topic already has a declared publisher, and the Pattern B route claims are checked against the live contracts rather than a date. The redundancy test fails on the merge base, which holds three such entries.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-cli-node-first-subscribe
+    description: Command topics that cli_node publishes are declared in the runtime inventory with a test that each is its node's first subscribe topic; the ledger-query command, a second subscribe topic that is never published, is retired from the node contract and the generated enum; the kernel subscribes the topic the core mixin publishes for contract deregistration. The claim tests and the kernel test fail on the merge base, which holds no cli_node inventory and subscribes the platform string.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py tests/unit/runtime/test_contract_deregistered_topic_omn19998.py -q -n 0 --no-cov -k "CliNodeFirstSubscribe or deregistered or mixin"
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-reducer-archetype
+    description: The contract registry reducer declares descriptor.node_archetype so the core no-I/O hook accepts an edit of its contract, drops the platform deregistration subscription that nothing publishes, and its router dispatches the topic the core mixin publishes. The tests fail on the merge base, whose contract declares no archetype, still subscribes the platform topic, and whose router returns no event type for the mixin topic.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_contract_deregistered_topic_omn19998.py -q -n 0 --no-cov -k "router_dispatches or archetype"
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-last-three
+    description: The last three 2026-12-01 allowlist entries are resolved on evidence. The nightly-promotion and runtime-deployment-proof subscriptions are retired from node_ledger_projection_compute because no repository read publishes either, and the steel_onslaught terminal topic is declared in topics.yaml with its publisher. The tests fail on the merge base, whose ledger projection contract still subscribes both retired topics and whose topics.yaml does not declare the steel topic.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_retired_subscriptions_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-deregistered-provision
+    description: The kernel creates the four-segment deregistration topic the core mixin publishes before it subscribes to it, because the contract-first provisioner skips four-segment topics and the unprovisioned consumer start timed out and crash-looped the runtime. The test fails on the merge base, whose kernel subscribes without creating the topic.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_contract_deregistered_provisioning_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-exempt-lapse-consequential-tests
+    description: The ledger write node routes its append and query handlers by payload type on the one subscribe topic so a query payload no longer reaches the append handler and an append payload no longer reaches the query handler, the two boot topic baselines carry the lowered counts after the retired topics, the projection source-topic check names the one core-owned deregistration topic exactly, and the contract label test declares AC52. The dispatch seam test fails on the previous head, where operation_match sent the append payload to the query handler.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_ledger_write_effect_dispatch_seam.py tests/integration/test_projection_contract_registry_integration.py tests/unit/event_bus/test_topic_boot_baseline_omn21288.py tests/unit/event_bus/test_boot_topic_baseline_omn22166.py tests/ci/test_contract_retired_labels_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-verify-label-infisical-identity
+    description: Every runner carrying the omnibase-verify label passes the four INFISICAL_* names, so the chain canary job has a stability identity on whichever verify host it lands. The test fails on the merge base for the four services in the four verify compose files (air, mini, studio, verify-runner) that pass none of them, and the twelve lines with a literal runner-home path in those files now use the runner-home variable the other compose files use.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_verify_label_infisical_identity_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-host-row-declares-compose-svc
+    description: deploy-runners.sh reads the compose file and the compose service prefix from the runner host row and falls back to the names it derives from the runner name prefix. The verify host row declares service prefix verify-runner, so a dry run of the host deploy names the service verify-runner-1 while the runner keeps its registered name. The test fails on the merge base script, which names the service after the runner prefix.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_deploy_runners_declared_compose_service_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-roll-reads-declared-compose-svc
+    description: The runner image roll reads the compose file and compose service prefix from the same runner host row deploy-runners.sh reads, so a rolling dry run of the verify host with only the verify runner plans that runner instead of refusing that the compose services disagree with the declared pool. The test fails on the previous head, whose roll required service names equal to the runner names, and a compose with a foreign service name is still refused.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_runner_image_roll_declared_service_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-roll-syncs-and-survives-rename
+    description: The secondary rolling path syncs the declared Compose file and the hooks it mounts to the host before it reads the host's Compose, stages build inputs as one tar stream with a presence check and returns the build's own last lines with a nonzero exit, and sets the previous container aside by rename at the recreate (restoring it if the up fails) and removes it only after the new container reads back online. A dry run names the files it would sync. The test fails on the previous head, which synced nothing, refused a container carrying the pre-rename service label, and reported only the exit code.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_runner_image_roll_sync_rename_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-h051-ephemeral-pool
+    description: The h051 ephemeral pool compose keeps the persistent pool's labels and limits, registers one-job runners with no persistent job folder, and deploy-runners.sh --ephemeral targets them. The tests fail on the merge base, which has neither the compose nor the flag.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC53
+  - id: dod-omn19998-stability-follow-keeps-dev-window
+    description: The stability follow no longer asks the dev recreate window, so a stability-lane rebuild does not spend the dev runtime's hourly window. On 2026-11-30 the follow spent the 20:00Z window at 20:00:21Z, failed on its operator env, and the dev merge build of b2ee7ddc8bf4 read window_spent at 20:03:39Z and waited for 21:00Z. The new test fails on the merge base, where the dev merge build reads window_spent after the follow ran.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_stability_follow_dev_window_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-dev-agent-branch-install
+    description: A signed code_ref_pin command on the dev deploy agent's command topic loads a named PR head once over a real git clone, records the loaded sha, and returns to dev at the next job boundary; a release command and the time limit also return it; prod, unsigned and busy commands write no pin. The tests fail on the merge base, whose pin model has no one_shot or loaded_sha and whose consumer has no pin command.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_command_omn19998.py -q -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC54
+  - id: dod-omn19998-textual-floor
+    description: The textual floor in pyproject and the textual lock are at 8.2.5, the lowest release on which tests/unit/nodes/node_onex_setup_effect passes in omnimarket (lab host h053, 2026-12-01). The new test fails on the merge base, which declares textual>=0.89.0 and locks 0.89.1.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC55
+  - id: dod-omn19998-ledger-proof-workspace-root
+    description: The post-roll ledger proof names the workspace root through OMNIBASE_PATH; the same test reproduces the recorded refusal of dev job 251d9328 (exit 2, reconcile of deploy-build) when the wrapper runs from the build worktree without it. The proof-command test fails on the merge base, which passes no workspace root.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_handler_dev_boot_guard_ledger_proof_workspace_root_omn19998.py -q -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-stability-sasl-store-from-overlay
+    description: The recorded stability deploy failures (2026-11-30T20:00:22Z, 23:48:54Z, 2026-12-01T00:17:40Z, 01:13:44Z) had an operator env with the write identity and no store location while the overlay home declared it. The tests build that operator env and an overlay clone at origin/main and fail on the merge base, where the store builder gets no location.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py scripts/deploy-agent/tests/unit/test_stability_sasl_env_compose_omn24562.py -q -n 0 --no-cov
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_stability_sasl_store_location_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC56
+  - id: dod-omn19998-contract-change-selects-ci-tests
+    description: The test selector scans for tests that name a changed contracts/ file, so the replay of omnibase_infra#6453 at head 0a4dd13e5 selects tests/ci/test_contract_retired_labels_omn19998.py. The new test fails on the merge base, whose selection for that replay omits the module.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/ci/test_contract_reference_selection_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC57
+  - id: dod-omn19998-uv-no-sync-units
+    description: Every uv run in a deploy unit carries --no-sync. The new test fails on the merge base, where the shadow-review and rung-eval units run uv run --frozen without it, and passes with the flag; two positive controls show the scan sees both units and flags a bad one.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_deploy_units_uv_no_sync_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC58
+  - id: dod-omn19998-dev-overlay-store-default-clone
+    description: The recorded dev state (store root empty, no budget overlay, probe runs published) is the first test; an empty overlay_ref now names the overlay clone folder. The behaviour tests fail on the merge base, where an empty overlay_ref names no store root.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overlay_store_default_clone_omn19998.py scripts/deploy-agent/tests/unit/test_overlay_revision_omn24216.py scripts/deploy-agent/tests/unit/test_overlay_ref_declaration_omn24216.py -q -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC60
+  - id: dod-omn19998-integration-proof-overlay-default
+    description: The real apply with the real node contract declaration, over a real folder tree, names the overlay clone folder as the store root for an empty overlay_ref and leaves a root set another way alone.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_overlay_store_default_clone_integration_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC60

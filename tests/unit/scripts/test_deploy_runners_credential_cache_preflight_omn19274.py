@@ -141,7 +141,8 @@ def _run_helpers(
     env = dict(os.environ)
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     env["RUNNER_HOST"] = "fake-host.invalid"
-    env["RUNNER_HOST_DIR"] = "/home/fake/.omnibase/runners"
+    env["COMPOSE_SERVICE_PREFIX"] = "omninode-runner"
+    env["RUNNER_HOST_DIR"] = str(fake_bin.parent / "runners-home")
     script = f"set -euo pipefail\n{helper_functions}\n{call}\n"
     return subprocess.run(
         ["bash", "-c", script],

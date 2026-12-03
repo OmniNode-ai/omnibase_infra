@@ -564,6 +564,8 @@ def test_tenant_fold_required_names_match_its_manifest() -> None:
             "DEV_RUNTIME_MAIN_STORE_SECRET_RESOLVER_CONFIG_JSON",
             # OMN-24854: the config/lab folder the folded main mounts for the ledger source.
             "ONEX_LANE_DECLARATION_DIR",
+            # OMN-26725: the registry root the folded main mounts the product clones from.
+            "ONEX_PRODUCT_CLONE_ROOT",
         }
     )
     assert "docker-compose.dev-tenant-fold.yml" in _REFRESH_DEV_LANE.read_text()

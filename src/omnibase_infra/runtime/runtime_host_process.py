@@ -60,6 +60,10 @@ from uuid import UUID, uuid4
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from omnibase_core.constants import (
+    TOPIC_SUFFIX_CONTRACT_DEREGISTERED,
+    TOPIC_SUFFIX_CONTRACT_REGISTERED,
+)
 from omnibase_core.models.dispatch.model_dispatch_bus_command import (
     ModelDispatchBusCommand,
 )
@@ -107,6 +111,7 @@ from omnibase_infra.models.dispatch.model_dispatch_result import ModelDispatchRe
 from omnibase_infra.models.model_contract_hotload_config import (
     ModelContractHotloadConfig,
 )
+from omnibase_infra.models.node_announce.model_boot_clock import ModelBootClock
 from omnibase_infra.models.runtime import ModelRuntimeNodeSelection
 from omnibase_infra.models.runtime.model_resolved_dependencies import (
     ModelResolvedDependencies,
@@ -120,10 +125,6 @@ from omnibase_infra.runtime.constants_security import (
 )
 from omnibase_infra.runtime.contract_dependency_resolver import (
     ContractDependencyResolver,
-)
-from omnibase_infra.runtime.contract_registration_event_router import (
-    TOPIC_SUFFIX_CONTRACT_DEREGISTERED,
-    TOPIC_SUFFIX_CONTRACT_REGISTERED,
 )
 from omnibase_infra.runtime.contract_terminal_events import resolve_terminal_retryable
 from omnibase_infra.runtime.dependency_materializer import DependencyMaterializer
@@ -239,6 +240,7 @@ if TYPE_CHECKING:
 from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
     ProtocolEventBusSubscriber,
 )
+from omnibase_infra.handlers import handler_runtime_loop_lag_sampler as loop_lag
 from omnibase_infra.models.errors import ModelHandlerValidationError
 from omnibase_infra.models.handlers import (
     LiteralHandlerKind,
@@ -1389,6 +1391,7 @@ class RuntimeHostProcess:
         self._is_starting: bool = False
         self._startup_task: asyncio.Task[None] | None = None
         self._shutdown_requested: asyncio.Event = asyncio.Event()
+        self._loop_reading = loop_lag.RuntimeLoopReadingPublisher()
 
         # Subscription handle (callable to unsubscribe)
         self._subscription: Callable[[], Awaitable[None]] | None = None
@@ -2135,9 +2138,8 @@ class RuntimeHostProcess:
         # Step 4.5: Initialize idempotency store if configured (OMN-945)
         await self._initialize_idempotency_store()
 
-        # Step 4.6: Initialize gateway if configured (OMN-1899)
-        # Gateway provides envelope signing, validation, and policy enforcement.
-        # Non-fatal - system operates without gateway if initialization fails.
+        # Step 4.6: Initialize gateway if configured (OMN-1899): envelope signing,
+        # validation and policy enforcement. Non-fatal without it.
         await self._initialize_gateway_from_config()
 
         # Step 5: Subscribe to input topic (legacy direct path)
@@ -2171,7 +2173,7 @@ class RuntimeHostProcess:
             await self._batch_publisher.start()
 
         # Step 5.75: Start local runtime ingress once dispatch routing is ready.
-        await self._start_local_ingress()
+        await ModelBootClock.run("local_ingress_start", self._start_local_ingress())
         try:
             await self._start_pattern_b_broker()
         except Exception:
@@ -2199,6 +2201,10 @@ class RuntimeHostProcess:
         except Exception:
             self._is_running = False
             raise
+
+        await self._loop_reading.start(
+            self._event_bus, self._node_identity, self._get_or_create_container()
+        )
 
         logger.info(
             "RuntimeHostProcess started successfully",
@@ -2280,6 +2286,7 @@ class RuntimeHostProcess:
             self._is_starting = False
 
         logger.info("Stopping RuntimeHostProcess")
+        await self._loop_reading.stop()
 
         # Stop local ingress first so new host-local work cannot enter while
         # the runtime drains and shuts down.
@@ -2432,8 +2439,7 @@ class RuntimeHostProcess:
                     "Error closing materialized resources",
                     extra={"error": str(e)},
                 )
-            self._dependency_materializer = None
-            self._materialized_resources = None
+            self._dependency_materializer = self._materialized_resources = None
 
         # Step 2.4.5: Stop heartbeat task if introspection was started (OMN-1930)
         # Must be called before closing event bus to avoid publish attempts on closed bus.
@@ -2509,8 +2515,8 @@ class RuntimeHostProcess:
             self._local_ingress_config.package_names
         )
         self._local_ingress_active_packages = package_names
-        self._local_ingress_routes = discover_runtime_local_ingress_routes(
-            package_names
+        self._local_ingress_routes = await asyncio.to_thread(
+            discover_runtime_local_ingress_routes, package_names
         )
         self._local_ingress_dispatch_result_applier = (
             await self._resolve_dispatch_result_applier_from_container()
@@ -2566,6 +2572,8 @@ class RuntimeHostProcess:
         Returns None for an in-memory bus (no admin client, nothing to
         provision) and for a Kafka bus with no bootstrap servers configured.
         """
+        # Slow and synchronous (walks every contract): coroutines must call it
+        # via asyncio.to_thread or the boot loop-hold check fails (OMN-25728).
         event_bus = getattr(self, "_event_bus", None)
         bootstrap = (
             # Why: Control flow narrows this union at runtime before the attribute access.
@@ -2612,7 +2620,7 @@ class RuntimeHostProcess:
         fault, not an ephemeral-lane cold start.
         """
         try:
-            provisioner = self._build_kafka_topic_provisioner()
+            provisioner = await asyncio.to_thread(self._build_kafka_topic_provisioner)
         except Exception:  # noqa: BLE001 — boundary: must not add a new boot failure
             logger.warning(
                 "Pattern B command topic provisioner could not be built for %s "
@@ -3947,9 +3955,9 @@ class RuntimeHostProcess:
             # Provision new contract's topics before subscribing (OMN-11242).
             # Best-effort: failure logs a warning but never blocks materialization.
             try:
-                _provisioner = self._build_kafka_topic_provisioner()
+                _prov = await asyncio.to_thread(self._build_kafka_topic_provisioner)
             except Exception:  # noqa: BLE001 — boundary: best-effort, never blocks
-                _provisioner = None
+                _prov = None
                 logger.warning(
                     "Topic pre-provisioning failed for live contract (non-blocking): "
                     "node=%s topics=%s",
@@ -3957,10 +3965,10 @@ class RuntimeHostProcess:
                     subcontract.subscribe_topics,
                     exc_info=True,
                 )
-            if _provisioner is not None:
+            if _prov is not None:
                 for _topic in subcontract.subscribe_topics:
                     try:
-                        await _provisioner.ensure_topic_exists(topic_name=_topic)
+                        await _prov.ensure_topic_exists(topic_name=_topic)
                     except TopicReplicationPolicyError:
                         # OMN-15395: durability violations are fail-closed
                         # and must escape this best-effort boundary.
@@ -4711,29 +4719,6 @@ class RuntimeHostProcess:
             await self._handle_execution_error(
                 e, handler_type, operation, correlation_id
             )
-
-    async def _publish_response(self, envelope: dict[str, object], topic: str) -> None:
-        """Publish a response envelope, optionally through the batch publisher (OMN-478).
-
-        When batch publishing is enabled and running, responses are enqueued
-        into the batch publisher's buffer for deferred batch publishing.
-        When disabled or not running, responses are published immediately
-        via _publish_envelope_safe.
-
-        Error responses and system responses bypass the batch publisher
-        and are always published immediately to maintain low latency for
-        error reporting.
-
-        Args:
-            envelope: The response envelope to publish.
-            topic: Target topic to publish to.
-        """
-        if self._batch_publisher is not None and self._batch_publisher.is_running:
-            # Serialize envelope before enqueuing to match _publish_envelope_safe behavior
-            json_safe_envelope = self._serialize_envelope(envelope)
-            await self._batch_publisher.enqueue(json_safe_envelope)
-        else:
-            await self._publish_envelope_safe(envelope, topic)
 
     async def _publish_handler_response(
         self,

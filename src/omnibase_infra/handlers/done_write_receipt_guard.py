@@ -31,6 +31,7 @@ import importlib
 import importlib.resources
 import json
 import logging
+import os
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Mapping
@@ -178,6 +179,11 @@ DEFAULT_DOD_VERIFY_TIMEOUT_SECONDS = TIMEOUTS.done_write_verify_seconds
 #: tail, so an over-long text keeps its last characters, with the omitted count
 #: stated at the head (OMN-25667).
 MAX_VERIFIER_ERROR_CHARS = 4000
+#: omnimarket truncates a refusal cause at this length, so the failing check
+#: has to sit inside it (OMN-26725).
+MAX_REFUSAL_REASON_CHARS = 300
+#: Per-check statuses a refusal names, as ``EnumEvidenceCheckStatus`` spells them.
+_NOT_PASSING_CHECK_STATUSES = frozenset({"failed", "skipped"})
 
 # Injectable runner signature (the real one execs the dispatch venv's `onex`;
 # tests inject fakes with the same shape).
@@ -208,17 +214,25 @@ def dod_verify_argv(
     ``FAILED ... Canonical venv is IMPURE``, ``behavior_proving=0``, without
     a single test having executed.
 
-    Dispatching through ``sys.executable``'s sibling ``onex`` makes the
-    verifier's environment a property of how the SWEEP was composed rather
-    than of where it happens to be standing. The dispatch venv can then carry
-    the co-installed omnimarket while the product clone's venv stays pure and
-    the behaviour checks actually run. It is also strictly more determinate
-    for the existing local path, where both resolved to the same venv anyway.
+    Dispatching through ``sys.executable`` itself makes the verifier's
+    environment a property of how the SWEEP was composed rather than of where
+    it happens to be standing. The dispatch venv can then carry the
+    co-installed omnimarket while the product clone's venv stays pure and the
+    behaviour checks actually run. It is also strictly more determinate for
+    the existing local path, where both resolved to the same venv anyway.
 
-    A missing sibling ``onex`` raises ``FileNotFoundError`` at exec time,
-    which the caller already converts into a named per-ticket error; the
-    sweep job additionally asserts the binary resolves before any ticket is
-    scanned, so the loud failure comes first.
+    OMN-25070. The ``onex`` launcher moves out of omnibase-core into the
+    customer package omninode-onex, so a runtime or dispatch venv that carries
+    omnibase-core alone has no ``onex`` beside its interpreter. The argv
+    therefore runs omnibase-core's own CLI module, ``sys.executable -m
+    omnibase_core.cli.cli_commands``, the same form the sweep workflow uses,
+    and needs no launcher file.
+
+    A venv without omnibase-core fails the import at exec time with a non-zero
+    exit, which the caller already converts into a named per-ticket error; the
+    sweep job's "Compose the dispatch venv" step additionally imports the
+    module in the dispatch venv and fails before any ticket is scanned, so the
+    loud failure comes first.
 
     OMN-25667. ``onex skill`` writes its input payload under ``--state-root``,
     whose default is the cwd-relative ``.onex_state``. The runtime's cwd is
@@ -228,7 +242,9 @@ def dod_verify_argv(
     CLI default applies, as before.
     """
     return [
-        str(Path(sys.executable).parent / "onex"),
+        sys.executable,
+        "-m",
+        "omnibase_core.cli.cli_commands",
         "skill",
         "dod_verify",
         ticket_id,
@@ -270,15 +286,84 @@ async def reap_timed_out_process(proc: asyncio.subprocess.Process) -> None:
         )
 
 
+def materialised_product_clone(contract_root: str, registry_root: str) -> str:
+    """The full product clone beside ``OMNI_HOME`` for a contract-reading root, or ``""``.
+
+    OMN-26650. The hosted sweep reads contracts from a sparse, contracts-only
+    clone (``contract-roots/<repo>``: ``git sparse-checkout set contracts``,
+    which in cone mode keeps the repository's root files such as ``conftest.py``
+    and ``pyproject.toml`` and nothing else). The verifier anchors a relative
+    check ``cwd`` at the repository that owns the contract file, so a contract
+    that says ``cwd: .`` ran ``uv run pytest`` inside that sparse tree: pytest
+    loaded the root ``conftest.py``, which imports ``scripts.hooks...``, and
+    died with ``ModuleNotFoundError: No module named 'scripts'`` (exit 4, no
+    test collected) on every such check. The checks' own code lives in the
+    clone the workflow materialises at ``${OMNI_HOME}/<repo>``; that is the
+    tree a relative ``cwd`` has to mean.
+
+    Returns that clone's path when ``contract_root`` is a different directory
+    with the same repository name under ``registry_root`` (the caller's
+    ``OMNI_HOME``) and it exists. Returns ``""`` (no override, the verifier's
+    own anchoring stands) when ``registry_root`` is empty, no such clone exists,
+    or the contract root already is it, which is every operator-machine run.
+    """
+    if not contract_root or not registry_root:
+        return ""
+    root = Path(contract_root).resolve()
+    clone = (Path(registry_root) / root.name).resolve()
+    if clone == root or not clone.is_dir():
+        return ""
+    return str(clone)
+
+
+def process_registry_root(environ: Mapping[str, str] | None = None) -> str:
+    """The registry root (``OMNI_HOME``) of the process, or ``""`` when it names none.
+
+    OMN-26650. The one place the product-clone anchor reads the environment:
+    handlers take the registry root as an injected value and fall back to this
+    reader only when none was injected, so a handler file never touches
+    ``os.environ`` itself. ``environ`` is injectable for the same reason.
+    """
+    source = os.environ if environ is None else environ
+    return source.get("OMNI_HOME", "")
+
+
+def product_clone_verifier_env(
+    contract_root: str,
+    registry_root: str,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, str] | None:
+    """The verifier's environment with ``CONTRACT_REPO_DIR`` at the product clone.
+
+    ``None`` (the subprocess inherits the process environment unchanged) when
+    ``materialised_product_clone`` finds no clone to anchor at.
+    """
+    clone = materialised_product_clone(contract_root, registry_root)
+    if not clone:
+        return None
+    source = os.environ if environ is None else environ
+    return {**source, "CONTRACT_REPO_DIR": clone}
+
+
 async def run_dod_verify_command(
-    ticket_id: str, cwd: str, timeout: float, *, contract_path: str = ""
+    ticket_id: str,
+    cwd: str,
+    timeout: float,
+    *,
+    contract_path: str = "",
+    env: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, object] | None, int, str]:
     # The verifier's payload and capture files live in a scratch directory of
     # this call, never under the cwd (OMN-25667): the verdict comes back on
     # stdout and no caller reads a file the verifier wrote.
     with tempfile.TemporaryDirectory(prefix="onex-dod-verify-") as state_root:
         return await _run_dod_verify_in(
-            ticket_id, cwd, timeout, contract_path=contract_path, state_root=state_root
+            ticket_id,
+            cwd,
+            timeout,
+            contract_path=contract_path,
+            state_root=state_root,
+            env=env,
         )
 
 
@@ -289,6 +374,7 @@ async def _run_dod_verify_in(
     *,
     contract_path: str,
     state_root: str,
+    env: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, object] | None, int, str]:
     # OMN-16846: resolved from THIS process's interpreter, not re-resolved
     # by `uv run` from the cwd. See `dod_verify_argv`.
@@ -299,6 +385,7 @@ async def _run_dod_verify_in(
         proc = await asyncio.create_subprocess_exec(
             *args,
             cwd=cwd or None,
+            env=dict(env) if env is not None else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -354,6 +441,36 @@ def is_done_state(name: str | None = None, state_type: str | None = None) -> boo
     ):
         return True
     return name is not None and name.strip().lower() == LINEAR_DONE_STATE_NAME
+
+
+def lead_with_failing_check(
+    gate: ProtocolDoneWriteReceiptGate,
+    verdict: Mapping[str, object],
+    counts_reason: str,
+) -> str:
+    """Refusal reason led by the first failed or skipped check, within the cap.
+
+    OMN-26725. The core rule's reason carries counts only; the check that
+    failed (``evidence_id`` and the head of its ``message``) is in the verdict
+    and never reached the reason, which omnimarket truncates at
+    ``MAX_REFUSAL_REASON_CHARS``. With no such check record the counts reason
+    stands unchanged.
+    """
+    for check in gate.check_records(dict(verdict)):
+        if gate.check_status(check) in _NOT_PASSING_CHECK_STATUSES:
+            break
+    else:
+        return counts_reason[:MAX_REFUSAL_REASON_CHARS]
+    lead = (
+        f"{check.get('evidence_id') or '?'} "
+        f"{gate.check_status(check)}: {check.get('message') or ''}"
+    ).strip()
+    room = MAX_REFUSAL_REASON_CHARS - len(counts_reason) - len(" | ")
+    if room < len("?"):
+        return counts_reason[:MAX_REFUSAL_REASON_CHARS]
+    if len(lead) > room:
+        lead = lead[: room - 1] + "…"
+    return f"{lead} | {counts_reason}"
 
 
 class DoneWriteRefusedError(Exception):
@@ -414,10 +531,15 @@ class DoneWriteReceiptGuard:
                 allowed=False,
                 reason=f"dod_verify exit_code={exit_code}: {why}",
             )
-        return gate.decide(
+        decision = gate.decide(
             ModelDoneWriteReceiptRequest(
                 ticket_id=ticket_id, description=description, verdict=verdict
             )
+        )
+        if decision.allowed or gate.verdict_is_all_verified(verdict):
+            return decision
+        return decision.model_copy(
+            update={"reason": lead_with_failing_check(gate, verdict, decision.reason)}
         )
 
     async def enforce(
@@ -443,6 +565,9 @@ __all__ = [
     "TypeRunDodVerifyCommand",
     "dod_verify_argv",
     "is_done_state",
+    "materialised_product_clone",
+    "process_registry_root",
+    "product_clone_verifier_env",
     "reap_timed_out_process",
     "run_dod_verify_command",
 ]

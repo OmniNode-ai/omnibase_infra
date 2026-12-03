@@ -97,6 +97,12 @@ requirements:
       - id: AC11
         statement: |-
           AC11: the dev stack (base, dev-lane and fold overlays merged) renders no projection-claude-hook-events-writer and sets no ONEX_RUNTIME_NODE_EXCLUSION on main, the dev main runtime keeps KAFKA_INSTANCE_ID runtime-main (the value the writer shared, so the group id and committed offsets are unchanged), and the deploy handler retires a previous revision's writer container before main is recreated -- falsifier: uv run --frozen pytest tests/unit/docker/test_dev_hook_events_fold_omn21288.py -q
+  - id: req-omn21288-t23-lane-runtime-counts
+    statement: "One-runtime plan T23: a checked-in count of application containers per lab lane and per cloud namespace fails when a lane runs more than its declared budget."
+    acceptance:
+      - id: AC21288401
+        statement: |-
+          AC21288401: config/validation/lane_runtime_counts.yaml holds, per lab lane, the application container count a docker ps read found with its read time, and a lane that runs more containers than its budget, a budget above its count or above the merge base's, a lane listed twice or a cloud entry with neither reading nor reason each fail -- falsifier: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov fails at the merge base (no such file) and passes on the branch, and planting one container in the real data fails the real-data test
 evidence_requirements:
   - kind: tests
     description: "The stack check over the fixture compose files and over the real dev stack."
@@ -480,6 +486,24 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/docker/test_dev_hook_events_fold_omn21288.py -q --no-cov -k "array_reader or no_deploy_set"
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC11]
+  - id: dod-omn21288-t23-live-runtime-count
+    description: >-
+      One-runtime plan T23: the lane census node counts each lane's runtime containers against the declared count in deploy/lane-census/runtime-entry-points.yaml (expected_runtime_containers, 1; a service the stack-shape data keeps outside the runtime is not counted). A lane that differs is named in shape_differences, a request with fail_on_shape_difference set is refused with the lane named, and a one-runtime lane matches. The recorded dev inspection reads 17 runtime containers against 1. The tests fail at the merge base, where the policy declares no count, and pass on the branch.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_lane_entry_point_census_effect/test_lane_runtime_count_omn21288.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
+  - id: dod-omn21288-t23-lane-runtime-counts
+    description: >-
+      Hosted-runner check of the T23 count ratchet: the fixture cases (a lane one container over its budget, a stale budget, a budget grown against the merge base, a lane listed twice, a cloud entry with no reading or reason) each fail with their own message and pass without the planted fault, and the real data file passes. The test file is new on this branch, so the check fails at the merge base. The counts are docker ps reads at 2026-12-02T16:34Z; no lane is converted by this change, and the cloud namespace entry records that its 16:20Z reading was unavailable to this lane.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC21288401]
 context:
   remaining_after_this_change: "AC2 end state remains pending the remaining baselined workload folds; the stack-shape data and baseline are unchanged in this revision."
   tenant_fold_proof: "The live fold readings are post-merge through the deploy agent. This revision's unit and broker proofs do not deploy dev."

@@ -96,6 +96,12 @@ if [[ "${1:-}" == "run" ]]; then
 fi
 
 if [[ "${1:-}" == "compose" ]]; then
+    for arg in "$@"; do
+        if [[ "${arg}" == config ]]; then
+            cat "${DOCKER_STUB_DIR}/config.json"
+            exit 0
+        fi
+    done
     override=""
     args=("$@")
     for ((i = 0; i < ${#args[@]}; i++)); do
@@ -131,12 +137,23 @@ def _run_stamp(
     inventory: str,
     services: list[str],
     compose_exit_code: int = 0,
+    tag_referenced: list[str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     stub_dir = tmp_path / "stubs"
     stub_dir.mkdir()
     (stub_dir / "calls.log").write_text("", encoding="utf-8")
     (stub_dir / "inventory.txt").write_text(inventory, encoding="utf-8")
     _write_docker_stub(stub_dir)
+    # The rendered compose config: tag-referenced services carry an image and no
+    # build block, exactly as cost-estimator-web does in docker-compose.dev-lane.yml.
+    tagged = set(tag_referenced or [])
+    rendered = {
+        "services": {
+            s: ({"image": f"{s}:tag"} if s in tagged else {"build": {"context": "."}})
+            for s in services
+        }
+    }
+    (stub_dir / "config.json").write_text(json.dumps(rendered), encoding="utf-8")
 
     scope_literal = " ".join(f'"{s}"' for s in services)
     harness = "\n".join(
@@ -286,3 +303,39 @@ def test_the_dockerfile_guard_reads_the_inventory_from_the_mounted_file(
     )
     assert refused.returncode == 1
     assert dropped["name"] in refused.stderr
+
+
+@pytest.mark.unit
+def test_a_tag_referenced_service_is_not_stamped(tmp_path: Path) -> None:
+    """cost-estimator-web is in the dev build scope but tag-referenced (its image
+    is built from another repository), so it has no build: block. An override
+    that adds build.additional_contexts to it turns it into a build with no
+    Dockerfile and the stamp fails ("failed to read dockerfile"). The override
+    names only the service that declares a build, and the build is asked for
+    only that service."""
+    scope = ["runtime-effects", "cost-estimator-web"]
+    result, stub_dir = _run_stamp(
+        tmp_path,
+        inventory=json.dumps({"nodes": [{"name": "node-0"}]}),
+        services=scope,
+        tag_referenced=["cost-estimator-web"],
+    )
+    assert "RC=0" in result.stdout, f"stderr={result.stderr!r}"
+    override = json.loads((stub_dir / "last_override.json").read_text(encoding="utf-8"))
+    assert set(override["services"]) == {"runtime-effects"}
+    calls = (stub_dir / "calls.log").read_text(encoding="utf-8")
+    assert "cost-estimator-web" not in calls.replace("len ", "")
+
+
+@pytest.mark.unit
+def test_a_scope_with_no_built_service_is_refused(tmp_path: Path) -> None:
+    """Nothing in scope declares a build: there is nothing to stamp, and an
+    empty stamp pass must not pass silently."""
+    result, _ = _run_stamp(
+        tmp_path,
+        inventory=json.dumps({"nodes": [{"name": "node-0"}]}),
+        services=["cost-estimator-web"],
+        tag_referenced=["cost-estimator-web"],
+    )
+    assert "RC=1" in result.stdout, f"stderr={result.stderr!r}"
+    assert "nothing to stamp" in result.stderr

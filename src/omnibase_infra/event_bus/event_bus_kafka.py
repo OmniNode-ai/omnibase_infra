@@ -2129,7 +2129,7 @@ class EventBusKafka(
         # the lock) guards against duplicate starts across concurrent callers.
         if need_consumer_start:
             try:
-                await self._start_consumer_for_topic_unlocked(
+                await self._start_consumer_with_retry(
                     topic,
                     effective_group_id,
                     auto_offset_reset_override=auto_offset_reset,
@@ -4799,9 +4799,9 @@ class EventBusKafka(
         commit_lock = asyncio.Lock()
 
         async def _drain() -> None:
-            """Wait for every dispatched record to finish."""
-            while in_flight:
-                await asyncio.gather(*list(in_flight), return_exceptions=True)
+            """Wait for every record to finish; done tasks never spin it (OMN-26362)."""
+            while pending := [task for task in in_flight if not task.done()]:
+                await asyncio.gather(*pending, return_exceptions=True)
 
         async def _commit_low_watermark(physical_topic: str) -> None:
             """Commit every partition whose finished prefix moved (OMN-20117).
@@ -5040,6 +5040,25 @@ class EventBusKafka(
         if DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS > 0:
             await asyncio.sleep(DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS)
 
+    async def _start_consumer_with_retry(
+        self, topic: str, group_id: str, **kw: str | None
+    ) -> None:
+        """Start one consumer, retrying a transient failure; raise the last (OMN-24562)."""
+        retries = self._config.consumer_start_max_retries
+        for attempt in range(retries + 1):
+            if attempt:  # every failure path discards the pending reservation
+                self._pending_consumer_keys.add((topic, group_id))
+            try:
+                await self._start_consumer_for_topic_unlocked(topic, group_id, **kw)
+                return
+            except (
+                InfraConnectionError,
+                InfraTimeoutError,
+                InfraUnavailableError,
+            ):
+                if attempt >= retries:
+                    raise
+
     async def start_consuming(self) -> None:
         """Start the consumer loop.
 
@@ -5080,42 +5099,19 @@ class EventBusKafka(
         # consumer_start_max_retries times before letting it fail the boot.
         if topics_to_start:
             semaphore = asyncio.Semaphore(self._config.consumer_start_concurrency)
-            max_retries = self._config.consumer_start_max_retries
 
-            async def _start_bounded(topic: str, group_id: str) -> Exception | None:
+            async def _start_bounded(topic: str, group_id: str) -> None:
                 async with semaphore:
-                    last_error: Exception | None = None
-                    for attempt in range(max_retries + 1):
-                        try:
-                            await self._start_consumer_for_topic_unlocked(
-                                topic, group_id
-                            )
-                            return None
-                        except (
-                            InfraConnectionError,
-                            InfraTimeoutError,
-                            InfraUnavailableError,
-                        ) as exc:
-                            last_error = exc
-                            if attempt >= max_retries:
-                                break
-                            # Every failure path discards the pending-key
-                            # reservation; re-reserve it before retrying so the
-                            # next attempt is not treated as a duplicate.
-                            self._pending_consumer_keys.add((topic, group_id))
-                            # Yield so other in-flight starts make progress and
-                            # the coordinator settles before we retry.
-                            await asyncio.sleep(0)
-                    return last_error
+                    await self._start_consumer_with_retry(topic, group_id)
 
             results = await asyncio.gather(
                 *[
                     _start_bounded(topic, group_id)
                     for topic, group_id in topics_to_start
-                ]
+                ],
+                return_exceptions=True,
             )
-            errors = [r for r in results if isinstance(r, Exception)]
-            if errors:
+            if errors := [r for r in results if isinstance(r, BaseException)]:
                 raise errors[0]
 
         # Block until shutdown

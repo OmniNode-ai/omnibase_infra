@@ -27,8 +27,8 @@ class EnumPlatformTopic(str, Enum):
     CMD_CI_LIVE_CONTACT_CHECK_V1 = contract_topic_value('nodes/node_ci_live_contact_effect/contract.yaml', 'platform', 'CMD_CI_LIVE_CONTACT_CHECK_V1')  # onex.cmd.platform.ci-live-contact-check.v1
     CMD_HOTPATCH_LEDGER_RECONCILE_V1 = contract_topic_value('nodes/node_hotpatch_ledger_reconcile_effect/contract.yaml', 'platform', 'CMD_HOTPATCH_LEDGER_RECONCILE_V1')  # onex.cmd.platform.hotpatch-ledger-reconcile.v1
     CMD_LEDGER_APPEND_V1 = contract_topic_value('nodes/node_ledger_write_effect/contract.yaml', 'platform', 'CMD_LEDGER_APPEND_V1')  # onex.cmd.platform.ledger-append.v1
-    CMD_LEDGER_QUERY_V1 = contract_topic_value('nodes/node_ledger_write_effect/contract.yaml', 'platform', 'CMD_LEDGER_QUERY_V1')  # onex.cmd.platform.ledger-query.v1
     CMD_NODE_REGISTRATION_ACKED_V1 = contract_topic_value('nodes/node_registration_orchestrator/contract.yaml', 'platform', 'CMD_NODE_REGISTRATION_ACKED_V1')  # onex.cmd.platform.node-registration-acked.v1
+    CMD_NODE_START_REQUESTED_V1 = contract_topic_value('nodes/node_lazy_start_ingress/contract.yaml', 'platform', 'CMD_NODE_START_REQUESTED_V1')  # onex.cmd.platform.node-start-requested.v1
     CMD_REQUEST_INTROSPECTION_V1 = contract_topic_value('nodes/node_ledger_projection_compute/contract.yaml', 'platform', 'CMD_REQUEST_INTROSPECTION_V1')  # onex.cmd.platform.request-introspection.v1
     CMD_RUNNER_IMAGE_ROLL_V1 = contract_topic_value('nodes/node_runner_image_roll/contract.yaml', 'platform', 'CMD_RUNNER_IMAGE_ROLL_V1')  # onex.cmd.platform.runner-image-roll.v1
     CMD_RUNNER_POOL_RETIRE_V1 = contract_topic_value('nodes/node_runner_pool_retire/contract.yaml', 'platform', 'CMD_RUNNER_POOL_RETIRE_V1')  # onex.cmd.platform.runner-pool-retire.v1
@@ -40,7 +40,6 @@ class EnumPlatformTopic(str, Enum):
     EVT_C11_DELEGATION_LEGS_CHECKED_V1 = contract_topic_value('nodes/node_c11_delegation_legs_effect/contract.yaml', 'platform', 'EVT_C11_DELEGATION_LEGS_CHECKED_V1')  # onex.evt.platform.c11-delegation-legs-checked.v1
     EVT_C16_PINNED_BACKEND_CHECKED_V1 = contract_topic_value('nodes/node_c16_pinned_backend_effect/contract.yaml', 'platform', 'EVT_C16_PINNED_BACKEND_CHECKED_V1')  # onex.evt.platform.c16-pinned-backend-checked.v1
     EVT_CI_LIVE_CONTACT_CHECKED_V1 = contract_topic_value('nodes/node_ci_live_contact_effect/contract.yaml', 'platform', 'EVT_CI_LIVE_CONTACT_CHECKED_V1')  # onex.evt.platform.ci-live-contact-checked.v1
-    EVT_CONTRACT_DEREGISTERED_V1 = contract_topic_value('nodes/node_contract_registry_reducer/contract.yaml', 'platform', 'EVT_CONTRACT_DEREGISTERED_V1')  # onex.evt.platform.contract-deregistered.v1
     EVT_CONTRACT_REGISTERED_V1 = contract_topic_value('nodes/node_contract_loader_effect/contract.yaml', 'platform', 'EVT_CONTRACT_REGISTERED_V1')  # onex.evt.platform.contract-registered.v1
     EVT_DLQ_MESSAGE_V1 = contract_topic_value('services/topics.yaml', 'platform', 'EVT_DLQ_MESSAGE_V1')  # onex.evt.platform.dlq-message.v1
     EVT_FEATURE_FLAG_CHANGED_V1 = contract_topic_value('services/topics.yaml', 'platform', 'EVT_FEATURE_FLAG_CHANGED_V1')  # onex.evt.platform.feature-flag-changed.v1
@@ -60,6 +59,7 @@ class EnumPlatformTopic(str, Enum):
     EVT_NODE_REGISTRATION_INITIATED_V1 = contract_topic_value('nodes/node_registration_orchestrator/contract.yaml', 'platform', 'EVT_NODE_REGISTRATION_INITIATED_V1')  # onex.evt.platform.node-registration-initiated.v1
     EVT_NODE_REGISTRATION_REJECTED_V1 = contract_topic_value('nodes/node_registration_orchestrator/contract.yaml', 'platform', 'EVT_NODE_REGISTRATION_REJECTED_V1')  # onex.evt.platform.node-registration-rejected.v1
     EVT_NODE_REGISTRATION_RESULT_V1 = contract_topic_value('nodes/node_registration_orchestrator/contract.yaml', 'platform', 'EVT_NODE_REGISTRATION_RESULT_V1')  # onex.evt.platform.node-registration-result.v1
+    EVT_NODE_START_ANSWERED_V1 = contract_topic_value('nodes/node_lazy_start_ingress/contract.yaml', 'platform', 'EVT_NODE_START_ANSWERED_V1')  # onex.evt.platform.node-start-answered.v1
     EVT_REGISTRATION_SNAPSHOTS_V1 = contract_topic_value('nodes/node_ledger_projection_compute/contract.yaml', 'platform', 'EVT_REGISTRATION_SNAPSHOTS_V1')  # onex.evt.platform.registration-snapshots.v1
     EVT_REGISTRY_REQUEST_INTROSPECTION_V1 = contract_topic_value('nodes/node_registration_orchestrator/contract.yaml', 'platform', 'EVT_REGISTRY_REQUEST_INTROSPECTION_V1')  # onex.evt.platform.registry-request-introspection.v1
     EVT_RESOLUTION_DECIDED_V1 = contract_topic_value('services/topics.yaml', 'platform', 'EVT_RESOLUTION_DECIDED_V1')  # onex.evt.platform.resolution-decided.v1
