@@ -1773,3 +1773,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py -n 0 -q -p no:cacheprovider
         cwd: .
+  - id: dod-omn19998-core-0-47-85-api
+    description: The MCP wrapper entry names the read access class core 0.47.85 requires, and the node-client test runs the core CLI module because core no longer declares the onex launcher.
+    source: manual
+    binds_ac:
+      - AC61
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/services/mcp/test_service_mcp_wrapper_contract_emitter.py tests/unit/docker/test_allowed_commands.py -n 0 -q --no-cov -p no:cacheprovider
+        cwd: .
