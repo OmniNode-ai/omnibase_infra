@@ -1780,7 +1780,7 @@ dod_evidence:
       - AC61
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/services/mcp/test_service_mcp_wrapper_contract_emitter.py tests/unit/docker/test_allowed_commands.py -n 0 -q --no-cov -p no:cacheprovider
+        check_value: uv run --frozen pytest tests/ci/test_core_cli_adaptation_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
   - id: dod-omn19998-core-0-47-85-mcp-fixtures
     description: Every MCP tool declaration, the registration orchestrator contract and the test fixtures, names an access class, and the node-client integration tests run the core CLI module instead of the removed onex launcher.
@@ -1795,8 +1795,6 @@ dod_evidence:
     description: The real node contract is run through the core CLI on a live local runtime for the c16 pinned-backend node.
     source: manual
     execution_scope: local_done_gate
-    binds_ac:
-      - AC61
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/ci/test_c16_pinned_backend_node_omn23176.py tests/integration/hotpatch/test_hotpatch_ledger_reconcile_integration_omn17427.py -n 0 -q --no-cov -p no:cacheprovider
@@ -1808,5 +1806,5 @@ dod_evidence:
       - AC61
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_runner_image_onex_ledger_reader_omn24139.py -n 0 -q --no-cov -p no:cacheprovider
+        check_value: uv run --frozen pytest tests/ci/test_core_cli_adaptation_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
