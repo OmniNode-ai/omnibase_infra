@@ -191,3 +191,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_probe_deferral_cap_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_released_build_declared_policy_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
