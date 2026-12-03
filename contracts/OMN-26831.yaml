@@ -1,0 +1,28 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26831"
+title: "A Cognee MCP server runs on the lab's internal network with no outbound route, reachable only from the runtime"
+summary: >-
+  An override compose file adds the Cognee MCP server on its own internal network with a fixed subnet, with the runtime joined by a merged networks entry.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn26831-partner-cognee-compose"
+    statement: "The override composes onto the lane base files, keeps the runtime's networks and pins the image by digest."
+    acceptance:
+      - id: "AC1"
+        statement: >-
+          AC1: the deployed composition validates, the runtime service keeps its bus and store networks, and the image is referenced by @sha256
+evidence_requirements:
+  - kind: "tests"
+    description: "The override's focused compose test."
+    command: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov"
+dod_evidence:
+  - id: "dod-omn26831-ac1-override-shape"
+    description: "The focused test checks the digest reference, the merged runtime networks, the internal network with a fixed subnet and the HTTP, all-tools, telemetry-off settings."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
