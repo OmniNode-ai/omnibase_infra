@@ -1786,107 +1786,161 @@ dod_evidence:
         label: AC49
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC49 is no longer on it; dod-omn19998-ac39-h053-pool-in-memory still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-remove-retired-shared-package
         label: AC50
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC50 is no longer on it; dod-omn19998-remove-retired-shared-package still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-integration-proof-compat-removed
         label: AC50
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC50 is no longer on it; dod-omn19998-integration-proof-compat-removed still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-dev-service-install
         label: AC51
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC51 is no longer on it; dod-omn19998-dev-service-install still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-exempt-lapse-2026-12-01
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-2026-12-01 still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-exempt-lapse-cli-node-first-subscribe
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-cli-node-first-subscribe still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-exempt-lapse-reducer-archetype
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-reducer-archetype still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-exempt-lapse-last-three
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-last-three still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-exempt-lapse-deregistered-provision
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-deregistered-provision still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-exempt-lapse-consequential-tests
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-consequential-tests still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-verify-label-infisical-identity
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-verify-label-infisical-identity still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-host-row-declares-compose-svc
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-host-row-declares-compose-svc still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-roll-reads-declared-compose-svc
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-roll-reads-declared-compose-svc still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-roll-syncs-and-survives-rename
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-roll-syncs-and-survives-rename still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-h051-ephemeral-pool
         label: AC53
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC53 is no longer on it; dod-omn19998-h051-ephemeral-pool still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-stability-follow-keeps-dev-window
         label: AC52
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-stability-follow-keeps-dev-window still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-dev-agent-branch-install
         label: AC54
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC54 is no longer on it; dod-omn19998-dev-agent-branch-install still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-textual-floor
         label: AC55
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC55 is no longer on it; dod-omn19998-textual-floor still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-stability-sasl-store-from-overlay
         label: AC56
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC56 is no longer on it; dod-omn19998-stability-sasl-store-from-overlay still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-contract-change-selects-ci-tests
         label: AC57
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC57 is no longer on it; dod-omn19998-contract-change-selects-ci-tests still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-uv-no-sync-units
         label: AC58
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC58 is no longer on it; dod-omn19998-uv-no-sync-units still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-dev-overlay-store-default-clone
         label: AC60
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC60 is no longer on it; dod-omn19998-dev-overlay-store-default-clone still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-integration-proof-overlay-default
         label: AC60
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC60 is no longer on it; dod-omn19998-integration-proof-overlay-default still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-core-pin-0-47-85
         label: AC61
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC61 is no longer on it; dod-omn19998-core-pin-0-47-85 still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-core-0-47-85-api
         label: AC61
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC61 is no longer on it; dod-omn19998-core-0-47-85-api still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-core-0-47-85-mcp-fixtures
         label: AC61
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC61 is no longer on it; dod-omn19998-core-0-47-85-mcp-fixtures still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
       - item: dod-omn19998-runner-image-onex-launcher
         label: AC61
         reason_kind: no_longer_applicable
         reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC61 is no longer on it; dod-omn19998-runner-image-onex-launcher still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
