@@ -2014,6 +2014,9 @@ jobs:
           tests/integration/runtime/test_lane_entry_point_census_omn21923.py
           -m "not kafka" -q --no-cov
 
+      - name: Lane runtime count against the declared shape (OMN-21288)
+        run: uv run --frozen pytest tests/unit/nodes/node_lane_entry_point_census_effect/test_lane_runtime_count_omn21288.py -q --no-cov
+
       - name: Operator script topic namespace gate (OMN-18913)
         run: uv run --frozen pytest tests/ci/test_operator_script_topic_namespace_omn18913.py -q
 
@@ -5135,7 +5138,19 @@ jobs:
         # tests/integration/customer_path/redpanda_sasl_harness.py -- a
         # floating tag lets two runners resolve two different images.
         # test_omn18012_harness_runner_topology.py asserts the two agree.
-        run: docker pull docker.redpanda.com/redpandadata/redpanda:v24.2.7@sha256:82a69763bef8d8b55ea5a520fa1b38f993908ef68946819ca1aed43541824c48
+        run: |
+          set -euo pipefail
+          image=docker.redpanda.com/redpandadata/redpanda:v24.2.7@sha256:82a69763bef8d8b55ea5a520fa1b38f993908ef68946819ca1aed43541824c48
+          # A registry TLS timeout is a flake, not a verdict (OMN-25942):
+          # retry a bounded number of times, then fail closed.
+          for attempt in first second third; do
+            if docker pull "${image}"; then
+              exit 0
+            fi
+            echo "broker image pull ${attempt} attempt failed"
+          done
+          echo "::error title=Broker image pull failed (OMN-25942)::${image} did not pull"
+          exit 1
 
       - name: Run customer-path boundary tests
         env:
@@ -5221,7 +5236,19 @@ jobs:
       - name: Pre-pull the harness broker image
         # Identical to REDPANDA_IMAGE in
         # tests/integration/customer_path/redpanda_sasl_harness.py.
-        run: docker pull docker.redpanda.com/redpandadata/redpanda:v24.2.7@sha256:82a69763bef8d8b55ea5a520fa1b38f993908ef68946819ca1aed43541824c48
+        run: |
+          set -euo pipefail
+          image=docker.redpanda.com/redpandadata/redpanda:v24.2.7@sha256:82a69763bef8d8b55ea5a520fa1b38f993908ef68946819ca1aed43541824c48
+          # A registry TLS timeout is a flake, not a verdict (OMN-25942):
+          # retry a bounded number of times, then fail closed.
+          for attempt in first second third; do
+            if docker pull "${image}"; then
+              exit 0
+            fi
+            echo "broker image pull ${attempt} attempt failed"
+          done
+          echo "::error title=Broker image pull failed (OMN-25942)::${image} did not pull"
+          exit 1
 
       - name: Run bus ACL boundary tests
         env:

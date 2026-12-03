@@ -180,6 +180,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/model_dev_boot_state.py",
         "models/model_dev_boot_healthcheck.py",
         "models/model_dev_boot_container_config.py",
+        "models/model_dev_boot_mount.py",
         "models/model_dev_boot_container.py",
         "models/model_dev_boot_report_config.py",
         "models/model_dev_boot_point.py",
@@ -250,9 +251,7 @@ def _rcb() -> ModuleType:
 def dev_boot_report_config() -> ModelDevBootReportConfig:
     """Resolve host transport settings before crossing the canonical effect port."""
     load_dev_boot_guard()
-    from omnibase_infra.models.model_dev_boot_report_config import (
-        ModelDevBootReportConfig,
-    )
+    from omnibase_infra.models import model_dev_boot_report_config as report_config
 
     registry_root = Path(
         os.environ.get("UNIT_DRIFT_REGISTRY_ROOT") or WORKSPACE_ROOT
@@ -260,7 +259,7 @@ def dev_boot_report_config() -> ModelDevBootReportConfig:
     plugin_setting = os.environ.get("DEPLOY_AGENT_REPORT_PLUGIN_DIR") or os.environ.get(
         "CLAUDE_PLUGIN_ROOT"
     )
-    return ModelDevBootReportConfig(
+    return report_config.ModelDevBootReportConfig(
         registry_root=registry_root,
         plugin_dir=Path(plugin_setting) if plugin_setting else None,
         ledger_via_bus=os.environ.get("ONEX_LEDGER_WRITE_VIA") == "bus",
@@ -332,6 +331,7 @@ SELF_UPDATE_KNOWN_BYPRODUCT_PATHS: tuple[str, ...] = (
 # Prefix of the argv that restarts our own unit from a transient unit (OMN-22683).
 SELF_RESTART_COMMAND = "systemd-run --user --collect --wait systemctl --user restart"
 COMPOSE_PROJECT = "omnibase-infra"
+_BUILDER_LOST = "error reading from server: EOF"
 # OMN-18640: the deps-convergence observation runs before the deps leg and
 # must never become the reason a deploy is slow. Three read-only commands,
 # each bounded well under the phase it precedes.
@@ -3049,9 +3049,8 @@ GATEWAY_INFISICAL_BOOTSTRAP_ENV_VARS: tuple[str, ...] = (
 )
 
 
-def _read_private_text(path: Path) -> str:
-    """Read retained boot evidence through the host execution boundary."""
-    return path.read_text(encoding="utf-8")
+# Host execution boundary read by the dev boot guard (execution=this module).
+_read_private_text = Path.read_text
 
 
 def _dev_boot_clock() -> float:
@@ -5627,13 +5626,19 @@ class DeployExecutor:
         # Resolved before the timed command: creating a builder is not a build
         # and must not spend the build's ceiling. Refused, never fallen back, when
         # the builder cannot be made ready.
+        # OMN-25942: a BuildKit daemon lost mid-solve (job dd5e4e19: panic,
+        # container restarted by docker) is not a broken build. The declared
+        # builder is ensured again and the build runs once more; a failing
+        # build step, or a builder lost twice, still fails below.
         try:
-            build_env = {**_compose_env(), **lane_builder_env(os.environ)}
+            for _attempt in (1, 2):
+                build_env = {**_compose_env(), **lane_builder_env(os.environ)}
+                result = _run(cmd, timeout=timeout, env=build_env)
+                if result.returncode == 0 or _BUILDER_LOST not in result.stderr:
+                    break
         except LaneBuilderError:
             on_phase_update(build_phase, PhaseStatus.FAILED)
             raise
-        try:
-            result = _run(cmd, timeout=timeout, env=build_env)
         except subprocess.TimeoutExpired as exc:
             on_phase_update(build_phase, PhaseStatus.FAILED)
             # OMN-18615 (AC2): say what the build had DONE, not only what it
@@ -7251,7 +7256,7 @@ class DeployExecutor:
         selectors = [f"{label}.service={service}"]
         if lane is EnumRuntimeLane.STABILITY_TEST:
             selectors.append(f"name=^/{re.escape(service)}$")
-        try:
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             for selector in selectors:
                 argv = ["docker", "ps", "--all", "-q", "--no-trunc"]
                 argv += ["--filter", project, "--filter", selector]
@@ -7259,8 +7264,6 @@ class DeployExecutor:
                 ids = result.stdout.split() if result.returncode == 0 else []
                 if ids:
                     return ids[0] if len(ids) == 1 else ""
-        except (OSError, subprocess.TimeoutExpired):
-            pass
         return ""
 
     def _force_recreate_and_reverify(

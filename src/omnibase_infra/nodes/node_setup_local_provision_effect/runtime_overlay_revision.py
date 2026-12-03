@@ -89,6 +89,15 @@ def product_clone_pin_declaration(execution: ModuleType) -> Mapping[str, object]
     return declared
 
 
+def product_clone_roots(execution: ModuleType) -> frozenset[str]:
+    """The container paths of the clones the contract's ``product_clone_pin`` block names (OMN-26122)."""
+    declared = product_clone_pin_declaration(execution)
+    root = str(declared["container_root"])
+    return frozenset(
+        f"{root}/{name}" for name in cast("Sequence[object]", declared["repositories"])
+    )
+
+
 def product_clone_pin_path(registry_root: Path, declared: Mapping[str, object]) -> Path:
     """Host path of the pin file: the directory both dev compose files mount."""
     parts = [str(part) for part in cast("Sequence[object]", declared["pin_dir_parts"])]
@@ -135,6 +144,34 @@ def render_product_clone_pins(
     return {"version": int(str(declared["schema_version"])), "pins": pins}
 
 
+def _ensure_pin_dir_writable(folder: Path) -> None:
+    """Make the pin folder world-readable, or accept it when it is already writable.
+
+    A docker bind mount can create the folder root-owned before the agent first writes
+    it; ``chmod`` then raises ``PermissionError`` for the agent user although the folder
+    may still take the file. Only a folder the agent can neither chmod nor write is
+    refused, naming the path and its owner (OMN-26122).
+    """
+    try:
+        folder.chmod(0o755)
+    except PermissionError as error:
+        if os.access(folder, os.W_OK) and os.access(folder, os.X_OK):
+            logger.warning(
+                "OMN-26122: cannot chmod the pin folder %s (uid %d owns it); "
+                "it is writable, so the pin file is written",
+                folder,
+                folder.stat().st_uid,
+            )
+            return
+        raise PermissionError(
+            error.errno,
+            f"OMN-26122: the product clone pin folder {folder} is owned by uid "
+            f"{folder.stat().st_uid} and agent uid {os.getuid()} can neither chmod "
+            "nor write it; chown it to the agent user",
+            str(folder),
+        ) from error
+
+
 def write_product_clone_pins(execution: ModuleType) -> Path:
     """Write the dev runtime's pin file from the clones as they are now (OMN-25901).
 
@@ -148,7 +185,7 @@ def write_product_clone_pins(execution: ModuleType) -> Path:
     path = product_clone_pin_path(registry_root, declared)
     payload = render_product_clone_pins(registry_root, declared)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.parent.chmod(0o755)
+    _ensure_pin_dir_writable(path.parent)
     staging = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     staging.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     staging.chmod(0o644)
@@ -174,13 +211,13 @@ def apply(
     A non-empty revision must name a commit the clone holds; nothing is written
     until the revision is verified and rendered.
     """
+    if "WORKSPACE_ROOT" not in vars(execution):
+        raise OverlayRevisionError(
+            "OMN-26725: the execution module names no WORKSPACE_ROOT; "
+            "no product clone pin can be written"
+        )
     try:
-        if "WORKSPACE_ROOT" in vars(execution):
-            write_product_clone_pins(execution)
-        else:
-            logger.warning(
-                "OMN-25901: the execution module names no WORKSPACE_ROOT; no product clone pin written"
-            )
+        write_product_clone_pins(execution)
     except OSError:
         # The clones stay refused PRODUCT_CLONE_NOT_FRESH; the deploy is not stopped.
         logger.exception("OMN-25901: the product clone pin file was not written")

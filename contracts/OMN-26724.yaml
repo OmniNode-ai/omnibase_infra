@@ -170,3 +170,40 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py tests/ci/test_boot_gate_topic_provision_omn18264.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26724-default-poll-covers-delegate-budget
+    description: A bus config built with no KAFKA_MAX_POLL_INTERVAL_MS applies a 600 s dispatch deadline and RuntimeDelegationDispatchPort loads on it; an explicit 300 s interval is still refused at 255 s. At the merge base the default is 300 s and the port refuses code_generation, complex_reasoning, document, refactor, research and summarization at 300 s.
+    source: manual
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/delegation/test_delegation_dispatch_port_loads_on_default_bus_omn26724.py tests/unit/event_bus/test_omn19355_dispatch_deadline.py tests/unit/event_bus/test_kafka_config_session_timeout.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26724-boot-wait-probes-topic-every-poll
+    description: The candidate boot wait asks the broker about the projection snapshot topic on every poll, so a plane that never becomes ready reports the topic as read from a probe and not as an absence the gate never measured (run 46866405954 listed the topic as provisioned and then reported it ABSENT and never provisioned); a ready plane with the topic still passes and one without it still fails. Fails at the merge base, where the probe runs only once every Deployment is ready.
+    source: manual
+    binds_ac: [AC7]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_topic_probe_omn26724.py tests/ci/test_candidate_boot_gate_omn17534.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26724-deleted-acs-retired
+    description: AC6 and AC7 were deleted from OMN-26724. This item carries the retirement of the claim each of the two items that bound them made, and a committed-contract test requires the contract to declare only AC1, AC2, AC3 and AC5 with each deleted binding retired; it is bound to a live criterion so the merge-base control can fail on it. The two retired items keep running their own checks.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26724_deleted_acs_retired.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn26724-default-poll-covers-delegate-budget
+        label: AC6
+        reason_kind: no_longer_applicable
+        reason: AC6 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-gpcloudrehearse-1820c
+        retired_at: '2026-12-02T18:20:00Z'
+      - item: dod-omn26724-boot-wait-probes-topic-every-poll
+        label: AC7
+        reason_kind: no_longer_applicable
+        reason: AC7 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-gpcloudrehearse-1820c
+        retired_at: '2026-12-02T18:20:00Z'

@@ -181,6 +181,14 @@ class DevOnexApiStepFailedError(DevBootFailedError):
         self.service = service
 
 
+class DevProductCloneUnreadableError(DevBootFailedError):
+    """A product clone the runtime declares at /app/<repo> is empty, unreadable or unpinned.
+
+    The runtime is up and healthy, so this is reported red naming each repo but is not
+    a reason to replace the runtime (OMN-26725).
+    """
+
+
 def roll_expected(expected: list[str], roll_error: RuntimeError | None) -> list[str]:
     """The services the executor verifies after a roll stopped at ``roll_error``.
 
@@ -681,6 +689,74 @@ def preflight_dev_images(
             raise DevBootFailedError(f"{service}: {reason}")
 
 
+PRODUCT_CLONE_PIN_FILE: Final = "/etc/onex/product-clone-pin/pins.json"
+_PRODUCT_CLONE_MOUNT: Final = re.compile(r"/app/[A-Za-z0-9_.-]+")
+
+
+def product_clone_failures(
+    container: ModelDevBootContainer, *, execution: ModuleType
+) -> list[str]:
+    """One line per declared /app/<repo> that is not a git-readable clone with a pin.
+
+    Declared means a read-only bind mount directly under /app named in ``clone_roots``, the
+    node contract's ``product_clone_pin`` block; /app/contracts, /app/skills and the log volumes
+    are read-only mounts that hold no clone and are not judged (OMN-26122). A clone is readable
+    when git inside the container resolves its own top level to the mount path, so an
+    empty directory, and a worktree ``.git`` naming a gitdir that is not mounted, both
+    fail (OMN-26725). The pin is read from the pin file the container mounts.
+    """
+    mounts = container.get("Mounts", [])
+    candidates = [
+        m["Destination"]
+        for m in mounts
+        if _PRODUCT_CLONE_MOUNT.fullmatch(m["Destination"]) and not m.get("RW", True)
+    ]
+    if not candidates:
+        return []
+    clone_roots = execution.load_dev_boot_guard(
+        "nodes.node_setup_local_provision_effect.runtime_overlay_revision"
+    ).product_clone_roots(execution)
+    declared = sorted(path for path in candidates if path in clone_roots)
+    if not declared:
+        return []
+    pinned: set[str] = set()
+    pin_error = ""
+    read = execution._run(
+        ["docker", "exec", container["Id"], "cat", PRODUCT_CLONE_PIN_FILE],
+        timeout=DOCKER_READ_SECONDS,
+    )
+    if read.returncode != 0:
+        pin_error = f"pin file {PRODUCT_CLONE_PIN_FILE} is unreadable"
+    else:
+        try:
+            body = json.loads(read.stdout)
+            pinned = {str(p["repo_root"]) for p in body["pins"] if p["pinned_sha"]}
+        except (ValueError, KeyError, TypeError):
+            pin_error = f"pin file {PRODUCT_CLONE_PIN_FILE} is malformed"
+    failures: list[str] = []
+    for path in declared:
+        top = execution._run(
+            [
+                "docker",
+                "exec",
+                container["Id"],
+                "git",
+                "-C",
+                path,
+                "rev-parse",
+                "--show-toplevel",
+            ],
+            timeout=DOCKER_READ_SECONDS,
+        )
+        if top.returncode != 0 or top.stdout.strip() != path:
+            failures.append(f"{path} is not a git-readable clone")
+        elif pin_error:
+            failures.append(f"{path} has no pin: {pin_error}")
+        elif path not in pinned:
+            failures.append(f"{path} has no pin in {PRODUCT_CLONE_PIN_FILE}")
+    return failures
+
+
 def _json_object(value: JsonValue) -> dict[str, JsonValue]:
     if not isinstance(value, dict):
         raise DevBootFailedError("compose document requires an object")
@@ -1144,6 +1220,17 @@ class HandlerDevBootGuard:
                     )
                 failures.append(service)
             if not failures:
+                unreadable = [
+                    line
+                    for container in containers
+                    for line in product_clone_failures(
+                        container, execution=self.execution
+                    )
+                ]
+                if unreadable:
+                    raise DevProductCloneUnreadableError(
+                        f"product clones: {'; '.join(unreadable)}"
+                    )
                 return
             remaining = window - (self.execution._dev_boot_clock() - started)
             if remaining <= 0:
@@ -1512,7 +1599,12 @@ class HandlerDevBootGuard:
                 left_running = False
                 if (
                     isinstance(
-                        exc, (DevCompanionLaneFailedError, DevOnexApiStepFailedError)
+                        exc,
+                        (
+                            DevCompanionLaneFailedError,
+                            DevOnexApiStepFailedError,
+                            DevProductCloneUnreadableError,
+                        ),
                     )
                     and not unchanged
                     and _all_healthy(
@@ -1545,7 +1637,7 @@ class HandlerDevBootGuard:
                     # onex-api failure never justified. The failure stays
                     # failed and reported; the next roll rolls the rest.
                     left_running = kept_revision is None and isinstance(
-                        exc, DevOnexApiStepFailedError
+                        exc, (DevOnexApiStepFailedError, DevProductCloneUnreadableError)
                     )
                 if kept_revision is not None:
                     incident["runtime_kept_revision"] = kept_revision
