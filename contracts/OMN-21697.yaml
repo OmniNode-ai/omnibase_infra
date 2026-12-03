@@ -121,6 +121,17 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC2
+  - id: dod-omn21697-ac2-session-read-model-present
+    description: >-
+      AC2 with the session index read request model: the squash commit of omnibase_infra#5496 (4c0b70854) adds contracts/OMN-21697.yaml and does not edit contracts/OMN-21536.yaml, and the checked-out tree carries src/omnibase_infra/nodes/node_session_state_effect/models/model_session_index_read_request.py that the same commit added. Exits 1 at the fix parent 57499b30d, where that file is absent, and 0 at the branch head.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: >-
+          sh -c 'test -f src/omnibase_infra/nodes/node_session_state_effect/models/model_session_index_read_request.py && git show --name-only --format= 4c0b708541611bb3fb99e77786d7caa71cf731bc | python3 -c "import sys; f=set(sys.stdin.read().split()); print(sorted(x for x in f if x.startswith(\"contracts/\"))); sys.exit(0 if \"contracts/OMN-21697.yaml\" in f and \"contracts/OMN-21536.yaml\" not in f else 1)"'
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC2
 context:
   ac_binding_provenance:
     dod-omn21697-ac1-accepted-20261119t1945z:
