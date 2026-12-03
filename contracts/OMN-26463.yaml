@@ -110,7 +110,7 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/integration/test_runtime_canary_receipt_delivery_omn26463.py -q
         cwd: .
       - check_type: command
-        check_value: onex validate src/omnibase_infra/nodes/node_runtime_canary_receipt_effect
+        check_value: uv run --frozen onex validate src/omnibase_infra/nodes/node_runtime_canary_receipt_effect
         cwd: .
   - id: dod-omn26463-canary-principal
     description: The lab-only principal runtime-canary-h051 has bindings and grants derived by the grant derivation node, reading the dev candidate topics and writing the receipt topic only.
