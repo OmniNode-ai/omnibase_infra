@@ -152,6 +152,11 @@ def test_golden_a_dev_job_builds_with_the_revision_named_as_the_store_root(
     assert (expected / "lane.yaml").read_text() == "mode: on_demand\n"
 
 
+def _clone_overlay_folder() -> str:
+    declared = _declared()
+    return str(Path(os.environ[declared["clone_env"]]) / declared["overlay_dir"])
+
+
 def test_golden_the_next_dev_job_without_a_revision_returns_to_the_host_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, overlays_clone: str
 ) -> None:
@@ -159,16 +164,16 @@ def test_golden_the_next_dev_job_without_a_revision_returns_to_the_host_copy(
         tmp_path, monkeypatch, _command(overlay_ref=overlays_clone, rollback=ROLLBACK)
     )
     _, seen, _ = _run_job(tmp_path, monkeypatch, _command())
-    assert seen == [None]
+    assert seen == [_clone_overlay_folder()]
 
 
 def test_control_a_command_with_no_revision_never_sets_a_store_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, overlays_clone: str
 ) -> None:
-    """AC1's failing control: an override here would name a store root nobody asked for."""
+    """AC1's failing control: no revision renders nothing; the root is the host clone's folder."""
     record, seen, _ = _run_job(tmp_path, monkeypatch, _command())
     assert record.status == "success"
-    assert seen == [None]
+    assert seen == [_clone_overlay_folder()]
     assert not (tmp_path / "agent-state" / _declared()["rendered_dir_name"]).exists()
 
 

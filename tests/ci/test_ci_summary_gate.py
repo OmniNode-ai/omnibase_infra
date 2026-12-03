@@ -499,6 +499,36 @@ class TestCiSummaryGate:
         assert code == EXIT_PENDING
         assert _all_gates()[-1]["name"] in report
 
+    def test_rerun_failed_carries_earlier_attempt_success_omn26703(self) -> None:
+        # `gh run rerun --failed` writes attempt-2 rows only for the jobs it
+        # re-ran (here the summary job and the docs-only marker); every gate that
+        # passed in attempt 1 keeps its attempt-1 row. Filtering to attempt 2
+        # alone read those gates as missing, and CI Summary polled to its
+        # deadline on omnibase_infra#6351 (run 46027655660, attempt 2).
+        jobs = _all_gates("success")
+        jobs.append(_job("CI Summary", None, status="in_progress", attempt=2))
+        code, report = evaluate(jobs, run_attempt=2)
+        assert code == EXIT_SUCCESS, report
+
+    def test_rerun_failed_still_pending_on_earlier_attempt_failure_omn26703(
+        self,
+    ) -> None:
+        # Only a success carries. A gate that failed in attempt 1 and has no
+        # attempt-2 row yet is not evidence of a pass: it stays PENDING.
+        jobs = _all_gates("success")
+        jobs[0] = _job(STRICT_GATE_JOBS[0], "failure", attempt=1)
+        code, report = evaluate(jobs, run_attempt=2)
+        assert code == EXIT_PENDING
+        assert STRICT_GATE_JOBS[0] in report
+
+    def test_rerun_failed_carried_success_is_replaced_by_current_failure_omn26703(
+        self,
+    ) -> None:
+        jobs = _all_gates("success")
+        jobs.append(_job(STRICT_GATE_JOBS[0], "failure", attempt=2))
+        code, _ = evaluate(jobs, run_attempt=2)
+        assert code == EXIT_FAILURE
+
     def test_same_attempt_duplicate_job_names_keep_failure(self) -> None:
         jobs = _all_gates("success")
         jobs += [
@@ -2878,6 +2908,37 @@ class TestExternalSweepExclusions:
             now=NOW,
         )
         assert "exclusions applied: Some Unregistered Gate" in report
+
+    def test_every_applied_exclusion_is_named_not_just_the_first(self) -> None:
+        """OMN-18960 AC-4, the 'every excluded name' half.
+
+        Three excluded rows are on the head, so a report that named only the
+        first (or only one of several) fails this. Two more rows are judged and
+        green, so the population line must read 2 and must not count the
+        excluded rows. A registry entry whose name is absent from the head is
+        not an applied exclusion and must not be named.
+        """
+        excluded_names = ("Zeta Excluded Gate", "Alpha Excluded Gate", "Mid Excluded")
+        rows = [_row(c) for c in HISTORICAL_EXTERNAL_CONTEXTS]
+        rows += [_row("Judged One"), _row("Judged Two")]
+        rows += [_row(n, "failure") for n in excluded_names]
+        waivers: dict[str, SweepExclusion] = {}
+        for n in (*excluded_names, "Not On This Head"):
+            waivers.update(_sweep_waiver(n))
+        code, report = evaluate(
+            _all_gates("success"),
+            check_runs=rows,
+            external_contexts=HISTORICAL_EXTERNAL_CONTEXTS,
+            sweep_exclusions=waivers,
+            now=NOW,
+        )
+        assert code == EXIT_SUCCESS, report
+        assert (
+            "external sweep exclusions applied: "
+            "Alpha Excluded Gate, Mid Excluded, Zeta Excluded Gate"
+        ) in report
+        assert "Not On This Head" not in report
+        assert "external default-deny sweep: 2 unregistered context(s) judged" in report
 
 
 class TestExternalSweepAgainstRealHeads:

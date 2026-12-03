@@ -23,6 +23,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from omnibase_infra.nodes.node_dev_roll_events_effect.runtime_dev_registered_installs import (
+    HOLD_WINDOW,
+    record_hold,
+)
 from omnibase_infra.nodes.node_dev_roll_events_effect.runtime_dev_roll_events import (
     EnumDevStartCause,
     ProtocolRecreateGate,
@@ -43,6 +47,8 @@ FRICTION = "friction_type=dev_event_publish_failed"
 REAPPLY_REQUESTER = "agent/branch-install-reapply"
 _ANNOUNCED_MARKER = "branch-installs/recreate-announced-for"
 _ACTIVE_STATUSES = {"accepted", "in_progress"}
+#: An apply run inside a deploy job: that job's own recreate took the window (OMN-26300).
+IN_JOB_FLAG = "--in-job"
 
 
 def active_job_id(state_dir: Path) -> str | None:
@@ -98,14 +104,14 @@ def announce_reapply_start(
     stdout: str,
     *,
     repo_root: Path,
-    build: Callable[[Path], ProtocolDevRollEvents] = build_events_at,
+    build: Callable[[Path, Path], ProtocolDevRollEvents] = build_events_at,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> bool:
     """Publish the reapply start event when the handler restarted containers."""
     if restart_count(stdout) <= 0:
         return False
     try:
-        publisher = build(repo_root)
+        publisher = build(repo_root, state_dir)
         job_id = active_job_id(state_dir) or f"branch-install-reapply/{uuid4()}"
         publisher.started(job_id, now(), EnumDevStartCause.BRANCH_INSTALL_REAPPLY)
     except Exception:
@@ -130,7 +136,9 @@ def window_holds_apply(
         announced_for = datetime.fromisoformat(marker.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         announced_for = None
-    gate = build(repo_root, newest_dev_recreate(state_dir), announced_for)
+    gate = build(
+        repo_root, newest_dev_recreate(state_dir), announced_for, state_dir=state_dir
+    )
     permitted = bool(gate.allow(REAPPLY_REQUESTER, None))
     after = getattr(gate, "announced_for", None)
     if after is not None and after != announced_for:
@@ -157,14 +165,24 @@ def main(
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--state-dir", default=None)
     parsed, _ = parser.parse_known_args(argv)
-    mode = (list(argv) if argv is not None else sys.argv[1:])[:1]
+    given = list(argv) if argv is not None else sys.argv[1:]
+    in_job = IN_JOB_FLAG in given
+    argv = [a for a in given if a != IN_JOB_FLAG]
+    mode = argv[:1]
     if (
         mode == ["apply"]
+        and not in_job
         and parsed.state_dir is not None
         and window(
             Path(parsed.state_dir), repo_root=Path(__file__).resolve().parents[4]
         )
     ):
+        record_hold(
+            Path(parsed.state_dir),
+            None,
+            HOLD_WINDOW,
+            "the reapply restart waits for the hourly recreate window",
+        )
         sys.stdout.write(
             "RECREATE-WINDOW-HOLD the reapply restart waits for the window\n"
         )

@@ -9,6 +9,14 @@ summary: >
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn23996-ac1-accepted-20261202t0545z:
+      - label: AC1
+        criterion_hash: 294811e95dd4dae9975f1ca6d09eb5ba774b7157075b5aea54a99e3c417a23b7
+        proposed_by: lane=dod-closeout-bind-2026-12-02T0545Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-02T0545Z-c3
+        accepted_at: '2026-12-02T06:16:00Z'
 requirements:
   - id: req-omn23996-refresh-registry
     statement: The lane census refresh workflow fetches the lane census node's overlay and exports the host registry path before the collector runs.
@@ -35,6 +43,7 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: "uv run pytest tests/ci/test_lane_census_refresh_registry.py -q --no-cov -p no:randomly"
+        cwd: .
   - id: dod-omn23996-ac2
     binds_ac: [AC2]
     description: With the registry exported the collector resolves the registry path against the real overlay file.
@@ -42,6 +51,7 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: "uv run pytest tests/ci/test_lane_census_refresh_registry.py -q --no-cov -p no:randomly -k registry_resolves"
+        cwd: .
   - id: dod-omn23996-ac3
     binds_ac: [AC3]
     description: The refresh's place step exports the registry the collector reads (the pre-merge falsifier); the post-merge reading of the first scheduled run is the lane's integrated readback, recorded on the ticket.
@@ -49,3 +59,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: "uv run pytest tests/ci/test_lane_census_refresh_registry.py -q --no-cov -p no:randomly -k refresh_place_step_exports_the_registry"
+        cwd: .
+  - id: dod-omn23996-ac1-accepted-20261202t0545z
+    description: 'AC1: the refresh workflow checks out the lane census node overlay beside the lane manifest and its place step exports the host registry path. Fails with the workflow change of the OMN-23996 fix reverted (3 of 4 tests fail).'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_lane_census_refresh_registry.py -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC1

@@ -382,9 +382,8 @@ class EnumLabLane(StrEnum):
     reads OMN-19508 names (omnimarket's sibling read and its release-cut premise)
     may admit it.
 
-    Which repositories an instance lane may prove is read from
-    ``config/deploy_lane_routing.yaml`` (``scripts/ci/instance_receipt_lanes.py``),
-    not from this enum.
+    Which repositories an instance lane may prove is read from ``config/deploy_lane_routing.yaml``
+    (``scripts/ci/instance_receipt_lanes.py``), not from this enum.
 
     ``PR_HEAD`` (OMN-19566) is the pre-merge proof lane. Its one emitter is the
     PR-head verifier, which mints a proof for one exact pull-request head and
@@ -404,6 +403,7 @@ class EnumLabLane(StrEnum):
     COMPOSE_DEV_CHAIN = "compose-dev-chain"
     COMPOSE_DEV_CORPUS = "compose-dev-corpus"
     COMPOSE_DEV_202 = "compose-dev-202"
+    RUNTIME_CANARY = "runtime-canary"
     PR_HEAD = "pr-head"
 
 
@@ -3820,8 +3820,9 @@ def bind_commit_checks(
             for record in records
         ):
             raise ValueError("criterion acceptance must name both actor and time")
+        # A pin may be written bare or as sha256:<64hex> (OMN-26783).
         accepted = {
-            record["label"]: record["criterion_hash"]
+            record["label"]: str(record["criterion_hash"]).removeprefix("sha256:")
             for record in records
             if record.get("accepted_by") and record.get("accepted_at")
         }

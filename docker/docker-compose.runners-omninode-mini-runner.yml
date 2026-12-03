@@ -50,6 +50,14 @@ services:
       # must pin an ARCHITECTURE each have their own vocabulary instead of
       # overloading one label to mean both.
       RUNNER_LABELS: self-hosted,omnibase-verify,host-101,linux,arm64,arch-arm64
+      # OMN-19998: the stability machine identity the chain canary reads on any
+      # `omnibase-verify` runner. Names only; the values come from the deployed
+      # .env beside this file. The default form keeps an unset name from
+      # breaking interpolation of every other service in this file.
+      INFISICAL_ADDR: ${INFISICAL_ADDR:-}
+      INFISICAL_PROJECT_ID: ${INFISICAL_PROJECT_ID:-}
+      INFISICAL_CLIENT_ID: ${INFISICAL_CLIENT_ID:-}
+      INFISICAL_CLIENT_SECRET: ${INFISICAL_CLIENT_SECRET:-}
       RUNNER_NAME: omninode-mini-runner-1
       GITHUB_ORG_URL: https://github.com/OmniNode-ai
       RUNNER_TOKEN: ${MINI_RUNNER_TOKEN}

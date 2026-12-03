@@ -413,22 +413,20 @@ trusted_runner_variable:
   # instead of an invisible one. No variable is written for omniweb by this
   # change.
   repository_overrides:
-    omninode_infra:
-      expected_json: '["self-hosted","omnibase-ci"]'
-      revert_when: >-
-        Revert to '["ubuntu-latest"]' the moment GitHub-hosted compute is a working placement again AND any of the following is observed: the fleet busy fraction sustains above the saturation threshold in `route` below with omninode_infra jobs among the waiting set; a maintenance roll cannot converge because too few runners are idle to recreate; or any of the thirteen seam-driven jobs fails on a named fleet runner for a fleet-caused reason -- a missing tool on the runner image, a container it cannot reach from the test process, or a job that is QUEUED rather than running. A hosted pin is NOT a valid revert target while the billing annotation persists, because that placement does not execute.
-      activation_gate:
-        sustained_samples: >-
-          Four job-level samples of fleet busy/idle and org-wide queue depth, taken at least fifteen minutes apart across the first ninety minutes after the write. A single quiet-moment snapshot is explicitly NOT acceptance: that is the +11min mistake recorded in the entry above.
-        sustained_min_span_seconds: 5400
-        capacity_budget: >-
-          Thirteen job definitions, against the 88-runner omnibase-ci group. Baseline read immediately before the write on 2026-09-14: 88 online, 11 busy, 77 idle. This repository already places 47 job definitions on the fleet (42 via OMNI_INFRA_FLEET_RUNS_ON_JSON plus 5 fleet literals), so this is a roughly 28 percent increase in its own fleet footprint, not a new tenant. Budget: the group must keep at least the `min_idle_runners` of `route` below free at every sample; breaching it on two consecutive samples is a revert, not a discussion.
-        maintenance_roll_convergence: >-
-          The runner auto-bounce roller refuses to recreate a BUSY runner, so a fleet at 87/88 busy cannot converge -- the harm measured at 2026-09-12T01:54Z. Convergence is proven by one completed maintenance roll, or by the busy fraction returning below the budget above, within the sampling window.
-        evidence_companion_fate_isolation: >-
-          The 2026-09-12 flip starved the evidence companion of the pull request that recorded it. The OCC autobind and companion-effect publishers in this repository read the dedicated OMNI_OCC_AUTOBIND_RUNS_ON_JSON knob, which stays UNSET and is therefore untouched by this override; both publisher jobs were observed SUCCESS on omninode_infra run 34838472657 and 34838472516 while every hosted job in the same push failed, so the companion path is already isolated from this seam by construction.
-        positive_control_acceptance: >-
-          Acceptance is a named fleet runner on a previously-hosted job, not an absence of red. Accept when at least one of the eleven clean seam-driven jobs reports conclusion success with a populated `runner_name` matching `omninode-runner-*` and labels self-hosted,omnibase-ci. The positive control that the fleet itself is healthy is a fleet-literal job in the SAME run staying green -- the discriminator the phase-2 diagnosis used.
+    # OMN-26287, 2026-11-20. The override that stood here for the private infra
+    # repository declared '["self-hosted","omnibase-ci"]' and is removed, not
+    # edited: that repository's CI moved to GitHub-hosted runners under the
+    # operator go-ahead of 2026-11-19 (RULING 2026-11-20T17:06:14Z, OMN-25674:
+    # "send it. we are on enterprise"; deploy and apply jobs stay self-hosted).
+    # Its repository variable now reads '["ubuntu-latest"]', which is the
+    # organisation value, so no divergence is declared and it inherits
+    # `expected_json` above. The hourly audit read the stale declaration as
+    # drift and failed runner-routing-audit / Runner Routing Audit on this
+    # repository's dev head and on every open pull request here, with one
+    # finding: the variable "drifted to '["ubuntu-latest"]'" against an expected
+    # fleet pair. The repository stays in `repositories` below, so a fleet-pair
+    # shadow set there again is reported as drift
+    # (tests/ci/test_runner_routing_audit.py, the two OMN-26287 tests).
     omni_home:
       expected_json: '["self-hosted","omnibase-ci"]'
       revert_when: >-
@@ -682,6 +680,21 @@ security_scan_runner_variable:
     Declared for visibility, not for movement. Nothing in OMN-18205 flips it. A security scan that resolves through the fleet shares fate with the host it scans, so it stays hosted until a separate claim argues otherwise.
 omninode_infra_fleet_runner_variable:
   name: OMNI_INFRA_FLEET_RUNS_ON_JSON
+  # OMN-25674, 2026-11-30. The declared value below moves from the fleet pair to
+  # the hosted label, finishing for this seam what OMN-26287 did for the
+  # trusted seam on 2026-11-20. The operator funded an Actions budget for the
+  # organisation and ruled that this one private repository runs its CI on
+  # GitHub-hosted runners (RULING 2026-11-30T16:35:07Z, amending the firm ruling
+  # of 2026-09-14T11:38:53Z whose premise was that hosted minutes bill for a
+  # private repository and the fleet was the cheaper placement). This variable
+  # carries 54 job definitions across 27 workflows, read as a bare
+  # `fromJSON(vars.OMNI_INFRA_FLEET_RUNS_ON_JSON)` with no `||` fallback, so it
+  # must stay SET: an unset or empty value is `fromJSON('')` on every one of
+  # them. None of those 27 workflows reads a tailnet address, a lab host or the
+  # verify pool (measured at origin/dev on 2026-11-30), which is why they can
+  # leave the fleet; the deploy, customer-plane and chain-lab jobs pin fleet
+  # labels literally in their own workflow files and are untouched by this
+  # value, as the 2026-11-20 ruling requires.
   # OMN-18205 phase 3 (cloud-ci-phase3, 2026-09-12). omninode_infra#1390 moves
   # 40 of that repository's hardcoded-fleet job definitions onto this
   # DEDICATED variable rather than pointing them at OMNI_TRUSTED_CI_RUNS_ON_JSON
@@ -728,7 +741,7 @@ omninode_infra_fleet_runner_variable:
   # Setting or changing it is its own single-owner claim under rule 14 (name
   # every scope live before the first PATCH) and must never be bundled with a
   # write to OMNI_TRUSTED_CI_RUNS_ON_JSON at any scope.
-  expected_json: '["self-hosted","omnibase-ci"]'
+  expected_json: '["ubuntu-latest"]'
   scope: repository
   owner: cloud-ci lane (OMN-18205)
   repositories:
@@ -1388,12 +1401,14 @@ probe_placement_variables:
     OMNI_TRUSTED_CI_RUNS_ON_JSON: '["ubuntu-latest"]'
   omninode_infra:
     CUSTOMER_MACHINE_RUNS_ON_JSON: '["self-hosted","omnibase-verify"]'
-    # Live value, recorded as read. omninode_infra_fleet_runner_variable above
-    # says this variable is meant to be unset; it is set, to the same pair as
-    # its fallback, so placement is unchanged either way. Reconciling the two is
-    # that entry's owner's call; this map records what the runner resolves.
-    OMNI_INFRA_FLEET_RUNS_ON_JSON: '["self-hosted","omnibase-ci"]'
-    OMNI_TRUSTED_CI_RUNS_ON_JSON: '["self-hosted","omnibase-ci"]'
+    # OMN-25674, 2026-11-30: both seams read the hosted label live. The fleet
+    # variable is set, never unset, because its 54 job definitions read it with
+    # no fallback; the entry above declares the same value. The trusted seam
+    # has resolved to the organisation value since its repository shadow was
+    # removed, which is the state OMN-26287 declared on 2026-11-20 and this map
+    # still recorded as the retired fleet pair.
+    OMNI_INFRA_FLEET_RUNS_ON_JSON: '["ubuntu-latest"]'
+    OMNI_TRUSTED_CI_RUNS_ON_JSON: '["ubuntu-latest"]'
   omnimarket:
     OMNI_OCC_AUTOBIND_RUNS_ON_JSON: null
     OMNI_PUBLIC_PR_RUNS_ON_JSON: '["ubuntu-latest"]'
