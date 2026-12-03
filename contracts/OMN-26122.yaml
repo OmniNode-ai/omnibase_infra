@@ -155,8 +155,7 @@ dod_evidence:
   - id: dod-omn26122-integration-proof-pin-folder-writable
     description: The pin folder check runs against real directories; an owned folder is made 0755 and a folder the agent can neither chmod nor write is refused naming path and owner.
     source: manual
-    binds_ac:
-      - AC2
+    binds_ac: []
     execution_scope: local_done_gate
     checks:
       - check_type: test_passes
