@@ -1801,3 +1801,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/ci/test_c16_pinned_backend_node_omn23176.py tests/integration/hotpatch/test_hotpatch_ledger_reconcile_integration_omn17427.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn19998-runner-image-onex-launcher
+    description: The runner image's ledger client gets an onex launcher that runs the core CLI module, because core 0.47.85 declares no onex script and the image build died with exit 127 at the version check.
+    source: manual
+    binds_ac:
+      - AC61
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_runner_image_onex_ledger_reader_omn24139.py -n 0 -q --no-cov -p no:cacheprovider
+        cwd: .
