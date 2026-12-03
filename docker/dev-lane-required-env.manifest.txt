@@ -87,3 +87,6 @@ TENANT_IDENTITY_WRITER_PASSWORD
 # OMN-24854: the config/lab folder mounted read-only for the commitment ledger source.
 # The deploy agent and the warm refresh set it beside ONEX_LANE_OVERLAY_DIR.
 ONEX_LANE_DECLARATION_DIR
+# OMN-26725: the registry root that holds the product clones mounted at /app and the pin file.
+# The deploy agent sets it from its workspace root.
+ONEX_PRODUCT_CLONE_ROOT

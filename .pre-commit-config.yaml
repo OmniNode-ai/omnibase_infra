@@ -46,6 +46,14 @@ repos:
         files: ^(deploy/lane-census/runtime-entry-points\.yaml|src/omnibase_infra/(handlers/handler_lane_entry_point_census\.py|models/lane_entry_point_census/.*|nodes/node_lane_entry_point_census_effect/.*)|tests/unit/nodes/node_lane_entry_point_census_effect/.*|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
+      # OMN-21288 (one-runtime plan T23): a lane's runtime-container count against the declared shape.
+      - id: lane-entry-point-census-runtime-count
+        name: Census names a lane whose runtime count differs from the declared shape (OMN-21288)
+        entry: uv run --frozen pytest tests/unit/nodes/node_lane_entry_point_census_effect/test_lane_runtime_count_omn21288.py -q --no-cov
+        language: system
+        files: ^(deploy/lane-census/runtime-entry-points\.yaml|src/omnibase_infra/(handlers/handler_lane_entry_point_census\.py|models/lane_entry_point_census/.*|nodes/node_lane_entry_point_census_effect/.*)|tests/unit/nodes/node_lane_entry_point_census_effect/.*|\.pre-commit-config\.yaml)$
+        pass_filenames: false
+        stages: [pre-commit]
       - id: lane-entry-point-census-bus
         name: Census dispatches through the runtime bus (OMN-21923)
         entry: uv run --frozen pytest tests/integration/runtime/test_lane_entry_point_census_omn21923.py -m "not kafka" -q --no-cov
@@ -2303,9 +2311,9 @@ repos:
       # per-file plant loop (judges the tree once per compose file) runs in the CI job only.
       - id: stack-shape
         name: Check every compose service is the runtime, a dependency, a one-shot or baselined
-        entry: uv run --frozen pytest tests/unit/validation/test_checker_stack_shape.py tests/unit/docker/test_allowed_commands.py -q --no-cov -k "not every_compose_file"
+        entry: uv run --frozen pytest tests/unit/validation/test_checker_stack_shape.py tests/unit/docker/test_allowed_commands.py tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov -k "not every_compose_file"
         language: system
-        files: ^(docker/docker-compose[^/]*\.yml|docker/catalog/.*\.ya?ml|config/validation/stack_shape\.yaml|pyproject\.toml|uv\.lock|src/omnibase_infra/nodes/node_architecture_validator/.*|tests/(unit/validation/test_checker_stack_shape\.py|unit/docker/test_allowed_commands\.py|fixtures/stack_shape/.*)|\.pre-commit-config\.yaml|\.github/workflows/ci\.yml)$
+        files: ^(docker/docker-compose[^/]*\.yml|docker/catalog/.*\.ya?ml|config/validation/(stack_shape|lane_runtime_counts)\.yaml|pyproject\.toml|uv\.lock|src/omnibase_infra/nodes/node_architecture_validator/.*|tests/(unit/validation/test_checker_stack_shape\.py|unit/docker/(test_allowed_commands|test_lane_runtime_counts_omn21288)\.py|fixtures/stack_shape/.*)|\.pre-commit-config\.yaml|\.github/workflows/ci\.yml)$
         pass_filenames: false
         stages: [pre-commit]
       - id: dev-tenant-projection-fold

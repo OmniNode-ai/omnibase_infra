@@ -2,23 +2,21 @@
 # SPDX-License-Identifier: MIT
 """Def-B multi-event (fan-out) publish seam — OMN-14403 P3a (Kafka half).
 
-The infra-boundary half of the seam: the seam-gated coercion, the wiring-time
-``published_events`` coverage gate, and the census channel. The **pure** logic —
+The infra-boundary half of the seam: the coercion and the wiring-time
+``published_events`` coverage gate (unconditional since OMN-26800). The **pure** logic —
 what counts as a fan-out sequence, carrier rejection, and class -> topic
 injectivity — lives in ``omnibase_core.runtime.runtime_fanout_resolver`` and is
 imported here so this path and the RuntimeLocal path (``LocalRuntimeBusAdapter``)
 share ONE resolver and cannot drift again (Fable refinement 3;
 ``docs/plans/2026-07-14-p3a-sanctioned-direction-design.md`` §6ii). This module
-adds only the infra-specific concerns: the seam on/off gating (passed in — the env
-read lives in ``handler_wiring``, the OMN-11069-approved module), the warn-drop
-census, and the contract-annotation coverage scan.
+adds only the infra-specific concern: the contract-annotation coverage scan.
 
 The defect this seam fixes is EXISTS-but-WRONG. Today a def-B handler that returns
 ``[event_a, event_b]`` matches neither the ``ModelHandlerOutput`` branch nor the
 ``BaseModel`` branch of ``_normalize_handler_result``, so it falls through to
 ``output_events=[]``, ``status=SUCCESS``: the dispatch reports success and
-publishes NOTHING. Enabling the seam turns that sequence into the published batch
-and makes a malformed element fatal instead of silently swallowed.
+publishes NOTHING. The sequence is now the published batch and a malformed
+element is fatal instead of silently swallowed.
 """
 
 from __future__ import annotations
@@ -65,52 +63,19 @@ _FANOUT_ANNOTATION_RE = re.compile(
 _FANOUT_OPAQUE_ELEMENTS: frozenset[str] = frozenset({"BaseModel", "object", "Any"})
 
 
-def _warn_dropped_fanout(
-    result: Sequence[object], message_type: str | None, env_flag: str
-) -> None:
-    """Warn that a fan-out return is being dropped — the warn-first census channel.
-
-    While the seam is OFF the runtime keeps today's drop, but it is no longer
-    *silent*. This warning is what proves, from live logs, which wired handlers
-    the flip would change.
-    """
-    if not result:
-        # An empty sequence is the explicit "emit nothing" (§2), same as None. Not
-        # a drop, so not a warning — it must not pollute the census channel.
-        return
-    logger.warning(
-        "Handler returned a sequence of %d element(s) which the runtime is "
-        "DROPPING (output_events=[], status=SUCCESS) — the events are NOT "
-        "published. This is the OMN-14403 def-B fan-out publish seam; set %s=1 to "
-        "publish them as a fan-out batch. message_type=%s element_types=%s",
-        len(result),
-        env_flag,
-        message_type,
-        sorted({type(element).__name__ for element in result}),
-        extra={"ticket": "OMN-14403"},
-    )
-
-
 def normalize_fanout_sequence(
     result: Sequence[object],
     message_type: str | None,
-    *,
-    seam_enabled: bool,
-    env_flag: str,
 ) -> list[BaseModel]:
     """Coerce a def-B fan-out sequence return into the applier's output_events.
 
-    Seam OFF: warn-drop (census), publish nothing — today's behavior, no longer
-    silent. Seam ON: delegate to the shared core validator
+    Delegates to the shared core validator
     (``normalize_fanout_elements`` — validate-then-RAISE, carrier rejection), so
     the Kafka path and the RuntimeLocal path validate a fan-out batch identically.
     The applier resolves each element's topic via ``published_events`` (short-name
     lookup), matching the core resolver's semantics; the boot coverage gate below
     keeps that resolution fail-closed.
     """
-    if not seam_enabled:
-        _warn_dropped_fanout(result, message_type, env_flag)
-        return []
     return normalize_fanout_elements(result, message_type=message_type)
 
 
@@ -169,9 +134,6 @@ def _handler_fanout_elements(entry: object) -> tuple[str, ...]:
 
 def check_fanout_publish_coverage(
     contract: ModelDiscoveredContract,
-    *,
-    seam_enabled: bool,
-    env_flag: str,
 ) -> None:
     """Assert every fan-out handler's emittable classes are contract-declared.
 
@@ -184,8 +146,10 @@ def check_fanout_publish_coverage(
     -> exactly one topic) via the shared core check, so two classes cannot collide
     on one topic.
 
-    Warn-only while the seam is OFF — the census channel that names the
-    non-compliant handlers in live logs BEFORE the flip; fail-closed once ON.
+    Warn-only census: a handler or contract that cannot be proven coverage-clean
+    is named in the boot log, and boot continues. The publish itself is
+    unconditional since OMN-26800 (the environment seam is removed); the warning
+    is how the contracts that still need a ``published_events`` entry are found.
     """
     if contract.handler_routing is None:
         return
@@ -198,18 +162,15 @@ def check_fanout_publish_coverage(
     # A non-injective published_events map is a boot-time contract defect: an
     # unmapped fan-out element would misroute, and two classes on one topic makes
     # the (topic, model) reverse ambiguous. Delegated to the shared core assertion
-    # so both runtimes reject the same shape. Seam OFF: warn-only.
+    # so both runtimes reject the same shape. Warn-only at boot.
     if published:
         try:
             assert_published_events_injective(published, context=contract.name)
         except ModelOnexError as exc:
-            if seam_enabled:
-                raise
             logger.warning(
-                "%s (warn-only: %s is OFF)",
+                "%s (warn-only at boot)",
                 exc,
-                env_flag,
-                extra={"ticket": "OMN-14403"},
+                extra={"ticket": "OMN-26800"},
             )
     # published_events keys are the applier's SHORT names (class name with the
     # "Model" prefix removed); accept either spelling so the gate matches the
@@ -242,11 +203,8 @@ def check_fanout_publish_coverage(
                 "misroutes. Declare it in published_events, or stop returning it as "
                 "a fan-out element."
             )
-            if seam_enabled:
-                raise ModelOnexError(message)
             logger.warning(
-                "%s (warn-only: %s is OFF)",
+                "%s (warn-only at boot)",
                 message,
-                env_flag,
-                extra={"ticket": "OMN-14403"},
+                extra={"ticket": "OMN-26800"},
             )

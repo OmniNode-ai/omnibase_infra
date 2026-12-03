@@ -92,14 +92,15 @@ def test_the_gate_takes_its_requester_with_no_default() -> None:
     assert who.default is inspect.Parameter.empty
 
 
-def test_the_stability_follow_names_its_requester_to_the_window(
+def test_the_stability_follow_does_not_ask_the_dev_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window_asks: list[str]
 ) -> None:
+    """OMN-19998: the follow rebuilds the stability lane, so it never spends the dev window."""
     agent = _lab_agent(tmp_path, monkeypatch, fence=LAB_FENCE)
 
     agent._maybe_idle_converge()
 
-    assert window_asks == [STABILITY_FOLLOW_REQUESTER]
+    assert STABILITY_FOLLOW_REQUESTER not in window_asks
     assert len(list((tmp_path / "jobs").glob("*.json"))) == 1
 
 

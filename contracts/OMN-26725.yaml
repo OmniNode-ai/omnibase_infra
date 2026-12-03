@@ -1,0 +1,154 @@
+schema_version: 1.0.0
+ticket_id: OMN-26725
+title: Move the receipt-gate pin to the ref that declares the dod-verify budget
+summary: >-
+  omnibase_core #2403 declares DOD_VERIFY_START_BUDGET_S=540 on the dod-verify job of receipt-gate.yml, because the verifier omnimarket #7219 pinned refuses with DISPATCH_BUDGET_NOT_DECLARED when the budget is absent. This repository pinned receipt-gate.yml at fe0d8082 of 2026-11-08, so it ran the gate without that declaration. The pin moves to dev-20261201095312-8d3e8407c315, which also carries OMN-24318, where the PGDG key comes from the package mirror and each attempt is bounded, the curl 56 that reddened dod-verify on this repository's pull requests. This change does not move a caller.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26725-pin-carries-the-budget
+    statement: Both receipt-gate pins in this repository name the ref that declares the dod-verify start budget.
+    acceptance:
+      - id: AC26725001
+        statement: >-
+          AC26725001: the workflow pin and the required-checks cross_repo_ref both name receipt-gate.yml at 8d3e8407c31530d5125665e66b9a2a9d27b9d246 -- falsifier: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github returns 2
+  - id: req-omn26725-refusal-names-check
+    statement: A Done refusal names the first failed or skipped check inside the 300 chars omnimarket keeps.
+    acceptance:
+      - id: AC26725002
+        statement: >-
+          AC26725002: a non-PASS verdict holding one CONTRACT_MISSING check yields a refusal reason whose first 300 chars name that check and carry the counts -- falsifier: the focused regression fails
+  - id: req-omn26725-clones-mount-from-the-workspace-root
+    statement: The dev lane compose files mount the product clones and their pin file from the registry root the deploy agent names, never from a path relative to the build worktree.
+    acceptance:
+      - id: AC26725003
+        statement: >-
+          AC26725003: both dev compose files mount each product clone and the pin directory from ONEX_PRODUCT_CLONE_ROOT and none from a path relative to the compose file -- falsifier: git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' returns fewer than 9 per file, or git grep finds a '../../omni' mount in either file
+  - id: req-omn26725-product-clone-boot-report
+    statement: The dev boot report goes red naming each declared /app/<repo> that is not a git-readable clone with a pin.
+    acceptance:
+      - id: AC26725004
+        statement: >-
+          AC26725004: an empty /app/<repo> and a worktree .git naming an unmounted gitdir are each refused by name, and a pinned clone passes -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_product_clones_omn26725.py -q fails at origin/dev
+  - id: req-omn26725-agent-writes-pins-from-workspace-root
+    statement: The deploy agent runs the overlay revision step with the module that owns WORKSPACE_ROOT, and the step refuses a module without it.
+    acceptance:
+      - id: AC26725005
+        statement: >-
+          AC26725005: the real agent overlay step writes pins.json with eight pins under WORKSPACE_ROOT, and apply raises OverlayRevisionError for a module with no WORKSPACE_ROOT -- falsifier: the focused regression fails
+evidence_requirements:
+  - kind: manual
+    description: The two pin sites read the new ref and no site still reads the old one.
+    command: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github && test -z "$(git grep -l 'receipt-gate.yml@fe0d8082717eec6717f138825c0aad71efc27ee0' .github)"
+  - kind: manual
+    description: Each dev compose file reads the required root variable nine times and holds no relative clone mount.
+    command: git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml && test -z "$(git grep -l -e '- \.\./\.\./omni' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml)"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26725-pin-moved
+    description: Both pin sites name the new ref and none names the old one. The gate run on this pull request is itself the proof the moved ref works, because the pull request is judged by the pin it moves.
+    source: manual
+    binds_ac: [AC26725001]
+    checks:
+      - check_type: command
+        check_value: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github
+        cwd: .
+  - id: dod-omn26725-refusal-names-check
+    description: The focused regression shows the refusal reason leads with the failing check and keeps the counts within 300 chars.
+    source: manual
+    binds_ac: [AC26725002]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_done_write_receipt_guard_refusal_names_check_omn26725.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-deploy-reads-dev
+    description: The checked-out tree carries the refusal head helper in the Done-write guard and its dev lane compose file reads the product clone root from the required variable nine times.
+    source: manual
+    binds_ac: [AC26725002, AC26725003]
+    checks:
+      - check_type: command
+        check_value: grep -qF 'def lead_with_failing_check' src/omnibase_infra/handlers/done_write_receipt_guard.py && test "$(grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml)" -ge 9
+        cwd: .
+  - id: dod-omn26725-integration-proof-refusal-names-check
+    description: The real Done-write guard path names the failing check inside the 300-character cap.
+    source: manual
+    binds_ac: [AC26725002]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_done_write_refusal_names_check_integration_omn26725.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-clones-mount-from-the-workspace-root
+    description: Both dev compose files mount the clones and the pin directory from the required root variable, none from a relative path, and the focused compose and pin tests pass.
+    source: manual
+    binds_ac: [AC26725003]
+    checks:
+      - check_type: command
+        check_value: test -z "$(git grep -l -e '- \.\./\.\./omni' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml)" && test "$(grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml)" -ge 9
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_product_clone_pin_omn25901.py tests/scripts/test_dev_lane_required_env_omn17530.py -q -n 0
+        cwd: .
+  - id: dod-omn26725-product-clone-boot-report
+    description: The boot guard names an empty clone and an unmounted-gitdir worktree, and passes a pinned clone.
+    source: manual
+    binds_ac: [AC26725004]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26725-product-clone-deploy
+    description: The checked-out head carries the product clone check the deploy agent runs after a roll.
+    source: manual
+    binds_ac: [AC26725004]
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'def product_clone_failures' | grep -qv '^0$'
+        cwd: .
+  - id: dod-omn26725-agent-writes-pins-from-workspace-root
+    description: The real agent module writes the pin file with eight pins under the workspace root, and a module without WORKSPACE_ROOT raises.
+    source: manual
+    binds_ac: [AC26725005]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_agent_pin_writer_workspace_root_omn26725.py scripts/deploy-agent/tests/unit/test_product_clone_pin_writer_omn25901.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-integration-proof-pin-writer
+    description: The real overlay revision step writes eight pins under the workspace root through git clones, and refuses a module with no WORKSPACE_ROOT.
+    source: manual
+    binds_ac: [AC26725005]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_overlay_revision_pin_writer_integration_omn26725.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-deploy-dev-pins-written
+    description: 'Deploy probe: the dev lane host holds a pin file under its registry root with eight pins, each a 40-hex sha. It exits non-zero when the file is absent, unparsable or short. Scoped to the local Done gate with no criterion bound: the hosted runner cannot reach the lab host, and the deploy gate reads the probe from the contract regardless of scope.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: |-
+          ssh "$DEPLOY_PROBE_HOST" 'cat "${OMNI_HOME:?}/.onex_state/product-clone-pin/pins.json"' | python3 -c 'import json,re,sys;p=json.load(sys.stdin)["pins"];sys.exit(0 if len(p)==8 and all(re.fullmatch("[0-9a-f]{40}",x["pinned_sha"]) for x in p) else 1)'
+        cwd: .
+  - id: dod-omn26725-dev-runtime-env-names
+    description: The dev lane compose file gives the runtime-effects container its config root, the base file passes the lane chain tenant ids through value-less, the lane env allowlist admits the name, and the focused tests pass.
+    source: manual
+    binds_ac: [AC26725003]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py tests/ci/test_runtime_env_anchor.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-dev-runtime-env-read-back
+    description: The dev runtime container holds the config root its ticket read resolves and the lane declaration file under it. Only the local Done gate runs it, after the dev deploy, so it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: "docker exec omninode-runtime sh -c 'test \"$ONEX_WORKSPACE_CONFIG_ROOT\" = /etc/onex/workspace-config && test -f \"$ONEX_WORKSPACE_CONFIG_ROOT/config/lab/ci_bus_lanes.yaml\"'"
+        cwd: .

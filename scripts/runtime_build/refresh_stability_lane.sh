@@ -528,7 +528,7 @@ trap 'rm -rf "${WORKDIR}"' EXIT
 # the ONEX_DEPLOY_LANE_ENV_EXPORTS line that has onex-runtime-deploy source them after the
 # operator env, so they survive. An overlay that cannot be rendered stops the refresh
 # here, before anything is read from the lane, built or restarted.
-LANE_ENV_EXPORTS="$(PYTHONPATH="${REPO_ROOT}/scripts/deploy-agent${PYTHONPATH:+:${PYTHONPATH}}" run_python "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_llm_endpoint_env.py" "${OMNI_HOME}" "${STATE_DIR}" with-declaration)" || { err "LANE_ENV_FRAGMENT_REFUSED: the LLM endpoint env could not be rendered from the llm_endpoints overlay (reason above); nothing was built or restarted."; exit 64; }
+LANE_ENV_EXPORTS="$(run_python "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_stability_sasl_env.py" "${REPO_ROOT}/docker/$(resolve_lane_overlay_filename "${COMPOSE_PROJECT}")" "${OMNIBASE_OPERATOR_ENV_FILE}" "${MODE}" && PYTHONPATH="${REPO_ROOT}/scripts/deploy-agent${PYTHONPATH:+:${PYTHONPATH}}" run_python "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_llm_endpoint_env.py" "${OMNI_HOME}" "${STATE_DIR}" with-declaration)" || { err "LANE_ENV_FRAGMENT_REFUSED: the lane env (the broker SASL passwords from the store, STABILITY_SASL_RENDER_FAILED above when it is that, or the llm_endpoints overlay render) could not be rendered (reason above); nothing was built or restarted."; exit 64; }
 # shellcheck source=/dev/null
 source <(printf '%s' "${LANE_ENV_EXPORTS}")
 

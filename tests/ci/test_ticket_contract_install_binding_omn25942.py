@@ -24,19 +24,25 @@ def _load() -> dict:
     return yaml.safe_load(CONTRACT.read_text())
 
 
-def test_install_criterion_is_bound_by_a_hosted_item_and_reads_a_job_record() -> None:
+def test_install_criterion_is_the_live_ac4_and_deleted_criteria_are_retired() -> None:
     contract = _load()
     ac_ids = {ac["id"] for req in contract["requirements"] for ac in req["acceptance"]}
-    assert "AC7" in ac_ids
-    own = Path(__file__).name
-    hosted = [
-        item
+    # The live ticket carries AC1 to AC4 only; a declaration of a deleted
+    # criterion is removed and every item that claimed one is retired.
+    assert not ac_ids & {"AC5", "AC6", "AC7", "AC8"}
+    retired = {
+        (entry["item"], entry["label"])
         for item in contract["dod_evidence"]
-        if "AC7" in item.get("binds_ac", []) and own in str(item["checks"])
-    ]
-    assert hosted, "no hosted dod_evidence item binds AC7 to this test"
-    for item in hosted:
-        assert item.get("execution_scope", "default") != "local_done_gate"
+        for entry in item.get("supersedes_ac_binding", [])
+    }
+    claimed = {
+        (item["id"], label)
+        for item in contract["dod_evidence"]
+        for label in item.get("binds_ac", [])
+        if label in {"AC5", "AC6", "AC7"}
+    }
+    assert claimed
+    assert claimed <= retired
     # The live h201 job record cannot be read on a hosted runner, so its item
     # stays an unbound local Done gate (the hosted gate refuses a bound one).
     job_record = [
