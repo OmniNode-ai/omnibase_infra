@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PREFLIGHT = REPO_ROOT / "scripts" / "preflight_hotpatch_ledger.py"
-ONEX = Path(sys.executable).parent / "onex"
+ONEX = (sys.executable, "-m", "omnibase_core.cli.cli_commands")
 # ``onex node`` binds its omnimarket drift guard to $OMNIBASE_PATH. The node under
 # test does not use omnimarket, so a host whose canonical clone has drifted must
 # not decide this test; the guard itself is untouched.
@@ -124,7 +124,7 @@ class Host:
         )
         return subprocess.run(
             [
-                str(ONEX),
+                *ONEX,
                 "node",
                 "node_hotpatch_ledger_reconcile_effect",
                 "--input",
@@ -150,7 +150,6 @@ class Host:
 
 def test_preflight_refusal_names_a_command_that_clears_it(tmp_path: Path) -> None:
     host = Host(tmp_path)
-    assert ONEX.is_file(), ONEX
 
     before = host.preflight()
     assert before.returncode == 2, before.stderr

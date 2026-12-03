@@ -175,6 +175,7 @@ async def live_tools(
         command_topic="onex.cmd.fixture.mcp-request.v1",
         completed_topic="onex.evt.fixture.mcp-completed.v1",
         failed_topic="onex.evt.fixture.mcp-failed.v1",
+        access_class="read",
         timeout_seconds=2,
     )
     visible = {entry.tool_name}
