@@ -41,7 +41,7 @@ _HANDLER_MODULE = "omnibase_infra.nodes.node_boot_wiring_deferral_compute.handle
 
 def _candidate(name: str, *topics: str) -> ModelBootWiringCandidate:
     """A deferrable contract candidate with its subscribe topics."""
-    return ModelBootWiringCandidate(contract_name=name, subscribe_topics=topics)
+    return ModelBootWiringCandidate(contract_key=name, subscribe_topics=topics)
 
 
 def _golden_request() -> ModelBootWiringDeferralRequest:
@@ -98,12 +98,12 @@ def test_every_topic_in_use_defers_nothing() -> None:
 
 def test_empty_subscribe_topics_is_rejected() -> None:
     with pytest.raises(ValidationError, match="subscribe_topics"):
-        ModelBootWiringCandidate(contract_name="node_x", subscribe_topics=())
+        ModelBootWiringCandidate(contract_key="node_x", subscribe_topics=())
 
 
-def test_empty_contract_name_is_rejected() -> None:
-    with pytest.raises(ValidationError, match="contract_name"):
-        ModelBootWiringCandidate(contract_name="", subscribe_topics=("t-b",))
+def test_empty_contract_key_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="contract_key"):
+        ModelBootWiringCandidate(contract_key="", subscribe_topics=("t-b",))
 
 
 def test_unknown_field_is_rejected() -> None:
@@ -113,7 +113,7 @@ def test_unknown_field_is_rejected() -> None:
     extra_fields: dict[str, Any] = {"unknown_field": "surprise"}
     with pytest.raises(ValidationError, match="unknown_field"):
         ModelBootWiringCandidate(
-            contract_name="node_x", subscribe_topics=("t-b",), **extra_fields
+            contract_key="node_x", subscribe_topics=("t-b",), **extra_fields
         )
 
 

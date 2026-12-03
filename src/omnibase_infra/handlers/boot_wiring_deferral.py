@@ -92,6 +92,9 @@ if TYPE_CHECKING:
     from omnibase_infra.event_bus.model_topic_readiness_config import (
         ModelTopicReadinessConfig,
     )
+    from omnibase_infra.models.model_boot_subscriptions_config import (
+        ModelBootSubscriptionsConfig,
+    )
     from omnibase_infra.protocols.protocol_dispatch_result_applier import (
         ProtocolDispatchResultApplier,
     )
@@ -130,7 +133,7 @@ def decide_deferred_contracts(
     return ModelBootWiringDeferralResult(
         deferred_contract_names=tuple(
             sorted(
-                candidate.contract_name
+                candidate.contract_key
                 for candidate in request.candidates
                 if not request.in_use_topics.intersection(candidate.subscribe_topics)
             )
@@ -178,7 +181,7 @@ def select_demand_deferrable_contracts(
     )
 
 
-class _FirstRecordRelay:
+class FirstRecordRelay:
     """Holds a first-record arrival until the dispatch engine froze and a start is bound.
 
     The broker is measured before wiring, so the demand watch starts before the
@@ -211,7 +214,7 @@ class BootWiringDeferral:
         *,
         manifest: ModelAutoWiringManifest,
         deferred: tuple[ModelDiscoveredContract, ...],
-        relay: _FirstRecordRelay,
+        relay: FirstRecordRelay,
         stop: Callable[[], Awaitable[None]],
         wire: DeferredContractWirer | None,
         prepare: DeferredContractPreparer | None = None,
@@ -230,6 +233,7 @@ class BootWiringDeferral:
         self._readiness_config = readiness_config
         self._result_appliers_by_contract = result_appliers_by_contract
         self.deferred_names = names
+        self.demand_source: ProtocolTopicDemandSource | None = None
         self.wired_manifest = manifest.model_copy(
             update={
                 "contracts": tuple(c for c in manifest.contracts if c.name not in names)
@@ -253,6 +257,13 @@ class BootWiringDeferral:
             for contract in self._deferred
         )
         return report.model_copy(update={"results": (*report.results, *rows)})
+
+    async def finish(
+        self, wired_report: ModelAutoWiringReport
+    ) -> ModelAutoWiringReport:
+        """The strict check, then the total report: what boot reports after wiring."""
+        await self.verify_strict(wired_report)
+        return self.complete_report(wired_report)
 
     async def verify_strict(self, wired_report: ModelAutoWiringReport) -> None:
         """Refuse a strict boot that the deferral would otherwise have hidden.
@@ -729,8 +740,8 @@ async def plan_boot_wiring_deferral(
     Kafka) nothing is deferred. Otherwise the broker is measured once and
     watched from that moment: a deferrable contract none of whose subscribe
     topics is in use is deferred. A topic the broker cannot show counts as in
-    use; a broker that cannot be read at all makes the demand source raise and
-    the boot stops (OMN-21318). The readiness config's
+    use; a broker that cannot be read at all makes the demand source report every
+    topic in use, so nothing is deferred (OMN-21318). The readiness config's
     ``priority_contracts`` stay out of the deferral, so do the contracts whose
     subscribe topics intersect *core_runtime_topics*, and the whole config
     travels on the deferral for its watch.
@@ -744,7 +755,7 @@ async def plan_boot_wiring_deferral(
             identity_source="manifest",
         )
         wiring._assert_single_owner_command_topics(manifest)
-    relay = _FirstRecordRelay()
+    relay = FirstRecordRelay()
     candidates = (
         select_demand_deferrable_contracts(
             manifest,
@@ -779,7 +790,7 @@ async def plan_boot_wiring_deferral(
         ModelBootWiringDeferralRequest(
             candidates=tuple(
                 ModelBootWiringCandidate(
-                    contract_name=contract.name,
+                    contract_key=contract.name,
                     subscribe_topics=tuple(contract.event_bus.subscribe_topics),
                 )
                 for contract in candidates
@@ -815,10 +826,28 @@ async def plan_boot_wiring_deferral(
     )
 
 
+def boot_demand_source(
+    subscriptions: ModelBootSubscriptionsConfig,
+    event_bus: object | None,
+    container: ModelONEXContainer,
+    source_factory: Callable[[ModelONEXContainer], ProtocolTopicDemandSource],
+) -> ProtocolTopicDemandSource | None:
+    """The demand source the wired contracts' subscriptions use, or None.
+
+    Only a Kafka bus under a policy that starts on demand has a broker to ask;
+    the in-memory bus joins every contract as before.
+    """
+    from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
+
+    if subscriptions.demand_start and isinstance(event_bus, EventBusKafka):
+        return source_factory(container)
+    return None
+
+
 async def plan_runtime_deferral(
     manifest: ModelAutoWiringManifest,
     *,
-    policy: str,
+    subscriptions: ModelBootSubscriptionsConfig,
     event_bus: object | None,
     container: ModelONEXContainer,
     readiness_config: ModelTopicReadinessConfig,
@@ -842,20 +871,25 @@ async def plan_runtime_deferral(
     because the core loop builds its routes from handlers that are already
     wired.
     """
-    from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
     from omnibase_infra.runtime.core_runtime.composition import (
         parse_core_runtime_topics,
     )
 
-    deferring = policy == "in_use" and isinstance(event_bus, EventBusKafka)
+    policy = subscriptions.policy
+    demand_source = boot_demand_source(
+        subscriptions, event_bus, container, demand_source_factory
+    )
+    deferring = policy == "in_use" and demand_source is not None
     logger.info(
-        "Boot subscription policy=%s demand_start=%s (OMN-18087, OMN-21318)",
+        "Boot subscription policy=%s demand_start=%s defer_handlers=%s "
+        "(OMN-18087, OMN-21318)",
         policy,
+        demand_source is not None,
         deferring,
     )
-    return await plan_boot_wiring_deferral(
+    deferral = await plan_boot_wiring_deferral(
         manifest,
-        demand_source=demand_source_factory(container) if deferring else None,
+        demand_source=demand_source if deferring else None,
         readiness_config=readiness_config,
         result_appliers_by_contract=result_appliers_by_contract,
         wire=make_deferred_contract_wirer(
@@ -883,6 +917,8 @@ async def plan_runtime_deferral(
         core_runtime_topics=parse_core_runtime_topics(os.environ),
         wiring=wiring,
     )
+    deferral.demand_source = demand_source
+    return deferral
 
 
 async def _nothing_to_stop() -> None:

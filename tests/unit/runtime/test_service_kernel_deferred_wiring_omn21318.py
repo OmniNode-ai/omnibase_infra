@@ -21,6 +21,7 @@ kernel's call-sites:
 from __future__ import annotations
 
 import asyncio
+import logging
 import signal
 import socket
 from collections.abc import Callable, Generator
@@ -35,7 +36,7 @@ import pytest
 import omnibase_infra.nodes.node_contract_resolver_bridge as bridge_package
 from omnibase_infra.handlers.boot_wiring_deferral import (
     BootWiringDeferral,
-    _FirstRecordRelay,
+    FirstRecordRelay,
 )
 from omnibase_infra.protocols import ProtocolEventBusLike
 from omnibase_infra.runtime.auto_wiring import (
@@ -109,7 +110,7 @@ def _broken_deferral_plan(
         deferral = BootWiringDeferral(
             manifest=manifest,
             deferred=(manifest.contracts[0],),
-            relay=_FirstRecordRelay(),
+            relay=FirstRecordRelay(),
             stop=_stop_nothing,
             wire=None,
             prepare=broken_prepare,
@@ -224,7 +225,9 @@ async def test_strict_boot_refuses_a_broken_deferred_handler(
 
 
 async def test_non_strict_boot_survives_a_broken_deferred_handler(
-    kernel_harness: int, monkeypatch: pytest.MonkeyPatch
+    kernel_harness: int,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     loop = asyncio.get_running_loop()
     monkeypatch.delenv("ONEX_WIRING_STRICT_MODE", raising=False)
@@ -261,6 +264,7 @@ async def test_non_strict_boot_survives_a_broken_deferred_handler(
         if not watch_ran.done():
             watch_ran.set_result(None)
 
+    caplog.set_level(logging.INFO, logger="omnibase_infra.runtime.service_kernel")
     with (
         patch(
             "omnibase_infra.runtime.auto_wiring.discover_contracts",
@@ -297,6 +301,11 @@ async def test_non_strict_boot_survives_a_broken_deferred_handler(
     assert BRIDGE_CONTRACT_NAME not in {
         contract.name for contract in wired_manifests[0].contracts
     }
+    # The Auto-wiring completed line carries the deferred count (OMN-24497 AC1).
+    assert any(
+        "Auto-wiring completed" in line and " deferred=1 " in line
+        for line in caplog.messages
+    )
     # The demand watch ran exactly once, with its attach attempts bound to the
     # readiness gate's record.
     assert watch_mock.await_count == 1

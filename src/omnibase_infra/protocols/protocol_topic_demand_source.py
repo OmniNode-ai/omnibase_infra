@@ -30,6 +30,8 @@ class ProtocolTopicDemandSource(Protocol):
         self,
         topics: Collection[str],
         on_first_record: Callable[[str], Awaitable[None]],
+        *,
+        watch_retained: Collection[str] = (),
     ) -> tuple[frozenset[str], Callable[[], Awaitable[None]]]:
         """Measure ``topics``; watch the idle ones for their first record."""
         ...

@@ -155,6 +155,18 @@ def report_roster_partition(
     return partition
 
 
+def record_boot_attach(
+    gate: ContractAttachReadinessGate,
+    report_results: Sequence[ModelContractWiringResult],
+    attach_results: Sequence[ModelContractAttachResult],
+    exclusions: Sequence[ModelContractAttachExclusion],
+    correlation_id: object,
+) -> None:
+    """Report the roster partition, then fold the attach outcome into the gate."""
+    report_roster_partition(report_results, attach_results, exclusions)
+    record_attach_gate(gate, attach_results, exclusions, correlation_id)
+
+
 def record_attach_gate(
     gate: ContractAttachReadinessGate,
     attach_results: Sequence[ModelContractAttachResult],

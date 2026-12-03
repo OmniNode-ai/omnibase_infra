@@ -15,7 +15,7 @@ class ModelBootWiringCandidate(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
-    contract_name: str = Field(..., min_length=1, description="Contract name.")
+    contract_key: str = Field(..., min_length=1, description="Contract name.")
     subscribe_topics: tuple[str, ...] = Field(
         ..., min_length=1, description="Every topic the contract subscribes."
     )
