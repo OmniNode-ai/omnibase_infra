@@ -106,6 +106,9 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_runtime_canary_receipt_delivery_omn26463.py -q
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_runtime_canary_receipt_delivery_omn26463.py -q
+        cwd: .
       - check_type: command
         check_value: onex validate src/omnibase_infra/nodes/node_runtime_canary_receipt_effect
         cwd: .
