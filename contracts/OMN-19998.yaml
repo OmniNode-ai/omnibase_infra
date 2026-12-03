@@ -1809,10 +1809,10 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/ci/test_core_cli_adaptation_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
   - id: dod-omn19998-core-hook-revs-follow-pin
-    description: Every omnibase_core hook rev in .pre-commit-config.yaml names the core tag the package pin names, so dependency-pins finds no hook rev behind the 14-tag bound.
+    description: Every omnibase_core hook rev in .pre-commit-config.yaml except the one OMN-23246 holds back names the core tag the package pin names, so dependency-pins finds no other hook rev behind the 14-tag bound; check-public-runner-placement stays at its ruled rev because the pinned core tag refuses every self-hosted job and this repository still has them.
     source: manual
     binds_ac:
-      - AC61
+      - AC1
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py -n 0 -q --no-cov -p no:cacheprovider

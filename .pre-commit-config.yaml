@@ -343,7 +343,7 @@ repos:
   # on it; OMN-22867 moves the remaining self-hosted jobs off internal runners, bumps this
   # rev to the dev-merge tag and deletes the exemption. No baseline is added.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261203015923-01b6a16081b3
+    rev: 1c9566e2c249fe54257a4b3ef3ff2e71de027b89
     hooks:
       - id: check-public-runner-placement
         args: [--repo, omnibase_infra, --visibility, public]
