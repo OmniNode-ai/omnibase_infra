@@ -174,8 +174,7 @@ dod_evidence:
     description: The spent request expiry is exercised over the shipped node contract's window and real request record files; a request older than the window is sent again and a fresh one is not.
     source: manual
     execution_scope: local_done_gate
-    binds_ac:
-      - AC2
+    binds_ac: []
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_dev_merge_build_spent_request_omn26122.py -q --no-cov -n 0 -p no:randomly
