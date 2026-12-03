@@ -19,7 +19,8 @@ the recorded digest against the recomputed one, and every CI job emits the
 identity as startup evidence so image-drift debugging is not guesswork.
 
 Modes:
-* ``generate`` — recompute the binding and rewrite the lock file in place.
+* ``generate`` — recompute the binding, rewrite the lock file in place and move the
+  pool compose image tag with it.
 * ``verify``   — fail (non-zero) if the recorded identity is stale or drifted.
 * ``emit``     — print the machine-readable startup-evidence line.
 """
@@ -29,11 +30,22 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import ci_env_digest
 
 DEFAULT_LOCK_FILE = Path("docker/runners/runner-image.lock.json")
+
+# The persistent pool's compose file pins the image tag the lock builds
+# (``v<image_version>-<identity_digest>``). ``generate`` moves it with the lock.
+POOL_COMPOSE_FILE = Path(
+    "docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml"
+)
+_POOL_IMAGE_LINE = re.compile(
+    r"^(?P<head>\s*image: omninode-runner-[a-z0-9-]+:)v[0-9]+-[a-f0-9]{32}$",
+    re.MULTILINE,
+)
 
 # Manifest inputs whose bytes participate in the dependency-manifest portion of
 # the binding. Changing any of these is a new runner image identity.
@@ -119,14 +131,29 @@ def _load_lock(lock_path: Path) -> dict[str, object]:
     return data
 
 
-def generate_lock(repo_root: Path, lock_path: Path) -> int:
-    """Recompute the bound identity and rewrite the lock file in place."""
+def rewrite_pool_compose_image(compose_path: Path, lock: dict[str, object]) -> None:
+    """Point the pool compose image tag at the lock's version and identity."""
+    text = compose_path.read_text(encoding="utf-8")
+    tag = f"v{lock['image_version']}-{lock['identity_digest']}"
+    rewritten, count = _POOL_IMAGE_LINE.subn(rf"\g<head>{tag}", text)
+    if count != 1:
+        raise ValueError(
+            f"{compose_path}: expected exactly one pool image line, found {count}"
+        )
+    compose_path.write_text(rewritten, encoding="utf-8")
+
+
+def generate_lock(
+    repo_root: Path, lock_path: Path, compose_path: Path | None = None
+) -> int:
+    """Recompute the bound identity; rewrite the lock file and pool image tag."""
     lock = _load_lock(lock_path)
     lock["shared_env_digest"] = compute_shared_env_digest(repo_root, lock)
     lock["identity_digest"] = compute_identity(repo_root, lock)
     lock_path.write_text(
         json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+    rewrite_pool_compose_image(compose_path or repo_root / POOL_COMPOSE_FILE, lock)
     print(f"runner image identity: v{lock['image_version']} {lock['identity_digest']}")
     return 0
 

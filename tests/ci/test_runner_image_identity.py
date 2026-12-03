@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,54 @@ def test_verify_fails_loudly_on_drift(tmp_path: Path) -> None:
     drifted = tmp_path / "runner-image.lock.json"
     drifted.write_text(json.dumps(data), encoding="utf-8")
     assert module.verify_lock(REPO_ROOT, drifted) != 0
+
+
+COMPOSE_FILE = (
+    REPO_ROOT
+    / "docker"
+    / "docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml"
+)
+
+
+def test_generate_rewrites_the_pool_compose_image_tag_from_the_lock(
+    tmp_path: Path,
+) -> None:
+    """Known bad: a stale compose tag is rewritten; known good: it is then stable."""
+    module = _load_identity_module()
+    lock = tmp_path / "runner-image.lock.json"
+    lock.write_text(LOCK_FILE.read_text(encoding="utf-8"), encoding="utf-8")
+    compose = tmp_path / "compose.yml"
+    stale = re.sub(
+        r"(image: omninode-runner-[a-z0-9-]+:v)[0-9]+-[a-f0-9]{32}",
+        r"\g<1>1-" + "0" * 32,
+        COMPOSE_FILE.read_text(encoding="utf-8"),
+    )
+    assert "0" * 32 in stale
+    compose.write_text(stale, encoding="utf-8")
+
+    assert module.generate_lock(REPO_ROOT, lock, compose_path=compose) == 0
+    data = json.loads(lock.read_text(encoding="utf-8"))
+    expected = f"v{data['image_version']}-{data['identity_digest']}"
+    assert f"omninode-runner-hp051-omnibase-ci-runner:{expected}\n" in (
+        compose.read_text(encoding="utf-8")
+    )
+    assert "0" * 32 not in compose.read_text(encoding="utf-8")
+
+    settled = compose.read_text(encoding="utf-8")
+    assert module.generate_lock(REPO_ROOT, lock, compose_path=compose) == 0
+    assert compose.read_text(encoding="utf-8") == settled
+
+
+def test_generate_refuses_a_compose_file_with_no_pool_image_line(
+    tmp_path: Path,
+) -> None:
+    module = _load_identity_module()
+    lock = tmp_path / "runner-image.lock.json"
+    lock.write_text(LOCK_FILE.read_text(encoding="utf-8"), encoding="utf-8")
+    compose = tmp_path / "compose.yml"
+    compose.write_text("services: {}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="image line"):
+        module.generate_lock(REPO_ROOT, lock, compose_path=compose)
 
 
 def test_emit_produces_machine_readable_startup_evidence() -> None:
