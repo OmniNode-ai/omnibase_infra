@@ -173,3 +173,13 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC10
+  - id: dod-omn20413-ac10-runner-image-readback
+    description: Hermetic readback of the hp051 ephemeral runner compose file at the evaluated commit through the GitHub contents API. It requires the regenerated image tag for the new core pin and fails at the merge base, which names the previous tag.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F "omninode-runner-hp051-omnibase-ci-runner:v15-ee0c762fd75c7c0704b7da77de506c40"'
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC10
