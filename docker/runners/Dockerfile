@@ -479,10 +479,15 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # `onex ledger query` it loads the read-only login mounted at
 # /home/runner/.lab-credentials/ci-ledger-read.env and refuses with exit 2 when
 # that file is absent; every other command passes through untouched. The build
-# fails here, not in a live job, if the installed client does not run.
+# fails here, not in a live job, if the installed client does not run. Core 0.47.85
+# declares no `onex` launcher, so a two-line launcher runs core's CLI module.
 RUN uv venv --python /usr/local/bin/python3.12 /opt/onex-ledger-client \
     && uv pip install --no-cache --python /opt/onex-ledger-client/bin/python \
         "omnibase-infra==${ONEX_LEDGER_CLIENT_VERSION}" \
+    && printf '%s\n' '#!/bin/sh' \
+        'exec /opt/onex-ledger-client/bin/python -m omnibase_core.cli.cli_commands "$@"' \
+        > /opt/onex-ledger-client/bin/onex \
+    && chmod 0755 /opt/onex-ledger-client/bin/onex \
     && /opt/onex-ledger-client/bin/onex --version
 # The shim is a heredoc, not a file beside this one: a new code file outside a canonical
 # location is refused by the canonical-file-shape ratchet (OMN-20304), and the test
