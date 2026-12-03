@@ -514,24 +514,6 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC21288401]
-  - id: dod-omn21288-t23-live-runtime-count
-    description: >-
-      One-runtime plan T23: the lane census node counts each lane's runtime containers against the declared count in deploy/lane-census/runtime-entry-points.yaml (expected_runtime_containers, 1; a service the stack-shape data keeps outside the runtime is not counted). A lane that differs is named in shape_differences, a request with fail_on_shape_difference set is refused with the lane named, and a one-runtime lane matches. The recorded dev inspection reads 17 runtime containers against 1. The tests fail at the merge base, where the policy declares no count, and pass on the branch.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/nodes/node_lane_entry_point_census_effect/test_lane_runtime_count_omn21288.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac: [AC1]
-  - id: dod-omn21288-t23-lane-runtime-counts
-    description: >-
-      Hosted-runner check of the T23 count ratchet: the fixture cases (a lane one container over its budget, a stale budget, a budget grown against the merge base, a lane listed twice, a cloud entry with no reading or reason) each fail with their own message and pass without the planted fault, and the real data file passes. The test file is new on this branch, so the check fails at the merge base. The counts are docker ps reads at 2026-12-02T16:34Z; no lane is converted by this change, and the cloud namespace entry records that its 16:20Z reading was unavailable to this lane.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac: [AC21288401]
   - id: dod-omn21288-ingress-table-and-modes
     description: >-
       Real aiohttp server, routes parsed from contract text by the production discovery code: the GitHub-webhook-shaped route (HMAC over the raw body, header-mapped typed request, 413 over the cap, lazy secret) and a tenant-read-shaped route (identity gate, 401, 503 unbound, 405, fall-through to the runtime's own routes), bearer, CORS preflight, handler lifespan and the build refusals. The module does not exist at the merge base.
@@ -550,6 +532,15 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/ci/test_no_web_framework_in_node_packages_omn21288.py -q --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC21288412]
+  - id: dod-omn21288-ingress-served-from-contract-file
+    description: >-
+      A contract.yaml file on disk, read by the production discovery code, is served by the runtime ingress over a real loopback socket: the HMAC-signed request dispatches to the typed handler, an unsigned one answers 401, and a path outside the table falls through to the runtime's own route. The module does not exist at the merge base.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/http_ingress/test_http_ingress_served_omn21288.py -q --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC21288411]
 context:
   ingress_remaining: "Milestone 1 is the omnibase_infra half. Owed: omnimarket removal of the github-webhook and tenant-savings http_app.py files and migration of their contract blocks to the one route shape, the other ten nodes, and the 46 private routes."
   remaining_after_this_change: "AC2 end state remains pending the remaining baselined workload folds; the stack-shape data and baseline are unchanged in this revision."

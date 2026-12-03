@@ -31,7 +31,6 @@ import re
 import typing
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
 from aiohttp import hdrs, web
@@ -46,9 +45,13 @@ from omnibase_infra.models.http_ingress.model_http_ingress_request import (
 from omnibase_infra.models.http_ingress.model_http_ingress_route import (
     ModelHttpIngressRoute,
 )
-from omnibase_infra.protocols.protocol_http_ingress import (
+from omnibase_infra.protocols.protocol_http_ingress_identity import (
     ProtocolHttpIngressIdentity,
+)
+from omnibase_infra.protocols.protocol_http_ingress_lifespan import (
     ProtocolHttpIngressLifespan,
+)
+from omnibase_infra.protocols.protocol_http_ingress_secrets import (
     ProtocolHttpIngressSecrets,
 )
 from omnibase_infra.runtime.auto_wiring.discovery import read_contract_yaml
@@ -102,7 +105,7 @@ def _shape(path: str) -> tuple[str, ...]:
     return tuple("{}" if _PARAM.match(part) else part for part in _segments(path))
 
 
-class _Bound:
+class IngressBinding:
     """A route with its built handler and request model."""
 
     def __init__(
@@ -133,7 +136,7 @@ class HttpIngress:
         self._secrets = secrets
         self._identity = identity
         self._factory: HandlerFactory = handler_factory or (lambda cls: cls())
-        self._table: dict[tuple[str, tuple[str, ...]], _Bound] = {}
+        self._table: dict[tuple[str, tuple[str, ...]], IngressBinding] = {}
         self._shapes: set[tuple[str, ...]] = set()
         self._started: list[ProtocolHttpIngressLifespan] = []
         self._secret_cache: dict[str, str] = {}
@@ -181,8 +184,8 @@ class HttpIngress:
                 handler cannot be imported or built, or its ``handle`` does not
                 take one typed request model.
         """
-        table: dict[tuple[str, tuple[str, ...]], _Bound] = {}
-        built: dict[tuple[str, str], _Bound] = {}
+        table: dict[tuple[str, tuple[str, ...]], IngressBinding] = {}
+        built: dict[tuple[str, str], IngressBinding] = {}
         for route in routes:
             key = (route.handler.module, route.handler.name)
             bound_key = (route.handler.module + "." + route.handler.name, route.path)
@@ -200,7 +203,7 @@ class HttpIngress:
         self._shapes = {shape for _, shape in table}
         return bool(table)
 
-    def _bind(self, route: ModelHttpIngressRoute) -> _Bound:
+    def _bind(self, route: ModelHttpIngressRoute) -> IngressBinding:
         ref = route.handler
         try:
             cls = getattr(importlib.import_module(ref.module), ref.name)
@@ -222,7 +225,7 @@ class HttpIngress:
         model = hints.get(params[0].name)
         if not (isinstance(model, type) and issubclass(model, BaseModel)):
             raise _fail(f"handler {ref.name}.handle request is not a typed model")
-        return _Bound(
+        return IngressBinding(
             route,
             handler,
             typing.cast("Callable[[BaseModel], Awaitable[object]]", handle),
@@ -256,7 +259,9 @@ class HttpIngress:
 
     # ---------------------------------------------------------------- serving
 
-    def _match(self, method: str, path: str) -> tuple[_Bound, dict[str, str]] | None:
+    def _match(
+        self, method: str, path: str
+    ) -> tuple[IngressBinding, dict[str, str]] | None:
         parts = _segments(path)
         for shape in self._shapes:
             if len(shape) != len(parts) or any(
@@ -306,7 +311,9 @@ class HttpIngress:
         self._cors(bound.route, request, response)
         return response
 
-    def _cors_route(self, request: web.Request, allowed: list[str]) -> _Bound | None:
+    def _cors_route(
+        self, request: web.Request, allowed: list[str]
+    ) -> IngressBinding | None:
         for method in allowed:
             found = self._match(method, request.path)
             if found and found[0].route.cors is not None:
@@ -430,15 +437,15 @@ class HttpIngress:
 
     def _build_request(
         self,
-        bound: _Bound,
+        bound: IngressBinding,
         request: web.Request,
         path_params: dict[str, str],
         body: bytes,
         tenant: str,
     ) -> BaseModel:
         fields = set(bound.request_model.model_fields)
-        values: dict[str, Any] = {}
-        sources: list[Mapping[str, Any]] = []
+        values: dict[str, object] = {}
+        sources: list[Mapping[str, object]] = []
         sources.append(_json_object(body) if body and fields - _CARRIER_FIELDS else {})
         sources.append(dict(request.query))
         sources.append(path_params)
@@ -466,7 +473,7 @@ class HttpIngress:
         return bound.request_model.model_validate(values)
 
     async def _serve(
-        self, bound: _Bound, path_params: dict[str, str], request: web.Request
+        self, bound: IngressBinding, path_params: dict[str, str], request: web.Request
     ) -> web.StreamResponse:
         route = bound.route
         body = await self._read_body(request, route.max_body_bytes)
@@ -487,7 +494,7 @@ class HttpIngress:
         return _result_response(result)
 
 
-def _json_object(body: bytes) -> dict[str, Any]:
+def _json_object(body: bytes) -> dict[str, object]:
     try:
         loaded = json.loads(body)
     except ValueError:

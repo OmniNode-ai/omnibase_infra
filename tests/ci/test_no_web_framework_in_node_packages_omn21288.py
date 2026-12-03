@@ -92,3 +92,19 @@ def test_node_packages_import_no_web_framework() -> None:
     assert offenders == {}, (
         "route through http_route/http_routes and the runtime ingress"
     )
+
+
+def test_runtime_ingress_is_the_replacement_the_ratchet_points_to() -> None:
+    from omnibase_infra.handlers.http_ingress import HttpIngress, routes_from_contract
+
+    routes = routes_from_contract(
+        {
+            "http_route": {
+                "methods": ["GET"],
+                "path": "/v1/x",
+                "handler": {"module": "m", "name": "H"},
+            }
+        }
+    )
+    assert [(r.methods, r.path) for r in routes] == [(("GET",), "/v1/x")]
+    assert HttpIngress.declared([]) == ()

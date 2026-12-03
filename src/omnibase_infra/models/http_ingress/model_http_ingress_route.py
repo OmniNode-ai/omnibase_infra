@@ -29,8 +29,8 @@ from omnibase_infra.enums.enum_http_ingress_auth import EnumHttpIngressAuth
 from omnibase_infra.models.http_ingress.model_http_ingress_cors import (
     ModelHttpIngressCors,
 )
-from omnibase_infra.models.http_ingress.model_http_ingress_handler_ref import (
-    ModelHttpIngressHandlerRef,
+from omnibase_infra.models.http_ingress.model_http_ingress_target import (
+    ModelHttpIngressTarget,
 )
 
 _PATH = re.compile(
@@ -47,7 +47,7 @@ class ModelHttpIngressRoute(BaseModel):
     operation: str = ""
     methods: tuple[str, ...] = Field(..., min_length=1)
     path: str
-    handler: ModelHttpIngressHandlerRef
+    handler: ModelHttpIngressTarget
     auth: EnumHttpIngressAuth = EnumHttpIngressAuth.ANONYMOUS
     auth_secret: str = Field(
         default="",

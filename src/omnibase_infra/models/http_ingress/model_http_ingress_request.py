@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -24,8 +26,8 @@ class ModelHttpIngressRequest(BaseModel):
     query: dict[str, str] = Field(default_factory=dict)
     headers: dict[str, str] = Field(default_factory=dict)
     body: bytes = b""
-    tenant_id: str = ""
-    correlation_id: str = ""
+    tenant_id: UUID | None = None
+    correlation_id: UUID | None = None
 
 
 __all__: list[str] = ["ModelHttpIngressRequest"]
