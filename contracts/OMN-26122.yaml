@@ -16,6 +16,11 @@ requirements:
         statement: 'AC2: the probe''s next run reads green against what exists now, with no retired thing restored and no clause removed unless a ruling retired the fact it graded -- falsifier: the newest c16-receipt-identity run reads red, or the clause table in the report lists a removed assertion that no ruling retires'
       - id: AC3
         statement: 'AC3: the lane writes one STATUS row `crit=C16 probe=c16-receipt-identity verdict=<green|red> read_at=<UTC>` -- falsifier: a ledger grep for `crit=C16 probe=c16-receipt-identity` finds no STATUS row after this ticket''s creation'
+  - id: req-omn26122-spent-dev-build-request-expires
+    statement: A dev build request that produced no build is spent after a declared window and is sent again, instead of answering already_requested every tick.
+    acceptance:
+      - id: AC4
+        statement: 'AC4: a dev merge build request whose job ended superseded or never became a job is sent again once the declared window passes, and a request still inside the window or with its job on the agent is not -- falsifier: the focused test passes on the merge base or a spent request is still skipped as already_requested'
 evidence_requirements:
   - kind: tests
     description: The stability lane declaration seam test and the stability proofs workflow pins, including the control that a lane with no ingress_url is refused naming the field.
@@ -160,4 +165,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_pin_folder_writable_omn26122.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26122-spent-dev-build-request-expires
+    description: The overdue dev merge build request record carries its send time; a request whose job was superseded or never existed is sent again after dev_merge_build_rerequest_seconds, a fresh one and one with its job on the agent are not. The check fails on the merge base, which skips a recorded request forever.
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_merge_build_spent_request_omn26122.py -q --no-cov -n 0 -p no:randomly
         cwd: .
