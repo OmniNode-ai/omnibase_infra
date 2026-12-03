@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# OMN-26831: a minimal stand-in for the lane base files, carrying only the runtime
+# service and its existing network, so the override's merge can be rendered on a
+# hosted runner that has no lane env.
+services:
+  omninode-runtime:
+    image: registry.invalid/runtime@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    networks:
+      - omnibase-infra-network
+networks:
+  omnibase-infra-network:
+    name: omnibase-infra-network
