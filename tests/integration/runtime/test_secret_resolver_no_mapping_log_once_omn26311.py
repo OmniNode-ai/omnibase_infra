@@ -19,7 +19,7 @@ from omnibase_infra.runtime.models.model_secret_resolver_config import (
 )
 from omnibase_infra.runtime.secret_resolver import SecretResolver
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 _LOGGER = "omnibase_infra.runtime.secret_resolver"
 
