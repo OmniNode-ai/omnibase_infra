@@ -45,13 +45,6 @@ dod_evidence:
       - check_type: command
         check_value: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github
         cwd: .
-    supersedes_ac_binding:
-      - item: dod-omn26725-pin-moved
-        label: AC26725001
-        reason_kind: no_longer_applicable
-        reason: AC26725001 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-refusal-names-check
     description: The focused regression shows the refusal reason leads with the failing check and keeps the counts within 300 chars.
     source: manual
@@ -60,13 +53,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_done_write_receipt_guard_refusal_names_check_omn26725.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
-    supersedes_ac_binding:
-      - item: dod-omn26725-refusal-names-check
-        label: AC26725002
-        reason_kind: no_longer_applicable
-        reason: AC26725002 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-deploy-reads-dev
     description: The checked-out tree carries the refusal head helper in the Done-write guard and its dev lane compose file reads the product clone root from the required variable nine times.
     source: manual
@@ -75,19 +61,6 @@ dod_evidence:
       - check_type: command
         check_value: grep -qF 'def lead_with_failing_check' src/omnibase_infra/handlers/done_write_receipt_guard.py && test "$(grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml)" -ge 9
         cwd: .
-    supersedes_ac_binding:
-      - item: dod-omn26725-deploy-reads-dev
-        label: AC26725002
-        reason_kind: no_longer_applicable
-        reason: AC26725002 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
-      - item: dod-omn26725-deploy-reads-dev
-        label: AC26725003
-        reason_kind: no_longer_applicable
-        reason: AC26725003 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-integration-proof-refusal-names-check
     description: The real Done-write guard path names the failing check inside the 300-character cap.
     source: manual
@@ -96,13 +69,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_done_write_refusal_names_check_integration_omn26725.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
-    supersedes_ac_binding:
-      - item: dod-omn26725-integration-proof-refusal-names-check
-        label: AC26725002
-        reason_kind: no_longer_applicable
-        reason: AC26725002 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-clones-mount-from-the-workspace-root
     description: Both dev compose files mount the clones and the pin directory from the required root variable, none from a relative path, and the focused compose and pin tests pass.
     source: manual
@@ -114,13 +80,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dev_runtime_product_clone_pin_omn25901.py tests/scripts/test_dev_lane_required_env_omn17530.py -q -n 0
         cwd: .
-    supersedes_ac_binding:
-      - item: dod-omn26725-clones-mount-from-the-workspace-root
-        label: AC26725003
-        reason_kind: no_longer_applicable
-        reason: AC26725003 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-product-clone-boot-report
     description: The boot guard names an empty clone and an unmounted-gitdir worktree, and passes a pinned clone.
     source: manual
@@ -132,13 +91,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
         cwd: .
-    supersedes_ac_binding:
-      - item: dod-omn26725-product-clone-boot-report
-        label: AC26725004
-        reason_kind: no_longer_applicable
-        reason: AC26725004 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-product-clone-deploy
     description: The checked-out head carries the product clone check the deploy agent runs after a roll.
     source: manual
@@ -147,13 +99,6 @@ dod_evidence:
       - check_type: command
         check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'def product_clone_failures' | grep -qv '^0$'
         cwd: .
-    supersedes_ac_binding:
-      - item: dod-omn26725-product-clone-deploy
-        label: AC26725004
-        reason_kind: no_longer_applicable
-        reason: AC26725004 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-agent-writes-pins-from-workspace-root
     description: The real agent module writes the pin file with eight pins under the workspace root, and a module without WORKSPACE_ROOT raises.
     source: manual
@@ -162,13 +107,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_agent_pin_writer_workspace_root_omn26725.py scripts/deploy-agent/tests/unit/test_product_clone_pin_writer_omn25901.py -q -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
-    supersedes_ac_binding:
-      - item: dod-omn26725-agent-writes-pins-from-workspace-root
-        label: AC26725005
-        reason_kind: no_longer_applicable
-        reason: AC26725005 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-integration-proof-pin-writer
     description: The real overlay revision step writes eight pins under the workspace root through git clones, and refuses a module with no WORKSPACE_ROOT.
     source: manual
@@ -177,13 +115,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_overlay_revision_pin_writer_integration_omn26725.py -q -n 0 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
-    supersedes_ac_binding:
-      - item: dod-omn26725-integration-proof-pin-writer
-        label: AC26725005
-        reason_kind: no_longer_applicable
-        reason: AC26725005 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-deploy-dev-pins-written
     description: 'Deploy probe: the dev lane host holds a pin file under its registry root with eight pins, each a 40-hex sha. It exits non-zero when the file is absent, unparsable or short. Scoped to the local Done gate with no criterion bound: the hosted runner cannot reach the lab host, and the deploy gate reads the probe from the contract regardless of scope.'
     source: manual
@@ -201,13 +132,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py tests/ci/test_runtime_env_anchor.py -q -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
-    supersedes_ac_binding:
-      - item: dod-omn26725-dev-runtime-env-names
-        label: AC26725003
-        reason_kind: no_longer_applicable
-        reason: AC26725003 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: q-tkt26725-1311
-        retired_at: '2026-12-04T13:33:38Z'
   - id: dod-omn26725-dev-runtime-env-read-back
     description: The dev runtime container holds the config root its ticket read resolves and the lane declaration file under it. Only the local Done gate runs it, after the dev deploy, so it binds no acceptance criterion.
     source: manual
@@ -241,3 +165,70 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_ticket_contract_deleted_criteria_retired_omn26725.py -q -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+    supersedes_ac_binding:
+      - item: dod-omn26725-pin-moved
+        label: AC26725001
+        reason_kind: no_longer_applicable
+        reason: AC26725001 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-refusal-names-check
+        label: AC26725002
+        reason_kind: no_longer_applicable
+        reason: AC26725002 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-deploy-reads-dev
+        label: AC26725002
+        reason_kind: no_longer_applicable
+        reason: AC26725002 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-deploy-reads-dev
+        label: AC26725003
+        reason_kind: no_longer_applicable
+        reason: AC26725003 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-integration-proof-refusal-names-check
+        label: AC26725002
+        reason_kind: no_longer_applicable
+        reason: AC26725002 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-clones-mount-from-the-workspace-root
+        label: AC26725003
+        reason_kind: no_longer_applicable
+        reason: AC26725003 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-product-clone-boot-report
+        label: AC26725004
+        reason_kind: no_longer_applicable
+        reason: AC26725004 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-product-clone-deploy
+        label: AC26725004
+        reason_kind: no_longer_applicable
+        reason: AC26725004 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-agent-writes-pins-from-workspace-root
+        label: AC26725005
+        reason_kind: no_longer_applicable
+        reason: AC26725005 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-integration-proof-pin-writer
+        label: AC26725005
+        reason_kind: no_longer_applicable
+        reason: AC26725005 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-dev-runtime-env-names
+        label: AC26725003
+        reason_kind: no_longer_applicable
+        reason: AC26725003 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'

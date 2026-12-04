@@ -28,18 +28,19 @@ DELETED_PREFIX = "AC26725"
 
 
 def _unretired_bindings(contract: dict[str, Any]) -> list[tuple[str, str]]:
-    unretired: list[tuple[str, str]] = []
-    for item in contract["dod_evidence"]:
-        retired = {
-            (entry["item"], entry["label"])
-            for entry in item.get("supersedes_ac_binding", [])
-        }
-        unretired.extend(
-            (item["id"], label)
-            for label in item.get("binds_ac", [])
-            if label.startswith(DELETED_PREFIX) and (item["id"], label) not in retired
-        )
-    return unretired
+    items = contract["dod_evidence"]
+    retired = {
+        (entry["item"], entry["label"])
+        for item in items
+        for entry in item.get("supersedes_ac_binding", [])
+        if entry["item"] != item["id"]
+    }
+    return [
+        (item["id"], label)
+        for item in items
+        for label in item.get("binds_ac", [])
+        if label.startswith(DELETED_PREFIX) and (item["id"], label) not in retired
+    ]
 
 
 @pytest.mark.unit
@@ -60,11 +61,20 @@ def test_unretired_binding_is_reported() -> None:
     contract = {
         "dod_evidence": [
             {"id": "item-a", "binds_ac": ["AC26725001", "AC1"]},
+            {"id": "item-b", "binds_ac": ["AC26725002"]},
             {
                 "id": "item-b",
-                "binds_ac": ["AC26725002"],
                 "supersedes_ac_binding": [{"item": "item-b", "label": "AC26725002"}],
             },
+            {
+                "id": "carrier",
+                "supersedes_ac_binding": [{"item": "item-c", "label": "AC26725003"}],
+            },
+            {"id": "item-c", "binds_ac": ["AC26725003"]},
         ]
     }
-    assert _unretired_bindings(contract) == [("item-a", "AC26725001")]
+    # item-b only carries its own retirement, which the verifier refuses.
+    assert _unretired_bindings(contract) == [
+        ("item-a", "AC26725001"),
+        ("item-b", "AC26725002"),
+    ]
