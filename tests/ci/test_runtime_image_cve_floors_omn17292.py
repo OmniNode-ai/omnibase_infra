@@ -36,6 +36,10 @@ _FILELOCK_RE = re.compile(r"""pip install\s+["']?filelock\b([^"'\s]*)["']?""")
 _FILELOCK_FLOOR_RE = re.compile(rf"^>={_VERSION}$")
 _PATCH_LOOP_RE = re.compile(r"^\s*for spec in ([^;\n]+);\s*do\b", re.MULTILINE)
 _UNDICI_SPEC_RE = re.compile(rf"^undici@{_VERSION}$")
+_NPM_REMOVAL_RE = re.compile(
+    r"^\s*rm -rf\b[^\n]*?/usr/lib/node_modules/npm\b[^\n]*?/usr/bin/npm\b",
+    re.MULTILINE,
+)
 
 
 def _version(text: str) -> tuple[int, ...]:
@@ -98,10 +102,26 @@ def test_filelock_floor_installed_after_torch_from_pytorch_index() -> None:
             assert not _FILELOCK_RE.search(body), f"stage {name} reinstalls filelock"
 
 
+def _runtime_ships_no_npm(runtime_stage: str) -> bool:
+    """True when the stage deletes npm and its bundle after the global installs (OMN-15796)."""
+    return bool(_NPM_REMOVAL_RE.search(runtime_stage))
+
+
+def test_npm_removal_detector_discriminates() -> None:
+    removed = "RUN set -eu; \\\n    rm -rf /usr/lib/node_modules/npm /usr/bin/npm /usr/bin/npx; \\\n    true"
+    kept = "RUN npm install -g something; \\\n    npm cache clean --force"
+    assert _runtime_ships_no_npm(removed)
+    assert not _runtime_ships_no_npm(kept)
+
+
 def test_npm_bundled_undici_patched_to_fixed_release() -> None:
+    runtime = _stages()["runtime"]
+    if _runtime_ships_no_npm(runtime):
+        # No npm, so no npm-bundled undici to patch: the finding cannot exist.
+        return
     loops = [
         match.group(1).split()
-        for match in _PATCH_LOOP_RE.finditer(_stages()["runtime"])
+        for match in _PATCH_LOOP_RE.finditer(runtime)
         if any(spec.startswith("undici@") for spec in match.group(1).split())
     ]
     assert len(loops) == 1, "the npm bundle patch loop no longer patches undici"
