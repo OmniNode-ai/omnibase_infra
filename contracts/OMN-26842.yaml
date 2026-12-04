@@ -57,3 +57,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_registry_mcp_listing_omn26842.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-deploy-listing-handler-at-head
+    description: >-
+      Deploy probe: the checked-out head on GitHub carries the listing predicate handler; the contents read at the head sha finds no symbol when the handler is absent.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_registry_mcp_listing.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -q 'class HandlerRegistryMcpListing'
+        cwd: .
