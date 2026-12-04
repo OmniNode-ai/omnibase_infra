@@ -95,7 +95,7 @@ ready() {
 [ -r "$DECLARATION_PATH" ] || not_ready declaration_unreadable \
   "no readable declaration at ${DECLARATION_PATH}"
 
-sync_window_seconds="" sync_exempt_group_suffixes=""
+sync_window_seconds="" sync_exempt_group_suffixes="" sync_deferral_group_prefix="" sync_deferral_window_seconds=""
 probe_topic="" broker="" sasl_mechanism=""
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|'#'*) continue ;; esac
@@ -104,24 +104,26 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$key" in
     sync_window_seconds) sync_window_seconds="$value" ;;
     sync_exempt_group_suffixes) sync_exempt_group_suffixes="$value" ;;
+    sync_deferral_group_prefix) sync_deferral_group_prefix="$value" ;;
+    sync_deferral_window_seconds) sync_deferral_window_seconds="$value" ;;
     probe_topic)         probe_topic="$value" ;;
     broker)              broker="$value" ;;
     sasl_mechanism)      sasl_mechanism="$value" ;;
   esac
 done < "$DECLARATION_PATH"
 
-for required in sync_window_seconds sync_exempt_group_suffixes probe_topic broker sasl_mechanism; do
+for required in sync_window_seconds sync_exempt_group_suffixes sync_deferral_group_prefix sync_deferral_window_seconds probe_topic broker sasl_mechanism; do
   eval "declared=\${$required}"
   [ -n "$declared" ] || not_ready declaration_missing_key \
     "${required} is not declared in ${DECLARATION_PATH}"
 done
-case "$sync_window_seconds" in
+case "${sync_window_seconds}${sync_deferral_window_seconds}" in
   ''|*[!0-9]*) not_ready declaration_missing_key \
-    "sync_window_seconds must be a whole number of seconds" ;;
+    "sync_window_seconds and sync_deferral_window_seconds must be whole numbers of seconds" ;;
 esac
-case "$sync_exempt_group_suffixes" in
-  ,*|*,|*,,*|*[[:space:]]*) not_ready declaration_invalid_value \
-    "sync_exempt_group_suffixes must contain only non-empty suffixes with no whitespace" ;;
+case "${sync_exempt_group_suffixes}|${sync_deferral_group_prefix}" in
+  ,*|*,|*,,*|*,"|"*|*"|",*|*[[:space:]]*) not_ready declaration_invalid_value \
+    "sync_exempt_group_suffixes and sync_deferral_group_prefix must contain only non-empty names with no whitespace" ;;
 esac
 
 [ -n "$NOW" ] || NOW="$(date +%s)"
@@ -139,12 +141,9 @@ esac
 # the bare listing matched it 0 times and `-i` matched it once, and the
 # first draft of this probe silently read `_schemas` instead.
 export RPK_BROKERS="$broker"
-topics=""
-mode=""
+topics="" mode=""
 if [ -n "${DEV_KAFKA_SASL_USERNAME:-}" ] && [ -n "${DEV_KAFKA_SASL_PASSWORD:-}" ]; then
-  export RPK_USER="$DEV_KAFKA_SASL_USERNAME"
-  export RPK_PASS="$DEV_KAFKA_SASL_PASSWORD"
-  export RPK_SASL_MECHANISM="$sasl_mechanism"
+  export RPK_USER="$DEV_KAFKA_SASL_USERNAME" RPK_PASS="$DEV_KAFKA_SASL_PASSWORD" RPK_SASL_MECHANISM="$sasl_mechanism"
   if topics="$(rpk topic list -i 2>/dev/null)"; then
     mode="sasl"
   fi
@@ -208,6 +207,11 @@ fi
 # whenever the cloud link is down, which is the relay's own health and not this
 # broker's. Judging it held `redpanda` unhealthy for hours, and every runtime
 # container that depends on `redpanda: service_healthy` stayed in State=created.
+# A group named with the declared deferral prefix is judged against the
+# deferral window instead of the base one (OMN-19998): the deploy agent defers
+# a command to the next recreate window by seeking back onto it and pausing the
+# partition without committing, so its group is legitimately frozen and behind
+# for up to one recreate window.
 # Pass the declaration through ENVIRON so awk does not decode backslashes in
 # -v arguments; substr compares literal suffixes without a regex interpretation.
 # `rpk group describe` exit status is deliberately not consulted: the broker has
@@ -219,6 +223,7 @@ groups="$(rpk group describe -r '.*' 2>/dev/null)"
 new_state="${STATE_PATH}.new"
 stale="$(printf '%s\n' "$groups" | SYNC_EXEMPT_GROUP_SUFFIXES="$sync_exempt_group_suffixes" awk \
   -v now="$NOW" -v window="$sync_window_seconds" \
+  -v deferral_prefix="$sync_deferral_group_prefix" -v deferral_window="$sync_deferral_window_seconds" \
   -v statefile="$STATE_PATH" -v newstate="$new_state" '
   function flush( i, suffix) {
     for (i in exempt) {
@@ -245,7 +250,7 @@ stale="$(printf '%s\n' "$groups" | SYNC_EXEMPT_GROUP_SUFFIXES="$sync_exempt_grou
     for (k in cur) {
       if (k in prev && prev[k] == cur[k]) { first = seen[k] } else { first = now }
       print k "\t" cur[k] "\t" first > newstate
-      if (now - first > window) print k "@" cur[k] "/" (now - first) "s"
+      if (now - first > (substr(k, 1, length(deferral_prefix)) == deferral_prefix ? deferral_window : window)) print k "@" cur[k] "/" (now - first) "s"
     }
     close(newstate)
   }
@@ -255,7 +260,7 @@ if [ -f "$new_state" ]; then mv -f "$new_state" "$STATE_PATH" 2>/dev/null; else 
 
 if [ -n "$stale" ]; then
   not_ready group_not_synced \
-    "committed offset unchanged for more than ${sync_window_seconds}s while behind: $(printf '%s' "$stale" | tr '\n' ' ')"
+    "committed offset unchanged past its declared window (base ${sync_window_seconds}s) while behind: $(printf '%s' "$stale" | tr '\n' ' ')"
 fi
 
 ready synced \

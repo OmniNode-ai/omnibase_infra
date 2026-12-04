@@ -123,15 +123,16 @@ class TestOneSchemaPerPublishedTopic:
 
 
 class TestDelegationTopicIsCrossRepoOwned:
-    def test_wiring_health_allowlist_names_the_omnimarket_owner(self) -> None:
-        from scripts.check_subscribe_wiring_health import (
-            _EXTERNAL_PUBLISHER_ALLOWLIST,
-        )
+    def test_runtime_inventory_names_the_omnimarket_owner(self) -> None:
+        inventory = (
+            _NODES_DIR.parent / "runtime" / "topics.yaml"
+        )  # OMN-19998: moved from the dated allowlist
+        text = inventory.read_text()
+        declared = set(yaml.safe_load(text)["topics"])
 
-        reason = _EXTERNAL_PUBLISHER_ALLOWLIST[DELEGATION_RESPONSE_TOPIC]
-
-        assert "omnimarket node_llm_delegation_call_effect" in reason
-        assert GENERIC_RESPONSE_TOPIC not in _EXTERNAL_PUBLISHER_ALLOWLIST
+        assert DELEGATION_RESPONSE_TOPIC in declared
+        assert "omnimarket node_llm_delegation_call_effect" in text
+        assert GENERIC_RESPONSE_TOPIC not in declared
 
     def test_wiring_health_reports_no_dead_letter_for_the_delegation_topic(
         self,

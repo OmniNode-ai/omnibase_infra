@@ -106,3 +106,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_stability_integration_refresh_omn26715.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26715-ac3-merged-with-dev
+    description: >-
+      The integration branch carries current dev: the refresh node's handler, wiring and tests are dev's versions, the catalog bundle digests pin the merged compose render, and the dispatch parity fixtures read dev's discovery counts.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_catalog_local_profile.py tests/unit/runtime/test_dispatch_parity_refresh_omn22478.py tests/integration/runtime/test_dispatch_selection_parity.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .

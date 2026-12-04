@@ -39,7 +39,8 @@ FIXTURE = (
 )
 PIN_ENV = "DOD_VERIFY_PRODUCT_CLONE_PIN_FILE"
 PIN_MOUNT_TARGET = "/etc/onex/product-clone-pin"
-PIN_MOUNT = f"../../.onex_state/product-clone-pin:{PIN_MOUNT_TARGET}:ro"
+ROOT_VAR = "${ONEX_PRODUCT_CLONE_ROOT:?"
+PIN_MOUNT_TAIL = f"}}/.onex_state/product-clone-pin:{PIN_MOUNT_TARGET}:ro"
 
 HOSTS: tuple[tuple[str, str], ...] = (
     ("docker-compose.dev-lane.yml", "runtime-effects"),
@@ -87,7 +88,8 @@ def test_pin_directory_is_mounted_read_only_beside_the_clones(
     filename: str, service: str
 ) -> None:
     volumes = [str(v) for v in _service(filename, service)["volumes"]]
-    assert volumes.count(PIN_MOUNT) == 1
+    pin = [v for v in volumes if v.startswith(ROOT_VAR) and v.endswith(PIN_MOUNT_TAIL)]
+    assert len(pin) == 1
     clones = [v for v in volumes if v.endswith(":ro") and ":/app/omni" in v]
     assert len(clones) == len(_fixture()["mounted_clones"])
 

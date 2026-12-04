@@ -49,6 +49,10 @@ FIXTURE = (
 DEV_LANE = DOCKER / "docker-compose.dev-lane.yml"
 FOLD = DOCKER / "docker-compose.dev-tenant-fold.yml"
 
+#: OMN-26725: the registry root the deploy agent sets from its workspace root. It replaces the
+#: ``../../`` layout, which resolves inside the build worktree once the agent builds there.
+CLONE_ROOT_VAR = "${ONEX_PRODUCT_CLONE_ROOT:?"
+
 #: Where each Done-guard host declares its mounts.
 HOSTS: tuple[tuple[Path, str], ...] = (
     (DEV_LANE, "runtime-effects"),
@@ -89,14 +93,25 @@ def _clone_mounts(path: Path, service: str) -> dict[str, str]:
     """
     mounts: dict[str, str] = {}
     for entry in _volumes(path, service):
-        source, _, rest = entry.partition(":")
-        target, _, mode = rest.partition(":")
+        if entry.startswith("${"):
+            # The source's own ``:?`` required form holds a colon, so split from the right.
+            source, target, mode = entry.rsplit(":", 2)
+        else:
+            source, _, rest = entry.partition(":")
+            target, _, mode = rest.partition(":")
         directly_under_home = target.startswith(f"{_omni_home()}/") and (
             target.count("/") == 2
         )
-        if directly_under_home and source.startswith("."):
+        if directly_under_home and source.startswith(CLONE_ROOT_VAR):
             mounts[target] = f"{source}:{mode}"
     return mounts
+
+
+def _root_relative(source_mode: str) -> str:
+    """``<name>:ro`` from ``${ONEX_PRODUCT_CLONE_ROOT:?message}/<name>:ro``."""
+    head, sep, tail = source_mode.partition("}/")
+    assert sep and head.startswith(CLONE_ROOT_VAR)
+    return tail
 
 
 def test_scope_clones_recorded_refusal_names_the_empty_clone_set() -> None:
@@ -120,23 +135,27 @@ def test_scope_clones_every_product_repository_is_mounted_read_only(
     path: Path, service: str
 ) -> None:
     mounts = _clone_mounts(path, service)
-    expected = {
-        f"{_omni_home()}/{name}": f"../../{name}:ro" for name in _repositories()
-    }
-    assert mounts == expected
+    expected = {f"{_omni_home()}/{name}": f"{name}:ro" for name in _repositories()}
+    assert {t: _root_relative(m) for t, m in mounts.items()} == expected
 
 
 @pytest.mark.parametrize(("path", "service"), HOSTS, ids=[h[1] for h in HOSTS])
-def test_scope_clones_mount_sources_are_registry_root_siblings_not_variables(
+def test_scope_clones_mount_sources_are_the_required_registry_root_variable(
     path: Path, service: str
 ) -> None:
-    """Derived from the layout the canonical-clone sync keeps current, as the overlays store is."""
+    """OMN-25709 barred an unset or arbitrary source; the rule is now a required root, never a default.
+
+    The source is ``ONEX_PRODUCT_CLONE_ROOT`` with the ``:?`` required form, so an unset root
+    fails the render instead of mounting an empty folder, and carries no ``:-`` default and no
+    other variable. The deploy agent sets the root (OMN-26725), so no operator value is read.
+    """
     mounts = _clone_mounts(path, service)
     assert mounts
     for source_mode in mounts.values():
         source = source_mode.rsplit(":", 1)[0]
-        assert source.startswith("../../")
-        assert "$" not in source
+        assert source.startswith(CLONE_ROOT_VAR)
+        assert ":-" not in source
+        assert source.count("$") == 1
 
 
 def test_scope_clones_the_onex_change_control_clone_is_never_mounted() -> None:

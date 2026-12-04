@@ -103,7 +103,6 @@ from omnibase_core.runtime.runtime_local import (
 )
 from omnibase_core.runtime.runtime_local_adapter import (
     LocalRuntimeBusAdapter,
-    multi_event_publish_seam_enabled,
 )
 from omnibase_infra.cli.contract_registry import (
     RegistryUnresolvedError,
@@ -1078,7 +1077,6 @@ class ExecutionGraphHostingRuntime(RuntimeLocal):
             )
 
         published_events = stage._load_published_events_map()
-        multi_event_seam_enabled = multi_event_publish_seam_enabled()
         hosted: list[UnsubscribeCallback] = []
         for entry in stage._resolve_routing_entries(
             routing, subscribe_topics, publish_topics
@@ -1102,7 +1100,6 @@ class ExecutionGraphHostingRuntime(RuntimeLocal):
                     self._record_event, f"(stage-error:{stage_node})"
                 ),
                 published_events=published_events,
-                multi_event_seam_enabled=multi_event_seam_enabled,
             )
             hosted.append(
                 await bus.subscribe(

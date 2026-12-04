@@ -147,6 +147,9 @@ logger = logging.getLogger(__name__)
 #: ``requested_by`` of every idle converge, so its job record and its terminal
 #: event are never mistaken for a merge's.
 IDLE_CONVERGE_REQUESTER: Final = "agent/idle-converge"
+#: OMN-26703: the converge the lag bound or the probe-deferral cap released. The dev recreate
+#: window admits it off the hour (``released_requester_prefixes``), once per window length.
+RELEASED_REQUESTER: Final = "agent/idle-converge-released"
 
 #: ``requested_by`` of a restore of a lane with no running runtime (OMN-20864).
 IDLE_RESTORE_REQUESTER: Final = "agent/idle-restore"
@@ -263,16 +266,14 @@ class ModelIdleConvergeInputs(BaseModel):
             and self.now - self.behind_since >= bound
         )
 
-    def overdue(self) -> bool:
-        """Whether the lane has run behind the head for the declared bound."""
-        return self.waited(self.max_lag)
-
 
 class ModelIdleConvergeDecision(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     verdict: EnumIdleConvergeVerdict
     detail: str
+    #: OMN-26703: the converge is owed past the lag bound or the probe-deferral cap.
+    released: bool = False
     head_ref: str | None = None
 
 
@@ -291,7 +292,7 @@ def decide(inputs: ModelIdleConvergeInputs) -> ModelIdleConvergeDecision:
     # or an unreadable schedule; each overridden refusal is named. Reserved
     # C15/C16 windows still refuse (OMN-19175: deploys inside them made C16
     # and the chain canary reach their terminals after their probe budgets).
-    overdue = inputs.overdue()
+    overdue = inputs.waited(inputs.max_lag)
     overridden: list[str] = []
     if not inputs.routed_elsewhere:
         detail = f"the routing table sends {repo} rebuilds to this instance"
@@ -362,6 +363,7 @@ def decide(inputs: ModelIdleConvergeInputs) -> ModelIdleConvergeDecision:
         verdict=EnumIdleConvergeVerdict.CONVERGE,
         detail=detail,
         head_ref=inputs.head_ref,
+        released=overdue or inputs.probe_blocker is not None,
     )
 
 
@@ -425,7 +427,7 @@ def dev_lane_drift(
     )
 
 
-def converge_command() -> ModelRebuildRequested:
+def converge_command(released: bool = False) -> ModelRebuildRequested:
     """The one rebuild a converge runs: the dev lane, at the tracking ref.
 
     Workspace-sourced, like every CI-published dev command, so the build stages
@@ -435,7 +437,7 @@ def converge_command() -> ModelRebuildRequested:
     """
     return ModelRebuildRequested(
         correlation_id=uuid4(),
-        requested_by=IDLE_CONVERGE_REQUESTER,
+        requested_by=RELEASED_REQUESTER if released else IDLE_CONVERGE_REQUESTER,
         scope=Scope.RUNTIME,
         runtime_lane=EnumRuntimeLane.DEV,
         build_source=BuildSource.WORKSPACE,
@@ -983,14 +985,15 @@ def decide_stability_follow(
 
 
 # The one rebuild a stability follow runs: the stability lane, workspace-built at
-# the tracking ref, staging ``tag`` for ``repository`` in place of its newest dev
-# tag (``sibling_tags`` -> ``DEPLOY_SIBLING_REFS``); other siblings stage newest.
-def stability_follow_command(tag: str, repository: str) -> ModelRebuildRequested:
+# the tracking ref (at the live code-ref pin's head while one is registered,
+# OMN-24562), staging ``tag`` for ``repo`` in place of its newest dev tag
+# (``sibling_tags`` -> ``DEPLOY_SIBLING_REFS``); other siblings stage newest.
+def stability_follow_command(tag: str, repo: str, state: Path) -> ModelRebuildRequested:
     return ModelRebuildRequested(
         correlation_id=uuid4(),
         requested_by=STABILITY_FOLLOW_REQUESTER,
         scope=Scope.RUNTIME,
         runtime_lane=EnumRuntimeLane.STABILITY_TEST,
         build_source=BuildSource.WORKSPACE,
-        sibling_tags={repository: tag},
+        **load_dev_boot_guard("handler_dev_lane_code_ref_pin").follow(repo, tag, state),
     )

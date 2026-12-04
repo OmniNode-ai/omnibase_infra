@@ -181,6 +181,14 @@ class DevOnexApiStepFailedError(DevBootFailedError):
         self.service = service
 
 
+class DevProductCloneUnreadableError(DevBootFailedError):
+    """A product clone the runtime declares at /app/<repo> is empty, unreadable or unpinned.
+
+    The runtime is up and healthy, so this is reported red naming each repo but is not
+    a reason to replace the runtime (OMN-26725).
+    """
+
+
 def roll_expected(expected: list[str], roll_error: RuntimeError | None) -> list[str]:
     """The services the executor verifies after a roll stopped at ``roll_error``.
 
@@ -260,10 +268,18 @@ def run_preflight(
     naming the issuer and the failed phase (OMN-24048). Evidence only: announcing never
     raises and never replaces the preflight's own error.
     """
+    execution = sys.modules["deploy_agent.executor"]
+    # OMN-24562: a stability build declares only its live pin's own open PR; the
+    # pin is read from the agent's STATE_DIR, where the stability follow reads it.
+    lane = getattr(command, "runtime_lane", None)
+    execution.load_dev_boot_guard("handler_dev_lane_code_ref_pin").admit_open_pr(
+        lane is execution.EnumRuntimeLane.STABILITY_TEST,
+        str(getattr(command, "open_pr", "") or ""),
+        Path(sys.modules["deploy_agent.agent"].STATE_DIR),
+    )
     try:
         executor.preflight(on_phase_update=on_phase_update)
     except Exception as error:
-        execution = sys.modules["deploy_agent.executor"]
         _roll_events_module(execution).announce_preflight_failure(
             execution,
             command.model_dump(mode="json"),
@@ -312,9 +328,16 @@ _LEDGER_CLIENT_UNINHERITED_ENV: Final = frozenset(
 _OPERATOR_COMMANDS_SWITCH: Final = "ONEX_CLI_SHOW_ALL_COMMANDS=1"
 
 
-def _without_agent_broker_declaration(command: list[str]) -> list[str]:
+def _without_agent_broker_declaration(
+    command: list[str], workspace_root: str = ""
+) -> list[str]:
     """``command`` run under ``env`` for the ledger call: the agent's own broker
-    declarations unset and the operator command switch set.
+    declarations unset, the operator command switch set and, when given, the workspace root bound.
+
+    ``scripts/onex`` derives its workspace from its own location and reads the dispatch
+    venv there. The agent builds in ``<root>/deploy-build/omnibase_infra`` (OMN-26724), so
+    the derived root held no venv and the wrapper refused with exit 2 (dev job 251d9328,
+    2026-12-01T03:15Z, OMN-19998). ``OMNIBASE_PATH`` is the wrapper's own override.
 
     Both are done by ``env`` in the child, so this handler never reads the process
     environment (handlers take no direct environment access).
@@ -322,7 +345,13 @@ def _without_agent_broker_declaration(command: list[str]) -> list[str]:
     unset = [
         arg for name in sorted(_LEDGER_CLIENT_UNINHERITED_ENV) for arg in ("-u", name)
     ]
-    return ["env", *unset, _OPERATOR_COMMANDS_SWITCH, *command]
+    return [
+        "env",
+        *unset,
+        _OPERATOR_COMMANDS_SWITCH,
+        *([f"OMNIBASE_PATH={workspace_root}"] if workspace_root else []),
+        *command,
+    ]
 
 
 def _prove_work_ledger_answers(execution: ModuleType) -> None:
@@ -352,7 +381,10 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
         str(bound),
     ]
     try:
-        done = execution._run(_without_agent_broker_declaration(command), timeout=bound)
+        done = execution._run(
+            _without_agent_broker_declaration(command, execution.WORKSPACE_ROOT),
+            timeout=bound,
+        )
     except execution.subprocess.TimeoutExpired as exc:
         raise DevBootFailedError(f"work ledger: no answer within {bound}s") from exc
     except OSError as exc:
@@ -392,6 +424,9 @@ def _step_failed(
 def _declares_installs_for(state_dir: Path, service: str) -> bool:
     """Whether the agent's single store declares an install for ``service`` (OMN-26314).
 
+    A declared service record counts for every roll step: the in-job apply starts the
+    ones whose container is missing (OMN-19998).
+
     Unreadable or absent reads as none: the roll then goes as it always did and the
     post-rebuild apply and the idle apply still carry the install.
     """
@@ -399,7 +434,7 @@ def _declares_installs_for(state_dir: Path, service: str) -> bool:
         records = json.loads(
             (state_dir / "branch-installs" / "records.json").read_text(encoding="utf-8")
         )
-        return any(
+        return bool(records.get("service_installs")) or any(
             service in install["services"] for install in records.get("installs", [])
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -449,6 +484,11 @@ def apply_installs_before_wait(
         execution.lane_config_for(lane).compose_project,
         "--service",
         service,
+        *(
+            arg
+            for path in execution.lane_config_for(lane).compose_files
+            for arg in ("--compose-file", path)
+        ),
     ]
     apply_env = {
         **env,
@@ -647,6 +687,74 @@ def preflight_dev_images(
                 or f"candidate check exited {result.returncode}"
             )
             raise DevBootFailedError(f"{service}: {reason}")
+
+
+PRODUCT_CLONE_PIN_FILE: Final = "/etc/onex/product-clone-pin/pins.json"
+_PRODUCT_CLONE_MOUNT: Final = re.compile(r"/app/[A-Za-z0-9_.-]+")
+
+
+def product_clone_failures(
+    container: ModelDevBootContainer, *, execution: ModuleType
+) -> list[str]:
+    """One line per declared /app/<repo> that is not a git-readable clone with a pin.
+
+    Declared means a read-only bind mount directly under /app named in ``clone_roots``, the
+    node contract's ``product_clone_pin`` block; /app/contracts, /app/skills and the log volumes
+    are read-only mounts that hold no clone and are not judged (OMN-26122). A clone is readable
+    when git inside the container resolves its own top level to the mount path, so an
+    empty directory, and a worktree ``.git`` naming a gitdir that is not mounted, both
+    fail (OMN-26725). The pin is read from the pin file the container mounts.
+    """
+    mounts = container.get("Mounts", [])
+    candidates = [
+        m["Destination"]
+        for m in mounts
+        if _PRODUCT_CLONE_MOUNT.fullmatch(m["Destination"]) and not m.get("RW", True)
+    ]
+    if not candidates:
+        return []
+    clone_roots = execution.load_dev_boot_guard(
+        "nodes.node_setup_local_provision_effect.runtime_overlay_revision"
+    ).product_clone_roots(execution)
+    declared = sorted(path for path in candidates if path in clone_roots)
+    if not declared:
+        return []
+    pinned: set[str] = set()
+    pin_error = ""
+    read = execution._run(
+        ["docker", "exec", container["Id"], "cat", PRODUCT_CLONE_PIN_FILE],
+        timeout=DOCKER_READ_SECONDS,
+    )
+    if read.returncode != 0:
+        pin_error = f"pin file {PRODUCT_CLONE_PIN_FILE} is unreadable"
+    else:
+        try:
+            body = json.loads(read.stdout)
+            pinned = {str(p["repo_root"]) for p in body["pins"] if p["pinned_sha"]}
+        except (ValueError, KeyError, TypeError):
+            pin_error = f"pin file {PRODUCT_CLONE_PIN_FILE} is malformed"
+    failures: list[str] = []
+    for path in declared:
+        top = execution._run(
+            [
+                "docker",
+                "exec",
+                container["Id"],
+                "git",
+                "-C",
+                path,
+                "rev-parse",
+                "--show-toplevel",
+            ],
+            timeout=DOCKER_READ_SECONDS,
+        )
+        if top.returncode != 0 or top.stdout.strip() != path:
+            failures.append(f"{path} is not a git-readable clone")
+        elif pin_error:
+            failures.append(f"{path} has no pin: {pin_error}")
+        elif path not in pinned:
+            failures.append(f"{path} has no pin in {PRODUCT_CLONE_PIN_FILE}")
+    return failures
 
 
 def _json_object(value: JsonValue) -> dict[str, JsonValue]:
@@ -1112,6 +1220,17 @@ class HandlerDevBootGuard:
                     )
                 failures.append(service)
             if not failures:
+                unreadable = [
+                    line
+                    for container in containers
+                    for line in product_clone_failures(
+                        container, execution=self.execution
+                    )
+                ]
+                if unreadable:
+                    raise DevProductCloneUnreadableError(
+                        f"product clones: {'; '.join(unreadable)}"
+                    )
                 return
             remaining = window - (self.execution._dev_boot_clock() - started)
             if remaining <= 0:
@@ -1480,7 +1599,12 @@ class HandlerDevBootGuard:
                 left_running = False
                 if (
                     isinstance(
-                        exc, (DevCompanionLaneFailedError, DevOnexApiStepFailedError)
+                        exc,
+                        (
+                            DevCompanionLaneFailedError,
+                            DevOnexApiStepFailedError,
+                            DevProductCloneUnreadableError,
+                        ),
                     )
                     and not unchanged
                     and _all_healthy(
@@ -1513,7 +1637,7 @@ class HandlerDevBootGuard:
                     # onex-api failure never justified. The failure stays
                     # failed and reported; the next roll rolls the rest.
                     left_running = kept_revision is None and isinstance(
-                        exc, DevOnexApiStepFailedError
+                        exc, (DevOnexApiStepFailedError, DevProductCloneUnreadableError)
                     )
                 if kept_revision is not None:
                     incident["runtime_kept_revision"] = kept_revision

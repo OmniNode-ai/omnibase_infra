@@ -104,7 +104,9 @@ def _freshness(clone: Path, pinned_sha: str) -> str:
 def _execution(root: Path) -> SimpleNamespace:
     """The agent module as the writer sees it: its location and its compose clone."""
     return SimpleNamespace(
-        __file__=executor_mod.__file__, REPO_DIR=str(root / "omnibase_infra")
+        __file__=executor_mod.__file__,
+        REPO_DIR=str(root / "deploy-build" / "omnibase_infra"),
+        WORKSPACE_ROOT=str(root),
     )
 
 
@@ -207,7 +209,57 @@ def test_the_pinned_repositories_are_the_clones_the_compose_file_mounts(
     mounted: set[str] = set()
     for service in compose["services"].values():
         for volume in (service or {}).get("volumes", []):
-            match = re.fullmatch(r"\.\./\.\./(\w+):/app/\1:ro", str(volume))
+            match = re.fullmatch(
+                r"\$\{ONEX_PRODUCT_CLONE_ROOT:\?[^}]+\}/(\w+):/app/\1:ro", str(volume)
+            )
             if match:
                 mounted.add(match.group(1))
     assert mounted == set(_names())
+
+
+@pytest.mark.parametrize(
+    "filename",
+    ["docker-compose.dev-lane.yml", "docker-compose.dev-tenant-fold.yml"],
+)
+def test_a_render_with_the_build_worktree_mounts_clones_from_the_workspace_root(
+    filename: str, tmp_path: Path
+) -> None:
+    """OMN-26725: REPO_DIR sits under deploy-build, so ../.. is not the registry root."""
+    compose = load_compose(REPO / "docker" / filename)
+    root = str(tmp_path)
+    mounts: set[str] = set()
+    for service in compose["services"].values():
+        for volume in (service or {}).get("volumes", []):
+            text = str(volume)
+            assert not text.startswith("../../omni"), text
+            if ":/app/omni" in text:
+                source = re.sub(r"^\$\{ONEX_PRODUCT_CLONE_ROOT:\?[^}]+\}", root, text)
+                mounts.add(source.split(":")[0])
+    assert mounts == {f"{root}/{n}" for n in _names()}
+
+
+def test_the_executor_exports_the_workspace_root_as_the_product_clone_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ONEX_PRODUCT_CLONE_ROOT", "/operator/elsewhere")
+    env = executor_mod._compose_env()
+    assert env["ONEX_PRODUCT_CLONE_ROOT"] == executor_mod.WORKSPACE_ROOT
+
+
+def test_the_pin_file_of_a_build_worktree_deploy_lands_under_the_workspace_root(
+    tmp_path: Path,
+) -> None:
+    _make_registry(tmp_path)
+    pins = _pins(_written(tmp_path))
+    assert sorted(p["repo_root"] for p in pins) == sorted(f"/app/{n}" for n in _names())
+    assert not (tmp_path / "deploy-build" / ".onex_state").exists()
+
+
+def test_apply_with_a_module_that_names_no_workspace_root_raises(
+    tmp_path: Path,
+) -> None:
+    execution = SimpleNamespace(
+        __file__=executor_mod.__file__, REPO_DIR=str(tmp_path / "x")
+    )
+    with pytest.raises(_module().OverlayRevisionError, match="WORKSPACE_ROOT"):
+        _module().apply(execution, tmp_path / "state", {}, "")

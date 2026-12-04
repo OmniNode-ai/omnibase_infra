@@ -116,9 +116,11 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: docker exec omninode-runtime python -c 'from omnibase_infra.handlers.http_mount import HealthProbeAcceptor'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-import-26316 --kind other -- python3 -c 'import subprocess;subprocess.run(["docker","exec","omninode-runtime","python","-c","from omnibase_infra.handlers.http_mount import HealthProbeAcceptor"],check=True)'
       - check_type: command
-        check_value: bash -c 'docker exec omninode-runtime curl -s -m 5 http://localhost:8085/health | grep -q "\"status\""'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-health-26316 --kind other -- python3 -c 'import subprocess;o=subprocess.run(["docker","exec","omninode-runtime","curl","-s","-m","5","http://localhost:8085/health"],check=True,capture_output=True,text=True).stdout;assert chr(34)+"status"+chr(34) in o,o'
   - id: dod-omn26316-lazy-start-serving-read
     description: >-
       The contract_attach readiness detail carries a lazy_start block: the front door's serving set, its count and every failed wake with its reason. A woken contract raises serving_count by one, a failed wake is listed by name, and ready is unchanged. The test fails at the merge base (StoreLazyStartDormant has no record_front_door) and passes on the branch.
@@ -136,7 +138,8 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: bash -c 'docker exec omninode-runtime curl -s -m 5 http://localhost:8085/ready | grep -q "\"serving_count\""'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-lazy-ready-26316 --kind other -- python3 -c 'import subprocess;o=subprocess.run(["docker","exec","omninode-runtime","curl","-s","-m","5","http://localhost:8085/ready"],check=True,capture_output=True,text=True).stdout;assert chr(34)+"serving_count"+chr(34) in o,o'
   - id: dod-omn26316-hotwake-http
     description: "A request under a dormant contract's http_mount wakes it, mounts its app and is served once; the failing control is the 404 the dev runtime answered for /projection-api/health."
     source: manual
@@ -161,7 +164,8 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: bash -c 'test "$(curl -s -o /dev/null -w "%{http_code}" -m 30 http://localhost:8085/projection-api/health)" = 200'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-hotwake-26316 --kind other -- python3 -c 'import urllib.request;assert urllib.request.urlopen("http://localhost:8085/projection-api/health",timeout=30).status==200'
   - id: dod-omn26316-own-repo-lag-bound
     description: "An overdue omnibase_infra head on the default dev instance yields one agent/idle-converge job; a not-runtime-only head, a lane inside the bound or with no bound, a probe window, a job in flight and an attempted head yield none. Six of the file's tests fail at origin/dev, where the agent reads no omnibase_infra revision and decide refuses not_routed_elsewhere before the bound."
     source: manual
@@ -186,7 +190,8 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: docker exec omninode-runtime python -c 'from omnibase_infra.runtime.entrypoint_preflight import KernelErrorCapture; assert KernelErrorCapture().cause == ""'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-bootcause-26316 --kind other -- python3 -c 'import subprocess;subprocess.run(["docker","exec","omninode-runtime","python","-c","from omnibase_infra.runtime.entrypoint_preflight import KernelErrorCapture; assert KernelErrorCapture().cause == str()"],check=True)'
   - id: dod-omn26316-first-heartbeat-not-held
     description: >-
       Twenty dormant consumers of the heartbeat topic, four of which never finish waking: the first heartbeat published through the publish gate returns inside 2.5 s (one 1.0 s budget plus margin), where the serial wake took 7.2 s. The test fails at origin/dev and passes on the branch.
@@ -204,7 +209,8 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: bash -c 'docker exec omninode-runtime curl -s -m 5 http://localhost:8085/ready | python3 -c "import json,sys; assert json.load(sys.stdin)[\"details\"][\"supplemental_readiness\"][\"heartbeat\"][\"ready\"] is True"'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-heartbeat-26316 --kind other -- python3 -c 'import subprocess;o=subprocess.run(["docker","exec","omninode-runtime","curl","-s","-m","5","http://localhost:8085/ready"],check=True,capture_output=True,text=True).stdout;import json;assert json.loads(o)["details"]["supplemental_readiness"]["heartbeat"]["ready"] is True,o'
   - id: dod-omn26316-integration-proof-boot-failure-cause
     description: "A separate Python process whose kernel logs the dispatch engine's record and exits 1 publishes the boot-failed event, and the event's cause is the no-kernel-error wording; a kernel error logged first stays the cause."
     source: manual
@@ -249,7 +255,8 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: bash -c 'curl -s -m 10 http://localhost:8085/ready | python3 -c "import json,sys; assert json.load(sys.stdin)[\"details\"][\"ready\"] is True"'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-ledger-roll-26316 --kind other -- python3 -c 'import json,urllib.request;o=urllib.request.urlopen("http://localhost:8085/ready",timeout=10).read().decode();assert json.loads(o)["details"]["ready"] is True,o'
   - id: dod-omn26316-overdue-dev-merge-build
     description: "The decision reads the agent's recorded dev jobs and the merge time of omnibase_infra#6191: WAIT one second before the hour ends, REQUEST with one id per sha at it, and SATISFIED once the 19:00:23Z job completes; the stability job, the job accepted before the merge, a superseded job and a job pinned to another sha carry nothing."
     source: manual
@@ -266,7 +273,8 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: docker exec omninode-runtime python -c 'from omnibase_infra.handlers.handler_dev_merge_build_overdue import HandlerDevMergeBuildOverdue'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-overdue-import-26316 --kind other -- python3 -c 'import subprocess;subprocess.run(["docker","exec","omninode-runtime","python","-c","from omnibase_infra.handlers.handler_dev_merge_build_overdue import HandlerDevMergeBuildOverdue"],check=True)'
   - id: dod-omn26316-roll-proof-failure-names-exception
     description: "The recorded dev job errors of ae9ceb3d, 43b9fb72 and b571579b end at the runpy warning cut at unpredictabl; the same stderr shape, with the exception last, now yields a message that names the exception, inside the 240 character bound."
     source: manual
@@ -675,4 +683,37 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_dev_merge_build_overdue_topic_ensured_omn26316.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26316-ac4-live-health-no-restore
+    description: >-
+      The ticket's own AC4 read on the dev host after the deploy agent rolled a build that carries the startup health answer: docker health of omninode-runtime reads healthy with no failing streak and no restart, and no job record (a uuid-named file; the agent's dev-container-reading.json names the running image onex-boot-good-... and is not a job record) under jobs-dev changed in the last 24 hours names onex-boot-good. It reads the live container and the agent's job records on h201, so a pull request runner cannot pass it; only the local Done gate runs it, through the workspace onex lab-work run on the dev lane at the checked-out sha (the shape of contracts/OMN-26709.yaml).
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-ac4-health-26316 --kind other -- python3 -c 'import subprocess;o=subprocess.run(["docker","inspect","omninode-runtime","--format","{{.State.Health.Status}} {{.State.Health.FailingStreak}} {{.RestartCount}}"],check=True,capture_output=True,text=True).stdout.strip();assert o=="healthy 0 0",o'
+        cwd: .
+      - check_type: command
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-ac4-restore-26316 --kind other -- python3 -c 'import pathlib,re,time;d=pathlib.Path("/data/omninode/deploy-agent/state/jobs-dev");bad=[p.name for p in d.glob("*.json") if re.fullmatch("[0-9a-f-]{36}",p.stem) and time.time()-p.stat().st_mtime<86400 and "onex-boot-good" in p.read_text()];assert not bad,bad'
+        cwd: .
+  - id: dod-omn26316-ac4-live-read-shape
+    description: >-
+      The live AC4 read item is host-bound (local Done gate, binds no hosted criterion; this item carries AC4), reaches h201 through onex lab-work run at the checked-out sha with a 15 s placement window, and reads the container health, failing streak and restart count and the jobs-dev records for onex-boot-good; the merge base holds no such item, so the test fails at origin/dev and passes on this branch.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26316_ac4_live_read.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26316-live-reads-on-lab-host
+    description: >-
+      The Done gate host holds no omninode-runtime container, so a bare docker exec or a localhost curl read of the dev runtime fails there. Every local_done_gate read of this contract goes through onex lab-work run on h201 at the checked-out sha, and the AC4 restore read counts only uuid-named job records (dev-container-reading.json names the running onex-boot-good image). The test fails at origin/dev (bare docker exec items; the restore read fails on the container reading file) and passes on this branch.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26316_live_reads_on_lab_host.py tests/ci/test_contract_omn26316_ac4_live_read.py -q --no-cov -n 0 -p no:randomly
         cwd: .

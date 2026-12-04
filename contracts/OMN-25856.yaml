@@ -23,6 +23,21 @@ requirements:
         statement: "AC25856004: with boot_subscriptions policy gate_required, a contract on a retained non-command topic is not joined at boot and a priority contract, a command contract in use and a contract on an unreadable topic are -- falsifier: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_gate_required_boot_set.py fails at origin/dev (no gate_required policy) and passes on the PR branch"
       - id: AC25856005
         statement: "AC25856005: a deferred contract joins from earliest when the first record reaches one of its topics, so that record is not lost -- falsifier: the test_a_deferred_contract_starts_from_earliest_on_its_first_record case fails at origin/dev and passes on the PR branch"
+  - id: req-omn25856-shipped-runtime-config-loads
+    statement: The shipped contracts/runtime/runtime_config.yaml loads through the kernel's own loader, so a boot policy the runtime model refuses fails in CI with the message the boot printed.
+    acceptance:
+      - id: AC25856006
+        statement: "AC25856006: load_runtime_config on the shipped contracts directory returns the policy the yaml declares, and a policy the model refuses raises naming boot_subscriptions.policy -- falsifier: with the pre-gate_required model_boot_subscriptions_config.py (origin/dev at 0f84c5c8d) the shipped-file case fails with Input should be 'all' or 'in_use'"
+  - id: req-omn25856-folded-runtime-closer-config-root
+    statement: The folded dev runtime (container omninode-runtime on primary dev) names the config root its ticket read resolves, the folder its lane declaration mount binds config/lab into.
+    acceptance:
+      - id: AC25856008
+        statement: "AC25856008: every service of docker-compose.dev-lane.yml and docker-compose.dev-tenant-fold.yml that mounts the lane declaration sets ONEX_WORKSPACE_CONFIG_ROOT to /etc/onex/workspace-config -- falsifier: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py fails at origin/dev (omninode-runtime of the fold file has no value) and passes on the PR branch"
+  - id: req-omn25856-contracts-revision-match
+    statement: A runtime container refuses to boot when the contracts it sees under its runtime contracts directory are not the revision the image was built from, with the named error CONTRACTS_REVISION_MISMATCH.
+    acceptance:
+      - id: AC25856007
+        statement: "AC25856007: the boot guard refuses a mounted runtime contracts tree whose files differ from the image's build-time sha256 manifest (the older image with the newer runtime_config.yaml) and passes a matching one -- falsifier: uv run --frozen pytest tests/unit/runtime/test_contracts_revision_guard_omn25856.py fails at origin/dev and passes on the PR branch"
 evidence_requirements:
   - kind: tests
     description: The publisher-malformed refusal, the handler's quarantine count and the transient-failure control.
@@ -32,6 +47,14 @@ emergency_bypass:
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
+  - id: dod-omn25856-shipped-runtime-config-loads
+    description: The shipped runtime_config.yaml loads through load_runtime_config and a refused boot policy raises naming boot_subscriptions.policy; the same file fails against the model at 0f84c5c8d with Input should be 'all' or 'in_use'.
+    source: manual
+    binds_ac: [AC25856006]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_omn25856_shipped_runtime_config_loads.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
   - id: dod-omn25856-malformed-not-replayed
     description: A publisher_malformed dead letter is refused by should_replay and counted quarantined by the handler with no replay publish; transient failure classes are still replayed.
     source: manual
@@ -104,4 +127,60 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_gate_required_boot_set.py -k earliest -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-contracts-revision-match
+    description: The boot guard refuses newer mounted contracts on an older image with CONTRACTS_REVISION_MISMATCH before the boot preflight, and passes matching contracts.
+    source: manual
+    binds_ac: [AC25856007]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_contracts_revision_guard_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-contracts-revision-integration
+    description: The guard refuses this checkout's real runtime contracts changed from the revision stamped by the Dockerfile's own sha256sum command, and passes the unchanged tree.
+    source: manual
+    binds_ac: [AC25856007]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/docker/test_contracts_revision_guard_real_contracts_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-contracts-stamp-before-core-overlay
+    description: The Dockerfile stamps the checkout's runtime contracts before the packaged runtime_data replaces them, so the checkout's own mounted contracts match the stamp; the stamp taken after that replacement fails this test.
+    source: manual
+    binds_ac: [AC25856007]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_contracts_revision_guard_omn25856.py -k before_core_overlays -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-contracts-stamp-final-tree
+    description: An image run with no contracts mount boots on the files core's overlay left, because the stamp lists the final tree beside the clone's; a name stamped twice passes with either digest and a third digest is refused.
+    source: manual
+    binds_ac: [AC25856007]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_contracts_revision_guard_omn25856.py -k "stamped_twice or final_tree" -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-plan-assign-writer-grants
+    description: 'The tenant identity writer seam grants SELECT on plan_entitlements and UPDATE (is_active, ended_at) on tenant_plans, the exact set the plan-assign node needs; the readback literals equal the declared list and a dropped or widened grant is seen.'
+    source: manual
+    binds_ac: [AC25856003]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-folded-runtime-closer-config-root
+    description: The folded dev runtime sets ONEX_WORKSPACE_CONFIG_ROOT to the folder its lane declaration mount binds config/lab into, and no service without the mount carries it.
+    source: manual
+    binds_ac: [AC25856008]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-lab-work-bus-lane-dev
+    description: The OMN-25912 integration-proof item names --bus-lane dev on onex lab-work run, so it publishes on the dev lane; the checker rejects a lab-work run command without the flag.
+    source: manual
+    binds_ac: [AC25856001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn25912_lab_work_bus_lane_omn25856.py -q --no-cov -n 0 -p no:randomly
         cwd: .

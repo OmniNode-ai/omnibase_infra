@@ -107,8 +107,12 @@ async def test_subscribe_waits_for_all_initial_fetch_positions() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_unresolved_position_cleans_up_startup(cancel: bool) -> None:
-    """Timeout or cancellation cannot leave a consumer reserved or running."""
-    bus = EventBusKafka(config=ModelKafkaEventBusConfig())
+    """Timeout or cancellation cannot leave a consumer reserved or running.
+
+    One attempt (no retries): the retry of a slow join is proven in
+    test_kafka_subscribe_retries_slow_join_omn24562.py (OMN-24562).
+    """
+    bus = EventBusKafka(config=ModelKafkaEventBusConfig(consumer_start_max_retries=0))
     bus._started = True
     bus._timeout_seconds = 1
     topic = "test-fetch-position-cleanup"

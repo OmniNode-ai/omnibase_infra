@@ -123,7 +123,7 @@ def _compose_environment(
             if variable.endswith(("_PORT", "_REPLICAS")):
                 # Compose validates port and replica substitutions as integers.
                 environment[variable] = "1"
-            elif variable.endswith("_DIR") or variable == "OMNI_HOME":
+            elif variable.endswith(("_DIR", "_ROOT")) or variable == "OMNI_HOME":
                 # Volume sources and container paths must be path-shaped.
                 environment[variable] = str(REPO_ROOT / "placeholder")
             else:

@@ -70,6 +70,7 @@ def _reading(
     return ModelDevContainerReading(
         container="omninode-runtime",
         container_digest=container_digest,
+        created_at=started_at,
         started_at=started_at,
         restart_count=restart_count,
         exit_code=0,

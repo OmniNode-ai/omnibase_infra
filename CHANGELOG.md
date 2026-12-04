@@ -1,3 +1,110 @@
+## v0.38.92 (2026-12-04)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.92 by the scheduled release train.
+- 16 release-relevant commit(s) merged since v0.38.91.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.91
+- : an introspection event can name the runtime that vouches for it (#5995)
+- : a dev recreate window a probe covers opens when the probe ends (#6447)
+- : integration lane reads SLACK_CHANNEL_ID from the lane store (#6460)
+- : revert runtime-owned HTTP ingress (#6503); dev runtime cannot boot with it (#6516)
+- : dev refuses to boot with contracts from another revision than its image (#6349)
+- : overdue and cap-released dev builds ask the recreate window as a released requester (#6510)
+- : a dev build request that produced no build is spent and sent again (#6508)
+- : Runtime-owned HTTP ingress for contract-declared routes (#6503)
+- : pin omnibase-core to the dev tag at release 0.47.85 (#6511)
+- : the deploy agent's pin writer accepts a pin folder it cannot chmod but can write (#6504)
+- : deploy agent passes executor; boot report judges clones (#6500)
+- : the lane census counts each lane's runtime containers against the declared one runtime (#6502)
+- : dev deploy agent writes the product clone pin file from WORKSPACE_ROOT (#6497)
+- : the Kafka max poll interval defaults to 1800000 ms so the delegate-skill port loads (#6498)
+- : the dev boot report names a product clone that is empty, unreadable or unpinned (#6482)
+- : mount dev product clones from the workspace root (#6481)
+
+## v0.38.91 (2026-12-02)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.91 by the scheduled release train.
+- 12 release-relevant commit(s) merged since v0.38.90.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.90
+- : Dev-lane branch install writes a declared entry point into the installed dist-info (#6364)
+- : Done refusal names the failing check within 300 chars (#6483)
+- : A code-ref pin whose pull request has landed is released (#6409)
+- fix: publish a fan-out result unconditionally on the Kafka path, with no environment switch (#6477)
+- : remove two tenant_identity_writer grants beyond the listed set (#6471)
+- : a dev job with no overlay revision mounts the overlay clone, not an empty folder (#6469)
+- fix: a refused topic create logs the broker error, not just the type (#6465)
+- : scope stamp override to services with a build block (#6472)
+- : a gha/ merge build asks the dev recreate window (#6416)
+- : build the topic provisioner off the boot event loop (#6462)
+- : dev post-roll ledger proof binds the workspace root (#6453)
+- : the stability render reads the lane's message-service store location from the overlay (#6451)
+
+## v0.38.90 (2026-12-01)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.90 by the scheduled release train.
+- 7 release-relevant commit(s) merged since v0.38.89.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.89
+- : raise textual floor to 8.2.5 and relock (#6450)
+- : dev deploy agent loads a named PR head once on a signed command (#6448)
+- : h051 omnibase-ci pool as throwaway runners; deploy-runners.sh --ephemeral (#6446)
+- : infra MCP consumers read the typed tools list (#6323)
+- : pre-PR slot builds install the omnibase-core version the target pins (#6425)
+- : read the old dev reading file; render stability broker passwords for the agent's stability job (#6433)
+- : subscribe-wiring exemptions dated 2026-12-01 resolved by publisher evidence, 19 left for owners (#6422)
+
+## v0.38.89 (2026-11-30)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.89 by the scheduled release train.
+- 5 release-relevant commit(s) merged since v0.38.88.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.88
+- : stability consumers skill-lifecycle and agent-actions get their own SASL principals (#6420)
+- : run Done gate deploy probes on the runtime host (#6415)
+- chore: advance omnimarket contract pin to 0c535f960f48 (#6341)
+- : Dev settings store gets its own Valkey with noeviction and persistence (#6393)
+- : dev container reader ignores a stray container so the build health event publishes (#6406)
+
+## v0.38.88 (2026-11-29)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.88 by the scheduled release train.
+- 4 release-relevant commit(s) merged since v0.38.87.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.87
+- fix: align identity checks and remove internal tags and tenant details (#6339)
+- feat: vendor node_projection_delegation 0070, the weekly delegation-quality view (#6315)
+- : bind AC1 to AC3 of the dev deploy agent ticket to lab readings (#6368)
+- [] Grant tenant_identity_writer SELECT on plan_entitlements and UPDATE (is_active, ended_at) on tenant_plans (#6366)
+
+## v0.38.87 (2026-11-28)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.87 by the scheduled release train.
+- 9 release-relevant commit(s) merged since v0.38.86.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.86
+- feat: AC3 test that onex --help does not import extension command modules (#6363)
+- : a dev-lane branch install takes a repository, branch and sha with no pull request number (#6358)
+- : Dev-lane branch installer creates parent directories of new files under the package root (#6359)
+- : build stability follow of a pinned head as a declared open PR (#6019)
+- : the stability lane runs the integration build (#6328)
+- fix: declare and deliver the writer grant on savings_priced_models (#6183)
+- : grant the runtime account the lane_work_workflow table in the topology profiles (#6337)
+- : refuse a queued build whose ref the deploy clone lacks (#6336)
+- : the overdue dev build event ensures its topic before publishing (#6305)
+
 ## v0.38.86 (2026-11-27)
 
 ### Release
