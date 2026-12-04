@@ -18,6 +18,8 @@ requirements:
         statement: "AC3: a request signed by a lane or the operator for a failed head is still accepted -- falsifier: uv run pytest -k signed_request_bypasses_failed_head exits non-zero"
       - id: AC4
         statement: "AC4: a regression test built from the recorded job records 5623655f, 8648de6f and a9ecbe18 (same head 7b25f0ff, fixture path in the PR) fails on the broken code and passes on the fix -- falsifier: uv run pytest -k failed_head_incident_replay exits non-zero"
+      - id: AC5
+        statement: "AC5: over the week to 2026-11-30 no two dev jobs in the jobs-dev record share one git head after the first failed with a recorded verdict class, unless the second was signed by a lane or the operator -- falsifier: a read of jobs-dev finds a second agent/idle-* job on a head whose earlier job failed"
 evidence_requirements:
   - kind: tests
     description: The failed-head gate for the agent's idle builds, its ledger row and its replay of the 7b25f0ff incident.
@@ -95,4 +97,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_overdue_failed_head_omn26493.py -q -p no:cacheprovider -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26493-ac5-overdue-mechanism
+    description: >-
+      AC5 is a read of jobs-dev over a week and is not asserted here. This item binds the mechanism that keeps a second agent job off a failed head for the overdue requester: the replay of jobs 0be463c3, 72a2e408 and 1479766c sends no request. The jobs-dev read stays open.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_overdue_failed_head_omn26493.py -q -p no:cacheprovider -n 0 -k failed_head_incident_replay
         cwd: ${OMNI_HOME}/omnibase_infra
