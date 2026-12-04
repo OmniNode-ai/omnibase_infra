@@ -21,6 +21,8 @@ import pytest
 from deploy_agent import executor as executor_mod
 from deploy_agent.executor import EnumRuntimeLane, active_deploy_lane
 
+from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
+
 pytestmark = pytest.mark.unit
 
 NAME = "STABILITY_TEST_KAFKA_SASL_PASSWORD_AGENT_ACTIONS_CONSUMER"
@@ -43,7 +45,12 @@ OPERATOR_ENV = (
 
 
 def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo), *args],
+        env=scrub_git_location_env(),
+        check=True,
+        capture_output=True,
+    )
 
 
 @pytest.fixture

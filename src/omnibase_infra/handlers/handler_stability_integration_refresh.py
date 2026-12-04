@@ -30,7 +30,7 @@ import shutil
 import subprocess
 import time
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -49,6 +49,33 @@ if TYPE_CHECKING:
     from omnibase_infra.protocols.protocol_stability_integration_host import (
         ProtocolStabilityIntegrationHost,
     )
+    from omnibase_spi.protocols.services import ProtocolSecretStore
+
+
+#: Names the integration refresh reads from the lane's store and exports into the recreate (OMN-19998).
+#: The dev lane's compose passes them from its host settings; the integration lane has none there.
+LANE_SETTING_NAMES = ("SLACK_CHANNEL_ID",)
+
+
+async def read_lane_settings(
+    names: Sequence[str], store: ProtocolSecretStore
+) -> dict[str, str]:
+    """Read every name from the store; refuse by name when one is absent. Never writes (OMN-19998).
+
+    Unlike :func:`resolve`, nothing is generated: a channel id cannot be invented, and an alert
+    that has no destination must stop the refresh instead of booting a runtime that drops it.
+    """
+    values: dict[str, str] = {}
+    absent: list[str] = []
+    for name in names:
+        held = await store.get_secret(name)
+        if held:
+            values[name] = held
+        else:
+            absent.append(name)
+    if absent:
+        raise RuntimeError(f"the lane store holds no value for: {', '.join(absent)}")
+    return values
 
 
 _AUDIT_CONTEXT = "stability-integration"
@@ -56,6 +83,7 @@ _STAGE_SCRIPT = "scripts/runtime_build/stage_workspace.sh"
 _RECREATE_SH = (
     'set -euo pipefail; set -a; source "$1/docker/runtime-policy.env"; '
     '[ -r "$2" ] && source "$2"; set +a; '
+    'for n in ${ONEX_LANE_SETTING_NAMES:-}; do v="ONEX_LANE_SETTING_$n"; export "$n=${!v}"; done; '
     'export ONEX_LANE_OVERLAY_DIR="$3" ONEX_LANE_DECLARATION_DIR="$4"; shift 4; '
     "export ONEX_DECLARED_HANDLER=handler_stability_integration_refresh "
     f"ONEX_BUILD_CONTEXT={_AUDIT_CONTEXT}; "
@@ -63,9 +91,14 @@ _RECREATE_SH = (
 )
 
 
-def _run(argv: Sequence[str], *, cwd: Path | None = None) -> str:
+def _run(
+    argv: Sequence[str],
+    *,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> str:
     done = subprocess.run(
-        list(argv), cwd=cwd, capture_output=True, text=True, check=False
+        list(argv), cwd=cwd, env=env, capture_output=True, text=True, check=False
     )
     if done.returncode != 0:
         tail = "\n".join((done.stdout + done.stderr).splitlines()[-12:])
@@ -100,12 +133,18 @@ class DockerStabilityIntegrationHost:
         health_timeout_seconds: float,
         lane_declaration_dir: Path,
         lane_overlay_dir: Path,
+        lane_settings: Callable[[], Mapping[str, str]],
+        base_env: Mapping[str, str],
     ) -> None:
         # The lane declaration's folders are injected, never guessed: the lane
         # compose files refuse a recreate that names neither.
         self._lane_declaration = lane_declaration_dir
         self._lane_overlays = lane_overlay_dir
         self._operator_env = operator_env_file
+        # Reads the lane's store-held settings (OMN-19998); injected by the composition root.
+        self._read_lane_settings = lane_settings
+        # The process environment the recreate script inherits; injected, never read here.
+        self._base_env = base_env
         self._health_timeout = health_timeout_seconds
         self._registry_root = registry_root
         self._infra = infra_checkout
@@ -259,6 +298,7 @@ class DockerStabilityIntegrationHost:
     def recreate(
         self, compose_project: str, services: Sequence[tuple[str, str]]
     ) -> None:
+        settings = self._read_lane_settings()
         previous = {
             service: _run(
                 [
@@ -273,7 +313,7 @@ class DockerStabilityIntegrationHost:
             for service, _ in services
         }
         try:
-            self._recreate_on(compose_project, services)
+            self._recreate_on(compose_project, services, settings)
         except RuntimeError:
             # A refused or failed recreate must not leave the lane's :latest tags
             # on the new image, or the next restart of a container would run it.
@@ -282,7 +322,10 @@ class DockerStabilityIntegrationHost:
             raise
 
     def _recreate_on(
-        self, compose_project: str, services: Sequence[tuple[str, str]]
+        self,
+        compose_project: str,
+        services: Sequence[tuple[str, str]],
+        settings: Mapping[str, str],
     ) -> None:
         for service, image_id in services:
             _run(["docker", "tag", image_id, f"{compose_project}-{service}:latest"])
@@ -305,6 +348,11 @@ class DockerStabilityIntegrationHost:
         )
         files = labels["com.docker.compose.project.config_files"].split(",")
         file_args = [arg for path in files for arg in ("-f", path)]
+        recreate_env = {
+            **self._base_env,
+            "ONEX_LANE_SETTING_NAMES": " ".join(sorted(settings)),
+            **{f"ONEX_LANE_SETTING_{k}": v for k, v in settings.items()},
+        }
         _run(
             [
                 "bash",
@@ -326,6 +374,7 @@ class DockerStabilityIntegrationHost:
                 *[service for service, _ in services],
             ],
             cwd=Path(labels["com.docker.compose.project.working_dir"]),
+            env=recreate_env,
         )
 
     def health_status(self, url: str) -> int:

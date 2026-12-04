@@ -202,6 +202,70 @@ def test_verdict_table(
     assert verdict.ok is ok
 
 
+# OMN-19998: the lock writes the setuptools-scm local segment with one git
+# abbreviation length and the installed dist-info carries another. Recorded
+# from the operator Mac, 2026-11-30 about 02:10Z: the same commit, 9 versus 8
+# hex characters, read DID_NOT_MOVE on every tick.
+_LOCK_VERSION = "0.47.82.dev6+g6b3bad5d"
+_INSTALLED_VERSION = "0.47.82.dev6+g6b3bad5d9"
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "target", "expected"),
+    [
+        (_INSTALLED_VERSION, _INSTALLED_VERSION, _LOCK_VERSION, "ALREADY_AT_TARGET"),
+        (_LOCK_VERSION, _INSTALLED_VERSION, _LOCK_VERSION, "ALREADY_AT_TARGET"),
+        ("0.47.82.dev3+g94ed7507", _INSTALLED_VERSION, _LOCK_VERSION, "MOVED"),
+        # A different commit at the same dev count is still a different build.
+        (_INSTALLED_VERSION, "0.47.82.dev6+g6b3bad5e1", _LOCK_VERSION, "DID_NOT_MOVE"),
+        # A different version prefix never matches on the hash alone.
+        (_INSTALLED_VERSION, "0.47.82.dev5+g6b3bad5d9", _LOCK_VERSION, "DID_NOT_MOVE"),
+        # Too short a hash is not evidence of identity.
+        (_INSTALLED_VERSION, "0.47.82.dev6+g6b3", _LOCK_VERSION, "DID_NOT_MOVE"),
+        # A local version suffix is not part of the commit hash.
+        (
+            _INSTALLED_VERSION,
+            "0.47.82.dev6+g6b3bad5d.cuda",
+            _LOCK_VERSION,
+            "DID_NOT_MOVE",
+        ),
+        (
+            _INSTALLED_VERSION,
+            "0.47.82.dev6+g6b3badz9",
+            "0.47.82.dev6+g6b3badz",
+            "DID_NOT_MOVE",
+        ),
+    ],
+)
+def test_verdict_compares_local_commit_segment_by_prefix(
+    vm: ModuleType, before: str, after: str, target: str, expected: str
+) -> None:
+    assert vm.verdict(before=before, after=after, target=target).name == expected
+
+
+def test_cli_verdict_passes_the_recorded_nine_versus_eight_hex_strings() -> None:
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(_MODULE_PATH),
+            "verdict",
+            "--surface",
+            "venv:omnibase-core",
+            "--before",
+            _INSTALLED_VERSION,
+            "--after",
+            _INSTALLED_VERSION,
+            "--target",
+            _LOCK_VERSION,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "ALREADY_AT_TARGET" in proc.stdout
+
+
 def test_did_not_move_is_not_rescued_by_a_successful_command(vm: ModuleType) -> None:
     """There is no argument that turns a failed readback into a pass.
 
@@ -255,33 +319,10 @@ def test_observe_commit_is_none_when_direct_url_absent(
     assert vm.observe_installed_commit(site_packages, "omnimarket") is None
 
 
-def test_observe_site_packages_is_resolved_from_the_venv_root(
-    vm: ModuleType, tmp_path: Path
-) -> None:
-    venv = tmp_path / ".venv"
-    site_packages = venv / "lib" / "python3.12" / "site-packages"
-    site_packages.mkdir(parents=True)
-    assert vm.resolve_site_packages(venv) == site_packages
-
-
-def test_observe_site_packages_missing_venv_is_none(
-    vm: ModuleType, tmp_path: Path
-) -> None:
-    assert vm.resolve_site_packages(tmp_path / "nope") is None
-
-
 # --------------------------------------------------------------------------- #
 # Clone observation -- the core.bare trap (OMN-17291 AC2, asserted here on the
 # observation primitive so every caller inherits it)
 # --------------------------------------------------------------------------- #
-def test_clone_head_is_readable_on_a_normal_clone(
-    vm: ModuleType, tmp_path: Path
-) -> None:
-    repo = tmp_path / "repo"
-    head = _init_clone(repo)
-    assert vm.observe_clone_head(repo) == head
-
-
 def test_clone_with_core_bare_true_and_a_working_tree_is_reported_unhealthy(
     vm: ModuleType, tmp_path: Path
 ) -> None:

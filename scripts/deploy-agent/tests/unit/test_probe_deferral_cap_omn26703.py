@@ -144,3 +144,26 @@ def test_the_decision_record_is_not_tracked_markdown() -> None:
         text = (REPO_ROOT / relative).read_text()
         for referenced in re.findall(r"docs/decisions/[\w.-]+\.yaml", text):
             assert (REPO_ROOT / referenced).is_file(), referenced
+
+
+def test_a_converge_past_the_cap_is_released_and_asks_the_window_as_released() -> None:
+    from deploy_agent.idle_converge import (
+        IDLE_CONVERGE_REQUESTER,
+        RELEASED_REQUESTER,
+        converge_command,
+    )
+
+    released = decide(_inputs(SEEN + timedelta(minutes=50)))
+    assert released.verdict is EnumIdleConvergeVerdict.CONVERGE and released.released
+    assert converge_command(released=True).requested_by == RELEASED_REQUESTER
+    ordinary = decide(_inputs(SEEN, probe_blocker=None, max_lag=timedelta(hours=9)))
+    assert ordinary.verdict is EnumIdleConvergeVerdict.CONVERGE
+    assert not ordinary.released
+    assert converge_command().requested_by == IDLE_CONVERGE_REQUESTER
+
+
+def test_the_released_converge_requester_is_an_idle_requester_and_declared() -> None:
+    from deploy_agent.idle_converge import RELEASED_REQUESTER
+
+    env = (REPO_ROOT / "docker/runtime-policy.env").read_text()
+    assert RELEASED_REQUESTER in env
