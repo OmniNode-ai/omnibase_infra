@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Self
 
+from omnibase_core.enums.enum_mcp_tool_access_class import EnumMcpToolAccessClass
 from omnibase_core.models.contracts.model_contract_mcp_tool import ModelContractMcpTool
 from omnibase_core.types import JsonType
 from omnibase_infra.models.mcp.model_generated_compute_node_spec import (
@@ -43,6 +44,8 @@ class ModelMCPWrapperToolEntry(ModelContractMcpTool):
             command_topic=invoke_topic,
             completed_topic=result_topic,
             failed_topic=result_topic.removesuffix("-result.v1") + "-failed.v1",
+            # A generated COMPUTE node is a pure transformation: it only reads.
+            access_class=EnumMcpToolAccessClass.READ,
         )
 
     @classmethod

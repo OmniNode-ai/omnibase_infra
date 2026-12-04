@@ -52,7 +52,11 @@ class MixinSharedListener:
     def _build_app(self, *extra_middlewares: Middleware) -> web.Application:
         """The probe application: one per listener (in-container, shared host)."""
         app = web.Application(
-            middlewares=[self._http_mounts.middleware, *extra_middlewares]
+            middlewares=[
+                self._http_mounts.middleware,
+                self._http_mounts.ingress.middleware,
+                *extra_middlewares,
+            ]
         )
         # Register routes (OMN-1931: /ready has its own handler)
         app.router.add_get("/health", self._handle_health)
