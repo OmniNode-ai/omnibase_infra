@@ -135,6 +135,8 @@ requirements:
     statement: 'The scheduled delegation check probe on h201 failed C13 C14 C15 C16 C28 C29 C30 at 14:35Z and 15:35Z on 2026-12-01 (published, never routed) after passing at 13:35Z: the dev runtime logged "no call budget declared for task class document in the code budget overlay node_delegation_code_budget_compute" for every healthy run because /etc/onex/skill-overlays-store was an empty folder, since the dev agent builds in deploy-build/omnibase_infra (OMN-26724) whose compose default store mount holds no overlay clone. A dev job with no overlay revision names the declared overlay clone folder as the store root.'
   - id: req-omn19998-core-pin-0-47-85
     statement: Infra's omnibase-core pin is the dev merge tag at core release 0.47.85, so the dependency-pins release-behind count no longer exceeds the policy bound.
+  - id: req-omn19998-broker-probe-deferral-window
+    statement: 'The dev broker readiness probe judges the consumer groups of the deploy agent against a declared bound of one recreate window plus the base window, so a command the agent deferred to the next recreate window (partition paused, nothing committed) no longer holds redpanda unhealthy with group_not_synced, while a deploy agent group frozen past that bound and every other frozen group stay NOT READY. Recorded: command 177c0789 deferred at 2026-12-01T18:43:49Z to the 19:00Z window.'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -247,6 +249,9 @@ evidence_requirements:
   - kind: tests
     description: The ephemeral pool tests compare the new compose with the persistent pool's labels and limits and run the installer in dry-run with and without --ephemeral; they fail on the merge base, which has no ephemeral compose and no --ephemeral flag.
     command: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov
+  - kind: tests
+    description: The deferral-window tests run the real readiness probe against a stub rpk that prints the deploy agent's group behind by one record at a frozen offset; they fail on the merge base, where the group is NOT READY after 300 s, and pass with the declared per-prefix bound, with positive controls for the bound, the base window of other groups and the fail-closed declaration.
+    command: uv run pytest tests/unit/docker/test_omn19998_deploy_agent_deferral_window.py tests/unit/docker/test_omn18789_broker_readiness_probe.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
@@ -1955,15 +1960,20 @@ dod_evidence:
         cwd: .
   - id: dod-omn19998-reconcile-build-prefix
     description: >-
-      The reconcile verdict accepts lock and installed versions that name one commit with
-      different hex abbreviation lengths. It rejects different commits, different version
-      text, prefixes shorter than seven characters and non-hex local suffixes. The recorded
-      pair 0.47.82.dev6+g6b3bad5d9 and 0.47.82.dev6+g6b3bad5d fails on the merge base,
-      which compares the versions as plain text.
+      The reconcile verdict accepts lock and installed versions that name one commit with different hex abbreviation lengths. It rejects different commits, different version text, prefixes shorter than seven characters and non-hex local suffixes. The recorded pair 0.47.82.dev6+g6b3bad5d9 and 0.47.82.dev6+g6b3bad5d fails on the merge base, which compares the versions as plain text.
     source: manual
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/scripts/test_reconcile_verify_movement_omn17307.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-broker-probe-deferral-window
+    description: The deferral-window tests fail on the merge base, where the deploy agent group frozen for the recreate window while behind reads NOT READY after 300 s (the 2026-12-01 18:49Z to 19:00Z episode), and pass with the declared per-prefix bound; positive controls show the bound is finite, other groups keep the base window and a malformed declaration fails closed.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/docker/test_omn19998_deploy_agent_deferral_window.py tests/unit/docker/test_omn18789_broker_readiness_probe.py -q -n 0 --no-cov
         cwd: .
     binds_ac:
       - AC1
