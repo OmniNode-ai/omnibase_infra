@@ -35,7 +35,7 @@ pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 POLICY_ENV = REPO_ROOT / "docker" / "runtime-policy.env"
-REQUESTER = "agent/overdue-dev-merge-build"
+REQUESTER = "agent/idle-converge"
 # C15 starts 21:41Z; a merge lands 21:43Z, in the probe's first minutes.
 MERGE = datetime(2026, 11, 30, 21, 43, tzinfo=UTC)
 PROBE_ENDS = datetime(2026, 11, 30, 22, 46, tzinfo=UTC)

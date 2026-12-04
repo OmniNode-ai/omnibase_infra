@@ -26,7 +26,7 @@ from omnibase_infra.nodes.node_dev_roll_events_effect.runtime_dev_roll_events im
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 POLICY_ENV = REPO_ROOT / "docker" / "runtime-policy.env"
-REQUESTER = "agent/overdue-dev-merge-build"
+REQUESTER = "agent/idle-converge"
 MERGE = datetime(2026, 11, 30, 21, 43, tzinfo=UTC)
 PROBE_ENDS = datetime(2026, 11, 30, 22, 46, tzinfo=UTC)
 
