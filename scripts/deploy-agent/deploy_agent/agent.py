@@ -504,8 +504,8 @@ DEV_LANE_DRIFT_REPUBLISH_AFTER = timedelta(minutes=15)
 
 class DeployAgent:
     def __init__(self, *, skip_self_update: bool = False):
-        self.job_store = JobStore(state_dir=STATE_DIR)
         self.executor = DeployExecutor(migration_record_dir=STATE_DIR)
+        self.job_store = JobStore(STATE_DIR, lambda: self.executor.sibling_source_refs)
         self._state = "idle"
         self._shutdown = False
         self._current_git_sha = ""
