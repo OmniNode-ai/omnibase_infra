@@ -66,3 +66,11 @@ dod_evidence:
       - check_type: command
         check_value: grep -qF '47391845683' tests/ci/test_lab_pass_lane_sync_scope_omn26922.py
         cwd: .
+  - id: dod-omn26922-deploy-window-retry
+    description: The convergence loop keeps asking the deploy agent through a 27 minute HTTP 404 window and reports OK within one poll interval of the lane converging; a lane that never reaches the newest build still fails; a 404 window longer than the job clock stays a binding-only INDETERMINATE that a later run may answer for, while the same check as FAIL is never answered for.
+    source: manual
+    binds_ac: [AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_deploy_window_retry_omn26922.py -q
+        cwd: .
