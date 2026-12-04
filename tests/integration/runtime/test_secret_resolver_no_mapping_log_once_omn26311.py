@@ -10,6 +10,7 @@ WARNING is emitted once per logical name, later misses go to DEBUG.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 
 import pytest
@@ -34,7 +35,9 @@ def _warnings(caplog: pytest.LogCaptureFixture, name: str) -> list[logging.LogRe
     return [
         r
         for r in caplog.records
-        if r.levelno == logging.WARNING and getattr(r, "logical_name", "") == name
+        if r.levelno == logging.WARNING
+        and getattr(r, "logical_name_sha256", "")
+        == hashlib.sha256(name.encode()).hexdigest()[:12]
     ]
 
 
