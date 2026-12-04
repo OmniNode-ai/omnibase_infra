@@ -102,6 +102,7 @@ def test_runtime_ingress_is_the_replacement_the_ratchet_points_to() -> None:
             "http_route": {
                 "methods": ["GET"],
                 "path": "/v1/x",
+                "auth": "anonymous",
                 "handler": {"module": "m", "name": "H"},
             }
         }

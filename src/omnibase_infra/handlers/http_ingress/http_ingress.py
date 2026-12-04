@@ -33,6 +33,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from pathlib import Path
 from uuid import uuid4
 
+import yaml
 from aiohttp import hdrs, web
 from pydantic import BaseModel, ValidationError
 
@@ -82,18 +83,40 @@ def routes_from_contract(
 ) -> tuple[ModelHttpIngressRoute, ...]:
     """The routes of one contract's ``http_route`` and ``http_routes`` blocks.
 
-    Raises:
-        ValueError: A block is not a mapping / list of the one route shape.
+    A route without its own ``handler`` takes the contract's ``handler`` block.
+    A route the one model refuses is logged and left out: a contract this
+    ingress cannot serve never stops the runtime booting.
     """
-    found: list[ModelHttpIngressRoute] = []
+    blocks: list[object] = []
     single = data.get("http_route")
     if single is not None:
-        found.append(ModelHttpIngressRoute.model_validate(single))
+        blocks.append(single)
     many = data.get("http_routes")
-    if many is not None:
-        if not isinstance(many, list):
-            raise ValueError("http_routes must be a list of route mappings")
-        found.extend(ModelHttpIngressRoute.model_validate(item) for item in many)
+    if isinstance(many, list):
+        blocks.extend(many)
+    elif many is not None:
+        logger.warning("http ingress: skipping http_routes, not a list of mappings")
+    contract_handler = data.get("handler")
+    found: list[ModelHttpIngressRoute] = []
+    for block in blocks:
+        if (
+            isinstance(block, dict)
+            and "handler" not in block
+            and isinstance(contract_handler, dict)
+        ):
+            block = {**block, "handler": contract_handler}
+        try:
+            found.append(ModelHttpIngressRoute.model_validate(block))
+        except ValidationError as exc:
+            where = block.get("path") if isinstance(block, dict) else None
+            logger.warning(
+                "http ingress: skipping route %s: %s",
+                where,
+                "; ".join(
+                    ".".join(str(part) for part in e["loc"]) + ": " + str(e["msg"])
+                    for e in exc.errors()
+                ),
+            )
     return tuple(found)
 
 
@@ -164,7 +187,7 @@ class HttpIngress:
     def declared(
         contracts: Iterable[ModelDiscoveredContract],
     ) -> tuple[ModelHttpIngressRoute, ...]:
-        """Every route the given contracts declare (a malformed block raises)."""
+        """Every route the given contracts declare; unreadable ones are skipped."""
         routes: list[ModelHttpIngressRoute] = []
         for contract in contracts:
             path: Path = contract.contract_path
@@ -172,40 +195,47 @@ class HttpIngress:
             if "http_route" not in text:
                 continue
             try:
-                routes.extend(
-                    routes_from_contract(
-                        typing.cast("dict[str, object]", read_contract_yaml(path))
-                    )
-                )
-            except ValueError as exc:
-                raise _fail(f"malformed route block in {path}: {exc}") from exc
+                data = typing.cast("dict[str, object]", read_contract_yaml(path))
+            except (OSError, ValueError, yaml.YAMLError) as exc:
+                logger.warning("http ingress: skipping %s, unreadable: %s", path, exc)
+                continue
+            if isinstance(data, dict):
+                routes.extend(routes_from_contract(data))
         return tuple(routes)
 
     def build(self, routes: Iterable[ModelHttpIngressRoute]) -> bool:
-        """Build the table and every handler; all or nothing.
+        """Build the table and a handler per route; a route it cannot serve is skipped.
+
+        A duplicate method and path, a handler that cannot be imported or built
+        (one that needs constructor arguments the factory cannot give), or a
+        ``handle`` that does not take one typed request model is logged and
+        left out; the runtime keeps booting and the other routes are served.
 
         Returns:
-            True when at least one route is declared.
-
-        Raises:
-            RuntimeHostError: Two routes claim one method and path (or shape), a
-                handler cannot be imported or built, or its ``handle`` does not
-                take one typed request model.
+            True when at least one route is served.
         """
         table: dict[tuple[str, tuple[str, ...]], IngressBinding] = {}
         built: dict[tuple[str, str], IngressBinding] = {}
         for route in routes:
             key = (route.handler.module, route.handler.name)
             bound_key = (route.handler.module + "." + route.handler.name, route.path)
-            bound = built.get(bound_key) or self._bind(route)
+            try:
+                bound = built.get(bound_key) or self._bind(route)
+            except RuntimeHostError as exc:
+                logger.warning("http ingress: skipping %s: %s", route.path, exc)
+                continue
             built[bound_key] = bound
             for method in route.methods:
                 slot = (method, _shape(route.path))
                 if slot in table:
-                    raise _fail(
-                        f"duplicate route {method} {route.path} ({key[1]} and "
-                        f"{table[slot].route.handler.name})"
+                    logger.warning(
+                        "http ingress: skipping duplicate route %s %s (%s and %s)",
+                        method,
+                        route.path,
+                        key[1],
+                        table[slot].route.handler.name,
                     )
+                    continue
                 table[slot] = bound
         self._table = table
         self._shapes = {shape for _, shape in table}
@@ -215,7 +245,7 @@ class HttpIngress:
         ref = route.handler
         try:
             cls = getattr(importlib.import_module(ref.module), ref.name)
-        except (ImportError, AttributeError) as exc:
+        except Exception as exc:
             raise _fail(f"handler {ref.module}.{ref.name} is not importable") from exc
         try:
             handler = self._factory(cls)
@@ -229,7 +259,10 @@ class HttpIngress:
             raise _fail(
                 f"handler {ref.name}.handle must take exactly one request model"
             )
-        hints = typing.get_type_hints(handle)
+        try:
+            hints = typing.get_type_hints(handle)
+        except Exception as exc:
+            raise _fail(f"handler {ref.name}.handle hints unresolved: {exc}") from exc
         model = hints.get(params[0].name)
         if not (isinstance(model, type) and issubclass(model, BaseModel)):
             raise _fail(f"handler {ref.name}.handle request is not a typed model")
