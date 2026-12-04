@@ -2,7 +2,7 @@
   "_provenance": {
     "captured_utc": "2026-11-06T04:33:36.693951+00:00",
     "legacy_product_sha": "6c82d7967161a1f4bf98ec3f694d06ed989c63eb",
-    "retired_product_sha": "9bc8c7a1b11fa8819203e90ca69dd0b21c4495d5",
+    "retired_product_sha": "b8a33fa68b0e46d27dc04099db077dd6a6fc469e",
     "source": "Live MessageDispatchEngine.dispatch snapshots for the declared dependency corpora"
   },
   "legacy": {
@@ -24,13 +24,13 @@
     "snapshot_sha256": "5509645535394bcd5e81e23c4c5dbc9712cf7b71c26d4f6b3c8b759638ef627f"
   },
   "retired": {
-    "captured_utc": "2026-11-30T07:36:28.770311+00:00",
+    "captured_utc": "2026-12-03T06:33:11.746160+00:00",
     "corpus": {
       "contracts_by_package": {
         "omnibase_core": 21,
-        "omnibase_infra": 183
+        "omnibase_infra": 184
       },
-      "contracts_discovered": 204,
+      "contracts_discovered": 205,
       "discovery_errors": 0,
       "distinct_subscribe_topics": 105,
       "probe_count": 1042,
@@ -38,6 +38,6 @@
       "registered_routes": 126,
       "type_scoped_dispatchers": 92
     },
-    "snapshot_sha256": "cbc86d459bb69faddecebd6017d4279deb85d25a0c3850ea9238e55062f64844"
+    "snapshot_sha256": "1593e6f5bf286cc9d6d0dccd502ccd51ce0f3918d4ea32485db32498d4295a06"
   }
 }

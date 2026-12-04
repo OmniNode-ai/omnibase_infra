@@ -12,6 +12,11 @@ ENV_WINDOW_SECONDS = "DEV_RECREATE_WINDOW_SECONDS"
 ENV_OFFSET_SECONDS = "DEV_RECREATE_WINDOW_OFFSET_SECONDS"
 ENV_GRACE_SECONDS = "DEV_RECREATE_START_GRACE_SECONDS"
 ENV_PINNED_PREFIXES = "DEV_RECREATE_PINNED_FIX_REQUESTER_PREFIXES"
+ENV_RELEASED_PREFIXES = "DEV_RECREATE_RELEASED_REQUESTER_PREFIXES"
+
+
+def _prefixes(value: str) -> tuple[str, ...]:
+    return tuple(part.strip() for part in value.split(",") if part.strip())
 
 
 class ModelDevRecreatePolicy(BaseModel):
@@ -23,6 +28,9 @@ class ModelDevRecreatePolicy(BaseModel):
     offset_seconds: int = Field(ge=0)
     start_grace_seconds: int = Field(ge=0)
     pinned_fix_requester_prefixes: tuple[str, ...] = ()
+    #: OMN-26703: requesters a build the agent itself judged overdue asks as. They recreate
+    #: off the hour, but never twice inside one window.
+    released_requester_prefixes: tuple[str, ...] = ()
 
     def render_env(self) -> dict[str, str]:
         """The policy as the env names the deploy agent reads."""
@@ -31,6 +39,7 @@ class ModelDevRecreatePolicy(BaseModel):
             ENV_OFFSET_SECONDS: str(self.offset_seconds),
             ENV_GRACE_SECONDS: str(self.start_grace_seconds),
             ENV_PINNED_PREFIXES: ",".join(self.pinned_fix_requester_prefixes),
+            ENV_RELEASED_PREFIXES: ",".join(self.released_requester_prefixes),
         }
 
     @classmethod
@@ -45,14 +54,11 @@ class ModelDevRecreatePolicy(BaseModel):
             raise ValueError(
                 "the dev recreate window policy is not declared: " + ", ".join(missing)
             )
-        prefixes = tuple(
-            part.strip()
-            for part in env.get(ENV_PINNED_PREFIXES, "").split(",")
-            if part.strip()
-        )
+        prefixes = _prefixes(env.get(ENV_PINNED_PREFIXES, ""))
         return cls(
             window_seconds=int(env[ENV_WINDOW_SECONDS]),
             offset_seconds=int(env[ENV_OFFSET_SECONDS]),
             start_grace_seconds=int(env[ENV_GRACE_SECONDS]),
             pinned_fix_requester_prefixes=prefixes,
+            released_requester_prefixes=_prefixes(env.get(ENV_RELEASED_PREFIXES, "")),
         )
