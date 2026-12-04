@@ -4572,7 +4572,7 @@ jobs:
   # omnibase_core#2367 (dev-20261125040409-050022962f2e); the input names that tag so this
   # job reads the extended date, because the tag it replaced still held the date 2026-11-24.
   dependency-pins:
-    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261110125852-e6bc5e13e9e7
+    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261203015923-01b6a16081b3
     with:
       omnibase-core-ref: dev-20261125040409-050022962f2e
     permissions:
