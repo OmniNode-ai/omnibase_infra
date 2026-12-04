@@ -76,3 +76,11 @@ class HandlerFailingStartup:
 class HandlerUntyped:
     async def handle(self, request):
         return None
+
+
+class HandlerNeedsConstructorArgs:
+    def __init__(self, store: object) -> None:
+        self.store = store
+
+    async def handle(self, request: ModelTenantReadRequest) -> ModelHttpAnswer:
+        return ModelHttpAnswer(status_code=200, body={})
