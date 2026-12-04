@@ -58,6 +58,7 @@ def _make_tool_entry(
         command_topic="onex.cmd.platform.tool-run.v1",
         completed_topic="onex.evt.platform.tool-run-completed.v1",
         failed_topic="onex.evt.platform.tool-run-failed.v1",
+        access_class="read",
     )
 
 
