@@ -21,6 +21,8 @@ class ModelDevContainerReading(BaseModel):
 
     container: str = Field(min_length=1)
     container_digest: str = Field(min_length=1)
+    #: Docker's ``Created`` for the container: the recreate. ``started_at`` moves on every restart, this does not (OMN-24562).
+    created_at: datetime
     started_at: datetime
     restart_count: int = Field(ge=0)
     exit_code: int | None = None
@@ -32,9 +34,11 @@ class ModelDevContainerReading(BaseModel):
     health_status: str = ""
     first_healthy_at: datetime | None = None
 
-    @field_validator("started_at", "first_healthy_at")
+    @field_validator("created_at", "started_at", "first_healthy_at")
     @classmethod
     def _aware(cls, value: datetime | None) -> datetime | None:
         if value is not None and value.utcoffset() is None:
-            raise ValueError("started_at and first_healthy_at must carry a UTC offset")
+            raise ValueError(
+                "created_at, started_at and first_healthy_at must carry a UTC offset"
+            )
         return value

@@ -27,6 +27,10 @@ from omnibase_infra.handlers.store_dev_lane_install import (
     Sleeper,
     sha256_of,
 )
+from omnibase_infra.handlers.util_dev_lane_branch_install_entry_points import (
+    entry_point_rows,
+    entry_point_rows_no_container,
+)
 from omnibase_infra.models.model_dev_lane_branch_install import (
     ModelDevLaneBranchInstall,
 )
@@ -128,6 +132,7 @@ class DevLaneContainerReader:
                     )
                     for f in install.files
                 )
+                rows.extend(entry_point_rows_no_container(service, install, why))
                 continue
             container = ids[0]
             for f in install.files:
@@ -151,6 +156,11 @@ class DevLaneContainerReader:
                         detail=detail,
                     )
                 )
+            rows.extend(
+                entry_point_rows(
+                    self._run, service, container, install, DOCKER_TIMEOUT_SECONDS
+                )
+            )
         whole = all(r.state in WHOLE_FILE_STATES for r in rows)
         return ModelDevLaneBranchInstallReadback(
             install_key=install.id,

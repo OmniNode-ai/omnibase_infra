@@ -26,7 +26,6 @@ HOSTED_RUNNER = "ubuntu-latest"
 JOBS = (
     ("auto-merge.yml", "auto-merge"),
     ("auto-tag-on-merge.yml", "auto-tag"),
-    ("deliver-dev-candidate-to-staging.yml", "dispatch-to-staging"),
     ("docker-build.yml", "build-summary"),
     ("docker-build.yml", "dockerfile-pin-check"),
     ("docker-build.yml", "domain-adapter-proof"),

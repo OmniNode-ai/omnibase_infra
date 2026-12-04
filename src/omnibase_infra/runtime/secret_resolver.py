@@ -80,6 +80,7 @@ Observability (OMN-1374):
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -1331,18 +1332,20 @@ class SecretResolver:
         # Expected failures (not_found for optional secrets) are debug level.
         # A repeated configuration failure for the same name is debug level too
         # (OMN-26311); the failure is still counted above on every call.
-        first_config_failure = False
-        if reason in ("no_mapping", "handler_not_configured"):
-            with self._lock:
-                first_config_failure = (logical_name, reason) not in self._warned
-                self._warned.add((logical_name, reason))
+        with self._lock:
+            first_config_failure = (logical_name, reason) not in self._warned
+            self._warned.add((logical_name, reason))
+        config_failure = reason in ("no_mapping", "handler_not_configured")
+        # Log an opaque digest, not the name: CodeQL treats a secret's name as
+        # sensitive text. The digest still keys one failure per name.
+        name_digest = hashlib.sha256(logical_name.encode()).hexdigest()[:12]
         logger.log(
-            logging.WARNING if first_config_failure else logging.DEBUG,
-            "Secret resolution failed%s: %s",
-            " (configuration issue)" if first_config_failure else "",
-            logical_name,
+            logging.WARNING
+            if first_config_failure and config_failure
+            else logging.DEBUG,
+            "Secret resolution failed",
             extra={
-                "logical_name": logical_name,
+                "logical_name_sha256": name_digest,
                 "source_type": source_type,
                 "reason": reason,
                 "correlation_id": str(correlation_id),

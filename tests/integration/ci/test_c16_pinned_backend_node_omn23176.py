@@ -23,7 +23,7 @@ from tests.scripts.test_c16_pinned_backends import CONFIG, _payload
 
 pytestmark = pytest.mark.integration
 
-ONEX = Path(sys.executable).parent / "onex"
+ONEX = (sys.executable, "-m", "omnibase_core.cli.cli_commands")
 QUERY = "SELECT 1 WHERE {correlation_id} IS NULL"
 
 
@@ -50,7 +50,7 @@ def _run(tmp_path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     state = tmp_path / "state"
     done = subprocess.run(
         [
-            str(ONEX),
+            *ONEX,
             "node",
             "node_c16_pinned_backend_effect",
             "--input",

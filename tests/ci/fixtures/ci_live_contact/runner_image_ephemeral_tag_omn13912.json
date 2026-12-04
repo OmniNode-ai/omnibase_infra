@@ -1,0 +1,10 @@
+{
+  "_provenance": {
+    "source": "docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml lines 48-51 at omnibase_infra 195c985b18ee40ff61fc1b31c43ff734bf7143cf (git show origin/dev, byte-for-byte)",
+    "captured_utc": "2026-12-02T10:40:00Z",
+    "source_sha256": "9d8135bc02e2926994784ded38653be7cee168732375411acba47dd7a5ed4983"
+  },
+  "response": {
+    "image_block": "  # The persistent pool's image: omninode-runner-<prefix>:v<image_version>-<identity_digest> from docker/runners/runner-image.lock.json\n  # (the tag handler_runner_image_roll.py builds). h051 holds no omninode-runner:latest. A lock change moves this line with it\n  # (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py).\n  image: omninode-runner-hp051-omnibase-ci-runner:v15-9ba9a3e259b76a501dd0f569517f4519\n"
+  }
+}

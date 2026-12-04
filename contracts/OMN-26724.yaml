@@ -16,6 +16,8 @@ requirements:
         statement: "AC2: the next hourly window builds dev from the build repository's own ref and the new runtime answers health within 5 minutes -- falsifier: the job record (git ref, success) and the health time from start"
       - id: AC3
         statement: "AC3: the stability and prod agents are untouched -- falsifier: their PIDs and start times read before and after"
+      - id: AC5
+        statement: "AC5: the candidate render/wiring smoke sizes the lab broker's partition ceiling above the 2315-topic contract corpus before the provisioner Job runs -- falsifier: tests/ci/test_boot_gate_size_lane_broker_omn26724.py fails at the head, or passes at the merge base where the step is absent"
 evidence_requirements:
   - kind: tests
     description: The build repository ref node and the consumer refusal.
@@ -152,3 +154,56 @@ dod_evidence:
         check_value: |-
           dev="$(ssh "$DEPLOY_PROBE_HOST" "curl -sf http://localhost:8098/health")" && stab="$(ssh "$STABILITY_PROBE_HOST" "curl -sf http://localhost:8098/health")" && prod="$(ssh "$PROD_PROBE_HOST" "curl -sf http://localhost:8098/health")" && DEV="$dev" STAB="$stab" PROD="$prod" PYTHONPATH=src uv run --frozen python -c 'import json,os,subprocess,sys,time;from omnibase_infra.handlers.deploy_agent_reading.handler_deploy_agent_reading import HandlerDeployAgentReading as H;from omnibase_infra.models.model_deploy_agent_reading_request import ModelDeployAgentReadingRequest as R;d,s,p=(json.loads(os.environ[k]) for k in ("DEV","STAB","PROD"));m=sys.argv[1];r=d.get("last_result") or {};sha=d.get("loaded_code_sha") or "";anc=bool(sha) and subprocess.run(["git","merge-base","--is-ancestor",m,sha]).returncode==0;t=int(subprocess.check_output(["git","show","-s","--format=%ct",m]));u=lambda h:None if h.get("uptime_seconds") is None else int(h["uptime_seconds"]);v=H().handle(R(dev_loaded_code_sha=sha,dev_uptime_seconds=u(d),dev_loaded_sha_has_merge=anc,merge_age_seconds=int(time.time())-t,dev_last_status=r.get("status") or "",dev_last_runtime_lane=r.get("runtime_lane") or "",dev_last_phase_result_count=len(r.get("phase_results") or []),stability_uptime_seconds=u(s),prod_uptime_seconds=u(p)));sys.exit(0 if v.ac3_met else 1)' 5b35e3658c6f3a6497913628f62ff908c05faff8
         cwd: .
+  - id: dod-omn26724-build-stages-in-own-worktree
+    description: A git_pull with a lane-branch ref resets only the agent's build worktree and leaves the source clone on dev at its own commit; a build dir that is the source clone is refused; the dev unit declares the build worktree and source clone apart from the lanes canonical clone and protects both names.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_git_pull_build_worktree_omn26724.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26724-lab-broker-ceiling-above-corpus
+    description: The candidate render/wiring smoke sizes the lab broker's partition ceiling above the 2315-topic contract corpus before the provisioner Job runs, reads the values back and fails closed when the broker does not hold them; without the step the ceiling is 1536 and 781 topics are refused. The provisioner Job and its refusal check are unchanged.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py tests/ci/test_boot_gate_topic_provision_omn18264.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26724-default-poll-covers-delegate-budget
+    description: A bus config built with no KAFKA_MAX_POLL_INTERVAL_MS applies a 600 s dispatch deadline and RuntimeDelegationDispatchPort loads on it; an explicit 300 s interval is still refused at 255 s. At the merge base the default is 300 s and the port refuses code_generation, complex_reasoning, document, refactor, research and summarization at 300 s.
+    source: manual
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/delegation/test_delegation_dispatch_port_loads_on_default_bus_omn26724.py tests/unit/event_bus/test_omn19355_dispatch_deadline.py tests/unit/event_bus/test_kafka_config_session_timeout.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26724-boot-wait-probes-topic-every-poll
+    description: The candidate boot wait asks the broker about the projection snapshot topic on every poll, so a plane that never becomes ready reports the topic as read from a probe and not as an absence the gate never measured (run 46866405954 listed the topic as provisioned and then reported it ABSENT and never provisioned); a ready plane with the topic still passes and one without it still fails. Fails at the merge base, where the probe runs only once every Deployment is ready.
+    source: manual
+    binds_ac: [AC7]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_topic_probe_omn26724.py tests/ci/test_candidate_boot_gate_omn17534.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26724-deleted-acs-retired
+    description: AC6 and AC7 were deleted from OMN-26724. This item carries the retirement of the claim each of the two items that bound them made, and a committed-contract test requires the contract to declare only AC1, AC2, AC3 and AC5 with each deleted binding retired; it is bound to a live criterion so the merge-base control can fail on it. The two retired items keep running their own checks.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26724_deleted_acs_retired.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn26724-default-poll-covers-delegate-budget
+        label: AC6
+        reason_kind: no_longer_applicable
+        reason: AC6 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-gpcloudrehearse-1820c
+        retired_at: '2026-12-02T18:20:00Z'
+      - item: dod-omn26724-boot-wait-probes-topic-every-poll
+        label: AC7
+        reason_kind: no_longer_applicable
+        reason: AC7 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-gpcloudrehearse-1820c
+        retired_at: '2026-12-02T18:20:00Z'

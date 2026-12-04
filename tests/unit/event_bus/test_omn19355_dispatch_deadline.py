@@ -528,15 +528,19 @@ async def test_the_concurrent_path_quarantines_a_hung_record_and_drains() -> Non
 
 
 def test_the_deadline_never_reaches_the_eviction() -> None:
-    """600s on the 1800s lanes; capped under the 300s library default."""
+    """600s on the 1800s default; capped under an explicit 300s interval."""
     lane = ModelKafkaEventBusConfig(
         bootstrap_servers="localhost:9092", max_poll_interval_ms=1_800_000
     )
     assert lane.effective_dispatch_deadline_seconds == 600.0
     library_default = ModelKafkaEventBusConfig(bootstrap_servers="localhost:9092")
-    assert library_default.max_poll_interval_ms == 300_000
-    assert library_default.effective_dispatch_deadline_seconds == pytest.approx(255.0)
-    assert library_default.effective_dispatch_deadline_seconds > 240.0, (
+    assert library_default.max_poll_interval_ms == 1_800_000
+    assert library_default.effective_dispatch_deadline_seconds == 600.0
+    short = ModelKafkaEventBusConfig(
+        bootstrap_servers="localhost:9092", max_poll_interval_ms=300_000
+    )
+    assert short.effective_dispatch_deadline_seconds == pytest.approx(255.0)
+    assert short.effective_dispatch_deadline_seconds > 240.0, (
         "node_delegate_skill_orchestrator bounds itself to 240s; a deadline "
         "below that would quarantine legitimate delegations"
     )

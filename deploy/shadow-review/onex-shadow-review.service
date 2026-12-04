@@ -34,6 +34,11 @@
 # SHADOW_REVIEW_WINDOW_START (T1, the stamp of the ledger STATUS row that
 # starts the runner).
 #
+# NO SYNC. `uv run` without --no-sync reconciles the omnimarket venv in place
+# (uninstall/install), so a reader of that venv in the same minute fails with
+# ModuleNotFoundError (OMN-19998). The venv is built only by the declared
+# workspace reconcile; this tick reads it as it stands.
+#
 # ESCAPING. systemd expands $VAR and %-specifiers in ExecStart before bash sees
 # it, so the shell's own `$` and `%` are doubled below ($$ and %%).
 #
@@ -72,7 +77,7 @@ ExecStartPre=/bin/bash -c '\
     age=$$(( $$(date +%%s) - $$(stat -c %%Y "$$f") )); \
     [ "$$age" -le "$$SHADOW_REVIEW_MAX_STATE_AGE_S" ] || { echo "SHADOW-REVIEW UNREAD watcher state is $${age}s old"; exit 3; }'
 
-ExecStart=/usr/bin/env -u PYTHONPATH uv run --frozen --project ${SHADOW_REVIEW_OMNIMARKET_DIR} python -m omnimarket.nodes.node_shadow_review_effect --watcher-state ${SHADOW_REVIEW_WATCHER_STATE} --store ${SHADOW_REVIEW_STORE} --max-reviews ${SHADOW_REVIEW_MAX_REVIEWS}
+ExecStart=/usr/bin/env -u PYTHONPATH uv run --frozen --no-sync --project ${SHADOW_REVIEW_OMNIMARKET_DIR} python -m omnimarket.nodes.node_shadow_review_effect --watcher-state ${SHADOW_REVIEW_WATCHER_STATE} --store ${SHADOW_REVIEW_STORE} --max-reviews ${SHADOW_REVIEW_MAX_REVIEWS}
 
 StandardOutput=journal
 StandardError=journal

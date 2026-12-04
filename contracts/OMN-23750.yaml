@@ -5,6 +5,13 @@ summary: 'omnibase_infra half of the context-ROI result store change (omnimarket
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn23750-ac2-accepted-20261201t0945z:
+      - label: AC2
+        criterion_hash: 70d9ef72e105eef7544b7a6ff820a9602d70e65285f146f17db67d012fa23bbf
+        proposed_by: lane=dod-closeout-bind-2026-12-01T0945Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-01T0945Z-c2
 requirements:
   - id: req-omn23750-vendor
     statement: The shared migration tree carries the additive context_roi_scores migration byte-identical to the node source.
@@ -50,4 +57,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/migrations/test_context_roi_code_eval_columns_omn23750.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn23750-ac2-accepted-20261201t0945z
+    description: 'AC2: accepted by a second lane (dod-closeout-accept-2026-12-01T0945Z-c2) after re-running the check at merged dev and with the implementing fix reverted.'
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/migrations/test_context_roi_code_eval_columns_omn23750.py -q --no-cov
         cwd: .

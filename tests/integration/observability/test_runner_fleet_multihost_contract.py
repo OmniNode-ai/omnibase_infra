@@ -64,11 +64,17 @@ def _declared_units() -> Iterator[tuple[ModelRunnerFleetHost, str, int, Path]]:
     config = load_runner_fleet_config(FLEET_CONFIG)
     for host in config.hosts:
         on_primary = host.host == config.runner_host
+        # OMN-19998: a row may declare its compose file and service prefix.
+        compose = (
+            REPO_ROOT / "docker" / host.compose_file
+            if host.compose_file
+            else _compose_for(host.runner_name_prefix)
+        )
         yield (
             host,
-            host.runner_name_prefix,
+            host.compose_service_prefix or host.runner_name_prefix,
             host.expected_count,
-            _compose_for(host.runner_name_prefix),
+            compose,
         )
         for pool in host.pools:
             yield (

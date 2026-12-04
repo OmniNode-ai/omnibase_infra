@@ -4,8 +4,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from omnibase_infra.models.model_runner_host_decl import ModelRunnerHostDecl
 from omnibase_infra.observability.runner_health.enum_runner_host_arch import (
     EnumRunnerHostArch,
 )
@@ -14,7 +15,7 @@ from omnibase_infra.observability.runner_health.model_runner_fleet_pool import (
 )
 
 
-class ModelRunnerFleetHost(BaseModel):
+class ModelRunnerFleetHost(ModelRunnerHostDecl):
     """A single host that carries self-hosted runners.
 
     The fleet was single-host by construction until this model existed: the
@@ -88,10 +89,6 @@ class ModelRunnerFleetHost(BaseModel):
         default=(),
         description="OMN-19895 -- further runner pools on this host, each with its own name prefix, count and classes. Empty for a host that carries one class of runner, which is every host row written before this field.",
     )
-    action_archive_host_root: str | None = Field(default=None, pattern=r"^/")
-    # OMN-26093 -- host directory holding each runner's job workspace, TMPDIR and caches as bind mounts, one <N>/ directory per
-    # runner of this row's own pool; the deploy preparation effect creates them runner-owned.
-    job_dir_host_root: str | None = Field(default=None, pattern=r"^/")
 
     def all_prefixes(self) -> tuple[str, ...]:
         """This host's own prefix followed by each pool's."""

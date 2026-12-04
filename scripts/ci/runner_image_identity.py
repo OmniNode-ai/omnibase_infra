@@ -19,7 +19,8 @@ the recorded digest against the recomputed one, and every CI job emits the
 identity as startup evidence so image-drift debugging is not guesswork.
 
 Modes:
-* ``generate`` — recompute the binding and rewrite the lock file in place.
+* ``generate`` — recompute the binding, rewrite the lock file in place, and move the
+  ephemeral pool's image tag to the new identity.
 * ``verify``   — fail (non-zero) if the recorded identity is stale or drifted.
 * ``emit``     — print the machine-readable startup-evidence line.
 """
@@ -29,11 +30,17 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import ci_env_digest
 
 DEFAULT_LOCK_FILE = Path("docker/runners/runner-image.lock.json")
+
+# h051's ephemeral pool runs the persistent pool's versioned image, whose tag is
+# omninode-runner-<prefix>:v<image_version>-<identity_digest> (OMN-13912).
+POOL = "hp051-omnibase-ci-runner"
+COMPOSE = Path(f"docker/docker-compose.runners-{POOL}-ephemeral.yml")
 
 # Manifest inputs whose bytes participate in the dependency-manifest portion of
 # the binding. Changing any of these is a new runner image identity.
@@ -120,13 +127,20 @@ def _load_lock(lock_path: Path) -> dict[str, object]:
 
 
 def generate_lock(repo_root: Path, lock_path: Path) -> int:
-    """Recompute the bound identity and rewrite the lock file in place."""
+    """Recompute the bound identity; rewrite the lock and the ephemeral image tag."""
     lock = _load_lock(lock_path)
     lock["shared_env_digest"] = compute_shared_env_digest(repo_root, lock)
     lock["identity_digest"] = compute_identity(repo_root, lock)
     lock_path.write_text(
         json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+    compose = repo_root / COMPOSE
+    tag = f"v{lock['image_version']}-{lock['identity_digest']}"
+    image = rf"(image: omninode-runner-{POOL}):\S+"
+    if compose.is_file():
+        compose.write_text(
+            re.sub(image, rf"\1:{tag}", compose.read_text("utf-8")), "utf-8"
+        )
     print(f"runner image identity: v{lock['image_version']} {lock['identity_digest']}")
     return 0
 
@@ -134,28 +148,19 @@ def generate_lock(repo_root: Path, lock_path: Path) -> int:
 def verify_lock(repo_root: Path, lock_path: Path) -> int:
     """Return 0 when the recorded identity matches the recomputed binding."""
     lock = _load_lock(lock_path)
-    recomputed_env = compute_shared_env_digest(repo_root, lock)
-    if lock.get("shared_env_digest") != recomputed_env:
-        print(
-            "::error::runner image shared_env_digest is stale "
-            f"(recorded={lock.get('shared_env_digest')!r}, "
-            f"recomputed={recomputed_env!r}); run "
-            "scripts/ci/runner_image_identity.py --mode generate"
-        )
-        return 1
-    recomputed = compute_identity(repo_root, lock)
-    if lock.get("identity_digest") != recomputed:
-        print(
-            "::error::runner image identity_digest is stale "
-            f"(recorded={lock.get('identity_digest')!r}, "
-            f"recomputed={recomputed!r}); run "
-            "scripts/ci/runner_image_identity.py --mode generate"
-        )
-        return 1
-    print(
-        f"runner image identity verified: v{lock['image_version']} "
-        f"{lock['identity_digest']}"
-    )
+    for key, compute in (
+        ("shared_env_digest", compute_shared_env_digest),
+        ("identity_digest", compute_identity),
+    ):
+        recomputed = compute(repo_root, lock)
+        if lock.get(key) != recomputed:
+            print(
+                f"::error::runner image {key} is stale "
+                f"(recorded={lock.get(key)!r}, recomputed={recomputed!r}); run "
+                "scripts/ci/runner_image_identity.py --mode generate"
+            )
+            return 1
+    print(f"identity verified: v{lock['image_version']} {lock['identity_digest']}")
     return 0
 
 
@@ -187,16 +192,12 @@ def main() -> int:
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--lock-file", type=Path, default=DEFAULT_LOCK_FILE)
     parser.add_argument(
-        "--mode",
-        choices=("generate", "verify", "emit"),
-        default="verify",
+        "--mode", choices=("generate", "verify", "emit"), default="verify"
     )
     args = parser.parse_args()
 
     repo_root = args.repo_root.resolve()
-    lock_path = (
-        args.lock_file if args.lock_file.is_absolute() else repo_root / args.lock_file
-    )
+    lock_path = repo_root / args.lock_file  # an absolute --lock-file wins the join
 
     if args.mode == "generate":
         return generate_lock(repo_root, lock_path)
