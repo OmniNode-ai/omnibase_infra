@@ -123,9 +123,12 @@ x-runner-base: &runner-base
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
     UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (runner host docker/.env)}
-    # OMN-19998: the uv cache lives INSIDE the job-workspace mount (/data/scratch/runners/<N>/work),
-    # so uv hardlinks wheel contents into a venv instead of copying them. See the header.
-    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
+    # OMN-26893: the uv cache is a disk-backed named volume per runner, no longer inside the tmpfs job workspace, so its
+    # pages (about 5 GiB grown) stop counting against the 10 GiB memory limit that killed validator shards. A cache on
+    # its own mount cannot hardlink into the workspace venv, so uv copies (UV_LINK_MODE=copy states it, no warning). The mount point ~/.cache/uv is runner-owned in the image, so the
+    # new volume is seeded runner-owned and the entrypoint needs no chown.
+    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+    UV_LINK_MODE: copy
     TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
@@ -162,6 +165,7 @@ services:
       - *runner-lab-credentials
       - *lab-host-table
       - *runner-host-zoneinfo
+      - hp051-ci-mq-runner-1-uv-cache:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - hp051-ci-mq-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-ci-mq-runner-2:
     !!merge <<: *runner-base
@@ -178,6 +182,7 @@ services:
       - *runner-lab-credentials
       - *lab-host-table
       - *runner-host-zoneinfo
+      - hp051-ci-mq-runner-2-uv-cache:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - hp051-ci-mq-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-ci-mq-runner-3:
     !!merge <<: *runner-base
@@ -194,6 +199,7 @@ services:
       - *runner-lab-credentials
       - *lab-host-table
       - *runner-host-zoneinfo
+      - hp051-ci-mq-runner-3-uv-cache:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - hp051-ci-mq-runner-3-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-ci-mq-runner-4:
     !!merge <<: *runner-base
@@ -210,13 +216,22 @@ services:
       - *runner-lab-credentials
       - *lab-host-table
       - *runner-host-zoneinfo
+      - hp051-ci-mq-runner-4-uv-cache:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - hp051-ci-mq-runner-4-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
 volumes:
   hp051-ci-mq-runner-1-creds:
     name: hp051-ci-mq-runner-1-creds
+  hp051-ci-mq-runner-1-uv-cache:
+    name: hp051-ci-mq-runner-1-uv-cache
   hp051-ci-mq-runner-2-creds:
     name: hp051-ci-mq-runner-2-creds
+  hp051-ci-mq-runner-2-uv-cache:
+    name: hp051-ci-mq-runner-2-uv-cache
   hp051-ci-mq-runner-3-creds:
     name: hp051-ci-mq-runner-3-creds
+  hp051-ci-mq-runner-3-uv-cache:
+    name: hp051-ci-mq-runner-3-uv-cache
   hp051-ci-mq-runner-4-creds:
     name: hp051-ci-mq-runner-4-creds
+  hp051-ci-mq-runner-4-uv-cache:
+    name: hp051-ci-mq-runner-4-uv-cache
