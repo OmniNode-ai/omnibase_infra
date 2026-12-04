@@ -60,3 +60,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/test_dev_ledger_member_overlay_omn26896.py -k mounted -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26896-ac1-flag-census-counts-true-only
+    description: The scheduler-flag census counts only compose files that set the flag to true, so the member's explicit false is not an opt-in, and the member tests still pass beside it.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/test_dev_ledger_member_overlay_omn26896.py tests/unit/runtime/test_runtime_scheduler_wiring.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
