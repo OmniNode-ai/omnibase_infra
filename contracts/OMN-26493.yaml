@@ -77,7 +77,7 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: command
         check_value: |-
-          curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/scripts/deploy-agent/deploy_agent/agent.py" | grep -c '_failed_head.refuses' >/dev/null
+          curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/scripts/deploy-agent/deploy_agent/agent.py" | grep -c '_idle_build_gate.refuses(cmd)' >/dev/null
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn26493-integration-proof
     description: >-

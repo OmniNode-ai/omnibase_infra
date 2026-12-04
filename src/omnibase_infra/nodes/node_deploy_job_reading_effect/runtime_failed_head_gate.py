@@ -82,7 +82,7 @@ IDLE_REQUESTERS: Final = frozenset({"agent/idle-restore", "agent/idle-converge"}
 OVERDUE_REQUESTER: Final = "agent/overdue-dev-merge-build"
 
 #: Every requester this rule gates; a request a lane or the operator signed is none of them.
-GATED_REQUESTERS: Final = IDLE_REQUESTERS | {OVERDUE_REQUESTER}
+GATED_REQUESTERS: Final = IDLE_REQUESTERS.union({OVERDUE_REQUESTER})
 
 #: The siblings whose staged tip is part of a head's identity.
 SIBLING_REPOSITORIES: Final = ("omnimarket",)
