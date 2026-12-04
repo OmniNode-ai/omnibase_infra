@@ -26,8 +26,11 @@ class ModelDevRecreateRequest(BaseModel):
     now: datetime
     requested_by: str = Field(min_length=1)
     last_recreate_at: datetime | None = None
+    # OMN-19998: when a guarded probe that covered the window's start ends; the
+    # start grace runs from there instead of from the window's start.
+    window_opens_at: datetime | None = None
 
-    @field_validator("now", "last_recreate_at")
+    @field_validator("now", "last_recreate_at", "window_opens_at")
     @classmethod
     def _times_aware(cls, value: datetime | None) -> datetime | None:
         return None if value is None else _aware(value)
