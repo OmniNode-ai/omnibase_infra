@@ -68,9 +68,11 @@ from omnibase_infra.protocols.protocol_post_failure_host import (
 
 logger = logging.getLogger(__name__)
 
-#: The ``requested_by`` of the two idle builds (``idle_converge.IDLE_RESTORE_REQUESTER`` and
-#: ``IDLE_CONVERGE_REQUESTER``); the agent's tests hold the two spellings together.
-IDLE_REQUESTERS: Final = frozenset({"agent/idle-restore", "agent/idle-converge"})
+#: The ``requested_by`` of the idle builds (``idle_converge.IDLE_RESTORE_REQUESTER``,
+#: ``IDLE_CONVERGE_REQUESTER`` and ``IDLE_CONVERGE_RELEASED_REQUESTER``); the agent's tests hold the spellings together.
+IDLE_REQUESTERS: Final = frozenset(
+    {"agent/idle-restore", "agent/idle-converge", "agent/idle-converge-released"}
+)
 
 #: The repository whose dev head every idle build stages at the tracking ref.
 INFRA_REPOSITORY: Final = "omnibase_infra"
