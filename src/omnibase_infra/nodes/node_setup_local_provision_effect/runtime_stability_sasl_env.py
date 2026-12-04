@@ -24,7 +24,6 @@ is required; none has a default.
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 import secrets
 import shlex
@@ -32,20 +31,33 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import NamedTuple, TextIO, cast
-from uuid import UUID
+from typing import NamedTuple, TextIO
 
+from omnibase_infra.handlers.util_runtime_lane_store import (
+    build_store,
+    parse_dotenv,
+    parse_store_location,
+    stability_store_location,
+)
 from omnibase_spi.protocols.services import ProtocolSecretStore
+
+__all__ = [
+    "PASSWORD_VAR_PREFIX",
+    "RenderResult",
+    "build_store",
+    "declared_password_vars",
+    "generate_password",
+    "main",
+    "parse_dotenv",
+    "parse_store_location",
+    "render_missing",
+    "resolve",
+    "shell_exports",
+    "summary",
+]
 
 PASSWORD_VAR_PREFIX = "STABILITY_TEST_KAFKA_SASL_PASSWORD_"
 _REFERENCE = re.compile(r"\$\{(" + PASSWORD_VAR_PREFIX + r"[A-Z0-9_]+):\?")
-_STORE_ENV = (
-    "STABILITY_TEST_SASL_STORE_HOST",
-    "STABILITY_TEST_SASL_STORE_PROJECT_ID",
-    "STABILITY_TEST_SASL_STORE_ENVIRONMENT",
-    "STABILITY_TEST_SASL_STORE_PATH",
-)
-_IDENTITY_ENV = ("INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET")
 _PASSWORD_BYTES = 36
 
 
@@ -102,92 +114,6 @@ def summary(result: RenderResult) -> str:
     )
 
 
-def parse_dotenv(text: str) -> dict[str, str]:
-    """``NAME=VALUE`` lines of an operator env file (``export`` and quotes tolerated)."""
-    parsed: dict[str, str] = {}
-    for raw in text.splitlines():
-        line = raw.strip().removeprefix("export ").strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, _, value = line.partition("=")
-        parts = shlex.split(value, comments=True)
-        parsed[name.strip()] = parts[0] if parts else ""
-    return parsed
-
-
-def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
-    """The Infisical-backed store, addressed and authenticated from the operator env file.
-
-    Refuses by name when an address or identity value is missing; never echoes a value.
-    """
-    from pydantic import SecretStr
-
-    from omnibase_infra.adapters._internal.adapter_infisical import AdapterInfisical
-    from omnibase_infra.adapters.models.model_infisical_config import (
-        ModelInfisicalAdapterConfig,
-    )
-    from omnibase_infra.secret_stores.infisical_secret_store import (
-        InfisicalSecretStore,
-    )
-
-    needed = (*_STORE_ENV, *_IDENTITY_ENV)
-    missing = [name for name in needed if not operator_env.get(name, "").strip()]
-    if missing:
-        raise RuntimeError(f"operator env lacks: {', '.join(missing)}")
-    config = ModelInfisicalAdapterConfig(
-        host=operator_env["STABILITY_TEST_SASL_STORE_HOST"],
-        client_id=SecretStr(operator_env["INFISICAL_CLIENT_ID"]),
-        client_secret=SecretStr(operator_env["INFISICAL_CLIENT_SECRET"]),
-        project_id=UUID(operator_env["STABILITY_TEST_SASL_STORE_PROJECT_ID"]),
-        environment_slug=operator_env["STABILITY_TEST_SASL_STORE_ENVIRONMENT"],
-        secret_path=operator_env["STABILITY_TEST_SASL_STORE_PATH"],
-    )
-    adapter = AdapterInfisical(config)
-    adapter.initialize()
-    store = InfisicalSecretStore(
-        adapter,
-        project_id=str(config.project_id),
-        environment_slug=config.environment_slug,
-        secret_path=config.secret_path,
-    )
-    # InfisicalSecretStore.close narrows timeout_seconds to float; resolve never calls close.
-    return cast("ProtocolSecretStore", store)
-
-
-def parse_store_location(text: str, *, lane_id: str, source: str) -> dict[str, str]:
-    """The store location a lane env document sets; any other key refuses, naming it."""
-    env: dict[str, str] = json.loads(text)["env"]
-    stray = sorted(set(env) - set(_STORE_ENV))
-    if stray:
-        raise RuntimeError(
-            f"{source}: the {lane_id} lane env may set only {', '.join(_STORE_ENV)}; "
-            f"it sets {', '.join(stray)}"
-        )
-    return env
-
-
-def _overlay_store_location(
-    execution: ModuleType, environ: Mapping[str, str]
-) -> dict[str, str]:
-    """The stability lane's store location from the overlay home's ``runtime_lane_env`` overlay.
-
-    The store location is declared there (OMN-26789); the operator env keeps only the write
-    identity, and a host env file is never where the location is set by hand. A unit that names
-    no overlay home clone reads none. A name the overlay sets wins over the operator env's.
-    """
-    lane_env = execution.load_dev_boot_guard(execution._LANE_ENV)
-    clone = lane_env.overlay_home_clone(environ, lane_env.declaration(execution))
-    if clone is None:
-        return {}
-    declared = lane_env.read_overlay_home_lane_env(
-        clone,
-        execution.EnumRuntimeLane.STABILITY_TEST.value,
-        declared=lane_env.declaration(execution),
-        parse_fragment=parse_store_location,
-    )
-    return declared
-
-
 def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[str, str]:
     """The overlay's password names a stability job's environment lacks, from the store (OMN-24562).
 
@@ -209,7 +135,10 @@ def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[st
         return {}
     try:
         operator_env = parse_dotenv(Path(operator_env_file).read_text(encoding="utf-8"))
-        operator_env.update(_overlay_store_location(execution, environ))
+        lane_env = execution.load_dev_boot_guard(execution._LANE_ENV)
+        operator_env.update(
+            stability_store_location(environ, declared=lane_env.declaration(execution))
+        )
         _, values = asyncio.run(resolve(missing, build_store(operator_env)))
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         raise RuntimeError(

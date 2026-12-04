@@ -13,6 +13,7 @@ ledger-source binding tests.
 
 from __future__ import annotations
 
+import re
 import shlex
 from pathlib import Path
 from typing import Any
@@ -82,3 +83,35 @@ def test_local_item_reads_both_compose_files_and_runs_the_binding_tests() -> Non
     for compose in COMPOSE_FILES:
         assert f"docker/{compose}" in joined
     assert "tests/ci/test_dev_lane_ledger_source_binding.py" in joined
+
+
+def _greps_a_literal_core_dev_tag(check_value: str) -> bool:
+    """True when a check greps a file for one literal omnibase-core dev tag."""
+    return bool(re.search(r"grep\b.*\bdev-\d{14}-[0-9a-f]{12}\b", check_value))
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("grep -q 'dev-20261127051535-94ed7507315d' pyproject.toml", True),
+        ("uv lock --check && uv run --frozen pytest tests/ci -q", False),
+        ("grep -q 'ONEX_CLI_SHOW_ALL_COMMANDS=1' docker/x.yml", False),
+    ],
+)
+def test_literal_tag_detector_has_a_positive_and_a_negative_control(
+    command: str, expected: bool
+) -> None:
+    assert _greps_a_literal_core_dev_tag(command) is expected
+
+
+def test_no_item_greps_a_literal_core_dev_tag_that_the_next_pin_move_outdates() -> None:
+    """A grep for one dev tag fails on every later pin move, with nothing wrong."""
+    offenders = [
+        (item["id"], value)
+        for item in _items()
+        for value in _check_values(item)
+        if _greps_a_literal_core_dev_tag(value)
+    ]
+    assert not offenders, (
+        f"checks bound to a tag the next pin move outdates: {offenders}"
+    )

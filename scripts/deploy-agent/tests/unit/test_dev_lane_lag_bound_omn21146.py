@@ -42,7 +42,7 @@ from deploy_agent.events import TOPIC_DEV_LANE_DRIFT, ModelDevLaneDrift
 from deploy_agent.health import create_health_app
 from deploy_agent.idle_converge import (
     IDLE_AFTER,
-    IDLE_CONVERGE_REQUESTER,
+    RELEASED_REQUESTER,
     EnumIdleConvergeVerdict,
     ModelIdleConvergeInputs,
     decide,
@@ -262,7 +262,7 @@ class TestInTheAgent:
         ]
         assert len(jobs) == 1
         assert jobs[0] is not None
-        assert jobs[0].command["requested_by"] == IDLE_CONVERGE_REQUESTER
+        assert jobs[0].command["requested_by"] == RELEASED_REQUESTER
         assert len(published) == 1
         drift = ModelDevLaneDrift.model_validate(published[0])
         assert drift.overdue is True
