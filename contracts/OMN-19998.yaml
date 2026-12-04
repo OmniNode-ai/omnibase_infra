@@ -139,6 +139,10 @@ requirements:
     statement: 'The cloud candidate smoke failed because the contract corpus (2315 one-partition topics) passed the lane broker ceiling (1536) with no check between them; omnibase_infra#6484 sets the ceiling to 4096 at run time. A tests/ci check must count the topics the topic-provision Job would create, over this repository and the omnimarket contract tree, and fail above 75 percent of the ceiling the delivery workflow sets, naming the count and the ceiling.'
   - id: req-omn19998-broker-probe-deferral-window
     statement: 'The dev broker readiness probe judges the consumer groups of the deploy agent against a declared bound of one recreate window plus the base window, so a command the agent deferred to the next recreate window (partition paused, nothing committed) no longer holds redpanda unhealthy with group_not_synced, while a deploy agent group frozen past that bound and every other frozen group stay NOT READY. Recorded: command 177c0789 deferred at 2026-12-01T18:43:49Z to the 19:00Z window.'
+  - id: req-omn19998-integration-lane-settings
+    statement: 'The stability integration refresh reads the lane settings it needs (SLACK_CHANNEL_ID) from the lane store and exports them into the compose recreate, so consumer_flow_stall_alert_effect is not dropped by discovery.gate_manifest_on_required_secrets for lack of its channel; a name the store lacks refuses the refresh before any image is retagged, and nothing is generated or written to the store.'
+  - id: req-omn19998-overdue-sibling-fence-clocks
+    statement: 'On 2026-12-02 an overdue omnimarket merge at 10:53Z got no build because the lineage fence judged the command by the infra ref the lane already ran, and a self-update re-exec reset the lag and idle clocks. An overdue command carries the merge repository and time and a sibling merge is contained only when the running whole-workspace build started at or after it; the agent keeps its lag start and idle clock across a re-exec.'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1588,6 +1592,24 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-recreate-window-probe-release
+    description: A dev recreate window whose start a guarded probe covers opens when the probe ends, with the same start grace from there, so a merge that landed during a chain canary run builds about a minute after the run ends instead of at the next odd-hour window up to 80 minutes later. The test replays a merge at 21:43Z through the committed probe schedule and the real window gate; on the merge base the first admitted build is 23:00Z, so its release-ends-the-wait test fails there.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_recreate_window_probe_release_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-probe-release-integration
+    description: The same replay runs as an integration test against the committed probe schedule and the declared runtime policy read from disk. A merge at 21:43Z first builds within five minutes after the probe ends at 22:46Z; with the release removed the first build is 23:00Z, so the release test fails against that control.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/test_recreate_window_probe_release_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
   - id: dod-omn19998-exempt-lapse-deregistered-provision
     description: The kernel creates the four-segment deregistration topic the core mixin publishes before it subscribes to it, because the contract-first provisioner skips four-segment topics and the unprovisioned consumer start timed out and crash-looped the runtime. The test fails on the merge base, whose kernel subscribes without creating the topic.
     source: manual
@@ -1967,12 +1989,43 @@ dod_evidence:
       - check_type: command
         check_value: grep -q tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py .github/workflows/ci.yml && uv run --frozen pytest tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py -q -n 0 --no-cov -p no:randomly -m "not cross_repo_consumer"
         cwd: .
+  - id: dod-omn19998-reconcile-build-prefix
+    description: >-
+      The reconcile verdict accepts lock and installed versions that name one commit with different hex abbreviation lengths. It rejects different commits, different version text, prefixes shorter than seven characters and non-hex local suffixes. The recorded pair 0.47.82.dev6+g6b3bad5d9 and 0.47.82.dev6+g6b3bad5d fails on the merge base, which compares the versions as plain text.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/scripts/test_reconcile_verify_movement_omn17307.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
   - id: dod-omn19998-broker-probe-deferral-window
     description: The deferral-window tests fail on the merge base, where the deploy agent group frozen for the recreate window while behind reads NOT READY after 300 s (the 2026-12-01 18:49Z to 19:00Z episode), and pass with the declared per-prefix bound; positive controls show the bound is finite, other groups keep the base window and a malformed declaration fails closed.
     source: manual
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/docker/test_omn19998_deploy_agent_deferral_window.py tests/unit/docker/test_omn18789_broker_readiness_probe.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-integration-lane-settings
+    description: Hosted deployment artifact probe for the integration-lane settings requirement. Exercises the refresh's store address from the declared overlay ref and its recreate with a held and absent channel. The missing-channel control checks that the host refuses before Docker is invoked. The probe uses a synthetic store and a Docker shim.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-overdue-sibling-fence-clocks
+    description: The 10:53Z case (requested ref equal to the running infra ref, newer omnimarket merge) is not contained and a restart with a stored older behind_since is overdue, and a superseded record never restarts the idle clock. The sibling-merge tests fail on the merge base, where the fence ignores the merge repository and time.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overdue_sibling_fence_and_clocks_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_idle_clock_ignores_superseded_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
     binds_ac:
       - AC1

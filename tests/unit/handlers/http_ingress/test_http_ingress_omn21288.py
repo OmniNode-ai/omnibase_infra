@@ -119,8 +119,9 @@ async def test_one_model_reads_both_block_shapes(tmp_path: Path) -> None:
         (("POST",), "/v1/github/webhook"),
         (("GET",), "/v1/tenants/me/savings"),
     ]
-    with pytest.raises(ValueError):
-        routes_from_contract({"http_routes": [{"method": "GET", "path": "/x"}]})
+    assert (
+        routes_from_contract({"http_routes": [{"method": "GET", "path": "/x"}]}) == ()
+    )
 
 
 async def test_webhook_hmac_dispatches_typed_request(stack) -> None:
@@ -296,15 +297,104 @@ async def test_lifespan_runs_and_failing_startup_takes_ingress_out(
                 assert r.status == 503
 
 
-def test_build_refuses_duplicates_untyped_and_missing_handlers() -> None:
-    twice = _routes_inline(TENANT) * 2
-    with pytest.raises(RuntimeHostError, match="duplicate route"):
-        HttpIngress().build(twice)
-    with pytest.raises(RuntimeHostError, match="typed model"):
-        HttpIngress().build(
-            _routes_inline(TENANT.replace("HandlerTenantRead", "HandlerUntyped"))
+def test_build_skips_duplicates_untyped_and_missing_handlers(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ingress = HttpIngress()
+    assert ingress.build(_routes_inline(TENANT) * 2)
+    assert "skipping duplicate route" in caplog.text
+    for name, why in (("HandlerUntyped", "typed"), ("Missing", "not importable")):
+        caplog.clear()
+        assert not HttpIngress().build(
+            _routes_inline(TENANT.replace("HandlerTenantRead", name))
         )
-    with pytest.raises(RuntimeHostError, match="not importable"):
-        HttpIngress().build(
-            _routes_inline(TENANT.replace("HandlerTenantRead", "Missing"))
-        )
+        assert why in caplog.text
+
+
+LEGACY = f"""
+http_routes:
+  - operation: create
+    method: POST
+    path: "/v1/tenants/me/inference-credentials"
+    authorization: tenant
+  - operation: revoke
+    method: DELETE
+    path: "/v1/tenants/me/inference-credentials/{{api_key_ref}}"
+    authorization: tenant
+handler:
+  name: HandlerTenantRead
+  module: {FIX}
+"""
+LEGACY_SINGLE = f"""
+http_route:
+  method: GET
+  path: /v1/usage/privileges
+  contract_id: "node_usage_privileges:1.0.0"
+  authorization: tenant
+  input_schema: {{type: object}}
+  handler: {{name: HandlerTenantRead, module: {FIX}}}
+"""
+NO_AUTH_NODE_SPECIFIC = f"""
+http_route:
+  handler: {{name: HandlerTenantRead, module: {FIX}}}
+  path: /v1/projections/by-correlation
+  methods: [GET]
+  projection: hook_events
+"""
+NEEDS_ARGS = f"""
+http_route:
+  handler: {{name: HandlerNeedsConstructorArgs, module: {FIX}}}
+  path: /v1/needs/args
+  methods: [GET]
+  auth: anonymous
+"""
+
+
+def test_older_spelling_is_read_as_the_one_shape() -> None:
+    (route,) = _routes_inline(LEGACY_SINGLE)
+    assert route.methods == ("GET",)
+    assert route.auth.value == "tenant_identity"
+    assert route.handler.name == "HandlerTenantRead"
+    anon = routes_from_contract(
+        {
+            "http_route": {
+                "method": "GET",
+                "path": "/v1/plans",
+                "authorization": "anonymous",
+                "handler": {"name": "HandlerTenantRead", "module": FIX},
+            }
+        }
+    )
+    assert anon[0].auth.value == "anonymous"
+
+
+def test_route_without_handler_takes_the_contract_handler() -> None:
+    create, revoke = _routes_inline(LEGACY)
+    assert (create.methods, create.handler.name) == (("POST",), "HandlerTenantRead")
+    assert revoke.path.endswith("/{api_key_ref}")
+    assert revoke.auth.value == "tenant_identity"
+
+
+def test_route_with_no_handler_anywhere_is_skipped_not_fatal(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert routes_from_contract({"http_route": {"method": "GET", "path": "/x"}}) == ()
+    assert "skipping route /x" in caplog.text
+
+
+def test_undeclared_auth_on_node_specific_block_is_skipped_not_opened(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert _routes_inline(NO_AUTH_NODE_SPECIFIC) == []
+    assert "auth: Field required" in caplog.text
+
+
+def test_handler_needing_constructor_arguments_is_skipped_others_served(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ingress = HttpIngress()
+    served = ingress.build(_routes_inline(NEEDS_ARGS) + _routes_inline(TENANT))
+    assert served
+    assert "could not be built" in caplog.text
+    assert ingress._allowed("/v1/needs/args") == []
+    assert ingress._allowed("/v1/tenants/me/savings") == ["GET"]

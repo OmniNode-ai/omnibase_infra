@@ -3,9 +3,12 @@
 """The one contract shape for a runtime-owned HTTP route (OMN-21288).
 
 A node declares routes in its ``contract.yaml`` under ``http_route`` (one
-mapping) or ``http_routes`` (a list of mappings). Both hold this model, and
-nothing else is accepted: the per-node dialects (``method`` against
-``methods``, ``authorization``, ``http_ingress``) are not read::
+mapping) or ``http_routes`` (a list of mappings). Both hold this model. Two
+spellings of the same route are read: ``methods`` / ``auth`` and the older
+``method`` / ``authorization`` (``tenant`` or ``anonymous``). A handler is
+``{module, name}`` or ``{module, class}``. Keys the model does not own (a
+handler's own settings such as ``projection`` or ``limit``) are ignored. A route
+always declares its auth: an undeclared one is refused, never defaulted open::
 
     http_routes:
       - operation: receive
@@ -23,7 +26,13 @@ from __future__ import annotations
 import re
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from omnibase_infra.enums.enum_http_ingress_auth import EnumHttpIngressAuth
 from omnibase_infra.models.http_ingress.model_http_ingress_cors import (
@@ -37,18 +46,22 @@ _PATH = re.compile(
     r"^/([A-Za-z0-9._~\-]+|\{[a-z_][a-z0-9_]*\})?(/([A-Za-z0-9._~\-]+|\{[a-z_][a-z0-9_]*\}))*$"
 )
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
+_AUTHORIZATION = {
+    "anonymous": EnumHttpIngressAuth.ANONYMOUS.value,
+    "tenant": EnumHttpIngressAuth.TENANT_IDENTITY.value,
+}
 
 
 class ModelHttpIngressRoute(BaseModel):
     """One path served for one or more methods by one handler."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
+    model_config = ConfigDict(frozen=True, extra="ignore", from_attributes=True)
 
     operation: str = ""
     methods: tuple[str, ...] = Field(..., min_length=1)
     path: str
     handler: ModelHttpIngressTarget
-    auth: EnumHttpIngressAuth = EnumHttpIngressAuth.ANONYMOUS
+    auth: EnumHttpIngressAuth
     auth_secret: str = Field(
         default="",
         description="Logical secret name for bearer_token and hmac_body, resolved on first use.",
@@ -60,6 +73,33 @@ class ModelHttpIngressRoute(BaseModel):
     )
     max_body_bytes: int = Field(default=1_048_576, ge=0)
     cors: ModelHttpIngressCors | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_both_spellings(cls, data: object) -> object:
+        if not isinstance(data, dict):
+            return data
+        block = dict(data)
+        if "method" in block:
+            if "methods" in block:
+                raise ValueError("declare method or methods, not both")
+            block["methods"] = (block.pop("method"),)
+        if "authorization" in block:
+            if "auth" in block:
+                raise ValueError("declare auth or authorization, not both")
+            word = block.pop("authorization")
+            if word not in _AUTHORIZATION:
+                raise ValueError(f"authorization {word!r} is not tenant or anonymous")
+            block["auth"] = _AUTHORIZATION[word]
+        handler = block.get("handler")
+        if isinstance(handler, dict) and "class" in handler:
+            handler = {k: v for k, v in handler.items() if k != "class"} | {
+                "name": handler["class"]
+            }
+        if isinstance(handler, dict):
+            handler = {k: handler[k] for k in ("module", "name") if k in handler}
+        block["handler"] = handler
+        return block
 
     @field_validator("methods")
     @classmethod
