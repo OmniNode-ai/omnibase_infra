@@ -232,7 +232,6 @@ dod_evidence:
     description: Every item of this contract that binds one of the five criteria the ticket no longer carries (AC26725001 to AC26725005) names that binding in a supersedes_ac_binding entry, so the verifier reads no CRITERIA_DRIFT for it; the check exits non-zero when any such binding is unretired.
     source: manual
     checks:
-      - check_type: command
-        check_value: |-
-          python3 -c 'import sys,yaml;d=yaml.safe_load(open("contracts/OMN-26725.yaml"));bad=[(i["id"],a) for i in d["dod_evidence"] for a in i.get("binds_ac",[]) if a.startswith("AC26725") and (i["id"],a) not in {(s["item"],s["label"]) for s in i.get("supersedes_ac_binding",[])}];print(bad);sys.exit(1 if bad else 0)'
-        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ticket_contract_deleted_criteria_retired_omn26725.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
