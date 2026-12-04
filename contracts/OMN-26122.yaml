@@ -161,3 +161,21 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_pin_folder_writable_omn26122.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26122-spent-dev-build-request-expires
+    description: The overdue dev merge build request record carries its send time; a request whose job was superseded or never existed is sent again after dev_merge_build_rerequest_seconds, a fresh one and one with its job on the agent are not. The check fails on the merge base, which skips a recorded request forever.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_merge_build_spent_request_omn26122.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26122-integration-proof-spent-request
+    description: The spent request expiry is exercised over the shipped node contract's window and real request record files; a request older than the window is sent again and a fresh one is not.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_merge_build_spent_request_omn26122.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
