@@ -50,6 +50,8 @@ dod_evidence:
     description: >-
       The three bindings to criteria the live ticket never carried are retired with typed supersedes_ac_binding entries, and the contract still parses with every item present.
     source: manual
+    binds_ac:
+      - AC1
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_contract_omn26706_retired_bindings.py -n 0 -q -p no:cacheprovider
