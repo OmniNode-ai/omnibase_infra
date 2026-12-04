@@ -61,6 +61,7 @@ mcp:
       command_topic: onex.cmd.platform.tool-run.v1
       completed_topic: onex.evt.platform.tool-run-completed.v1
       failed_topic: onex.evt.platform.tool-run-failed.v1
+      access_class: read
 """
 
 MCP_ENABLED_ORCHESTRATOR_MINIMAL = """\
@@ -78,6 +79,7 @@ mcp:
       command_topic: onex.cmd.platform.tool-run.v1
       completed_topic: onex.evt.platform.tool-run-completed.v1
       failed_topic: onex.evt.platform.tool-run-failed.v1
+      access_class: read
 """
 
 MCP_DISABLED_CONTRACT = """\
@@ -112,6 +114,7 @@ mcp:
       command_topic: onex.cmd.platform.tool-run.v1
       completed_topic: onex.evt.platform.tool-run-completed.v1
       failed_topic: onex.evt.platform.tool-run-failed.v1
+      access_class: read
 """
 
 COMPUTE_WITH_MCP = """\
@@ -129,6 +132,7 @@ mcp:
       command_topic: onex.cmd.platform.tool-run.v1
       completed_topic: onex.evt.platform.tool-run-completed.v1
       failed_topic: onex.evt.platform.tool-run-failed.v1
+      access_class: read
 """
 
 REDUCER_WITH_MCP = """\
@@ -146,6 +150,7 @@ mcp:
       command_topic: onex.cmd.platform.tool-run.v1
       completed_topic: onex.evt.platform.tool-run-completed.v1
       failed_topic: onex.evt.platform.tool-run-failed.v1
+      access_class: read
 """
 
 INVALID_YAML_CONTRACT = """\

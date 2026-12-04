@@ -119,6 +119,7 @@ def mcp_contract_yaml() -> str:
               command_topic: "onex.cmd.platform.example-run.v1"
               completed_topic: "onex.evt.platform.example-run-completed.v1"
               failed_topic: "onex.evt.platform.example-run-failed.v1"
+              access_class: "read"
         input_model:
           name: "ModelExampleInput"
           module: "tests.unit.handlers.mcp.test_adapter_onex_to_mcp"
@@ -698,6 +699,7 @@ class TestDiscoverToolsWithContractsRoot:
             '      command_topic: "onex.cmd.platform.example-two.v1"\n'
             '      completed_topic: "onex.evt.platform.example-two-completed.v1"\n'
             '      failed_topic: "onex.evt.platform.example-two-failed.v1"\n'
+            '      access_class: "read"\n'
         )
         marker = "input_model:\n  name:"
         text = mcp_contract_yaml.replace(marker, entry + marker, 1)
@@ -793,6 +795,7 @@ class TestContractPydanticInputSchema:
                   command_topic: "onex.cmd.platform.example-run.v1"
                   completed_topic: "onex.evt.platform.example-run-completed.v1"
                   failed_topic: "onex.evt.platform.example-run-failed.v1"
+                  access_class: "read"
             input_model:
               name: "ModelExampleInput"
               module: "tests.unit.handlers.mcp.test_adapter_onex_to_mcp"
@@ -829,6 +832,7 @@ class TestContractPydanticInputSchema:
                   command_topic: "onex.cmd.platform.example-run.v1"
                   completed_topic: "onex.evt.platform.example-run-completed.v1"
                   failed_topic: "onex.evt.platform.example-run-failed.v1"
+                  access_class: "read"
             input_model:
               name: "ModelDoesNotExist"
               module: "no.such.module"

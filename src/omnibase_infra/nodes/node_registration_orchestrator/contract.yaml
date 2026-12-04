@@ -61,6 +61,7 @@ mcp:
       command_topic: "onex.evt.platform.node-introspection.v1"
       completed_topic: "onex.evt.platform.node-registration-result.v1"
       failed_topic: "onex.evt.platform.node-registration-rejected.v1"
+      access_class: "write"
 # Event Bus Subcontract
 # =====================
 # Canonical runtime-enforced declaration of event subscriptions and publications.
