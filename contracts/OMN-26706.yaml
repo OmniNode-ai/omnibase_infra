@@ -51,8 +51,8 @@ dod_evidence:
       The three bindings to criteria the live ticket never carried are retired with typed supersedes_ac_binding entries, and the contract still parses with every item present.
     source: manual
     checks:
-      - check_type: command
-        check_value: python3 -c "import yaml;d=yaml.safe_load(open('contracts/OMN-26706.yaml'));r=[e['label'] for i in d['dod_evidence'] for e in i.get('supersedes_ac_binding',[])];assert r==['AC26706001','AC26706002','AC26706003'],r;assert len(d['dod_evidence'])==4"
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_contract_omn26706_retired_bindings.py -n 0 -q -p no:cacheprovider
         cwd: .
     supersedes_ac_binding:
       - item: "dod-omn26706-newest-copy-judged"
