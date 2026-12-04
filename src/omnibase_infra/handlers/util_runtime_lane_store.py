@@ -14,6 +14,7 @@ from uuid import UUID
 
 import yaml
 
+from omnibase_core.enums.enum_runtime_lane import EnumRuntimeLane
 from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
 from omnibase_spi.protocols.services import ProtocolSecretStore
 
@@ -240,7 +241,7 @@ def stability_store_location(
         return {}
     return read_overlay_home_lane_env(
         clone,
-        "stability-test",
+        EnumRuntimeLane.STABILITY_TEST.value,
         declared=declared,
         parse_fragment=parse_store_location,
     )

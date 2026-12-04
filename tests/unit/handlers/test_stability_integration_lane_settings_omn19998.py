@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_core.enums.enum_runtime_lane import EnumRuntimeLane
 from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
 )
@@ -26,6 +27,9 @@ from omnibase_infra.handlers import handler_stability_integration_refresh as mod
 from omnibase_infra.handlers.handler_stability_integration_refresh import (
     _RECREATE_SH,
     DockerStabilityIntegrationHost,
+)
+from omnibase_infra.handlers.util_runtime_lane_store import (
+    overlay_home_lane_env_declaration,
 )
 from omnibase_infra.nodes.node_stability_integration_refresh_effect import (
     runtime_stability_integration_refresh as runtime,
@@ -210,7 +214,8 @@ def test_the_refresh_reads_the_store_location_from_the_declared_overlay(
         encoding="utf-8",
     )
     clone = tmp_path / "overlay-home"
-    overlay = clone / "overlays/runtime_lane_env/overlay.yaml"
+    declaration = overlay_home_lane_env_declaration(runtime._PROVISION_CONTRACT)
+    overlay = clone / str(declaration["overlay_path"])
     overlay.parent.mkdir(parents=True)
     address = {
         "STABILITY_TEST_SASL_STORE_HOST": "http://store.invalid:8880",
@@ -219,7 +224,8 @@ def test_the_refresh_reads_the_store_location_from_the_declared_overlay(
         "STABILITY_TEST_SASL_STORE_PATH": "/shared/env",
     }
     overlay.write_text(
-        "schema_version: runtime_lane_env.v1\nlanes:\n  stability-test:\n    env:\n"
+        "schema_version: runtime_lane_env.v1\nlanes:\n"
+        f"  {EnumRuntimeLane.STABILITY_TEST.value}:\n    env:\n"
         + "".join(f"      {name}: {value}\n" for name, value in address.items()),
         encoding="utf-8",
     )
