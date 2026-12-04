@@ -542,16 +542,8 @@ console_scripts:
       target: omnibase_core.validation.todo_marker.runtime_todo_marker:main
       status: developer_only
       reason: Developer or CI tooling; not a permitted runtime-image service command.
-    omni-agent:
-      target: omnibase_core.cli.cli_commands:cli
-      status: developer_only
-      reason: Developer or CI tooling; not a permitted runtime-image service command.
     omninode-runtime-host-dev:
       target: omnibase_core.cli.cli_runtime_host:main
-      status: developer_only
-      reason: Developer or CI tooling; not a permitted runtime-image service command.
-    onex:
-      target: omnibase_core.cli.cli_commands:cli
       status: developer_only
       reason: Developer or CI tooling; not a permitted runtime-image service command.
     onex-demo-path-topic-gate:

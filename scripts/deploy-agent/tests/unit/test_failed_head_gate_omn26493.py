@@ -37,6 +37,7 @@ from deploy_agent.executor import load_dev_boot_guard
 from deploy_agent.idle_converge import (
     IDLE_CONVERGE_REQUESTER,
     IDLE_RESTORE_REQUESTER,
+    RELEASED_REQUESTER,
     EnumRuntimePresence,
 )
 from deploy_agent.job_state import JobState, JobStore
@@ -530,7 +531,11 @@ class TestSignedRequestBypassesFailedHead:
             "omnibase_infra.nodes.node_deploy_job_reading_effect.runtime_failed_head_gate"
         ]
 
-        assert {IDLE_RESTORE_REQUESTER, IDLE_CONVERGE_REQUESTER} == rule.IDLE_REQUESTERS
+        assert {
+            IDLE_RESTORE_REQUESTER,
+            IDLE_CONVERGE_REQUESTER,
+            RELEASED_REQUESTER,
+        } == rule.IDLE_REQUESTERS
         assert rule.INFRA_REPOSITORY == "omnibase_infra"
 
 
