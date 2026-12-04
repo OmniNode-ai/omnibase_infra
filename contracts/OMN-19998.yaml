@@ -139,6 +139,8 @@ requirements:
     statement: 'The dev broker readiness probe judges the consumer groups of the deploy agent against a declared bound of one recreate window plus the base window, so a command the agent deferred to the next recreate window (partition paused, nothing committed) no longer holds redpanda unhealthy with group_not_synced, while a deploy agent group frozen past that bound and every other frozen group stay NOT READY. Recorded: command 177c0789 deferred at 2026-12-01T18:43:49Z to the 19:00Z window.'
   - id: req-omn19998-integration-lane-settings
     statement: 'The stability integration refresh reads the lane settings it needs (SLACK_CHANNEL_ID) from the lane store and exports them into the compose recreate, so consumer_flow_stall_alert_effect is not dropped by discovery.gate_manifest_on_required_secrets for lack of its channel; a name the store lacks refuses the refresh before any image is retagged, and nothing is generated or written to the store.'
+  - id: req-omn19998-overdue-sibling-fence-clocks
+    statement: 'On 2026-12-02 an overdue omnimarket merge at 10:53Z got no build because the lineage fence judged the command by the infra ref the lane already ran, and a self-update re-exec reset the lag and idle clocks. An overdue command carries the merge repository and time and a sibling merge is contained only when the running whole-workspace build started at or after it; the agent keeps its lag start and idle clock across a re-exec.'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -1978,6 +1980,16 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py tests/ci/test_dependency_pins_wired_omn22360.py tests/ci/test_contract_retired_labels_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn19998-reconcile-build-prefix
+    description: >-
+      The reconcile verdict accepts lock and installed versions that name one commit with different hex abbreviation lengths. It rejects different commits, different version text, prefixes shorter than seven characters and non-hex local suffixes. The recorded pair 0.47.82.dev6+g6b3bad5d9 and 0.47.82.dev6+g6b3bad5d fails on the merge base, which compares the versions as plain text.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/scripts/test_reconcile_verify_movement_omn17307.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
   - id: dod-omn19998-broker-probe-deferral-window
     description: The deferral-window tests fail on the merge base, where the deploy agent group frozen for the recreate window while behind reads NOT READY after 300 s (the 2026-12-01 18:49Z to 19:00Z episode), and pass with the declared per-prefix bound; positive controls show the bound is finite, other groups keep the base window and a malformed declaration fails closed.
     source: manual
@@ -1993,6 +2005,18 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-overdue-sibling-fence-clocks
+    description: The 10:53Z case (requested ref equal to the running infra ref, newer omnimarket merge) is not contained and a restart with a stored older behind_since is overdue, and a superseded record never restarts the idle clock. The sibling-merge tests fail on the merge base, where the fence ignores the merge repository and time.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overdue_sibling_fence_and_clocks_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_idle_clock_ignores_superseded_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
     binds_ac:
       - AC1

@@ -28,6 +28,11 @@ requirements:
     acceptance:
       - id: AC25856006
         statement: "AC25856006: load_runtime_config on the shipped contracts directory returns the policy the yaml declares, and a policy the model refuses raises naming boot_subscriptions.policy -- falsifier: with the pre-gate_required model_boot_subscriptions_config.py (origin/dev at 0f84c5c8d) the shipped-file case fails with Input should be 'all' or 'in_use'"
+  - id: req-omn25856-folded-runtime-closer-config-root
+    statement: The folded dev runtime (container omninode-runtime on primary dev) names the config root its ticket read resolves, the folder its lane declaration mount binds config/lab into.
+    acceptance:
+      - id: AC25856008
+        statement: "AC25856008: every service of docker-compose.dev-lane.yml and docker-compose.dev-tenant-fold.yml that mounts the lane declaration sets ONEX_WORKSPACE_CONFIG_ROOT to /etc/onex/workspace-config -- falsifier: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py fails at origin/dev (omninode-runtime of the fold file has no value) and passes on the PR branch"
   - id: req-omn25856-contracts-revision-match
     statement: A runtime container refuses to boot when the contracts it sees under its runtime contracts directory are not the revision the image was built from, with the named error CONTRACTS_REVISION_MISMATCH.
     acceptance:
@@ -162,4 +167,20 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-folded-runtime-closer-config-root
+    description: The folded dev runtime sets ONEX_WORKSPACE_CONFIG_ROOT to the folder its lane declaration mount binds config/lab into, and no service without the mount carries it.
+    source: manual
+    binds_ac: [AC25856008]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-lab-work-bus-lane-dev
+    description: The OMN-25912 integration-proof item names --bus-lane dev on onex lab-work run, so it publishes on the dev lane; the checker rejects a lab-work run command without the flag.
+    source: manual
+    binds_ac: [AC25856001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn25912_lab_work_bus_lane_omn25856.py -q --no-cov -n 0 -p no:randomly
         cwd: .
