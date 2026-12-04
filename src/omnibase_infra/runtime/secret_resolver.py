@@ -1331,23 +1331,23 @@ class SecretResolver:
         # Expected failures (not_found for optional secrets) are debug level.
         # A repeated configuration failure for the same name is debug level too
         # (OMN-26311); the failure is still counted above on every call.
-        first_config_failure = False
-        if reason in ("no_mapping", "handler_not_configured"):
-            with self._lock:
-                first_config_failure = (logical_name, reason) not in self._warned
-                self._warned.add((logical_name, reason))
-        logger.log(
-            logging.WARNING if first_config_failure else logging.DEBUG,
-            "Secret resolution failed%s: %s",
-            " (configuration issue)" if first_config_failure else "",
-            logical_name,
-            extra={
-                "logical_name": logical_name,
-                "source_type": source_type,
-                "reason": reason,
-                "correlation_id": str(correlation_id),
-            },
-        )
+        with self._lock:
+            first_failure = (logical_name, reason) not in self._warned
+            self._warned.add((logical_name, reason))
+        log_extra = {
+            "logical_name": logical_name,
+            "source_type": source_type,
+            "reason": reason,
+            "correlation_id": str(correlation_id),
+        }
+        if first_failure and reason in ("no_mapping", "handler_not_configured"):
+            logger.warning(
+                "Secret resolution failed (configuration issue): %s",
+                logical_name,
+                extra=log_extra,
+            )
+        else:
+            logger.debug("Secret resolution failed: %s", logical_name, extra=log_extra)
 
     # === Introspection (non-sensitive) ===
 
