@@ -18,11 +18,18 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from omnibase_core.validators.no_unguarded_git_subprocess import (
+    scrub_git_location_env,
+)
 
 from omnibase_infra.handlers import handler_stability_integration_refresh as module
 from omnibase_infra.handlers.handler_stability_integration_refresh import (
     _RECREATE_SH,
     DockerStabilityIntegrationHost,
+)
+
+from omnibase_infra.nodes.node_stability_integration_refresh_effect import (
+    runtime_stability_integration_refresh as runtime,
 )
 
 pytestmark = pytest.mark.unit
@@ -155,7 +162,7 @@ def test_the_host_reads_the_store_and_hands_it_to_the_recreate(
         "_lane_settings",
         lambda self: {"SLACK_CHANNEL_ID": _CHANNEL},
     )
-    _host(tmp_path)._recreate_on("proj", (("svc", "sha256:new"),))
+    _host(tmp_path).recreate("proj", (("svc", "sha256:new"),))
     _, env = next(c for c in seen if c[0][:2] == ["bash", "-c"])
     assert env is not None
     assert env["ONEX_LANE_SETTING_NAMES"] == "SLACK_CHANNEL_ID"
@@ -177,5 +184,71 @@ def test_the_host_refuses_before_any_docker_call_when_the_store_lacks_a_name(
     monkeypatch.setattr(module, "_run", fake_run)
     monkeypatch.setattr(DockerStabilityIntegrationHost, "_lane_settings", refuse)
     with pytest.raises(RuntimeError, match="SLACK_CHANNEL_ID"):
-        _host(tmp_path)._recreate_on("proj", (("svc", "sha256:new"),))
-    assert all(argv[0] != "bash" for argv in calls)
+        _host(tmp_path).recreate("proj", (("svc", "sha256:new"),))
+    assert calls == []
+
+
+def _git(clone: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(clone), *args],
+        env=scrub_git_location_env(),
+        capture_output=True,
+        check=True,
+    )
+
+
+def test_the_refresh_reads_the_store_location_from_the_declared_overlay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    operator_env = tmp_path / "operator.env"
+    identity = {
+        "INFISICAL_CLIENT_ID": "synthetic-client",
+        "INFISICAL_CLIENT_SECRET": "synthetic-identity",
+    }
+    operator_env.write_text(
+        "".join(f"{name}={value}\n" for name, value in identity.items()),
+        encoding="utf-8",
+    )
+    clone = tmp_path / "overlay-home"
+    overlay = clone / "overlays/runtime_lane_env/overlay.yaml"
+    overlay.parent.mkdir(parents=True)
+    address = {
+        "STABILITY_TEST_SASL_STORE_HOST": "http://store.invalid:8880",
+        "STABILITY_TEST_SASL_STORE_PROJECT_ID": "00000000-0000-4000-8000-000000000000",
+        "STABILITY_TEST_SASL_STORE_ENVIRONMENT": "dev",
+        "STABILITY_TEST_SASL_STORE_PATH": "/shared/env",
+    }
+    overlay.write_text(
+        "schema_version: runtime_lane_env.v1\nlanes:\n  stability-test:\n    env:\n"
+        + "".join(f"      {name}: {value}\n" for name, value in address.items()),
+        encoding="utf-8",
+    )
+    _git(clone, "init", "--quiet")
+    _git(clone, "add", str(overlay.relative_to(clone)))
+    _git(
+        clone,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--quiet",
+        "-m",
+        "declare stability store location",
+    )
+    _git(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+    overlay.write_text("uncommitted overlay content\n", encoding="utf-8")
+    monkeypatch.setenv("DEPLOY_AGENT_OVERLAY_HOME_CLONE", str(clone))
+    opened: list[dict[str, str]] = []
+    store = _Store({"SLACK_CHANNEL_ID": _CHANNEL})
+
+    def build(operator_env: dict[str, str]) -> _Store:
+        opened.append(dict(operator_env))
+        return store
+
+    monkeypatch.setattr(runtime, "build_store", build)
+    read = runtime.lane_settings_reader(operator_env)
+    assert read() == {"SLACK_CHANNEL_ID": _CHANNEL}
+    assert read() == {"SLACK_CHANNEL_ID": _CHANNEL}
+    assert opened == [{**identity, **address}]
+    assert store.writes == []
