@@ -1334,20 +1334,18 @@ class SecretResolver:
         with self._lock:
             first_failure = (logical_name, reason) not in self._warned
             self._warned.add((logical_name, reason))
-        log_extra = {
-            "logical_name": logical_name,
-            "source_type": source_type,
-            "reason": reason,
-            "correlation_id": str(correlation_id),
-        }
-        if first_failure and reason in ("no_mapping", "handler_not_configured"):
-            logger.warning(
-                "Secret resolution failed (configuration issue): %s",
-                logical_name,
-                extra=log_extra,
-            )
-        else:
-            logger.debug("Secret resolution failed: %s", logical_name, extra=log_extra)
+        warn = first_failure and reason in ("no_mapping", "handler_not_configured")
+        logger.log(
+            logging.WARNING if warn else logging.DEBUG,
+            "Secret resolution failed (reason=%s)",
+            reason,
+            extra={
+                "logical_name": logical_name,
+                "source_type": source_type,
+                "reason": reason,
+                "correlation_id": str(correlation_id),
+            },
+        )
 
     # === Introspection (non-sensitive) ===
 
