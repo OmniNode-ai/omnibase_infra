@@ -71,12 +71,14 @@
 # KAFKA_BROKER_ALLOWLIST (the dev broker's external listener).
 #
 # BRING-UP, PROMOTION (the dev host, from a checkout of the ref that carries the
-# pin to run; the pin file is read last, so it wins):
+# pin to run). A later env file wins: the runtime policy file comes after the
+# host env file so its ONEX_ACTIVE_RUNTIME_PACKAGES is the one the dev runtime
+# runs with, and the pin file comes last:
 #
 #   ONEX_RUNTIME_LANE=<the lane docker/docker-compose.dev-lane.yml declares> \
 #   docker compose -p dev-ledger-member \
-#     --env-file docker/runtime-policy.env \
 #     --env-file ~/.omnibase/.env \
+#     --env-file docker/runtime-policy.env \
 #     --env-file docker/dev-ledger-member.pin.env \
 #     -f docker/docker-compose.dev-ledger-member.yml up -d
 #
