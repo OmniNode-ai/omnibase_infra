@@ -103,6 +103,12 @@ requirements:
       - id: AC21288401
         statement: |-
           AC21288401: config/validation/lane_runtime_counts.yaml holds, per lab lane, the application container count a docker ps read found with its read time, and a lane that runs more containers than its budget, a budget above its count or above the merge base's, a lane listed twice or a cloud entry with neither reading nor reason each fail -- falsifier: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov fails at the merge base (no such file) and passes on the branch, and planting one container in the real data fails the real-data test
+  - id: req-omn21288-revert-http-ingress
+    statement: "The runtime-owned HTTP ingress that stopped the dev runtime booting is reverted until it re-lands accepting both route shapes."
+    acceptance:
+      - id: AC21288501
+        statement: |-
+          AC21288501: the http_ingress package is absent from the tree, so the runtime boots without building contract-declared routes -- falsifier: the import-spec check below exits 1 where the package exists
 evidence_requirements:
   - kind: tests
     description: "The stack check over the fixture compose files and over the real dev stack."
@@ -504,6 +510,15 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/docker/test_lane_runtime_counts_omn21288.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC21288401]
+  - id: dod-omn21288-revert-http-ingress
+    description: >-
+      The runtime-owned HTTP ingress of #6503 is reverted: the package omnibase_infra.handlers.http_ingress no longer exists in the installed tree, so the shared listener no longer builds contract-declared routes at boot. Every dev head that carried it failed to boot (BOOT FAILED 5/5, six roll-backs from 2026-12-04T00:04Z), and migrating the four omnimarket route blocks alone did not boot it. The check exits 1 at the merge base, where the package exists.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen python -c 'import importlib.util, sys; sys.exit(0 if importlib.util.find_spec("omnibase_infra.handlers.http_ingress") is None else 1)'
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC21288501]
 context:
   remaining_after_this_change: "AC2 end state remains pending the remaining baselined workload folds; the stack-shape data and baseline are unchanged in this revision."
   tenant_fold_proof: "The live fold readings are post-merge through the deploy agent. This revision's unit and broker proofs do not deploy dev."

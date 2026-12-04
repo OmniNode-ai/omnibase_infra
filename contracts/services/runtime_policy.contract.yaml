@@ -32,9 +32,9 @@ dev_redpanda_mem_limit: 16g
 # its offset and the grace are seconds; the deploy agent reads them, never a literal.
 # OMN-26369: agent/merge-restore is the agent's restore of a DOWN lane for a runtime-image
 # merge no dev job has built; the window is why 6131 and 6133 waited until 15:00Z.
-# OMN-26703: agent/overdue-dev-merge-build is the overdue net's own build request; held to the
-# next :00 it waited out the hour a merge is allowed, so it builds now (the coalesce keeps one
-# build per window).
+# OMN-26703: the overdue net's own build request and the converge the probe-deferral cap or
+# the lag bound released are asked as released requesters: held to the next :00 they waited out
+# the hour a merge is allowed, so they build now, at most one recreate per window_seconds.
 dev_recreate_window:
   window_seconds: 3600
   offset_seconds: 0
@@ -42,7 +42,9 @@ dev_recreate_window:
   pinned_fix_requester_prefixes:
     - operator/pinned-fix/
     - agent/merge-restore
+  released_requester_prefixes:
     - agent/overdue-dev-merge-build
+    - agent/idle-converge-released
 profiles:
   dev:
     compose_project: omnibase-infra

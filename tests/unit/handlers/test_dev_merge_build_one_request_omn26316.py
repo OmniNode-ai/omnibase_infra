@@ -44,6 +44,7 @@ _SETTINGS = {
     "dev_merge_build_overdue_topic": "topic-from-settings",
     "dev_merge_build_command_topic": "command-topic-from-settings",
     "build_decision_git_diff_timeout_seconds": 10,
+    "dev_merge_build_rerequest_seconds": 1800,
 }
 
 

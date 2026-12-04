@@ -142,7 +142,7 @@ def test_a_restart_keeps_the_stored_older_behind_since(
         behind_since=agent._dev_lag_behind_since["omnibase_infra"],
         max_lag=BOUND,
     )
-    assert lag.overdue()
+    assert lag.waited(lag.max_lag)
     assert decide(lag).verdict.value == "converge"
 
 
