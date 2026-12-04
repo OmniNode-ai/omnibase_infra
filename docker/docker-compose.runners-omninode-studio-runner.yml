@@ -111,6 +111,14 @@ services:
       # job pinning a HOST and a job pinning an ARCHITECTURE each get their
       # own label instead of overloading one to mean both.
       RUNNER_LABELS: self-hosted,omnibase-verify,host-200,linux,arm64,arch-arm64
+      # OMN-19998: the stability machine identity the chain canary reads on any
+      # `omnibase-verify` runner. Names only; the values come from the deployed
+      # .env beside this file. The default form keeps an unset name from
+      # breaking interpolation of every other service in this file.
+      INFISICAL_ADDR: ${INFISICAL_ADDR:-}
+      INFISICAL_PROJECT_ID: ${INFISICAL_PROJECT_ID:-}
+      INFISICAL_CLIENT_ID: ${INFISICAL_CLIENT_ID:-}
+      INFISICAL_CLIENT_SECRET: ${INFISICAL_CLIENT_SECRET:-}
       RUNNER_NAME: omninode-studio-runner-1
       GITHUB_ORG_URL: https://github.com/OmniNode-ai
       RUNNER_TOKEN: ${STUDIO_RUNNER_TOKEN:-}
@@ -124,8 +132,8 @@ services:
       - ./runners:/opt/onex-runner-hooks:ro
       # OMN-19070: the disk-admission self-pause marker directory every
       # runner running the job-started hook mounts.
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - omninode-studio-runner-1-creds:/home/runner/.runner-creds
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - omninode-studio-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

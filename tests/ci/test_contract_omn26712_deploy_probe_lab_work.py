@@ -63,3 +63,32 @@ def test_ac3_stays_bound_by_the_hosted_migration_test() -> None:
     hosted = _items()[_HOSTED_AC3_ID]
     assert hosted["binds_ac"] == ["AC3"]
     assert hosted.get("execution_scope") in (None, "hosted")
+
+
+def test_probe_listens_briefly_for_placement_so_it_fits_the_check_ceiling() -> None:
+    """The verifier kills a check at 30 s; the default advertisement window cost ~30 s."""
+    (check,) = _items()[_PROBE_ID]["checks"]
+    assert "--window 3" in str(check["check_value"])
+
+
+def test_ac3_hosted_item_runs_each_migration_test_as_its_own_check() -> None:
+    """The whole migration file takes ~35 s, over the 30 s per-check ceiling.
+
+    The same tests run, one selector per check, so each check ends inside it.
+    """
+    checks = _items()[_HOSTED_AC3_ID]["checks"]
+    migration = [
+        str(c["check_value"])
+        for c in checks
+        if "test_cloud_database_migration_omn26712.py" in str(c["check_value"])
+    ]
+    assert len(migration) == 4
+    assert all(" -k " in command for command in migration)
+    selectors = " ".join(migration)
+    for name in (
+        "apply_builds_schema",
+        "grants_land",
+        "missing_setting_or_role",
+        "role_with_bypassrls",
+    ):
+        assert name in selectors

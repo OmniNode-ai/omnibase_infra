@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -52,6 +53,8 @@ def _host(tmp_path: Path) -> DockerStabilityIntegrationHost:
         health_timeout_seconds=5.0,
         lane_declaration_dir=tmp_path / "config" / "lab",
         lane_overlay_dir=tmp_path / "config" / "lab" / "lane-overlays",
+        lane_settings=dict,
+        base_env=os.environ,
     )
 
 

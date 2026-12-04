@@ -37,6 +37,10 @@ class ModelLaneEntryPointCensusRequest(BaseModel):
         default=None,
         description="Inspection carried over the bus; requires no host filesystem or Docker client in the runtime.",
     )
+    fail_on_shape_difference: bool = Field(
+        default=False,
+        description="Refuse (success=False) when any lane's runtime count differs from the declared shape; the standing T23 check sets it.",
+    )
     docker_host: str = Field(
         default="",
         description="Daemon address for the live read; empty uses the local daemon.",

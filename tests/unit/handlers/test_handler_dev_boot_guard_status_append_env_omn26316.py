@@ -62,6 +62,7 @@ class _FakeExecution(types.ModuleType):
 
     subprocess = subprocess
     REPO_DIR = ""
+    WORKSPACE_ROOT = ""
 
     @staticmethod
     def _run(

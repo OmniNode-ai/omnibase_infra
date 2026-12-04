@@ -309,14 +309,13 @@ class JobStore:
         superseded_correlation_ids: list[UUID] | None = None,
         lineage: ModelLineageDecision | None = None,
     ) -> JobState:
-        """Write the accepted record, naming any commands it replaced.
-
-        ``superseded_correlation_ids`` is part of THIS write rather than a
-        second one after it, for the reason ``complete`` gives about
-        ``settling_stage``: a window in which the running record does not yet
-        say what it replaced is a window in which a reader sees a plain deploy
-        and the superseded records point at a job that disclaims them.
-        """
+        # Write the accepted record, naming any commands it replaced.
+        #
+        # ``superseded_correlation_ids`` is part of THIS write rather than a
+        # second one after it, for the reason ``complete`` gives about
+        # ``settling_stage``: a window in which the running record does not yet
+        # say what it replaced is a window in which a reader sees a plain deploy
+        # and the superseded records point at a job that disclaims them.
         ids = list(superseded_correlation_ids or [])
         job = JobState(
             correlation_id=correlation_id,
@@ -419,9 +418,16 @@ class JobStore:
         return any(job.status in ("accepted", "in_progress") for job in self._jobs())
 
     def last_completed_at(self) -> datetime | None:
-        """When the most recent job ended, or ``None`` when none has (OMN-19509)."""
+        # When the most recent job that RAN ended, or None when none has
+        # (OMN-19509). A superseded record is born terminal and built nothing,
+        # so it never restarts the idle clock (OMN-19998).
         return max(
-            (j.completed_at for j in self._jobs() if j.completed_at), default=None
+            (
+                j.completed_at
+                for j in self._jobs()
+                if j.completed_at and j.status != "superseded"
+            ),
+            default=None,
         )
 
     def latest_terminal_status(self, lane: str) -> str | None:

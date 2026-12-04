@@ -22,6 +22,12 @@ requirements:
       - id: AC3
         statement: >-
           AC3: h051's slice unit is the aggregate for its pools, with MemoryHigh 128G and MemoryMax 144G, the same in both pools' files, and the h051 high limit holds the measured 50.1 GB peak plus sixteen runners at a 3 GiB budget -- falsifier: the slice test in tests/ci/test_ci_pools_hp_hosts_omn25674.py and the updated pool tests fail when either file keeps the old limits
+  - id: req-omn25674-hosted-seams
+    statement: The committed routing policy declares both private-repository routing seams on the hosted label, with the retired fleet pair still reported as drift.
+    acceptance:
+      - id: AC4
+        statement: >-
+          AC4: config/runner_routing_policy.yaml declares OMNI_TRUSTED_CI_RUNS_ON_JSON and OMNI_INFRA_FLEET_RUNS_ON_JSON hosted for the private repository, and a live fleet-pair value is reported as drift -- falsifier: the two tests added in tests/ci/test_check_probe_placement_drift.py fail on the unchanged policy
 evidence_requirements:
   - kind: "tests"
     description: "The shipped deploy path against a modeled host: the pause bind source goes from uid 0 mode 755 to uid 1001 mode 755, one install for it, no install for other binds, a VERIFY refusal before registration."
@@ -85,6 +91,14 @@ dod_evidence:
     checks:
       - check_type: "command"
         check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/config/runner_fleet.yaml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F -- \"runner_name_prefix: hp051-omnibase-ci-runner\" > /dev/null'"
+        cwd: "."
+  - id: dod-omn25674-ac4-hosted-seams
+    description: "AC4: both private-repository seams are declared hosted in the real policy and a fleet-pair live value is still drift; red on the unchanged policy"
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_check_probe_placement_drift.py -q --no-cov -k hosted"
         cwd: "."
 emergency_bypass:
   enabled: false

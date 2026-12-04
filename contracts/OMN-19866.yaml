@@ -1,0 +1,55 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-19866"
+title: "plugin-pin-cascade.yml's version-advance check accepts the bounded-range pin update-plugin-pins.py writes"
+summary: "omnibase_infra#4212 taught the 'Verify pin advanced to expected version' step to read the floor of a bounded range (PKG>=FLOOR,<CEILING) as well as an exact pin, and it still refuses a floor that did not advance. This contract records the acceptance-criterion bindings a second lane accepted."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn19866-ac1-bounded-range-passes:
+      - label: AC1
+        criterion_hash: 6a6529ac849c9084948b549bfb0f06249acc2f5a258eb5b2ac504e1eac0bc3bc
+        proposed_by: lane=dod-closeout-bind-2026-12-01T0545Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-12-01T0545Z-c0
+    dod-omn19866-ac2-non-advance-refused:
+      - label: AC2
+        criterion_hash: 749acff58032aa34ad6d6c38920bc12a5cd55170bbea22d09fca46c223bbc7f4
+        proposed_by: lane=dod-closeout-bind-2026-12-01T0545Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-12-01T0545Z-c0
+requirements:
+  - id: "req-omn-19866-criteria"
+    statement: "The ticket's labelled acceptance criteria."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: the labelled criterion of the same name on the ticket; its recorded criterion_hash and lane acceptance are retained in context.ac_binding_provenance."
+      - id: "AC2"
+        statement: "AC2: the labelled criterion of the same name on the ticket; its recorded criterion_hash and lane acceptance are retained in context.ac_binding_provenance."
+evidence_requirements:
+  - kind: "tests"
+    description: "AC1: the shipped verify program, lifted out of plugin-pin-cascade.yml, passes on 'omninode-memory>=0.18.3,<1.0.0' with expected 0.18.3. Fails with the omnibase_infra#4212 workflow change reverted."
+    command: "uv run pytest tests/ci/test_plugin_pin_cascade_bounded_range_verify_omn19866.py::TestBoundedRangePositiveControl::test_bounded_range_floor_matching_expected_version_passes -q --no-cov"
+  - kind: "tests"
+    description: "AC2: the same shipped verify program refuses a floor of 0.18.2 when 0.18.3 is expected, with 'did not reach expected version'."
+    command: "uv run pytest tests/ci/test_plugin_pin_cascade_bounded_range_verify_omn19866.py::TestBoundedRangeNegativeControl::test_unchanged_bounded_range_floor_still_fails -q --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn19866-ac1-bounded-range-passes"
+    description: "AC1: the shipped verify program passes on a bounded-range floor equal to the expected version and prints 'Pin confirmed'."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/ci/test_plugin_pin_cascade_bounded_range_verify_omn19866.py::TestBoundedRangePositiveControl::test_bounded_range_floor_matching_expected_version_passes -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn19866-ac2-non-advance-refused"
+    description: "AC2: the shipped verify program exits non-zero on a bounded-range floor that did not advance to the expected version."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/ci/test_plugin_pin_cascade_bounded_range_verify_omn19866.py::TestBoundedRangeNegativeControl::test_unchanged_bounded_range_floor_still_fails -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2"]

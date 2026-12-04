@@ -1,0 +1,40 @@
+schema_version: 1.0.0
+ticket_id: OMN-26723
+title: The dev runtime's git trusts the product clones its Done guard reads
+summary: >-
+  In omninode-runtime on dev, git -C /app/omnimarket log -1 fails with dubious ownership because the clone is a bind mount owned by the host operator account, a uid other than the container's. The freshness measure cannot read the clone and the Done write is refused PRODUCT_CLONE_NOT_FRESH. Both dev compose files now declare each mounted clone a safe directory through git's environment configuration.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26723-clones-are-safe-directories
+    statement: Each dev compose service that mounts the product clones declares every mounted clone a git safe directory.
+    acceptance:
+      - id: AC26723001
+        statement: >-
+          AC26723001: runtime-effects in docker-compose.dev-lane.yml and omninode-runtime in docker-compose.dev-tenant-fold.yml each declare safe.directory for all eight /app product clones through GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n -- falsifier: the focused regression fails on origin/dev
+evidence_requirements:
+  - kind: manual
+    description: Each dev compose file names GIT_CONFIG_COUNT once.
+    command: test "$(grep -c 'GIT_CONFIG_COUNT' docker/docker-compose.dev-lane.yml)" -eq 1 && test "$(grep -c 'GIT_CONFIG_COUNT' docker/docker-compose.dev-tenant-fold.yml)" -eq 1
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26723-clones-are-safe-directories
+    description: The focused regression shows every mounted clone is a declared safe directory in both dev compose files.
+    source: manual
+    binds_ac: [AC26723001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_clone_safe_directory_omn26723.py -q -n 0
+        cwd: .
+  - id: dod-omn26723-deploy-compose-safe-directory
+    description: The dev lane compose file at the checked-out head declares the mounted clones as git safe directories, read from the repository at that revision.
+    source: manual
+    binds_ac: [AC26723001]
+    checks:
+      - check_type: command
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-lane.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -cF GIT_CONFIG_COUNT"
+        cwd: .

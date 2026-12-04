@@ -3820,8 +3820,9 @@ def bind_commit_checks(
             for record in records
         ):
             raise ValueError("criterion acceptance must name both actor and time")
+        # A pin may be written bare or as sha256:<64hex> (OMN-26783).
         accepted = {
-            record["label"]: record["criterion_hash"]
+            record["label"]: str(record["criterion_hash"]).removeprefix("sha256:")
             for record in records
             if record.get("accepted_by") and record.get("accepted_at")
         }
