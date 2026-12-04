@@ -58,3 +58,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dev_lane_staleness.py -q
         cwd: .
+  - id: dod-omn26922-cause-named
+    description: The regression names the failing run and its finding. The run's own log shows deployed_revision INDETERMINATE with a deploy agent HTTP 404 for 27 minutes, and four lane_sync findings that all named a neighbour lane.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: grep -qF '47391845683' tests/ci/test_lab_pass_lane_sync_scope_omn26922.py
+        cwd: .
