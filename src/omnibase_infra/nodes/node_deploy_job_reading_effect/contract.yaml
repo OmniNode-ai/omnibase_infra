@@ -98,6 +98,9 @@ settings:
   # OMN-26316: a build asked for within this many seconds of the last dev build waits for the next
   # one instead of starting another (the hourly build carries every merge). Declared here, never in code.
   dev_merge_build_coalesce_seconds: 3600
+  # OMN-26122: a build request that is still judged overdue this many seconds after it was sent (or after its job
+  # ended superseded or failed) is spent and is sent again, instead of answering already_requested forever.
+  dev_merge_build_rerequest_seconds: 1800
   # How often the idle tick judges the checkout's recent dev merges, and how far back it reads them.
   dev_merge_build_check_interval_seconds: 300
   dev_merge_build_lookback_seconds: 86400
