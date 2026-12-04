@@ -65,3 +65,17 @@ def test_every_lane_value_is_a_required_variable() -> None:
         "PARTNER_COGNEE_EMBEDDING_MODEL",
     ):
         assert f"${{{key}:?" in text, key
+
+
+def test_healthcheck_probes_the_service_name_on_the_internal_network() -> None:
+    svc = _raw()["services"]["partner-cognee"]
+    probe = svc["healthcheck"]["test"][-1]
+    assert "('partner-cognee'," in probe
+    assert "127.0.0.1" not in probe and "localhost" not in probe
+    assert svc["networks"] == ["partner-cognee-network"]
+
+
+def test_access_log_is_kept_by_the_json_file_driver_over_http() -> None:
+    svc = _raw()["services"]["partner-cognee"]
+    assert svc["environment"]["TRANSPORT_MODE"] == "http"
+    assert svc["logging"]["driver"] == "json-file"

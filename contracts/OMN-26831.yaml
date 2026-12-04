@@ -13,6 +13,15 @@ requirements:
       - id: "AC1"
         statement: >-
           AC1: the deployed composition validates, the runtime service keeps its bus and store networks, and the image is referenced by @sha256
+  - id: "req-omn26831-partner-cognee-isolation"
+    statement: "The server is reachable only from the runtime's network and leaves an access log."
+    acceptance:
+      - id: "AC3"
+        statement: >-
+          AC3: the container has no outbound route and cannot reach the bus or store ports, and is healthy and accepts a TCP connection only from the runtime container's network
+      - id: "AC4"
+        statement: >-
+          AC4: a plain HTTP request from the runtime container to the service appears in its access log with the source address
   - id: "req-omn26831-partner-cognee-repo-checks"
     statement: "The override passes the repository's compose checks, including the dev-lane fence for services the dev-lane overlay adds."
     acceptance:
@@ -47,4 +56,20 @@ dod_evidence:
     checks:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_lane_memgraph_omn24714.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+  - id: "dod-omn26831-ac3-internal-network-only"
+    description: "The focused test checks the cognee network is internal with a fixed subnet, the server is alone on it with no published port, and its healthcheck probes the service name on that network. A lab probe on h053 with a stub image saw the outbound fetch fail with Network is unreachable."
+    source: "manual"
+    binds_ac: ["AC3"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov -p no:cacheprovider -k 'internal or healthcheck'"
+        cwd: "."
+  - id: "dod-omn26831-ac4-http-access-log"
+    description: "The focused test checks the server runs the HTTP transport with the json-file log driver. A lab probe on h053 with a stub image saw the runtime's GET appear in the server log with source 192.0.2.3."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov -p no:cacheprovider -k 'access_log'"
         cwd: "."
