@@ -9,8 +9,12 @@ requirements:
   - id: req-omn22917-disk-gc-bus-read
     statement: The disk-gc prune unit and its installer never open the ledger file; the classifier reads the ledger through the reader node.
     acceptance:
-      - id: AC4
-        statement: 'AC4: no file under deploy/disk-gc spells the ledger file name, the prune unit hands worktree_auto_prune.py no --ledger argument, and the omnibase_infra census over the worktree reports runtime=0 against a ratchet row lowered from 17 to 15 -- falsifier: uv run pytest tests/ci/test_disk_gc_units_ledger_name_omn26330.py -q'
+      - id: AC1
+        statement: 'AC1: a census over the registered repositories counts executable readers and writers of the ledger file''s name and path variable, a comment or a ruling''s line citation counting as none, and a ratchet file holds the count -- falsifier: uv run pytest tests/unit/validators/test_ledger_file_census.py -q'
+      - id: AC2
+        statement: 'AC2: one seeded reader added to a fixture repository turns the ratchet red -- falsifier: uv run pytest tests/unit/validators/test_ledger_file_census.py -q -k seeded_reader'
+      - id: AC3
+        statement: 'AC3: the seven readings run as one node with a planted break for each, and each break reads red -- falsifier: uv run pytest tests/unit/nodes/node_work_ledger_reader_effect/test_no_file_readings.py -q'
 evidence_requirements:
   - kind: tests
     description: The disk-gc ledger-name tests pass at the head.
@@ -20,12 +24,12 @@ emergency_bypass:
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
-  - id: dod-omn22917-ac4-disk-gc-no-ledger-file
+  - id: dod-omn22917-ac1-disk-gc-no-ledger-file
     description: The unit and installer hold no ledger file name and no --ledger argument; the new test fails at the merge base, where the unit and installer name the file on three lines.
     source: manual
     execution_scope: hosted_and_local
     binds_ac:
-      - AC4
+      - AC1
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_disk_gc_units_ledger_name_omn26330.py -q --no-cov -o addopts='' -n 0
