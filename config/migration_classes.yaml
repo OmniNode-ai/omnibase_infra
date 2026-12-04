@@ -523,6 +523,8 @@ migrations:
   forward/nodes/node_projection_overlay_store/0004_grant_omninode_runtime_overlay_store_write.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the overlay store write tables
   forward/nodes/node_view_seam_reading_reducer/0001_create_view_seam_readings.sql: forward-only # CREATE TABLE IF NOT EXISTS and CREATE INDEX IF NOT EXISTS for the view seam readings table
   forward/nodes/node_view_seam_reading_reducer/0002_grant_tenant_projection_writer_view_seam_readings.sql: expand-only # GRANT SELECT, INSERT, UPDATE to tenant_projection_writer on the view seam readings table
+  forward/nodes/node_ticket_hand_edit_alarm_effect/0001_create_ticket_hand_edit_tables.sql: expand-only # CREATE TABLE IF NOT EXISTS and CREATE INDEX IF NOT EXISTS for the three ticket hand-edit tables
+  forward/nodes/node_ticket_hand_edit_alarm_effect/0002_grant_omninode_runtime_ticket_hand_edit_tables.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the three ticket hand-edit tables
   forward/nodes/node_projection_work_questions/0000_create_work_questions.sql: forward-only # CREATE TABLE IF NOT EXISTS and ADD COLUMN IF NOT EXISTS for the five work-question tables
   forward/nodes/node_projection_work_questions/0001_grant_omninode_runtime_work_questions.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the five work-question tables
   forward/nodes/node_projection_worktree_reconcile/0000_create_worktree_reconcile_hosts.sql: expand-only # additive
