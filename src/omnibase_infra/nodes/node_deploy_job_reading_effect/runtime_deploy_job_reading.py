@@ -921,6 +921,37 @@ def _newest_unbuilt_decision(
     return None
 
 
+def _overdue_failed_head_refused(
+    execution: ModuleType, build_ref: str, timeout: float
+) -> bool:
+    """Whether the dev head the overdue build would stage already failed its last roll (OMN-26493).
+
+    The head is the infra ``build_ref`` plus the omnimarket tip now; the failed job's record
+    names both it built. The first refusal of a head writes its one build decision row; nothing
+    is recorded as requested, so a newer head is requested on the next check.
+    """
+    *_, rule = (_load(relative) for relative in _FAILED_HEAD_MODULES)
+    found = rule.refusal(
+        Path(execution.STATE_DIR),
+        build_ref,
+        lambda repository: _tracked_head(
+            _repository_clone(execution, repository), timeout
+        ),
+    )
+    if found is None:
+        return False
+    record_failed_head(found, datetime.now(UTC))
+    logger.warning(
+        "overdue dev merge build not requested: %s %s failed job %s with %s; waits for a "
+        "newer head or a signed request friction_type=failed_head_overdue_build",
+        _OWN_REPOSITORY,
+        build_ref[:12],
+        found.failed_job,
+        found.verdict_class.value,
+    )
+    return True
+
+
 def _request_overdue_builds(
     execution: ModuleType,
     settings: dict[str, JsonValue],
@@ -992,6 +1023,8 @@ def _request_overdue_builds(
             "overdue dev merge build not requested: the %s dev head was unread",
             _OWN_REPOSITORY,
         )
+        return
+    if _overdue_failed_head_refused(execution, build_ref, timeout):
         return
     handler_mod = sys.modules["omnibase_infra.handlers.handler_dev_merge_build_publish"]
     request_mod = sys.modules[
