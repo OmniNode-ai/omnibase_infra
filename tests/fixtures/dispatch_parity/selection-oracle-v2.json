@@ -3188,6 +3188,36 @@
       "package": "omnibase_infra",
       "type_scoped": true
     },
+    "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptPublish.publish_receipt_36b1730e": {
+      "category": "event",
+      "contract_name": "node_runtime_canary_receipt_effect",
+      "event_model_module": null,
+      "event_model_name": null,
+      "handler_id": "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptPublish.publish_receipt_36b1730e",
+      "handler_module": "omnibase_infra.handlers.handler_runtime_canary_receipt_delivery",
+      "handler_name": "HandlerRuntimeCanaryReceiptPublish",
+      "message_types": [
+        "omnibase-infra.runtime-canary-receipt",
+        "${topic:contract:omnibase-infra.EVT_RUNTIME_CANARY_RECEIPT_V1}"
+      ],
+      "package": "omnibase_infra",
+      "type_scoped": false
+    },
+    "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptRecord.record_receipt_4b4ad4ae": {
+      "category": "event",
+      "contract_name": "node_runtime_canary_receipt_effect",
+      "event_model_module": null,
+      "event_model_name": null,
+      "handler_id": "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptRecord.record_receipt_4b4ad4ae",
+      "handler_module": "omnibase_infra.handlers.handler_runtime_canary_receipt_delivery",
+      "handler_name": "HandlerRuntimeCanaryReceiptRecord",
+      "message_types": [
+        "omnibase-infra.runtime-canary-receipt",
+        "${topic:contract:omnibase-infra.EVT_RUNTIME_CANARY_RECEIPT_V1}"
+      ],
+      "package": "omnibase_infra",
+      "type_scoped": false
+    },
     "dispatcher.auto.node_runtime_error_triage_effect.HandlerRuntimeErrorTriage.triage_runtime_error_9802a53b": {
       "category": "event",
       "contract_name": "node_runtime_error_triage_effect",
@@ -3717,14 +3747,14 @@
     "corpus": {
       "contracts_by_package": {
         "omnibase_core": 21,
-        "omnibase_infra": 184
+        "omnibase_infra": 185
       },
-      "contracts_discovered": 205,
+      "contracts_discovered": 206,
       "discovery_errors": 0,
-      "distinct_subscribe_topics": 105,
-      "probe_count": 1042,
-      "registered_dispatchers": 145,
-      "registered_routes": 126,
+      "distinct_subscribe_topics": 106,
+      "probe_count": 1044,
+      "registered_dispatchers": 147,
+      "registered_routes": 128,
       "type_scoped_dispatchers": 92
     },
     "duplicate_winners": [],
@@ -3771,9 +3801,9 @@
       "onex-change-control"
     ],
     "fixture_version": "v2",
-    "generated_at_utc": "2026-12-03T06:33:11.253487+00:00",
+    "generated_at_utc": "2026-12-04T06:22:59.206590+00:00",
     "installed_package_versions": {
-      "omnibase-core": "0.47.82.dev6+g6b3bad5d",
+      "omnibase-core": "0.47.85",
       "omnibase-infra": "0.38.92",
       "omniclaude": null,
       "omniintelligence": null,
@@ -4989,6 +5019,24 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnibase-infra.EVT_RUNTIME_BOOTED_V1}"
+    },
+    "P1a::${topic:contract:omnibase-infra.EVT_RUNTIME_CANARY_RECEIPT_V1}": {
+      "family": "P1_topic_event_type_matrix",
+      "input": {
+        "event_type": "omnibase-infra.runtime-canary-receipt",
+        "payload": "_DictPayload"
+      },
+      "selection": {
+        "dispatcher_ids": [
+          "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptPublish.publish_receipt_36b1730e",
+          "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptRecord.record_receipt_4b4ad4ae"
+        ],
+        "dlq_topic": null,
+        "message_category": "event",
+        "message_type": "omnibase-infra.runtime-canary-receipt",
+        "status": "success"
+      },
+      "topic": "${topic:contract:omnibase-infra.EVT_RUNTIME_CANARY_RECEIPT_V1}"
     },
     "P1a::${topic:contract:omnibase-infra.EVT_RUNTIME_ERROR_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -6572,6 +6620,21 @@
         "status": "no_dispatcher"
       },
       "topic": "${topic:contract:omnibase-infra.EVT_RUNTIME_BOOTED_V1}"
+    },
+    "P1b::${topic:contract:omnibase-infra.EVT_RUNTIME_CANARY_RECEIPT_V1}": {
+      "family": "P1_topic_event_type_matrix",
+      "input": {
+        "event_type": null,
+        "payload": "_DictPayload"
+      },
+      "selection": {
+        "dispatcher_ids": [],
+        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_EVENTS_V1}",
+        "message_category": "event",
+        "message_type": "_DictPayload",
+        "status": "no_dispatcher"
+      },
+      "topic": "${topic:contract:omnibase-infra.EVT_RUNTIME_CANARY_RECEIPT_V1}"
     },
     "P1b::${topic:contract:omnibase-infra.EVT_RUNTIME_ERROR_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -24626,6 +24689,26 @@
       "topic": "${topic:contract:omninode.EVT_RUNNER_USAGE_RECORDED_V1}",
       "topic_pattern": "*.evt.omninode.runner-usage-recorded.*",
       "type_scoped": true
+    },
+    {
+      "contract_name": "node_runtime_canary_receipt_effect",
+      "dispatcher_id": "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptPublish.publish_receipt_36b1730e",
+      "handler_id": "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptPublish.publish_receipt_36b1730e",
+      "message_category": "event",
+      "route_id": "route.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptPublish.publish_receipt_36b1730e.onex_evt_omnibase_infra_runtime_canary_receipt_v1",
+      "topic": "${topic:contract:omnibase-infra.EVT_RUNTIME_CANARY_RECEIPT_V1}",
+      "topic_pattern": "*.evt.omnibase-infra.runtime-canary-receipt.*",
+      "type_scoped": false
+    },
+    {
+      "contract_name": "node_runtime_canary_receipt_effect",
+      "dispatcher_id": "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptRecord.record_receipt_4b4ad4ae",
+      "handler_id": "dispatcher.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptRecord.record_receipt_4b4ad4ae",
+      "message_category": "event",
+      "route_id": "route.auto.node_runtime_canary_receipt_effect.HandlerRuntimeCanaryReceiptRecord.record_receipt_4b4ad4ae.onex_evt_omnibase_infra_runtime_canary_receipt_v1",
+      "topic": "${topic:contract:omnibase-infra.EVT_RUNTIME_CANARY_RECEIPT_V1}",
+      "topic_pattern": "*.evt.omnibase-infra.runtime-canary-receipt.*",
+      "type_scoped": false
     },
     {
       "contract_name": "node_runtime_error_triage_effect",
