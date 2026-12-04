@@ -33,3 +33,12 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/ci/test_lockfile_omnimarket_floors_omn26890.py -q -n 0 -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC1]
+  - id: dod-omn26890-ac1-core-floor
+    description: >-
+      The same test also refuses a lock that resolves omnibase-core below 0.47.86 (0.47.85 blocks the internal onex commands by name); at the prior head of this branch, where the lock held 0.47.85, that check fails.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lockfile_omnimarket_floors_omn26890.py -k core -q -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]

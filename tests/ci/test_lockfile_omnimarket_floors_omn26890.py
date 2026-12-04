@@ -29,6 +29,11 @@ OMNIMARKET_FLOORS: dict[str, str] = {
     "cryptography": "50.0.1",
 }
 
+# core 0.47.85 blocks the internal onex commands (lab-work, scm, ticket, ledger)
+# by name, so the own-key check exits 2 "No such command lab-work"; 0.47.86
+# (OMN-26518) resolves them.
+CORE_FLOOR: dict[str, str] = {"omnibase-core": "0.47.86"}
+
 _FLOOR_PATTERN = re.compile(
     r"^([A-Za-z0-9_.-]+)\s*(?:\[[^\]]*\])?\s*>=\s*([0-9][0-9.]*)"
 )
@@ -116,3 +121,16 @@ def test_uv_lock_meets_omnimarket_floors() -> None:
     with UV_LOCK.open("rb") as handle:
         lock = tomllib.load(handle)
     assert lock_violations(lock, OMNIMARKET_FLOORS) == []
+
+
+def test_core_at_0_47_85_is_refused() -> None:
+    bad = _lock_with({"omnibase-core": "0.47.85"})
+    assert lock_violations(bad, CORE_FLOOR) == [
+        "omnibase-core 0.47.85 is below the floor 0.47.86"
+    ]
+
+
+def test_uv_lock_core_resolves_internal_onex_commands() -> None:
+    with UV_LOCK.open("rb") as handle:
+        lock = tomllib.load(handle)
+    assert lock_violations(lock, CORE_FLOOR) == []
