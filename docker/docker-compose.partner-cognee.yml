@@ -38,6 +38,14 @@ x-partner-cognee-logging: &partner-cognee-logging
     max-size: "10m"
     max-file: "3"
 services:
+  # This file layers docker-compose.dev-lane.yml, which makes the architecture
+  # graph store (OMN-24714) and the settings store's Valkey (OMN-26774) part of
+  # that lane. This lane starts neither, so each is scaled to 0, the fence the
+  # other files layering it use.
+  omnibase-infra-memgraph:
+    scale: 0
+  settings-store-valkey:
+    scale: 0
   omninode-runtime:
     # Merged, not overridden: the base file's bus and store networks stay.
     networks:

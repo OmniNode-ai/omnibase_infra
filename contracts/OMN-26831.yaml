@@ -13,6 +13,12 @@ requirements:
       - id: "AC1"
         statement: >-
           AC1: the deployed composition validates, the runtime service keeps its bus and store networks, and the image is referenced by @sha256
+  - id: "req-omn26831-partner-cognee-repo-checks"
+    statement: "The override passes the repository's compose checks, including the dev-lane fence for services the dev-lane overlay adds."
+    acceptance:
+      - id: "AC2"
+        statement: >-
+          AC2: the file passes the repository's compose validation hook and the host and port address check
 evidence_requirements:
   - kind: "tests"
     description: "The override's focused compose test."
@@ -33,4 +39,12 @@ dod_evidence:
     checks:
       - check_type: "command"
         check_value: "docker compose --env-file tests/fixtures/partner_cognee/lane.env -f tests/fixtures/partner_cognee/base.yml -f docker/docker-compose.partner-cognee.yml config | grep -q 'internal: true' && docker compose --env-file tests/fixtures/partner_cognee/lane.env -f tests/fixtures/partner_cognee/base.yml -f docker/docker-compose.partner-cognee.yml config --images | grep -q 'cognee-mcp@sha256:' && docker compose --env-file tests/fixtures/partner_cognee/lane.env -f tests/fixtures/partner_cognee/base.yml -f docker/docker-compose.partner-cognee.yml config | grep -q 'omnibase-infra-network'"
+        cwd: "."
+  - id: "dod-omn26831-ac2-dev-lane-fence"
+    description: "The deploy-agent test over every compose file that layers the dev-lane overlay fails when the override leaves the graph store unfenced (it failed on the previous head) and passes with the scale-0 fences."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_lane_memgraph_omn24714.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
