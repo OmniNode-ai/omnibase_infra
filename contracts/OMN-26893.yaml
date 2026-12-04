@@ -33,3 +33,12 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/ci/test_ci_mq_pool_omn22123.py -q -n 0 -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC3]
+  - id: dod-omn26893-ac3-deploy-compose-uv-cache
+    description: >-
+      Docker renders the h051 merge-queue compose without interpolation and the output names the per-runner uv cache volume; at the merge base, where the cache sits in the tmpfs workspace, the grep finds nothing.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config --no-interpolate | grep -q hp051-ci-mq-runner-1-uv-cache
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC3]
