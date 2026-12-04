@@ -112,12 +112,12 @@ dod_evidence:
       - AC1
   - id: dod-omn21697-ac2-accepted-20261119t1945z
     description: >-
-      AC2: the squash commit of omnibase_infra#5496 (4c0b70854) adds contracts/OMN-21697.yaml and does not edit contracts/OMN-21536.yaml. Control commit da8b39bd7, which edits contracts/OMN-21536.yaml, exits 1.
+      AC2: the squash commit of omnibase_infra#5496 (4c0b70854) adds contracts/OMN-21697.yaml and does not edit contracts/OMN-21536.yaml. The check first requires the squash commit to be an ancestor of the checked-out tree, so it exits 1 at the parent of the merged fix (57499b30d), where the commit is absent.
     source: manual
     checks:
       - check_type: command
         check_value: >-
-          sh -c 'git show --name-only --format= 4c0b708541611bb3fb99e77786d7caa71cf731bc | python3 -c "import sys; f=set(sys.stdin.read().split()); print(sorted(x for x in f if x.startswith(\"contracts/\"))); sys.exit(0 if \"contracts/OMN-21697.yaml\" in f and \"contracts/OMN-21536.yaml\" not in f else 1)"'
+          sh -c 'git merge-base --is-ancestor 4c0b708541611bb3fb99e77786d7caa71cf731bc HEAD && git show --name-only --format= 4c0b708541611bb3fb99e77786d7caa71cf731bc | python3 -c "import sys; f=set(sys.stdin.read().split()); print(sorted(x for x in f if x.startswith(\"contracts/\"))); sys.exit(0 if \"contracts/OMN-21697.yaml\" in f and \"contracts/OMN-21536.yaml\" not in f else 1)"'
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC2
