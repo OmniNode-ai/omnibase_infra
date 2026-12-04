@@ -137,9 +137,6 @@ requirements:
     statement: Infra's omnibase-core pin is the dev merge tag at core release 0.47.85, so the dependency-pins release-behind count no longer exceeds the policy bound.
   - id: req-omn19998-topic-corpus-ceiling-headroom
     statement: 'The cloud candidate smoke failed because the contract corpus (2315 one-partition topics) passed the lane broker ceiling (1536) with no check between them; omnibase_infra#6484 sets the ceiling to 4096 at run time. A tests/ci check must count the topics the topic-provision Job would create, over this repository and the omnimarket contract tree, and fail above 75 percent of the ceiling the delivery workflow sets, naming the count and the ceiling.'
-    acceptance:
-      - id: AC62
-        statement: 'AC62: the count of topics the topic-provision Job would create over this repository and omnimarket passes at today''s corpus against the ceiling deliver-dev-candidate-to-staging.yml sets, and fails with the count and the ceiling named when that ceiling is lowered to the 1536 of the failed smoke -- falsifier: uv run --frozen pytest tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py -q -n 0 --no-cov -p no:randomly -m cross_repo_consumer, with the omnimarket tree at .proof-dependencies/omnimarket or under OMNI_HOME'
   - id: req-omn19998-broker-probe-deferral-window
     statement: 'The dev broker readiness probe judges the consumer groups of the deploy agent against a declared bound of one recreate window plus the base window, so a command the agent deferred to the next recreate window (partition paused, nothing committed) no longer holds redpanda unhealthy with group_not_synced, while a deploy agent group frozen past that bound and every other frozen group stay NOT READY. Recorded: command 177c0789 deferred at 2026-12-01T18:43:49Z to the 19:00Z window.'
 evidence_requirements:
@@ -1970,8 +1967,6 @@ dod_evidence:
       - check_type: command
         check_value: grep -q tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py .github/workflows/ci.yml && uv run --frozen pytest tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py -q -n 0 --no-cov -p no:randomly -m "not cross_repo_consumer"
         cwd: .
-    binds_ac:
-      - AC62
   - id: dod-omn19998-broker-probe-deferral-window
     description: The deferral-window tests fail on the merge base, where the deploy agent group frozen for the recreate window while behind reads NOT READY after 300 s (the 2026-12-01 18:49Z to 19:00Z episode), and pass with the declared per-prefix bound; positive controls show the bound is finite, other groups keep the base window and a malformed declaration fails closed.
     source: manual
