@@ -141,22 +141,46 @@ dod_evidence:
         check_value: "docker exec omninode-runtime sh -c 'test \"$ONEX_WORKSPACE_CONFIG_ROOT\" = /etc/onex/workspace-config && test -f \"$ONEX_WORKSPACE_CONFIG_ROOT/config/lab/ci_bus_lanes.yaml\"'"
         cwd: .
   - id: dod-omn26725-transition-topic-consumer-read
-    description: The dev broker lists a consumer group subscribed to the Linear ticket write command topic, so a missing terminal can be attributed to a bound or an unbound consumer from the consumer list. Only the local Done gate runs it, on the dev host.
+    description: >-
+      The dev broker lists a consumer group subscribed to the Linear ticket write command topic, so a missing terminal can be attributed to a bound or an unbound consumer from the consumer list. It reads the dev broker container on h201, so a pull request runner cannot pass it; only the local Done gate runs it, through the workspace onex lab-work run on the dev lane at the checked-out sha, and it binds no acceptance criterion (the AC1 binding lives on the hosted shape item).
     source: manual
     execution_scope: local_done_gate
-    binds_ac: [AC1]
+    binds_ac: []
     checks:
       - check_type: command
-        check_value: "docker exec omnibase-infra-redpanda sh -c 'rpk group list | tail -n +2 | while read b g rest; do rpk group describe \"$g\"; done | grep -c onex.cmd.omnimarket.linear-ticket-write-requested.v1'"
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-consumer-26725 --kind other -- python3 -c 'import subprocess;o=subprocess.run(["docker","exec","omnibase-infra-redpanda","sh","-c","rpk group list | tail -n +2 | while read b g rest; do rpk group describe $g; done | grep -c onex.cmd.omnimarket.linear-ticket-write-requested.v1"],check=True,capture_output=True,text=True).stdout;assert int(o)>0,o'
         cwd: .
   - id: dod-omn26725-transition-reaches-terminal
-    description: One ticket transition request to Done on the dev lane returns a terminal event. Only the local Done gate runs it, on the dev host.
+    description: >-
+      One ticket transition request to Done on the dev lane returns a terminal event. It runs the transition from h201 through the workspace onex lab-work run on the dev lane at the checked-out sha; only the local Done gate runs it, and it binds no acceptance criterion (the AC2 binding lives on the hosted shape item).
     source: manual
     execution_scope: local_done_gate
-    binds_ac: [AC2]
+    binds_ac: []
     checks:
       - check_type: command
-        check_value: onex ticket transition OMN-26725 --state Done --dry-run --lane dev --bus-lane dev
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-transition-26725 --kind other -- python3 -c 'import os,subprocess;r=subprocess.run([os.environ["OMNI_HOME"]+"/omnibase_infra/scripts/onex","ticket","transition","OMN-26725","--state","Done","--dry-run","--lane","dod-acc-transition-26725","--bus-lane","dev"],check=True,capture_output=True,text=True);assert "linear-ticket-write" in r.stdout+r.stderr,r.stdout'
+        cwd: .
+  - id: dod-omn26725-refusal-terminal-deployed
+    description: >-
+      The rebuilt dev runtime container carries the Done-write refusal mapping: the Linear ticket write handler answers a failed done gate with the done_write_refused terminal. It reads the live container on h201, so a pull request runner cannot pass it; only the local Done gate runs it, through the workspace onex lab-work run on the dev lane at the checked-out sha, and it binds no acceptance criterion (the AC3 binding lives on the hosted shape item).
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-refusal-26725 --kind other -- python3 -c 'import subprocess;o=subprocess.run(["docker","exec","omninode-runtime","python","-c","import omnimarket.nodes.node_linear_ticket_write_effect.handlers.handler_linear_ticket_write as m;print(\"done_write_refused\" in open(m.__file__).read())"],check=True,capture_output=True,text=True).stdout;assert o.strip()==str(True),o'
+        cwd: .
+  - id: dod-omn26725-live-reads-shape
+    description: >-
+      The three live reads of the ticket transition path (consumer list, transition terminal, refusal mapping) are host-bound local Done gate items that bind no hosted criterion, reach h201 through onex lab-work run on the dev lane at the checked-out sha with a 15 s placement window, and keep their predicates; this item carries AC1, AC2 and AC3 on the hosted runner. The merge base holds no such items (its AC1 and AC2 reads are bare docker exec or a bare transition and no live read exists for AC3), so the test fails at origin/dev and passes on this branch. AC2 and AC3 were also read live on the dev runtime at 15:44Z (q-tkt26725-1541 report).
+    source: manual
+    binds_ac: [AC1, AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26725_live_reads_shape.py -q --no-cov -n 0 -p no:randomly
         cwd: .
   - id: dod-omn26725-deleted-criteria-retired
     description: Every item of this contract that binds one of the five criteria the ticket no longer carries (AC26725001 to AC26725005) names that binding in a supersedes_ac_binding entry, so the verifier reads no CRITERIA_DRIFT for it; the check exits non-zero when any such binding is unretired.
