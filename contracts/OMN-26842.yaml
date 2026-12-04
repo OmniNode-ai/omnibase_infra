@@ -1,0 +1,59 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26842
+title: "The registry holds one row per attached node with its mcp block, access class and own kind, committed by generation (PR one: the read model)"
+summary: >-
+  T5 PR one of the partner MCP adapter plan. The core pin already carries access_class on the contract's mcp tool entries; node capabilities now derive mcp_enabled from the contract's mcp.expose, the listing predicate (ACTIVE, mcp-enabled, committed generation, sealed-roster member, with the legacy rule for unstamped rows) is a handler, and the TLA+ model of announce, delayed announce, re-announce and restart is committed with its TLC output. The writes, generation claim, staged roster commit and the cold-boot lab step are PR two and are not delivered here.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26842-mcp-enabled-from-expose
+    statement: >-
+      mcp-enabled on a projected row equals the contract's mcp.expose.
+    acceptance:
+      - id: AC2
+        statement: >-
+          AC2: mcp-enabled on a projected row equals the contract's mcp.expose -- falsifier: a row with expose false reads enabled, or the reverse
+  - id: req-omn26842-tla-model
+    statement: >-
+      The TLA+ model passes the property that a tool is listed only from a row of the announcer's committed generation.
+    acceptance:
+      - id: AC5
+        statement: >-
+          AC5: the TLA+ model of announce, delayed announcement, re-announce and restart passes the property that a tool is listed only from a row of the announcer's committed generation, with its state count in the PR -- falsifier: no TLC run output or a violated property
+evidence_requirements:
+  - kind: tests
+    description: >-
+      Node capabilities derive mcp_enabled from mcp.expose and ignore a supplied value; the committed TLC output holds the model and fails each mutation.
+    command: uv run --frozen pytest tests/unit/models/registration/test_model_node_capabilities_mcp_enabled_omn26842.py tests/unit/formal/test_registry_generation_commit_model.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26842-mcp-enabled-derived
+    description: >-
+      The focused test builds capabilities with expose true and false and with a conflicting supplied flag, and requires mcp_enabled to equal expose; at the merge base the field does not exist and a supplied True stays True with expose false.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/registration/test_model_node_capabilities_mcp_enabled_omn26842.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-tlc-evidence
+    description: >-
+      The committed TLC output for formal/registry_generation_commit reads no error for Model.cfg over 66065 distinct states and one named violation for each of four mutations, bound to the spec's content digest.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/formal/test_registry_generation_commit_model.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-listing-predicate
+    description: >-
+      The listing predicate hides a withdrawn, superseded, pending, unsealed or unstamped-after-commit row and lists a current sealed-roster member and a legacy unstamped row before its announcer's first commit.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_registry_mcp_listing_omn26842.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
