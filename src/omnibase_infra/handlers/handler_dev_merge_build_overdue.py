@@ -30,8 +30,11 @@ records); it reads no host and publishes nothing. In order:
   gate owns that head, and asking again would only be refused.
 * Inside the window: ``WAIT``, ``within_window``.
 * A dev job (not superseded, not the stability follow's) accepted less than the declared
-  coalesce window ago: ``WAIT``, ``coalesced`` (the hourly build carries every merge, so a
-  build asked for just after one waits for the next). The coalesce window is declared in the
+  coalesce window ago that could carry the merge (on ``origin/dev``, the merge or a descendant,
+  and never a read built sha outside the descendants): ``WAIT``, ``coalesced`` (the hourly
+  build carries every merge, so a build asked for just after one waits for the next). A build
+  pinned to an older sha does not coalesce a later merge (OMN-26703: ``f63e12f35`` waited 80
+  minutes behind a build pinned to ``39805f8a6``). The coalesce window is declared in the
   node contract; ``0`` coalesces nothing.
 * A job pinned to a descendant of the merge (the ref an overdue request itself builds) carries
   it like a job on ``origin/dev``, so one build asked for one merge carries the merges before it.
@@ -101,6 +104,21 @@ def _carries(
     )
 
 
+def _could_have_carried(
+    job: ModelOverdueDevMergeJob, request: ModelOverdueDevMergeBuildRequest
+) -> bool:
+    """Whether the job is a build that may stand in for the merge's own (OMN-26703).
+
+    A job pinned to a sha that is not the merge or a descendant of it never carries the
+    merge, however recently it was accepted, and a job whose built sha is read and is not a
+    descendant carried an older head. Neither is the hourly build the coalesce window waits
+    for. An unread built sha keeps the doubt on the side of waiting, as before.
+    """
+    return _may_carry(job, request) and (
+        job.built_sha == "" or job.built_sha in request.descendant_shas
+    )
+
+
 class HandlerDevMergeBuildOverdue:
     """Judge whether a runtime merge is owed a build request."""
 
@@ -159,8 +177,8 @@ class HandlerDevMergeBuildOverdue:
         coalesce = timedelta(seconds=request.coalesce_seconds)
         for job in reversed(dev_jobs):
             if (
-                job.requested_by != _STABILITY_FOLLOW
-                and job.status != EnumJobStatus.SUPERSEDED
+                job.status != EnumJobStatus.SUPERSEDED
+                and _could_have_carried(job, request)
                 and request.now - job.accepted_at < coalesce
             ):
                 return decide("WAIT", "coalesced", job.job_id)

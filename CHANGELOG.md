@@ -1,3 +1,40 @@
+## v0.38.91 (2026-12-02)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.91 by the scheduled release train.
+- 12 release-relevant commit(s) merged since v0.38.90.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.90
+- : Dev-lane branch install writes a declared entry point into the installed dist-info (#6364)
+- : Done refusal names the failing check within 300 chars (#6483)
+- : A code-ref pin whose pull request has landed is released (#6409)
+- fix: publish a fan-out result unconditionally on the Kafka path, with no environment switch (#6477)
+- : remove two tenant_identity_writer grants beyond the listed set (#6471)
+- : a dev job with no overlay revision mounts the overlay clone, not an empty folder (#6469)
+- fix: a refused topic create logs the broker error, not just the type (#6465)
+- : scope stamp override to services with a build block (#6472)
+- : a gha/ merge build asks the dev recreate window (#6416)
+- : build the topic provisioner off the boot event loop (#6462)
+- : dev post-roll ledger proof binds the workspace root (#6453)
+- : the stability render reads the lane's message-service store location from the overlay (#6451)
+
+## v0.38.90 (2026-12-01)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.90 by the scheduled release train.
+- 7 release-relevant commit(s) merged since v0.38.89.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.89
+- : raise textual floor to 8.2.5 and relock (#6450)
+- : dev deploy agent loads a named PR head once on a signed command (#6448)
+- : h051 omnibase-ci pool as throwaway runners; deploy-runners.sh --ephemeral (#6446)
+- : infra MCP consumers read the typed tools list (#6323)
+- : pre-PR slot builds install the omnibase-core version the target pins (#6425)
+- : read the old dev reading file; render stability broker passwords for the agent's stability job (#6433)
+- : subscribe-wiring exemptions dated 2026-12-01 resolved by publisher evidence, 19 left for owners (#6422)
+
 ## v0.38.89 (2026-11-30)
 
 ### Release

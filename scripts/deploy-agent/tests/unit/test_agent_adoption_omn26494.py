@@ -30,10 +30,7 @@ from deploy_agent import agent as agent_mod
 from deploy_agent.agent import DeployAgent
 from deploy_agent.events import EnumSelfUpdateBoundary
 from deploy_agent.executor import DeployExecutor, load_dev_boot_guard
-from deploy_agent.idle_converge import (
-    IDLE_CONVERGE_REQUESTER,
-    STABILITY_FOLLOW_REQUESTER,
-)
+from deploy_agent.idle_converge import IDLE_CONVERGE_REQUESTER
 
 from .test_idle_converge_omn19509 import _agent
 from .test_stability_follows_dev_tag_omn19998 import LAB_FENCE
@@ -134,8 +131,7 @@ def test_agent_self_check_runs_every_tick(
     assert set(report.announced) == {
         RESTORE_REQUESTER,
         IDLE_CONVERGE_REQUESTER,
-        STABILITY_FOLLOW_REQUESTER,
-    }
+    }  # OMN-19998: the stability follow never asks the dev window
     assert report.dispatched == 3
     assert agent.executor.calls == []  # nothing reached a real deploy
 
@@ -459,22 +455,22 @@ def _journal_tokens() -> tuple[str, ...]:
 def test_agent_idle_tick_incident_replay_fails_on_the_broken_calling_convention(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The stability follow asking the window with no requester, as omnibase_infra#6080 left it."""
+    """A window-asking tick with no requester, the calling convention omnibase_infra#6080 left."""
     check = _self_check_module()
     agent = _agent_to_check(tmp_path, monkeypatch)
     real_gate = DeployAgent._idle_converge_gate_open
 
-    def pre_fix_gate(self: DeployAgent, who: str) -> bool:
-        # Before OMN-26106 the stability follow called the gate with its default ``who=""``.
-        return real_gate(self, "" if who == STABILITY_FOLLOW_REQUESTER else who)
+    def pre_fix_gate(self: DeployAgent, who: str, dev: bool = True) -> bool:
+        # Before OMN-26106 the idle tick called the gate with its default ``who=""``.
+        return real_gate(self, "" if who == IDLE_CONVERGE_REQUESTER else who, dev)
 
     monkeypatch.setattr(DeployAgent, "_idle_converge_gate_open", pre_fix_gate)
 
     report = check.run_self_check(agent, REPO_ROOT)
 
     assert report.exit_code == 1
-    assert set(report.failures) == {"stability_follow"}
-    trace = report.failures["stability_follow"]
+    assert set(report.failures) == {"idle_converge"}
+    trace = report.failures["idle_converge"]
     for token in _journal_tokens():
         assert token in trace  # the same refusal the dev host's journal recorded
 

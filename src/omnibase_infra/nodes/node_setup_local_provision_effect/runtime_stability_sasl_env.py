@@ -24,6 +24,7 @@ is required; none has a default.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import secrets
 import shlex
@@ -153,6 +154,40 @@ def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
     return cast("ProtocolSecretStore", store)
 
 
+def parse_store_location(text: str, *, lane_id: str, source: str) -> dict[str, str]:
+    """The store location a lane env document sets; any other key refuses, naming it."""
+    env: dict[str, str] = json.loads(text)["env"]
+    stray = sorted(set(env) - set(_STORE_ENV))
+    if stray:
+        raise RuntimeError(
+            f"{source}: the {lane_id} lane env may set only {', '.join(_STORE_ENV)}; "
+            f"it sets {', '.join(stray)}"
+        )
+    return env
+
+
+def _overlay_store_location(
+    execution: ModuleType, environ: Mapping[str, str]
+) -> dict[str, str]:
+    """The stability lane's store location from the overlay home's ``runtime_lane_env`` overlay.
+
+    The store location is declared there (OMN-26789); the operator env keeps only the write
+    identity, and a host env file is never where the location is set by hand. A unit that names
+    no overlay home clone reads none. A name the overlay sets wins over the operator env's.
+    """
+    lane_env = execution.load_dev_boot_guard(execution._LANE_ENV)
+    clone = lane_env.overlay_home_clone(environ, lane_env.declaration(execution))
+    if clone is None:
+        return {}
+    declared = lane_env.read_overlay_home_lane_env(
+        clone,
+        execution.EnumRuntimeLane.STABILITY_TEST.value,
+        declared=lane_env.declaration(execution),
+        parse_fragment=parse_store_location,
+    )
+    return declared
+
+
 def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[str, str]:
     """The overlay's password names a stability job's environment lacks, from the store (OMN-24562).
 
@@ -174,6 +209,7 @@ def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[st
         return {}
     try:
         operator_env = parse_dotenv(Path(operator_env_file).read_text(encoding="utf-8"))
+        operator_env.update(_overlay_store_location(execution, environ))
         _, values = asyncio.run(resolve(missing, build_store(operator_env)))
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         raise RuntimeError(

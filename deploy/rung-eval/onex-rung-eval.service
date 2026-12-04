@@ -73,7 +73,7 @@ EnvironmentFile=-%h/.config/onex/rung-eval.env
 
 ExecStartPre=/bin/mkdir -p ${RUNG_EVAL_TABLE_DIR}
 
-ExecStart=-/usr/bin/env uv run --frozen --project ${RUNG_EVAL_OMNIMARKET_DIR} python ${RUNG_EVAL_OMNIMARKET_DIR}/scripts/ci/run_delegation_rung_eval.py run --out-dir ${RUNG_EVAL_TABLE_DIR}
+ExecStart=-/usr/bin/env uv run --frozen --no-sync --project ${RUNG_EVAL_OMNIMARKET_DIR} python ${RUNG_EVAL_OMNIMARKET_DIR}/scripts/ci/run_delegation_rung_eval.py run --out-dir ${RUNG_EVAL_TABLE_DIR}
 
 ExecStart=/bin/bash -c '\
     cd "$$RUNG_EVAL_TABLE_DIR" || exit 2; \
@@ -86,7 +86,7 @@ ExecStart=/bin/bash -c '\
     first=$${1#rung_eval_}; first=$${first%%.jsonl}; \
     w=$$(( ( $$(date -u -d "$$today" +%%s) - $$(date -u -d "$$first" +%%s) ) / 86400 + 1 )); \
     [ "$$w" -le "$$RUNG_EVAL_WINDOW_DAYS" ] || w=$$RUNG_EVAL_WINDOW_DAYS; \
-    gaps=$$(uv run --frozen --project "$$RUNG_EVAL_OMNIMARKET_DIR" python "$$RUNG_EVAL_OMNIMARKET_DIR/scripts/ci/run_delegation_rung_eval.py" check-missing --dir . --through "$$today" --window-days "$$w"); rc=$$?; \
+    gaps=$$(uv run --frozen --no-sync --project "$$RUNG_EVAL_OMNIMARKET_DIR" python "$$RUNG_EVAL_OMNIMARKET_DIR/scripts/ci/run_delegation_rung_eval.py" check-missing --dir . --through "$$today" --window-days "$$w"); rc=$$?; \
     case $$rc in 0|1) ;; *) \
         echo "RUNG-EVAL through=$$today read=$$now window_days=$$w UNREAD check-missing exited $$rc" > missing_latest.txt; \
         cat missing_latest.txt; exit $$rc;; \

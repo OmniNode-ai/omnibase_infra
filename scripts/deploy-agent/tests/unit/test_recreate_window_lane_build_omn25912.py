@@ -161,10 +161,52 @@ def test_recreate_window_lets_a_real_rollback_go_at_once(make: Any) -> None:
     consumer.consumer.pause.assert_not_called()
 
 
-def test_recreate_window_does_not_hold_a_command_with_no_rollback() -> None:
+def test_recreate_window_does_not_hold_a_non_ci_command_with_no_rollback() -> None:
     gate = _Gate(_in_an_hour())
     consumer = _consumer(_window(gate))
     cmd = _command()
+
+    assert _process(consumer, cmd) == (cmd, None)
+    assert gate.asked == []
+
+
+@pytest.mark.parametrize("scope", ["full", "runtime"])
+def test_recreate_window_defers_a_ci_merge_build_inside_the_window(scope: str) -> None:
+    """The 20:17:00Z recreate on h201: a ``gha/`` post-merge build ran off the hour (OMN-25912)."""
+    requester = "gha/omnibase_infra/pr-6393"
+    gate = _Gate(_in_an_hour())
+    consumer = _consumer(_window(gate))
+
+    assert _process(consumer, _command(requested_by=requester, scope=scope)) == (
+        None,
+        None,
+    )
+    assert gate.asked == [requester]
+    consumer.job_store.accept.assert_not_called()
+    consumer.consumer.pause.assert_called_once()
+
+
+def test_recreate_window_admits_a_ci_merge_build_in_the_open_window() -> None:
+    cmd = _command(requested_by="gha/omnibase_infra/pr-6393")
+    consumer = _consumer(_window(_Gate(datetime.now(UTC) - timedelta(seconds=1))))
+
+    assert _process(consumer, cmd) == (cmd, None)
+
+
+def test_recreate_window_does_not_hold_a_ci_build_that_recreates_nothing() -> None:
+    gate = _Gate(_in_an_hour())
+    consumer = _consumer(_window(gate))
+    cmd = _command(requested_by="gha/omnibase_infra/pr-6393", scope="core")
+
+    assert _process(consumer, cmd) == (cmd, None)
+    assert gate.asked == []
+
+
+@pytest.mark.parametrize("make", [_pinned_tag_rollback, _pinned_image_rollback])
+def test_recreate_window_lets_a_ci_requested_rollback_go_at_once(make: Any) -> None:
+    gate = _Gate(_in_an_hour())
+    consumer = _consumer(_window(gate))
+    cmd = make().model_copy(update={"requested_by": "gha/omnibase_infra/pr-6393"})
 
     assert _process(consumer, cmd) == (cmd, None)
     assert gate.asked == []

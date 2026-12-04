@@ -72,7 +72,7 @@ gates:
     producer_kind: cross_repo
     caller_workflow: call-repo-evidence-gate.yml
     caller_job: repo-evidence
-    cross_repo_ref: "OmniNode-ai/omnibase_core/.github/workflows/receipt-gate.yml@fe0d8082717eec6717f138825c0aad71efc27ee0" # dev-20261108023315-fe0d8082717e
+    cross_repo_ref: "OmniNode-ai/omnibase_core/.github/workflows/receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246" # dev-20261201095312-8d3e8407c315
     skip_semantics: never
     rationale: "OMN-20074: CI Summary requires the repo-owned evidence verdict through EXPECTED_EXTERNAL_CONTEXTS on pull_request runs. An absent, red or skipped verdict blocks CI Summary. The caller runs on pull_request with no job-level condition or path filter."
   - name: "Hostile Review Thread Gate"

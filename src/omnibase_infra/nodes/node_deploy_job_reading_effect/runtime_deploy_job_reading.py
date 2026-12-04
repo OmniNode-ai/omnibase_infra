@@ -567,8 +567,9 @@ _OVERDUE_MODULES = (
     "handlers/handler_dev_merge_build_publish.py",
 )
 _overdue_last: list[float] = []
-#: The branch the agent's checkout tracks; no branch name is spelled here.
-_TRACKED_HEAD = "@{upstream}"
+#: OMN-26703: the dev head as the clone holds it. The agent builds from a detached worktree,
+#: where ``@{upstream}`` names nothing and the overdue net never fired; ``origin/dev`` is a ref.
+_TRACKED_HEAD = "origin/dev"
 #: The repository whose checkout is the agent's own (its jobs' built shas are shas of it).
 _OWN_REPOSITORY = "omnibase_infra"
 
@@ -583,6 +584,9 @@ def _seconds(settings: dict[str, JsonValue], key: str) -> int:
 _FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 #: The agent's once-per-sha record of the dev builds this node requested (one request id per line).
 _REQUESTED_KEYS = "dev_merge_build_requested.keys"
+#: When each request id was last sent (OMN-26122): a JSON object of request id to UTC time.
+_REQUESTED_AT = "dev_merge_build_requested.at.json"
+_IN_FLIGHT = frozenset({"accepted", "in_progress"})
 
 
 def _built_sha(data: dict[str, JsonValue]) -> str:
@@ -631,6 +635,54 @@ def _running_built_sha(jobs: tuple[object, ...]) -> str:
     ]
     built.sort(key=attrgetter("accepted_at"))
     return str(getattr(built[-1], "built_sha", "")) if built else ""
+
+
+def _request_stands(
+    state_dir: Path, request_id: str, jobs: tuple[object, ...], window: float
+) -> bool:
+    """Whether the request already sent for ``request_id`` still stands (OMN-26122).
+
+    The overdue decision is ``REQUEST`` only while no job carries the merge, so a recorded
+    request that is judged ``REQUEST`` again has produced no build. It stands while its job is
+    on the agent and for ``window`` seconds after the send or after its job ended; past that
+    the record is spent and the request is sent again. Without this a request the agent
+    superseded (or never accepted) answered ``already_requested`` every tick until some other
+    merge moved the build.
+    """
+    if request_id not in _decision_keys(state_dir / _REQUESTED_KEYS):
+        return False
+    last = _requested_at(state_dir).get(request_id, 0.0)
+    for job in jobs:
+        if str(getattr(job, "job_id", "")) != request_id:
+            continue
+        if str(getattr(job, "status", "")) in _IN_FLIGHT:
+            return True
+        accepted_at = getattr(job, "accepted_at", None)
+        if isinstance(accepted_at, datetime):
+            last = max(last, accepted_at.timestamp())
+    return time.time() - last < window
+
+
+def _requested_at(state_dir: Path) -> dict[str, float]:
+    path = state_dir / _REQUESTED_AT
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: float(v) for k, v in data.items() if isinstance(v, int | float)}
+
+
+def _record_request(state_dir: Path, request_id: str) -> None:
+    """Mark ``request_id`` requested now (the key store keeps it once; the time is renewed)."""
+    _mark(state_dir / _REQUESTED_KEYS, request_id)
+    times = _requested_at(state_dir)
+    times[request_id] = time.time()
+    newest = dict(
+        sorted(times.items(), key=lambda item: item[1])[-_DECISION_STORE_MAX:]
+    )
+    (state_dir / _REQUESTED_AT).write_text(json.dumps(newest), encoding="utf-8")
 
 
 def _overdue_jobs(state_dir: Path) -> list[object]:
@@ -976,7 +1028,7 @@ def _request_overdue_builds(
                     merge_sha,
                     running,
                 )
-                _mark(store, str(getattr(decision, "request_id", "")))
+                _record_request(store.parent, str(getattr(decision, "request_id", "")))
                 if not moved:
                     moved = True
                     newest = _newest_unbuilt_decision(
@@ -998,7 +1050,7 @@ def _request_overdue_builds(
         if repository not in heads:
             continue
         if repository in carried:
-            _mark(store, request_id)
+            _record_request(store.parent, request_id)
             logger.warning(
                 "overdue dev merge build sha=%s carried by request_id=%s",
                 merge_sha,
@@ -1013,11 +1065,16 @@ def _request_overdue_builds(
                 pr_number=int(pull.group(1)) if pull else None,
                 build_ref=build_ref,
                 runtime_lane=lane,
-                already_requested=request_id in _decision_keys(store),
+                already_requested=_request_stands(
+                    store.parent,
+                    request_id,
+                    jobs,
+                    _seconds(settings, "dev_merge_build_rerequest_seconds"),
+                ),
             )
         )
         if result.status == "requested":
-            _mark(store, request_id)
+            _record_request(store.parent, request_id)
             carried[repository] = request_id
         logger.warning(
             "overdue dev merge build request sha=%s request_id=%s status=%s reason=%s",
