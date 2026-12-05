@@ -30,7 +30,7 @@ pytestmark = pytest.mark.ci
 ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "docker"
 COMPOSE = DOCKER / "docker-compose.runners-omnipc2-verify-runner.yml"
-SERVICE = "omnipc2-verify-runner-1"
+SERVICE = "verify-runner-1"
 DEV_202_VERIFY_LABELS = {"self-hosted", "omnibase-verify", "host-202"}
 FORBIDDEN_LABELS = {"omnipc2-customer", "omnibase-ci", "omnibase-deploy"}
 

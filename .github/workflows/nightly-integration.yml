@@ -68,13 +68,7 @@ jobs:
   guard-live-host:
     timeout-minutes: 30
     name: Assert not targeting live .201
-    runs-on: >-
-      ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
     steps:
       - name: Reject if ANY host variable targets a live lab host
         # Broadened guard (per CR review): check all host vars the runtime
@@ -113,13 +107,7 @@ jobs:
     # today, so this changes no placement; what it buys is the ability to move
     # the hermetic bulk of CI to the lab fleet without moving a container-backed
     # job in the same write, and to move one back on its own if it regresses.
-    runs-on: >-
-      ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_DOCKER_CI_RUNS_ON_JSON || vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
     # OMN-15567: was 60. The single `pytest tests/integration/` step now has
     # up to three independent full-Dockerfile.runtime build invocations that
     # can each legitimately run right up to their own pytest-timeout ceiling
@@ -519,6 +507,14 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run integration tests
+        env:
+          # OMN-20317: the kafka-marked suites that name ci.yml's
+          # service-integration-suites as their owner, but appear in no
+          # workflow's pytest list, fail closed without this opt-in
+          # (tests/helpers/service_env.py, OMN-18781). The e2e stack above boots
+          # a plaintext Redpanda and exports its address as
+          # KAFKA_BOOTSTRAP_SERVERS, so the opt-in is true for this step.
+          KAFKA_INTEGRATION_TESTS: "1"
         run: |
           THRESHOLD="${{ github.event.inputs.success_threshold || env.SUCCESS_THRESHOLD }}"
           echo "Success threshold: $THRESHOLD consecutive green runs"
@@ -654,10 +650,7 @@ jobs:
     needs: [guard-live-host, integration-tests]
     if: failure()
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest.
-    runs-on: >-
-      ${{
-        fromJSON(vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
 
     steps:
       - name: Post Slack alert

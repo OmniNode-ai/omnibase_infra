@@ -844,12 +844,11 @@ def test_the_workflow_runs_the_probe_beside_the_resolved_lane() -> None:
     """OMN-19894: the runner is the resolved lane's declared docker_runs_on."""
     wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     job = wf["jobs"]["c28-consumer-flow"]
-    assert (
-        job["runs-on"] == "${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}"
+    assert " ".join(str(job["runs-on"]).split()) == (
+        "${{ github.event.repository.private && ( fromJSON(needs.resolve-lane.outputs.docker_runs_on) ) || fromJSON('[\"ubuntu-latest\"]') }}"
     )
-    assert (
-        wf["jobs"]["resolve-lane"]["runs-on"]
-        == "${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}"
+    assert " ".join(str(wf["jobs"]["resolve-lane"]["runs-on"]).split()) == (
+        "${{ github.event.repository.private && ( fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) ) || fromJSON('[\"ubuntu-latest\"]') }}"
     )
     assert job["name"] == "C28 consumer flow (stability lane)"
     triggers = wf[True] if True in wf else wf["on"]

@@ -37,10 +37,7 @@ jobs:
     # Must run on the trusted self-hosted runner that has access to the repo
     # write token for committing the baseline back to dev.
     # OMNI_RUNNER_SELECTOR_V1
-    runs-on: >-
-      ${{
-        fromJSON(vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
     # OMN-22128: this was 30, below the suite it has to run, so from
     # 2026-09-07 to 2026-11-02 every scheduled run was killed mid-pytest and
     # reported `cancelled` (run 41380955296 ran 03:03:29Z-03:33:47Z and its

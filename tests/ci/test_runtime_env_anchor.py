@@ -479,8 +479,14 @@ class TestRuntimeLaneActSwitchPassthrough:
             "ONEX_PROVENANCE_REVISION",
         }
     )
+    # The keyless lane chain tenants the gateway routes as lane tenants (OMN-26725).
+    CHAIN_TENANT_KEYS: frozenset[str] = frozenset({"ONEX_LANE_CHAIN_TENANT_IDS"})
     PASSTHROUGH_KEYS: frozenset[str] = (
-        LANE_ACT_SWITCH_KEYS | LANE_CLASS_KEYS | NODE_EXCLUSION_KEYS | PROVENANCE_KEYS
+        LANE_ACT_SWITCH_KEYS
+        | LANE_CLASS_KEYS
+        | NODE_EXCLUSION_KEYS
+        | PROVENANCE_KEYS
+        | CHAIN_TENANT_KEYS
     )
 
     @pytest.mark.unit

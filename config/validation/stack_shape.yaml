@@ -31,6 +31,7 @@ dependencies:
   - phoenix
   - postgres
   - redpanda
+  - settings-store-valkey
   - valkey
 # OMN-22393 (one-runtime plan task T26): a service the runtime cannot carry, kept outside it. An
 # entry names the service, the compose files that may declare it (each must declare it, and the
@@ -216,14 +217,14 @@ allowed_commands:
     services:
       - redpanda
     reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
-    argv_sha256: 1d97b8a4d6b494c115fca6dbd6aa5b0399186cf39dbabb97a8518a9bf57ea4d9
+    argv_sha256: 9e7bc885d55b3abb22022653bdc5d016cdf1b5b5d128dc43e10e460abd11ce71
     command_hint: redpanda start
   - match: exact
     field: command
     services:
       - redpanda
     reason: The stability lane's host broker layer (OMN-19998) repeats the lane's redpanda command with the two advertised addresses read from the host's environment; a test pins it to the lane's own command.
-    argv_sha256: 53dfd3f852faa4c96da62868eb19ed77d176326e735e44d40929cac59191489a
+    argv_sha256: 82eead69100e04dad8d2347a20a00bf76b2c7d4fffbdeb0177a176c1b41394ad
     command_hint: redpanda start
   - match: exact
     field: command
@@ -337,6 +338,13 @@ allowed_commands:
     reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
     argv_sha256: a9eecf1659789755d692db2794f0e3741fade9b48e43054a934c31009c888cbb
     command_hint: valkey-server --save
+  - match: exact
+    field: command
+    services:
+      - settings-store-valkey
+    reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
+    argv_sha256: dae7b687f08376d6e23c58ac8065ecc78801ce7a3ccf19753b2446773f041b8b
+    command_hint: sh -c
   - match: exact
     field: entrypoint
     services:
@@ -533,16 +541,8 @@ console_scripts:
       target: omnibase_core.validation.todo_marker.runtime_todo_marker:main
       status: developer_only
       reason: Developer or CI tooling; not a permitted runtime-image service command.
-    omni-agent:
-      target: omnibase_core.cli.cli_commands:cli
-      status: developer_only
-      reason: Developer or CI tooling; not a permitted runtime-image service command.
     omninode-runtime-host-dev:
       target: omnibase_core.cli.cli_runtime_host:main
-      status: developer_only
-      reason: Developer or CI tooling; not a permitted runtime-image service command.
-    onex:
-      target: omnibase_core.cli.cli_commands:cli
       status: developer_only
       reason: Developer or CI tooling; not a permitted runtime-image service command.
     onex-demo-path-topic-gate:

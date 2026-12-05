@@ -184,6 +184,7 @@ services:
   keycloak: *prepr_fenced
   infisical: *prepr_fenced
   omnibase-infra-memgraph: *prepr_fenced
+  settings-store-valkey: *prepr_fenced
   phoenix: *prepr_fenced
   # autoheal restarts containers carrying `autoheal=true` across the WHOLE
   # Docker daemon, not within a project. A second copy on a slot would race the

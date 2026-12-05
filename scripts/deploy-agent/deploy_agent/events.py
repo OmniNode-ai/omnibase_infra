@@ -557,22 +557,22 @@ class EnumVerifyRecreateOutcome(StrEnum):
 
 
 class ModelComposeInvocation(_StrictFrozenModel):
-    """One ``docker compose`` command this deploy issued, as argv (OMN-18640).
-
-    The agent logs a phase, a ceiling and an outcome; it has never logged the
-    COMMAND. On 2026-09-18/19 the only way to read the argv of a live deploy
-    was to sample the host's process table while the child was running, which
-    is how the core leg's unconditional ``--force-recreate`` was finally
-    observed rather than inferred from source. A flag is the difference
-    between converging a lane and replacing it, so the flags a deploy actually
-    used belong in its durable record and not in a process table that empties
-    when the command exits.
-
-    ``argv`` is the list handed to the kernel, verbatim. It is safe to record:
-    every compose call this agent issues passes secrets through the
-    environment, never on the command line, precisely because a command line
-    is readable by every process on the host.
-    """
+    # One ``docker compose`` command this deploy issued, as argv (OMN-18640).
+    #
+    # The agent logs a phase, a ceiling and an outcome; it has never logged the
+    # COMMAND. On 2026-09-18/19 the only way to read the argv of a live deploy
+    # was to sample the host's process table while the child was running, which
+    # is how the core leg's unconditional ``--force-recreate`` was finally
+    # observed rather than inferred from source. A flag is the difference
+    # between converging a lane and replacing it, so the flags a deploy actually
+    # used belong in its durable record and not in a process table that empties
+    # when the command exits.
+    #
+    # ``argv`` is the list handed to the kernel, verbatim. It is safe to record:
+    # every compose call this agent issues passes secrets through the
+    # environment, never on the command line, precisely because a command line
+    # is readable by every process on the host.
+    #
 
     phase: Phase
     argv: tuple[str, ...]
@@ -951,6 +951,12 @@ class ModelRebuildRequested(_StrictFrozenModel):
     # producer-stamped time therefore builds, as it did before.
     requested_at: datetime | None = None
     overlay_ref: str = Field(default="", pattern=r"^([0-9a-f]{40})?$")
+    # OMN-19998: the repository whose dev merge an overdue-build command was sent to
+    # deliver, and when it merged. A sibling merge is judged by the sibling: the lineage
+    # fence treats the command as contained only when the running build started at or
+    # after ``merge_at``. Empty/absent means an infra merge, judged by the infra ref.
+    merge_repository: str = Field(default="", pattern=r"^([a-z][a-z0-9_]*)?$")
+    merge_at: datetime | None = None
 
     @model_validator(mode="after")
     def validate_requested_at_is_aware(self) -> ModelRebuildRequested:
@@ -965,11 +971,11 @@ class ModelRebuildRequested(_StrictFrozenModel):
     @model_validator(mode="after")
     def validate_open_pr(self) -> ModelRebuildRequested:
         if self.open_pr and (
-            self.runtime_lane != EnumRuntimeLane.DEV
+            self.runtime_lane is EnumRuntimeLane.PROD
             or self.rollback is None
             or not self.open_pr.endswith(f"@{self.git_ref}")
         ):
-            msg = "open_pr needs runtime_lane dev, a rollback declaration, git_ref = its head"
+            msg = "open_pr needs a non-prod lane, a rollback declaration, git_ref = its head"
             raise ValueError(msg)
         return self
 
@@ -1015,28 +1021,27 @@ class EnumJobNotStarted(StrEnum):
 
 
 class EnumRejectionReason(StrEnum):
-    """Why a command reached the rejection topic instead of running.
-
-    Every value was already a bare string literal at a ``_publish_rejected``
-    call site; naming them is what lets OMN-18143 AC6's requirement -- a
-    terminal event that says "superseded" distinguishably from a timeout and
-    from a rollback -- be a type rather than a convention about spelling.
-
-    ``SUPERSEDED`` is the only one that is not a refusal of the command: the
-    work it asked for IS being done, by the newer command named alongside it.
-
-    ``SUPERSEDED_BY_RUNNING_BUILD`` and ``DIVERGENT_REF`` are the lineage fence
-    (OMN-19270). The first acknowledges a CI-triggered command whose work the
-    build the lane runs already carries: its infra ``git_ref`` is in that build,
-    and either it is an infra merge or that workspace build started after the
-    command was requested. The command is recorded ``superseded`` and never
-    built. It is a token of its own rather
-    than ``SUPERSEDED`` because no newer COMMAND replaced it. The replacement
-    is the running build, which need not have come from a command this agent
-    recorded, so there is no correlation id to name. The second refuses a ref
-    that is neither an ancestor nor a descendant of the running build and is
-    not on the lane's tracking branch.
-    """
+    # Why a command reached the rejection topic instead of running.
+    #
+    # Every value was already a bare string literal at a ``_publish_rejected``
+    # call site; naming them is what lets OMN-18143 AC6's requirement -- a
+    # terminal event that says "superseded" distinguishably from a timeout and
+    # from a rollback -- be a type rather than a convention about spelling.
+    #
+    # ``SUPERSEDED`` is the only one that is not a refusal of the command: the
+    # work it asked for IS being done, by the newer command named alongside it.
+    #
+    # ``SUPERSEDED_BY_RUNNING_BUILD`` and ``DIVERGENT_REF`` are the lineage fence
+    # (OMN-19270). The first acknowledges a CI-triggered command whose work the
+    # build the lane runs already carries: its infra ``git_ref`` is in that build,
+    # and either it is an infra merge or that workspace build started after the
+    # command was requested. The command is recorded ``superseded`` and never
+    # built. It is a token of its own rather
+    # than ``SUPERSEDED`` because no newer COMMAND replaced it. The replacement
+    # is the running build, which need not have come from a command this agent
+    # recorded, so there is no correlation id to name. The second refuses a ref
+    # that is neither an ancestor nor a descendant of the running build and is
+    # not on the lane's tracking branch.
 
     BUSY = "busy"
     DUPLICATE = "duplicate"
@@ -1048,6 +1053,9 @@ class EnumRejectionReason(StrEnum):
     SUPERSEDED = "superseded"
     SUPERSEDED_BY_RUNNING_BUILD = "superseded_by_running_build"
     DIVERGENT_REF = "divergent_ref"
+    #: OMN-26637. A command for a merged-ref-only lane (``dev``) whose ref the
+    #: lane's tracking branch does not contain: a PR head or an unmerged branch.
+    NOT_A_MERGED_REF = "not_a_merged_ref"
     #: The instance's ``flags.freeze`` is in force and the command is not a
     #: promotion (``deploy_agent.lane_flags``).
     FROZEN = "frozen"

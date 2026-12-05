@@ -249,7 +249,9 @@ async def test_remote_worker_check_gates_the_single_compose_service(
 set -eu
 case "$1" in
     ps) ;;
-    inspect) echo old-id ;;
+    inspect)
+        # OMN-19998: the recreate also reads the old container's compose service label.
+        if [[ "$*" == *Labels* ]]; then echo hp053-ci-runner-2; else echo old-id; fi ;;
     top)
         [[ "$PROCESS_STATE" != unreadable ]] || exit 1
         echo Runner.Listener

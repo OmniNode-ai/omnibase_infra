@@ -8,6 +8,18 @@ is_seam_ticket: true
 interface_change: true
 interfaces_touched:
   - public_api
+context:
+  ac_binding_provenance:
+    dod-omn23513-ac1-accepted-20261130t0545z:
+      - label: AC1
+        criterion_hash: 69a8172b59ca39dc93445392bfd5907e89902bf9bfa7231ce16d91e6990f5e9c
+        proposed_by: lane=dod-closeout-bind-2026-11-30T0545Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-11-30T0545Z-c2
+    dod-omn23513-ac2-accepted-20261130t0545z:
+      - label: AC2
+        criterion_hash: a7d7c24d8c2d4039543b0e4cc9fa5239099ebaf3b805ed033d34bc52995f9818
+        proposed_by: lane=dod-closeout-bind-2026-11-30T0545Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-11-30T0545Z-c2
 requirements:
   - id: "req-omn23513-folded-services-expected-absent"
     statement: "The lane census treats services the runtime policy folds into the main runtime as expected absent on the lane of the policy's compose project, and still reports one that runs."
@@ -59,3 +71,19 @@ dod_evidence:
       - check_type: "command"
         check_value: "uv run onex lab-work run --repo OmniNode-ai/omnibase_infra --sha \"$(git rev-parse HEAD)\" --lane lsync-1440 -- uv run --frozen pytest tests/unit/scripts/test_lane_census_folded_services_omn23509.py -q --no-cov"
         cwd: "."
+  - id: "dod-omn23513-ac1-accepted-20261130t0545z"
+    description: "AC1: the folded dev services are not container_absent; the control with a policy that folds nothing reports all three."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/scripts/test_lane_census_folded_services_omn23509.py -k 'folded_services_absent_is_not_drift or empty_policy or shipped_policy' -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn23513-ac2-accepted-20261130t0545z"
+    description: "AC2: a running folded container is profile_gated_present; another compose project and an unfolded foldable service keep container_absent."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/scripts/test_lane_census_folded_services_omn23509.py -k 'profile_gated_present or different_compose_project or not_folded' -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2"]
