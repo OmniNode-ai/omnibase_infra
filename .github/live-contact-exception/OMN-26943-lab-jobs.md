@@ -1,0 +1,1 @@
+Live-contact exception: the change keeps the lab runs-on of eight jobs behind the private-repository guard so a public repository takes the hosted label, and moves reemit-queued-receipts to the literal ubuntu-latest; it touches no step, command, trigger or permission, and a private repository resolves the same route as before (OMN-26943).
