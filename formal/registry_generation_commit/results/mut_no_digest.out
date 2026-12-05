@@ -1,0 +1,58 @@
+TLC2 Version 2026.11.03.180953 (rev: 309e489)
+Running breadth-first search Model-Checking with fp 13 and seed -8922935511235272992 with 4 workers on 4 cores with 1820MB heap and 64MB offheap memory [pid: 4027075] (Linux 6.8.0-147-generic amd64, Eclipse Adoptium 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /data/lab-run/runs/rlane-q-mcp26842-2300c-b2b866/formal/registry_generation_commit/RegistryGenerationCommit.tla
+Parsing file /tmp/tlc-29865349516672792/Naturals.tla (jar:file:/data/lab-run/tla-nd/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-29865349516672792/FiniteSets.tla (jar:file:/data/lab-run/tla-nd/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-29865349516672792/_TLCTrace.tla (jar:file:/data/lab-run/tla-nd/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-29865349516672792/Sequences.tla (jar:file:/data/lab-run/tla-nd/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-29865349516672792/TLC.tla (jar:file:/data/lab-run/tla-nd/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-29865349516672792/TLCExt.tla (jar:file:/data/lab-run/tla-nd/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-29865349516672792/Integers.tla (jar:file:/data/lab-run/tla-nd/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module RegistryGenerationCommit
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module RegistryGenerationCommit
+Starting... (2026-12-04 23:19:32)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-04 23:19:32.
+Error: Invariant ListedFromCommitted is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ rowState = (n1 :> "none" @@ n2 :> "none")
+/\ rowGen = (n1 :> 0 @@ n2 :> 0)
+/\ net = {}
+/\ committed = 0
+/\ accepted = {}
+/\ claimed = 0
+/\ sealed = {}
+
+State 2: <Boot({n2}) line 77, col 5 to line 80, col 66 of module RegistryGenerationCommit>
+/\ rowState = (n1 :> "none" @@ n2 :> "none")
+/\ rowGen = (n1 :> 0 @@ n2 :> 0)
+/\ net = { [kind |-> "announce", gen |-> 1, node |-> n2],
+  [kind |-> "complete", gen |-> 1, roster |-> {n2}] }
+/\ committed = 0
+/\ accepted = {}
+/\ claimed = 1
+/\ sealed = {}
+
+State 3: <Next line 127, col 8 to line 127, col 73 of module RegistryGenerationCommit>
+/\ rowState = (n1 :> "none" @@ n2 :> "ACTIVE")
+/\ rowGen = (n1 :> 0 @@ n2 :> 1)
+/\ net = {[kind |-> "announce", gen |-> 1, node |-> n2]}
+/\ committed = 1
+/\ accepted = {}
+/\ claimed = 1
+/\ sealed = {n2}
+
+44 states generated, 39 distinct states found, 30 states left on queue.
+The depth of the complete state graph search is 4.
+Finished in 01s at (2026-12-04 23:19:32)
+Trace exploration spec path: ./RegistryGenerationCommit_TTrace_1796426371.tla
