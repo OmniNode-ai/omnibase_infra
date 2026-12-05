@@ -569,7 +569,6 @@ src/omnibase_infra/cli/commands.py
 src/omnibase_infra/cli/contract_registry.py
 src/omnibase_infra/cli/delegate_caller.py
 src/omnibase_infra/cli/delegate_env_config_overrides.py
-src/omnibase_infra/cli/delegate_human_output.py
 src/omnibase_infra/cli/delegate_lane.py
 src/omnibase_infra/cli/delegate_lane_credentials.py
 src/omnibase_infra/cli/delegate_locus.py
@@ -601,7 +600,6 @@ src/omnibase_infra/cli/model_delegate_queue_depth.py
 src/omnibase_infra/cli/model_delegate_run_addressing.py
 src/omnibase_infra/cli/model_delegate_terminal.py
 src/omnibase_infra/cli/model_delegate_terminal_envelope.py
-src/omnibase_infra/cli/model_delegate_terminal_metrics.py
 src/omnibase_infra/cli/model_delegate_timeout_refusal.py
 src/omnibase_infra/cli/model_delegate_transport_refusal.py
 src/omnibase_infra/cli/model_demo_reset_config.py

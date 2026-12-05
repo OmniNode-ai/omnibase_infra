@@ -205,6 +205,8 @@ def test_golden_chain_the_run_is_handed_the_session_model(
             "--session-model",
             SESSION_MODEL,
             *flags,
+            # OMN-26620 AC50: diagnostic lines show with --verbose.
+            "--verbose",
             "--state-root",
             str(tmp_path / "state"),
         ],
@@ -231,6 +233,8 @@ def test_golden_chain_without_the_flag_writes_no_key_and_says_none(
             "inmemory",
             "--locus",
             "in-process",
+            # OMN-26620 AC50: diagnostic lines show with --verbose.
+            "--verbose",
             "--state-root",
             str(tmp_path / "state"),
         ],

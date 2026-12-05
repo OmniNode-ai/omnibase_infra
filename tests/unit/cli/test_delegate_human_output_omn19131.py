@@ -15,7 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from omnibase_infra.cli.delegate_human_output import render_delegate_outcome
+from omnibase_infra.handlers.handler_delegate_human_output import (
+    render_delegate_outcome,
+)
 
 pytestmark = pytest.mark.unit
 

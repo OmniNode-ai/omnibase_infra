@@ -231,6 +231,8 @@ class TestDelegateTimeoutIsTypedOnStdout:
             delegate_command,
             [
                 "List the first five prime numbers",
+                # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+                "--verbose",
                 "--state-root",
                 str(tmp_path / "state"),
                 "--timeout",

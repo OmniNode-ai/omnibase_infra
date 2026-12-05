@@ -150,10 +150,6 @@ from omnibase_infra.cli.delegate_env_config_overrides import (
     env_config_overrides,
     format_override_line,
 )
-from omnibase_infra.cli.delegate_human_output import (
-    one_line,
-    render_delegate_outcome,
-)
 from omnibase_infra.cli.delegate_lane import (
     DelegateLaneSelectionError,
     resolve_lane_target,
@@ -248,6 +244,20 @@ from omnibase_infra.event_bus.model_lane_client_transport import (
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.event_bus.models.config.model_kafka_connect_retry_policy import (
     ModelKafkaConnectRetryPolicy,
+)
+from omnibase_infra.handlers.delegate_spinner import DelegateSpinner
+from omnibase_infra.handlers.handler_delegate_human_output import (
+    ENVELOPE_META_KEY,
+    capture_diagnostics,
+    emit_for_person,
+    emit_result_only,
+    last_diagnostic_failure,
+)
+from omnibase_infra.handlers.handler_delegate_human_output import (
+    redact_refusal_text as _redact_refusal_text,
+)
+from omnibase_infra.handlers.handler_delegate_human_output import (
+    render_receipt_for_person as _render_receipt_for_person,
 )
 from omnibase_infra.handlers.handler_workspace_runtime_config_materializer import (
     HandlerWorkspaceRuntimeConfigMaterializer,
@@ -1443,48 +1453,6 @@ def _resolve_transport_bound() -> tuple[int, float]:
         attempt_timeout_seconds=float(bus_config.timeout_seconds),
     )
     return policy.total_attempts, policy.total_bound_seconds
-
-
-def _render_receipt_for_person(
-    receipt: object,
-    *,
-    state_root: Path,
-    json_output: bool = False,
-    result_only: bool = False,
-) -> bool:
-    """Print the default, human form of one receipt and say whether it succeeded (OMN-20124).
-
-    The answer goes to stdout, the one-line summary or failure line to stderr.
-    JSON mode still prints a plain failure before the full receipt.
-    A receipt that is not a delegation is printed as JSON rather than dropped.
-    ``result_only`` (OMN-21088) prints no answer here: the command prints it from
-    ``result.txt`` once the run's diagnostics are closed, so only the success
-    verdict is taken from this renderer.
-    """
-    dump = getattr(receipt, "model_dump", None)
-    dump_json = getattr(receipt, "model_dump_json", None)
-    if not callable(dump_json):
-        raise ValueError("delegate receipt is not a serializable typed result")
-    envelope = dump(mode="json") if callable(dump) else None
-    outcome = (
-        render_delegate_outcome(envelope, state_root=state_root)
-        if isinstance(envelope, dict)
-        else None
-    )
-    if outcome is None:
-        if not result_only:
-            click.echo(dump_json())
-        return True
-    if not json_output or not outcome.succeeded:
-        for line in outcome.stderr:
-            click.echo(line, err=True)
-    if result_only:
-        return outcome.succeeded
-    if json_output:
-        click.echo(dump_json())
-    elif outcome.stdout:
-        click.echo(outcome.stdout)
-    return outcome.succeeded
 
 
 def _write_local_run_files(
@@ -2750,8 +2718,6 @@ _CORRELATION_ID_META_KEY = "omnibase_infra.delegate.correlation_id"
 
 _RESULT_ONLY_FLAG = "--result-only"
 _DIAGNOSTICS_LOG_NAME = "diagnostics.log"
-#: Receipt classes the CLI writes when no terminal arrived. They name no cause.
-_GENERIC_RECEIPT_CLASSES = frozenset({"in_flight", "failed"})
 
 _USAGE_REMEDY = (
     "Nothing was dispatched, so nothing ran and nothing was spent. Correct the "
@@ -2770,44 +2736,6 @@ _EXIT_REMEDY = (
     "The command ended with this exit code on a path that writes no receipt of "
     "its own. stderr of the invocation holds the cause."
 )
-
-
-#: A credential carried in the text: userinfo in a URL, a ``key=value`` pair whose
-#: key names a secret, or key material.
-_URL_USERINFO = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
-_SECRET_PAIR = re.compile(
-    r"(?P<key>(?:pass(?:word|wd)?|secret|(?:api[_-]?|access[_-]?|auth[_-]?)?"
-    r"(?:key|token))\s*=\s*)(?P<value>[^\s,;]+)",
-    re.IGNORECASE,
-)
-_KEY_MATERIAL = re.compile(
-    r"-----BEGIN[^-]*-----.*?(?:-----END[^-]*-----|$)", re.DOTALL
-)
-_REFUSAL_TEXT_LIMIT = 2000
-
-
-def _redact_refusal_text(text: str) -> str:
-    """Remove credentials from a refusal's text and keep every word of the cause.
-
-    :func:`~omnibase_infra.utils.util_error_sanitization.sanitize_error_string`
-    withholds a whole message when it contains any of a list of words, and one of
-    them is ``token``: the refusal ``--caller-lane 'two words' is not a lane
-    token`` came out as ``[REDACTED - potentially sensitive data]``, which is the
-    bare, unactionable receipt this module exists to remove. A refusal's message
-    is the flag and the rule it broke, so the credentials are taken out of it and
-    the rest is kept.
-    """
-    from omnibase_infra.utils.util_dlq_credential_redaction import (
-        redact_credential_value_patterns,
-    )
-
-    text = redact_credential_value_patterns(text, "[REDACTED]")
-    text = _KEY_MATERIAL.sub("[REDACTED key material]", text)
-    text = _URL_USERINFO.sub(r"\g<scheme>[REDACTED]@", text)
-    text = _SECRET_PAIR.sub(r"\g<key>[REDACTED]", text)
-    if len(text) > _REFUSAL_TEXT_LIMIT:
-        return text[:_REFUSAL_TEXT_LIMIT] + "... [truncated]"
-    return text
 
 
 def _invocation_identity(ctx: click.Context) -> tuple[uuid.UUID, uuid.UUID]:
@@ -2914,170 +2842,6 @@ def _result_only_requested(arguments: Sequence[str]) -> bool:
     return False
 
 
-@contextmanager
-def _capture_diagnostics(log_path: Path | None) -> Iterator[None]:
-    """Send everything this process writes to stdout and stderr to ``log_path``.
-
-    ``--result-only`` (OMN-21088) must leave the caller exactly one thing on
-    each stream, and the lines it suppresses come from everywhere: ``click.echo``,
-    ``logging``'s last-resort handler, ``warnings``, a library writing to
-    ``sys.stderr`` and a native library writing to file descriptor 2. So both
-    layers are redirected: the Python streams and the descriptors under them.
-    Both are restored on the way out, before the caller's own line is written.
-    ``None`` discards the output (no run directory could be made for it).
-    """
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.flush()
-        except (OSError, ValueError):
-            pass
-    with open(
-        log_path if log_path is not None else os.devnull,
-        "a",
-        encoding="utf-8",
-        errors="replace",
-        buffering=1,
-    ) as sink:
-        saved_streams = (sys.stdout, sys.stderr)
-        saved_descriptors: list[tuple[int, int]] = []
-        try:
-            for descriptor in (1, 2):
-                try:
-                    saved_descriptors.append((descriptor, os.dup(descriptor)))
-                except OSError:
-                    continue
-            for descriptor, _saved in saved_descriptors:
-                os.dup2(sink.fileno(), descriptor)
-            sys.stdout = sys.stderr = sink
-            yield
-        finally:
-            try:
-                sink.flush()
-            except (OSError, ValueError):
-                pass
-            sys.stdout, sys.stderr = saved_streams
-            for descriptor, saved in saved_descriptors:
-                os.dup2(saved, descriptor)
-                os.close(saved)
-
-
-def _last_diagnostic_failure(log_path: Path | None) -> str:
-    """The last failure sentence the suppressed diagnostics hold, or ``""``."""
-    if log_path is None or not log_path.is_file():
-        return ""
-    prefixes = ("onex delegate failed:", "receipt mode:", "onex delegate:")
-    for line in reversed(log_path.read_text(encoding="utf-8").splitlines()):
-        for prefix in prefixes:
-            if line.startswith(prefix):
-                return line[len(prefix) :].strip()
-    return ""
-
-
-def _result_only_failure(
-    run_dir: Path | None,
-    *,
-    exit_code: int,
-    detail: str,
-    default_cause: str = "delegate_failed",
-) -> str:
-    """The one stderr line for a run that did not answer (OMN-21088).
-
-    ``Error: <terminal cause>: <error_message> (receipt: <abs path>)``. The cause
-    and message come from the run's ``receipt.json``, which every ending of this
-    command writes; ``detail`` is what the failure itself said and stands in for
-    a receipt field that is empty. Everything is folded to one line and has its
-    credentials removed.
-    """
-    receipt_path = run_dir / "receipt.json" if run_dir is not None else None
-    receipt: dict[str, object] = {}
-    if receipt_path is not None and receipt_path.is_file():
-        try:
-            loaded = json.loads(receipt_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            loaded = None
-        if isinstance(loaded, dict):
-            receipt = loaded
-    refusal = receipt.get("refusal")
-    stage = refusal.get("stage") if isinstance(refusal, dict) else None
-    causes = [
-        receipt.get("terminal_failure_cause"),
-        stage,
-        receipt.get("terminal_class"),
-    ]
-    messages = [
-        # A refusal's failure_reason is its message plus the remedy; the line
-        # carries the message, and the remedy stays in the receipt.
-        refusal.get("message") if isinstance(refusal, dict) else None,
-        receipt.get("failure_reason"),
-        receipt.get("terminal_failure_reason"),
-        detail,
-    ]
-    if receipt.get("terminal_class") in _GENERIC_RECEIPT_CLASSES:
-        # A provisional or settled-by-the-CLI receipt says only that no terminal
-        # arrived; what the failure itself said is the better line.
-        causes.insert(0, default_cause if default_cause != "delegate_failed" else None)
-        messages.insert(0, detail)
-    cause = next(
-        (str(c).strip() for c in causes if isinstance(c, str) and c.strip()),
-        default_cause,
-    )
-    message = next(
-        (one_line(m) for m in messages if isinstance(m, str) and one_line(m)),
-        f"onex delegate exited with {exit_code}",
-    )
-    where = (
-        f"(receipt: {receipt_path.resolve()})"
-        if receipt_path is not None and receipt_path.is_file()
-        else "(receipt: none written)"
-    )
-    return f"Error: {cause}: {_redact_refusal_text(message)} {where}"
-
-
-def _emit_result_only(
-    run_dir: Path | None,
-    *,
-    exit_code: int,
-    detail: str,
-    default_cause: str = "delegate_failed",
-) -> int:
-    """Write the caller's one output and return the exit code (OMN-21088).
-
-    Success is ``result.txt`` (``result.response``) on stdout and nothing on
-    stderr; anything else is one ``Error:`` line on stderr and nothing on stdout.
-    The streams are the restored, real ones: this runs after the capture closes.
-    """
-    if exit_code == 0:
-        result_path = run_dir / "result.txt" if run_dir is not None else None
-        response = (
-            result_path.read_bytes().decode("utf-8")
-            if result_path is not None and result_path.is_file()
-            else ""
-        )
-        if response:
-            buffer = getattr(sys.stdout, "buffer", None)
-            if buffer is not None:
-                sys.stdout.flush()
-                buffer.write(response.encode("utf-8"))
-                buffer.flush()
-            else:
-                sys.stdout.write(response)
-                sys.stdout.flush()
-            return 0
-        failure = _result_only_failure(
-            run_dir,
-            exit_code=exit_code,
-            detail="the run produced no answer",
-            default_cause="empty_response",
-        )
-        exit_code = 1
-    else:
-        failure = _result_only_failure(
-            run_dir, exit_code=exit_code, detail=detail, default_cause=default_cause
-        )
-    click.echo(failure, err=True)
-    return exit_code
-
-
 class DelegateUnhandledError(Exception):
     """An error no check names, carried out of the ``--result-only`` capture."""
 
@@ -3152,7 +2916,7 @@ class DelegateCommand(click.Command):
                 # OMN-21088: Click would print its usage block and an Error line.
                 run_dir = self._run_dir(ctx, state_root)
                 raise click.exceptions.Exit(
-                    _emit_result_only(
+                    emit_result_only(
                         run_dir,
                         exit_code=exc.exit_code,
                         detail=_redact_refusal_text(exc.format_message()),
@@ -3168,16 +2932,25 @@ class DelegateCommand(click.Command):
         return (state_root / "runs" / str(run_id)).resolve()
 
     def invoke(self, ctx: click.Context) -> object:
-        if ctx.params.get("result_only"):
-            return self._invoke_result_only(ctx)
-        return self._invoke_filed(ctx, quiet=False)
+        params = ctx.params
+        if params.get("result_only"):
+            return self._invoke_captured(ctx, for_person=False)
+        if params.get("verbose", True) or params.get("force_json"):
+            return self._invoke_filed(ctx, quiet=False)
+        # OMN-26620 AC50: a person gets the answer and one line; the rest of
+        # what the run prints goes to its diagnostics log.
+        explicit = params.get("state_root")
+        if funnel_state_root(Path(explicit) if explicit else None, quiet=True) is None:
+            # No run directory can hold the log, so nothing is held back.
+            return self._invoke_filed(ctx, quiet=False)
+        return self._invoke_captured(ctx, for_person=True)
 
-    def _invoke_result_only(self, ctx: click.Context) -> object:
+    def _invoke_captured(self, ctx: click.Context, *, for_person: bool) -> object:
         """Run the command with its output held back, then say only the result.
 
         Everything the run prints goes to ``runs/<run_id>/diagnostics.log``. What
-        the caller sees is decided afterwards, from the files the run wrote:
-        the answer on success, one ``Error:`` line on any failure (OMN-21088).
+        the caller sees is decided afterwards, from the files the
+        run wrote (OMN-21088, OMN-26620).
         """
         explicit = ctx.params.get("state_root")
         state_root = funnel_state_root(
@@ -3194,8 +2967,14 @@ class DelegateCommand(click.Command):
         exit_code = 0
         detail = ""
         cause = "delegate_failed"
+        refused = False
+        spinner = (
+            DelegateSpinner.for_streams(sys.stdout, sys.stderr)
+            if for_person
+            else DelegateSpinner(None)
+        )
         try:
-            with _capture_diagnostics(log_path):
+            with spinner, capture_diagnostics(log_path):
                 try:
                     self._invoke_filed(ctx, quiet=True)
                 except click.exceptions.Exit as exc:
@@ -3209,6 +2988,7 @@ class DelegateCommand(click.Command):
                 except click.ClickException as exc:
                     exit_code = exc.exit_code
                     detail = _redact_refusal_text(exc.format_message())
+                    refused = True
                 except (click.exceptions.Abort, KeyboardInterrupt):
                     exit_code = 130
                     detail = "interrupted"
@@ -3223,10 +3003,20 @@ class DelegateCommand(click.Command):
             cause = "unhandled_error"
             detail = str(failure)
         if exit_code != 0 and not detail:
-            detail = _last_diagnostic_failure(log_path)
-        final_code = _emit_result_only(
-            run_dir, exit_code=exit_code, detail=detail, default_cause=cause
-        )
+            detail = last_diagnostic_failure(log_path)
+        if for_person:
+            final_code = emit_for_person(
+                run_dir,
+                exit_code=exit_code,
+                detail=detail,
+                default_cause=cause,
+                envelope=ctx.meta.get(ENVELOPE_META_KEY),
+                refused=refused,
+            )
+        else:
+            final_code = emit_result_only(
+                run_dir, exit_code=exit_code, detail=detail, default_cause=cause
+            )
         raise click.exceptions.Exit(final_code)
 
     def _invoke_filed(self, ctx: click.Context, *, quiet: bool) -> object:
@@ -3528,7 +3318,10 @@ class DelegateCommand(click.Command):
     "-v",
     is_flag=True,
     default=False,
-    help="Capture DEBUG-level logging (still routed to the capture file).",
+    help=(
+        "Also show the diagnostics, the artifacts line and the typed cause of a "
+        "failure, and capture DEBUG-level logging."
+    ),
 )
 @click.option(
     "--emit-socket",
@@ -3754,13 +3547,14 @@ def delegate_command(
 ) -> None:
     """Delegate PROMPT to a local LLM and print the result.
 
-    Default stdout is the plain answer followed by the artifacts line, including
-    when redirected to a file or pipe (OMN-20124). Diagnostics and the one-line
-    summary (model, cost, run id, full receipt path) go to stderr. On failure,
-    stderr names the typed cause, reason and error_message on a plain line.
-    ``--json`` prints the full typed receipt as one stdout line for programs;
-    failures still have a plain stderr line before the JSON. ``--human`` selects
-    the default form explicitly. Exits non-zero on failure in every form.
+    By default stdout is the answer, including when redirected to a file or pipe,
+    and stderr is one line with the model, time, cost and savings; a failure is
+    one line saying what failed and the fix. Diagnostics go to
+    runs/<run_id>/diagnostics.log. On a terminal a spinner shows the elapsed time.
+    ``--verbose`` also shows the diagnostics, the artifacts line, the run id,
+    receipt path and a failure's typed cause. ``--json`` prints the full typed
+    receipt as one stdout line for programs, with the diagnostics on stderr.
+    ``--human`` selects the default form. Exits non-zero on failure in every form.
     RuntimeLocal logs go to a capture file and the artifact store.
 
     State root (OMN-19232): runs/<run_id>/{result.txt,receipt.json,run.json}
@@ -3768,8 +3562,8 @@ def delegate_command(
     then the ONEX_STATE_DIR environment variable (absolute), then the home
     default ~/.onex_state. It is never the working directory, so the same
     receipt is found at the same place from any cwd. The resolved absolute
-    root is printed as state_root= on the "delegate artifacts" line and
-    recorded as state_root in run.json.
+    root is printed as state_root= on the "delegate artifacts" line (--verbose
+    or --json) and recorded as state_root in run.json.
 
     Known failure class, handler-budget timeout (OMN-18838): a receipt whose
     error reads "delegation exceeded the handler execution budget of Ns and

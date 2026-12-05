@@ -263,8 +263,10 @@ class TestSuccess:
             catch_exceptions=False,
         )
         assert result.exit_code == 0
-        assert "task class:" in result.stderr
-        assert not (_only_run_dir(tmp_path) / "diagnostics.log").exists()
+        # OMN-26620 AC50: the default form also keeps diagnostics in the log.
+        assert "task class:" not in result.stderr
+        log = _only_run_dir(tmp_path) / "diagnostics.log"
+        assert "task class:" in log.read_text(encoding="utf-8")
 
     def test_the_streams_are_restored_afterwards(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
