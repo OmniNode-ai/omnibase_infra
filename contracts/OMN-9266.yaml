@@ -24,6 +24,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "Deploy validation plan for runtime health response shape model; no live runtime restart was performed in this PR."
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy: after merge, verify docker exec omninode-runtime python -c 'from omnibase_infra.runtime.models import ModelRuntimeAggregateHealth; print(ModelRuntimeAggregateHealth.__name__)'"

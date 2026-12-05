@@ -26,6 +26,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "Post-merge deploy proof verifies the runtime container carries a non-unknown RUNTIME_SOURCE_HASH."
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy: after merge and authorized runtime rollout, run docker exec omnibase-runtime printenv RUNTIME_SOURCE_HASH | grep -qv '^unknown$'"

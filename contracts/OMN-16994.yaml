@@ -37,6 +37,7 @@ dod_evidence:
     description: >-
       Live probe of the deployed runtime health payload on a governed lane. This change is inert until a runtime container carrying it is deployed; the probe is the deploy-time proof that the new counts and dimensions render.
     source: generated
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-

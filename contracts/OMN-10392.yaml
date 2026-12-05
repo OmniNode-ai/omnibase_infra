@@ -47,6 +47,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "deploy gate evidence: post-merge runtime validation is required before claiming live kafka replay compute availability; no pre-merge live deploy is claimed."
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c \"from omnibase_infra.nodes.node_kafka_replay_compute import NodeKafkaReplayCompute; print('deploy smoke ok', NodeKafkaReplayCompute.__name__)\" && uv run pytest tests/unit/nodes/node_kafka_replay_compute/test_contract_loads.py tests/integration/nodes/node_kafka_replay_compute/test_replay_against_isolated_cluster.py -q"

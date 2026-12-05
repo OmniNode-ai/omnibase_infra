@@ -41,6 +41,7 @@ dod_evidence:
   - id: dod-deploy-proof
     description: "Overlay runtime APIs importable from omninode-runtime container after deploy."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-

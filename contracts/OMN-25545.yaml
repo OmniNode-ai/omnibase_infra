@@ -58,7 +58,7 @@ dod_evidence:
   - id: dod-omn25545-deploy-ingest-smoke
     description: Run the HTTPS transport vector tests in an isolated Python 3.12 container using the checkout and frozen dependencies.
     source: manual
-    execution_scope: hosted_and_local
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-

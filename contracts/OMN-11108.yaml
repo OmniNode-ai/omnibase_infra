@@ -38,6 +38,7 @@ dod_evidence:
     description: >-
       Deploy validation: overlay infrastructure modules importable from the omninode-runtime image after deploy of PR #1623. Canonical OCC receipt at drift/dod_receipts/OMN-11108/dod-overlay-runtime-deploy in OCC#1079.
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: >-

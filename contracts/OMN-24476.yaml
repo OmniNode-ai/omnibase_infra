@@ -42,6 +42,7 @@ dod_evidence:
     source: manual
     binds_ac:
       - AC2
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: grep -qE '^DEV_RUNTIME_MAIN_RETIRED_SERVICES=.*onex-api,cloud-migration-files,cloud-migration$' docker/runtime-policy.env

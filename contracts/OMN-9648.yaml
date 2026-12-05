@@ -26,6 +26,7 @@ dod_evidence:
   - id: dod-deploy
     description: "Deploy gate evidence: stability runtime hotfix was deployed and validated on .201."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "deploy: docker exec omninode-stability-test-runtime python -c 'from omnibase_infra.services.service_runtime_health_monitor import ServiceRuntimeHealthMonitor; print(ServiceRuntimeHealthMonitor.__name__)'"

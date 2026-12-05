@@ -26,6 +26,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "Post-merge deploy/readiness smoke plan only; this PR does not deploy, restart runtime, or mutate .201"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c \"from omnibase_infra.runtime.config_discovery.config_prefetcher import ConfigPrefetcher; assert hasattr(ConfigPrefetcher, 'prefetch_for_contracts')\""

@@ -25,6 +25,7 @@ dod_evidence:
       MANDATORY EMPIRICAL COLD-APPLY PROOF (shared with the omnimarket PR): a scratch throwaway Postgres 16 with a cold omnidash_analytics DB applied node_projection_delegation 0007..0019 in lexical order with psql -v ON_ERROR_STOP=1 -f (exact runner semantics). All 14 applied clean, including the previously-failing 0016_delegation_quality_bar_evidence and 0017/0018/0019. Full log: .onex_state/runtime-e2e-2026-06-21/02-dev-deploy/60-cold-apply-proof.log
 
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: >

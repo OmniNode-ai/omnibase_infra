@@ -28,6 +28,7 @@ dod_evidence:
   - id: dod-003
     description: Runtime deploy verifies dispatch resolver routes AGENT invocations to remote agent effect
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'docker exec omninode-runtime python -c "from omnibase_infra.nodes.node_delegation_orchestrator.dispatch_resolver import resolve_effect_topic; from omnibase_core.enums.enum_invocation_kind import EnumInvocationKind; assert resolve_effect_topic(EnumInvocationKind.AGENT)"'

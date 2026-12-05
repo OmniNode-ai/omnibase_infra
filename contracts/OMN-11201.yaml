@@ -23,6 +23,7 @@ dod_evidence:
       Deploy: after merging, run migration 078 on 192.168.86.201 and verify the data_provenance column exists on all three projection tables.
 
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy: docker exec omninode-postgres psql -U omnibase -d omnibase_infra -c \"SELECT table_name, column_name FROM information_schema.columns WHERE column_name='data_provenance' AND table_name IN ('contracts','topics','registration_projections') ORDER BY table_name\""

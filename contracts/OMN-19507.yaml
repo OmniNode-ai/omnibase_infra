@@ -59,6 +59,7 @@ dod_evidence:
       Hosted-runner deploy probe runs this checkout's hook bind-mounted into a disposable Linux container with separate home and workspace df readings. Require exit 1 and RUNNER-DISK-ADMISSION naming _work before checkout. Fails on the original hook; requires no private host, credentials or disk exhaustion. Live refusal and receipt observations remain separate post-merge evidence.
     source: manual
     binds_ac: [AC1]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |-

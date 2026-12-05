@@ -36,6 +36,7 @@ dod_evidence:
   - id: dod-002
     description: Stability overlay compose config renders successfully
     source: generated
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'env POSTGRES_PASSWORD=test VALKEY_PASSWORD=test LINEAR_API_KEY=test-linear-api-key ONEX_REGISTRATION_AUTO_ACK=true ONEX_SERVICE_CLIENT_SECRET=test-service-secret LLM_CODER_URL=http://llm-coder.test:8000 LLM_CODER_FAST_URL=http://llm-coder-fast.test:8001 LLM_EMBEDDING_URL=http://llm-embed.test:8100 LLM_DEEPSEEK_R1_URL=http://llm-r1.test:8101 docker compose -f docker/docker-compose.infra.yml -f docker/docker-compose.stability-test.yml --profile runtime config --quiet'
@@ -54,6 +55,7 @@ dod_evidence:
   - id: dod-deploy
     description: Post-deploy stability runtime smoke validates the stability-test lane identity
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'docker exec ${STABILITY_RUNTIME_CONTAINER:-omninode-stability-test-runtime} printenv ONEX_ENVIRONMENT'

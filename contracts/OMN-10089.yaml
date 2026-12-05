@@ -36,6 +36,7 @@ dod_evidence:
   - id: "dod-003"
     description: "Runtime deploy validates Keycloak health after merge"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy omnibase_infra after merge, then verify docker compose keycloak reaches healthy via the management-port readiness healthcheck"

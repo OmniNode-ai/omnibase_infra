@@ -17,6 +17,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "CI-only hardening; no live deploy, restart, broker topic, container image, or runtime mutation is required."
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "echo 'deploy-gate: OMN-11161 is CI-only type-safety gate hardening; no docker exec, rpk topic produce, live deploy, restart, or runtime mutation required before merge'"

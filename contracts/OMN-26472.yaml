@@ -82,6 +82,7 @@ dod_evidence:
     description: "Hosted-runner deploy probe over docker: with a reachable docker daemon, the real forward-migration runner runs in the runner image against a scratch Postgres holding omninode_cloud, and the gateway-lane compose render and the dev and stability overlays are read. The seam adds the column and index only when the indicator is set to a gateway lane value, skips by name otherwise, and leaves seeded key rows unchanged. The omni-201 column and key-list reads are post-merge readbacks listed in the PR body."
     source: manual
     binds_ac: [AC3]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: docker info --format '{{.ServerVersion}}' && uv run --frozen pytest tests/integration/migrations/test_tenant_api_keys_expiry_runner_omn26472.py tests/scripts/test_node_migration_fence_parity.py -k "expiry or gateway" -q --no-cov

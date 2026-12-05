@@ -40,6 +40,7 @@ dod_evidence:
   - id: dod-004
     description: deploy-compatible — no migration required, no new topics, pure DI wiring ships with next runtime deploy
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'deploy: pure DI wiring — no DB migration, no new Kafka topics; ships automatically on next docker exec onex-runtime deploy'

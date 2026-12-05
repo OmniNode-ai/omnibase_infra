@@ -27,6 +27,7 @@ dod_evidence:
   - id: dod-deploy-proof
     description: "Post-merge deploy proof: rpk topic consume on the infra terminal completed topic returns exactly one terminal envelope (the ModelDelegationResult) for a fresh smoke correlation, with zero intermediate intent payloads."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-

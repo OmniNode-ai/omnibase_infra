@@ -29,6 +29,7 @@ dod_evidence:
   - id: dod-002
     description: Deploy smoke — OMNIDASH_ANALYTICS_DB_URL resolves in the running runtime container
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "docker exec omninode-runtime sh -lc 'test -n \"${OMNIDASH_ANALYTICS_DB_URL:-}\"'"

@@ -33,6 +33,7 @@ dod_evidence:
       Live proof against the dev-lane broker (192.168.86.201, project omnibase-infra): the new discovery resolves all 7 contract-declared subscribe_topics from the real per-topic split-groups (479 live consumer groups on the broker; zero declared topics missing), and check_subscriptions returns 7/7 PASS even with the stale runtime_config EXACT identity that previously produced the false 7/7-missing FAIL.
     source: "manual"
     status: "verified"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec omnibase-infra-redpanda rpk group list | grep -c node_registration_orchestrator"

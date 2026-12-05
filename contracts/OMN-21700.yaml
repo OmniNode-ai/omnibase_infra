@@ -112,6 +112,7 @@ dod_evidence:
     description: >-
       Hosted-runner deployment smoke check: mount this checkout read-only in an isolated Python container, install its locked runtime (the full bookworm image carries the git that the omnibase-core git source needs; the slim image has none), and dispatch validation requests through MessageDispatchEngine. The assertions fail when ledger envelope identity or per-message executor correlation is lost. No shared runtime container is used.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-

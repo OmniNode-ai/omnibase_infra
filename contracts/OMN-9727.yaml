@@ -48,6 +48,7 @@ dod_evidence:
   - id: dod-004
     description: Runtime deploy verifies exact consumer group topic coverage
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'deploy omninode-runtime and runtime-effects after merge; docker exec omnibase-infra-redpanda rpk group list; verify expected group IDs end with .__t.<topic>'

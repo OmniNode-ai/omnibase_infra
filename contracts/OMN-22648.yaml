@@ -34,6 +34,7 @@ dod_evidence:
   - id: dod-omn22648-postgres-0065-readback
     description: On an isolated PostgreSQL 16 container, apply every vendored node_projection_delegation migration before 0065 in the order of their ledger names, as the forward runner does (0031, the fenced tenant_id conversion, excluded as omnimarket's own test does; the roles the grants name and the omninode_internal schema that flat 098 provisions are created first), insert 300 failed rows with distinct details for one tenant, and show the 0045 view lists all 300 categories (the control). Apply the vendored 0065 and assert the list holds 51 entries, none longer than 120 characters, the last one the folded family, counts summing to the 300 failed rows, and the view still security_invoker. Readiness is checked over TCP. No credentials or remote database are used.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |

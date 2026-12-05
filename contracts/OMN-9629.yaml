@@ -29,6 +29,7 @@ dod_evidence:
   - id: dod-003
     description: Runtime deploy validates invocation and lifecycle topics after merge
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'rpk topic produce onex.cmd.omnibase-infra.invocation.v1 after deploy validation'

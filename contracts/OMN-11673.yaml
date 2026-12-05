@@ -66,6 +66,7 @@ dod_evidence:
   - id: "dod-compose-dev"
     description: "Dev runtime compose config renders with contract-owned policy env"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: >-
@@ -73,6 +74,7 @@ dod_evidence:
   - id: "dod-compose-stability"
     description: "Stability runtime compose config renders with contract-owned policy env"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: >-
@@ -80,6 +82,7 @@ dod_evidence:
   - id: "dod-compose-prod"
     description: "Production runtime compose config renders with contract-owned policy env"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: >-

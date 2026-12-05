@@ -18,6 +18,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "No runtime deploy or restart is required for CI gate hardening and contract metadata cleanup."
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "echo 'deploy-gate: OMN-10972 PR #1648 changes CI/workflow enforcement and contract dependency metadata only; no docker exec, rpk topic produce, live deploy, restart, or runtime mutation required before merge'"

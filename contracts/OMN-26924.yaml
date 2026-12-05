@@ -43,6 +43,7 @@ dod_evidence:
     description: Docker's own render of the stability lane's host-broker layer reads the broker memory budget as 4G; it reads 12G on the base commit.
     source: manual
     binds_ac: [AC2]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: env STABILITY_TEST_REDPANDA_ADVERTISED_KAFKA_ADDR=internal://redpanda:9092 STABILITY_TEST_REDPANDA_ADVERTISED_PANDAPROXY_ADDR=internal://redpanda:8082 docker compose -f $(ls docker/docker-compose.stab*-host-broker.yml) config | grep -A1 -e '--memory' | grep -q -e '- 4G'

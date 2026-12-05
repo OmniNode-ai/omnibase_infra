@@ -53,6 +53,7 @@ dod_evidence:
   - id: dod-deploy-overlay-bind-readback
     description: 'Run three isolated, network-disabled Python containers with the overlay binds taken from the layered infra and prod compose render. Each reads the neutral overlay bytes at BIFROST_LANE_OVERLAY_PATH and refuses a writable bind. No production service is started; this checks the live mount, not full runtime boot.'
     source: generated
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |

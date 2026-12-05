@@ -41,6 +41,7 @@ dod_evidence:
     description: >-
       Deploy compatibility probe: the checked-out Kafka bus runs against a disposable Redpanda broker on the verifier's Docker engine. The two fencing tests require InfraProducerFencedError and use independent read_committed consumers to reject fenced or aborted records, with a read_uncommitted positive control for the aborted in-flight record. The probe exercises the source under verification rather than reading a moving branch.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "docker info --format '{{.ServerVersion}}' && env PYTHONDONTWRITEBYTECODE=1 COMPOSE_PROJECT_NAME=omn21228-transactional-proof uv run --frozen pytest tests/integration/event_bus/test_transactional_publish.py -q --no-cov"

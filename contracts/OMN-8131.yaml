@@ -19,6 +19,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "Post-merge deploy smoke verifies savings estimator Kafka consumption"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy omnibase_infra after merge, then rpk topic produce onex.evt.omniclaude.session-outcome.v1 with a synthetic session and verify onex.evt.omnibase-infra.savings-estimated.v1 receives the savings estimate"

@@ -31,6 +31,7 @@ dod_evidence:
   - id: "dod-002"
     description: "Post-merge deploy smoke plan for dispatch outcome savings subscription"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c \"from omnibase_infra.services.observability.savings_estimation.config import ConfigSavingsEstimation; from omnibase_infra.topics import topic_keys; from omnibase_infra.topics.service_topic_registry import ServiceTopicRegistry; reg=ServiceTopicRegistry.from_defaults(); topic=reg.resolve(topic_keys.DISPATCH_OUTCOME_EVALUATED); cfg=ConfigSavingsEstimation(); assert topic in cfg.consumed_topics; print('deploy smoke ok', topic)\""

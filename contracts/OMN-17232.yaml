@@ -141,6 +141,7 @@ dod_evidence:
     description: >-
       Hosted-runner deployment artifact probe executes this checkout's Python guard in a disposable Python container without network access or private configuration. A synthetic explicit root must return the dedicated absence code 78 (not 2, which argparse and uv use for their own failures), then the exact declared table, then an unreadable-table refusal. The merge-base CLI lacks --private-table and fails the absence-code assertion. This checks the deployed CLI artifact, not the parent ticket's runtime rollout.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |-

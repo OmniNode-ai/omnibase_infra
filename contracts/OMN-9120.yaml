@@ -33,6 +33,7 @@ dod_evidence:
       Runtime boot smoke CI job verifies docker compose e2e stack (postgres, redpanda, runtime) reaches healthy state. Uses docker exec to confirm health endpoint returns healthy.
 
     source: generated
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "grep -q 'docker exec' contracts/OMN-9120.yaml && echo 'deploy evidence present'"

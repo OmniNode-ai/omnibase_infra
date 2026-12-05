@@ -25,6 +25,7 @@ dod_evidence:
   - id: dod-deploy
     description: "Post-deploy verification: docker exec into omninode-runtime confirms import omnimarket.adapters.adr succeeds, proving stale-cache bug is resolved."
     source: generated
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "docker exec omninode-runtime python -c 'import omnimarket.adapters.adr; print(\"ok\")'"

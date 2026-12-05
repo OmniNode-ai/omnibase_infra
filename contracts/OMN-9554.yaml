@@ -26,6 +26,7 @@ dod_evidence:
   - id: dod-deploy
     description: "deploy gate evidence: PR body records post-merge runtime validation; pre-merge live RestartCount proof is not claimed."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "deploy: docker exec omninode-runtime python - <<'PY'\nimport os\nprint(os.environ.get('RUNTIME_HEALTH_BOOT_GRACE_SECONDS', '120'))\nPY"

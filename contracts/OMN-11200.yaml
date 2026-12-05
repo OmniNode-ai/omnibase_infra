@@ -23,6 +23,7 @@ dod_evidence:
       Runtime deploy: after merging, rebuild omninode-runtime image on 192.168.86.201. ServiceFreshnessMonitor imports cleanly and freshness topics resolve.
 
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy: docker exec omninode-runtime python -c 'from omnibase_infra.runtime.freshness_monitor import ServiceFreshnessMonitor; print(\"freshness monitor available\")'"

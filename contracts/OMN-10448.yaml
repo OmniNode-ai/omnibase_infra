@@ -49,6 +49,7 @@ dod_evidence:
   - id: dod-004
     description: Runtime effects deploy smoke validates plugin dispatcher deferral after merge
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'docker exec omninode-runtime-effects python -c "from omnibase_infra.nodes.node_registration_orchestrator.plugin import ServiceRegistration; assert ServiceRegistration().plugin_id == ''registration''"'

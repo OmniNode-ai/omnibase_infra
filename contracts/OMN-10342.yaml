@@ -41,6 +41,7 @@ dod_evidence:
   - id: "dod-003"
     description: "Post-merge deploy smoke plan for cost snapshot handlers"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c \"from omnibase_infra.nodes.node_projection_cost_summary.handlers.handler_projection_cost_summary import HandlerProjectionCostSummary; from omnibase_infra.nodes.node_projection_cost_by_repo.handlers.handler_projection_cost_by_repo import HandlerProjectionCostByRepo; from omnibase_infra.nodes.node_projection_cost_token_usage.handlers.handler_projection_cost_token_usage import HandlerProjectionCostTokenUsage; print('deploy smoke ok', HandlerProjectionCostSummary.__name__, HandlerProjectionCostByRepo.__name__, HandlerProjectionCostTokenUsage.__name__)\""

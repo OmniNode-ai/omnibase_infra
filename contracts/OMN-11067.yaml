@@ -27,12 +27,14 @@ dod_evidence:
   - id: dod-compose-render
     description: "Rendered stability compose uses runtime-owned tmpfs for the socket path."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "POSTGRES_PASSWORD=postgres LINEAR_API_KEY=dummy docker compose --profile runtime -f docker/docker-compose.infra.yml -f docker/docker-compose.stability-test.yml config --format json | jq -e '.services[\"omninode-runtime\"] as $s | (($s.tmpfs // []) | index(\"/run/onex-runtime:uid=1000,gid=1000,mode=0770\") != null) and ((((($s.volumes // []) | map(tostring) | join(\"\\n\")) | contains(\"/run/onex-runtime\")) | not))' >/dev/null"
   - id: dod-deploy-proof
     description: "Post-merge deploy proof must show local ingress running and the OmniMarket Pattern B topic accepting commands."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-

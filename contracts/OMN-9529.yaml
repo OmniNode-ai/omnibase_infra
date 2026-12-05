@@ -33,6 +33,7 @@ dod_evidence:
       Comment-only change — no env vars added, removed, or modified. No runtime restart required. Compose files validated by Compose Required-Env Coverage CI gate.
 
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "deploy: comment-only cleanup, no runtime behavior change; docker compose files validated by Compose Required-Env Coverage CI gate"

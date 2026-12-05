@@ -31,6 +31,7 @@ dod_evidence:
   - id: "dod-002"
     description: "Post-merge deploy smoke plan for savings summary handler"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c \"from omnibase_infra.services.cost_api.handlers import fetch_savings_summary; print('deploy smoke ok', fetch_savings_summary.__name__)\""

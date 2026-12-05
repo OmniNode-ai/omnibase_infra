@@ -45,6 +45,7 @@ dod_evidence:
   - id: dod-004
     description: Deployed runtime reflects workspace-local .onex_state defaults (deploy evidence)
     source: generated
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'docker exec omninode-runtime python -c "from omnibase_infra.adapters.project_tracker.local_stub_project_tracker import LocalStubProjectTracker; t = LocalStubProjectTracker(); assert str(t._state_root).startswith(''.onex_state''), f\"Expected workspace-local default, got {t._state_root}\""'

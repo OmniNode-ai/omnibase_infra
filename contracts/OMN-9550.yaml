@@ -38,6 +38,7 @@ dod_evidence:
   - id: dod-003
     description: Runtime deploy verifies deferred auto-wiring subscription support
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'docker exec omninode-runtime python -c "from omnibase_infra.runtime.auto_wiring.handler_wiring import subscribe_wired_contract_topics; assert callable(subscribe_wired_contract_topics)"'

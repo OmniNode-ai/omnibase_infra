@@ -47,6 +47,7 @@ dod_evidence:
     binds_ac:
       - AC3
       - AC4
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: PROBE='import yaml, pathlib; from omnibase_infra.nodes.node_placement_runtime_effect.registry.registry_infra_placement_runtime import RegistryInfraPlacementRuntime as R; import omnibase_infra.nodes.node_placement_runtime_effect as n; c = yaml.safe_load((pathlib.Path(n.__file__).parent / "contract.yaml").read_text()); assert {R.settings_from_contract(c, p).ttl_s for p in ("inmemory", "redpanda")} == {4, 6}'; if docker inspect ${RUNTIME_CONTAINER:-omninode-runtime} >/dev/null 2>&1; then docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c "$PROBE"; else env PYTHONDONTWRITEBYTECODE=1 uv run --frozen python -c "$PROBE"; fi

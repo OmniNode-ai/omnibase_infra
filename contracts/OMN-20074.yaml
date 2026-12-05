@@ -341,6 +341,7 @@ dod_evidence:
     description: >-
       Deploy probe: the pinned Python image lists the committed cli package and finds no cli_occ module. A tree that restores the module fails this check at the mount.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-

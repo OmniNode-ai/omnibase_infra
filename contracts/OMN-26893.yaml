@@ -37,6 +37,7 @@ dod_evidence:
     description: >-
       Docker renders the h051 merge-queue compose without interpolation and the output names the per-runner uv cache volume; at the merge base, where the cache sits in the tmpfs workspace, the grep finds nothing.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config --no-interpolate | grep -q hp051-ci-mq-runner-1-uv-cache

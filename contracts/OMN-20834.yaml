@@ -32,6 +32,7 @@ dod_evidence:
   - id: dod-omn20834-postgres-null-readback
     description: Apply the shipped generation migrations on an isolated PostgreSQL 16 container, then assert that unpriced and omitted costs are NULL while existing zero and priced costs retain their values. Readiness is checked over TCP so the image's socket-only init server cannot answer, and a server that never answers fails the run. The hosted runner needs Docker only; no lane credentials or remote database is used.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |

@@ -36,6 +36,7 @@ dod_evidence:
   - id: dod-003
     description: Runtime effects service redeployed after async pre-resolution fix merged
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'docker exec omninode-runtime-effects python -c "from omnibase_infra.runtime.auto_wiring.handler_wiring import wire_from_manifest; print(\"async pre-resolution active\")"'

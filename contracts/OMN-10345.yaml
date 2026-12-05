@@ -44,6 +44,7 @@ dod_evidence:
   - id: "dod-004"
     description: "Isolated .201 stability lane Redpanda deploy proof"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec omnibase-infra-stability-test-redpanda rpk cluster config get topic_partitions_per_shard && docker exec omnibase-infra-stability-test-redpanda rpk cluster config get topic_memory_per_partition"

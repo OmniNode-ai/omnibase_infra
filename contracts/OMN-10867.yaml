@@ -32,6 +32,7 @@ dod_evidence:
       Deploy verification: contract.yaml changes are schema-only — no migration, no topology change. The write_effect node was previously skipped (not wired); adding event_bus.subscribe_topics causes it to be wired on next runtime restart. Runtime restart on .201 is the only required deploy step.
 
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy: ssh jonah@192.168.86.201 'docker restart omninode-runtime-effects'"

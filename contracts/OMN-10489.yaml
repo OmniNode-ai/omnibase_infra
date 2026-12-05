@@ -27,6 +27,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "Post-merge runtime smoke plan only; this PR has not deployed, restarted runtime, or mutated .201"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -m omnibase_infra.nodes.node_llm_inference_effect.handlers.handler_llm_openai_compatible --help"

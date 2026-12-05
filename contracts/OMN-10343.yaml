@@ -30,6 +30,7 @@ dod_evidence:
   - id: "dod-002"
     description: "Post-merge deploy smoke plan for runner usage effect"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c \"from omnibase_infra.nodes.node_runner_usage_effect import HandlerRunnerUsageSavings; print('deploy smoke ok', HandlerRunnerUsageSavings.__name__)\""

@@ -43,6 +43,7 @@ dod_evidence:
   - id: "dod-post-merge-deploy-validation"
     description: "Runtime healthcheck rollout requires normal post-merge deploy validation before claiming live runtime health"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: >-

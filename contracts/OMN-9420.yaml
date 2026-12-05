@@ -36,6 +36,7 @@ dod_evidence:
   - id: dod-003
     description: Runtime deploy propagates consumer-group ownership fix (deploy evidence)
     source: generated
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'docker exec omninode-runtime python -c "from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka; assert hasattr(EventBusKafka, ''_group_consumers'')"'

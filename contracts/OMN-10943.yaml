@@ -63,6 +63,7 @@ dod_evidence:
   - id: "dod-runtime-env-contract"
     description: "Runtime compose and catalog declare LLM endpoint transport security settings as required instead of failing later inside the HTTP transport"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: >-

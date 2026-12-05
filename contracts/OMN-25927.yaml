@@ -50,6 +50,7 @@ dod_evidence:
     description: The stability lane's composed deploy declares the SASL flip one-shot; the render lists it at the head and not at the base.
     source: manual
     binds_ac: [AC2]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: bash -o pipefail -c 'docker compose -f docker/docker-compose.infra.yml -f docker/docker-compose.stability-t*.yml config --no-interpolate --services | grep -qx redpanda-sasl-enable'

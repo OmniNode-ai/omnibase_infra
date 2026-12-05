@@ -43,6 +43,7 @@ dod_evidence:
     description: >-
       deploy check for the docker/Dockerfile.principal-issuer change, runnable on the hosted runner with no lab route, broker or credentials: builds the issuer image from the checkout and reads the h105 derived grant file inside it; fails at the merge base, whose image does not copy the file. It shows the image carries the grant the dev bus applies; the parity read in AC2 itself is read after the dev bus applies the grant and is not claimed here.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |-
@@ -63,6 +64,7 @@ dod_evidence:
     description: >-
       deploy check for the h105 derived grant file in the issuer image, runnable on the hosted runner with no lab route, broker or credentials: builds the issuer image from the checkout and reads the h105 derived grant file inside it; the only WRITE row is on the github-repo-write-requested topic. It fails at the merge base, whose file holds no WRITE row. It shows the image carries the grant; the live ACL is applied separately with apply-grants --scoped-only and is not claimed here.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |-

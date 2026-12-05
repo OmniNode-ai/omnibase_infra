@@ -46,6 +46,7 @@ dod_evidence:
   - id: "dod-compose-connected-advertise"
     description: "Stability compose render requires and advertises the connected-network broker host"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: >-

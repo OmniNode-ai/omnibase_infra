@@ -17,6 +17,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "CI-only migration boundary gate hardening; no live deploy, restart, broker topic, container image, or runtime mutation is required."
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "echo 'deploy-gate: OMN-11163 is CI-only migration conflict gate hardening; no docker exec, rpk topic produce, live deploy, restart, or runtime mutation required before merge'"

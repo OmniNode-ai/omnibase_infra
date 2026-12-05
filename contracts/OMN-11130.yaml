@@ -27,12 +27,14 @@ dod_evidence:
   - id: dod-compose-config
     description: "Docker compose config validates with the protected runtime env file loaded."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "docker compose -f docker/docker-compose.generated.yml config --quiet"
   - id: dod-deploy-gate
     description: "Deployable runtime change — rolling rebuild/recreate of omninode-runtime and runtime-effects is required so the final image contains gh and the containers receive GH_TOKEN."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "deploy: docker exec omninode-runtime gh auth status && runtime broker pr_lifecycle_orchestrator inventory reports open PRs"

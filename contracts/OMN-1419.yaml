@@ -36,6 +36,7 @@ dod_evidence:
   - id: dod-003
     description: Runtime deploy propagates MCP multi-key auth (deploy evidence)
     source: generated
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: 'docker exec omninode-runtime python -c "from omnibase_infra.handlers.mcp.transport_streamable_http import MCPAuthMiddleware; app = lambda *args, **kwargs: None; middleware = MCPAuthMiddleware(app, (''probe'',)); assert hasattr(middleware, ''_api_keys'')"'

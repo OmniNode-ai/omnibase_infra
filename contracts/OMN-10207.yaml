@@ -38,12 +38,14 @@ dod_evidence:
   - id: dod-compose-config
     description: "Stability compose render includes the runtime-owned local runtime socket tmpfs on the main runtime service."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "POSTGRES_PASSWORD=postgres LINEAR_API_KEY=dummy docker compose --profile runtime -f docker/docker-compose.infra.yml -f docker/docker-compose.stability-test.yml config"
   - id: dod-deploy-proof
     description: "Post-deploy live proof must show the stability runtime socket ingress running and the OmniMarket Pattern B topic accepting commands."
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-

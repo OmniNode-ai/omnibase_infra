@@ -36,6 +36,7 @@ dod_evidence:
   - id: dod-omn19448-postgres-0064-readback
     description: On an isolated PostgreSQL 16 container, apply the vendored 0049 to a minimal delegation_events table, show experiment is refused, apply the vendored 0064, then assert experiment is accepted, an unknown value is still refused, existing real and fixture rows are kept and the check stays NOT VALID. Readiness is checked over TCP. At the merge base 0064 is absent and the probe fails. The hosted runner needs Docker only; no credentials or remote database are used.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |

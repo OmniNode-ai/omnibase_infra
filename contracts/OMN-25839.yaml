@@ -63,6 +63,7 @@ dod_evidence:
     description: The hosted probe runs the staging-lock command in an isolated container and checks its log. The lane's Lab comment is separate evidence at the pushed head.
     source: manual
     binds_ac: [AC3]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-

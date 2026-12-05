@@ -93,6 +93,7 @@ dod_evidence:
       Deploy-agent evidence. With the deployed runtime container present the probe runs inside it, as the deploy agent does after merge and deployment; with no container (the hosted runner) the same probe runs through the checked-out tree's installed generic node client. Either way the node dispatches through the event bus and real contract/handler wiring: onex-runtime must pass, and a planted python -m command must be refused naming both the service and command. A stale image without the extension, failed dispatch or wrong result exits nonzero. Construction-only tests do not satisfy the in-container reading.
     source: manual
     binds_ac: [AC1]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |-

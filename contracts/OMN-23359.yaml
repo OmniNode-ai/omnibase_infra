@@ -54,6 +54,7 @@ dod_evidence:
     description: docker compose reads the runner compose file and lists no omninode-runner-N service. At the merge base the same probe lists ten, so the check fails there.
     source: manual
     binds_ac: [AC2]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: bash -c '! docker compose -f docker/docker-compose.runners.yml config --no-interpolate --services | grep -qE "^omninode-runner-[0-9]+$"'

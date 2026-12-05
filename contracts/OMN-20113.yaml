@@ -51,6 +51,7 @@ dod_evidence:
     description: >-
       The shared as_owner helper retained after reconcile-host.sh was retired executes commands with intact arguments under nounset when RUN_AS is empty. It also renders the laptop delegation command through make with a spaced prompt, requiring the runtime user and its HOME so that the rendered command cannot create root-owned runtime state. This composed probe runs without Docker on hosted runners and under macOS Bash 3.2 on the lab host.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |

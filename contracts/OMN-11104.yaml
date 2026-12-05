@@ -46,6 +46,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "Runtime deploy validation for v0.36.0 after the release PR merges using an inline Pattern B command envelope sample"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy omninode-runtime and omninode-runtime-stability after merge; printf '%s\n' '{\"payload\":{\"command_name\":\"omnimarket.node_delegation_orchestrator.delegation.orchestrate\",\"requester\":\"deploy-validation\",\"payload\":{\"prompt\":\"OMN-11104 Pattern B deploy validation\",\"task_type\":\"test\",\"correlation_id\":\"00000000-0000-4000-8000-000000011104\",\"max_tokens\":16},\"correlation_id\":\"00000000-0000-4000-8000-000000011104\",\"response_topic\":\"onex.evt.omnimarket.pattern-b-dispatch-completed.v1\",\"timeout_seconds\":1.0},\"correlation_id\":\"00000000-0000-4000-8000-000000011104\",\"event_type\":\"onex.cmd.omnimarket.pattern-b-dispatch.v1\",\"source_tool\":\"deploy-validation\",\"target_tool\":\"pattern-b-broker\"}' | docker exec -i omninode-runtime rpk topic produce onex.cmd.omnimarket.pattern-b-dispatch.v1"

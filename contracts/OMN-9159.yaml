@@ -41,6 +41,7 @@ dod_evidence:
   - id: dod-deploy
     description: Deploy preflight for runtime-adjacent Bifrost request contract changes; no live runtime restart performed in this PR
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "deploy validation plan: after merge, verify the runtime container can import ModelBifrostRequest and instantiate it with ONEX_SESSION_ID/ONEX_RUN_ID identity fields using docker exec ${RUNTIME_CONTAINER:-omninode-runtime}"

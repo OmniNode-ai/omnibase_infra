@@ -46,6 +46,7 @@ dod_evidence:
     description: "Hosted deploy probe: the actual Compose deployment renders with exactly one published port, bound to the one given address, targeting the server's port 8080."
     source: manual
     binds_ac: [AC5]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "env FACTORY_FLOOR_BIND_ADDR=192.0.2.1 FACTORY_FLOOR_PORT=8088 FACTORY_FLOOR_SERVE_DIR=/srv/example-site FACTORY_FLOOR_ACCESS_DIR=/srv/example-access docker compose -f docker/docker-compose.factory-floor-web.yml config --format json | jq -e '.services[\"factory-floor-web\"].ports | length == 1 and .[0].host_ip == \"192.0.2.1\" and (.[0].published | tostring) == \"8088\" and .[0].target == 8080'"

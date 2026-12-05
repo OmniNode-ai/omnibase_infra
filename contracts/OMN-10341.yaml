@@ -31,6 +31,7 @@ dod_evidence:
   - id: "dod-002"
     description: "Post-merge deploy smoke plan for waste detection handler"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c \"from omnibase_infra.nodes.node_waste_detection_compute.handlers.handler_waste_detection import HandlerWasteDetection; print('deploy smoke ok', HandlerWasteDetection.__name__)\""

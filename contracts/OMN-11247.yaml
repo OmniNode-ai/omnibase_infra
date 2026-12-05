@@ -25,6 +25,7 @@ dod_evidence:
       Runtime deploy proof after merge: rebuild omninode-runtime on 192.168.86.201, restart with approval, publish a node-registration event, and verify the dynamic-contract listener consumer group receives the event and the runtime materializes the handler without restart.
 
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy: docker exec omninode-runtime python -c 'from omnibase_infra.runtime.service_runtime_host_process import RuntimeHostProcess; print(RuntimeHostProcess.__name__)' && rpk group describe local.omnibase-infra.test-node-dynamic-contract-listener.consume.1.0.0"

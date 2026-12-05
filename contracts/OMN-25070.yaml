@@ -37,6 +37,7 @@ dod_evidence:
   - id: dod-omn25070-infra-compose-deploy-probe
     description: Both dev-lane compose files render a ledger-read command that runs the core CLI as a module. On the merge base each renders `onex ledger query` instead, so the probe fails there.
     source: manual
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: docker compose -f docker/docker-compose.dev-lane.yml config --no-interpolate | grep -q "omnibase_core.cli.cli_commands ledger query" && docker compose -f docker/docker-compose.dev-tenant-fold.yml config --no-interpolate | grep -q "omnibase_core.cli.cli_commands ledger query"

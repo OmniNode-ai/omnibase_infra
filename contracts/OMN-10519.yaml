@@ -38,6 +38,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "Deploy/readiness smoke constructs HandlerA2ATask with zero arguments inside the deployed runtime container."
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python - <<'PY'\nfrom omnibase_infra.nodes.node_remote_agent_invoke_effect.handlers.handler_a2a_task import HandlerA2ATask\nhandler = HandlerA2ATask()\nprint(handler.handler_category.value)\nPY"

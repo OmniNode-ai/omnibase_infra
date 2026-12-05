@@ -260,7 +260,7 @@ dod_evidence:
   - id: dod-omn21623-deploy-network-binding-settings
     description: 'Deploy packaging smoke: build the runtime wheel, import its kernel and settings outside the source checkout, bind a socket to the declared loopback address, and enforce the declared port bounds. Runs on hosted CI without Docker; fails if the shipped YAML is missing or the runtime consumers cannot import it.'
     source: manual
-    execution_scope: hosted_and_local
+    execution_scope: local_done_gate
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_network_binding_settings_wheel.py -q -p no:cacheprovider

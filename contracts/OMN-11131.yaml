@@ -25,6 +25,7 @@ dod_evidence:
       Runtime deploy required: rebuild omninode-runtime image on 192.168.86.201 after PR #1625 merges. Rolling restart of omninode-runtime, omninode-runtime-effects, omninode-prod-runtime. Projection consumer local.omnimarket.projection_delegation.consume.1.0.0 re-joins and processes task-delegated events without ValueError. delegation_events table accumulates real rows.
 
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy: docker exec omninode-runtime python -c 'from omnibase_infra.runtime.auto_wiring.handler_wiring import _derive_projection_event_type; r=_derive_projection_event_type(\"\",\"onex.evt.omniclaude.task-delegated.v1\"); print(r)' && rpk group describe local.omnimarket.projection_delegation.consume.1.0.0"

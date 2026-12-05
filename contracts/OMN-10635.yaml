@@ -45,6 +45,7 @@ dod_evidence:
   - id: "dod-deploy"
     description: "Post-merge deploy/readiness smoke plan only; this PR does not deploy, restart runtime, or mutate .201"
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} printenv ONEX_ACTIVE_RUNTIME_PACKAGES"

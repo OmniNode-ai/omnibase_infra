@@ -25,6 +25,7 @@ dod_evidence:
       Deploy validation: after merge, redeploy omninode-runtime and verify live materialization can pre-provision a subscribed topic before wiring.
 
     source: "manual"
+    execution_scope: local_done_gate
     checks:
       - check_type: "command"
         check_value: "deploy: docker exec omninode-runtime python - <<'PY'\nfrom omnibase_infra.event_bus.service_topic_manager import TopicProvisioner\nprint(TopicProvisioner.__name__)\nPY"

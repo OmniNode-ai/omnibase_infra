@@ -44,6 +44,7 @@ dod_evidence:
     description: "Render the deploy configuration with a stale 1G override and require 4G for both the broker and sizing job. This hosted check renders only; it starts no containers and uses placeholder credentials."
     source: generated
     binds_ac: [AC1]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: "env COMPOSE_PROJECT_NAME=omn21717-config-check CI_BUS_REDPANDA_MEMORY=1G CI_BUS_REDPANDA_ADVERTISE_HOST=broker.example.invalid CI_BUS_KAFKA_SASL_USERNAME=config-check CI_BUS_KAFKA_SASL_PASSWORD=config-check CI_BUS_LABWORK_SASL_USERNAME=config-check CI_BUS_LABWORK_SASL_PASSWORD=config-check docker compose -p omn21717-config-check -f docker/docker-compose.ci-b*.yml config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)[\"services\"]; assert \"--memory 4G\" in s[\"redpanda\"][\"command\"]; assert s[\"redpanda-partition-cap\"][\"environment\"][\"REDPANDA_PROFILE_MEMORY\"] == \"4G\"'"
