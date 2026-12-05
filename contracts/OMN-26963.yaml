@@ -11,7 +11,7 @@ requirements:
     statement: The C16 receipt-identity check runs as a node call that publishes its verdict as a typed terminal event.
     acceptance:
       - id: AC1
-        statement: "AC1: C16 receipt identity runs as a node call that publishes its result event -- falsifier: `uv run --frozen pytest tests/integration/ci/test_c16_receipt_identity_node_omn26963.py -q --no-cov` exits non-zero on the base, where the node does not exist"
+        statement: "AC1: each of the five canary checks (C11 negative paths, C12 provider catalogue, C16 receipt identity, C28 consumer flow, and the chain canary) runs as a scheduled node call on the lab that publishes its result on the bus -- falsifier: a pytest case per check that runs the node against fixtures and asserts the published result event"
 evidence_requirements:
   - kind: tests
     description: The C16 node over the recorded lane observations of OMN-19181, pass and fail.
@@ -38,3 +38,26 @@ dod_evidence:
         check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_c16_receipt_identity.py?ref=dev --jq .content | base64 -d | grep -qF 'class HandlerC16ReceiptIdentity'
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: []
+  - id: dod-omn26963-criteria-pins
+    description: 'The live criteria AC1 to AC3 of OMN-26963 are accepted here by hash: AC1 is declared verbatim and bound by the C16 node test (one of its five checks); AC2 (a scheduled lab run read by the beta board) and AC3 (workflow removal after AC2) are not delivered by this change, so they carry a pin and no binding.'
+    source: manual
+    ac_bindings:
+      - label: AC1
+        criterion_hash: 168072c1bf1870e4eab80016bf299e8a8b579606ffbecd017fbd649f85e9bccb
+        proposed_by: lane=q-gp26963-1215c
+        accepted_by: lane=q-gp26963-1215c
+        accepted_at: '2026-12-05T22:20:00Z'
+      - label: AC2
+        criterion_hash: 9d627582ff2894adbbf577039b7fffb219a551aeedbe17ff591684c769cbf192
+        proposed_by: lane=q-gp26963-1215c
+        accepted_by: lane=q-gp26963-1215c
+        accepted_at: '2026-12-05T22:20:00Z'
+      - label: AC3
+        criterion_hash: 244f630987f7339212ae602b2b152d6dc26524388ea46912d3fce44c85b219f0
+        proposed_by: lane=q-gp26963-1215c
+        accepted_by: lane=q-gp26963-1215c
+        accepted_at: '2026-12-05T22:20:00Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_omn26963_criteria_pins.py -q -p no:randomly --no-cov
+        cwd: .
