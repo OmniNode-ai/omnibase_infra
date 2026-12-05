@@ -41,7 +41,7 @@ class ModelDirectUrl(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore", from_attributes=True)
 
     url: str = ""
-    vcs_commit_id: str = ""
+    vcs_commit: str = ""
     is_directory_install: bool = False
 
     @classmethod
@@ -52,7 +52,7 @@ class ModelDirectUrl(BaseModel):
         try:
             parsed = cls(
                 url=url if isinstance(url, str) else "",
-                vcs_commit_id=(
+                vcs_commit=(
                     str(vcs_info.get("commit_id", ""))
                     if isinstance(vcs_info, dict)
                     else ""
@@ -64,8 +64,8 @@ class ModelDirectUrl(BaseModel):
         return parsed.resolved_commit(git_timeout)
 
     def resolved_commit(self, git_timeout: float) -> str | None:
-        if len(self.vcs_commit_id) == _SHA_LENGTH:
-            return self.vcs_commit_id
+        if len(self.vcs_commit) == _SHA_LENGTH:
+            return self.vcs_commit
         return self._source_tree_head_commit(git_timeout)
 
     def _source_tree_head_commit(self, git_timeout: float) -> str | None:
