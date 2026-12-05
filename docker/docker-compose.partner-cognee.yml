@@ -59,6 +59,17 @@ services:
     environment:
       # OMN-21551: same as omninode-runtime above.
       ONEX_TENANT_ID: ""
+      # OMN-20533: docker-compose.dev-lane.yml binds runtime-effects to the
+      # dev lane's tenant-credential READ config and its own Infisical identity.
+      # This lane holds no such identity, so it rebinds the house-only config
+      # and the base anchor's identity names; without this, effects would demand
+      # a store identity at boot and refuse.
+      ONEX_SECRET_RESOLVER_CONFIG_JSON: ${DEV_RUNTIME_EFFECTS_SECRET_RESOLVER_CONFIG_JSON:?runtime policy contract must set DEV_RUNTIME_EFFECTS_SECRET_RESOLVER_CONFIG_JSON}
+      INFISICAL_ADDR: ${ONEX_RUNTIME_INFISICAL_ADDR:-}
+      INFISICAL_PROJECT_ID: ${ONEX_RUNTIME_INFISICAL_PROJECT_ID:-}
+      INFISICAL_CLIENT_ID: ${ONEX_RUNTIME_INFISICAL_CLIENT_ID:-}
+      INFISICAL_CLIENT_SECRET: ${ONEX_RUNTIME_INFISICAL_CLIENT_SECRET:-}
+      INFISICAL_ENVIRONMENT_SLUG: ""
   partner-cognee:
     image: ${PARTNER_COGNEE_IMAGE:?PARTNER_COGNEE_IMAGE must be the Cognee MCP image reference ending in @sha256:<digest>, from the lane env file}
     container_name: ${COMPOSE_PROJECT_NAME}-partner-cognee

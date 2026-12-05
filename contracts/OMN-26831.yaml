@@ -12,22 +12,22 @@ requirements:
     acceptance:
       - id: "AC1"
         statement: >-
-          AC1: the deployed composition validates, the runtime service keeps its bus and store networks, and the image is referenced by @sha256
+          AC1: the deployed composition (each base file plus this file) validates, the runtime service keeps its bus and store networks, and the image is referenced by @sha256 -- falsifier: docker compose -f <base files> -f docker/docker-compose.partner-cognee.yml config shows a lost network or a tag without a digest
   - id: "req-omn26831-partner-cognee-isolation"
     statement: "The server is reachable only from the runtime's network and leaves an access log."
     acceptance:
       - id: "AC3"
         statement: >-
-          AC3: the container has no outbound route and cannot reach the bus or store ports, and is healthy and accepts a TCP connection only from the runtime container's network
+          AC3: the container has no outbound route and cannot reach the bus or store ports, and is healthy and accepts a TCP connection only from the runtime container's network -- falsifier: an external fetch or an outside connection succeeds, or no connection inside
       - id: "AC4"
         statement: >-
-          AC4: a plain HTTP request from the runtime container to the service appears in its access log with the source address
+          AC4: a plain HTTP request from the runtime container to the service appears in its access log with the source address -- falsifier: the request is absent from the log
   - id: "req-omn26831-partner-cognee-repo-checks"
     statement: "The override passes the repository's compose checks, including the dev-lane fence for services the dev-lane overlay adds."
     acceptance:
       - id: "AC2"
         statement: >-
-          AC2: the file passes the repository's compose validation hook and the host and port address check
+          AC2: the file passes the repository's compose validation hook and the host and port address check -- falsifier: either pre-commit hook fails
 evidence_requirements:
   - kind: "tests"
     description: "The override's focused compose test."
@@ -72,4 +72,12 @@ dod_evidence:
     checks:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov -p no:cacheprovider -k 'access_log'"
+        cwd: "."
+  - id: "dod-omn26831-ac2-effects-rebind-listed"
+    description: "The integration test lists every overlay that layers docker-compose.dev-lane.yml and requires each to rebind runtime-effects to the house secret config; the override is listed and rebinds. It fails at the merge base, where the override does not exist, and fails on the prior head, where the override layered the dev lane without the rebind."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/infra/test_runtime_effects_tenant_credential_read_omn20533.py -q -n 0 --no-cov -p no:cacheprovider -k 'partner or layer'"
         cwd: "."
