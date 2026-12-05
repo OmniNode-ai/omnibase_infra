@@ -197,3 +197,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/cli/test_omnimarket_drift_guard.py -k "editable or outside_git" -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn25856-editable-install-integration
+    description: A fresh interpreter with GIT_DIR exported for another repository resolves an editable-shape direct_url.json to the named source work tree's HEAD, and a file URL outside a git tree to None; the unit editable check pins uv sync to the throwaway project so it also runs under the hosted verifier's exported venv.
+    source: manual
+    binds_ac: [AC25856009]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/cli/test_omnimarket_drift_guard_editable_install_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

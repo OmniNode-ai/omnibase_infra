@@ -1429,11 +1429,17 @@ def _uv_sync_throwaway_project(tmp_path: Path) -> tuple[Path, str]:
         encoding="utf-8",
     )
     head = _make_git_repo(project)
+    # The hosted verifier runs the check with VIRTUAL_ENV / UV_PROJECT_ENVIRONMENT
+    # naming its own venv; uv sync would then install into that venv and leave
+    # the throwaway project without a .venv. Pin the target to the project.
+    env = _scrubbed_git_env()
+    env.pop("VIRTUAL_ENV", None)
+    env["UV_PROJECT_ENVIRONMENT"] = str(project / ".venv")
     subprocess.run(
         ["uv", "sync", "--quiet"],
         cwd=project,
         check=True,
-        env=_scrubbed_git_env(),
+        env=env,
         timeout=240,
     )
     return project / ".venv" / "bin" / "python", head
