@@ -9,7 +9,7 @@ class ModelC16ReceiptIdentityRequest(BaseModel):
     """Arguments of ``scripts/ci/c16_receipt_identity_probe.py``.
 
     A ``replay_path`` grades recorded observations. Without one the probe makes
-    its live requests, so ``base_url``, ``credential_env_name`` (a NAME, never a
+    its live requests, so ``base_url``, ``credential_ref`` (a NAME, never a
     value), ``terminal_topic`` and ``runner_identity`` are required by the probe.
     """
 
@@ -18,7 +18,7 @@ class ModelC16ReceiptIdentityRequest(BaseModel):
     probe_script: str = "scripts/ci/c16_receipt_identity_probe.py"
     replay_path: str = ""
     base_url: str = ""
-    credential_env_name: str = ""
+    credential_ref: str = ""
     terminal_topic: str = ""
     runner_identity: str = ""
     budget_seconds: float = 240.0
