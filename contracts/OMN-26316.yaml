@@ -717,3 +717,15 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_contract_omn26316_live_reads_on_lab_host.py tests/ci/test_contract_omn26316_ac4_live_read.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26316-dev-main-memory-24gib
+    description: >-
+      The dev main runtime memory limit is 24 GiB in the runtime policy contract and the rendered runtime-policy.env matches it. h201 read the main runtime at 5.87 GB anonymous memory, 3.49 GB swapped and 1.9M major faults against the 6 GiB limit, so the runtime was swap-bound before it could answer /health; it serves the live ticket AC4 (docker health leaves starting inside the start period) and does not itself read the live container, which dod-omn26316-ac4-live-health-no-restore does after the deploy agent rolls it. The tests fail at origin/dev (the declared 6144 MiB is under the 24576 MiB the operator set) and pass on this branch.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_dev_runtime_memory_limit_oom_omn26316.py tests/ci/test_contract_omn26316_dev_memory_24gib.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+      - check_type: command
+        check_value: uv run --frozen python scripts/render_runtime_policy_env.py --check-env-file docker/runtime-policy.env
+        cwd: .
