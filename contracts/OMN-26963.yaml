@@ -45,18 +45,18 @@ dod_evidence:
       - label: AC1
         criterion_hash: 168072c1bf1870e4eab80016bf299e8a8b579606ffbecd017fbd649f85e9bccb
         proposed_by: lane=q-gp26963-1215c
-        accepted_by: lane=q-gp26963-1215c
-        accepted_at: '2026-12-05T22:20:00Z'
+        accepted_by: lane=landing-L55223-9d14bb
+        accepted_at: '2026-12-05T22:44:02Z'
       - label: AC2
         criterion_hash: 9d627582ff2894adbbf577039b7fffb219a551aeedbe17ff591684c769cbf192
         proposed_by: lane=q-gp26963-1215c
-        accepted_by: lane=q-gp26963-1215c
-        accepted_at: '2026-12-05T22:20:00Z'
+        accepted_by: lane=landing-L55223-9d14bb
+        accepted_at: '2026-12-05T22:44:02Z'
       - label: AC3
         criterion_hash: 244f630987f7339212ae602b2b152d6dc26524388ea46912d3fce44c85b219f0
         proposed_by: lane=q-gp26963-1215c
-        accepted_by: lane=q-gp26963-1215c
-        accepted_at: '2026-12-05T22:20:00Z'
+        accepted_by: lane=landing-L55223-9d14bb
+        accepted_at: '2026-12-05T22:44:02Z'
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_omn26963_criteria_pins.py -q -p no:randomly --no-cov
