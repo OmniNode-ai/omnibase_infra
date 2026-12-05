@@ -114,3 +114,68 @@ dod_evidence:
         reason: AC4 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
         retired_by: q-close26122v-224500
         retired_at: '2026-11-28T15:30:00Z'
+  - id: dod-omn26122-deploy-agent-clone-pin
+    description: >-
+      Dev job 95dfd4be (a6c832d2e, 2026-12-02T15:00Z) rolled the runtime but ended failed with "pin file /etc/onex/product-clone-pin/pins.json is unreadable" and six "is not a git-readable clone" lines. The agent-side pin writer fix merged separately as omnibase_infra#6497. The boot report also judged /app/contracts, /app/skills and the log volumes as clones; it now judges only the clones the node contract's product_clone_pin block names. The new boot guard tests fail on the merge base.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26122-integration-proof-boot-report-clones
+    description: The real boot guard wait passes a pinned clone beside read-only mounts that are not declared clones.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26122-deploy-reads-head
+    description: The boot guard source at the checked-out commit, read from GitHub, reads the declared clone roots in the boot report; the merge base does not.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'product_clone_roots' | grep -qv '^0$'
+        cwd: .
+  - id: dod-omn26122-pin-folder-tolerates-root-owned
+    description: >-
+      The dev host's product clone pin folder was created root-owned by a docker bind mount before the deploy agent first wrote it, and the writer's unconditional chmod raised PermissionError, so pins.json was never written. The writer now accepts a folder it cannot chmod when it can write it, and an unwritable folder fails loud naming the path and owner. The check fails on the merge base, where the writer has no such tolerance.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_pin_folder_not_owned_omn26122.py scripts/deploy-agent/tests/unit/test_product_clone_pin_writer_omn25901.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26122-integration-proof-pin-folder-writable
+    description: The pin folder check runs against real directories; an owned folder is made 0755 and a folder the agent can neither chmod nor write is refused naming path and owner.
+    source: manual
+    binds_ac: []
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_pin_folder_writable_omn26122.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26122-spent-dev-build-request-expires
+    description: The overdue dev merge build request record carries its send time; a request whose job was superseded or never existed is sent again after dev_merge_build_rerequest_seconds, a fresh one and one with its job on the agent are not. The check fails on the merge base, which skips a recorded request forever.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_merge_build_spent_request_omn26122.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26122-integration-proof-spent-request
+    description: The spent request expiry is exercised over the shipped node contract's window and real request record files; a request older than the window is sent again and a fresh one is not.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_merge_build_spent_request_omn26122.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

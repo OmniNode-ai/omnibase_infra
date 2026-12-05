@@ -1,3 +1,49 @@
+## v0.38.92 (2026-12-04)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.92 by the scheduled release train.
+- 16 release-relevant commit(s) merged since v0.38.91.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.91
+- : an introspection event can name the runtime that vouches for it (#5995)
+- : a dev recreate window a probe covers opens when the probe ends (#6447)
+- : integration lane reads SLACK_CHANNEL_ID from the lane store (#6460)
+- : revert runtime-owned HTTP ingress (#6503); dev runtime cannot boot with it (#6516)
+- : dev refuses to boot with contracts from another revision than its image (#6349)
+- : overdue and cap-released dev builds ask the recreate window as a released requester (#6510)
+- : a dev build request that produced no build is spent and sent again (#6508)
+- : Runtime-owned HTTP ingress for contract-declared routes (#6503)
+- : pin omnibase-core to the dev tag at release 0.47.85 (#6511)
+- : the deploy agent's pin writer accepts a pin folder it cannot chmod but can write (#6504)
+- : deploy agent passes executor; boot report judges clones (#6500)
+- : the lane census counts each lane's runtime containers against the declared one runtime (#6502)
+- : dev deploy agent writes the product clone pin file from WORKSPACE_ROOT (#6497)
+- : the Kafka max poll interval defaults to 1800000 ms so the delegate-skill port loads (#6498)
+- : the dev boot report names a product clone that is empty, unreadable or unpinned (#6482)
+- : mount dev product clones from the workspace root (#6481)
+
+## v0.38.91 (2026-12-02)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.91 by the scheduled release train.
+- 12 release-relevant commit(s) merged since v0.38.90.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.90
+- : Dev-lane branch install writes a declared entry point into the installed dist-info (#6364)
+- : Done refusal names the failing check within 300 chars (#6483)
+- : A code-ref pin whose pull request has landed is released (#6409)
+- fix: publish a fan-out result unconditionally on the Kafka path, with no environment switch (#6477)
+- : remove two tenant_identity_writer grants beyond the listed set (#6471)
+- : a dev job with no overlay revision mounts the overlay clone, not an empty folder (#6469)
+- fix: a refused topic create logs the broker error, not just the type (#6465)
+- : scope stamp override to services with a build block (#6472)
+- : a gha/ merge build asks the dev recreate window (#6416)
+- : build the topic provisioner off the boot event loop (#6462)
+- : dev post-roll ledger proof binds the workspace root (#6453)
+- : the stability render reads the lane's message-service store location from the overlay (#6451)
+
 ## v0.38.90 (2026-12-01)
 
 ### Release

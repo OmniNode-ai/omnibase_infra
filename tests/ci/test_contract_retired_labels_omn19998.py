@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """OMN-19998: no acceptance criterion is declared under a label the contract retired.
 
-``contracts/OMN-19998.yaml`` declared AC4 to AC48 that the live ticket never carried, so
+``contracts/OMN-19998.yaml`` declared AC4 to AC48, AC49 to AC58, AC60 and AC61 that the live ticket never carried, so
 ``node_dod_criteria_check_effect`` held every pull request citing the ticket with
 CRITERIA_DRIFT. The contract retires those labels through typed ``supersedes_ac_binding``
 entries and keeps their checks running under one carrier item. This pins that state: a retired
@@ -21,22 +21,7 @@ import yaml
 pytestmark = pytest.mark.unit
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "OMN-19998.yaml"
-KEPT = {
-    "AC1",
-    "AC2",
-    "AC3",
-    "AC49",
-    "AC50",
-    "AC51",
-    "AC52",
-    "AC53",
-    "AC54",
-    "AC55",
-    "AC56",
-    "AC57",
-    "AC58",
-    "AC60",
-}
+KEPT = {"AC1", "AC2", "AC3"}
 RETIRED = {
     "AC4",
     "AC5",
@@ -80,6 +65,18 @@ RETIRED = {
     "AC46",
     "AC47",
     "AC48",
+    "AC49",
+    "AC50",
+    "AC51",
+    "AC52",
+    "AC53",
+    "AC54",
+    "AC55",
+    "AC56",
+    "AC57",
+    "AC58",
+    "AC60",
+    "AC61",
 }
 
 
@@ -100,7 +97,7 @@ def declared_labels(contract: dict[str, Any]) -> set[str]:
     }
 
 
-def test_the_contract_retires_the_contract_only_labels_and_still_declares_ac1_to_ac3_and_ac49_to_ac56() -> (
+def test_the_contract_retires_the_contract_only_labels_and_still_declares_only_the_live_ac1_to_ac3() -> (
     None
 ):
     contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))

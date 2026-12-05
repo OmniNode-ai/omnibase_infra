@@ -335,8 +335,9 @@ IDLE_RESTORE_REQUESTER = "agent/idle-restore"
 #: ``contracts/services/runtime_policy.contract.yaml``, so the window admits it off the hour.
 MERGE_RESTORE_REQUESTER = "agent/merge-restore"
 
-#: The clone's own upstream: the branch the deploy agent's checkout tracks.
-UPSTREAM_REF = "@{upstream}"
+#: OMN-26703: the dev head as the clone holds it. The build worktree is detached, so
+#: ``@{upstream}`` names nothing there; ``origin/dev`` is a ref of the same clone.
+DEV_HEAD_REF = "origin/dev"
 
 #: OMN-26369: what ``docker/Dockerfile.runtime`` copies from this repository into the runtime
 #: image, plus the lane state a compose up applies. A commit that touches none of these
@@ -444,14 +445,13 @@ def read_runtime_merge(
 def _runtime_merge_waiting(state_dir: Path) -> datetime | None:
     """The newest runtime-image commit on the clone's tracked dev head that no dev job has built.
 
-    The tracked head is the clone's own upstream: the deploy agent's checkout follows the
-    branch ``DEPLOY_AGENT_TRACKING_REF`` declares, so no branch name is spelled here.
+    The head is ``origin/dev`` (``DEV_HEAD_REF``): the build worktree is detached and has no upstream.
     """
     newest_job = newest_dev_job_accepted(state_dir)
     if newest_job is None:
         return None
     return read_runtime_merge(
-        Path(__file__).resolve().parents[4], UPSTREAM_REF, newest_job
+        Path(__file__).resolve().parents[4], DEV_HEAD_REF, newest_job
     )
 
 
@@ -467,6 +467,35 @@ def window_deferral(agent: object, requested_by: str) -> tuple[datetime, str] | 
     return decision.next_recreate_at, (
         f"{decision.reason.value}, next recreate at {decision.next_recreate_at.isoformat()}"
     )
+
+
+def _probe_release_at(
+    repo_root: Path,
+) -> Callable[[datetime], datetime | None] | None:
+    """The guarded-probe release of a dev recreate window, read from the agent's schedule.
+
+    OMN-19998: the agent's own probe rule (``deploy_agent.idle_converge.probe_blocking`` over
+    ``config/lab_probe_windows.yaml``) decides what a probe excludes; the window opens when
+    that exclusion ends. ``None`` where the agent package is absent or the schedule unreadable:
+    the agent refuses on an unreadable schedule itself, so the window stays as it was.
+    """
+    try:
+        idle = importlib.import_module("deploy_agent.idle_converge")
+        windows = idle.load_probe_windows(repo_root)
+        handler = sys.modules[
+            "omnibase_infra.handlers.dev_recreate_window.handler_dev_recreate_window"
+        ]
+        seconds = gate_window_seconds(repo_root)
+    except (ImportError, OSError, ValueError, KeyError, RuntimeError):
+        return None
+    return lambda start: handler.probe_release(
+        start, lambda t: idle.probe_blocking(t, windows) is not None, seconds
+    )
+
+
+def gate_window_seconds(repo_root: Path) -> int:
+    """The declared window length, from the checkout's rendered policy."""
+    return int(policy_env_at(repo_root)["DEV_RECREATE_WINDOW_SECONDS"])
 
 
 def window_admits(agent: object, requested_by: str) -> bool:
@@ -492,6 +521,14 @@ def window_admits(agent: object, requested_by: str) -> bool:
             state_dir=Path(store.state_dir) if store else None,
         )
     gate = agent.__dict__["_recreate_gate"]
+    if gate is not None and hasattr(gate, "window_release"):
+        # OMN-19998: the agent's guarded-probe schedule moves a held window's opening.
+        root = Path(__file__).resolve().parents[4]
+        gate.window_release = (
+            agent.__dict__["_recreate_window_release"]
+            if "_recreate_window_release" in agent.__dict__
+            else _probe_release_at(root)
+        )
     observed = newest_dev_recreate(Path(store.state_dir)) if store else None
     if gate is None or bool(gate.allow(requested_by, observed)):
         return True
