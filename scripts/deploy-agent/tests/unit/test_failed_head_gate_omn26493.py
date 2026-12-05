@@ -598,3 +598,31 @@ class TestFailedHeadIncidentReplay:
         agent._idle_read_head_ref = lambda repo: NEWER_HEAD
         _tick(agent, datetime(2026, 11, 21, 3, 0, tzinfo=UTC))
         assert len(_agent_jobs(tmp_path, IDLE_RESTORE_REQUESTER)) == 2
+
+
+# --------------------------------------------------------------------------- #
+# OMN-26493: the job record keeps the sibling commits its build staged        #
+# --------------------------------------------------------------------------- #
+class TestJobRecordKeepsSiblingRefs:
+    def test_failed_head_job_record_keeps_sibling_refs(self, tmp_path: Path) -> None:
+        refs = {"omnimarket": "e" * 40, "omnibase_core": "c" * 40}
+        store = JobStore(tmp_path / "jobs", lambda: refs)
+        cid = uuid4()
+        store.accept(cid, _signed(IDLE_RESTORE_REQUESTER).model_dump(mode="json"))
+
+        store.complete(cid, status="failed", errors=["boom"])
+
+        loaded = store.load(cid)
+        assert loaded is not None
+        assert loaded.sibling_refs == refs
+
+    def test_failed_head_job_record_without_sibling_refs_loads_empty(
+        self, tmp_path: Path
+    ) -> None:
+        store = JobStore(tmp_path / "jobs")
+        cid = uuid4()
+        store.accept(cid, _signed(IDLE_RESTORE_REQUESTER).model_dump(mode="json"))
+        store.complete(cid, status="failed", errors=["boom"])
+        loaded = store.load(cid)
+        assert loaded is not None
+        assert loaded.sibling_refs == {}
