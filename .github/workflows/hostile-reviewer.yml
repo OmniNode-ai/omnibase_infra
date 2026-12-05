@@ -120,7 +120,13 @@ jobs:
     # docker-compose.runners-omnipc2-ci-runner.yml carry arch-amd64; h203 does
     # not, so requiring it keeps this job on the LAN fleet. If an off-LAN
     # runner ever gains arch-amd64, this pin needs a dedicated LAN label instead.
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name != github.repository)
+        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
+        || fromJSON(vars.OMNI_HOSTILE_REVIEW_RUNS_ON_JSON || '["self-hosted","omnibase-ci","arch-amd64"]')
+      }}
     timeout-minutes: 35
 
     # Job-level so the preflight and the review step read the SAME values.

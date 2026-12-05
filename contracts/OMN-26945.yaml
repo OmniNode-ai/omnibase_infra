@@ -3,7 +3,7 @@
 schema_version: "1.0.0"
 ticket_id: OMN-26945
 title: Runner placement migration, part 6, the remaining workflows pass the placement check
-summary: The flagged jobs of delegation-health-reusable, deliver-dev-candidate-to-staging, dev-baseline-publisher, docker-build, evidence-autoclose-sweep, hostile-reviewer, lab-proof-receipt, nightly-integration, reusable-runtime-boot, runner-disk-preflight and runner-image-build-smoke select the literal ubuntu-latest; the fleet-targeted runner-playwright-canary workflow is removed.
+summary: The flagged jobs of delegation-health-reusable, deliver-dev-candidate-to-staging, dev-baseline-publisher, docker-build, evidence-autoclose-sweep, lab-proof-receipt, nightly-integration, reusable-runtime-boot, runner-disk-preflight and runner-image-build-smoke select the literal ubuntu-latest; the fleet-targeted runner-playwright-canary workflow is removed.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []

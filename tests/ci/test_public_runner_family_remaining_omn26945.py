@@ -27,7 +27,6 @@ JOBS = (
     ("docker-build.yml", "docker-build"),
     ("docker-build.yml", "docker-integration-tests"),
     ("evidence-autoclose-sweep.yml", "evidence-autoclose-sweep"),
-    ("hostile-reviewer.yml", "hostile-review"),
     ("lab-proof-receipt.yml", "post"),
     ("nightly-integration.yml", "guard-live-host"),
     ("nightly-integration.yml", "integration-tests"),
