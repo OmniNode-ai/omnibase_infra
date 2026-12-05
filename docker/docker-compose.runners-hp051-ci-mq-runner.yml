@@ -94,11 +94,12 @@ x-runner-ram-dirs: &runner-ram-dirs
 x-runner-base: &runner-base
   image: omninode-runner:latest
   restart: unless-stopped
-  mem_limit: 10g
+  mem_limit: 32g
   # RAM plus swap, and equal to mem_limit, so the runner has no swap: its job directories are tmpfs mounts and must
   # stay in memory. The 96G/112G parent RAM bounds leave room for docker-socket job containers in the slice; the four
-  # runner containers themselves total at most 40G.
-  memswap_limit: 10g
+  # runner containers themselves total at most 128G. The limit was 10g until 2026-12-05: the four runners were OOM-killed 379 times
+  # and the host refused every lane on memory pressure; raising it live to 32g took host PSI from 6.39 to 0.00 with no new kills.
+  memswap_limit: 32g
   # Five CPUs, not the 2.0 of the other pools. Measured 2026-11-04: the h051 CPU is an Ivy Bridge Xeon E5-4650 v2
   # (2.4 GHz), and the same private-repository test file ran in 586 s on it against 229 s on the primary host's Ryzen 9
   # 9950X3D, both under a 2.0 quota. With the work on the memory drive the disk reads idle (1 to 4 percent util), and the
