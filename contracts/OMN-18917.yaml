@@ -56,8 +56,8 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest "tests/unit/migration/test_consumer_group_lag.py::test_gate_namespaced_lag_preserves_canonical_decision[namespaced-drained]" -q
-        cwd: ${OMNI_HOME}/omnibase_infra
+        check_value: uv run --frozen pytest "tests/unit/migration/test_consumer_group_lag.py::test_gate_namespaced_lag_preserves_canonical_decision[namespaced-drained]" -q --no-cov
+        cwd: .
     binds_ac:
       - AC-1
   - id: dod-omn18917-ac2-accepted-20261123t1745z
@@ -65,8 +65,8 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest "tests/unit/migration/test_consumer_group_lag.py::test_gate_namespaced_lag_preserves_canonical_decision" -q
-        cwd: ${OMNI_HOME}/omnibase_infra
+        check_value: uv run --frozen pytest "tests/unit/migration/test_consumer_group_lag.py::test_gate_namespaced_lag_preserves_canonical_decision" -q --no-cov
+        cwd: .
     binds_ac:
       - AC-2
   - id: dod-omn18917-ac3-accepted-20261123t1745z
@@ -74,8 +74,8 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/unit/migration/test_consumer_group_lag.py -k 'not namespaced' -q -rA
-        cwd: ${OMNI_HOME}/omnibase_infra
+        check_value: uv run --frozen pytest tests/unit/migration/test_consumer_group_lag.py -k 'not namespaced' -q -rA --no-cov
+        cwd: .
     binds_ac:
       - AC-3
   - id: dod-omn18917-ac4-accepted-20261123t1745z
@@ -83,7 +83,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest "tests/unit/migration/test_consumer_group_lag.py::test_gate_namespaced_lag_preserves_canonical_decision[namespaced-residual-lag]" -q
-        cwd: ${OMNI_HOME}/omnibase_infra
+        check_value: uv run --frozen pytest "tests/unit/migration/test_consumer_group_lag.py::test_gate_namespaced_lag_preserves_canonical_decision[namespaced-residual-lag]" -q --no-cov
+        cwd: .
     binds_ac:
       - AC-4
