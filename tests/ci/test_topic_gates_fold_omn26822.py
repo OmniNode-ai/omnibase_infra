@@ -85,7 +85,9 @@ def test_recorded_before_run_short_job_minutes() -> None:
     """The before-fold runner minutes in jobs under 2 minutes, from the recorded run.
 
     AC3's run-history falsifier (20 runs before, 20 after the merge) needs the
-    merged history; this pins the recorded before-fold basis the PR body quotes.
+    merged history; this pins the recorded before-fold basis the PR body quotes
+    and requires the two recorded jobs to be one job in the workflow, so it
+    fails where the fold is absent.
     """
     import json
     from datetime import datetime
@@ -101,6 +103,8 @@ def test_recorded_before_run_short_job_minutes() -> None:
     assert by_name["Topic Naming Lint"] == 92
     assert by_name["Topic Enum Drift Check"] == 34
     assert all(by_name[n] < 120 for n in REMOVED_JOBS.values())
+    assert set(FOLDED_JOBS) <= set(_jobs())
+    assert not set(REMOVED_JOBS) & set(_jobs())
     short = [s for s in by_name.values() if s < 120]
     assert len(short) == 68
     assert sum(short) == 2167
