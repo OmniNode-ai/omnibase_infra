@@ -129,6 +129,33 @@ def _minutes(stamp: str) -> datetime:
     return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
 
 
+FOLDED_ROWS = ("Topic Enum Drift Check", "Topic Naming Lint")
+
+
+def _fold_recorded(recorded: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The recorded run as it would read after OMN-26822 folded two jobs into one.
+
+    The recording predates the fold and holds one row per former job. The folded
+    ``Topic Gates`` row starts when the first of them did and lasts as long as
+    both took one after the other, which is what steps of one job do.
+    """
+    folded = [r for r in recorded if r["name"] in FOLDED_ROWS]
+    assert len(folded) == len(FOLDED_ROWS)
+    seconds = sum(
+        (_minutes(r["completed_at"]) - _minutes(r["started_at"])).total_seconds()
+        for r in folded
+    )
+    first = min(folded, key=lambda r: _minutes(r["started_at"]))
+    began = _minutes(first["started_at"])
+    ended = datetime.fromtimestamp(began.timestamp() + seconds, tz=began.tzinfo)
+    gates = dict(
+        first,
+        name="Topic Gates",
+        completed_at=ended.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+    return [r for r in recorded if r["name"] not in FOLDED_ROWS] + [gates]
+
+
 def _recorded_job(jobs: list[dict[str, Any]], job_id: str, name: str | None) -> Any:
     """The recorded job for a workflow job id.
 
@@ -190,6 +217,7 @@ def test_recorded_run_would_start_its_tests_before_lint_ends(
     """
     recorded = recorded_response["jobs"]
     assert isinstance(recorded, list)
+    recorded = _fold_recorded(recorded)
     origin = min(_minutes(r["started_at"]) for r in recorded if r["started_at"])
     lint = next(r for r in recorded if r["name"] == "Lint")
     lint_end = (_minutes(lint["completed_at"]) - origin).total_seconds() / 60
@@ -225,6 +253,7 @@ def test_recorded_run_flips_ci_summary_red_when_only_lint_is_red(
     """
     recorded = recorded_response["jobs"]
     assert isinstance(recorded, list)
+    recorded = _fold_recorded(recorded)
     jobs: list[dict[str, object]] = [
         {
             "name": r["name"],
