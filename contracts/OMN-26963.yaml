@@ -1,0 +1,31 @@
+schema_version: 1.0.0
+ticket_id: OMN-26963
+title: The delegation chain canaries run as message-service calls instead of GitHub workflows
+summary: >-
+  First canary converted: C16 receipt identity runs as node_c16_receipt_identity_effect, which runs the same probe the C16 workflow runs and publishes its verdict on the bus. No workflow is removed here; AC1 for the other four canaries, AC2 and AC3 stay open.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26963-c16-node
+    statement: The C16 receipt-identity check runs as a node call that publishes its verdict as a typed terminal event.
+    acceptance:
+      - id: AC1
+        statement: "AC1: C16 receipt identity runs as a node call that publishes its result event -- falsifier: `uv run --frozen pytest tests/integration/ci/test_c16_receipt_identity_node_omn26963.py -q --no-cov` exits non-zero on the base, where the node does not exist"
+evidence_requirements:
+  - kind: tests
+    description: The C16 node over the recorded lane observations of OMN-19181, pass and fail.
+    command: uv run --frozen pytest tests/integration/ci/test_c16_receipt_identity_node_omn26963.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26963-c16-node
+    description: The C16 node completes with a pass verdict on a healthy recorded lane and fails with a fail verdict on a dead run with an untyped cause; both tests fail on the base, where the node is absent.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_c16_receipt_identity_node_omn26963.py -q --no-cov
+        cwd: .
