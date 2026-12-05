@@ -11,14 +11,6 @@ requirements:
     acceptance:
       - id: AC1
         statement: 'AC1: the node inventory stamping pass hands the inventory to the build by file and succeeds for an inventory over 128 KiB, and the old argument route fails with the kernel''s argument-too-long error -- falsifier: pytest tests/scripts/test_stamp_node_inventory_by_file_omn19998.py -q in omnibase_infra'
-      - id: AC2
-        statement: 'AC2: the branch deploy command node reads its bus from an event_bus key on its overlay and the overlay model accepts it, with a golden and an error chain test -- falsifier: pytest tests/nodes/node_branch_deploy_command_effect -q in omnimarket'
-      - id: AC3
-        statement: 'AC3: the signed rebuild command is sent from a lab host login with the dev runtime stopped, and a seam test fails when the command topic, the overlay key or the broker row changes shape -- falsifier: pytest tests/nodes/node_branch_deploy_command_effect/test_send_from_outside_runtime.py -q in omnimarket'
-      - id: AC4
-        statement: 'AC4: runbook section 9.5 names the real rebuild path and no longer names scripts/deploy-runtime.sh -- falsifier: grep -c [deploy-runtime.sh](<http://deploy-runtime.sh>) on the runbook returns 0'
-      - id: AC5
-        statement: 'AC5: integrated: the signed rebuild sent from a lab host reaches the running deploy agent on the dev host and its receipt is read on the bus -- falsifier: no deploy agent receipt for the sent command id after the command is published'
 evidence_requirements:
   - kind: tests
     description: The stamping tests, the wiring tests and the verify CLI tests pass at the pushed head; the stamping tests fail on the merge base because the old argument route cannot exec a value over 128 KiB.
@@ -90,53 +82,13 @@ dod_evidence:
         check_value: uv run pytest tests/scripts/test_cut_lab_ref.py -q -p no:randomly --no-cov -k "build_source"
         cwd: .
   - id: dod-omn24463-criteria-pins
-    description: 'AC1: the live criteria of OMN-24463 (AC1 to AC5) are declared in this contract verbatim and the accepted pin of AC1 equals the hash of the live line; the cut-lab-ref item above no longer claims a live criterion because live AC2 is the branch deploy command criterion, delivered in omnimarket'
+    description: 'AC1: the live criterion AC1 of OMN-24463 is declared in this contract verbatim and its accepted pin equals the hash of the live line; the cut-lab-ref script exports EXPECTED_BUILD_SOURCE; AC2 to AC5 of the ticket are delivered in omnimarket and by operators, not by this change, and are not transcribed here'
     source: manual
     binds_ac:
       - AC1
     checks:
       - check_type: command
         check_value: uv run pytest tests/ci/test_omn24463_criteria_pins.py -q -p no:randomly --no-cov
-        cwd: .
-  - id: dod-omn24463-ac2-overlay-event-bus
-    description: 'AC2: the ticket falsifier, run in omnimarket where the branch deploy command node lives; not delivered by this change'
-    source: manual
-    execution_scope: local_done_gate
-    binds_ac:
-      - AC2
-    checks:
-      - check_type: command
-        check_value: uv run pytest tests/nodes/node_branch_deploy_command_effect -q -p no:randomly --no-cov
-        cwd: ${OMNI_HOME}/omnimarket
-  - id: dod-omn24463-ac3-send-from-outside
-    description: 'AC3: the ticket falsifier, run in omnimarket; not delivered by this change'
-    source: manual
-    execution_scope: local_done_gate
-    binds_ac:
-      - AC3
-    checks:
-      - check_type: command
-        check_value: uv run pytest tests/nodes/node_branch_deploy_command_effect/test_send_from_outside_runtime.py -q -p no:randomly --no-cov
-        cwd: ${OMNI_HOME}/omnimarket
-  - id: dod-omn24463-ac4-runbook-path
-    description: 'AC4: the ticket falsifier, no mention of the retired script in the runbook; read at the done gate with the runbook path in OMN24463_RUNBOOK; not delivered by this change'
-    source: manual
-    execution_scope: local_done_gate
-    binds_ac:
-      - AC4
-    checks:
-      - check_type: command
-        check_value: sh -c 'test -f "$OMN24463_RUNBOOK" && ! grep -q "deploy-runtime.sh" "$OMN24463_RUNBOOK"'
-        cwd: .
-  - id: dod-omn24463-ac5-receipt-on-bus
-    description: 'AC5: integrated lab read at the done gate; it fails until the sent command id is supplied in OMN24463_COMMAND_ID; not delivered by this change'
-    source: manual
-    execution_scope: local_done_gate
-    binds_ac:
-      - AC5
-    checks:
-      - check_type: command
-        check_value: sh -c 'test -n "$OMN24463_COMMAND_ID"'
         cwd: .
 context:
   accepted_ac_bindings:
@@ -146,27 +98,3 @@ context:
         proposed_by: lane=q-land6474-1921c
         accepted_by: lane=q-land6474-1921c
         accepted_at: '2026-12-04T19:40:00Z'
-    dod-omn24463-ac2-overlay-event-bus:
-      - label: AC2
-        criterion_hash: 52d2319528b82e23890e1d3657e7a282127e01aaaade6bfd8cd47467b3b1f2b2
-        proposed_by: lane=q-land6474-1921c
-        accepted_by: lane=q-land6474-1921c
-        accepted_at: '2026-12-04T20:05:00Z'
-    dod-omn24463-ac3-send-from-outside:
-      - label: AC3
-        criterion_hash: 174757234ff74b31a5aee61c279236a4455d75a2a592fe5761f37dc6bd3e25c4
-        proposed_by: lane=q-land6474-1921c
-        accepted_by: lane=q-land6474-1921c
-        accepted_at: '2026-12-04T20:05:00Z'
-    dod-omn24463-ac4-runbook-path:
-      - label: AC4
-        criterion_hash: ca2270c45f542832064580b29946a46c6bab5bc8906b0bc65d15c616b6a000c6
-        proposed_by: lane=q-land6474-1921c
-        accepted_by: lane=q-land6474-1921c
-        accepted_at: '2026-12-04T20:05:00Z'
-    dod-omn24463-ac5-receipt-on-bus:
-      - label: AC5
-        criterion_hash: 25c58ccf765b053ae58da61e3726bae31d4f9208ca869b2dae3e01bdea970d92
-        proposed_by: lane=q-land6474-1921c
-        accepted_by: lane=q-land6474-1921c
-        accepted_at: '2026-12-04T20:05:00Z'

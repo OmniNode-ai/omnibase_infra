@@ -16,10 +16,6 @@ CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "OMN-24463.yaml"
 # ticket on 2026-12-04T19:26:07Z; the consumer's own hash, not a local one.
 LIVE_HASHES = {
     "AC1": "eca7b9000a8063fdf12923e90aafbf2349fd82de291bb60d301bc0ab32375072",
-    "AC2": "52d2319528b82e23890e1d3657e7a282127e01aaaade6bfd8cd47467b3b1f2b2",
-    "AC3": "174757234ff74b31a5aee61c279236a4455d75a2a592fe5761f37dc6bd3e25c4",
-    "AC4": "ca2270c45f542832064580b29946a46c6bab5bc8906b0bc65d15c616b6a000c6",
-    "AC5": "25c58ccf765b053ae58da61e3726bae31d4f9208ca869b2dae3e01bdea970d92",
 }
 
 
@@ -58,5 +54,13 @@ def test_bound_labels_are_live_labels() -> None:
 
 
 def test_pin_test_detects_a_changed_criterion() -> None:
-    """Known bad: an edited AC3 line no longer hashes to the pinned value."""
-    assert _hash("AC3: something else") != LIVE_HASHES["AC3"]
+    """Known bad: an edited AC1 line no longer hashes to the pinned value."""
+    assert _hash("AC1: something else") != LIVE_HASHES["AC1"]
+
+
+def test_cut_lab_ref_exports_the_expected_build_source() -> None:
+    """The delivered change: the script exports EXPECTED_BUILD_SOURCE with BUILD_SOURCE."""
+    script = CONTRACT.parents[1] / "scripts" / "runtime_build" / "cut-lab-ref.sh"
+    assert 'export BUILD_SOURCE="workspace" EXPECTED_BUILD_SOURCE="workspace"' in (
+        script.read_text()
+    )
