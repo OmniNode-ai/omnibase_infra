@@ -21,6 +21,27 @@ requirements:
       - id: AC5
         statement: >-
           AC5: the TLA+ model of announce, delayed announcement, re-announce and restart passes the property that a tool is listed only from a row of the announcer's committed generation, with its state count in the PR -- falsifier: no TLC run output or a violated property
+  - id: req-omn26842-row-shape-per-node
+    statement: >-
+      The projection holds one row per attached node keyed by its own id, with its mcp tools including access_class and its own node kind.
+    acceptance:
+      - id: AC1
+        statement: >-
+          AC1: after a cold boot with N attached nodes declaring mcp the projection has N rows keyed by each node's own id, each with [capabilities.mcp.tools](<http://capabilities.mcp.tools>) equal to its contract list including access_class, and node_type is the node's own kind -- falsifier: a lab query of the dev lane table after a cold boot counts a different number, a tool lacks access_class, or the adapter row reads orchestrator
+  - id: req-omn26842-generation-rules
+    statement: >-
+      A late older announcement never regresses a row, a partial new boot withdraws nothing, and a mismatched digest is not promoted.
+    acceptance:
+      - id: AC3
+        statement: >-
+          AC3: an older boot's announcement arriving late never regresses a row, a partial new boot withdraws nothing, and a roster commit with a mismatched digest is not promoted -- falsifier: uv run pytest on the registration generation tests where a row regresses, a row is withdrawn early, or a bad digest is promoted
+  - id: req-omn26842-listing-predicate-hides
+    statement: >-
+      The listing predicate hides a withdrawn, superseded or unsealed row.
+    acceptance:
+      - id: AC4
+        statement: >-
+          AC4: the listing predicate (ACTIVE, mcp-enabled, committed generation, sealed-roster member) hides a withdrawn or superseded row, and PR two merges only after T8 so an ungranted caller lists no write or destructive row -- falsifier: an ungranted caller lists one, or PR two merged first
 evidence_requirements:
   - kind: tests
     description: >-
@@ -56,6 +77,33 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_registry_mcp_listing_omn26842.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-ac1-row-shape
+    description: >-
+      The focused test builds one introspection event per node of three kinds (orchestrator, effect adapter, compute), round-trips each, and requires one row per node id, each tool list equal to its contract list with access_class, mcp_enabled true and node_type the node's own kind, the adapter not reading orchestrator. This proves the stored row shape; the cold-boot count on the dev lane table is PR two. At the merge base the listing modules and mcp_enabled do not exist and the file fails to import.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/registration/test_registry_mcp_ac_bindings_omn26842.py -q --no-cov -n 0 -k ac1
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-ac3-generation-rules
+    description: >-
+      The focused test requires a late older-generation row to read superseded and never listed, a staged newer generation to read pending while the committed one stays listed, and the committed TLC output to fail the stale-commit, no-stage and no-digest mutations on their named properties. This proves the rules as modelled and as the predicate reads them; the writes that enforce them are PR two. At the merge base the listing modules and the model results do not exist.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/registration/test_registry_mcp_ac_bindings_omn26842.py -q --no-cov -n 0 -k ac3
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-ac4-hidden-rows
+    description: >-
+      The focused test requires a withdrawn, a superseded and an outside-roster row to read not listable with their named reasons. The ordering after T8 is a merge condition on PR two and is not proven here. At the merge base the handler does not exist.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/registration/test_registry_mcp_ac_bindings_omn26842.py -q --no-cov -n 0 -k ac4
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn26842-deploy-listing-handler-at-head
     description: >-
