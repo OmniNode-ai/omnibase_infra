@@ -10,6 +10,10 @@ requirements:
   - id: req-omn26715-stability-integration-source
     statement: The stability lane can run the launch integration branches through a declared, health-gated, rollback-capable path.
     acceptance:
+      - id: AC1
+        statement: "AC1: an integration branch exists in each of the three repositories off current dev, holding every in-scope pull request head that merges cleanly or with a recorded conflict resolution; each pull request left out is named with its reason -- falsifier: a listing of the branch's merge commits matches the in-scope list minus the named exclusions"
+      - id: AC2
+        statement: "AC2: one runtime image is built from those branches (infra with the marketplace layer, core pinned to the core integration branch) and answers /health within 5 minutes in an isolated run on a lab host -- falsifier: the isolated run's /health reading with its time from start"
       - id: AC3
         statement: "AC3: the image runs on the stability lane through its declared deploy path with the previous stability image recorded as the rollback target, and one delegation end to end through the stability gateway returns a receipt naming the answering model -- falsifier: the stability runtime's image digest equals the built one and the receipt reading; a failed health check rolls back to the recorded image"
 evidence_requirements:
@@ -29,6 +33,8 @@ dod_evidence:
       The integration refresh records the rollback target before any change, runs the services on the built image when /health reads 200, restores the recorded images when it does not within 300 seconds, leaves the lane untouched on a build failure and refuses when an integration branch is absent.
     source: manual
     binds_ac:
+      - AC1
+      - AC2
       - AC3
     checks:
       - check_type: test_passes
@@ -105,6 +111,15 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_stability_integration_refresh_omn26715.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26715-dev-merge-parity-fixtures
+    description: >-
+      After merging origin/dev a07088c64 into the infra integration head, the three dispatch-parity fixtures taken from dev still match the live selection engine: the refresh handler refuses a planted stale count, probe or readback digest and the oracle path and topic-free fixture checks pass.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_dispatch_parity_refresh_omn22478.py tests/ci/test_dispatch_parity_oracle_path_omn18648.py tests/ci/test_dispatch_parity_fixture_topic_free_omn22002.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
   - id: dod-omn26715-ac3-merged-with-dev
     description: >-
