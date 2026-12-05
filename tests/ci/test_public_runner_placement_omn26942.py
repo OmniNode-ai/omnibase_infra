@@ -49,3 +49,18 @@ def test_the_self_hosted_and_arm64_lab_jobs_are_gone() -> None:
 def test_the_positive_control_sees_a_non_hosted_label() -> None:
     doc = yaml.safe_load("jobs:\n  j:\n    runs-on: [self-hosted, x]\n")
     assert doc["jobs"]["j"]["runs-on"] != "ubuntu-latest"
+
+
+@pytest.mark.live_contact("tests/ci/fixtures/omn26942_placement_recording.json")
+def test_recorded_validator_errors_no_longer_name_a_live_job(
+    recorded_response: dict[str, object],
+) -> None:
+    errors = recorded_response["error_lines"]
+    assert isinstance(errors, list)
+    assert len(errors) == 5
+    for line in errors:
+        location = str(line).split(": ", 2)[1]
+        name, job = location.split(":jobs.")
+        data = yaml.safe_load((WORKFLOWS / Path(name).name).read_text(encoding="utf-8"))
+        spec = data["jobs"].get(job)
+        assert spec is None or spec["runs-on"] == "ubuntu-latest", line
