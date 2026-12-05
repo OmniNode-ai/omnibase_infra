@@ -38,9 +38,9 @@ dod_evidence:
         check_value: env ONEX_LEDGER_CENSUS_ROOT=. uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@dev-20261114215104-e9d7998d3843" python -I -m omnimarket.nodes.node_work_ledger_file_census_effect --packaged-overlay --register omnibase_infra --directory omnibase_infra=. --ratchet-file config/ledger_file_census_ratchet.yaml
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn22917-ac1-census-tests
-    description: The census node's own tests (the count, comments and line citations counting as none, the ratchet file) pass in omnimarket, where the node lives.
+    description: The census node's own tests (the count, comments and line citations counting as none, the ratchet file) pass in omnimarket, where the node lives. A hosted runner holds no omnimarket checkout, so only the local Done gate runs it.
     source: manual
-    execution_scope: hosted_and_local
+    execution_scope: local_done_gate
     binds_ac:
       - AC1
     checks:
@@ -50,7 +50,7 @@ dod_evidence:
   - id: dod-omn22917-ac2-seeded-reader
     description: A seeded reader added to a fixture repository turns the census ratchet red; the test lives in omnimarket and passes there (34 passed for the file, read 2026-12-04).
     source: manual
-    execution_scope: hosted_and_local
+    execution_scope: local_done_gate
     binds_ac:
       - AC2
     checks:
@@ -60,7 +60,7 @@ dod_evidence:
   - id: dod-omn22917-ac3-no-file-readings
     description: The seven no-file readings run as one node with a planted break each; the test lives in omnimarket and passes there (16 passed, read 2026-12-04).
     source: manual
-    execution_scope: hosted_and_local
+    execution_scope: local_done_gate
     binds_ac:
       - AC3
     checks:
