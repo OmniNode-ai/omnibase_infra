@@ -51,26 +51,26 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/ci/test_lab_pass_receipt_integration_probes_omn18866.py -q -k wiring
         cwd: .
   - id: dod-omn26922-mismatch-still-fails
-    description: A lane running a revision that does not contain the newest build still fails the staleness guard.
+    description: A lane running a revision that does not contain the newest build still fails with lane_sync scoped, and the receipt is never answerable by a later run.
     source: manual
     binds_ac: [AC3]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_dev_lane_staleness.py -q
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_scoped_receipt_omn26922.py -q -k mismatched_revision
         cwd: .
   - id: dod-omn26922-cause-named
-    description: The regression names the failing run and its finding. The run's own log shows deployed_revision INDETERMINATE with a deploy agent HTTP 404 for 27 minutes, and four lane_sync findings that all named a neighbour lane.
+    description: The regression replays the failing run's four findings. The daemon-wide census names all four neighbour findings and the scoped census none. The run's own log shows deployed_revision INDETERMINATE with a deploy agent HTTP 404 for 27 minutes, and four lane_sync findings that all named a neighbour lane.
     source: manual
     binds_ac: [AC1]
     checks:
-      - check_type: command
-        check_value: grep -qF '47391845683' tests/ci/test_lab_pass_lane_sync_scope_omn26922.py
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_scoped_receipt_omn26922.py -q -k four_neighbour
         cwd: .
   - id: dod-omn26922-deploy-window-retry
-    description: The convergence loop keeps asking the deploy agent through a 27 minute HTTP 404 window and reports OK within one poll interval of the lane converging; a lane that never reaches the newest build still fails; a 404 window longer than the job clock stays a binding-only INDETERMINATE that a later run may answer for, while the same check as FAIL is never answered for.
+    description: With lane_sync scoped, a deploy-window HTTP 404 INDETERMINATE alone is a binding-only failure that a later converged run may answer for; with the daemon-wide lane_sync it was poisoned by the neighbour's findings.
     source: manual
     binds_ac: [AC2, AC3]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_lab_pass_deploy_window_retry_omn26922.py -q
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_scoped_receipt_omn26922.py -q -k 404_window_alone
         cwd: .
