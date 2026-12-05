@@ -6,11 +6,15 @@ is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
-  - id: req-omn26933-dev-main-memory-24gib
-    statement: The dev main runtime memory limit is 24 GiB in the contract and its rendered env file; the runtime recreated from it is read healthy on h201.
+  - id: req-omn26933-ci-red-named-and-cleared
+    statement: the sibling repository's required ci check is red for a named cause and passes again on dev and on its open changes.
     acceptance:
-      - id: AC4
-        statement: 'AC4: the runtime policy contract declares 24576M for the dev main runtime and the rendered env file matches -- falsifier: uv run --frozen pytest tests/unit/runtime/test_dev_runtime_memory_limit_oom_omn26316.py -q --no-cov fails with the contract taken from origin/dev'
+      - id: AC1
+        statement: 'AC1: the failing ci step and its cause are named from the job logs, with whether origin/main fails the same step -- falsifier: the named cause does not reproduce on the changes it is said to break'
+      - id: AC2
+        statement: 'AC2: after the fix, ci passes on main and on the changes whose only red it was -- falsifier: a change whose only red was ci still fails ci for the same cause after it is brought up to date'
+      - id: AC3
+        statement: 'AC3: the sibling repository merges at least one change within two hours of the fix -- falsifier: no merge in that window while green changes wait'
 evidence_requirements:
   - kind: tests
     description: The memory limit tests pass at the head, and two of them fail on the origin/dev contract.
@@ -36,3 +40,36 @@ dod_evidence:
       - check_type: command
         check_value: uv run --frozen python scripts/render_runtime_policy_env.py --check-env-file docker/runtime-policy.env
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26933-ci-criteria-pending
+    description: >-
+      AC1 to AC3: not delivered by this pull request, which raises the dev main runtime memory limit only; the sibling repository's ci cause, its fix and its merge window are read by the lane that owns them. The check here only confirms this contract is present, and AC4 is retired below because the live ticket no longer carries it.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: test -f contracts/OMN-26933.yaml
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1, AC2, AC3]
+    ac_bindings:
+      - label: "AC1"
+        criterion_hash: "89be09228311a74b1d3963ad08c7a95074494b7369dd58b4819093d1347964ec"
+        proposed_by: "lane=q-reacc6539-0705c"
+      - label: "AC2"
+        criterion_hash: "49c97a4e4035dce8289ed946716d824dfb709c172acb44cb7b46115ed94e2c19"
+        proposed_by: "lane=q-reacc6539-0705c"
+      - label: "AC3"
+        criterion_hash: "deb3ed4eeb818e0e6fe52a6b761941a0cc27b794ba8efebb65542b7e50271e8f"
+        proposed_by: "lane=q-reacc6539-0705c"
+    supersedes_ac_binding:
+      - item: "dod-omn26933-memory-limit-tests"
+        label: "AC4"
+        reason_kind: no_longer_applicable
+        reason: "The live ticket OMN-26933 carries AC1 to AC3 only, so AC4 is no longer on it; dod-omn26933-memory-limit-tests still runs its own checks."
+        retired_by: "q-reacc6539-0705c"
+        retired_at: "2026-12-05T06:50:00Z"
+      - item: "dod-omn26933-rendered-env-in-sync"
+        label: "AC4"
+        reason_kind: no_longer_applicable
+        reason: "The live ticket OMN-26933 carries AC1 to AC3 only, so AC4 is no longer on it; dod-omn26933-rendered-env-in-sync still runs its own checks."
+        retired_by: "q-reacc6539-0705c"
+        retired_at: "2026-12-05T06:50:00Z"
