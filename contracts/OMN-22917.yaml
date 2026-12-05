@@ -1,0 +1,41 @@
+schema_version: 1.0.0
+ticket_id: OMN-22917
+title: The omnibase_infra worktree-prune unit and its installer hand the classifier no ledger file path, and the infra census holds no runtime reader
+summary: deploy/disk-gc/onex-worktree-prune.service stops passing --ledger to the classifier worktree_auto_prune.py, which reads its CLAIM and TERMINAL rows through the work-ledger reader node (reader name worktree-auto-prune, already listed in the private overlay moved_readers list); install-worktree-prune.sh drops its ledger file check; the infra census ratchet row falls from 17 files to 15 and the runtime count from 2 to 0. This change starts no prune unit.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn22917-disk-gc-bus-read
+    statement: The disk-gc prune unit and its installer never open the ledger file; the classifier reads the ledger through the reader node.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: a census over the registered repositories counts executable readers and writers of the ledger file''s name and path variable, a comment or a ruling''s line citation counting as none, and a ratchet file holds the count -- falsifier: uv run pytest tests/unit/validators/test_ledger_file_census.py -q'
+      - id: AC2
+        statement: 'AC2: one seeded reader added to a fixture repository turns the ratchet red -- falsifier: uv run pytest tests/unit/validators/test_ledger_file_census.py -q -k seeded_reader'
+      - id: AC3
+        statement: 'AC3: the seven readings run as one node with a planted break for each, and each break reads red -- falsifier: uv run pytest tests/unit/nodes/node_work_ledger_reader_effect/test_no_file_readings.py -q'
+evidence_requirements:
+  - kind: tests
+    description: The disk-gc ledger-name tests pass at the head.
+    command: uv run pytest tests/ci/test_disk_gc_units_ledger_name_omn26330.py -q --no-cov -o addopts='' -n 0
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn22917-ac1-disk-gc-no-ledger-file
+    description: The unit and installer hold no ledger file name and no --ledger argument; the new test fails at the merge base, where the unit and installer name the file on three lines. The census run below holds the ratchet count; the omnimarket-side census tests (34 passed for test_ledger_file_census.py, 16 passed for test_no_file_readings.py, read 2026-12-04) cover the seeded-reader and planted-break cases and run in omnimarket, which a hosted runner does not hold.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+      - AC2
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_disk_gc_units_ledger_name_omn26330.py -q --no-cov -o addopts='' -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: command
+        check_value: env ONEX_LEDGER_CENSUS_ROOT=. uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@dev-20261114215104-e9d7998d3843" python -I -m omnimarket.nodes.node_work_ledger_file_census_effect --packaged-overlay --register omnibase_infra --directory omnibase_infra=. --ratchet-file config/ledger_file_census_ratchet.yaml
+        cwd: ${OMNI_HOME}/omnibase_infra
