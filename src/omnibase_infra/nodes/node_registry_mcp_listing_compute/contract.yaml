@@ -35,7 +35,7 @@ handler_routing:
     - operation: "registry.mcp.listing.decide"
       handler:
         name: "HandlerRegistryMcpListing"
-        module: "omnibase_infra.handlers.handler_registry_mcp_listing"
+        module: "omnibase_infra.handlers.registry_mcp_listing.handler_registry_mcp_listing"
       description: "Decide whether one row is listed"
       supported_operations:
         - "registry.mcp.listing.decide"

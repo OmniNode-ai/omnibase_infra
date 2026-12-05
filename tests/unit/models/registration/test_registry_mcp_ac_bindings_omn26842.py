@@ -20,7 +20,7 @@ import pytest
 from omnibase_core.enums import EnumNodeKind
 from omnibase_infra.enums import EnumRegistrationState
 from omnibase_infra.enums.enum_registry_listing_reason import EnumRegistryListingReason
-from omnibase_infra.handlers.handler_registry_mcp_listing import (
+from omnibase_infra.handlers.registry_mcp_listing.handler_registry_mcp_listing import (
     HandlerRegistryMcpListing,
 )
 from omnibase_infra.models.registration import (
