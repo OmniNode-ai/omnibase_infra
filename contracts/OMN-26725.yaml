@@ -116,13 +116,14 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/integration/handlers/test_overlay_revision_pin_writer_integration_omn26725.py -q -n 0 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn26725-deploy-dev-pins-written
-    description: 'Deploy probe: the dev lane host holds a pin file under its registry root with eight pins, each a 40-hex sha. It exits non-zero when the file is absent, unparsable or short. Scoped to the local Done gate with no criterion bound: the hosted runner cannot reach the lab host, and the deploy gate reads the probe from the contract regardless of scope.'
+    description: 'Deploy probe: the dev lane host holds a pin file under its registry root with eight pins, each a 40-hex sha. It reads the file on h201 through onex lab-work run, so it needs no ssh host variable, and exits non-zero when the file is absent, unparsable or short. Scoped to the local Done gate with no criterion bound: the hosted runner cannot reach the lab host, and the deploy gate reads the probe from the contract regardless of scope.'
     source: manual
     execution_scope: local_done_gate
+    binds_ac: []
     checks:
       - check_type: command
-        check_value: |-
-          ssh "$DEPLOY_PROBE_HOST" 'cat "${OMNI_HOME:?}/.onex_state/product-clone-pin/pins.json"' | python3 -c 'import json,re,sys;p=json.load(sys.stdin)["pins"];sys.exit(0 if len(p)==8 and all(re.fullmatch("[0-9a-f]{40}",x["pinned_sha"]) for x in p) else 1)'
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-pins-26725 --kind other -- python3 -c 'import json,os,re,sys;p=json.load(open(os.environ["OMNI_HOME"]+"/.onex_state/product-clone-pin/pins.json"))["pins"];sys.exit(0 if len(p)==8 and all(re.fullmatch("[0-9a-f]{40}",x["pinned_sha"]) for x in p) else 1)'
         cwd: .
   - id: dod-omn26725-dev-runtime-env-names
     description: The dev lane compose file gives the runtime-effects container its config root, the base file passes the lane chain tenant ids through value-less, the lane env allowlist admits the name, and the focused tests pass.
@@ -133,12 +134,14 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py tests/ci/test_runtime_env_anchor.py -q -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn26725-dev-runtime-env-read-back
-    description: The dev runtime container holds the config root its ticket read resolves and the lane declaration file under it. Only the local Done gate runs it, after the dev deploy, so it binds no acceptance criterion.
+    description: The dev runtime container holds the config root its ticket read resolves and the lane declaration file under it. It reaches the container on h201 through onex lab-work run. Only the local Done gate runs it, after the dev deploy, so it binds no acceptance criterion.
     source: manual
     execution_scope: local_done_gate
+    binds_ac: []
     checks:
       - check_type: command
-        check_value: "docker exec omninode-runtime sh -c 'test \"$ONEX_WORKSPACE_CONFIG_ROOT\" = /etc/onex/workspace-config && test -f \"$ONEX_WORKSPACE_CONFIG_ROOT/config/lab/ci_bus_lanes.yaml\"'"
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-env-26725 --kind other -- python3 -c 'import subprocess;subprocess.run(["docker","exec","omninode-runtime","sh","-c","test \"$ONEX_WORKSPACE_CONFIG_ROOT\" = /etc/onex/workspace-config && test -f \"$ONEX_WORKSPACE_CONFIG_ROOT/config/lab/ci_bus_lanes.yaml\""],check=True)'
         cwd: .
   - id: dod-omn26725-transition-topic-consumer-read
     description: >-
@@ -149,7 +152,7 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-consumer-26725 --kind other -- python3 -c 'import subprocess;o=subprocess.run(["docker","exec","omnibase-infra-redpanda","sh","-c","rpk group list | tail -n +2 | while read b g rest; do rpk group describe $g; done | grep -c onex.cmd.omnimarket.linear-ticket-write-requested.v1"],check=True,capture_output=True,text=True).stdout;assert int(o)>0,o'
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-consumer-26725 --kind other -- python3 -c 'import os,subprocess;u=os.environ.get("KAFKA_SASL_USERNAME") or os.environ["DEV_KAFKA_SASL_USERNAME"];w=os.environ.get("KAFKA_SASL_PASSWORD") or os.environ["DEV_KAFKA_SASL_PASSWORD"];o=subprocess.run(["docker","exec","-i","-e","RPK_USER="+u,"omnibase-infra-redpanda","sh","-c","IFS= read -r RPK_PASS && export RPK_PASS RPK_SASL_MECHANISM=SCRAM-SHA-256 && rpk group list | tail -n +2 | while read b g rest; do rpk group describe $g; done | grep -c onex.cmd.omnimarket.linear-ticket-write-requested.v1"],input=w+"\n",check=True,capture_output=True,text=True).stdout;assert int(o)>0,o'
         cwd: .
   - id: dod-omn26725-transition-reaches-terminal
     description: >-
@@ -160,7 +163,7 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-transition-26725 --kind other -- python3 -c 'import os,subprocess;r=subprocess.run([os.environ["OMNI_HOME"]+"/omnibase_infra/scripts/onex","ticket","transition","OMN-26725","--state","Done","--dry-run","--lane","dod-acc-transition-26725","--bus-lane","dev"],check=True,capture_output=True,text=True);assert "linear-ticket-write" in r.stdout+r.stderr,r.stdout'
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-transition-26725 --kind other -- python3 -c 'import os,subprocess;r=subprocess.run([os.environ["OMNI_HOME"]+"/omnimarket/.venv/bin/onex","ticket","transition","OMN-26725","--state","Done","--dry-run","--lane","dod-acc-transition-26725","--bus-lane","dev"],check=True,capture_output=True,text=True);assert "linear-ticket-write" in r.stdout+r.stderr,r.stdout'
         cwd: .
   - id: dod-omn26725-refusal-terminal-deployed
     description: >-
