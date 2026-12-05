@@ -3966,6 +3966,7 @@ jobs:
           tests/ci/test_omnimarket_contract_pin.py
           tests/ci/test_push_side_derivation_omn18863.py
           tests/ci/test_supplemental_declaration_expiry_omn18863.py
+          tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py
           tests/ci/test_application_database_sql_authority_isolation.py
           tests/ci/test_application_database_sql_gate.py
 

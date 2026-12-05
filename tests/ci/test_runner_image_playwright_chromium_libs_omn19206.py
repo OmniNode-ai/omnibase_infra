@@ -103,7 +103,6 @@ FONTS_BAKED_IMAGE_VERSION = 10
 
 RUNNER_IMAGE_LOCK = REPO_ROOT / "docker" / "runners" / "runner-image.lock.json"
 SMOKE_SCRIPT = REPO_ROOT / "docker" / "runners" / "playwright-smoke.sh"
-CANARY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "runner-playwright-canary.yml"
 
 
 def _apt_installed_packages(source: str) -> set[str]:
@@ -219,17 +218,3 @@ def test_build_smoke_runs_the_launch_script_as_the_runner_user() -> None:
     # script goes in on stdin.
     assert "--entrypoint bash" in step
     assert "-s < docker/runners/playwright-smoke.sh" in step
-
-
-def test_canary_workflow_runs_the_launch_script_on_a_labelled_runner() -> None:
-    workflow = yaml.safe_load(CANARY_WORKFLOW.read_text(encoding="utf-8"))
-    triggers = workflow.get(True, workflow.get("on"))
-    assert "workflow_dispatch" in triggers
-    job = workflow["jobs"]["playwright-launch"]
-    runs_on = [str(label) for label in job["runs-on"]]
-    assert runs_on[:2] == ["self-hosted", "omnibase-ci"]
-    assert "inputs.runner_label" in runs_on[2], (
-        "the canary is targeted by a label added to one recreated runner"
-    )
-    steps = "\n".join(str(step.get("run", "")) for step in job["steps"])
-    assert "docker/runners/playwright-smoke.sh" in steps

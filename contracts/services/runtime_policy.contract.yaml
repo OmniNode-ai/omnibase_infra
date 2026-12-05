@@ -443,7 +443,11 @@ profiles:
           # consumers four times as fast and the 3072M sized for a limit of 4 was
           # OOM-killed at 3.10 to 3.12 GB on h201 (02:38:51Z, 02:42:21Z), 15
           # restarts; 6144M is 2x the larger kill floor (tests/fixtures/dev_runtime_oom_omn26316).
-          memory_limit: 6144M
+          # OMN-26316: 24576M (24 GiB). 6144M sat full: the folded main role held
+          # 5.87 GB anon, 3.49 GB swapped and 1.9M major faults 35 minutes after
+          # its 04:57Z start on h201 (94 GB RAM, 59 GB available), and the
+          # swap traffic (up to 80 MB/s) stalled the host's other lanes.
+          memory_limit: 24576M
         # OMN-22930 (T8): the BYOK credential READ that only the separate
         # effects service resolved (OMN-20533) now happens in main, because the
         # provider call runs there once the role is folded. The rule is the
