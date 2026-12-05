@@ -176,6 +176,15 @@ GOVERNED_LANES: dict[str, LaneSpec] = {
             "writer and its count is the whole registry"
         ),
     ),
+    "dev-ledger-member": LaneSpec(
+        overlay="docker-compose.dev-ledger-member.yml",
+        mutable_here=True,
+        owner_note=(
+            "pinned standalone member of the dev runtime's work-ledger query and "
+            "projection groups (OMN-26896); node selection holds those two nodes "
+            "only, so it runs none of the tracked writers"
+        ),
+    ),
 }
 
 
@@ -396,6 +405,8 @@ LANE_UNCOVERED_RATCHET: dict[str, int] = {
     "dogfood": 16,
     # Measured: the overlay declares no writer service (OMN-26326).
     "dev-member": 16,
+    # Measured: the overlay declares no writer service (OMN-26896).
+    "dev-ledger-member": 16,
 }
 
 # Writers the mutable dev lane has that the PROOF lane does not. The proof lane
