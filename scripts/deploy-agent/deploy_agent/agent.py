@@ -2046,11 +2046,9 @@ class DeployAgent:
                         str(cid),
                         self._current_git_sha,
                         lambda error: self.job_store.complete(
-                            cid,
-                            status="failed",
-                            errors=[error],
-                            settling_stage=EnumJobSettlingStage.BOOT_RECOVERY,
+                            cid, "failed", [error], EnumJobSettlingStage.BOOT_RECOVERY
                         ),
+                        functools.partial(self.job_store.record_ledger_proof, cid),
                     )
                     if dev_guard is not None
                     else contextlib.nullcontext()

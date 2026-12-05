@@ -52,7 +52,7 @@ def _ledger_commands(docker: dict) -> list[list[str]]:
 def test_declaration_is_the_ticketed_command_and_bound() -> None:
     assert DECLARED == {
         "argv": ["ledger", "query", "--query", "rows", "--limit", "1"],
-        "timeout_s": 30,
+        "timeout_s": 263,
     }
 
 
@@ -71,7 +71,8 @@ def test_a_ledger_that_does_not_answer_in_time_fails_the_roll_and_restores(
                 for container in docker["containers"]
             ]
     mark_failed.assert_called_once()
-    assert f"work ledger: no answer within {DECLARED['timeout_s']}s" in str(
+    # OMN-26316: one retry at twice the bound before the roll is undone.
+    assert f"work ledger: no answer within {2 * DECLARED['timeout_s']}s" in str(
         mark_failed.call_args
     )
     up = next(argv for argv in docker["commands"] if "up" in argv)
@@ -79,7 +80,9 @@ def test_a_ledger_that_does_not_answer_in_time_fails_the_roll_and_restores(
     assert all("boot-good" in s["image"] for s in recovered["services"].values()), (
         "the previous image is kept"
     )
-    assert len(_ledger_commands(docker)) == 1, "recovery is not asked for the proof"
+    assert len(_ledger_commands(docker)) == 2, (
+        "the proof and its one retry; recovery is not asked"
+    )
 
 
 def test_a_ledger_that_answers_keeps_the_roll_and_runs_the_declared_command(
@@ -172,3 +175,29 @@ def test_a_failed_roll_is_not_asked_for_a_ledger_proof(
             docker["containers"] = boot_guard_tests._containers(healthy=False)
             raise RuntimeError("compose up failed")
     assert _ledger_commands(docker) == []
+
+
+def test_the_answer_time_is_recorded_in_the_job_record(
+    tmp_path: Path, docker: dict
+) -> None:
+    """OMN-26316: the job record carries how long the proof took and which attempt answered."""
+    from functools import partial
+    from uuid import UUID
+
+    from deploy_agent.job_state import JobStore
+
+    store = JobStore(tmp_path / "jobs")
+    cid = UUID(JOB)
+    store.accept(cid, {"scope": "runtime"})
+    guard, mark_failed = _roll(tmp_path / "state")
+    with guard.protect(
+        JOB,
+        COMMIT,
+        mark_failed,
+        partial(store.record_ledger_proof, cid),
+    ):
+        pass
+    record = store.load(cid)
+    assert record is not None
+    assert record.ledger_proof["seconds"] >= 0
+    assert record.ledger_proof["attempt"] == 1

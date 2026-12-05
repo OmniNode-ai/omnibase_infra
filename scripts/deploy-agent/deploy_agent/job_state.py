@@ -158,6 +158,10 @@ class JobState(BaseModel):
     #: rule judges a failed head by the infra head plus the omnimarket tip the build staged;
     #: empty on a record written by an older agent, which reads as the same sibling head.
     sibling_refs: dict[str, str] = Field(default_factory=dict)
+    #: OMN-26316. ``seconds`` the post-roll work ledger proof took to answer and the
+    #: ``attempt`` that answered (2 is the retry at twice the declared bound). Empty until
+    #: a proof answered, and on a record written by an older agent.
+    ledger_proof: dict[str, float] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _supersession_fields_are_paired(self) -> JobState:
@@ -555,6 +559,10 @@ class JobStore:
         """Keep the commit this job resolved, for an event replayed after the job."""
         return self._set_field(correlation_id, git_sha=git_sha)
 
+    def record_ledger_proof(self, cid: UUID, seconds: float, attempt: int) -> None:
+        """Keep how long the post-roll work ledger proof took (OMN-26316)."""
+        self._set_field(cid, ledger_proof={"seconds": seconds, "attempt": attempt})
+
     def set_settling(
         self, correlation_id: UUID, stage: EnumJobSettlingStage
     ) -> JobState | None:
@@ -630,11 +638,7 @@ class JobStore:
         return pending
 
     def mark_published(self, correlation_id: UUID) -> None:
-        job = self.load(correlation_id)
-        if job is None:
-            return
-        job.result_publish_pending = False
-        self._save(job)
+        self._set_field(correlation_id, result_publish_pending=False)
 
     def prune_completed(self) -> int:
         pruned = 0

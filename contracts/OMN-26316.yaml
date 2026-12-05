@@ -717,3 +717,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_contract_omn26316_live_reads_on_lab_host.py tests/ci/test_contract_omn26316_ac4_live_read.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26316-ledger-proof-retry
+    description: >-
+      The post-roll work ledger proof of the dev boot guard reads once more at twice the declared bound when the first read overruns it, fails at once on a non-zero exit, still fails and restores when no read answers, and records the answer time and attempt in the job record; the declared bound follows the re-recorded samples under lane load. It serves the live ticket AC4: the dev roll of dc96e296 (job 550b9610) was restored by "work ledger: no answer within 30s". The tests fail at origin/dev (no retry, no record_answer argument).
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_ledger_proof_retry_omn26316.py tests/unit/cli/test_work_ledger_proof_omn26316.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

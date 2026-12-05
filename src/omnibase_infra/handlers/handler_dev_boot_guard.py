@@ -354,7 +354,10 @@ def _without_agent_broker_declaration(
     ]
 
 
-def _prove_work_ledger_answers(execution: ModuleType) -> None:
+def _prove_work_ledger_answers(
+    execution: ModuleType,
+    record_answer: Callable[[float, int], object] | None = None,
+) -> None:
     """After a dev runtime recreate verified, prove one ledger read answers (OMN-25942).
 
     The command line and the bound are ``post_roll_proof`` in
@@ -362,6 +365,12 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
     this module types neither. The read runs from the agent's own lab host and must
     exit 0 inside the bound with one JSON object. Anything else fails the roll, which
     ``protect`` turns into the previous image's restore.
+
+    OMN-26316: a read that overruns the bound is read once more at twice the bound,
+    because its latency under lane load runs past the idle-host figure the bound was
+    sized on. A read that overruns the doubled bound, a non-zero exit and an answer
+    that is not one JSON object fail at once. ``record_answer(seconds, attempt)`` gets
+    the wall time of the attempt that returned and its number, for the job record.
     """
     contract = Path(execution.REPO_DIR) / WORK_LEDGER_CONTRACT
     declared = yaml.safe_load(contract.read_text(encoding="utf-8"))["post_roll_proof"]
@@ -374,23 +383,44 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
         and bound > 0
     ):
         raise DevBootFailedError("work ledger proof declaration is malformed")
-    command = [
-        f"{execution.REPO_DIR}/{ONEX_ENTRY}",
-        *argv,
-        "--timeout",
-        str(bound),
-    ]
-    try:
-        done = execution._run(
-            _without_agent_broker_declaration(command, execution.WORKSPACE_ROOT),
-            timeout=bound,
-        )
-    except execution.subprocess.TimeoutExpired as exc:
-        raise DevBootFailedError(f"work ledger: no answer within {bound}s") from exc
-    except OSError as exc:
-        raise DevBootFailedError(
-            f"work ledger: {argv[0]} could not start: {_safe(str(exc))}"
-        ) from exc
+    done: subprocess.CompletedProcess[str] | None = None
+    for attempt, last in enumerate((False, True), start=1):
+        attempt_bound = bound * attempt
+        command = [
+            f"{execution.REPO_DIR}/{ONEX_ENTRY}",
+            *argv,
+            "--timeout",
+            str(attempt_bound),
+        ]
+        started = time.monotonic()
+        try:
+            done = execution._run(
+                _without_agent_broker_declaration(command, execution.WORKSPACE_ROOT),
+                timeout=attempt_bound,
+            )
+        except execution.subprocess.TimeoutExpired as exc:
+            if not last:
+                logger.warning(
+                    "work ledger proof: no answer within %ss, reading once more at %ss",
+                    attempt_bound,
+                    attempt_bound + bound,
+                )
+                continue
+            raise DevBootFailedError(
+                f"work ledger: no answer within {attempt_bound}s"
+            ) from exc
+        except OSError as exc:
+            raise DevBootFailedError(
+                f"work ledger: {argv[0]} could not start: {_safe(str(exc))}"
+            ) from exc
+        if record_answer is not None:
+            try:
+                record_answer(round(time.monotonic() - started, 3), attempt)
+            except (OSError, ValueError):
+                logger.warning("Cannot record work ledger answer time", exc_info=True)
+        break
+    if done is None:
+        raise DevBootFailedError("work ledger: no read was attempted")
     if done.returncode != 0:
         raise DevBootFailedError(
             f"work ledger: {argv[0]} exited {done.returncode}: "
@@ -1479,13 +1509,18 @@ class HandlerDevBootGuard:
         job: str,
         commit: str,
         mark_failed: Callable[[str], object],
+        record_proof_answer: Callable[[float, int], object] | None = None,
     ) -> Iterator[None]:
-        """Keep the failed verdict even after successfully recovering the lane."""
+        """Keep the failed verdict even after successfully recovering the lane.
+
+        ``record_proof_answer(seconds, attempt)`` stores the work ledger proof's
+        answer time on the job record (OMN-26316).
+        """
         if self.point.current is None:
             raise DevBootFailedError("no last healthy dev revision")
         try:
             yield
-            _prove_work_ledger_answers(self.execution)
+            _prove_work_ledger_answers(self.execution, record_proof_answer)
             _advance_point(self, job, commit)
             _announce_start(self, job, success=True)
         except Exception as exc:

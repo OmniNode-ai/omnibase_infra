@@ -1,9 +1,47 @@
 {
-  "description": "The dev roll's post-roll ledger proof (onex ledger query --query rows --limit 1), run on omni-201 with the dev deploy agent's own process environment and the SASL half-state removed, against the running dev runtime.",
-  "host": "omni-201",
-  "read_at_utc": "2026-11-24T00:49:36Z..2026-11-24T00:50:50Z",
-  "declared_bound_seconds": 10,
-  "answered_seconds": [8.7, 4.9, 19.5, 16.8],
-  "timed_out_at_bound": 1,
+  "description": "The dev roll's post-roll ledger proof (onex ledger query --query rows --limit 1, via scripts/onex with ONEX_CLI_SHOW_ALL_COMMANDS=1), run under lane load against the dev runtime: 4 concurrent readers x 6 sequential reads on one lab host while 13 other sessions ran (load average 15 to 20). Re-recorded for OMN-26316 after dev job 550b9610 (roll of dc96e296) was restored by 'work ledger: no answer within 30s'. The 2026-11-24 idle-host samples (4.9, 8.7, 16.8, 19.5 s on omni-201) are kept in earlier_samples.",
+  "host": "a lab host, read through the dev lane bus binding",
+  "read_at_utc": "2026-12-05T09:13:09Z..2026-12-05T09:21:23Z",
+  "concurrent_readers": 4,
+  "declared_bound_seconds": 263,
+  "answered_seconds": [
+    127.9,
+    128.6,
+    129.0,
+    129.1,
+    114.8,
+    115.4,
+    116.3,
+    118.9,
+    37.4,
+    38.0,
+    38.6,
+    36.6,
+    11.7,
+    11.9,
+    13.3,
+    13.5,
+    22.2,
+    23.0,
+    24.6,
+    27.3,
+    174.6,
+    174.8,
+    170.2,
+    170.3
+  ],
+  "timed_out_at_bound": 0,
+  "earlier_samples": {
+    "host": "omni-201",
+    "read_at_utc": "2026-11-24T00:49:36Z..2026-11-24T00:50:50Z",
+    "answered_seconds": [
+      8.7,
+      4.9,
+      19.5,
+      16.8
+    ],
+    "declared_bound_seconds": 10,
+    "timed_out_at_bound": 1
+  },
   "refusal_before_the_change": "ProtocolConfigurationError: sasl_mechanism='SCRAM-SHA-256' requires non-empty credential fields: sasl_plain_username, sasl_plain_password"
 }
