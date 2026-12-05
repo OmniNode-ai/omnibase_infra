@@ -122,3 +122,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_registry_mcp_listing_contract_omn26842.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-dependency-pins-on-dev-ref
+    description: >-
+      The branch carries the dev pointer move that clears the shared Dependency Pins red: the caller job names the core tag holding the hook-rev exemption to 2026-12-15, and the focused test fails at a merge base whose ci.yml still names the earlier tag.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
