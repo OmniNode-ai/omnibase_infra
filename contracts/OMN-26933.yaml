@@ -1,0 +1,38 @@
+schema_version: '1.0.0'
+ticket_id: OMN-26933
+title: 'The dev main runtime memory limit is 24 GiB, set in the runtime policy contract the deploy keeps'
+summary: 'The dev main runtime held 5.87 GB of anonymous memory, 3.49 GB swapped and 1.9M major faults against its 6 GiB limit on h201; the runtime policy contract now sets 24576M and the rendered runtime-policy.env matches it.'
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26933-dev-main-memory-24gib
+    statement: The dev main runtime memory limit is 24 GiB in the contract and its rendered env file; the runtime recreated from it is read healthy on h201.
+    acceptance:
+      - id: AC4
+        statement: 'AC4: the runtime policy contract declares 24576M for the dev main runtime and the rendered env file matches -- falsifier: uv run --frozen pytest tests/unit/runtime/test_dev_runtime_memory_limit_oom_omn26316.py -q --no-cov fails with the contract taken from origin/dev'
+evidence_requirements:
+  - kind: tests
+    description: The memory limit tests pass at the head, and two of them fail on the origin/dev contract.
+    command: uv run --frozen pytest tests/unit/runtime/test_dev_runtime_memory_limit_oom_omn26316.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26933-memory-limit-tests
+    description: The memory limit tests pass at the head.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_dev_runtime_memory_limit_oom_omn26316.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26933-rendered-env-in-sync
+    description: The rendered runtime-policy.env matches the contract.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: uv run --frozen python scripts/render_runtime_policy_env.py --check-env-file docker/runtime-policy.env
+        cwd: ${OMNI_HOME}/omnibase_infra
