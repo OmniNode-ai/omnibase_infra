@@ -1,0 +1,172 @@
+{
+  "source": "Replay of the overdue rebuilds of omnibase_infra dev head 827468d2ef57c62c562688c211846bc8edd0f215 on h201 between 2026-12-03T01:27Z and 03:39Z: jobs 0be463c3, 72a2e408 and 1479766c each ended failed on one head. The host's jobs-dev records were not readable from the lane, so the records are rebuilt (see each provenance). Nothing here holds a host name, token or path.",
+  "failed_head": "827468d2ef57c62c562688c211846bc8edd0f215",
+  "omnimarket_tip": "a1b2c3d4eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "jobs": [
+    {
+      "provenance": "job id prefix, head and the 01:27Z to 03:39Z span are from the brief of OMN-26493; the rest of the id, the accept times, the error text and the sibling refs are synthesized in the shape of recorded_jobs_7b25f0ff_omn26493.json",
+      "job": {
+        "correlation_id": "0be463c3-0000-4000-8000-000000000001",
+        "command": {
+          "correlation_id": "0be463c3-0000-4000-8000-000000000001",
+          "requested_by": "agent/overdue-dev-merge-build",
+          "scope": "runtime",
+          "runtime_lane": "dev",
+          "build_source": "workspace",
+          "services": [],
+          "git_ref": "827468d2ef57c62c562688c211846bc8edd0f215",
+          "image_ref": null,
+          "image_digest": null,
+          "rollback": null,
+          "open_pr": "",
+          "sibling_tags": {},
+          "requested_at": null,
+          "overlay_ref": ""
+        },
+        "accepted_at": "2026-12-03T00:30:00Z",
+        "current_phase": "publish",
+        "phase_results": {
+          "preflight": "success",
+          "git": "success",
+          "compose_gen": "success",
+          "seed": "success",
+          "runtime": "failed",
+          "core": "skipped",
+          "verification": "skipped",
+          "publish": "success"
+        },
+        "status": "failed",
+        "errors": [
+          "commit=827468d2ef57c62c562688c211846bc8edd0f215: RuntimeError: Runtime roll stopped at omninode-runtime: RuntimeError: omninode-runtime health=unhealthy streak=5 FAIL [runtime_degraded] runtime health DEGRADED"
+        ],
+        "not_started": null,
+        "result_publish_pending": false,
+        "completed_at": "2026-12-03T01:27:00Z",
+        "settling_stage": null,
+        "superseded_by_sha": null,
+        "superseded_by_correlation_id": null,
+        "superseded_count": 0,
+        "superseded_correlation_ids": [],
+        "onex_api_delivery": null,
+        "superseded_by_running_build": false,
+        "lineage": null,
+        "verify_recreate": [],
+        "oneshot_reruns": [],
+        "sibling_refs": {
+          "omnibase_core": "c0c0c0c011111111111111111111111111111111",
+          "omnimarket": "a1b2c3d4eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      }
+    },
+    {
+      "provenance": "job id prefix, head and the 01:27Z to 03:39Z span are from the brief of OMN-26493; the rest of the id, the accept times, the error text and the sibling refs are synthesized in the shape of recorded_jobs_7b25f0ff_omn26493.json",
+      "job": {
+        "correlation_id": "72a2e408-0000-4000-8000-000000000002",
+        "command": {
+          "correlation_id": "72a2e408-0000-4000-8000-000000000002",
+          "requested_by": "agent/overdue-dev-merge-build",
+          "scope": "runtime",
+          "runtime_lane": "dev",
+          "build_source": "workspace",
+          "services": [],
+          "git_ref": "827468d2ef57c62c562688c211846bc8edd0f215",
+          "image_ref": null,
+          "image_digest": null,
+          "rollback": null,
+          "open_pr": "",
+          "sibling_tags": {},
+          "requested_at": null,
+          "overlay_ref": ""
+        },
+        "accepted_at": "2026-12-03T01:40:00Z",
+        "current_phase": "publish",
+        "phase_results": {
+          "preflight": "success",
+          "git": "success",
+          "compose_gen": "success",
+          "seed": "success",
+          "runtime": "failed",
+          "core": "skipped",
+          "verification": "skipped",
+          "publish": "success"
+        },
+        "status": "failed",
+        "errors": [
+          "commit=827468d2ef57c62c562688c211846bc8edd0f215: RuntimeError: Runtime roll stopped at omninode-runtime: RuntimeError: omninode-runtime health=unhealthy streak=5 FAIL [runtime_degraded] runtime health DEGRADED"
+        ],
+        "not_started": null,
+        "result_publish_pending": false,
+        "completed_at": "2026-12-03T02:35:00Z",
+        "settling_stage": null,
+        "superseded_by_sha": null,
+        "superseded_by_correlation_id": null,
+        "superseded_count": 0,
+        "superseded_correlation_ids": [],
+        "onex_api_delivery": null,
+        "superseded_by_running_build": false,
+        "lineage": null,
+        "verify_recreate": [],
+        "oneshot_reruns": [],
+        "sibling_refs": {
+          "omnibase_core": "c0c0c0c011111111111111111111111111111111",
+          "omnimarket": "a1b2c3d4eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      }
+    },
+    {
+      "provenance": "job id prefix, head and the 01:27Z to 03:39Z span are from the brief of OMN-26493; the rest of the id, the accept times, the error text and the sibling refs are synthesized in the shape of recorded_jobs_7b25f0ff_omn26493.json",
+      "job": {
+        "correlation_id": "1479766c-0000-4000-8000-000000000003",
+        "command": {
+          "correlation_id": "1479766c-0000-4000-8000-000000000003",
+          "requested_by": "agent/overdue-dev-merge-build",
+          "scope": "runtime",
+          "runtime_lane": "dev",
+          "build_source": "workspace",
+          "services": [],
+          "git_ref": "827468d2ef57c62c562688c211846bc8edd0f215",
+          "image_ref": null,
+          "image_digest": null,
+          "rollback": null,
+          "open_pr": "",
+          "sibling_tags": {},
+          "requested_at": null,
+          "overlay_ref": ""
+        },
+        "accepted_at": "2026-12-03T02:45:00Z",
+        "current_phase": "publish",
+        "phase_results": {
+          "preflight": "success",
+          "git": "success",
+          "compose_gen": "success",
+          "seed": "success",
+          "runtime": "failed",
+          "core": "skipped",
+          "verification": "skipped",
+          "publish": "success"
+        },
+        "status": "failed",
+        "errors": [
+          "commit=827468d2ef57c62c562688c211846bc8edd0f215: RuntimeError: Runtime roll stopped at omninode-runtime: RuntimeError: omninode-runtime health=unhealthy streak=5 FAIL [runtime_degraded] runtime health DEGRADED"
+        ],
+        "not_started": null,
+        "result_publish_pending": false,
+        "completed_at": "2026-12-03T03:39:00Z",
+        "settling_stage": null,
+        "superseded_by_sha": null,
+        "superseded_by_correlation_id": null,
+        "superseded_count": 0,
+        "superseded_correlation_ids": [],
+        "onex_api_delivery": null,
+        "superseded_by_running_build": false,
+        "lineage": null,
+        "verify_recreate": [],
+        "oneshot_reruns": [],
+        "sibling_refs": {
+          "omnibase_core": "c0c0c0c011111111111111111111111111111111",
+          "omnimarket": "a1b2c3d4eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      }
+    }
+  ]
+}
