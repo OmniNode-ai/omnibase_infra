@@ -21,7 +21,7 @@ requirements:
 evidence_requirements:
   - kind: tests
     description: 'AC1: the D11 workflow-verdict reader refuses the replayed failed run and a 27-hour-old success, and admits only a fresh success of the named lane. Fails at the parent of omnibase_infra#4012.'
-    command: uv run --frozen pytest tests/ci/test_workflow_verdict_omn_d11.py::TestTheD11Verdict -q --no-cov -n 0 -p no:randomly
+    command: uv run --frozen pytest tests/ci/test_workflow_verdict_omn_d11.py::TestTheD11Verdict -q --no-cov -n 0 -p no:randomly --noconftest
 emergency_bypass:
   enabled: false
   justification: ''
@@ -32,7 +32,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_workflow_verdict_omn_d11.py::TestTheD11Verdict -q --no-cov -n 0 -p no:randomly
+        check_value: uv run --frozen pytest tests/ci/test_workflow_verdict_omn_d11.py::TestTheD11Verdict -q --no-cov -n 0 -p no:randomly --noconftest
         cwd: .
     binds_ac:
       - AC1
