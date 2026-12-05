@@ -42,3 +42,24 @@ def test_every_mq_runner_is_limited_to_32g_of_memory() -> None:
 def test_every_mq_runner_has_no_swap_headroom() -> None:
     for name, service in _services().items():
         assert service["memswap_limit"] == service["mem_limit"], name
+
+
+CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "OMN-20266.yaml"
+PROBE_ID = "dod-omn20266-mq-runner-deploy-probe"
+
+
+def test_contract_declares_a_falsifiable_deploy_probe_for_the_compose() -> None:
+    """The deploy-gate refuses a docker/ change whose ticket has only vacuous evidence.
+
+    A falsifiable probe runs ``gh api`` (a live content read, runnable on the hosted runner) against the compose file
+    and greps for the 32g declaration, so it goes red when the limit is not what the compose declares.
+    """
+    document = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    items = {item["id"]: item for item in document["dod_evidence"]}
+    assert PROBE_ID in items
+    checks = items[PROBE_ID]["checks"]
+    assert [check["check_type"] for check in checks] == ["command"]
+    value = checks[0]["check_value"]
+    assert value.startswith('gh api "repos/OmniNode-ai/omnibase_infra/contents/')
+    assert COMPOSE.name in value
+    assert "mem_limit: 32g" in value
