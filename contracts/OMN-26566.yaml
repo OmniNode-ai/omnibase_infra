@@ -17,6 +17,11 @@ requirements:
     acceptance:
       - id: AC1
         statement: "AC1: the probe record's R-DELEG-11 and R-DELEG-12 evidence carries healthy.terminal_failure_class and terminal_failure_code for a failed healthy receipt -- falsifier: `uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k failed_healthy_run_records -q --no-cov` exits non-zero on the base"
+  - id: req-omn26566-c16-reread-status-row
+    statement: The C16 probe is re-read after the dev runtime answers workflow POSTs and status GETs under a burst of failing gateway reads, and one STATUS row records the re-run's verdict.
+    acceptance:
+      - id: AC3
+        statement: "AC3: one STATUS row `crit=C16 probe=c16-receipt-identity verdict=<green|red> read_at=<UTC>` with the failing step of the re-run probe is on the ledger after this ticket's creation -- falsifier: a ledger grep for `crit=C16 probe=c16-receipt-identity` finds no STATUS row dated after this ticket's creation"
 evidence_requirements:
   - kind: tests
     description: The three stability workflows' fetch wiring and the fetch action against a loopback store.
@@ -63,6 +68,14 @@ dod_evidence:
     description: A failed gateway read dead letter is quarantined, never replayed, and a burst of 96 workflow POSTs is answered while the loop is held; both tests fail on the base.
     source: manual
     binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_dlq_replay_effect/test_omn26566_gateway_read_not_replayed.py tests/unit/handlers/http_mount/test_health_acceptor_burst_omn26566.py -q --no-cov
+        cwd: .
+  - id: dod-omn26566-ac3-status-row-hosted-proxy
+    description: AC3's STATUS row is written by the lane to the rolling work ledger after the re-run probe, and hosted CI cannot read the ledger. The hosted check holds the precondition the re-run depends on, a burst of 96 workflow POSTs answered while the loop is held and a failed gateway read dead letter quarantined; both tests fail on the base.
+    source: manual
+    binds_ac: [AC3]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/nodes/node_dlq_replay_effect/test_omn26566_gateway_read_not_replayed.py tests/unit/handlers/http_mount/test_health_acceptor_burst_omn26566.py -q --no-cov
