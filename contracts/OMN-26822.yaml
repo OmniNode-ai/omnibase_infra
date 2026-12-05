@@ -16,6 +16,9 @@ requirements:
       - id: "AC2"
         statement: >-
           AC2: required-checks.yaml and core's validator-requirements.yaml name the new job names and no removed name -- falsifier: the repository's required-checks drift validator run in pre-commit
+      - id: "AC3"
+        statement: >-
+          AC3: the PR body states what branch protection must change and runner minutes in jobs under 2 minutes before and after -- falsifier: gh api run history query for the 20 runs before and 20 after the merge
 evidence_requirements:
   - kind: tests
     description: "The folded job guards every step and the declared names agree"
@@ -44,4 +47,14 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: "uv run --frozen pytest tests/ci/test_topic_gates_fold_omn26822.py -q -n 0 --no-cov -k declared"
+        cwd: "."
+  - id: dod-omn26822-runner-minutes-basis
+    description: >-
+      The before-fold runner minutes in jobs under 2 minutes are pinned from the recorded run; the 20-before and 20-after run-history query is not yet run, because the merge has not happened.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_topic_gates_fold_omn26822.py -q -n 0 --no-cov -k recorded_before"
         cwd: "."
