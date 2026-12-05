@@ -113,3 +113,17 @@ def test_transition_calls_the_omnimarket_backed_onex() -> None:
     transition = _command("dod-omn26725-transition-reaches-terminal")
     assert 'OMNI_HOME"]+"/omnimarket/.venv/bin/onex"' in transition
     assert 'OMNI_HOME"]+"/omnibase_infra/scripts/onex"' not in transition
+
+
+def test_transition_names_the_workspace_root_for_the_lane_declaration() -> None:
+    """Without --omnibase-path the omnimarket CLI cannot read the lane declaration."""
+    transition = _command("dod-omn26725-transition-reaches-terminal")
+    assert '"--omnibase-path",os.environ["OMNI_HOME"]' in transition
+
+
+def test_consumer_read_takes_the_broker_login_from_the_broker_container() -> None:
+    """The lab-work worker holds no SASL variables; the broker container does."""
+    consumer = _command("dod-omn26725-transition-topic-consumer-read")
+    assert "DEV_KAFKA_SASL_USERNAME" in consumer
+    assert "DEV_KAFKA_SASL_PASSWORD" in consumer
+    assert "os.environ" not in consumer

@@ -152,7 +152,7 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-consumer-26725 --kind other -- python3 -c 'import os,subprocess;u=os.environ.get("KAFKA_SASL_USERNAME") or os.environ["DEV_KAFKA_SASL_USERNAME"];w=os.environ.get("KAFKA_SASL_PASSWORD") or os.environ["DEV_KAFKA_SASL_PASSWORD"];o=subprocess.run(["docker","exec","-i","-e","RPK_USER="+u,"omnibase-infra-redpanda","sh","-c","IFS= read -r RPK_PASS && export RPK_PASS RPK_SASL_MECHANISM=SCRAM-SHA-256 && rpk group list | tail -n +2 | while read b g rest; do rpk group describe $g; done | grep -c onex.cmd.omnimarket.linear-ticket-write-requested.v1"],input=w+"\n",check=True,capture_output=True,text=True).stdout;assert int(o)>0,o'
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-consumer-26725 --kind other -- python3 -c 'import subprocess;r=lambda n:subprocess.run(["docker","exec","omnibase-infra-redpanda","printenv",n],check=True,capture_output=True,text=True).stdout.strip();u=r("DEV_KAFKA_SASL_USERNAME");w=r("DEV_KAFKA_SASL_PASSWORD");o=subprocess.run(["docker","exec","-i","-e","RPK_USER="+u,"omnibase-infra-redpanda","sh","-c","IFS= read -r RPK_PASS && export RPK_PASS RPK_SASL_MECHANISM=SCRAM-SHA-256 && rpk group list | tail -n +2 | while read b g rest; do rpk group describe $g; done | grep -c onex.cmd.omnimarket.linear-ticket-write-requested.v1"],input=w+"\n",check=True,capture_output=True,text=True).stdout;assert int(o)>0,o'
         cwd: .
   - id: dod-omn26725-transition-reaches-terminal
     description: >-
@@ -163,7 +163,7 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-transition-26725 --kind other -- python3 -c 'import os,subprocess;r=subprocess.run([os.environ["OMNI_HOME"]+"/omnimarket/.venv/bin/onex","ticket","transition","OMN-26725","--state","Done","--dry-run","--lane","dod-acc-transition-26725","--bus-lane","dev"],check=True,capture_output=True,text=True);assert "linear-ticket-write" in r.stdout+r.stderr,r.stdout'
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-transition-26725 --kind other -- python3 -c 'import os,subprocess;r=subprocess.run([os.environ["OMNI_HOME"]+"/omnimarket/.venv/bin/onex","ticket","transition","OMN-26725","--state","Done","--dry-run","--lane","dod-acc-transition-26725","--bus-lane","dev","--omnibase-path",os.environ["OMNI_HOME"]],check=True,capture_output=True,text=True);assert "linear-ticket-write" in r.stdout+r.stderr,r.stdout'
         cwd: .
   - id: dod-omn26725-refusal-terminal-deployed
     description: >-
