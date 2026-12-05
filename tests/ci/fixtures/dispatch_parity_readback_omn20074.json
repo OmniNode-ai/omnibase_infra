@@ -2,7 +2,7 @@
   "_provenance": {
     "captured_utc": "2026-11-06T04:33:36.693951+00:00",
     "legacy_product_sha": "6c82d7967161a1f4bf98ec3f694d06ed989c63eb",
-    "retired_product_sha": "4d0dbaa91dc24bbbd5b91ffc2cf40240b204db62",
+    "retired_product_sha": "b811129c9f0422a7484b9f035c1788fcd51757fc",
     "source": "Live MessageDispatchEngine.dispatch snapshots for the declared dependency corpora"
   },
   "legacy": {
@@ -24,7 +24,7 @@
     "snapshot_sha256": "5509645535394bcd5e81e23c4c5dbc9712cf7b71c26d4f6b3c8b759638ef627f"
   },
   "retired": {
-    "captured_utc": "2026-12-04T10:15:45.950624+00:00",
+    "captured_utc": "2026-12-05T04:49:43.392976+00:00",
     "corpus": {
       "contracts_by_package": {
         "omnibase_core": 21,

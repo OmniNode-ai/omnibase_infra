@@ -16,7 +16,7 @@ requirements:
 evidence_requirements:
   - kind: "tests"
     description: "The input names the new tag at the head; on the merge base it names the old one."
-    command: "grep -q 'omnibase-core-ref: dev-20261125040409-050022962f2e' .github/workflows/ci.yml"
+    command: "grep -q 'omnibase-core-ref: dev-20261205044737-0b3968d9b784' .github/workflows/ci.yml"
 emergency_bypass:
   enabled: false
   justification: ""
@@ -27,7 +27,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "command"
-        check_value: "grep -q 'omnibase-core-ref: dev-20261125040409-050022962f2e' .github/workflows/ci.yml"
+        check_value: "grep -q 'omnibase-core-ref: dev-20261205044737-0b3968d9b784' .github/workflows/ci.yml"
         cwd: "."
     binds_ac: ["AC2"]
   - id: "dod-omn25506-ac3-old-ref-gone"

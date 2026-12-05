@@ -135,6 +135,8 @@ requirements:
     statement: 'The scheduled delegation check probe on h201 failed C13 C14 C15 C16 C28 C29 C30 at 14:35Z and 15:35Z on 2026-12-01 (published, never routed) after passing at 13:35Z: the dev runtime logged "no call budget declared for task class document in the code budget overlay node_delegation_code_budget_compute" for every healthy run because /etc/onex/skill-overlays-store was an empty folder, since the dev agent builds in deploy-build/omnibase_infra (OMN-26724) whose compose default store mount holds no overlay clone. A dev job with no overlay revision names the declared overlay clone folder as the store root.'
   - id: req-omn19998-core-pin-0-47-85
     statement: Infra's omnibase-core pin is the dev merge tag at core release 0.47.85, so the dependency-pins release-behind count no longer exceeds the policy bound.
+  - id: req-omn19998-topic-corpus-ceiling-headroom
+    statement: 'The cloud candidate smoke failed because the contract corpus (2315 one-partition topics) passed the lane broker ceiling (1536) with no check between them; omnibase_infra#6484 sets the ceiling to 4096 at run time. A tests/ci check must count the topics the topic-provision Job would create, over this repository and the omnimarket contract tree, and fail above 75 percent of the ceiling the delivery workflow sets, naming the count and the ceiling.'
   - id: req-omn19998-broker-probe-deferral-window
     statement: 'The dev broker readiness probe judges the consumer groups of the deploy agent against a declared bound of one recreate window plus the base window, so a command the agent deferred to the next recreate window (partition paused, nothing committed) no longer holds redpanda unhealthy with group_not_synced, while a deploy agent group frozen past that bound and every other frozen group stay NOT READY. Recorded: command 177c0789 deferred at 2026-12-01T18:43:49Z to the 19:00Z window.'
   - id: req-omn19998-integration-lane-settings
@@ -1980,6 +1982,15 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py tests/ci/test_dependency_pins_wired_omn22360.py tests/ci/test_contract_retired_labels_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn19998-topic-corpus-under-broker-ceiling
+    description: The topics the topic-provision Job would create over this repository and the omnimarket contract tree stay at or under 75 percent of the partition ceiling the delivery workflow sets; the same count fails, naming count and ceiling, against the 1536 ceiling of the failed smoke, and the rule is exercised on synthetic trees in every run. The check also requires the test to be listed in ci.yml, so it fails at the merge base where the test is neither present nor wired.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: grep -q tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py .github/workflows/ci.yml && uv run --frozen pytest tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py -q -n 0 --no-cov -p no:randomly -m "not cross_repo_consumer"
+        cwd: .
+    binds_ac:
+      - AC1
   - id: dod-omn19998-reconcile-build-prefix
     description: >-
       The reconcile verdict accepts lock and installed versions that name one commit with different hex abbreviation lengths. It rejects different commits, different version text, prefixes shorter than seven characters and non-hex local suffixes. The recorded pair 0.47.82.dev6+g6b3bad5d9 and 0.47.82.dev6+g6b3bad5d fails on the merge base, which compares the versions as plain text.

@@ -138,18 +138,10 @@ def test_preflight_step_names_runner_in_annotation() -> None:
     )
 
 
-def test_preflight_job_uses_runner_selector_v1() -> None:
-    """Job must use OMNI_RUNNER_SELECTOR_V1 pattern so it runs on self-hosted runners."""
+def test_preflight_job_uses_hosted_label() -> None:
+    """A public repository's preflight job selects the literal hosted label (OMN-26945)."""
     workflow = _load_yaml(PREFLIGHT_WORKFLOW)
-    job = workflow["jobs"]["runner-disk-preflight"]
-    runs_on = str(job.get("runs-on", ""))
-    assert "OMNI_TRUSTED_CI_RUNS_ON_JSON" in runs_on, (
-        "runner-disk-preflight must use OMNI_TRUSTED_CI_RUNS_ON_JSON so it runs "
-        "on the same self-hosted runners that need disk monitoring."
-    )
-    assert "OMNI_PUBLIC_PR_RUNS_ON_JSON" in runs_on, (
-        "Must also fall back to OMNI_PUBLIC_PR_RUNS_ON_JSON for public fork PRs."
-    )
+    assert workflow["jobs"]["runner-disk-preflight"]["runs-on"] == "ubuntu-latest"
 
 
 def test_preflight_job_has_timeout() -> None:
