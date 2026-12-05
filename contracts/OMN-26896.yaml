@@ -1,0 +1,71 @@
+schema_version: 1.0.0
+ticket_id: OMN-26896
+title: The ledger query answerer and its projection run on h201 as a standalone pinned member of the dev consumer groups, so ledger reads answer while the dev runtime rolls
+summary: >-
+  docker/docker-compose.dev-ledger-member.yml declares one runtime service for the dev host: the main role over ONEX_RUNTIME_NODE_SELECTION naming work_ledger_query_effect and projection_work_ledger, KAFKA_INSTANCE_ID runtime-main so it joins the dev runtime's groups, an image pinned by docker/dev-ledger-member.pin.env (a dev boot-good tag, with the rollback image named there), and no source tree, contracts directory or overlay mounted. Its hostname sorts before every container-id hostname, so the roundrobin assignor gives it each one-partition group while the dev runtime stays the second member. The file carries no credential value and no host address.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26896-ledger-member
+    statement: A declared compose file starts a pinned runtime on the dev host that answers ledger reads and keeps the ledger tables while the dev runtime rolls.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the member is a declared compose file whose image is a required pin set by a promotion file naming a rollback image, and which shares the dev runtime's consumer groups -- falsifier: `uv run pytest tests/unit/test_dev_ledger_member_overlay_omn26896.py -q` fails at origin/dev and passes at the pushed head"
+      - id: AC2
+        statement: "AC2: on h201 the work_ledger_query_effect group's partition is held by the member's static instance id and the push guard's reader on h053 answers status=ok -- falsifier: rpk group describe of the group names the dev runtime's container hostname, or the reader exits non-zero"
+      - id: AC3
+        statement: "AC3: the reader stays status=ok across the next dev runtime roll the deploy agent does, with the member's container unchanged -- falsifier: a per-minute reader loop on h053 spanning the roll records a non-zero exit, or the member's container id or start time changes"
+evidence_requirements:
+  - kind: tests
+    description: The dev-ledger member overlay tests pass at the pushed head.
+    command: uv run pytest tests/unit/test_dev_ledger_member_overlay_omn26896.py -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26896-ac1-declared-pinned-member
+    description: The overlay declares one runtime over the two ledger nodes, a required pinned image with a named rollback, and the dev runtime's KAFKA_INSTANCE_ID; the test fails before the file exists and passes after.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/test_dev_ledger_member_overlay_omn26896.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26896-ac2-member-holds-the-query-group
+    description: The overlay's hostname sorts before every twelve-hex container id, so the roundrobin assignor gives the member each partition while both run; the live group read and the h053 reader reading are in the pull request.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/test_dev_ledger_member_overlay_omn26896.py -k hostname -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26896-ac2-live-group-read
+    description: The dev broker group read on h201 names the member's instance id for the query group, and the h053 reader exits 0 with status=ok, with their UTC times.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: docker inspect -f '{{.State.Running}}' omninode-dev-ledger-member-runtime
+        cwd: .
+  - id: dod-omn26896-ac3-nothing-rolled-is-mounted
+    description: The member mounts only its own data and log volumes and no overlay root, so a dev roll changes nothing it runs; the reader loop across a deploy-agent roll is in the pull request.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/test_dev_ledger_member_overlay_omn26896.py -k mounted -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26896-ac1-flag-census-counts-true-only
+    description: The scheduler-flag census counts only compose files that set the flag to true, so the member's explicit false is not an opt-in, and the member tests still pass beside it.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/test_dev_ledger_member_overlay_omn26896.py tests/unit/runtime/test_runtime_scheduler_wiring.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
