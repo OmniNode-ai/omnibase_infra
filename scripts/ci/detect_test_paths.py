@@ -164,7 +164,7 @@ MIGRATION_TREE_PREFIX = "docker/migrations/forward/"
 # A recipe is any YAML under docker/ (any depth) named docker-compose*.y[a]ml or
 # compose.y[a]ml, so per-proof compose.yml files and override variants route too.
 COMPOSE_RECIPE_TREE = "docker/"
-_RECIPE = re.compile(r"docker/(.*/)?(docker-compose|compose\.)[^/]*(?<=yml|aml)")
+_RECIPE = re.compile(r"docker/(.*/)?(docker-compose|compose(?=\.))[^/]*\.ya?ml")
 
 # OMN-26884: the compose recipes above are not the only docker/ files tests
 # read. docker/Dockerfile.runtime, entrypoints and the rest of the tree are read
