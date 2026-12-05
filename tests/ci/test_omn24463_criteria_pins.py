@@ -42,11 +42,11 @@ def test_declared_statements_hash_to_the_live_criteria() -> None:
 
 def test_every_accepted_pin_equals_the_live_hash() -> None:
     records = [
-        (item["id"], rec)
-        for item in _contract()["dod_evidence"]
-        for rec in item.get("ac_bindings", [])
+        (item_id, rec)
+        for item_id, recs in _contract()["context"]["accepted_ac_bindings"].items()
+        for rec in recs
     ]
-    assert records, "no ac_bindings record found"
+    assert records, "no accepted_ac_bindings record found"
     for item_id, rec in records:
         assert rec["criterion_hash"] == LIVE_HASHES[rec["label"]], item_id
         assert rec["accepted_by"] and rec["accepted_at"], item_id
