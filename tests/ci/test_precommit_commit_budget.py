@@ -73,7 +73,7 @@ UNSCOPED_COMMIT_STAGE_CEILING = 21
 MOVED: Mapping[str, Home] = {
     "topic-naming-lint": Home(
         "ci.yml",
-        "topic-naming-lint",
+        "topic-gates",
         (
             "lint_topic_names.py --scan-contracts src/omnibase_infra/nodes",
             "lint_topic_names.py --scan-python src/omnibase_infra",

@@ -23,6 +23,8 @@ pytestmark = pytest.mark.unit
 _CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "OMN-26725.yaml"
 _WRAPPER = '"${OMNI_HOME:?}/omnibase_infra/scripts/onex"'
 _LIVE_ITEMS = (
+    "dod-omn26725-deploy-dev-pins-written",
+    "dod-omn26725-dev-runtime-env-read-back",
     "dod-omn26725-transition-topic-consumer-read",
     "dod-omn26725-transition-reaches-terminal",
     "dod-omn26725-refusal-terminal-deployed",
@@ -67,6 +69,14 @@ def test_live_reads_keep_their_predicates() -> None:
     transition = _command("dod-omn26725-transition-reaches-terminal")
     assert '"ticket","transition","OMN-26725","--state","Done"' in transition
     assert '"--bus-lane","dev"' in transition
+    pins = _command("dod-omn26725-deploy-dev-pins-written")
+    assert "product-clone-pin/pins.json" in pins
+    assert "pinned_sha" in pins
+    assert "DEPLOY_PROBE_HOST" not in pins
+    env_read = _command("dod-omn26725-dev-runtime-env-read-back")
+    assert "omninode-runtime" in env_read
+    assert "/etc/onex/workspace-config" in env_read
+    assert "ci_bus_lanes.yaml" in env_read
     refusal = _command("dod-omn26725-refusal-terminal-deployed")
     assert "omninode-runtime" in refusal
     assert "handler_linear_ticket_write" in refusal
@@ -85,3 +95,41 @@ def test_shape_item_carries_the_three_criteria_on_a_hosted_test() -> None:
 def test_no_hosted_item_binds_a_criterion_to_a_live_read() -> None:
     for item_id in _LIVE_ITEMS:
         assert _items()[item_id].get("binds_ac") == []
+
+
+def test_consumer_read_logs_in_to_the_broker_with_password_on_stdin() -> None:
+    """The OMN-19513 shape: user via -e RPK_USER, password on stdin, never on argv."""
+    consumer = _command("dod-omn26725-transition-topic-consumer-read")
+    assert "RPK_USER=" in consumer
+    assert "input=" in consumer
+    assert "IFS= read -r RPK_PASS" in consumer
+    assert "RPK_SASL_MECHANISM" in consumer
+    assert "-X pass" not in consumer
+    assert "pass=" not in consumer
+
+
+def test_transition_calls_the_omnimarket_backed_onex() -> None:
+    """The omnibase_infra wrapper has no ``ticket`` group; the omnimarket venv has it."""
+    transition = _command("dod-omn26725-transition-reaches-terminal")
+    assert 'OMNI_HOME"]+"/omnimarket/.venv/bin/onex"' in transition
+    assert 'OMNI_HOME"]+"/omnibase_infra/scripts/onex"' not in transition
+
+
+def test_transition_names_the_workspace_root_for_the_lane_declaration() -> None:
+    """Without --omnibase-path the omnimarket CLI cannot read the lane declaration."""
+    transition = _command("dod-omn26725-transition-reaches-terminal")
+    assert '"--omnibase-path",os.environ["OMNI_HOME"]' in transition
+
+
+def test_consumer_read_takes_the_broker_login_from_the_broker_container() -> None:
+    """The lab-work worker holds no SASL variables; the broker container does."""
+    consumer = _command("dod-omn26725-transition-topic-consumer-read")
+    assert "DEV_KAFKA_SASL_USERNAME" in consumer
+    assert "DEV_KAFKA_SASL_PASSWORD" in consumer
+    assert "os.environ" not in consumer
+
+
+def test_transition_unhides_the_ticket_command_group() -> None:
+    """The ``ticket`` group is hidden from a worker env that lacks this variable."""
+    transition = _command("dod-omn26725-transition-reaches-terminal")
+    assert '"ONEX_CLI_SHOW_ALL_COMMANDS":"1"' in transition

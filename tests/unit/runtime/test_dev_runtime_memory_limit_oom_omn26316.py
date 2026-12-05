@@ -65,3 +65,19 @@ def test_the_recorded_limit_is_the_one_that_killed_the_runtime() -> None:
     floor_mib = max(kill["anon_rss_kb"] for kill in recording["oom_kills"]) / 1024
     recorded_limit_mib = recording["memory_limit_bytes"] / (1024 * 1024)
     assert recorded_limit_mib < floor_mib * _HEADROOM_OVER_KILL_FLOOR
+
+
+# OMN-26316 (operator limit, read 2026-12-05): h201 read the main runtime at 5.87 GB anonymous memory, 3.49 GB
+# swapped and 1.9M major faults against its 6 GiB limit, 35 minutes after boot,
+# on a host with 94 GB of RAM and 59 GB available. The operator set 24 GiB.
+_STEADY_STATE_ANON_BYTES_H201 = 5_870_000_000
+_OPERATOR_MAIN_LIMIT_MIB = 24 * 1024
+
+
+def test_dev_main_memory_limit_is_the_operator_set_24_gib() -> None:
+    assert _declared_main_memory_mib() >= _OPERATOR_MAIN_LIMIT_MIB
+
+
+def test_dev_main_memory_limit_clears_the_measured_steady_state_anon() -> None:
+    steady_mib = _STEADY_STATE_ANON_BYTES_H201 / (1024 * 1024)
+    assert _declared_main_memory_mib() >= steady_mib * 2

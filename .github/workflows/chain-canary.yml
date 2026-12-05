@@ -186,7 +186,14 @@ jobs:
     environment: stability
     # See "WHERE IT RUNS" above before changing this. OMN-18408 moved the job
     # off the single deploy runner; OMN-19894 moved it off the one host.
-    runs-on: ${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}
+    # OMN-26940: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     # OMN-20594: `actions: read` lets the last step read this workflow's
     # previous scheduled run, so the operator alert is edge-triggered.
     permissions:
