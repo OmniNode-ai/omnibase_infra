@@ -163,7 +163,7 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-transition-26725 --kind other -- python3 -c 'import os,subprocess;r=subprocess.run([os.environ["OMNI_HOME"]+"/omnimarket/.venv/bin/onex","ticket","transition","OMN-26725","--state","Done","--dry-run","--lane","dod-acc-transition-26725","--bus-lane","dev","--omnibase-path",os.environ["OMNI_HOME"]],check=True,capture_output=True,text=True);assert "linear-ticket-write" in r.stdout+r.stderr,r.stdout'
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-transition-26725 --kind other -- python3 -c 'import os,subprocess;r=subprocess.run([os.environ["OMNI_HOME"]+"/omnimarket/.venv/bin/onex","ticket","transition","OMN-26725","--state","Done","--dry-run","--lane","dod-acc-transition-26725","--bus-lane","dev","--omnibase-path",os.environ["OMNI_HOME"]],check=True,capture_output=True,text=True,env={**os.environ,"ONEX_CLI_SHOW_ALL_COMMANDS":"1"});assert "linear-ticket-write" in r.stdout+r.stderr,r.stdout'
         cwd: .
   - id: dod-omn26725-refusal-terminal-deployed
     description: >-

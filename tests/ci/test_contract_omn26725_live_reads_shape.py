@@ -127,3 +127,9 @@ def test_consumer_read_takes_the_broker_login_from_the_broker_container() -> Non
     assert "DEV_KAFKA_SASL_USERNAME" in consumer
     assert "DEV_KAFKA_SASL_PASSWORD" in consumer
     assert "os.environ" not in consumer
+
+
+def test_transition_unhides_the_ticket_command_group() -> None:
+    """The ``ticket`` group is hidden from a worker env that lacks this variable."""
+    transition = _command("dod-omn26725-transition-reaches-terminal")
+    assert '"ONEX_CLI_SHOW_ALL_COMMANDS":"1"' in transition
