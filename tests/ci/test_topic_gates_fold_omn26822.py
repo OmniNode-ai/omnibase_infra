@@ -76,3 +76,32 @@ def test_removed_job_name_is_named_nowhere_declared(job_id: str, display: str) -
     assert display not in {g["name"] for g in manifest["gates"]}
     for path in (SUMMARY_GATE, ROUTING_POLICY, VALIDATOR_REQUIREMENTS):
         assert display not in path.read_text(encoding="utf-8"), path.name
+
+
+FIXTURE = ROOT / "tests" / "ci" / "fixtures" / "ci_run_42139619077_jobs_omn22545.json"
+
+
+def test_recorded_before_run_short_job_minutes() -> None:
+    """The before-fold runner minutes in jobs under 2 minutes, from the recorded run.
+
+    AC3's run-history falsifier (20 runs before, 20 after the merge) needs the
+    merged history; this pins the recorded before-fold basis the PR body quotes.
+    """
+    import json
+    from datetime import datetime
+
+    def _secs(job: dict[str, Any]) -> int:
+        def _t(key: str) -> datetime:
+            return datetime.fromisoformat(job[key].replace("Z", "+00:00"))
+
+        return int((_t("completed_at") - _t("started_at")).total_seconds())
+
+    jobs = json.loads(FIXTURE.read_text(encoding="utf-8"))["jobs"]
+    by_name = {j["name"]: _secs(j) for j in jobs}
+    assert by_name["Topic Naming Lint"] == 92
+    assert by_name["Topic Enum Drift Check"] == 34
+    assert all(by_name[n] < 120 for n in REMOVED_JOBS.values())
+    short = [s for s in by_name.values() if s < 120]
+    assert len(short) == 68
+    assert sum(short) == 2167
+    assert sum(by_name.values()) == 12167
