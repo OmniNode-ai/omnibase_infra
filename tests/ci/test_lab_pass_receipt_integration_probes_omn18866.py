@@ -1010,8 +1010,11 @@ def test_lane_sync_compose_probe_and_emitter_wiring(bad, monkeypatch, capsys):
     }
     runner = FakeRunner(per_call=[(0, "daemon"), (30 if bad else 0, json.dumps(plan))])
 
-    def read():
-        return check_lane_sync(runner=runner)
+    asked_lanes = []
+
+    def read(*, lane=None):
+        asked_lanes.append(lane)
+        return check_lane_sync(lane=lane, runner=runner)
 
     def passing(name, *args, **kwargs):
         return lab.ModelLabPassCheck(name=name, ok=True, evidence="healthy fixture")
@@ -1056,6 +1059,8 @@ def test_lane_sync_compose_probe_and_emitter_wiring(bad, monkeypatch, capsys):
     assert sync["ok"] is not bad
     assert all(check["ok"] for check in checks if check["name"] != "lane_sync")
     assert len([check for check in checks if check["name"] == "lane_sync"]) == 1
+    # OMN-26922: the receipt reads its own lane's census only.
+    assert asked_lanes == ["dev"]
 
 
 @pytest.mark.parametrize(
