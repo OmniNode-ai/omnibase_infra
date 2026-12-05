@@ -289,11 +289,10 @@ class TestWorkflowHygiene:
             )
 
     def test_runs_on_the_policy_trusted_runner(self, deliver: dict[Any, Any]) -> None:
-        """config/runner_routing_policy.yaml allowlists hosted runners
-        per-file; this workflow is not on that list, so it must use the
-        trusted-runner variable."""
+        """This is a public repository: the dispatch job reaches no lab service
+        and selects the literal hosted label (OMN-26945)."""
         dispatch = deliver["jobs"]["dispatch-to-staging"]
-        assert "OMNI_TRUSTED_CI_RUNS_ON_JSON" in str(dispatch["runs-on"])
+        assert dispatch["runs-on"] == "ubuntu-latest"
 
     def test_has_no_skip_or_bypass_tokens(self, deliver_text: str) -> None:
         assert "[skip-" not in deliver_text

@@ -717,3 +717,23 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_contract_omn26316_live_reads_on_lab_host.py tests/ci/test_contract_omn26316_ac4_live_read.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26316-dev-main-memory-24gib
+    description: >-
+      The dev main runtime memory limit is 24 GiB in the runtime policy contract and the rendered runtime-policy.env matches it. h201 read the main runtime at 5.87 GB anonymous memory, 3.49 GB swapped and 1.9M major faults against the 6 GiB limit, so the runtime was swap-bound before it could answer /health; it serves the live ticket AC4 (docker health leaves starting inside the start period) and does not itself read the live container, which dod-omn26316-ac4-live-health-no-restore does after the deploy agent rolls it. The tests fail at origin/dev (the declared 6144 MiB is under the 24576 MiB the operator set) and pass on this branch.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_dev_runtime_memory_limit_oom_omn26316.py tests/ci/test_contract_omn26316_dev_memory_24gib.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+      - check_type: command
+        check_value: uv run --frozen python scripts/render_runtime_policy_env.py --check-env-file docker/runtime-policy.env
+        cwd: .
+  - id: dod-omn26316-overdue-queue-runs-newest
+    description: "Recorded 2026-12-05 on h201: the dev lane was rebuilt at 13:08Z and 14:00Z from omnibase_infra a61f72842 and then d51fe04ad, behind origin/dev, because the lineage verdict rollback_declared of agent/overdue-dev-merge-build did not permit coalescing, so the queue (13 commands deep, no coalesce line in the day's journal, superseded=0) ran first in, first out. The queued overdue commands now fold into the newest ref; an operator rollback head still folds nothing. The first test fails at origin/dev (the oldest ref runs) and passes on the branch."
+    source: manual
+    binds_ac: [AC47]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overdue_queue_runs_newest_omn26316.py scripts/deploy-agent/tests/unit/test_overdue_requests_coalesce_omn26316.py scripts/deploy-agent/tests/unit/test_stale_overdue_refused_at_accept_omn26316.py -q -p no:cacheprovider
+        cwd: .
