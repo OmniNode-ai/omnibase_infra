@@ -101,6 +101,7 @@ dod_evidence:
   - id: dod-omn24463-ac2-overlay-event-bus
     description: 'AC2: the ticket falsifier, run in omnimarket where the branch deploy command node lives; not delivered by this change'
     source: manual
+    execution_scope: local_done_gate
     binds_ac:
       - AC2
     checks:
@@ -110,6 +111,7 @@ dod_evidence:
   - id: dod-omn24463-ac3-send-from-outside
     description: 'AC3: the ticket falsifier, run in omnimarket; not delivered by this change'
     source: manual
+    execution_scope: local_done_gate
     binds_ac:
       - AC3
     checks:
