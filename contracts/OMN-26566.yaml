@@ -59,3 +59,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k failed_healthy_run_records -q --no-cov
         cwd: .
+  - id: dod-omn26566-gateway-read-bound-acceptor-burst
+    description: A failed gateway read dead letter is quarantined, never replayed, and a burst of 96 workflow POSTs is answered while the loop is held; both tests fail on the base.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_dlq_replay_effect/test_omn26566_gateway_read_not_replayed.py tests/unit/handlers/http_mount/test_health_acceptor_burst_omn26566.py -q --no-cov
+        cwd: .
