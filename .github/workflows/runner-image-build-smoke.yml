@@ -52,13 +52,7 @@ jobs:
     # today, so this changes no placement; what it buys is the ability to move
     # the hermetic bulk of CI to the lab fleet without moving a container-backed
     # job in the same write, and to move one back on its own if it regresses.
-    runs-on: >-
-      ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_DOCKER_CI_RUNS_ON_JSON || vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
     # The prebuilt-env bake runs `uv sync --frozen --all-extras --all-groups`,
     # which dominates the build. 30 min gives a comfortable buffer for a cold
     # cache; a warm self-hosted cache completes in a few minutes.
