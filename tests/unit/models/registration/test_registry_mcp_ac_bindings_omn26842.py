@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -40,6 +40,11 @@ from omnibase_infra.models.registration.model_registry_mcp_row_view import (
 pytestmark = pytest.mark.unit
 
 R = EnumRegistryListingReason
+
+A = UUID(int=1)
+B = UUID(int=2)
+C = UUID(int=3)
+RT = UUID(int=100)
 MODEL_DIR = (
     Path(__file__).resolve().parents[3].parent
     / "formal"
@@ -107,20 +112,20 @@ def _decide(
     *,
     committed: int,
     generation: int | None,
-    roster: tuple[str, ...] = ("a",),
-    node: str = "a",
+    roster: tuple[UUID, ...] = (A,),
+    node: UUID = A,
     withdrawn: bool = False,
 ) -> EnumRegistryListingReason:
     row = ModelRegistryMcpRowView(
         node_id=node,
-        announcer_id="rt",
+        announcer_id=RT,
         state=EnumRegistrationState.ACTIVE,
         withdrawn=withdrawn,
         mcp_enabled=True,
         generation=generation,
     )
     announcer = ModelRegistryAnnouncerGeneration(
-        announcer_id="rt", committed_generation=committed, sealed_roster=roster
+        announcer_id=RT, committed_generation=committed, sealed_roster=roster
     )
     return (
         HandlerRegistryMcpListing()
@@ -165,7 +170,7 @@ def test_ac3_model_checks_regression_early_withdrawal_and_bad_digest(
     [
         ({"committed": 2, "generation": 2, "withdrawn": True}, R.WITHDRAWN),
         ({"committed": 3, "generation": 2}, R.SUPERSEDED),
-        ({"committed": 2, "generation": 2, "node": "z"}, R.OUTSIDE_SEALED_ROSTER),
+        ({"committed": 2, "generation": 2, "node": C}, R.OUTSIDE_SEALED_ROSTER),
     ],
 )
 def test_ac4_withdrawn_superseded_and_unsealed_rows_are_hidden(

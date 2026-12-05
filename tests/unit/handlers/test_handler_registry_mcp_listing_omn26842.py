@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -27,13 +28,18 @@ pytestmark = pytest.mark.unit
 
 R = EnumRegistryListingReason
 
+A = UUID(int=1)
+B = UUID(int=2)
+C = UUID(int=3)
+RT = UUID(int=100)
+
 
 def _decide(
     *,
     committed: int | None,
-    roster: tuple[str, ...] = ("a", "b"),
+    roster: tuple[UUID, ...] = (A, B),
     generation: int | None = None,
-    node: str = "a",
+    node: UUID = A,
     state: EnumRegistrationState = EnumRegistrationState.ACTIVE,
     withdrawn: bool = False,
     enabled: bool = True,
@@ -42,12 +48,12 @@ def _decide(
         None
         if committed is None
         else ModelRegistryAnnouncerGeneration(
-            announcer_id="rt", committed_generation=committed, sealed_roster=roster
+            announcer_id=RT, committed_generation=committed, sealed_roster=roster
         )
     )
     row = ModelRegistryMcpRowView(
         node_id=node,
-        announcer_id="rt",
+        announcer_id=RT,
         state=state,
         withdrawn=withdrawn,
         mcp_enabled=enabled,
@@ -78,7 +84,7 @@ def test_current_member_of_sealed_roster_is_listed() -> None:
             },
             R.NOT_ACTIVE,
         ),
-        ({"committed": 2, "generation": 2, "node": "c"}, R.OUTSIDE_SEALED_ROSTER),
+        ({"committed": 2, "generation": 2, "node": C}, R.OUTSIDE_SEALED_ROSTER),
         ({"committed": 2, "generation": 3}, R.PENDING_COMMIT),
         ({"committed": 2, "generation": None}, R.UNSTAMPED_AFTER_COMMIT),
         ({"committed": 0, "generation": 1}, R.PENDING_COMMIT),

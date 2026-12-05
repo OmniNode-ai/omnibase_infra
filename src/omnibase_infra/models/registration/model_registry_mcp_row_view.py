@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from omnibase_infra.enums import EnumRegistrationState
@@ -14,8 +16,8 @@ class ModelRegistryMcpRowView(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
-    node_id: str = Field(min_length=1, description="The node's own id")
-    announcer_id: str = Field(min_length=1, description="Runtime that announced it")
+    node_id: UUID = Field(description="The node's own id")
+    announcer_id: UUID = Field(description="Runtime that announced it")
     state: EnumRegistrationState = Field(description="Registration state")
     withdrawn: bool = Field(
         default=False, description="Withdrawn by its announcer's roster commit"
