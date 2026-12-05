@@ -49,13 +49,13 @@ dod_evidence:
       - check_type: "command"
         check_value: "docker compose --env-file tests/fixtures/partner_cognee/lane.env -f tests/fixtures/partner_cognee/base.yml -f docker/docker-compose.partner-cognee.yml config | grep -q 'internal: true' && docker compose --env-file tests/fixtures/partner_cognee/lane.env -f tests/fixtures/partner_cognee/base.yml -f docker/docker-compose.partner-cognee.yml config --images | grep -q 'cognee-mcp@sha256:' && docker compose --env-file tests/fixtures/partner_cognee/lane.env -f tests/fixtures/partner_cognee/base.yml -f docker/docker-compose.partner-cognee.yml config | grep -q 'omnibase-infra-network'"
         cwd: "."
-  - id: "dod-omn26831-ac2-dev-lane-fence"
-    description: "The deploy-agent test over every compose file that layers the dev-lane overlay fails when the override leaves the graph store unfenced (it failed on the previous head) and passes with the scale-0 fences."
+  - id: "dod-omn26831-ac2-dev-lane-layering"
+    description: "The focused test checks the override fences the dev-lane services it layers (scale 0) and blanks the lane tenant on both runtimes, as the repository's dev-lane borrower checks require. It fails at the merge base, where the override does not exist."
     source: "manual"
     binds_ac: ["AC2"]
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_lane_memgraph_omn24714.py -q -n 0 --no-cov -p no:cacheprovider"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov -p no:cacheprovider -k 'dev_lane_layering'"
         cwd: "."
   - id: "dod-omn26831-ac3-internal-network-only"
     description: "The focused test checks the cognee network is internal with a fixed subnet, the server is alone on it with no published port, and its healthcheck probes the service name on that network. A lab probe on h053 with a stub image saw the outbound fetch fail with Network is unreachable."

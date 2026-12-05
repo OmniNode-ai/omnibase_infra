@@ -79,3 +79,11 @@ def test_access_log_is_kept_by_the_json_file_driver_over_http() -> None:
     svc = _raw()["services"]["partner-cognee"]
     assert svc["environment"]["TRANSPORT_MODE"] == "http"
     assert svc["logging"]["driver"] == "json-file"
+
+
+def test_dev_lane_layering_fences_its_services_and_keeps_no_lane_tenant() -> None:
+    services = _raw()["services"]
+    assert services["omnibase-infra-memgraph"] == {"scale": 0}
+    assert services["settings-store-valkey"] == {"scale": 0}
+    for runtime in ("omninode-runtime", "runtime-effects"):
+        assert services[runtime]["environment"]["ONEX_TENANT_ID"] == ""

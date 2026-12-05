@@ -47,9 +47,18 @@ services:
   settings-store-valkey:
     scale: 0
   omninode-runtime:
+    environment:
+      # OMN-21551: docker-compose.dev-lane.yml names the dev lane's own tenant
+      # (the house tenant) as this runtime's ONEX_TENANT_ID. This lane is not
+      # that lane, so it keeps none: blank is unset to omnimarket.
+      ONEX_TENANT_ID: ""
     # Merged, not overridden: the base file's bus and store networks stay.
     networks:
       - partner-cognee-network
+  runtime-effects:
+    environment:
+      # OMN-21551: same as omninode-runtime above.
+      ONEX_TENANT_ID: ""
   partner-cognee:
     image: ${PARTNER_COGNEE_IMAGE:?PARTNER_COGNEE_IMAGE must be the Cognee MCP image reference ending in @sha256:<digest>, from the lane env file}
     container_name: ${COMPOSE_PROJECT_NAME}-partner-cognee
