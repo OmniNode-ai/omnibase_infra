@@ -15,6 +15,8 @@ from typing import Any
 
 import yaml
 
+from tests.ci.test_verify_runner_runs_on_omn18408 import private_route
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger-reusable.yml"
 GUARD = REPO_ROOT / "scripts" / "ci" / "check_lane_sibling_revision.py"
@@ -208,7 +210,7 @@ def test_the_convergence_job_runs_on_the_lane_host_fleet() -> None:
     # read that instance's runner from its output.
     from scripts.ci.deploy_lane_verify_route import job_outputs, load_table, resolve
 
-    assert workflow["jobs"]["verify-sibling-converged"]["runs-on"] == (
+    assert private_route(workflow["jobs"]["verify-sibling-converged"]["runs-on"]) == (
         "${{ fromJSON(needs.trigger-rebuild.outputs.verify_runs_on) }}"
     )
     table = load_table()

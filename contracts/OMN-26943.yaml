@@ -31,3 +31,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_public_runner_family_lab_jobs_omn26943.py tests/ci/test_runner_routing_audit.py -q -o addopts=''
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26943-ac1-verify-route-tests
+    description: The verify-job route tests of the direct, reusable and sibling workflows read the private-repository route, so a guarded public route does not break them.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_deploy_lane_verify_route_omn19507.py tests/ci/test_runtime_rebuild_sibling_workflow_omn18268.py tests/ci/test_verify_runner_runs_on_omn18408.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra
