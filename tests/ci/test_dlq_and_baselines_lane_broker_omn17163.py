@@ -51,7 +51,7 @@ WHAT EACH PIN IS FOR, AND THE INCIDENT BEHIND IT
   run log, which these steps echo.
 * **no ``~/.omnibase/.env`` sourcing** -- it is a no-op on a hosted runner AND
   on the deploy runner, whose operator env is mounted at
-  ``/home/runner/.runner-creds/operator.env``. It looked like a fallback and
+  ``<runner home>/.runner-creds/operator.env``. It looked like a fallback and
   supplied nothing.
 
 Every zero-result assertion below is paired with a POSITIVE CONTROL that feeds
@@ -264,7 +264,10 @@ def test_positive_control_the_reference_workflow_satisfies_these_pins() -> None:
     which of the two containers serves the job changed.
     """
     canary_text = _executable(_text(_CANARY_WORKFLOW))
-    assert _sole_job(_CANARY_WORKFLOW)["runs-on"] == _LANE_DOMAIN_RUNNER
+    assert (
+        " ".join(str(_sole_job(_CANARY_WORKFLOW)["runs-on"]).split())
+        == "${{ github.event.repository.private && ( fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) ) || fromJSON('[\"ubuntu-latest\"]') }}"
+    )
     assert not _HOST_LOCAL_BROKER.search(canary_text)
     assert _ROUTING_VARIABLE not in canary_text
     assert _LANE_OVERLAY_PATH in canary_text

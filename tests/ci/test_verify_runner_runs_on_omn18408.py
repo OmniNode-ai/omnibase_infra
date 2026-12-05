@@ -159,7 +159,16 @@ UNPINNED_JOBS = (
 def test_unpinned_job_runs_on_the_overlay_not_a_host(
     workflow: str, job_key: str, runs_on: str
 ) -> None:
-    assert _jobs(workflow)[job_key]["runs-on"] == runs_on
+    actual = " ".join(str(_jobs(workflow)[job_key]["runs-on"]).split())
+    if workflow.startswith("chain-canary"):
+        # OMN-26940: the five canaries take the lab route only for a private caller.
+        inner = runs_on.removeprefix("${{ ").removesuffix(" }}")
+        runs_on = (
+            "${{ github.event.repository.private && ( "
+            + inner
+            + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
+        )
+    assert actual == runs_on
     assert HOST_LABEL not in (WORKFLOWS / workflow).read_text(encoding="utf-8")
 
 
