@@ -66,3 +66,24 @@ def test_contract_declares_a_falsifiable_deploy_probe_for_the_compose() -> None:
     assert "ref=dev" not in value
     assert f"docker/{COMPOSE.name}" in value
     assert "mem_limit: 32g" in value
+
+
+LIVE_TICKET_LABELS = {"AC1", "AC2", "AC3"}
+
+
+def test_contract_claims_only_labels_the_live_ticket_carries() -> None:
+    """The ticket's criteria are AC1 to AC3 (the pool parity probe); a label it lacks reads as deleted drift.
+
+    AC4 and AC5 were local labels for the clone and runner-memory repairs. The ticket never carried them, so the
+    pr-handoff criteria-drift read refused the contract (``deleted=AC4,AC5``). Those items bind no ticket criterion.
+    """
+    document = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    declared = {
+        acceptance["id"]
+        for requirement in document["requirements"]
+        for acceptance in requirement["acceptance"]
+    }
+    bound = {
+        label for item in document["dod_evidence"] for label in item.get("binds_ac", [])
+    }
+    assert (declared | bound) <= LIVE_TICKET_LABELS
