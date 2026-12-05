@@ -8,6 +8,9 @@ Failure modes:
   D3  a spinner writes into piped output, or is missing on a terminal (AC50).
   D4  a failure prints routing codes instead of what failed and the fix (AC51).
   D5  --verbose or --json lose the detail programs and people rely on.
+  D6  an amount prints as "$0." or "$-0.5000" (review of 547c480e).
+  D7  a run that exits 0 shows nothing and its answer stays in the log.
+  D8  the --timeout advice is lost, or a fault that is no model's reads as one.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from omnibase_infra.cli.cli_delegate import delegate_command
 from omnibase_infra.handlers.delegate_plain_failure import plain_delegate_failure
 from omnibase_infra.handlers.delegate_spinner import DelegateSpinner
 from omnibase_infra.handlers.handler_delegate_human_output import (
+    emit_for_person,
     render_delegate_outcome,
 )
 from tests.unit.cli.test_delegate_output_form_follows_stdout_omn20124 import (
@@ -269,3 +273,95 @@ def test_a_usage_mistake_is_still_said(tmp_path: Path) -> None:
     result = _invoke(tmp_path, "--json", "--human")
     assert result.exit_code == 2
     assert "mutually exclusive" in result.output
+
+
+@pytest.mark.parametrize(
+    ("amount", "said"),
+    [
+        (4e-9, "under $0.00000001"),
+        (-4e-9, "-under $0.00000001"),
+        (-0.5, "-$0.5000"),
+        (-0.00028, "-$0.00028"),
+        (1e-8, "$0.00000001"),
+    ],
+)
+def test_summary_money_edges(tmp_path: Path, amount: float, said: str) -> None:
+    """D6."""
+    outcome = render_delegate_outcome(
+        _envelope(cost_usd=0.0, cost_savings_usd=amount),
+        state_root=tmp_path,
+        plain=True,
+    )
+    assert outcome is not None
+    assert outcome.stderr[0].endswith(f"saved {said}")
+
+
+def test_an_answer_with_no_receipt_in_memory_is_read_from_result_txt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D7."""
+    (tmp_path / "result.txt").write_text("the answer é\n", encoding="utf-8")
+    assert emit_for_person(tmp_path, exit_code=0, detail="", envelope=None) == 0
+    assert capsys.readouterr().out == "the answer é\n"
+
+
+def test_exit_zero_with_no_answer_anywhere_is_said(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D7."""
+    assert emit_for_person(tmp_path, exit_code=0, detail="", envelope=None) == 0
+    shown = capsys.readouterr()
+    assert shown.out == ""
+    assert shown.err == (
+        "onex delegate finished with no answer to show. Run it again with --verbose "
+        "to see its output.\n"
+    )
+
+
+_BUDGET = (
+    "returned_to_caller: budget; do the task in this session (reason: budget; "
+    "`--timeout` 300 (`requested_timeout_seconds`) exceeds the 240s ceiling for "
+    "task type `document`; pass a `--timeout` of 240 or less, or omit it)"
+)
+
+
+@pytest.mark.parametrize(
+    ("raw", "said"),
+    [
+        (
+            _BUDGET,
+            "onex delegate did not run: --timeout 300 is over the 240s limit for "
+            "document tasks. Pass --timeout 240 or less, or leave it out.",
+        ),
+        (
+            "pre_publish_refusal: `requested_timeout_seconds` less_than_equal: Input "
+            "should be less than or equal to 600; supplied by `--timeout`",
+            "onex delegate did not run: --timeout was refused (Input should be less "
+            "than or equal to 600). Pass a --timeout inside that limit, or leave it "
+            "out.",
+        ),
+        (
+            "hard_timeout: onex delegate: exceeded hard timeout of 90s (declared "
+            "--timeout plus grace window) — aborting hung call. backend",
+            "No model answered in time (90s). Try a shorter prompt or a faster "
+            "model, or pass a longer --timeout.",
+        ),
+        (
+            "provider_error: backend call timed out",
+            "No model answered in time. Try a shorter prompt or a faster model, or "
+            "pass a longer --timeout.",
+        ),
+        (
+            "unhandled_error: KeyError: 'backend'",
+            "onex delegate failed: something went wrong inside onex, not with a "
+            "model. Run it again with --verbose to see why.",
+        ),
+        (
+            "empty_response: the run produced no answer from the backend",
+            "The model returned no answer. Run it again, or run onex models test.",
+        ),
+    ],
+)
+def test_timeout_advice_and_causes_that_are_no_models(raw: str, said: str) -> None:
+    """D8."""
+    assert plain_delegate_failure(raw) == said

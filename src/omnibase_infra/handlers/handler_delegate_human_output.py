@@ -86,9 +86,13 @@ def _money(value: float | None) -> str:
         return "n/a"
     if value == 0:
         return "$0.00"
-    if abs(value) < 0.01:
-        return "$" + f"{value:.8f}".rstrip("0")
-    return f"${value:.4f}"
+    sign, size = "-" if value < 0 else "", abs(value)
+    if size >= 0.01:
+        return f"{sign}${size:.4f}"
+    digits = f"{size:.8f}".rstrip("0")
+    if digits == "0.":
+        return f"{sign}under $0.00000001"
+    return f"{sign}${digits}"
 
 
 def run_receipt_path(state_root: Path, run_id: str) -> Path:
@@ -469,6 +473,19 @@ def emit_for_person(
         if isinstance(envelope, dict):
             # Not a delegation receipt: show it rather than drop it.
             click.echo(json.dumps(envelope))
+            return 0
+        # No receipt in memory: the answer is in result.txt, never only the log.
+        path = run_dir / "result.txt" if run_dir is not None else None
+        if path is not None and path.is_file():
+            answer = path.read_text(encoding="utf-8")
+            if answer:
+                click.echo(answer.removesuffix("\n"))
+                return 0
+        click.echo(
+            "onex delegate finished with no answer to show. Run it again with "
+            "--verbose to see its output.",
+            err=True,
+        )
         return 0
     if default_cause == "interrupted" or exit_code > 128:
         click.echo("onex delegate was interrupted before a model answered.", err=True)

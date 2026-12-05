@@ -29,6 +29,45 @@ _SILENT = re.compile(
     r"health probe|no_rung_reachable|connection refused|connecterror|connect error"
 )
 _ENDPOINT = re.compile(r"https?://[^\s'\")]+")
+# The timeout advice delegation itself wrote, kept in plain words.
+_OVER_CEILING = re.compile(
+    r"`--timeout` (\d+) \(`requested_timeout_seconds`\) exceeds the (\d+)s ceiling "
+    r"for task type `([^`]+)`"
+)
+_REFUSED_TIMEOUT = re.compile(
+    r"`requested_timeout_seconds` \w+: ([^;]+); supplied by `--timeout`"
+)
+_HARD_TIMEOUT = re.compile(r"exceeded hard timeout of (\d+)s")
+_NO_ANSWER = "The model returned no answer. Run it again, or run onex models test."
+
+
+def _said_before_any_model(text: str) -> str | None:
+    """A failure whose own text already says what to do, or that is no model's."""
+    if found := _OVER_CEILING.search(text):
+        asked, ceiling, task = found.groups()
+        return (
+            f"onex delegate did not run: --timeout {asked} is over the {ceiling}s "
+            f"limit for {task} tasks. Pass --timeout {ceiling} or less, or leave it "
+            "out."
+        )
+    if found := _REFUSED_TIMEOUT.search(text):
+        return (
+            f"onex delegate did not run: --timeout was refused ({found.group(1)}). "
+            "Pass a --timeout inside that limit, or leave it out."
+        )
+    if found := _HARD_TIMEOUT.search(text):
+        return (
+            f"No model answered in time ({found.group(1)}s). Try a shorter prompt or "
+            "a faster model, or pass a longer --timeout."
+        )
+    if text.startswith("unhandled_error"):
+        return (
+            "onex delegate failed: something went wrong inside onex, not with a "
+            "model. Run it again with --verbose to see why."
+        )
+    if text.startswith("empty_response"):
+        return _NO_ANSWER
+    return None
 
 
 def _local_url(raw: str) -> str | None:
@@ -49,6 +88,8 @@ def plain_delegate_failure(raw: str) -> str:
     """The one line for a person, from the failure text ``--verbose`` shows."""
     text = " ".join(raw.split())
     low = text.lower()
+    if said := _said_before_any_model(text):
+        return said
     if _NO_MODEL.search(low):
         return (
             "No model answered: no model is set up. Add one with: onex models add "
@@ -83,7 +124,10 @@ def plain_delegate_failure(raw: str) -> str:
             "check. Try again, or add a stronger model with onex models add."
         )
     if "timeout" in low or "timed out" in low or "execution budget" in low:
-        return "No model answered in time. Try a shorter prompt or a faster model."
+        return (
+            "No model answered in time. Try a shorter prompt or a faster model, or "
+            "pass a longer --timeout."
+        )
     if "tenant" in low:
         return "This machine is not set up to delegate yet. Run onex setup."
     if "every_rung_failed" in low:
