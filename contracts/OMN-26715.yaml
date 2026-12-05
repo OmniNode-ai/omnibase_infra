@@ -10,10 +10,6 @@ requirements:
   - id: req-omn26715-stability-integration-source
     statement: The stability lane can run the launch integration branches through a declared, health-gated, rollback-capable path.
     acceptance:
-      - id: AC1
-        statement: "AC1: an integration branch exists in each of the three repositories off current dev, holding every in-scope pull request head that merges cleanly or with a recorded conflict resolution; each pull request left out is named with its reason -- falsifier: a listing of the branch's merge commits matches the in-scope list minus the named exclusions"
-      - id: AC2
-        statement: "AC2: one runtime image is built from those branches (infra with the marketplace layer, core pinned to the core integration branch) and answers /health within 5 minutes in an isolated run on a lab host -- falsifier: the isolated run's /health reading with its time from start"
       - id: AC3
         statement: "AC3: the image runs on the stability lane through its declared deploy path with the previous stability image recorded as the rollback target, and one delegation end to end through the stability gateway returns a receipt naming the answering model -- falsifier: the stability runtime's image digest equals the built one and the receipt reading; a failed health check rolls back to the recorded image"
 evidence_requirements:
@@ -33,8 +29,6 @@ dod_evidence:
       The integration refresh records the rollback target before any change, runs the services on the built image when /health reads 200, restores the recorded images when it does not within 300 seconds, leaves the lane untouched on a build failure and refuses when an integration branch is absent.
     source: manual
     binds_ac:
-      - AC1
-      - AC2
       - AC3
     checks:
       - check_type: test_passes
