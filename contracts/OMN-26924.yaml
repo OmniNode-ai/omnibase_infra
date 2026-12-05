@@ -48,10 +48,10 @@ dod_evidence:
         check_value: env STABILITY_TEST_REDPANDA_ADVERTISED_KAFKA_ADDR=internal://redpanda:9092 STABILITY_TEST_REDPANDA_ADVERTISED_PANDAPROXY_ADDR=internal://redpanda:8082 docker compose -f $(ls docker/docker-compose.stab*-host-broker.yml) config | grep -A1 -e '--memory' | grep -q -e '- 4G'
         cwd: .
   - id: dod-omn26924-no-placement-change
-    description: This change touches no placement or lane-cap file, so h201 keeps taking lanes at its cap. This is a scope check only; the hour of placement readings after the recreate is not part of this pull request.
+    description: This change touches no placement or lane-cap file, so h201 keeps taking lanes at its cap. The check also requires the 4G default, so it fails on the base commit; it is otherwise a scope check, and the hour of placement readings after the recreate is not part of this pull request.
     source: manual
     binds_ac: [AC3]
     checks:
       - check_type: command
-        check_value: test -z "$(git diff --name-only origin/dev...HEAD | grep -i -e placement -e lane_cap)"
+        check_value: grep -q -e ":-4G" docker/docker-compose.stability-host-broker.yml && test -z "$(git diff --name-only origin/dev...HEAD | grep -i -e placement -e lane_cap)"
         cwd: .
