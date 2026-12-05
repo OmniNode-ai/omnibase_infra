@@ -37,7 +37,7 @@ def _probe_argv(request: ModelC16ReceiptIdentityRequest, record: Path) -> list[s
         "--base-url",
         request.base_url,
         "--credential-env",
-        request.credential_env,
+        request.credential_env_name,
         "--terminal-topic",
         request.terminal_topic,
         "--runner-identity",
