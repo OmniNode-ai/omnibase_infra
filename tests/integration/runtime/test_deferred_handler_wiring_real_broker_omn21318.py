@@ -312,7 +312,7 @@ def _fail_first_wirer(
 @pytest.fixture(autouse=True)
 def _lane_declares_on_demand(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The lane's overlay row declares on_demand (OMN-21318); a control removes it."""
-    root = tmp_path / "overlays"
+    root = tmp_path / "skill_roots"
     (root / "runtime_contract_hotload").mkdir(parents=True)
     (root / "runtime_contract_hotload" / "overlay.yaml").write_text(
         "schema_version: 1\nlanes:\n  dogfood:\n    enabled: true\n"
