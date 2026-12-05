@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-26945
+title: Runner placement migration, part 6, the remaining workflows pass the placement check
+summary: The flagged jobs of delegation-health-reusable, deliver-dev-candidate-to-staging, dev-baseline-publisher, docker-build, evidence-autoclose-sweep, lab-proof-receipt, nightly-integration, reusable-runtime-boot, runner-disk-preflight and runner-image-build-smoke select the literal ubuntu-latest; the fleet-targeted runner-playwright-canary workflow is removed.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26945-placement
+    statement: The placement check names no job of these workflow files.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: validator_public_runner_placement at the newest omnibase_core dev-merge tag reports zero errors for these files -- falsifier: python -m omnibase_core.validation.validator_public_runner_placement over these files prints an error line'
+evidence_requirements:
+  - kind: tests
+    description: Workflow shape test of the remaining flagged jobs.
+    command: uv run pytest tests/ci/test_public_runner_family_remaining_omn26945.py -q -o addopts=''
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26945-ac1-hosted
+    description: Every flagged job selects ubuntu-latest and the canary workflow is gone.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_public_runner_family_remaining_omn26945.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra
