@@ -131,8 +131,7 @@ STRICT_GATE_JOBS: tuple[str, ...] = (
     "Migration Freeze Check",  # migration-freeze
     "Fingerprint Check",  # fingerprint-check
     "Demo Loop Gate",  # demo-loop-gate
-    "Topic Enum Drift Check",  # topic-enum-drift
-    "Topic Naming Lint",  # topic-naming-lint
+    "Topic Gates",  # topic-gates (OMN-26822: enum drift + naming lint as steps of one job)
     "Topic Drift Check",  # topic-drift-check
     "Arch Invariants (OMN-3343)",  # arch-invariants
     "Kafka Schema Handshake (OMN-3411)",  # schema-handshake
