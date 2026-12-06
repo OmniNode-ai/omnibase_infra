@@ -84,6 +84,15 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_stability_integration_refresh_wiring_omn26715.py -q --no-cov -n 0 -p no:cacheprovider -k "lane_dirs or lane_declaration"
         cwd: .
+  - id: dod-omn26715-plan-only
+    description: >-
+      A refresh request with plan_only reads the integration heads of the three repositories, the merge commits each branch holds over dev, the declared excluded pull requests with their reasons, the rollback target and the build plan, returns outcome planned, and calls no tag, build or recreate and writes no rollback record; a missing integration branch still refuses.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_stability_integration_refresh_omn26715.py -q --no-cov -n 0 -p no:cacheprovider -k plan_only
+        cwd: .
   - id: dod-omn26715-integration-proof
     description: >-
       Post-deploy probe on a live surface: the stability lane runs containers on the compose project the refresh recreates, and the refresh node's contract loads through the onex runtime. It reads the live lane, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion. The hosted proof is dod-omn26715-ac3-refresh-node.

@@ -11,8 +11,8 @@ the per-lane bifrost folder is its ``lane-overlays`` subfolder, the layout the d
 resolves. Both reach the host by injection. The registered host is what
 ``HandlerStabilityIntegrationRefresh`` resolves from the container.
 
-The result is printed as JSON; the exit code is 0 for ``refreshed`` and 1 for
-anything else.
+The result is printed as JSON; the exit code is 0 for ``refreshed`` and ``planned``
+(``plan_only`` in the request: nothing is changed) and 1 for anything else.
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     container = asyncio.run(bootstrap_container(host))
     result = container.get_service(HandlerStabilityIntegrationRefresh).handle(request)
     sys.stdout.write(result.model_dump_json(indent=2) + "\n")
-    return 0 if result.outcome == "refreshed" else 1
+    return 0 if result.outcome in ("refreshed", "planned") else 1
 
 
 if __name__ == "__main__":

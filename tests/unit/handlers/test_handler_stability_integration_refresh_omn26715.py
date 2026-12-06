@@ -76,6 +76,10 @@ class _Host:
             raise RuntimeError(self._build_error)
         return "sha256:new"
 
+    def merged_changes(self, repository: str, branch: str) -> tuple[str, ...]:
+        self.calls.append("merged_changes")
+        return (f"Merge pull request #1 from {repository}/launch-a",)
+
     def service_image_id(self, compose_project: str, service: str) -> str:
         return self._live[service]
 
@@ -267,4 +271,67 @@ def test_recreate_exports_the_declared_handler_identity_and_exact_command(
         "handler_stability_integration_refresh|stability-integration|"
         "compose -p lane-project up -d --no-deps --no-build "
         "--force-recreate runtime"
+    )
+
+
+def _plan_request(tmp_path: Path) -> ModelStabilityIntegrationRefreshRequest:
+    return _request(tmp_path).model_copy(
+        update={
+            "plan_only": True,
+            "excluded_pull_requests": (
+                ("omnibase_infra#6286", "do-not-land set"),
+                ("omnimarket#6933", "do-not-land set"),
+            ),
+        }
+    )
+
+
+def test_plan_only_names_heads_exclusions_rollback_target_and_mutates_nothing(
+    tmp_path: Path,
+) -> None:
+    clock = _Clock()
+    host = _Host(health_after=0.0, clock=clock)
+    container = MagicMock()
+    container.get_service.return_value = host
+    result = HandlerStabilityIntegrationRefresh(container).handle(
+        _plan_request(tmp_path)
+    )
+    assert result.outcome == "planned"
+    assert dict(result.heads) == _HEADS
+    assert dict(result.excluded_pull_requests) == {
+        "omnibase_infra#6286": "do-not-land set",
+        "omnimarket#6933": "do-not-land set",
+    }
+    assert dict(result.rollback_target)["projection-api"] == "sha256:old-pa"
+    assert [repo for repo, _ in result.merged_changes] == list(_HEADS)
+    plan = " ".join(result.build_plan)
+    assert "integration/launch-20261126" in plan
+    assert "stability-integration" in plan
+    assert "/health" in plan and "300s" in plan
+    assert "tag" not in host.calls and "build" not in host.calls
+    assert "recreate" not in host.calls and host.recreated == []
+    assert not list(tmp_path.glob("rollback-*.json"))
+    assert result.built_image_digest == "" and result.deploy_tags == ()
+
+
+def test_plan_only_with_a_missing_branch_still_refuses(tmp_path: Path) -> None:
+    clock = _Clock()
+    host = _Host(
+        health_after=0.0,
+        heads={"omnibase_core": "c" * 40, "omnibase_infra": "i" * 40},
+        clock=clock,
+    )
+    container = MagicMock()
+    container.get_service.return_value = host
+    result = HandlerStabilityIntegrationRefresh(container).handle(
+        _plan_request(tmp_path)
+    )
+    assert result.outcome == "refused"
+    assert "omnimarket" in result.detail
+
+
+def test_a_plan_only_default_is_off() -> None:
+    assert (
+        ModelStabilityIntegrationRefreshRequest.model_fields["plan_only"].default
+        is False
     )

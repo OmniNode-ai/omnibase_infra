@@ -166,6 +166,22 @@ class DockerStabilityIntegrationHost:
         )
         return done.stdout.strip() if done.returncode == 0 else ""
 
+    def merged_changes(self, repository: str, branch: str) -> tuple[str, ...]:
+        return tuple(
+            _run(
+                [
+                    "git",
+                    "-C",
+                    str(self._registry_root / repository),
+                    "log",
+                    "--merges",
+                    "--reverse",
+                    "--format=%s",
+                    f"origin/dev..origin/{branch}",
+                ]
+            ).splitlines()
+        )
+
     def cut_deploy_tags(
         self, heads: Sequence[tuple[str, str]]
     ) -> tuple[tuple[str, str], ...]:
@@ -276,20 +292,23 @@ class DockerStabilityIntegrationHost:
         return _run(["docker", "image", "inspect", "--format", "{{.Id}}", final_tag])
 
     def service_image_id(self, compose_project: str, service: str) -> str:
-        done = subprocess.run(
-            [
-                "docker",
-                "ps",
-                "-q",
-                "--filter",
-                f"label=com.docker.compose.project={compose_project}",
-                "--filter",
-                f"label=com.docker.compose.service={service}",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            done = subprocess.run(
+                [
+                    "docker",
+                    "ps",
+                    "-q",
+                    "--filter",
+                    f"label=com.docker.compose.project={compose_project}",
+                    "--filter",
+                    f"label=com.docker.compose.service={service}",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError:
+            return ""
         ids = done.stdout.split()
         if len(ids) != 1:
             return ""
@@ -432,6 +451,8 @@ class HandlerStabilityIntegrationRefresh:
             (svc, self._host.service_image_id(request.compose_project, svc))
             for svc in request.services
         )
+        if request.plan_only:
+            return self._plan(request, branch, heads, target)
         unreadable = [svc for svc, image in target if not image]
         if unreadable:
             return ModelStabilityIntegrationRefreshResult(
@@ -489,6 +510,43 @@ class HandlerStabilityIntegrationRefresh:
             built_image_digest=image_id,
             rollback_target=target,
             detail=f"/health not 200 within {request.health_window_seconds}s",
+        )
+
+    def _plan(
+        self,
+        request: ModelStabilityIntegrationRefreshRequest,
+        branch: str,
+        heads: tuple[tuple[str, str], ...],
+        target: tuple[tuple[str, str], ...],
+    ) -> ModelStabilityIntegrationRefreshResult:
+        """Name what a refresh would do; reads only, so a lane can prove the plan (OMN-26715)."""
+        unreadable = [svc for svc, image in target if not image]
+        steps = (
+            f"read {branch} of {', '.join(request.repositories)}",
+            f"record the image of {', '.join(request.services)} in compose project "
+            f"{request.compose_project} as the rollback target in {request.record_dir}",
+            "cut a deploy-<UTC stamp>-<sha12> tag on each head in the host's own clone, never pushed",
+            f"build the runtime image from the tags in the {_AUDIT_CONTEXT} audit context",
+            f"recreate {', '.join(request.services)} on it, keeping every volume",
+            f"read {request.health_url} until 200 within {request.health_window_seconds}s; "
+            "past it restore the recorded images",
+        )
+        return ModelStabilityIntegrationRefreshResult(
+            outcome="planned",
+            heads=heads,
+            merged_changes=tuple(
+                (repo, subject)
+                for repo, _ in heads
+                for subject in self._host.merged_changes(repo, branch)
+            ),
+            excluded_pull_requests=request.excluded_pull_requests,
+            rollback_target=target,
+            build_plan=steps,
+            detail=(
+                f"plan only, nothing changed; no rollback target readable for {', '.join(unreadable)}"
+                if unreadable
+                else "plan only, nothing changed"
+            ),
         )
 
     @staticmethod
