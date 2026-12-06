@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
 # OMN-26831: a minimal stand-in for the lane base files, carrying only the runtime
-# service and its existing network (plus the two services the override fences, which
-# the real base files declare), so the override's merge can be rendered on a
+# service and its existing network (plus the services the override fences or layers,
+# which the real base files declare), so the override's merge can be rendered on a
 # hosted runner that has no lane env.
 services:
   omnibase-infra-memgraph:
@@ -13,6 +13,13 @@ services:
     image: registry.invalid/runtime@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
     networks:
       - omnibase-infra-network
+  runtime-worker:
+    image: registry.invalid/runtime@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  runtime-effects:
+    image: registry.invalid/runtime@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 networks:
   omnibase-infra-network:
     name: omnibase-infra-network
+volumes:
+  effects_logs: {}
+  effects_data: {}
