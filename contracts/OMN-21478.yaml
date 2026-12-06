@@ -1,0 +1,24 @@
+schema_version: "1.0.0"
+ticket_id: OMN-21478
+title: "The omnibase_core dev tag pin advances to dev-20261205212528-40f3db553682"
+summary: "The automated pin bump moves the omnibase_core dev tag in pyproject.toml, uv.lock, the workflow and hook refs, regenerates the runner image lock, and updates the constants of the pin test."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn21478-core-pin-bump
+    statement: The pyproject.toml tag, the uv.lock entry and the pin test constants name the same omnibase_core dev tag and release, and the runner image identity verifies against the relocked uv.lock.
+    acceptance:
+      - id: AC1
+        statement: "AC1: tests/ci/test_core_dev_tag_pin_omn17427.py passes at this head with TAG dev-20261205212528-40f3db553682 and fails at the merge base's pyproject.toml pin."
+evidence_requirements: []
+dod_evidence:
+  - id: dod-omn21478-core-pin-bump
+    description: The pin test binds pyproject.toml and uv.lock to the new dev tag and locked release.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC1
