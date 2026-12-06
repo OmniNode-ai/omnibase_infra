@@ -1,20 +1,38 @@
 schema_version: "1.0.0"
 ticket_id: OMN-21478
-title: Infra pins omnibase_core at dev tag dev-20261205172232-210e342fa68f
-summary: The omnibase_core dev tag pin in pyproject.toml, uv.lock, the workflows and the pre-commit hook revs moves to dev-20261205172232-210e342fa68f, and the pin tests name that tag and the locked release.
+title: "The omnibase_core dev tag pin advances to dev-20261205212528-40f3db553682"
+summary: "The automated pin bump moves the omnibase_core dev tag in pyproject.toml, uv.lock, the workflow and hook refs, regenerates the runner image lock, and updates the constants of the pin test."
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
-  - id: req-omn21478-core-pin
-    statement: The declared pin, the lock identity and the compatible range name the same omnibase_core dev tag and release.
+  - id: req-omn21478-core-pin-bump
+    statement: The pyproject.toml tag, the uv.lock entry and the pin test constants name the same omnibase_core dev tag and release, and the runner image identity verifies against the relocked uv.lock.
     acceptance:
       - id: AC1
-        statement: 'AC1: pyproject.toml, uv.lock and the pin tests agree on dev-20261205172232-210e342fa68f at commit 210e342fa68f7a5d31cb6b2490207b24193374f4 -- falsifier: uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py fails when the tag or the locked version differs'
+        statement: "AC1: tests/ci/test_core_dev_tag_pin_omn17427.py passes at this head with TAG dev-20261205212528-40f3db553682 and fails at the merge base's pyproject.toml pin."
 evidence_requirements: []
 dod_evidence:
+  - id: dod-omn21478-core-pin-bump
+    description: The pin test binds pyproject.toml and uv.lock to the new dev tag and locked release.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC1
+  - id: dod-omn21478-runner-lock-deploy-probe
+    description: Deploy-scope check for the regenerated runner compose file; the runner image identity must verify against the relocked uv.lock and the compose file's image identity.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/docker/runners/runner-image.lock.json?ref=bot/bump-omnibase-core-dev-pin-40f3db553682 --jq .content | base64 -d | grep -q a3501920f0706141f671f333673c2505 && grep -q a3501920f0706141f671f333673c2505 docker/runners/runner-image.lock.json
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC1
   - id: dod-omn21478-core-pin
-    description: The core tag test reads the declared pin, the lock identity and the compatible range at core dev-20261205172232-210e342fa68f, and the imperative guard caller test reads the same tag.
+    description: The core tag test reads the declared pin, the lock identity and the compatible range at core dev-20261205212528-40f3db553682, and the imperative guard caller test reads the same tag.
     source: manual
     binds_ac:
       - AC1
@@ -29,5 +47,5 @@ dod_evidence:
       - AC1
     checks:
       - check_type: command
-        check_value: "GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images 2>/dev/null | grep -Fxq omninode-runner-hp051-omnibase-ci-runner:v16-0dfe5962e1525d622f0eae1cc1f6061c"
+        check_value: "GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images 2>/dev/null | grep -Fxq omninode-runner-hp051-omnibase-ci-runner:v16-a3501920f0706141f671f333673c2505"
         cwd: .
