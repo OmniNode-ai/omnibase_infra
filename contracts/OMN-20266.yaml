@@ -88,9 +88,9 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn20266-mq-runner-deploy-probe
     description: >-
-      Hosted-runner deploy check greps the hp051-ci-mq-runner compose in the checked-out tree for the 32g mem_limit declaration. It goes red at the merge base, which declares 10g, and green at the PR head. It does not claim any host installation has changed.
+      Hosted-runner deploy check renders the hp051-ci-mq-runner compose in the checked-out tree with docker compose config and reads the 32g mem_limit declaration. It goes red at the merge base, which declares 10g, and green at the PR head. It does not claim any host installation has changed.
     source: manual
     checks:
       - check_type: command
-        check_value: "grep -q 'mem_limit: 32g' docker/docker-compose.runners-hp051-ci-mq-runner.yml"
+        check_value: "docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config --no-interpolate | grep -q 'mem_limit: 32g'"
         cwd: ${OMNI_HOME}/omnibase_infra

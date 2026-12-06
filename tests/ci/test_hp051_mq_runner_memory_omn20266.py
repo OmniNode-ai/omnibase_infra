@@ -51,9 +51,11 @@ PROBE_ID = "dod-omn20266-mq-runner-deploy-probe"
 def test_contract_declares_a_falsifiable_deploy_probe_for_the_compose() -> None:
     """The deploy-gate refuses a docker/ change whose ticket has only vacuous evidence.
 
-    The probe greps the compose file in the checked-out tree for the 32g declaration, so it goes red at the merge base
-    (10g) and green at the PR head. A read of ``ref=dev`` through ``gh api`` is wrong: dev still declares 10g until
-    this change merges, so the verifier at the PR head could never pass it.
+    The probe renders the compose file in the checked-out tree with ``docker compose config --no-interpolate`` and
+    reads the 32g declaration, so it goes red at the merge base (10g) and green at the PR head. The gate accepts only
+    a live-surface command in command position (``docker`` here); a bare ``grep`` is rejected as vacuous. A read of
+    ``ref=dev`` through ``gh api`` is wrong: dev still declares 10g until this change merges, so the verifier at the
+    PR head could never pass it. ``--no-interpolate`` keeps the render from needing the host's required env.
     """
     document = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
     items = {item["id"]: item for item in document["dod_evidence"]}
@@ -61,10 +63,11 @@ def test_contract_declares_a_falsifiable_deploy_probe_for_the_compose() -> None:
     checks = items[PROBE_ID]["checks"]
     assert [check["check_type"] for check in checks] == ["command"]
     value = checks[0]["check_value"]
-    assert value.startswith("grep -q ")
+    assert value.startswith(
+        f"docker compose -f docker/{COMPOSE.name} config --no-interpolate | grep -q "
+    )
     assert "gh api" not in value
     assert "ref=dev" not in value
-    assert f"docker/{COMPOSE.name}" in value
     assert "mem_limit: 32g" in value
 
 
