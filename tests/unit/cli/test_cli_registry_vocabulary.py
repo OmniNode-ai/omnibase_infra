@@ -84,23 +84,29 @@ class TestTaskClassesComeFromTheAuthority:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         install_stand_in_registry(monkeypatch, _authority())
-        help_text = _flat(_invoke(["--help"]).output)
-        assert (
-            "Public, selectable from a prompt: probe_public_alpha, probe_public_beta."
-            in help_text
-        )
-        assert "Internal, by explicit name only: probe_internal_gamma." in help_text
-        assert (
-            "refused with the contract's reason: probe_unroutable_delta." in help_text
-        )
-        assert "selection_fallback (probe_public_alpha)" in help_text
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24, fixer f1 item 4): help never reads the contract, so the
+        # read path is pinned where the flag is checked: the refusal of an
+        # undeclared class lists exactly what the authority declares.
+        assert _invoke(["--help-all"]).exit_code == 0
+        refusal = _flat(_invoke(["hello", "--task-type", "document"]).output)
+        for name in (
+            "probe_public_alpha",
+            "probe_public_beta",
+            "probe_internal_gamma",
+            "probe_unroutable_delta",
+        ):
+            assert name in refusal
+        assert "summarization" not in refusal, "a production class leaked in"
 
     def test_help_follows_the_registry_at_invocation_time(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Nothing is frozen at import: a changed contract changes the next --help."""
         install_stand_in_registry(monkeypatch, _authority())
-        first = _flat(_invoke(["--help"]).output)
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24, fixer f1 item 4): help never reads the contract, so the
+        # read path is pinned where the flag is checked: the refusal of an
+        # undeclared class lists exactly what the authority declares.
+        first = _flat(_invoke(["hello", "--task-type", "document"]).output)
         install_stand_in_registry(
             monkeypatch,
             _authority(
@@ -108,7 +114,7 @@ class TestTaskClassesComeFromTheAuthority:
                 fallback="probe_public_epsilon",
             ),
         )
-        second = _flat(_invoke(["--help"]).output)
+        second = _flat(_invoke(["hello", "--task-type", "document"]).output)
         assert "probe_public_alpha" in first
         assert "probe_public_alpha" not in second
         assert "probe_public_epsilon" in second
@@ -160,7 +166,11 @@ class TestRequestVocabulariesComeFromTheDelegateContract:
         )
         choice = next(p for p in delegate_command.params if p.name == "source").type
         assert tuple(choice.choices) == declared  # type: ignore[attr-defined]
-        assert "stand-in-source" in _flat(_invoke(["--help"]).output)
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24, fixer f1 item 4):
+        # help never reads the contract; the refusal of an undeclared source
+        # names the input model's own values.
+        assert _invoke(["--help-all"]).exit_code == 0
+        assert "stand-in-source" in _invoke(["hello", "--source", "codex"]).output
 
     def test_criteria_mode_choices_are_the_input_models_spelled_as_flags(
         self, registry_node: None
@@ -188,10 +198,14 @@ class TestAnUnresolvableRegistryIsARefusalByName:
     """AC2: no fallback list; the missing entry is named."""
 
     def test_unresolvable_task_class_authority_entry_refuses_help(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: object
     ) -> None:
         monkeypatch.setattr(contract_registry, "_entry_points", lambda _group: ())
-        result = _invoke(["--help"])
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24, fixer f1 item 4):
+        # help works when the contract cannot be read; a run that needs the
+        # contract is still refused, naming the missing entry.
+        assert _invoke(["--help-all"]).exit_code == 0
+        result = _invoke(["hello", "--state-root", str(tmp_path)])
         assert result.exit_code != 0
         assert "task_class_authority" in result.output
         assert "onex.contracts" in result.output
@@ -226,5 +240,7 @@ class TestAnUnresolvableRegistryIsARefusalByName:
         self, registry_node: None
     ) -> None:
         """Without this, a CLI that refused everything would pass the tests above."""
-        result = _invoke(["--help"])
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): the
+        # --task-type, --source and other option help moved behind --help-all.
+        result = _invoke(["--help-all"])
         assert result.exit_code == 0, result.output
