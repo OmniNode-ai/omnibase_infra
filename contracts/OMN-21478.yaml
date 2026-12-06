@@ -22,3 +22,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py tests/ci/test_imperative_guard_pin_repaired_omn23544.py -n 0 -q -p no:cacheprovider
         cwd: .
+  - id: dod-omn21478-deploy-runner-image-tag
+    description: The ephemeral runner compose file renders the runner image tag that the regenerated identity lock names, read from docker compose config; a stale tag makes the grep fail.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: command
+        check_value: "GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images 2>/dev/null | grep -Fxq omninode-runner-hp051-omnibase-ci-runner:v16-0dfe5962e1525d622f0eae1cc1f6061c"
+        cwd: .
