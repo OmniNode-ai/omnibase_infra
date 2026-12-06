@@ -104,6 +104,8 @@ settings:
   # How often the idle tick judges the checkout's recent dev merges, and how far back it reads them.
   dev_merge_build_check_interval_seconds: 300
   dev_merge_build_lookback_seconds: 86400
+  # A merge's time is its pull request's merge time, read from the PR watcher's state file named here; the commit time of a merge-queue squash precedes the merge.
+  dev_merge_pr_state_path: ""
   # The publish an overdue merge triggers (OMN-26316): the lane is dev only (the handler refuses any
   # other value with a typed error), and the event states the merge went its window with no build.
   dev_merge_build_runtime_lane: dev
