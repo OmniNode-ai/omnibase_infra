@@ -974,7 +974,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GIT_ASKPASS: ${{ runner.temp }}/git-askpass.sh
           GIT_TERMINAL_PROMPT: "0"
-          CONTRACT_REPOS: omniclaude omnibase_core omnibase_infra omnibase_spi omnidash omnidash-v2 omniintelligence omnimarket omnimemory
+          CONTRACT_REPOS: omniclaude omnibase_core omnibase_infra omnibase_spi omnidash omniintelligence omnimarket omnimemory
           CONTRACT_REPOS_PRIVATE: ${{ vars.ONEX_CONTRACT_REPOS_PRIVATE }}
         run: |
           set -euo pipefail

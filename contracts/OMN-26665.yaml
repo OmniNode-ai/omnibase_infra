@@ -1,0 +1,30 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26665"
+title: "The evidence sweep and the other repository lists in omnibase_infra name each repository once"
+summary: "GitHub serves omnidash-v2 (the old name) and omnidash as one repository (id 1207261717); listing both in CONTRACT_REPOS made the evidence sweep find contracts/OMN-26665.yaml in two product repositories and refuse to choose (dry runs 46280986231 and 46287328560, 2026-11-29). The lists in evidence-autoclose-sweep.yml, in-progress-probe-hygiene.yml and scripts/pull-all.sh now name omnidash once. This omnibase_infra contract carries AC7 only, and AC1 to AC6 live in omnidash's contract for OMN-26665."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn26665-repo-lists-name-each-repo-once"
+    statement: "The evidence sweep and the other repository lists in omnibase_infra name each repository once."
+    acceptance:
+      - id: "AC2666507"
+        statement: "AC7: the evidence sweep and the other repository lists in omnibase_infra name each repository once, so the sweep finds this ticket's contract in one product repository -- falsifier: tests/ci/test_contract_repo_lists_name_each_repo_once_omn26665.py in omnibase_infra fails when two names in one list resolve to the same repository (it fails today on omnidash and omnidash-v2, which GitHub serves as one repository)"
+evidence_requirements:
+  - kind: "tests"
+    description: "The repo-list test passes at the head; on the merge base it fails on omnidash and omnidash-v2."
+    command: "uv run --frozen pytest tests/ci/test_contract_repo_lists_name_each_repo_once_omn26665.py -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn26665-infra-ac7"
+    description: "Hosted probe. Every repository list names each repository once, and the check fails at the merge base, where omnidash and omnidash-v2 are both listed."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_contract_repo_lists_name_each_repo_once_omn26665.py -q"
+        cwd: "."
+    binds_ac: ["AC2666507"]
