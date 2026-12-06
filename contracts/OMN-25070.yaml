@@ -2,7 +2,6 @@ schema_version: "1.0.0"
 ticket_id: OMN-25070
 title: omnibase_infra's CI, hooks, compose and probes run the core CLI as a module, not the onex launcher
 summary: omnibase-core stops declaring the onex console script once the customer package omninode-onex carries it. Every CI step, pre-commit hook, compose ledger-read command and CI probe here that ran onex, and the evidence autoclose sweep's two runtime callers (its dod_verify dispatch and its onex scm reads), now run python -m omnibase_core.cli.cli_commands with the same arguments, and the tests that pinned the onex text pin the module form.
-delivers: [AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
