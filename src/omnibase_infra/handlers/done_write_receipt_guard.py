@@ -179,6 +179,11 @@ DEFAULT_DOD_VERIFY_TIMEOUT_SECONDS = TIMEOUTS.done_write_verify_seconds
 #: tail, so an over-long text keeps its last characters, with the omitted count
 #: stated at the head (OMN-25667).
 MAX_VERIFIER_ERROR_CHARS = 4000
+#: omnimarket truncates a refusal cause at this length, so the failing check
+#: has to sit inside it (OMN-26725).
+MAX_REFUSAL_REASON_CHARS = 300
+#: Per-check statuses a refusal names, as ``EnumEvidenceCheckStatus`` spells them.
+_NOT_PASSING_CHECK_STATUSES = frozenset({"failed", "skipped"})
 
 # Injectable runner signature (the real one execs the dispatch venv's `onex`;
 # tests inject fakes with the same shape).
@@ -438,6 +443,36 @@ def is_done_state(name: str | None = None, state_type: str | None = None) -> boo
     return name is not None and name.strip().lower() == LINEAR_DONE_STATE_NAME
 
 
+def lead_with_failing_check(
+    gate: ProtocolDoneWriteReceiptGate,
+    verdict: Mapping[str, object],
+    counts_reason: str,
+) -> str:
+    """Refusal reason led by the first failed or skipped check, within the cap.
+
+    OMN-26725. The core rule's reason carries counts only; the check that
+    failed (``evidence_id`` and the head of its ``message``) is in the verdict
+    and never reached the reason, which omnimarket truncates at
+    ``MAX_REFUSAL_REASON_CHARS``. With no such check record the counts reason
+    stands unchanged.
+    """
+    for check in gate.check_records(dict(verdict)):
+        if gate.check_status(check) in _NOT_PASSING_CHECK_STATUSES:
+            break
+    else:
+        return counts_reason[:MAX_REFUSAL_REASON_CHARS]
+    lead = (
+        f"{check.get('evidence_id') or '?'} "
+        f"{gate.check_status(check)}: {check.get('message') or ''}"
+    ).strip()
+    room = MAX_REFUSAL_REASON_CHARS - len(counts_reason) - len(" | ")
+    if room < len("?"):
+        return counts_reason[:MAX_REFUSAL_REASON_CHARS]
+    if len(lead) > room:
+        lead = lead[: room - 1] + "…"
+    return f"{lead} | {counts_reason}"
+
+
 class DoneWriteRefusedError(Exception):
     """Raised when the Done-write receipt gate refuses a write.
 
@@ -496,10 +531,15 @@ class DoneWriteReceiptGuard:
                 allowed=False,
                 reason=f"dod_verify exit_code={exit_code}: {why}",
             )
-        return gate.decide(
+        decision = gate.decide(
             ModelDoneWriteReceiptRequest(
                 ticket_id=ticket_id, description=description, verdict=verdict
             )
+        )
+        if decision.allowed or gate.verdict_is_all_verified(verdict):
+            return decision
+        return decision.model_copy(
+            update={"reason": lead_with_failing_check(gate, verdict, decision.reason)}
         )
 
     async def enforce(

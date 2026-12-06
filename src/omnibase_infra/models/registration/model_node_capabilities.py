@@ -14,11 +14,13 @@ Note:
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from omnibase_core.models.contracts.model_contract_mcp_config import (
+    ModelContractMcpConfig,
+)
 from omnibase_core.models.core.model_feature_flags import ModelFeatureFlags
 from omnibase_core.types import JsonType
-from omnibase_infra.models.mcp.model_mcp_contract_config import ModelMCPContractConfig
 
 
 class ModelNodeCapabilities(BaseModel):
@@ -45,6 +47,8 @@ class ModelNodeCapabilities(BaseModel):
         config: Nested configuration dictionary (JSON-serializable values only).
         transactions: Whether node supports transactions.
         feature: Generic feature flag.
+        mcp: MCP block of the node's contract, tool entries with access_class.
+        mcp_enabled: Derived from mcp.expose; the one place it is set.
 
     Example:
         >>> caps = ModelNodeCapabilities(
@@ -104,13 +108,29 @@ class ModelNodeCapabilities(BaseModel):
         description="Contract-declared feature flags with current state",
     )
 
-    # MCP configuration for exposing node as AI agent tool
-    # Only valid for ORCHESTRATOR nodes - ignored for other node types
-    mcp: ModelMCPContractConfig | None = Field(
+    # MCP configuration for exposing node as AI agent tool. Every tool entry
+    # carries its access_class (read, write or destructive).
+    mcp: ModelContractMcpConfig | None = Field(
         default=None,
-        description="MCP configuration for exposing node as AI agent tool. "
-        "Only valid for ORCHESTRATOR_GENERIC nodes.",
+        description="MCP configuration for exposing a node as AI agent tools, "
+        "each tool entry carrying its access_class.",
     )
+
+    # Derived from mcp.expose by the validator below, the one place it is set.
+    mcp_enabled: bool = Field(
+        default=False,
+        description="True exactly when the contract's mcp block has expose: true; "
+        "derived, never taken from input.",
+    )
+
+    @model_validator(mode="after")
+    def _derive_mcp_enabled(self) -> ModelNodeCapabilities:
+        """Set mcp_enabled from mcp.expose, overriding any supplied value."""
+        derived = self.mcp is not None and self.mcp.expose
+        if self.mcp_enabled != derived:
+            # Bypass validate_assignment recursion: the field is derived state.
+            object.__setattr__(self, "mcp_enabled", derived)
+        return self
 
     def __getitem__(self, key: str) -> object:
         """Enable dict-like access to capabilities.

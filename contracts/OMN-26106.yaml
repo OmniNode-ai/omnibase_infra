@@ -1,7 +1,7 @@
 schema_version: 1.0.0
 ticket_id: OMN-26106
 title: deploy-agent-dev.service stays running after omnibase_infra#6080 - every recreate window ask names its requester
-summary: The deploy agent's stability follow and forward migration converge asked the dev recreate window with an empty requester, which the window's request model refuses, so the dev agent crash-looped on every idle tick. Each caller of the gate now names the requester of what it is about to run, and the gate takes it with no default.
+summary: The deploy agent is its own installer (no separate dev installer exists). The deploy agent's stability follow and forward migration converge asked the dev recreate window with an empty requester, which the window's request model refuses, so the dev agent crash-looped on every idle tick. Each caller of the gate now names the requester of what it is about to run, and the gate takes it with no default.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -17,6 +17,11 @@ context:
         criterion_hash: f55b4d3a72e4f29d5b511f115ef69739b41f2ab061fe8739acae8b944325d807
         proposed_by: lane=dod-closeout-bind-2026-11-24T1345Z-c1
         accepted_by: lane=dod-closeout-accept-2026-11-24T1345Z-c1
+    dod-omn26106-ac3-accepted-hosted-20261125t0545z:
+      - label: AC3
+        criterion_hash: c9e012f99e3a3b5fe8ba22844ef803683138ae9da73dc4b2a5289a0a78599760
+        proposed_by: lane=dod-closeout-bind-2026-11-25T0545Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-11-25T0545Z-c0
 requirements:
   - id: req-omn26106-gate-requester
     statement: Every caller of the deploy agent's recreate window gate passes a non-empty requested_by, and a bare call cannot return.
@@ -86,7 +91,7 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_window_requester_omn26106.py -q --no-cov -n 0 -p no:randomly -k prod_unit
         cwd: .
   - id: dod-omn26106-ac4-integrated
-    description: The prod unit file digest on h201, read before and after the install; the two reads are written in the lane's STATUS rows.
+    description: The prod unit file digest on h201, read before and after a deploy-agent self-install on dev; the two reads are written in the lane's STATUS rows. No separate dev installer exists - the deploy agent is its own installer (unit_drift.sync_own_unit), so the install this read brackets is the agent's own.
     source: manual
     execution_scope: local_done_gate
     checks:
@@ -111,3 +116,71 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC2
+  - id: dod-omn26106-ac3-accepted-20261125t0545z
+    description: 'AC3: on h201 deploy-agent-dev.service is active, has been active for at least 600 s (so NRestarts cannot have moved between two reads ten minutes apart), and the health port 8098 returns 200. Read live on the lab host, so the local Done gate runs it.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: ssh omni-201 's=deploy-agent-dev.service; systemctl --user is-active $s && now=$(date +%s) && ent=$(date -d "$(systemctl --user show -p ActiveEnterTimestamp --value $s)" +%s) && echo active_for_s=$((now-ent)) nrestarts=$(systemctl --user show -p NRestarts --value $s) && test $((now-ent)) -ge 600 && curl -sS -m5 -o /dev/null -w '\''health_http=%{http_code}\n'\'' http://127.0.0.1:8098/health'
+        cwd: .
+  - id: dod-omn26106-ac3-accepted-hosted-20261125t0545z
+    description: 'AC3, hosted structural proof: the stability follow, which raised the journal ValidationError on every idle tick on the dev host, names its requester to the real recreate window and completes without raising. Fails with the product change of omnibase_infra#6100 reverted. The live read on h201 is the local-gate item above.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q -k stability_follow_names_its_requester
+        cwd: .
+    binds_ac:
+      - AC3
+  - id: dod-omn26106-ac4-self-install-prod-sha
+    description: 'AC4, what holds: the deploy agent is its own installer (unit_drift.sync_own_unit replaces only its own drifting unit, reloads, never restarts; no declared dev installer exists). The test runs the real manifest dev entry over a home holding the prod unit and reads the prod unit sha256 before and after the self-install: unchanged. Control: installing the prod entry changes the sha256, so the read goes red on a known bad.'
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_dev_self_install_prod_unit_omn26106.py -q
+        cwd: .
+  - id: dod-omn26106-autoclose-sweep-start-budget
+    description: 'The evidence close sweep (dry run 45768504347, offer OMN-26106) read 0/0 ACs verified because hosted dod_verify refused to start without DOD_VERIFY_START_BUDGET_S (status unresolved, total_checks 0, cause dispatch_budget_not_declared). The sweep and diagnose steps now declare the budget, and a refused verifier is reported as skipped_dod_verify and never posted to Linear as an evidence gap. Both tests fail on the merge base. Binds AC5, the closer criterion this change adds to the contract; the deploy agent criteria AC1 to AC4 are unchanged.'
+    source: manual
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_autoclose_sweep_dod_verify_budget_omn26106.py tests/ci/test_autoclose_sweep_budget_refusal_live_contact_omn26106.py tests/unit/nodes/node_evidence_autoclose_sweep_effect/test_omn_26106_budget_refusal.py tests/integration/nodes/test_autoclose_sweep_budget_refusal_integration_omn26106.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26106-snappy-codec-dasnappy2
+    description: The deploy agent's own environment declares the snappy codec kafka-python imports, decodes a snappy record batch with it, and quarantines a fetch that fails before a high-water mark exists instead of stalling the poll loop (measured on h201 at 2026-11-27T06:12:04Z).
+    source: manual
+    binds_ac:
+      - AC6
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_deploy_agent_snappy_codec_omn26106.py -q
+        cwd: .
+  - id: dod-omn26106-deleted-acs-retired
+    description: AC5 and AC6 were deleted from OMN-26106. This item carries the retirement of the claim each of the two items that bound them made, keeps the start-budget regression tests and the snappy codec test running, and a committed-contract test requires the contract to declare only AC1 to AC4 with each deleted binding retired; it is bound to two live criteria so the merge-base control can fail on it.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26106_deleted_acs_retired.py tests/ci/test_autoclose_sweep_dod_verify_budget_omn26106.py tests/ci/test_autoclose_sweep_budget_refusal_live_contact_omn26106.py tests/unit/nodes/node_evidence_autoclose_sweep_effect/test_omn_26106_budget_refusal.py tests/integration/nodes/test_autoclose_sweep_budget_refusal_integration_omn26106.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_deploy_agent_snappy_codec_omn26106.py -q
+        cwd: .
+    binds_ac: [AC1, AC2]
+    supersedes_ac_binding:
+      - item: dod-omn26106-autoclose-sweep-start-budget
+        label: AC5
+        reason_kind: no_longer_applicable
+        reason: AC5 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-auto6377-1642n
+        retired_at: '2026-11-28T17:00:00Z'
+      - item: dod-omn26106-snappy-codec-dasnappy2
+        label: AC6
+        reason_kind: no_longer_applicable
+        reason: AC6 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-auto6377-1642n
+        retired_at: '2026-11-28T17:00:00Z'

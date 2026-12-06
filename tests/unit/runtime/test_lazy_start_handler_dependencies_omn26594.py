@@ -94,10 +94,27 @@ async def test_build_wires_the_real_contract_with_the_kernels_dependency_map() -
 
 
 @pytest.mark.asyncio
-async def test_build_without_the_dependency_map_still_refuses_the_contract() -> None:
+async def test_build_without_the_dependency_map_still_refuses_the_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The refusal is read in the process's default wiring mode: the dev runtime
+    # container sets ONEX_WIRING_STRICT_MODE=1, which turns the same refusal
+    # into the handler resolver's own error (pinned in the strict-mode test below).
+    monkeypatch.delenv("ONEX_WIRING_STRICT_MODE", raising=False)
     transaction = _transaction(None)
 
     with pytest.raises(RuntimeError, match="did not wire"):
+        await transaction.build(NAME)
+
+
+@pytest.mark.asyncio
+async def test_build_without_the_dependency_map_refuses_the_contract_in_strict_wiring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ONEX_WIRING_STRICT_MODE", "1")
+    transaction = _transaction(None)
+
+    with pytest.raises(TypeError, match=r"requires constructor parameters \['pool'\]"):
         await transaction.build(NAME)
 
 

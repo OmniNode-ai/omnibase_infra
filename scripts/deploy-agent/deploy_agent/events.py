@@ -557,22 +557,22 @@ class EnumVerifyRecreateOutcome(StrEnum):
 
 
 class ModelComposeInvocation(_StrictFrozenModel):
-    """One ``docker compose`` command this deploy issued, as argv (OMN-18640).
-
-    The agent logs a phase, a ceiling and an outcome; it has never logged the
-    COMMAND. On 2026-09-18/19 the only way to read the argv of a live deploy
-    was to sample the host's process table while the child was running, which
-    is how the core leg's unconditional ``--force-recreate`` was finally
-    observed rather than inferred from source. A flag is the difference
-    between converging a lane and replacing it, so the flags a deploy actually
-    used belong in its durable record and not in a process table that empties
-    when the command exits.
-
-    ``argv`` is the list handed to the kernel, verbatim. It is safe to record:
-    every compose call this agent issues passes secrets through the
-    environment, never on the command line, precisely because a command line
-    is readable by every process on the host.
-    """
+    # One ``docker compose`` command this deploy issued, as argv (OMN-18640).
+    #
+    # The agent logs a phase, a ceiling and an outcome; it has never logged the
+    # COMMAND. On 2026-09-18/19 the only way to read the argv of a live deploy
+    # was to sample the host's process table while the child was running, which
+    # is how the core leg's unconditional ``--force-recreate`` was finally
+    # observed rather than inferred from source. A flag is the difference
+    # between converging a lane and replacing it, so the flags a deploy actually
+    # used belong in its durable record and not in a process table that empties
+    # when the command exits.
+    #
+    # ``argv`` is the list handed to the kernel, verbatim. It is safe to record:
+    # every compose call this agent issues passes secrets through the
+    # environment, never on the command line, precisely because a command line
+    # is readable by every process on the host.
+    #
 
     phase: Phase
     argv: tuple[str, ...]
@@ -788,11 +788,11 @@ class EnumLineageVerdict(StrEnum):
         compared and found at or ahead of it (or the comparison was never the
         fence's to make). A raised or off-branch head builds alone.
         """
-        return self in (
-            EnumLineageVerdict.DESCENDANT,
-            EnumLineageVerdict.EQUAL,
-            EnumLineageVerdict.NOT_APPLICABLE,
-            EnumLineageVerdict.UNPROVEN,
+        return self not in (
+            EnumLineageVerdict.CONTAINED,
+            EnumLineageVerdict.RAISED,
+            EnumLineageVerdict.RETURNS_TO_TRACKING,
+            EnumLineageVerdict.DIVERGENT,
         )
 
 
@@ -951,6 +951,12 @@ class ModelRebuildRequested(_StrictFrozenModel):
     # producer-stamped time therefore builds, as it did before.
     requested_at: datetime | None = None
     overlay_ref: str = Field(default="", pattern=r"^([0-9a-f]{40})?$")
+    # OMN-19998: the repository whose dev merge an overdue-build command was sent to
+    # deliver, and when it merged. A sibling merge is judged by the sibling: the lineage
+    # fence treats the command as contained only when the running build started at or
+    # after ``merge_at``. Empty/absent means an infra merge, judged by the infra ref.
+    merge_repository: str = Field(default="", pattern=r"^([a-z][a-z0-9_]*)?$")
+    merge_at: datetime | None = None
 
     @model_validator(mode="after")
     def validate_requested_at_is_aware(self) -> ModelRebuildRequested:
@@ -965,11 +971,11 @@ class ModelRebuildRequested(_StrictFrozenModel):
     @model_validator(mode="after")
     def validate_open_pr(self) -> ModelRebuildRequested:
         if self.open_pr and (
-            self.runtime_lane != EnumRuntimeLane.DEV
+            self.runtime_lane is EnumRuntimeLane.PROD
             or self.rollback is None
             or not self.open_pr.endswith(f"@{self.git_ref}")
         ):
-            msg = "open_pr needs runtime_lane dev, a rollback declaration, git_ref = its head"
+            msg = "open_pr needs a non-prod lane, a rollback declaration, git_ref = its head"
             raise ValueError(msg)
         return self
 

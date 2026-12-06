@@ -25,6 +25,14 @@ class ModelLaneEntryPointCensus(BaseModel):
     container_count: int = Field(..., ge=0)
     allowed_count: int = Field(..., ge=0)
     remove_count: int = Field(..., ge=0)
+    runtime_count: int = Field(
+        default=0,
+        ge=0,
+        description="Runtime-image containers of the lane that are not kept outside the runtime.",
+    )
+    expected_runtime_count: int = Field(
+        default=1, ge=1, description="The runtime containers the declared shape holds."
+    )
     remove: tuple[str, ...] = Field(
         default=(),
         description="Names of the containers whose entry point is outside the allowed list.",

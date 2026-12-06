@@ -231,32 +231,9 @@ def test_real_ssh_user_input_has_empty_default(workflow: Workflow) -> None:
     assert inputs["real_ssh_user"].get("default", "") == ""
 
 
-def test_boot_job_runs_on_uses_self_hosted_conditional(workflow: Workflow) -> None:
-    """runs-on must keep public forks off trusted self-hosted runners."""
-    runs_on = _boot_job(workflow)["runs-on"]
-    assert isinstance(runs_on, str), "runs-on must be a string expression"
-    normalized = " ".join(runs_on.split())
-    assert "github.event_name == 'pull_request'" in normalized
-    assert "github.event.pull_request.head.repo.full_name != github.repository" in (
-        normalized
-    )
-    assert "vars.OMNI_PUBLIC_PR_RUNS_ON_JSON" in normalized
-    assert "vars.OMNI_TRUSTED_CI_RUNS_ON_JSON" in normalized
-    assert "fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '[\"ubuntu-latest\"]')" in (
-        normalized
-    )
-    # OMN-18205: this job executes docker, so its placement is governed by
-    # OMNI_DOCKER_CI_RUNS_ON_JSON before the general trusted seam. The property
-    # this test defends -- fork pull requests never reach a trusted self-hosted
-    # runner -- is untouched by that: the fork branch above is unchanged, and the
-    # narrower variable sits only inside the trusted branch. The assertion is the
-    # full chain rather than the single-variable spelling it replaced, so it is
-    # exactly as strict: the self-hosted literal is still only ever the last
-    # fallback, and inserting anything else into this chain still fails here.
-    assert (
-        "fromJSON(vars.OMNI_DOCKER_CI_RUNS_ON_JSON || "
-        "vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '[\"ubuntu-latest\"]')"
-    ) in normalized
+def test_boot_job_runs_on_uses_hosted_label(workflow: Workflow) -> None:
+    """A public repository's boot job selects the literal hosted label (OMN-26945)."""
+    assert _boot_job(workflow)["runs-on"] == "ubuntu-latest"
 
 
 def test_boot_env_parameterizes_runtime_host_and_pg_port(workflow: Workflow) -> None:

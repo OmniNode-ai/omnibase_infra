@@ -2210,6 +2210,13 @@ def check_lane_sync(
         )
 
 
+#: The census lane a receipt lane's ``lane_sync`` reads (OMN-26922). A receipt
+#: answers for its own lane: with no ``--lane`` the census reads every lane on
+#: the daemon, and a neighbour lane mid-refresh failed the dev receipt (run
+#: 47391845683). A receipt lane absent here keeps the daemon-wide read.
+CENSUS_LANES: Final[Mapping[str, str]] = {EnumLabLane.COMPOSE_DEV.value: "dev"}
+
+
 @dataclass(frozen=True)
 class ModelMigrationLedger:
     """Where the lane keeps its applied-migration ledger."""
@@ -3286,8 +3293,7 @@ def probe_compose_dev(
     # what they mean. A migration ledger, a consumer group's lag and a
     # delegation's terminal are not properties of the lane's boot, and stamping
     # a settle phrase onto them would imply a relationship that is not there.
-    if read_lane_sync is not None:
-        annotated.append(read_lane_sync())
+    annotated += [read_lane_sync()] if read_lane_sync is not None else []
     if migration_ledger is not None:
         annotated.append(
             check_migrations_applied(
@@ -3820,8 +3826,9 @@ def bind_commit_checks(
             for record in records
         ):
             raise ValueError("criterion acceptance must name both actor and time")
+        # A pin may be written bare or as sha256:<64hex> (OMN-26783).
         accepted = {
-            record["label"]: record["criterion_hash"]
+            record["label"]: str(record["criterion_hash"]).removeprefix("sha256:")
             for record in records
             if record.get("accepted_by") and record.get("accepted_at")
         }
@@ -7268,7 +7275,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             expected_generation=expected_generation,
             generation_container=args.generation_container,
             read_node_inventory=read_node_inventory,
-            read_lane_sync=check_lane_sync,
+            read_lane_sync=lambda: check_lane_sync(lane=CENSUS_LANES.get(args.lane)),
             health_observe_budget_seconds=args.health_observe_budget_seconds,
             declared_migrations=declared_migrations,
             migration_ledger=migration_ledger,

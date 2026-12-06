@@ -44,7 +44,16 @@ dod_evidence:
       - AC2
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers -q --no-cov -n 0 -p no:randomly -k recreate_window
+        check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_window_omn25912.py -q --no-cov -n 0 -p no:randomly -k recreate_window
+        cwd: .
+  - id: dod-omn25912-ac2-window-requester
+    description: The requester cases of the recreate window (a pinned fix asks for an immediate recreate, any other requester waits for the window) run from their own test file, so no single hosted check collects the whole tests/unit/handlers directory and runs near the 30 s check ceiling (dod-omn25912-ac2-window took 28 s of it in a hosted run on 2026-11-29).
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_window_requester_omn26106.py -q --no-cov -n 0 -p no:randomly -k recreate_window
         cwd: .
   - id: dod-omn25912-ac3-regression
     description: The regression from the recorded starts passes on the branch and fails at the merge base, where the handler does not exist.
@@ -62,7 +71,7 @@ dod_evidence:
       - AC4
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers -q --no-cov -n 0 -p no:randomly -k recreate_announce
+        check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_announce_omn25912.py -q --no-cov -n 0 -p no:randomly -k recreate_announce
         cwd: .
   - id: dod-omn25912-ac5-integrated
     description: The integrated proof reads the dev lane's deploy agent job records on h201 for the last three hours and fails when any hour holds two recreates; the on-the-hour start and the announcement before each are read from the agent journal and the announcement topic in the lane's TERMINAL. It needs the host, so it binds no criterion and the local Done gate runs it.
@@ -70,7 +79,43 @@ dod_evidence:
     execution_scope: local_done_gate
     checks:
       - check_type: command
-        check_value: ssh h201 'cd /data/omninode/deploy-agent/state/jobs-dev && python3 -c "import glob,json,sys,collections as C;c=C.Counter(d[\"accepted_at\"][:13] for d in (json.load(open(p)) for p in glob.glob(\"*.json\")) if d.get(\"command\",{}).get(\"runtime_lane\")==\"dev\" and (d.get(\"phase_results\") or {}).get(\"runtime\") in (\"success\",\"failed\") and d[\"accepted_at\"]>sys.argv[1]);print(dict(c));sys.exit(int(any(v>1 for v in c.values())))" $(date -u -d "-3 hours" +%FT%T)'
+        check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-ac5-integrated-25912 --kind other -- python3 -c 'import glob,json,sys,collections as C;c=C.Counter(d["accepted_at"][:13] for d in (json.load(open(p)) for p in glob.glob("/data/omninode/deploy-agent/state/jobs-dev/*.json")) if d.get("command",{}).get("runtime_lane")=="dev" and (d.get("phase_results") or {}).get("runtime") in ("success","failed") and d["accepted_at"]>sys.argv[1]);print(dict(c));sys.exit(int(any(v>1 for v in c.values())))' "$(date -u -d '-3 hours' +%FT%T)"
+        cwd: .
+  - id: dod-omn25912-ac5-recreates-only
+    description: 'The integrated read of the dev lane job records on h201 for the last three hours counts only jobs whose runtime phase succeeded, that is, jobs that recreated the runtime. A build that failed before the recreate (the 18:13Z pr-6315 job, runtime_image_build_errored, 2026-11-28) recreated nothing, yet the item above counts it and reads two in hour 18. Read over the bus with lab-work because ssh h201 does not resolve from a lab host. The on-the-hour start and the announcement before each stay in the lane TERMINAL.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-ac5-recreates-only-25912 --kind other -- python3 -c 'import glob,json,sys,collections as C;c=C.Counter(d["accepted_at"][:13] for d in (json.load(open(p)) for p in glob.glob("/data/omninode/deploy-agent/state/jobs-dev/*.json")) if d.get("command",{}).get("runtime_lane")=="dev" and (d.get("phase_results") or {}).get("runtime")=="success" and d["accepted_at"]>sys.argv[1]);print(dict(c));sys.exit(int(any(v>1 for v in c.values())))' "$(date -u -d '-3 hours' +%FT%T)"
+        cwd: .
+  - id: dod-omn25912-ac5-recreates-only-read
+    description: The AC5 recreates-only read counts a job whose runtime phase succeeded and not one whose runtime phase failed, and still fails on two recreates in one hour; run here against job records written to a temporary directory.
+    source: manual
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_window_omn25912.py -q --no-cov -n 0 -p no:randomly -k recreate_window_ac5_read
+        cwd: .
+  - id: dod-omn25912-ac5-host-bound-lab-work
+    description: The three host-bound items (the two job-record reads on h201 and the integration proof) are local Done gate items that bind no criterion and reach the lab through the workspace onex lab-work run on the dev lane at the checked-out sha with a short placement window; the merge base ran them through the venv onex or ssh.
+    source: manual
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn25912_host_bound_lab_work.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25912-commands-name-files
+    description: The window, requester and announce checks name the test files that hold their cases, not the tests/unit/handlers directory, so a hosted dod_verify run collects a few files and stays under its per-check ceiling.
+    source: manual
+    binds_ac:
+      - AC2
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn25912_dod_commands_name_files.py -q --no-cov -n 0 -p no:randomly
         cwd: .
   - id: dod-omn25912-ac5-wiring
     description: 'The hosted structural proof of the install: the rendered policy declares the window, and the deploy agent''s idle converge, idle restore and branch install reapply restart each wait for it and announce first. The integrated read of the job records on h201 is the local-gate entry above.'
@@ -96,7 +141,7 @@ dod_evidence:
     execution_scope: local_done_gate
     checks:
       - check_type: command
-        check_value: env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-25912 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/integration/test_dev_recreate_window_gate_omn25912.py tests/unit/handlers/test_recreate_window_omn25912.py -q -n 0 --no-cov
+        check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-25912 --kind test -- uv run pytest tests/integration/test_dev_recreate_window_gate_omn25912.py tests/unit/handlers/test_recreate_window_omn25912.py -q -n 0 --no-cov
         cwd: .
   - id: dod-omn25912-reader-audit
     description: The reader of the recreate window rule emits one violation event per case over the recorded 24 hour dev window (two starts in a window, an off-window start by a requester that is not a pinned fix, a start with no earlier announcement, a container start with no job record). It binds AC1 (each recorded start traced to its source); the handler does not exist at the merge base.
@@ -118,4 +163,76 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_dev_container_recreate_omn25912.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25912-lane-build-window
+    description: A lane's dev build request (a rollback declaration with no pinned dev tag or image) is deferred to the recreate window with a named reason, and a real rollback to a pinned dev tag or image still runs at once; the consumer step and its window deferral do not exist at the merge base.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_recreate_window_lane_build_omn25912.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_dev_lane_build_window_omn25912.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25912-ac1-four-starts-ticket-selector
+    description: The four recorded starts are held to the window by the case the ticket's own selector reaches under scripts/deploy-agent/tests/unit. The 2026-11-19 job records and container events are not retained on h201 (read 2026-11-27), so the recorded fixture is the evidence.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit -q --no-cov -n 0 -p no:randomly -k recreate_window_four_recorded
+        cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn25912-ac1-four-starts
+        label: AC1
+        reason_kind: superseded_by
+        superseded_by: dod-omn25912-ac1-four-starts-ticket-selector
+        reason: 'The live ticket names the selector scripts/deploy-agent/tests/unit for this criterion, so the check runs under that path; the older item ran the same cases under tests/unit/handlers only.'
+        retired_by: q-tri25912-071500
+        retired_at: '2026-11-27T19:00:00Z'
+  - id: dod-omn25912-ac2-ticket-selector
+    description: The two-hour simulation with a merge every four minutes, the off-the-hour hold and the policy-owned window value run under the ticket's own selector, scripts/deploy-agent/tests/unit -k recreate_window.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit -q --no-cov -n 0 -p no:randomly -k recreate_window
+        cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn25912-ac2-window
+        label: AC2
+        reason_kind: superseded_by
+        superseded_by: dod-omn25912-ac2-ticket-selector
+        reason: 'The live ticket names the selector scripts/deploy-agent/tests/unit for this criterion, so the check runs under that path; the older item ran the same cases under tests/unit/handlers only.'
+        retired_by: q-tri25912-071500
+        retired_at: '2026-11-27T19:00:00Z'
+  - id: dod-omn25912-ac4-ticket-selector
+    description: An unannounced recreate is refused under the ticket's own selector, scripts/deploy-agent/tests/unit -k recreate_announce; before this change that selector chose no test.
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit -q --no-cov -n 0 -p no:randomly -k recreate_announce
+        cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn25912-ac4-announce
+        label: AC4
+        reason_kind: superseded_by
+        superseded_by: dod-omn25912-ac4-ticket-selector
+        reason: 'The live ticket names the selector scripts/deploy-agent/tests/unit for this criterion, so the check runs under that path; the older item ran the same cases under tests/unit/handlers only.'
+        retired_by: q-tri25912-071500
+        retired_at: '2026-11-27T19:00:00Z'
+  - id: dod-omn25912-ci-merge-build-window
+    description: A dev build a gha/ requester asks for with scope full or runtime and no pinned dev tag or image is deferred to the recreate window with a named reason, and a build of a pinned good tag or image still runs at once; at the merge base the build of omnibase_infra#6393 recreated dev at 20:17:00Z, off the hour in an hour that already held a recreate, because only a rollback-declared build asked the window.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_recreate_window_lane_build_omn25912.py -q --no-cov -n 0 -p no:randomly -k recreate_window_defers_a_ci_merge_build
         cwd: .

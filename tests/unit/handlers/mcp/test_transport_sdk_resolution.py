@@ -196,3 +196,17 @@ def test_installed_mcp_satisfies_declared_floor() -> None:
     assert specifier.contains(installed, prereleases=True), (
         f"installed mcp {installed} is outside the declared range {specifier}"
     )
+
+
+def test_runtime_image_uses_the_locked_mcp_sdk() -> None:
+    """The plugin install must leave the SDK selected by the runtime lock in place."""
+    dockerfile = (_REPO_ROOT / "docker" / "Dockerfile.runtime").read_text(
+        encoding="utf-8"
+    )
+    assert "uv-with-retry sync" in dockerfile
+    mcp_plugin_requirements = [
+        line.strip().split('"')[1]
+        for line in dockerfile.splitlines()
+        if line.strip().startswith('"mcp')
+    ]
+    assert mcp_plugin_requirements == []

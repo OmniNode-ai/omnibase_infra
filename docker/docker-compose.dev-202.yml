@@ -177,6 +177,10 @@ services:
   # dependency of the dev lane; this lane starts no graph, so it is scaled to 0.
   omnibase-infra-memgraph:
     scale: 0
+  # OMN-26774: the dev-lane overlay declares the dev settings store's own Valkey;
+  # this lane has no settings store, so it is scaled to 0.
+  settings-store-valkey:
+    scale: 0
   forward-migration:
     container_name: omnibase-infra-dev-202-forward-migration
     labels:

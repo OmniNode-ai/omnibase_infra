@@ -159,6 +159,7 @@ def test_schema_declares_exactly_the_act_switches_and_the_lane_class() -> None:
         )
         | frozenset({"ESTIMATOR_GATE_OPEN_SOURCES"})
         | frozenset({"ONEX_RUNTIME_NODE_EXCLUSION"})
+        | frozenset({"ONEX_LANE_CHAIN_TENANT_IDS"})
     } == LANE_ENV_FRAGMENT_SCHEMA_KEYS
 
 
