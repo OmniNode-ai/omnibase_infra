@@ -6,6 +6,23 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn25646-ac1-cut-without-receipt:
+      - label: AC1
+        criterion_hash: 51127803f1b15a4cfa4626c46105c8da01cede3eb4ce43e8c5369e09a6cd1016
+        proposed_by: lane=dod-closeout-bind-2026-12-06T1945Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-06T1945Z-c2
+    dod-omn25646-ac2-refuses-non-success:
+      - label: AC2
+        criterion_hash: 4543a97ba301e56b870c4fae4e107f88cbd090d8ca16c5b6ee76cbfb07b6c28d
+        proposed_by: lane=dod-closeout-bind-2026-12-06T1945Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-06T1945Z-c2
+    dod-omn25646-ac3-policy:
+      - label: AC3
+        criterion_hash: 0548cb7a1cfd80d8cec025a6e441bed8ea2128a488290da56e023a1eb8b953bf
+        proposed_by: lane=dod-closeout-bind-2026-12-06T1945Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-06T1945Z-c2
 requirements:
   - id: req-omn25646-dev-required-green
     statement: The release train cuts omnibase_infra and omnimarket on green required checks and prints the lab-pass receipt as a signal.
