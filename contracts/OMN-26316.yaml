@@ -729,3 +729,26 @@ dod_evidence:
       - check_type: command
         check_value: uv run --frozen python scripts/render_runtime_policy_env.py --check-env-file docker/runtime-policy.env
         cwd: .
+  - id: dod-omn26316-overdue-queue-runs-newest
+    description: "Recorded 2026-12-05 on h201: the dev lane was rebuilt at 13:08Z and 14:00Z from omnibase_infra a61f72842 and then d51fe04ad, behind origin/dev, because the lineage verdict rollback_declared of agent/overdue-dev-merge-build did not permit coalescing, so the queue (13 commands deep, no coalesce line in the day's journal, superseded=0) ran first in, first out. The queued overdue commands now fold into the newest ref; an operator rollback head still folds nothing. The first test fails at origin/dev (the oldest ref runs) and passes on the branch."
+    source: manual
+    binds_ac: [AC47]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overdue_queue_runs_newest_omn26316.py scripts/deploy-agent/tests/unit/test_overdue_requests_coalesce_omn26316.py scripts/deploy-agent/tests/unit/test_stale_overdue_refused_at_accept_omn26316.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26316-dev-projection-member-hosts
+    description: "Measured 2026-12-05: the dev runtime on h201 folds every role into one process (439 consumers, 3-CPU cap, about 300% CPU at 20:12Z) and 3499 of 3512 dev topics have one partition. The member hosts h051 and h202 and their node selections are declared in config/dev_member_hosts.yaml and rendered through docker/docker-compose.dev-projection-member.yml with a hostname that sorts before every twelve-hex container id; no member selects the gateway node, a tick consumer or node_hook_tool_outcome_compute. The tests fail at origin/dev (neither file exists) and pass on the branch. The live group spread is not read by this item."
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_dev_projection_member_hosts_omn26316.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn26316-overdue-queue-runs-newest
+        label: AC47
+        reason_kind: no_longer_applicable
+        reason: 'OMN-26316 carries only AC1 to AC4 on the live ticket (read 2026-12-06), so this label was never deleted from it: it is a criterion this repository''s contract declared on its own for another change. Its statement stays in this file''s history and its check keeps running under its own item.'
+        retired_by: q-gp6553-0045c
+        retired_at: '2026-12-06T01:20:37Z'

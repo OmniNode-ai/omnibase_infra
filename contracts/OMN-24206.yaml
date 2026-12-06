@@ -6,6 +6,18 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn24206-ac1-accepted-20261203t0545z:
+      - label: AC1
+        criterion_hash: 1e4a57a4ec5d886e2d0a0f300312d6770848891e3f00d3d537bd664637349827
+        proposed_by: lane=dod-closeout-bind-2026-12-03T0545Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-03T0545Z-c3
+    dod-omn24206-ac2-accepted-20261203t0545z:
+      - label: AC2
+        criterion_hash: 7f8c5c29cffd93d479b1587a1678803cbe3e64892a3b16a08b3803f164f510f5
+        proposed_by: lane=dod-closeout-bind-2026-12-03T0545Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-03T0545Z-c3
 requirements:
   - id: req-omn24206-no-automatic-pin-producers
     statement: Neither a schedule nor a release event starts a contract pin or plugin pin pull request on its own; both stay reachable by workflow_dispatch.
@@ -32,7 +44,7 @@ dod_evidence:
       - AC1
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_pin_producers_need_driven_omn23386.py -k contract_pin_refresh -q -p no:cacheprovider
+        check_value: uv run pytest tests/ci/test_pin_producers_need_driven_omn23386.py -k contract_pin_refresh -q -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn24206-ac2-plugin-pin-cascade-manual-only
     description: plugin-pin-cascade.yml triggers only on workflow_dispatch. At the merge base it also carries the plugin-release repository_dispatch trigger, so this test is red there.
@@ -41,7 +53,7 @@ dod_evidence:
       - AC2
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_pin_producers_need_driven_omn23386.py -k plugin_pin_cascade -q -p no:cacheprovider
+        check_value: uv run pytest tests/ci/test_pin_producers_need_driven_omn23386.py -k plugin_pin_cascade -q -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn24206-ac3-no-automatic-trigger-on-dev
     description: Neither workflow file carries a schedule key or a repository_dispatch key, read as text. The integrated read of the workflow run lists on the default branch after merge is made by the lane and named in the pull request.
@@ -56,6 +68,24 @@ dod_evidence:
     description: Both workflow files parse and their trigger shapes are asserted by the tests above; this hosted-runner check needs no deployed services and no deploy is triggered.
     source: manual
     checks:
-      - check_type: command
-        check_value: uv run --frozen pytest tests/ci/test_pin_producers_need_driven_omn23386.py -q -p no:cacheprovider
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_pin_producers_need_driven_omn23386.py -q -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24206-ac1-accepted-20261203t0545z
+    description: 'AC1: omnimarket-contract-pin-refresh.yml triggers only on workflow_dispatch; red with the workflow change of omnibase_infra#5940 reverted.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_pin_producers_need_driven_omn23386.py -k contract_pin_refresh -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn24206-ac2-accepted-20261203t0545z
+    description: 'AC2: plugin-pin-cascade.yml triggers only on workflow_dispatch; red with the workflow change of omnibase_infra#5940 reverted.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_pin_producers_need_driven_omn23386.py -k plugin_pin_cascade -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC2
