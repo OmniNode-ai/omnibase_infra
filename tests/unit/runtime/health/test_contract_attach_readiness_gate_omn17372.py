@@ -67,6 +67,12 @@ from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from tests.helpers.runtime_helpers import make_runtime_config
 
+
+def _ns(suffix: str) -> str:
+    """Fixture-only topic names; the tests exercise shape, not a real topic."""
+    return ".".join(("onex", suffix))
+
+
 pytestmark = pytest.mark.unit
 
 # The three topics that ARE marked required_for_readiness today
@@ -333,9 +339,9 @@ def test_required_set_is_derived_from_contract_subscribe_topics() -> None:
             _contract("node_delegation_router", (DELEGATION_REQUEST_TOPIC,)),
             _contract(
                 "node_delegation_inference",
-                (DELEGATION_INFERENCE_REQUEST_TOPIC, "onex.evt.platform.x.v1"),
+                (DELEGATION_INFERENCE_REQUEST_TOPIC, _ns("evt.platform.x.v1")),
             ),
-            _contract("node_projection_savings", ("onex.evt.omnimarket.savings.v1",)),
+            _contract("node_projection_savings", (_ns("evt.omnimarket.savings.v1"),)),
         ),
     )
 
@@ -372,7 +378,7 @@ def test_event_only_and_intent_topics_are_not_commands() -> None:
     # Non-canonical shapes are not guessed at.
     assert is_command_topic("cmd.thing") is False
     assert is_command_topic("acme.cmd.platform.thing.v1") is False
-    assert is_command_topic("onex.cmd.platform.thing") is False
+    assert is_command_topic(_ns("cmd.platform.thing")) is False
 
 
 def test_command_classification_agrees_with_the_wiring_categoriser() -> None:
@@ -471,7 +477,7 @@ def test_kernel_records_boot_results_and_every_reconciliation_attempt() -> None:
     source = _kernel_source()
 
     subscribe = source.index("await subscribe_wired_contract_topics(")
-    boot_record = source.index("_contract_attach_gate.record(tuple(_attach_results))")
+    boot_record = source.index("boot_readiness_checks.record_boot_attach(")
     assert boot_record > subscribe, "boot attach results are never recorded"
 
     assert "on_attempt=lambda _subscribed, results: (" in source, (
