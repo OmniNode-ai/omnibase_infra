@@ -298,3 +298,23 @@ def test_the_live_half_pins_each_role_and_reads_each_row_through_its_one_runner(
         result.reasons
     )
     assert sum("--backend-id" in c for c in calls) == 3
+
+
+def test_the_live_half_asks_for_the_receipt_path() -> None:
+    """OMN-26620 AC50: the default delegate output no longer names the receipt."""
+    calls: list[list[str]] = []
+
+    def run_command(argv: list[str], timeout: float) -> tuple[int, str]:
+        calls.append(argv)
+        return 1, "unresolvable pin"
+
+    probe.observe_pinned_live(
+        CONFIG,
+        delegate_argv=["delegate", "prompt"],
+        psql_argv=[],
+        row_query=probe.ROW_QUERY_PLACEHOLDER,
+        timeout=1.0,
+        run_command=run_command,
+    )
+    assert calls
+    assert all("--verbose" in argv for argv in calls)

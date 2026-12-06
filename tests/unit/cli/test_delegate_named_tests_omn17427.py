@@ -305,6 +305,8 @@ def test_golden_chain_in_process_the_run_is_handed_the_tests(
             "inmemory",
             "--locus",
             "in-process",
+            # OMN-26620 AC50: diagnostic lines show with --verbose.
+            "--verbose",
             "--state-root",
             str(tmp_path / "state"),
         ],
