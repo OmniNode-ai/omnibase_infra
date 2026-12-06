@@ -44,8 +44,8 @@ evidence_requirements:
     description: 'AC1, AC2, AC4: the namespaced drain-proof cases. Five of the eight fail with the product change of omnibase_infra#4714 reverted.'
     command: uv run pytest tests/unit/migration/test_consumer_group_lag.py -q -k "test_gate_namespaced_lag_preserves_canonical_decision"
   - kind: tests
-    description: 'AC3: the pre-existing non-namespaced drain-proof tests pass unchanged (the fix adds 94 lines and deletes none in that file).'
-    command: uv run pytest tests/unit/migration/test_consumer_group_lag.py -k 'not namespaced' -q -rA
+    description: 'AC3: the drain-proof gate test file passes with no edit to any pre-existing assertion (the fix adds 94 lines and deletes none in that file). Run whole, so it fails with the product change of omnibase_infra#4714 reverted.'
+    command: uv run pytest tests/unit/migration/test_consumer_group_lag.py -q -rA
 emergency_bypass:
   enabled: false
   justification: ''
@@ -70,11 +70,11 @@ dod_evidence:
     binds_ac:
       - AC2
   - id: dod-omn18917-ac3-accepted-20261123t1745z
-    description: 'AC3: the twelve pre-existing non-namespaced tests pass unchanged. A preservation criterion, so they also pass at the parent by design.'
+    description: 'AC3: the whole drain-proof gate test file passes, the twelve pre-existing non-namespaced tests among them kept unedited. Run whole rather than with -k so the control fails with the product change of omnibase_infra#4714 reverted (five namespaced cases fail); a -k selection of the unchanged tests passes there and is refused as always-pass.'
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/migration/test_consumer_group_lag.py -k 'not namespaced' -q -rA --no-cov
+        check_value: uv run --frozen pytest tests/unit/migration/test_consumer_group_lag.py -q -rA --no-cov
         cwd: .
     binds_ac:
       - AC3
