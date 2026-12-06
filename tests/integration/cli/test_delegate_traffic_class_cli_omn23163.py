@@ -60,6 +60,7 @@ class TestTrafficClassFlagsOnTheCommandLine:
         assert "bogus" in result.output
 
     def test_both_flags_are_listed_in_help(self) -> None:
-        result = _invoke(["--help"])
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): `onex delegate --help` is short customer help; every option is listed by --help-all.
+        result = _invoke(["--help-all"])
         assert "--traffic-class" in result.output
         assert "--source-surface" in result.output
