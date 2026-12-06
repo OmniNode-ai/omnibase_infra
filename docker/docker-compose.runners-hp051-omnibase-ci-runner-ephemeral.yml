@@ -48,7 +48,7 @@ x-runner-base: &runner-base
   # The persistent pool's image: omninode-runner-<prefix>:v<image_version>-<identity_digest> from docker/runners/runner-image.lock.json
   # (the tag handler_runner_image_roll.py builds). h051 holds no omninode-runner:latest. A lock change moves this line with it
   # (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py).
-  image: omninode-runner-hp051-omnibase-ci-runner:v16-0dfe5962e1525d622f0eae1cc1f6061c
+  image: omninode-runner-hp051-omnibase-ci-runner:v16-1eb090c90c982445f5ab649673846296
   restart: "no"
   mem_limit: 6g
   memswap_limit: 12g
