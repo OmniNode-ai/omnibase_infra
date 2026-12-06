@@ -71,6 +71,7 @@ not_a_stack:
   - docker/docker-compose.gateway-attach-test-lane.yml
   - docker/docker-compose.gateway.yml
   - docker/docker-compose.model-review-canary.yml
+  - docker/docker-compose.partner-cognee.yml
   - docker/docker-compose.principal-issuer.yml
   - docker/docker-compose.pypi-cache.yml
   - docker/docker-compose.runners*.yml
