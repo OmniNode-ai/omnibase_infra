@@ -68,7 +68,8 @@ def _validation_errors(capture: str) -> list[tuple[str, str, str]]:
 
 def test_every_captured_validation_error_reaches_stderr(tmp_path: Path) -> None:
     """AC6: nothing the runtime refused is visible only in the capture log."""
-    result, state_root = _invoke(tmp_path, "--timeout", "60")
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+    result, state_root = _invoke(tmp_path, "--timeout", "60", "--verbose")
     capture = _sole_capture_log(state_root).read_text(encoding="utf-8")
 
     errors = _validation_errors(capture)
