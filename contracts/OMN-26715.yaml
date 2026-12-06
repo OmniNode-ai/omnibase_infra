@@ -101,7 +101,7 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: onex node node_stability_integration_refresh_effect --help
+        check_value: uv run --frozen onex node node_stability_integration_refresh_effect --help
         cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: command
         check_value: docker ps --filter name=stability --format '{{.Image}}'
