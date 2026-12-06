@@ -228,6 +228,17 @@ def _receipt_error(result: Result) -> str:
     return receipt.result.error
 
 
+def _capture_files(tmp_path: Path) -> str:
+    """Every capture log the runs left on disk under the state root, joined.
+
+    Amended 2026-12-06 (OMN-26620 Amendment 23, item 10: scrubbing
+    the file on disk too): the capture file is rewritten through the same redaction.
+    """
+    logs = sorted((tmp_path / "state").rglob("captures/*.log"))
+    assert logs, "the run left no capture log on disk to look in"
+    return "\n".join(log.read_text(encoding="utf-8") for log in logs)
+
+
 def _receipt_capture_log(result: Result) -> str:
     """The capture log the --json receipt inlines (A23 fixer f16, item 6)."""
     receipt = ModelSkillResult[ModelReceiptRuntimeSummary].model_validate(
@@ -257,6 +268,11 @@ class TestValidationRefusalCarriesNoCredential:
         # capture log the receipt inlines is there and redacted, not just empty.
         assert _FILLER not in result.stdout
         assert "[REDACTED" in _receipt_capture_log(result)
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 10): the capture file on
+        # disk is scrubbed too, not only the copy the receipt inlines.
+        on_disk = _capture_files(tmp_path)
+        assert _FILLER not in on_disk
+        assert "[REDACTED" in on_disk
         # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
         # Both places the detail now goes carry no credential.
         diagnostics = _diagnostics(tmp_path)

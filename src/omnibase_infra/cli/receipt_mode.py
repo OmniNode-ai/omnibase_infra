@@ -117,7 +117,7 @@ from omnibase_infra.errors import (
     ModelInfraErrorContext,
     ProtocolConfigurationError,
 )
-from omnibase_infra.handlers.delegate_plain_failure import scrub_capture_text
+from omnibase_infra.handlers.delegate_plain_failure import scrub_capture_file
 from omnibase_infra.models.delegation.model_delegate_phase_durations import (
     ModelDelegatePhaseDurations,
 )
@@ -1444,10 +1444,8 @@ def _run_receipt_mode(
     duration_ms = int((time.monotonic() - started) * 1000)
 
     _close_capture_logging(capture_handler)
-    # A23 fixer f16, item 6: the receipt and the artifact store get no secret.
-    capture_text = scrub_capture_text(
-        capture_path.read_text(encoding="utf-8") if capture_path.exists() else ""
-    )
+    # A23 fixer f16, item 6: the receipt, the artifact store and the file get no secret.
+    capture_text = scrub_capture_file(capture_path)
     # OMN-16533: read back from THIS run's own root. A peer invocation cannot
     # write here, so the joins below can no longer be tripped by a stranger's
     # file — they stay as defence in depth against a writer that stamps the

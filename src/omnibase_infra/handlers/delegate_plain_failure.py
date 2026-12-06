@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 __all__ = ["plain_delegate_failure", "scrub_capture_text"]
@@ -223,6 +224,22 @@ def plain_delegate_failure(raw: str) -> str:
             "which one to fix."
         )
     return "No model answered. Run onex delegate again with --verbose to see why."
+
+
+def scrub_capture_file(path: Path) -> str:
+    """The run's capture log, scrubbed, with the file on disk rewritten to match.
+
+    Amended 2026-12-06 (OMN-26620 Amendment 23, item 10: scrubbing
+    the file on disk too): a missing file reads as empty; a file that held a secret
+    is rewritten in place, so it keeps its 0600 mode and never holds the credential.
+    """
+    if not path.exists():
+        return ""
+    raw = path.read_text(encoding="utf-8")
+    scrubbed = scrub_capture_text(raw)
+    if scrubbed != raw:
+        path.write_text(scrubbed, encoding="utf-8")
+    return scrubbed
 
 
 def scrub_capture_text(text: str) -> str:
