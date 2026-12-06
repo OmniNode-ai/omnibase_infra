@@ -48,3 +48,37 @@ def test_accepted_item_is_new_and_binds_only_accepted_criteria_with_test_checks(
     assert len(items) == 1
     assert items[0]["binds_ac"] == _ACCEPTED
     assert {c["check_type"] for c in items[0]["checks"]} == {"test_passes"}
+
+
+def test_the_accepted_criteria_hold_in_the_engine_the_bindings_name(
+    tmp_path: Path,
+) -> None:
+    """The bindings stand on the sweep fix (#6005): lock, refusals, reported failures.
+
+    This item must fail where that fix is absent, so it exercises the engine itself.
+    """
+    import importlib.util
+    import sys
+
+    engine = (
+        Path(__file__).resolve().parents[2]
+        / "src/omnibase_infra/handlers/venv_atomic_install/atomic_venv_install.py"
+    )
+    spec = importlib.util.spec_from_file_location("omn24568_engine", engine)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+        sweep = module.sweep_stale_stages
+        with pytest.raises(ValueError):  # AC4: relative path refused
+            sweep(Path("relative-venv"))
+        with pytest.raises(ValueError):  # AC4: not a venv root
+            sweep(tmp_path)
+        (tmp_path / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+        (tmp_path / ".atomic-stage.dead").mkdir()
+        result = sweep(tmp_path)  # AC1/AC2: takes the lock, reports removed/failed
+        assert len(result.removed) == 1
+        assert result.failed == ()
+    finally:
+        sys.modules.pop(spec.name, None)
