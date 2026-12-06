@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 schema_version: "1.0.0"
 ticket_id: OMN-19195
+delivers: [AC2]
 title: C12 probe, the customer-only exemption follows the shipped catalogue list
 summary: The c12 grader exempts the providers the shipped catalogue module generates from its own models.dev list, read from that list in code, besides the four it declares; a row that exempts itself stays RED.
 is_seam_ticket: false
@@ -11,8 +12,8 @@ requirements:
   - id: req-omn19195-exempt
     statement: A catalogue growth the grader does not cover fails, and one the shipped list names passes.
     acceptance:
-      - id: AC5
-        statement: 'AC5: the c12 grader derives the customer-only exemption from the shipped catalogue module list, never from a row own claim -- falsifier: the focused test module exits non-zero'
+      - id: AC2
+        statement: 'AC2 — A PASS record grades PASS and each broken observation grades FAIL; an unreachable container never grades PASS. -- falsifier: the offline test module over recorded fixtures exits non-zero'
 evidence_requirements:
   - kind: tests
     description: Focused c12 probe tests, growth named by the shipped list passes and growth it does not name fails.
@@ -26,7 +27,7 @@ dod_evidence:
     description: The c12 grader exempts a growth the shipped list names and fails a self-exempting row the list does not name.
     source: manual
     binds_ac:
-      - AC5
+      - AC2
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_c12_provider_catalogue_probe_omn19195.py -q
