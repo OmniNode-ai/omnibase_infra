@@ -20,6 +20,9 @@ class ModelDlqReplayPolicy(BaseModel):
     ``deadline_exceeded_max_replays`` (OMN-26316) is how many times the dead
     letters of one dispatch-deadline expiry, taken together, may be replayed;
     0 replays none of them.
+    ``read_request_topics`` (OMN-26566) are idempotent read requests whose
+    requester retries them; the dead letters of one correlation are replayed
+    at most ``read_request_max_replays`` times together, then quarantined.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27,6 +30,8 @@ class ModelDlqReplayPolicy(BaseModel):
     broadcast_topics: tuple[str, ...] = Field(...)
     target_replay_bound: ModelDlqTargetReplayBound = Field(...)
     deadline_exceeded_max_replays: int = Field(..., ge=0)
+    read_request_topics: tuple[str, ...] = Field(...)
+    read_request_max_replays: int = Field(..., ge=0)
 
 
 __all__ = ["ModelDlqReplayPolicy"]

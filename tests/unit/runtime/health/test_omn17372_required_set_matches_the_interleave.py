@@ -736,10 +736,16 @@ def test_kernel_passes_the_exclusion_sink_and_folds_it_in_before_recording() -> 
         "still requires contracts that can never report"
     )
     subscribe = source.index("await subscribe_wired_contract_topics(")
-    exclude = source.index("_contract_attach_gate.exclude(tuple(_attach_exclusions))")
-    record = source.index("_contract_attach_gate.record(tuple(_attach_results))")
+    boot_record = source.index("boot_readiness_checks.record_boot_attach(")
+    assert subscribe < boot_record
+    assert "_attach_exclusions,\n                correlation_id,\n" in source
 
-    assert subscribe < exclude < record
+    from omnibase_infra.handlers import boot_readiness_checks
+
+    helper = inspect.getsource(boot_readiness_checks.record_attach_gate)
+    exclude = helper.index("gate.exclude(tuple(exclusions))")
+    record = helper.index("gate.record(tuple(attach_results))")
+    assert exclude < record
 
 
 def test_control_the_kernel_probe_is_not_vacuous() -> None:
