@@ -85,11 +85,11 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/cli/test_a23_lane1_delegate_help_omn26620.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
   - id: dod-omn26620-delegate-help-probe
-    description: 'Deploy probe: the onex installed from the merged omnibase_infra prints the new --task-type description in onex delegate --help-all and no internal word in onex delegate --help. It exits non-zero while the installed onex runs older code. Scoped to the local Done gate with no criterion bound, because it reads the onex the customer installs, not the checkout.'
+    description: 'Deploy probe: the published onex 0.0.3 on PyPI, which installs the merged omnibase_infra, prints the new --task-type description in onex delegate --help-all and no internal word in onex delegate --help. It exits non-zero until onex 0.0.3 is published with this code. Scoped to the local Done gate with no criterion bound, because it reads the onex the customer installs, not the checkout.'
     source: manual
     execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: |-
-          onex delegate --help-all | grep -qF 'onex picks one from the prompt' && ! onex delegate --help | grep -qiE 'tenant|rung|bifrost|OMN-[0-9]'
+          curl -fsS https://pypi.org/pypi/omninode-onex/0.0.3/json >/dev/null && uv tool run --from 'omninode-onex==0.0.3' onex delegate --help-all | grep -qF 'onex picks one from the prompt' && ! uv tool run --from 'omninode-onex==0.0.3' onex delegate --help | grep -qiE 'tenant|rung|bifrost|OMN-[0-9]'
         cwd: .
