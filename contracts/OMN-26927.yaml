@@ -1,0 +1,30 @@
+schema_version: 1.0.0
+ticket_id: OMN-26927
+title: The ticket closer's Done write finishes inside the runtime verifier's time limit
+summary: The done-write receipt guard's verifier budget is raised from 300 s to 540 s, above the 383 s the verifier took over a proven ticket on the lab. The closer's own wait for the write node's terminal event is a separate overlay setting and is not changed here.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26927-verifier-budget
+    statement: The done-write verifier budget exceeds the measured verifier run of a proven ticket and stays under the dispatch deadline.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the cause of the runtime verifier timeout on the Done write is named from evidence (which call, its budget, how long it took) -- falsifier: the named call finishes inside its budget on a rerun with the same ticket"
+evidence_requirements:
+  - kind: tests
+    description: The budget tests fail at origin/dev (300 s against a 392.7 s reading) and pass at the pushed head (540 s).
+    command: uv run --frozen pytest tests/unit/models/operational_timeouts/test_done_write_verify_budget_omn26927.py -q --no-cov -p no:cacheprovider -n 0
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26927-infra-verifier-budget
+    description: "AC1: the named call is the done-write guard's dod_verify subprocess (budget done_write_verify_seconds, 300 s), which took 383 s over OMN-26656 on h051; the declared budget is now above that reading and under the 600 s dispatch deadline."
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/operational_timeouts/test_done_write_verify_budget_omn26927.py tests/unit/models/operational_timeouts/test_model_operational_timeouts.py -q --no-cov -p no:cacheprovider -n 0
+        cwd: .
