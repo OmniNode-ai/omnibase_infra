@@ -91,17 +91,15 @@ def _intake(model: Any, provider: str) -> dict[str, Any]:
     try:
         model(name="c12-probe", provider=provider, key_value="c12-probe-not-a-key")
     except Exception as exc:  # noqa: BLE001 - the refusal IS the observation
-        errors: list[dict[str, Any]] = []
         raw_errors = getattr(exc, "errors", None)
-        if callable(raw_errors):
-            for err in raw_errors():
-                errors.append(
-                    {
-                        "loc": [str(p) for p in err.get("loc", ())],
-                        "type": str(err.get("type", "")),
-                        "msg": str(err.get("msg", ""))[:400],
-                    }
-                )
+        errors: list[dict[str, Any]] = [
+            {
+                "loc": [str(p) for p in err.get("loc", ())],
+                "type": str(err.get("type", "")),
+                "msg": str(err.get("msg", ""))[:400],
+            }
+            for err in (raw_errors() if callable(raw_errors) else ())
+        ]
         return {"accepted": False, "exception": type(exc).__name__, "errors": errors}
     return {"accepted": True}
 
@@ -169,6 +167,8 @@ def observe(app_root: str) -> dict[str, Any]:
     )
     obs["shipped"] = {
         "offered": offered,
+        # The shipped module's own models.dev list, read in code, not a row's claim.
+        "catalogue_list": sorted(byok.load_byok_catalog_providers()),
         "customer_only": customer_only,
         "not_offered": not_offered,
         "rung_count": len(rungs),

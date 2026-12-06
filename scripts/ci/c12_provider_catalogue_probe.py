@@ -83,6 +83,9 @@ UNBACKED_PROVIDER: Final[str] = "mistral"
 # names by URL, added by OMN-21981; reflection, operator 2026-11-13). Declared
 # HERE, not read back: a row declaring ``mirrors_house_rung: false`` on its own
 # authority would otherwise exempt itself. An unlisted exemption stays RED.
+# The providers the shipped catalogue module generates from its own models.dev
+# list (omnimarket 1cf685fcdb, about 300) are exempt too, but read from that
+# list in code (``shipped.catalogue_list``), never from a row's own claim.
 CUSTOMER_ONLY_PROVIDERS: Final = (
     "anthropic",
     "openai",
@@ -210,9 +213,7 @@ def grade(obs: dict[str, Any]) -> Record:
     rec = Record()
 
     def add(clause: str, name: str, ok: bool, evidence: str) -> None:
-        rec.checks.append(
-            Check(name=name, clause=clause, ok=bool(ok), evidence=evidence)
-        )
+        rec.checks.append(Check(name, clause, bool(ok), evidence))
 
     offered = _str_list(_get(obs, "shipped", "offered"))
     not_offered = _str_list(_get(obs, "shipped", "not_offered"))
@@ -239,11 +240,13 @@ def grade(obs: dict[str, Any]) -> Record:
     )
     customer_only = _str_list(_get(obs, "shipped", "customer_only"))
     exempt = set(customer_only or [])
+    listed = _str_list(_get(obs, "shipped", "catalogue_list")) or []
+    permitted = {*CUSTOMER_ONLY_PROVIDERS, *listed}
     add(
         "parity",
         "customer_only_exemptions_are_declared_here",
         customer_only is not None
-        and exempt <= set(CUSTOMER_ONLY_PROVIDERS)
+        and exempt <= permitted
         and exempt <= set(offered or []),
         f"customer_only={customer_only!r} declared={list(CUSTOMER_ONLY_PROVIDERS)!r}",
     )
