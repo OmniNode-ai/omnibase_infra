@@ -740,7 +740,7 @@ dod_evidence:
   - id: dod-omn26316-dev-projection-member-hosts
     description: "Measured 2026-12-05: the dev runtime on h201 folds every role into one process (439 consumers, 3-CPU cap, about 300% CPU at 20:12Z) and 3499 of 3512 dev topics have one partition. The member hosts h051 and h202 and their node selections are declared in config/dev_member_hosts.yaml and rendered through docker/docker-compose.dev-projection-member.yml with a hostname that sorts before every twelve-hex container id; no member selects the gateway node, a tick consumer or node_hook_tool_outcome_compute. The tests fail at origin/dev (neither file exists) and pass on the branch. The live group spread is not read by this item."
     source: manual
-    binds_ac: [AC47]
+    binds_ac: [AC4]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/test_dev_projection_member_hosts_omn26316.py -q --no-cov -n 0 -p no:cacheprovider

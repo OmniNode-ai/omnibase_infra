@@ -173,6 +173,15 @@ STACKS["dev-ledger-member"] = _Stack(
     env={LANE_VARIABLE: STACKS["dev"].lane},
 )
 
+#: The OMN-26316 projection member of the dev runtime on another lab host. Its
+#: lane comes from the same required interpolation as the other members.
+STACKS["dev-projection-member"] = _Stack(
+    files=("docker-compose.dev-projection-member.yml",),
+    lane=STACKS["dev"].lane,
+    lane_naming_services=frozenset({"omninode-runtime"}),
+    env={LANE_VARIABLE: STACKS["dev"].lane},
+)
+
 #: Compose files that are not a deployed lane stack of their own. A file in
 #: this set must define no service whose profile owns lane-scoped contracts.
 #: The value records why it needs no lane.
@@ -203,6 +212,7 @@ INTERPOLATED_LANE_FILES: dict[str, str] = {
     "docker-compose.prepr.yml": r"prepr-\$\{ONEX_PREPR_SLOT\}",
     "docker-compose.dev-member.yml": r"\$\{ONEX_RUNTIME_LANE:\?[^}]+\}",
     "docker-compose.dev-ledger-member.yml": r"\$\{ONEX_RUNTIME_LANE:\?[^}]+\}",
+    "docker-compose.dev-projection-member.yml": r"\$\{ONEX_RUNTIME_LANE:\?[^}]+\}",
 }
 
 
