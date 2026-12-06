@@ -107,8 +107,10 @@ error) even when the hang is not asyncio-cooperative.
 
 from __future__ import annotations
 
+import copy
 import functools
 import importlib
+import inspect
 import json
 import logging
 import math
@@ -223,7 +225,6 @@ from omnibase_infra.cli.receipt_mode import (
 from omnibase_infra.cli.store_developer_profile import StoreDeveloperProfile
 from omnibase_infra.cli.task_class_registry import (
     TaskClassContractError,
-    describe_task_classes,
     load_task_class_authority,
     resolve_task_class,
 )
@@ -386,13 +387,13 @@ class TaskTypeOption(click.Option):
     """
 
     def get_help_record(self, ctx: click.Context) -> tuple[str, str] | None:
-        try:
-            self.help = describe_task_classes(load_task_class_authority())
-        except TaskClassContractError as exc:
-            raise click.UsageError(
-                "--task-type help is read from the task-class contract, which "
-                f"could not be read: {exc}"
-            ) from exc
+        if self.hidden:
+            # A hidden option is not listed, so its help is not read (and the
+            # contract it is read from is not needed for ``onex delegate --help``).
+            return None
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, fixer f1, item 4): help is
+        # printed from the option's own words and never reads the contract, so it
+        # works when the contract cannot be read and files no run folder.
         return super().get_help_record(ctx)
 
 
@@ -418,11 +419,44 @@ DEFAULT_BUS = BUS_INMEMORY
 LOCUS_CHOICES: tuple[str, ...] = tuple(member.value for member in EnumDelegateLocus)
 
 
+def _make_private_dirs(directory: Path) -> None:
+    """Create ``directory`` and every missing parent readable by this user only.
+
+    OMN-26620 AC120: the state root (``~/.onex_state``), ``runs/`` and each run
+    folder hold prompts and answers, so a folder this call creates is 700
+    whatever the umask. A folder that already exists is left as it is.
+    """
+    missing: list[Path] = []
+    here = directory
+    while not here.exists():
+        missing.append(here)
+        here = here.parent
+    for folder in reversed(missing):
+        folder.mkdir(mode=0o700, exist_ok=True)
+    # OMN-26620 Amendment 23 item 5: the state root and runs/ an older onex left loose
+    # (0775) are tightened, when this user owns them.
+    if directory.parent.name == "runs":
+        for older in (directory.parent, directory.parent.parent):
+            try:
+                found = older.stat()
+                if found.st_uid == os.getuid() and found.st_mode & 0o077:
+                    older.chmod(0o700)
+            except OSError:
+                continue
+
+
+def _touch_private(path: Path) -> None:
+    """Create ``path`` (if absent) readable by this user only."""
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))
+
+
 def _atomic_write_text(path: Path, content: str) -> None:
-    """Write one customer artifact atomically in its run directory."""
+    """Write one customer artifact atomically in its run directory (mode 600)."""
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
-        temporary.write_text(content, encoding="utf-8")
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(content)
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -747,6 +781,21 @@ def _backend_pin_defect(
     )
 
 
+#: OMN-26620 AC111: OpenRouter's routers (openrouter/free, openrouter/auto, ...)
+#: hand a task to a model of OpenRouter's choosing, so their answer always
+#: names another model.
+_OPENROUTER_ROUTER_PREFIX = "openrouter/"
+
+
+def is_openrouter_router(model_id: str) -> bool:
+    """Whether ``model_id`` is one of OpenRouter's routers: an id under
+    ``openrouter/``. Only a router may answer from a model other than the one
+    asked for; every other model keeps MODEL-OR-REFUSE (OMN-20844)."""
+    return model_id.startswith(_OPENROUTER_ROUTER_PREFIX) and len(model_id) > len(
+        _OPENROUTER_ROUTER_PREFIX
+    )
+
+
 def _backend_pin_receipt_block(
     result: ModelDelegateTerminal | None,
     *,
@@ -789,8 +838,21 @@ def _backend_pin_receipt_block(
             else (
                 result is not None
                 and result.accepted_attempt is not None
-                and result.accepted_attempt.model_id == requested_model
+                and (
+                    result.accepted_attempt.model_id == requested_model
+                    or is_openrouter_router(requested_model)
+                )
             )
+        ),
+        # OMN-26620 AC111: a router's run names the model OpenRouter picked.
+        "router_answered_by": (
+            result.accepted_attempt.model_id
+            if requested_model is not None
+            and is_openrouter_router(requested_model)
+            and result is not None
+            and result.accepted_attempt is not None
+            and result.accepted_attempt.model_id != requested_model
+            else None
         ),
     }
 
@@ -914,6 +976,8 @@ def _delegate_receipt_evidence_error(
         and result.status == "completed"
         and accepted is not None
         and accepted.model_id != requested_model
+        # OMN-26620 AC111: a router answers from the model it picks.
+        and not is_openrouter_router(requested_model)
     ):
         return (
             f"delegation was asked to run model {requested_model!r} but the "
@@ -949,7 +1013,7 @@ def _write_unattributed_run_files(
     run_id = str(envelope["run_id"])
     correlation_id = str(envelope["correlation_id"])
     run_dir = (state_root / "runs" / run_id).resolve()
-    run_dir.mkdir(parents=True, exist_ok=True)
+    _make_private_dirs(run_dir)
 
     cost_usd = result.metrics.cost_usd if result.metrics is not None else None
     unattributed = _unattributed_reason(result)
@@ -1071,7 +1135,7 @@ def _write_transport_refusal_run_files(
     reader needs is in ``transport_refusal``, typed.
     """
     run_dir = (state_root / "runs" / run_id).resolve()
-    run_dir.mkdir(parents=True, exist_ok=True)
+    _make_private_dirs(run_dir)
 
     correlation_id = str(refusal.correlation_id)
     refusal_fields = refusal.model_dump(mode="json")
@@ -1182,7 +1246,7 @@ def _write_incomplete_run_files(
     Returns the run directory.
     """
     run_dir = (state_root / "runs" / run_id).resolve()
-    run_dir.mkdir(parents=True, exist_ok=True)
+    _make_private_dirs(run_dir)
     _atomic_write_text(run_dir / "result.txt", "")
     _atomic_write_text(
         run_dir / "receipt.json",
@@ -1650,7 +1714,7 @@ def _write_local_run_files(
     run_id = str(envelope["run_id"])
     correlation_id = str(envelope["correlation_id"])
     run_dir = (state_root / "runs" / run_id).resolve()
-    run_dir.mkdir(parents=True, exist_ok=True)
+    _make_private_dirs(run_dir)
     _atomic_write_text(run_dir / "result.txt", result.response)
     _atomic_write_text(
         run_dir / "receipt.json",
@@ -2419,7 +2483,7 @@ def _write_payload(
     for both the command and direct ``run_delegate`` callers (OMN-20557).
     """
     tmp_dir = state_root / "tmp"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
+    _make_private_dirs(tmp_dir)
     payload_path = tmp_dir / f"delegate-input-{run_id}.json"
     try:
         payload = _request_payload(
@@ -2450,10 +2514,7 @@ def _write_payload(
         )
     except ValueError as exc:
         raise click.UsageError(str(exc)) from exc
-    payload_path.write_text(
-        json.dumps(payload),
-        encoding="utf-8",
-    )
+    _atomic_write_text(payload_path, json.dumps(payload))
     return payload_path
 
 
@@ -2719,6 +2780,24 @@ _CORRELATION_ID_META_KEY = "omnibase_infra.delegate.correlation_id"
 _RESULT_ONLY_FLAG = "--result-only"
 _DIAGNOSTICS_LOG_NAME = "diagnostics.log"
 
+
+def _replay_artifacts_line(log_path: Path | None) -> None:
+    """Say only the artifacts line of a ``--json`` run that succeeded.
+
+    OMN-26620 Amendment 23 fixer f10, item 4: the developer lines (drift guard, task
+    class, event bus, transport, ticket, caller, session model, identity) stay in the
+    run's diagnostics log; ``--verbose`` shows them. The artifacts line carries the
+    receipt path a program reads, so it is still said.
+    """
+    if log_path is None or not log_path.is_file():
+        return
+    held = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    for line in held:
+        if line.startswith("delegate artifacts"):
+            sys.stderr.write(line + "\n")
+    sys.stderr.flush()
+
+
 _USAGE_REMEDY = (
     "Nothing was dispatched, so nothing ran and nothing was spent. Correct the "
     "invocation as the message says; `onex delegate --help` lists every "
@@ -2773,7 +2852,7 @@ def _write_refusal_run_files(
     Returns the run directory.
     """
     run_dir = (state_root / "runs" / str(run_id)).resolve()
-    run_dir.mkdir(parents=True, exist_ok=True)
+    _make_private_dirs(run_dir)
     _atomic_write_text(run_dir / "result.txt", "")
     _atomic_write_text(
         run_dir / "receipt.json",
@@ -2825,6 +2904,7 @@ def _write_refusal_run_files(
         )
     )
     if quiet:
+        _touch_private(run_dir / _DIAGNOSTICS_LOG_NAME)
         with (run_dir / _DIAGNOSTICS_LOG_NAME).open("a", encoding="utf-8") as log:
             log.write(artifacts_line + "\n")
     else:
@@ -2935,6 +3015,19 @@ class DelegateCommand(click.Command):
         params = ctx.params
         if params.get("result_only"):
             return self._invoke_captured(ctx, for_person=False)
+        if (
+            params.get("force_json")
+            and not params.get("verbose", True)
+            and funnel_state_root(
+                Path(params["state_root"]) if params.get("state_root") else None,
+                quiet=True,
+            )
+            is not None
+        ):
+            # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): stdout is the
+            # receipt for a program; a failure says one plain line on stderr, the
+            # same line the default form says, and the rest is in the run folder.
+            return self._invoke_captured(ctx, for_person=True, json_form=True)
         if params.get("verbose", True) or params.get("force_json"):
             return self._invoke_filed(ctx, quiet=False)
         # OMN-26620 AC50: a person gets the answer and one line; the rest of
@@ -2945,7 +3038,9 @@ class DelegateCommand(click.Command):
             return self._invoke_filed(ctx, quiet=False)
         return self._invoke_captured(ctx, for_person=True)
 
-    def _invoke_captured(self, ctx: click.Context, *, for_person: bool) -> object:
+    def _invoke_captured(
+        self, ctx: click.Context, *, for_person: bool, json_form: bool = False
+    ) -> object:
         """Run the command with its output held back, then say only the result.
 
         Everything the run prints goes to ``runs/<run_id>/diagnostics.log``. What
@@ -2960,8 +3055,9 @@ class DelegateCommand(click.Command):
         log_path: Path | None = None
         if run_dir is not None:
             try:
-                run_dir.mkdir(parents=True, exist_ok=True)
+                _make_private_dirs(run_dir)
                 log_path = run_dir / _DIAGNOSTICS_LOG_NAME
+                _touch_private(log_path)
             except OSError:
                 run_dir = None
         exit_code = 0
@@ -2970,11 +3066,16 @@ class DelegateCommand(click.Command):
         refused = False
         spinner = (
             DelegateSpinner.for_streams(sys.stdout, sys.stderr)
-            if for_person
+            if for_person and not json_form
             else DelegateSpinner(None)
         )
         try:
-            with spinner, capture_diagnostics(log_path):
+            with (
+                spinner,
+                capture_diagnostics(
+                    log_path, descriptors=(2,) if json_form else (1, 2)
+                ),
+            ):
                 try:
                     self._invoke_filed(ctx, quiet=True)
                 except click.exceptions.Exit as exc:
@@ -3004,7 +3105,12 @@ class DelegateCommand(click.Command):
             detail = str(failure)
         if exit_code != 0 and not detail:
             detail = last_diagnostic_failure(log_path)
-        if for_person:
+        if json_form and exit_code == 0:
+            # A run that succeeded says its artifacts line, which carries the
+            # receipt path a program reads; the rest stays in the log (A23 f10 item 4).
+            _replay_artifacts_line(log_path)
+            final_code = 0
+        elif for_person:
             final_code = emit_for_person(
                 run_dir,
                 exit_code=exit_code,
@@ -3082,6 +3188,79 @@ class DelegateCommand(click.Command):
             raise
 
 
+# Amended 2026-12-06 (OMN-26620 Amendment 23, item 24, AC136): the notes for the
+# people who build onex. ``onex delegate --help`` is short customer help;
+# ``--help-all`` shows these and every option.
+_DEVELOPER_NOTES = """
+    By default stdout is the answer, including when redirected to a file or pipe,
+    and stderr is one line with the model, time, cost and savings; a failure is
+    one line saying what failed and the fix. Diagnostics go to
+    runs/<run_id>/diagnostics.log. On a terminal a spinner shows the elapsed time.
+    ``--verbose`` also shows the diagnostics, the artifacts line, the run id,
+    receipt path and a failure's typed cause. ``--json`` prints the full typed
+    receipt as one stdout line for programs. A failed ``--json`` run says the
+    same one plain line on stderr as the default form, and the diagnostics stay
+    in the run folder; add ``--verbose`` to see them. Programs read the typed
+    cause, the attempts and the run id from the stdout JSON.
+    ``--human`` selects the default form. Exits non-zero on failure in every form.
+    RuntimeLocal logs go to a capture file and the artifact store.
+
+    State root (OMN-19232): runs/<run_id>/{result.txt,receipt.json,run.json}
+    are written under one root resolved in this order: the --state-root flag,
+    then the ONEX_STATE_DIR environment variable (absolute), then the home
+    default ~/.onex_state. It is never the working directory, so the same
+    receipt is found at the same place from any cwd. The resolved absolute
+    root is printed as state_root= on the "delegate artifacts" line (--verbose
+    or --json) and recorded as state_root in run.json.
+
+    Known failure class, handler-budget timeout (OMN-18838): a receipt whose
+    error reads "delegation exceeded the handler execution budget of Ns and
+    was cancelled" (terminal cause "timeout") means the deployed handler hit
+    its own execution budget, which is measured from pickup and never exceeds
+    the 240s task-class ceiling. It is not a broker or network fault: a
+    transport failure writes a transport-class terminal (OMN-19043) instead,
+    so do not start by suspecting the bus. Read queue_wait_ms,
+    execution_duration_ms and budget_evidence in the receipt, and
+    metrics.latency_ms, the rung latency: a long queue wait means the job sat
+    behind other work, a long rung latency means a slow model. If the prompt
+    itself is large, split the prompt into one delegation per ticket rather
+    than raising the budget.
+
+    \b
+    Examples:
+        onex delegate "explain what a calendar app needs"
+        onex delegate "what is 2+2" --result-only  # the answer, or one Error: line
+        onex delegate "say hello in one word" --json  # force JSON on a terminal
+        onex delegate --prompt-file task.md --task-type code_generation
+        cat task.md | onex delegate - --task-type code_generation
+        onex delegate "write a Python HTTP server" --task-type code_generation
+        onex delegate "analyze the routing architecture" --max-tokens 4096
+        onex delegate "hand off from the external client" --source external-client
+        # Dispatch to the deployed orchestrator; refuses if nothing consumes the topic.
+        # --lane names the broker: since OMN-16871 a shared-bus run that names none
+        # is refused rather than reading an ambient address, so the lane selector is
+        # part of the command, not an optional extra.
+        onex delegate "document the router" --bus kafka --lane dev --locus deployed-lane
+        # Run it here on purpose, and say so in the record:
+        onex delegate "document the router" --bus inmemory --locus in-process
+"""
+
+
+def _print_help_all(ctx: click.Context, _param: click.Parameter, value: bool) -> None:
+    """``--help-all``: every option and the developer notes, on a copy of the command."""
+    if not value or ctx.resilient_parsing:
+        return
+    command = ctx.command
+    everything = copy.copy(command)
+    everything.params = [_show_in_full(param) for param in command.params]
+    everything.help = (
+        f"{inspect.cleandoc(command.help or '')}\n\nDeveloper notes\n\n"
+        f"{inspect.cleandoc(_DEVELOPER_NOTES)}"
+    )
+    click.echo(everything.get_help(ctx), color=ctx.color)
+    raise click.exceptions.Exit(0)
+
+
 @click.command("delegate", cls=DelegateCommand)
 @click.argument("prompt", required=False)
 @click.option(
@@ -3103,6 +3282,11 @@ class DelegateCommand(click.Command):
     cls=TaskTypeOption,
     type=ContractChoice("the task-class contract's classes", _task_class_names),
     default=None,
+    # A23 fixer f16, item 7: static words; help never reads the contract (f1, item 4).
+    help=(
+        "The kind of task, such as code_generation, review or summarization; "
+        "leave it out and onex picks one from the prompt."
+    ),
 )
 @click.option(
     "--task-class",
@@ -3492,6 +3676,15 @@ class DelegateCommand(click.Command):
     ),
 )
 @click.option(
+    "--help-all",
+    "help_all",
+    is_flag=True,
+    is_eager=True,
+    expose_value=False,
+    callback=_print_help_all,
+    help="Show every option and the developer notes.",
+)
+@click.option(
     "--allow-omnimarket-drift",
     "allow_omnimarket_drift",
     is_flag=True,
@@ -3545,56 +3738,14 @@ def delegate_command(
     source_surface: str | None = None,
     probe_ladder: Path | None = None,
 ) -> None:
-    """Delegate PROMPT to a local LLM and print the result.
+    """Send one task to your models and print the answer.
 
-    By default stdout is the answer, including when redirected to a file or pipe,
-    and stderr is one line with the model, time, cost and savings; a failure is
-    one line saying what failed and the fix. Diagnostics go to
-    runs/<run_id>/diagnostics.log. On a terminal a spinner shows the elapsed time.
-    ``--verbose`` also shows the diagnostics, the artifacts line, the run id,
-    receipt path and a failure's typed cause. ``--json`` prints the full typed
-    receipt as one stdout line for programs, with the diagnostics on stderr.
-    ``--human`` selects the default form. Exits non-zero on failure in every form.
-    RuntimeLocal logs go to a capture file and the artifact store.
-
-    State root (OMN-19232): runs/<run_id>/{result.txt,receipt.json,run.json}
-    are written under one root resolved in this order: the --state-root flag,
-    then the ONEX_STATE_DIR environment variable (absolute), then the home
-    default ~/.onex_state. It is never the working directory, so the same
-    receipt is found at the same place from any cwd. The resolved absolute
-    root is printed as state_root= on the "delegate artifacts" line (--verbose
-    or --json) and recorded as state_root in run.json.
-
-    Known failure class, handler-budget timeout (OMN-18838): a receipt whose
-    error reads "delegation exceeded the handler execution budget of Ns and
-    was cancelled" (terminal cause "timeout") means the deployed handler hit
-    its own execution budget, which is measured from pickup and never exceeds
-    the 240s task-class ceiling. It is not a broker or network fault: a
-    transport failure writes a transport-class terminal (OMN-19043) instead,
-    so do not start by suspecting the bus. Read queue_wait_ms,
-    execution_duration_ms and budget_evidence in the receipt, and
-    metrics.latency_ms, the rung latency: a long queue wait means the job sat
-    behind other work, a long rung latency means a slow model. If the prompt
-    itself is large, split the prompt into one delegation per ticket rather
-    than raising the budget.
+    Set up models with onex models add <provider>, or /config in the onex TUI.
 
     \b
     Examples:
-        onex delegate "explain what a calendar app needs"
-        onex delegate "what is 2+2" --result-only  # the answer, or one Error: line
-        onex delegate "say hello in one word" --json  # force JSON on a terminal
-        onex delegate --prompt-file task.md --task-type code_generation
-        cat task.md | onex delegate - --task-type code_generation
-        onex delegate "write a Python HTTP server" --task-type code_generation
-        onex delegate "analyze the routing architecture" --max-tokens 4096
-        onex delegate "hand off from the external client" --source external-client
-        # Dispatch to the deployed orchestrator; refuses if nothing consumes the topic.
-        # --lane names the broker: since OMN-16871 a shared-bus run that names none
-        # is refused rather than reading an ambient address, so the lane selector is
-        # part of the command, not an optional extra.
-        onex delegate "document the router" --bus kafka --lane dev --locus deployed-lane
-        # Run it here on purpose, and say so in the record:
-        onex delegate "document the router" --bus inmemory --locus in-process
+        onex delegate "explain this regex"
+        onex delegate --prompt-file task.md
     """
     if force_json and force_human:
         raise click.UsageError("--json and --human are mutually exclusive.")
@@ -4473,3 +4624,46 @@ def run_delegate(
             )
             click.echo(f"{exc} (run {run_id}, correlation {correlation_id})", err=True)
             return 128 + exc.signum
+
+
+# Amended 2026-12-06 (OMN-26620 Amendment 23, item 24, AC136): ``onex delegate
+# --help`` lists the customer's options in plain words. Every other option is
+# hidden (still accepted, still shown by ``--help-all``, in the words it was
+# written in).
+_CUSTOMER_OPTION_HELP = {
+    "prompt_file": "Read the prompt from this file, or from stdin when it is '-'.",
+    "model": (
+        "Run this model on your own provider key, for example an OpenRouter model id."
+    ),
+    "force_json": "Print the full receipt as one JSON line, for programs.",
+}
+_FULL_OPTION_HELP: dict[str, str | None] = {}
+
+
+def _show_in_full(param: click.Parameter) -> click.Parameter:
+    """A copy of ``param`` as ``--help-all`` shows it: listed, in its full words."""
+    shown = copy.copy(param)
+    if isinstance(shown, click.Option):
+        shown.hidden = False
+        if isinstance(shown.type, ContractChoice):
+            # Amended 2026-12-06 (OMN-26620 Amendment 23, fixer f1, item 4): a
+            # choice read from the registry would read it just to print help.
+            shown.type = click.STRING
+            shown.metavar = "NAME"
+        if shown.name in _FULL_OPTION_HELP:
+            shown.help = _FULL_OPTION_HELP[shown.name]
+    return shown
+
+
+def _shape_customer_help(command: click.Command) -> None:
+    for param in command.params:
+        if not isinstance(param, click.Option) or param.name == "help_all":
+            continue
+        if param.name in _CUSTOMER_OPTION_HELP:
+            _FULL_OPTION_HELP[param.name] = param.help
+            param.help = _CUSTOMER_OPTION_HELP[param.name]
+        else:
+            param.hidden = True
+
+
+_shape_customer_help(delegate_command)

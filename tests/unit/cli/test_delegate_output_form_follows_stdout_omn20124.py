@@ -190,18 +190,20 @@ def test_command_success_uses_real_receipt_mode_and_writes_artifacts(
         assert artifacts not in result.stderr
     for diagnostic in ("task class:", "ticket:", "transport:", "onex-runtime:"):
         assert diagnostic not in result.stdout
-    said = (
-        result.stderr
-        if flags == ("--json",)
-        else (run_dir / "diagnostics.log").read_text()
-    )
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, item 4): a --json run that succeeded
+    # says only its artifacts line; the developer lines are in its diagnostics log.
+    said = (run_dir / "diagnostics.log").read_text()
+    if flags == ("--json",):
+        assert "task class:" not in result.stderr
     assert "task class:" in said
     assert "ticket:" in said
     assert "transport:" in said
 
 
 # OMN-26620 AC51: the typed cause is shown with --verbose or --json, not by default.
-@pytest.mark.parametrize("flags", [("--verbose",), ("--json",)])
+# Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a failed --json run says one
+# plain line on stderr; the typed cause needs --verbose with it.
+@pytest.mark.parametrize("flags", [("--verbose",), ("--json", "--verbose")])
 def test_command_failure_prints_cause_reason_and_distinct_error_before_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: tuple[str, ...]
 ) -> None:
@@ -217,7 +219,7 @@ def test_command_failure_prints_cause_reason_and_distinct_error_before_json(
     assert "no_provider_key" in lines[0]
     assert "no model configured" in lines[0]
     assert "Set PROVIDER_KEY to enable this backend" in lines[0]
-    if flags == ("--json",):
+    if "--json" in flags:
         parsed = json.loads(result.stdout)
         assert parsed["exit_code"] != 0
         assert result.output.index(lines[0]) < result.output.index(

@@ -132,8 +132,10 @@ def test_delegate_summary_shows_savings(tmp_path: Path) -> None:
     ("metrics", "said"),
     [
         ({"cost_usd": 0.0012, "cost_savings_usd": 1.5}, "cost $0.0012, saved $1.5000"),
-        ({"cost_usd": 0.000004}, "cost $0.000004, saved n/a"),
-        ({}, "cost n/a, saved n/a"),
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 4): a saving that was not
+        # measured is not said, never "saved n/a".
+        ({"cost_usd": 0.000004}, "cost $0.000004"),
+        ({}, "cost n/a"),
     ],
 )
 def test_summary_money_is_never_rounded_away(
@@ -229,8 +231,13 @@ def test_delegate_errors_plain(kind: str) -> None:
 
 
 def test_a_message_without_internal_words_is_kept() -> None:
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, item 1): free text is never
+    # echoed (a provider's text can carry a key fragment); a fixed plain line says
+    # where to look.
     raw = "the prompt file /tmp/x.md is empty"
-    assert plain_delegate_failure(raw) == f"onex delegate failed: {raw}"
+    assert plain_delegate_failure(raw) == (
+        "No model answered. Run onex delegate again with --verbose to see why."
+    )
 
 
 def test_a_failed_run_says_one_plain_line(
@@ -247,7 +254,11 @@ def test_a_failed_run_says_one_plain_line(
     assert "no_provider_key" in (_run_dir(tmp_path) / "diagnostics.log").read_text()
 
 
-@pytest.mark.parametrize("flag", ["--verbose", "--json"])
+# Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): --json no longer writes the
+# diagnostics to stderr on a failure; it says the one plain line, and --verbose
+# (with or without --json) keeps the detail. test_a23_lane1_json_stderr_omn26620.py
+# holds the --json cases.
+@pytest.mark.parametrize("flag", ["--verbose"])
 def test_verbose_and_json_keep_the_detail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str
 ) -> None:

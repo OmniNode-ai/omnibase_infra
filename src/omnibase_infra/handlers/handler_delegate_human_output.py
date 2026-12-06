@@ -63,6 +63,7 @@ __all__ = [
     "redact_refusal_text",
     "render_delegate_outcome",
     "render_receipt_for_person",
+    "replay_diagnostics",
     "result_only_failure",
     "run_receipt_path",
 ]
@@ -197,10 +198,13 @@ def render_delegate_outcome(
             if isinstance(duration, (int, float))
             else "time n/a"
         )
+        # OMN-26620 Amendment 23 fixer f10, item 4: a saving that was not measured
+        # is not said at all, never "saved n/a".
+        saved = metrics.cost_savings_usd if metrics else None
         line = (
             f"onex delegate: model {model}, {took}, "
-            f"cost {_money(metrics.cost_usd if metrics else None)}, "
-            f"saved {_money(metrics.cost_savings_usd if metrics else None)}"
+            f"cost {_money(metrics.cost_usd if metrics else None)}"
+            + (f", saved {_money(saved)}" if saved is not None else "")
         )
         if not plain:
             line += f", run {run_id}, full receipt {receipt_path}"
@@ -243,6 +247,10 @@ _KEY_MATERIAL = re.compile(
 _REFUSAL_TEXT_LIMIT = 2000
 
 
+#: How omnimarket's damaged-settings sentence opens (SETTINGS_UNREADABLE_START there).
+_SETTINGS_UNREADABLE = "onex could not read its settings file"
+
+
 def redact_refusal_text(text: str) -> str:
     """Remove credentials from a refusal's text and keep every word of the cause.
 
@@ -272,8 +280,14 @@ _GENERIC_RECEIPT_CLASSES = frozenset({"in_flight", "failed"})
 
 
 @contextmanager
-def capture_diagnostics(log_path: Path | None) -> Iterator[None]:
+def capture_diagnostics(
+    log_path: Path | None, *, descriptors: tuple[int, ...] = (1, 2)
+) -> Iterator[None]:
     """Send everything this process writes to stdout and stderr to ``log_path``.
+
+    ``descriptors`` names the streams held back: ``(2,)`` leaves stdout alone, for
+    ``--json``, whose stdout is the receipt a program reads (OMN-26620 Amendment
+    23, item 11).
 
     ``--result-only`` (OMN-21088) must leave the caller exactly one thing on
     each stream, and the lines it suppresses come from everywhere: ``click.echo``,
@@ -298,14 +312,17 @@ def capture_diagnostics(log_path: Path | None) -> Iterator[None]:
         saved_streams = (sys.stdout, sys.stderr)
         saved_descriptors: list[tuple[int, int]] = []
         try:
-            for descriptor in (1, 2):
+            for descriptor in descriptors:
                 try:
                     saved_descriptors.append((descriptor, os.dup(descriptor)))
                 except OSError:
                     continue
             for descriptor, _saved in saved_descriptors:
                 os.dup2(sink.fileno(), descriptor)
-            sys.stdout = sys.stderr = sink
+            if 1 in descriptors:
+                sys.stdout = sink
+            if 2 in descriptors:
+                sys.stderr = sink
             yield
         finally:
             try:
@@ -316,6 +333,16 @@ def capture_diagnostics(log_path: Path | None) -> Iterator[None]:
             for descriptor, saved in saved_descriptors:
                 os.dup2(saved, descriptor)
                 os.close(saved)
+
+
+def replay_diagnostics(log_path: Path | None) -> None:
+    """Write what ``capture_diagnostics`` held back to stderr, as it was written."""
+    if log_path is None or not log_path.is_file():
+        return
+    held = log_path.read_text(encoding="utf-8", errors="replace")
+    if held:
+        sys.stderr.write(held)
+        sys.stderr.flush()
 
 
 def last_diagnostic_failure(log_path: Path | None) -> str:
@@ -494,7 +521,9 @@ def emit_for_person(
         said = redact_refusal_text(detail)
         if any(word in said for word in _HANDED_BACK_WORDS):
             said = plain_delegate_failure(said)
-        else:
+        elif not said.startswith(_SETTINGS_UNREADABLE):
+            # OMN-26620 Amendment 23 fixer f10, item 6: a damaged settings file is
+            # said as onex models list and onex secret list say it, with no prefix.
             said = f"Error: {said}"
         click.echo(said, err=True)
         return exit_code

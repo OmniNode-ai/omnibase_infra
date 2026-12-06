@@ -425,7 +425,9 @@ class TestFailureIsOneLine:
 
 class TestHelpAndFlagSurface:
     def test_help_lists_the_flag(self) -> None:
-        result = CliRunner().invoke(delegate_command, ["--help"])
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): --result-only is a
+        # developer option, listed by --help-all.
+        result = CliRunner().invoke(delegate_command, ["--help-all"])
         assert result.exit_code == 0
         assert "--result-only" in result.stdout
 

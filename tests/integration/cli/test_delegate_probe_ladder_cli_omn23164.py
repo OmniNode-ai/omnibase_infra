@@ -63,4 +63,5 @@ class TestProbeLadderOnTheCommandLine:
         assert result.exit_code == 2
 
     def test_the_flag_is_listed_in_help(self) -> None:
-        assert "--probe-ladder" in _invoke(["--help"]).output
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): `onex delegate --help` is short customer help; every option is listed by --help-all.
+        assert "--probe-ladder" in _invoke(["--help-all"]).output

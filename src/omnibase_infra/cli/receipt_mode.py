@@ -73,6 +73,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from itertools import takewhile
 from pathlib import Path
 from typing import cast
 
@@ -101,16 +102,12 @@ from omnibase_core.runtime.runtime_local import (
     derive_runtime_local_group_id,
     load_workflow_contract,
 )
-from omnibase_core.runtime.runtime_local_adapter import (
-    LocalRuntimeBusAdapter,
-)
+from omnibase_core.runtime.runtime_local_adapter import LocalRuntimeBusAdapter
 from omnibase_infra.cli.contract_registry import (
     RegistryUnresolvedError,
     node_contract_path,
 )
-from omnibase_infra.cli.model_delegate_locus_decision import (
-    ModelDelegateLocusDecision,
-)
+from omnibase_infra.cli.model_delegate_locus_decision import ModelDelegateLocusDecision
 from omnibase_infra.cli.model_receipt_runtime_summary import ModelReceiptRuntimeSummary
 from omnibase_infra.enums.enum_delegate_phase import EnumDelegatePhase
 from omnibase_infra.enums.enum_infra_transport_type import EnumInfraTransportType
@@ -120,6 +117,7 @@ from omnibase_infra.errors import (
     ModelInfraErrorContext,
     ProtocolConfigurationError,
 )
+from omnibase_infra.handlers.delegate_plain_failure import scrub_capture_text
 from omnibase_infra.models.delegation.model_delegate_phase_durations import (
     ModelDelegatePhaseDurations,
 )
@@ -278,10 +276,7 @@ def _emit_via_socket(
 
 
 def _emit_best_effort(
-    event_type: str,
-    payload: dict[str, JsonValue],
-    *,
-    socket_path: Path,
+    event_type: str, payload: dict[str, JsonValue], *, socket_path: Path
 ) -> bool:
     """Emit ``event_type`` via the daemon socket; a lost emit is not an error.
 
@@ -368,6 +363,17 @@ def _skill_completed_payload(
     }
 
 
+def _private_dirs(directory: Path) -> None:
+    """Create ``directory`` and its missing parents at 0700, whatever the umask."""
+    # OMN-26620 Amendment 23 fixer f14, item 3: captures/ and artifacts/ hold prompts
+    # and answers, so a folder this creates is this user's only. A folder that
+    # already exists is left as it is.
+    chain = (directory, *directory.parents)
+    for folder in reversed(list(takewhile(lambda p: not p.exists(), chain))):
+        folder.mkdir(mode=0o700, exist_ok=True)
+        folder.chmod(0o700)
+
+
 def _configure_capture_logging(capture_path: Path, *, verbose: bool) -> logging.Handler:
     """Route ALL logging to ``capture_path``; install no console handlers.
 
@@ -376,15 +382,16 @@ def _configure_capture_logging(capture_path: Path, *, verbose: bool) -> logging.
     logging configuration while still ensuring runtime INFO cannot leak to
     stdout/stderr in receipt mode (F7).
     """
-    capture_path.parent.mkdir(parents=True, exist_ok=True)
+    # A23 fixer f14, item 3: the capture log can hold the prompt; folder 0700, file 0600.
+    _private_dirs(capture_path.parent)
+    os.close(os.open(capture_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))
     root = logging.getLogger()
     for handler in list(root.handlers):
         root.removeHandler(handler)
     capture_handler = logging.FileHandler(capture_path, encoding="utf-8")
     capture_handler.setFormatter(
         logging.Formatter(
-            "%(asctime)s %(levelname)-8s %(name)s — %(message)s",
-            datefmt="%H:%M:%S",
+            "%(asctime)s %(levelname)-8s %(name)s — %(message)s", datefmt="%H:%M:%S"
         )
     )
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
@@ -843,8 +850,7 @@ STATE_ROOT_RESOLUTION_ORDER = (
 
 def _refuse_state_root(message: str) -> ProtocolConfigurationError:
     context = ModelInfraErrorContext.with_correlation(
-        transport_type=EnumInfraTransportType.FILESYSTEM,
-        operation="resolve_state_root",
+        transport_type=EnumInfraTransportType.FILESYSTEM, operation="resolve_state_root"
     )
     return ProtocolConfigurationError(message, context=context)
 
@@ -925,6 +931,7 @@ def _resolve_artifact_store_root(state_root: Path) -> Path:
     if os.environ.get(ARTIFACT_STORE_ROOT_ENV):
         return Path(os.environ[ARTIFACT_STORE_ROOT_ENV])
     resolved = (state_root / ARTIFACT_STORE_DIR_NAME).resolve()
+    _private_dirs(resolved)  # A23 fixer f14, item 3
     os.environ[ARTIFACT_STORE_ROOT_ENV] = str(resolved)
     return resolved
 
@@ -1124,10 +1131,7 @@ class DelegatePhaseTimedRuntime(ExecutionGraphHostingRuntime):
     """Build a timed bus for all operations performed by the local runtime."""
 
     def __init__(
-        self,
-        *args: object,
-        phase_stopwatch: DelegatePhaseStopwatch,
-        **kwargs: object,
+        self, *args: object, phase_stopwatch: DelegatePhaseStopwatch, **kwargs: object
     ) -> None:
         self._phase_stopwatch = phase_stopwatch
         cast("Callable[..., None]", super().__init__)(*args, **kwargs)
@@ -1440,7 +1444,8 @@ def _run_receipt_mode(
     duration_ms = int((time.monotonic() - started) * 1000)
 
     _close_capture_logging(capture_handler)
-    capture_text = (
+    # A23 fixer f16, item 6: the receipt and the artifact store get no secret.
+    capture_text = scrub_capture_text(
         capture_path.read_text(encoding="utf-8") if capture_path.exists() else ""
     )
     # OMN-16533: read back from THIS run's own root. A peer invocation cannot

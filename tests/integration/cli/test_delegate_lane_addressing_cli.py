@@ -148,7 +148,8 @@ class TestASharedBusRunMustNameItsLane:
 class TestTheFlagIsDiscoverable:
     def test_help_documents_the_lane_flag_and_not_the_env_var(self) -> None:
         """A flag nobody can discover is a flag nobody uses."""
-        help_text = " ".join(str(_invoke(["--help"]).output).split())
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): `onex delegate --help` is short customer help; every option is listed by --help-all.
+        help_text = " ".join(str(_invoke(["--help-all"]).output).split())
         assert "--lane" in help_text
         assert "Omit to resolve from KAFKA_BOOTSTRAP_SERVERS" not in help_text, (
             "the help text must not keep advertising the path this ticket removed"
