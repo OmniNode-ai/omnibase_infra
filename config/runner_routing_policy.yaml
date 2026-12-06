@@ -1390,9 +1390,8 @@ route:
         - Stale TODO Gate
         - Subscribe Wiring Health
         - Topic Drift Check
-        - Topic Enum Drift Check
+        - Topic Gates
         - Topic Naming Baseline One-way (OMN-19677) / anti-growth-baseline
-        - Topic Naming Lint
         - Trivyignore Expiry Check (OMN-16229)
         - Type Safety Validation
         - URL Authority Gate

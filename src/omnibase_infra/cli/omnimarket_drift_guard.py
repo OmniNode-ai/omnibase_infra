@@ -150,6 +150,7 @@ from omnibase_infra.models.delegation.model_floor_marker import ModelFloorMarker
 from omnibase_infra.models.delegation.model_omnimarket_registry_stamp import (
     ModelOmnimarketRegistryStamp,
 )
+from omnibase_infra.models.model_direct_url import ModelDirectUrl
 
 __all__ = [
     "CanonicalCloneAttachment",
@@ -297,8 +298,7 @@ def installed_omnimarket_commit() -> str | None:
         data = json.loads(direct_url_text)
     except json.JSONDecodeError:
         return None
-    commit_id = data.get("vcs_info", {}).get("commit_id")
-    return commit_id if isinstance(commit_id, str) and len(commit_id) == 40 else None
+    return ModelDirectUrl.commit_of(data, _GIT_TIMEOUT_SECONDS)
 
 
 def canonical_local_omnimarket_commit(omni_home: str | None = None) -> str | None:

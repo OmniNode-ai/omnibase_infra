@@ -278,6 +278,7 @@ profiles:
       - id: C16
         nodes:
           - node_c16_pinned_backend_effect
+          - node_c16_receipt_identity_effect
           - node_chain_canary_effect
         topics:
           - onex.evt.omnimarket.delegate-skill-completed.v1
@@ -398,6 +399,7 @@ profiles:
       - node_bus_login_exposure_scheduled_effect
       - node_c11_delegation_legs_effect
       - node_c16_pinned_backend_effect
+      - node_c16_receipt_identity_effect
       - node_c32_probe_scheduled_effect
       - node_canonical_clone_refresh_effect
       - node_chain_canary_effect

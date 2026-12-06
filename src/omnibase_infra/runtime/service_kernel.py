@@ -143,7 +143,8 @@ from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs_from_env
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
-from omnibase_infra.handlers import boot_readiness_checks
+from omnibase_infra.handlers import boot_readiness_checks, boot_wiring_deferral
+from omnibase_infra.handlers import handler_kafka_topic_demand_source as dsrc
 from omnibase_infra.handlers import lazy_start_boot_split as lazy
 from omnibase_infra.handlers import topic_migration_dependencies as tmd
 from omnibase_infra.handlers.boot_topic_provisioning import auto_create_missing_topics
@@ -3611,6 +3612,7 @@ async def bootstrap() -> int:
                 env_secret_store_is_authoritative,
                 filter_manifest_for_runtime_profile,
                 gate_manifest_on_required_secrets,
+                handler_wiring,
                 required_secret_names,
                 resolve_present_secret_names,
                 subscribe_wired_contract_topics,
@@ -4057,9 +4059,27 @@ async def bootstrap() -> int:
                     topic_provisioner=topic_provisioner,
                 )
 
+                # OMN-21318: a contract whose subscribe topics are all idle is
+                # left unwired: its handlers are neither imported nor registered
+                # until its first request (the one the demand watch waits on).
+                _boot_deferral = await boot_wiring_deferral.plan_runtime_deferral(
+                    filtered_manifest,
+                    subscriptions=config.boot_subscriptions,
+                    event_bus=event_bus,
+                    container=container,
+                    readiness_config=resolve_topic_readiness_config(),
+                    result_appliers_by_contract=auto_wiring_result_appliers,
+                    dispatch_engine=dispatch_engine,
+                    environment=environment,
+                    materialized_explicit_dependencies=runtime_handler_dependencies,
+                    topology=deployment_topology,
+                    wiring=handler_wiring,
+                    demand_source_factory=dsrc.HandlerKafkaTopicDemandSource,
+                )
+
                 # 5. Wire handlers into dispatch engine
-                auto_wiring_report = await wire_from_manifest(
-                    manifest=filtered_manifest,
+                _wired_report = await wire_from_manifest(
+                    manifest=_boot_deferral.wired_manifest,
                     dispatch_engine=dispatch_engine,
                     event_bus=event_bus,
                     environment=environment,
@@ -4069,6 +4089,7 @@ async def bootstrap() -> int:
                     materialized_explicit_dependencies=(runtime_handler_dependencies),
                     topology=deployment_topology,
                 )
+                auto_wiring_report = await _boot_deferral.finish(_wired_report)
 
                 auto_wiring_duration = time.time() - auto_wiring_start
                 ModelBootClock.end("wiring_pass", auto_wiring_start)
@@ -4099,12 +4120,13 @@ async def bootstrap() -> int:
 
                 logger.info(
                     "Auto-wiring completed in %.3fs: wired=%d skipped=%d "
-                    "failed=%d quarantined=%d (correlation_id=%s)",
+                    "failed=%d quarantined=%d deferred=%d (correlation_id=%s)",
                     auto_wiring_duration,
                     auto_wiring_report.total_wired,
                     auto_wiring_report.total_skipped,
                     auto_wiring_report.total_failed,
                     len(quarantined),
+                    len(_boot_deferral.deferred_names),
                     correlation_id,
                     extra={
                         "duration_seconds": auto_wiring_duration,
@@ -4534,25 +4556,9 @@ async def bootstrap() -> int:
             # hold a record on the broker and starts each of the rest on its
             # first request; the in-memory bus has no broker to ask, so it
             # joins every contract as before.
-            from omnibase_infra.handlers.handler_kafka_topic_demand_source import (
-                HandlerKafkaTopicDemandSource,
-            )
-
-            _demand_source: HandlerKafkaTopicDemandSource | None = None
-            if config.boot_subscriptions.demand_start and isinstance(
-                event_bus, EventBusKafka
-            ):
-                _demand_source = HandlerKafkaTopicDemandSource(container)
-            logger.info(
-                "Boot subscription policy=%s demand_start=%s (correlation_id=%s)",
-                config.boot_subscriptions.policy,
-                _demand_source is not None,
-                correlation_id,
-            )
-            _demand_watch_stops: list[Callable[[], Awaitable[None]]] = []
             auto_wired_subscriptions = await subscribe_wired_contract_topics(
-                manifest=auto_wiring_manifest_for_subscriptions,
-                report=auto_wiring_report,
+                manifest=_boot_deferral.wired_manifest,
+                report=_wired_report,
                 dispatch_engine=dispatch_engine,
                 event_bus=event_bus,
                 environment=environment,
@@ -4563,28 +4569,24 @@ async def bootstrap() -> int:
                 exclusions_out=_attach_exclusions,
                 core_runtime_topics=core_runtime_topics,
                 core_runtime_owners=core_runtime_owners,
-                demand_source=_demand_source,
-                demand_watch_stops_out=_demand_watch_stops,
+                demand_source=_boot_deferral.demand_source,
+                demand_watch_stops_out=plugin_unsubscribe_callbacks,
                 defer_retained=config.boot_subscriptions.defer_retained,
             )
-            plugin_unsubscribe_callbacks.extend(_demand_watch_stops)
-            boot_readiness_checks.report_roster_partition(
-                auto_wiring_report.results, _attach_results, _attach_exclusions
+            await _boot_deferral.watch(
+                dispatch_engine=dispatch_engine,
+                event_bus=event_bus,
+                environment=environment,
+                provisioner=_cast("ProtocolTopicProvisioner | None", topic_provisioner),
+                exclusions_out=_attach_exclusions,
+                stops_out=plugin_unsubscribe_callbacks,
+                on_attempt=_contract_attach_gate.record,
             )
-            _contract_attach_gate.exclude(tuple(_attach_exclusions))
-            _contract_attach_gate.record(tuple(_attach_results))
-            _gate_status = _contract_attach_gate.status()
-            logger.info(
-                "Contract-attach readiness gate: required=%d attached=%d "
-                "not_ready=%d failed=%d pending=%d excluded=%d ready=%s "
-                "(OMN-17372, correlation_id=%s)",
-                len(_gate_status.required_contracts),
-                len(_gate_status.attached_contracts),
-                len(_gate_status.not_ready_contracts),
-                len(_gate_status.failed_contracts),
-                len(_gate_status.pending_contracts),
-                len(_gate_status.excluded_contracts),
-                _gate_status.ready,
+            boot_readiness_checks.record_boot_attach(
+                _contract_attach_gate,
+                auto_wiring_report.results,
+                _attach_results,
+                _attach_exclusions,
                 correlation_id,
             )
             _attach_readiness = ModelRuntimeAttachReadiness.from_results(
