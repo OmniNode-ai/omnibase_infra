@@ -37,10 +37,10 @@ dod_evidence:
         cwd: "."
     binds_ac: ["AC1"]
   - id: "dod-omn26939-runner-compose-image-rebound"
-    description: "AC1 deploy-scope probe. The runner compose file at the pushed head names the runner image identity v16-5d904064e6350ae3a8393ffd155c3c8a regenerated for the new core pin; the command fails on the merge base, where it names v16-45aa84c3baa3a17061605cbc084c7008."
+    description: "AC1 deploy-scope probe. The runner compose file at the pushed head names the runner image identity v16-a3501920f0706141f671f333673c2505 regenerated for the new core pin; the command fails on the merge base, where it names v16-0dfe5962e1525d622f0eae1cc1f6061c."
     source: "manual"
     checks:
       - check_type: "command"
-        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -q 'omninode-runner-hp051-omnibase-ci-runner:v16-5d904064e6350ae3a8393ffd155c3c8a'"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -q 'omninode-runner-hp051-omnibase-ci-runner:v16-a3501920f0706141f671f333673c2505'"
         cwd: "."
     binds_ac: ["AC1"]
