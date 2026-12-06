@@ -200,9 +200,13 @@ def test_a_port_is_not_an_http_status(port: str) -> None:
             "No model answered in time. Try a shorter prompt or a faster model, or "
             "pass a longer --timeout.",
         ),
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 7): a tenant the
+        # service could not look up is a computer that is set up; "not set up" is
+        # said only for an install that never minted its identity.
         (
             "returned_to_caller: tenant_unknown; do the task in this session",
-            "This machine is not set up to delegate yet. Run onex setup.",
+            "onex could not confirm your account just now. Try again; if it keeps "
+            "failing, sign in again with onex login.",
         ),
     ],
 )

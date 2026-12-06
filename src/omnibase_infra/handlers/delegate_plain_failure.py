@@ -11,11 +11,19 @@ A message that carries none of delegation's own words is shown as it is.
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
-__all__ = ["plain_delegate_failure", "scrub_capture_text"]
+__all__ = [
+    "plain_delegate_failure",
+    "redact_secret_spans",
+    "scrub_capture_file",
+    "scrub_capture_text",
+]
 
 #: Words only delegation's internals use. A message carrying one is translated.
 _INTERNAL = re.compile(
@@ -33,19 +41,34 @@ _WRONG_MODEL = re.compile(r"model_attribution_mismatch|served ids|model_not_foun
 # Amended 2026-12-06 (OMN-26620 Amendment 23, item 2): the provider answered, and
 # what it said decides the advice. A refused key, a rate limit and a server error
 # each name their own fix, never "not set up" and never "is it running".
+#
+# Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 2): the class is the
+# verdict. A 429 never yields provider_key_rejected (the provider-response
+# classifier maps a 429 to rate_limited and only a refused key to an auth
+# failure), so a provider_key_rejected text that also carries a 429 is a
+# refused key, and the 429 belongs to another attempt.
 _KEY_REFUSED = re.compile(r"provider_key_rejected")
 #: A run that ran out of time (A23 fixer f14, item 4).
 _TIMED_OUT = re.compile(r"\btimeout\b|timed out|execution budget")
 # Amended 2026-12-06 (OMN-26620 Amendment 23, fixer f1, items 1 and 2): a provider's
 # own words are classified before anything else, and never echoed.
+# Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 2): the bare words
+# "api key" are no refusal ("insufficient credits for your api key" is a credit
+# answer); only a 401/403 or a provider's invalid-key sentence is, and it is
+# read after a credit, rate-limit or server-error status.
 _KEY_TEXT = re.compile(
-    r"(?<![:\d.])\b40[13]\b|api[ _-]?key|invalid[ _-]key|unauthori[sz]ed"
+    r"(?<![:\d.])\b40[13]\b|unauthori[sz]ed|invalid[ _-](?:api[ _-]?)?key"
+    r"|api[ _-]?key[^.\n]{0,40}(?:not valid|invalid|expired|revoked|incorrect)"
+    r"|incorrect api[ _-]?key|api_key_invalid|pass a valid api[ _-]?key"
 )
 _NO_CREDIT = re.compile(
     r"(?<![:\d.])\b402\b|insufficient[ _]credits?|insufficient_quota|no credits?"
     r"|out of credits?|payment required"
 )
-_RATE_LIMITED = re.compile(r"\bhttp 429\b|'429 |rate_limited|too many requests")
+_RATE_LIMITED = re.compile(
+    r"\bhttp 429\b|'429 |rate_limited|too many requests"
+    r"|rate[ _-]limit(?:ed|\s+exceeded|\s+reached)"
+)
 _PROVIDER_ERROR = re.compile(
     r"\bhttp 5\d\d\b|'5\d\d [a-z ]+'|\bstatus(?:_code)?[ =:]+5\d\d\b"
     r"|error code: 5\d\d\b"
@@ -79,6 +102,17 @@ _REFUSED_TIMEOUT = re.compile(
 )
 _HARD_TIMEOUT = re.compile(r"exceeded hard timeout of (\d+)s")
 _NO_ANSWER = "The model returned no answer. Run it again, or run onex models test."
+# Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 7): "not set up" only
+# for an install that never minted its identity; an identity the service could
+# not look up is a computer that is set up, and gets its own line.
+_NOT_SET_UP = re.compile(r"never minted a tenant identity|no tenant to stamp")
+_TENANT_LOOKUP = re.compile(
+    r"\btenant_unknown\b|tenant not found|unknown tenant|tenant lookup"
+)
+_ACCOUNT_UNCONFIRMED = (
+    "onex could not confirm your account just now. Try again; if it keeps "
+    "failing, sign in again with onex login."
+)
 
 
 def _said_before_any_model(text: str) -> str | None:
@@ -111,12 +145,19 @@ def _said_before_any_model(text: str) -> str | None:
 
 
 def _local_url(raw: str) -> str | None:
-    """The base URL of a model server on this machine or its network, if named."""
+    """The base URL of a model server on this computer or its network, if named.
+
+    Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 6): the URL is shown
+    as scheme, host, port and path only; userinfo and a query can carry a key.
+    """
     found = _ENDPOINT.search(raw)
     if found is None:
         return None
-    url = found.group(0).rstrip(".,;:").removesuffix("/v1/chat/completions")
-    host = urlsplit(url).hostname or ""
+    parts = urlsplit(found.group(0))
+    netloc = parts.netloc.rpartition("@")[2]
+    url = f"{parts.scheme}://{netloc}{parts.path}".rstrip(".,;:")
+    url = url.removesuffix("/v1/chat/completions")
+    host = parts.hostname or ""
     try:
         local = not ipaddress.ip_address(host).is_global
     except ValueError:
@@ -165,7 +206,7 @@ def plain_delegate_failure(raw: str) -> str:
             "No model answered: no model is set up. Add one with: onex models add "
             "<provider>."
         )
-    if _KEY_REFUSED.search(low) or _KEY_TEXT.search(low):
+    if _KEY_REFUSED.search(low):
         return _refused_key(low)
     if _NO_CREDIT.search(low):
         return _no_credit(low)
@@ -176,6 +217,8 @@ def plain_delegate_failure(raw: str) -> str:
         )
     if _PROVIDER_ERROR.search(low):
         return "No model answered: the provider had an error. Try again later."
+    if _KEY_TEXT.search(low):
+        return _refused_key(low)
     if _TIMED_OUT.search(low):
         # A23 fixer f14, item 4: a run that timed out says so, in plain words, even
         # when its message carries none of delegation's own words.
@@ -216,8 +259,10 @@ def plain_delegate_failure(raw: str) -> str:
             "No model answered in time. Try a shorter prompt or a faster model, or "
             "pass a longer --timeout."
         )
-    if "tenant" in low:
-        return "This machine is not set up to delegate yet. Run onex setup."
+    if _NOT_SET_UP.search(low):
+        return "This computer is not set up to delegate yet. Run onex setup."
+    if _TENANT_LOOKUP.search(low):
+        return _ACCOUNT_UNCONFIRMED
     if "every_rung_failed" in low:
         return (
             "No model answered: every model failed. Run onex models test to see "
@@ -226,30 +271,124 @@ def plain_delegate_failure(raw: str) -> str:
     return "No model answered. Run onex delegate again with --verbose to see why."
 
 
-def scrub_capture_file(path: Path) -> str:
+def scrub_capture_file(
+    path: Path, *, redact: Callable[[str], str] | None = None
+) -> str:
     """The run's capture log, scrubbed, with the file on disk rewritten to match.
 
     Amended 2026-12-06 (OMN-26620 Amendment 23, item 10: scrubbing
     the file on disk too): a missing file reads as empty; a file that held a secret
-    is rewritten in place, so it keeps its 0600 mode and never holds the credential.
+    is rewritten, so it keeps its 0600 mode and never holds the credential.
+    Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 3): bytes that are not
+    UTF-8 are read as replacement characters, a file that vanishes between the
+    run and this read is empty, and the rewrite replaces the file whole (a 0600
+    temp file in the same folder, then ``os.replace``), never half-written.
+    ``redact`` replaces the capture scrub, for the diagnostics log, which keeps
+    every line and loses only the key itself.
     """
-    if not path.exists():
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
         return ""
-    raw = path.read_text(encoding="utf-8")
-    scrubbed = scrub_capture_text(raw)
+    raw = data.decode("utf-8", errors="replace")
+    scrubbed = (redact or scrub_capture_text)(raw)
     if scrubbed != raw:
-        path.write_text(scrubbed, encoding="utf-8")
+        _replace_private(path, scrubbed)
     return scrubbed
 
 
+def _replace_private(path: Path, text: str) -> None:
+    """Write ``text`` over ``path`` in one step, the new file readable by its owner only."""
+    fd, temp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+        Path(temp).replace(path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
+# Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 1): every key shape a
+# provider issues is cut out where it sits, so the line keeps its other words.
+# The shapes follow the provider-response scrubber's: sk-/sk-or-/sk-proj-, AIza,
+# Google's AQ. keys (inner dots allowed, a 12-character floor so "FAQ.html"
+# stays), ub_live_, the 32-hex id.secret form, fw_, hf_, nvapi-, onxk_, JWTs,
+# Bearer values and a provider's own masked copy of a key.
+_MASK_JOIN = r"(?:\.{2,}|\u2026|\*+)"
+_SECRET_SPANS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # URL userinfo: scheme://user:password@host keeps only the host.
+    (re.compile(r"(?i)(\b[a-z][a-z0-9+.\-]*://)[^/\s@'\"<>]+@"), r"\1[redacted]@"),
+    # A key-bearing query value: ?key=, &api_key=, &token= and the like.
+    (
+        re.compile(
+            r"(?i)([?&;](?:key|api[_-]?key|apikey|access[_-]?token|token|secret"
+            r"|client[_-]?secret|password|sig|signature|auth)=)[^&#\s'\"<>]+"
+        ),
+        r"\1[redacted]",
+    ),
+    # A key header or a key-named field, written as name: value or name=value.
+    (
+        re.compile(
+            r"(?i)\b((?:proxy-)?authorization)(\s*[:=]\s*)"
+            r"(?:(?:bearer|basic|token)\s+)?[^\s'\",;]+"
+        ),
+        r"\1\2[redacted]",
+    ),
+    (
+        re.compile(
+            r"(?i)\b(x-api-key|x-goog-api-key|api-key|api_key|apikey|access_token"
+            r"|refresh_token|client_secret|password|passwd)"
+            r"(['\"]?\s*[:=]\s*['\"]?)[^\s'\",;&]+"
+        ),
+        r"\1\2[redacted]",
+    ),
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9])(?:sk-|fw_|hf_|AQ\.|AIza|nvapi-|ub_live_)"
+            r"[A-Za-z0-9_\-]{0,48}" + _MASK_JOIN + r"[A-Za-z0-9_\-]{0,12}"
+        ),
+        "[redacted]",
+    ),
+    (
+        re.compile(
+            r"(?i:bearer)\s+[A-Za-z0-9._~+/\-]{8,}=*"
+            r"|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
+            r"|onxk_[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_\-]{20,}|sk-[A-Za-z0-9_\-]{16,}"
+            r"|(?<![A-Za-z0-9])AQ\.(?=[A-Za-z0-9_.\-]{12,})[A-Za-z0-9_\-]+"
+            r"(?:\.[A-Za-z0-9_\-]+)*|ub_live_[A-Za-z0-9_\-]{8,}"
+            r"|(?<![A-Za-z0-9])[0-9A-Fa-f]{32}\.[A-Za-z0-9_\-]{8,}"
+            r"|fw_[A-Za-z0-9]{12,}|hf_[A-Za-z0-9]{16,}|nvapi-[A-Za-z0-9_\-]{16,}"
+        ),
+        "[redacted]",
+    ),
+)
+
+
+def redact_secret_spans(text: str) -> str:
+    """``text`` with every key shape, URL userinfo and key query value cut out.
+
+    Everything else is kept as written, so the diagnostics log a person replays
+    with ``--verbose`` still reads (OMN-26620 Amendment 23, review fix 5).
+    """
+    for pattern, replacement in _SECRET_SPANS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
 def scrub_capture_text(text: str) -> str:
-    """A run's capture log with every line that carries a secret withheld.
+    """A run's capture log with every secret cut out or its line withheld.
 
     Amended 2026-12-06 (OMN-26620 Amendment 23, fixer f16, item 6): a failed run's
     --json receipt inlines this log as ``result.capture_log`` and the artifact store
     keeps a copy, and both held the credential a refusal echoed. Each line goes
     through the redaction stderr and ``result.error`` use (``sanitize_error_string``);
     a line with no secret is kept whole, so the log still reads.
+    Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 1): that redaction
+    knows only some key shapes, so each line first has every known key shape, URL
+    userinfo and key query value cut out (:func:`redact_secret_spans`); a line
+    that still names a credential word is then withheld whole, as before.
     """
     from omnibase_infra.utils.util_error_sanitization import sanitize_error_string
 
@@ -257,6 +396,7 @@ def scrub_capture_text(text: str) -> str:
     for line in text.splitlines(keepends=True):
         body = line.rstrip("\r\n")
         if body:
-            line = sanitize_error_string(body, max_length=len(body)) + line[len(body) :]
+            safe = redact_secret_spans(body)
+            line = sanitize_error_string(safe, max_length=len(safe)) + line[len(body) :]
         scrubbed.append(line)
     return "".join(scrubbed)

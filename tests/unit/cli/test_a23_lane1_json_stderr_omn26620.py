@@ -179,18 +179,7 @@ def test_a_model_check_run_says_the_same_one_plain_line(
     assert payload["terminal_failure_cause"] == "no_provider_key"
 
 
-# Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): the model test reads the JSON now.
-def test_the_real_model_test_parser_reads_the_json(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """J5 with omnimarket's own functions, wherever omnimarket is installed."""
-    module = pytest.importorskip(
-        "omnimarket.nodes.node_model_setup_effect.handlers.handler_model_setup"
-    )
-    _install_recorded_runtime(monkeypatch, tmp_path, failed=True)
-    monkeypatch.setenv("ONEX_STATE_DIR", str((tmp_path / "state").resolve()))
-    result = _model_check(tmp_path, monkeypatch)
-    reason = module._failure_reason(result.stdout, result.stderr, 1)
-    receipt = module._receipt(result.stderr, result.stdout)
-    assert reason.startswith("no_provider_key")
-    assert receipt
+# Amended 2026-12-06 (OMN-26620 Amendment 23, CI fix): the check that ran omnimarket's own
+# model-test parser over this output is removed; omnibase_infra tests must not import
+# omnimarket (OMN-21279), and omnimarket's test_a23_w8_model_test_reads_json_omn26620.py
+# covers the parser reading the --json stdout. The tests above keep J5 on this side.

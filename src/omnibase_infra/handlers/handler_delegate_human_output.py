@@ -31,7 +31,7 @@ import os
 import re
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import click
@@ -47,7 +47,11 @@ from omnibase_infra.cli.delegate_terminal_resolver import (
 from omnibase_infra.cli.model_delegate_human_outcome import ModelDelegateHumanOutcome
 from omnibase_infra.cli.model_delegate_terminal import ModelDelegateTerminal
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
-from omnibase_infra.handlers.delegate_plain_failure import plain_delegate_failure
+from omnibase_infra.handlers.delegate_plain_failure import (
+    plain_delegate_failure,
+    redact_secret_spans,
+    scrub_capture_file,
+)
 from omnibase_infra.models.delegation.model_delegate_human_output_request import (
     ModelDelegateHumanOutputRequest,
 )
@@ -333,27 +337,43 @@ def capture_diagnostics(
             for descriptor, saved in saved_descriptors:
                 os.dup2(saved, descriptor)
                 os.close(saved)
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 5): the log a run
+    # leaves behind holds no key a provider echoed; the rest stays as written.
+    if log_path is not None:
+        with suppress(OSError):
+            scrub_capture_file(log_path, redact=redact_secret_spans)
 
 
 def replay_diagnostics(log_path: Path | None) -> None:
-    """Write what ``capture_diagnostics`` held back to stderr, as it was written."""
+    """Write what ``capture_diagnostics`` held back to stderr, keys cut out.
+
+    Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 5): ``--verbose``
+    replayed a provider's raw text, key and all; every key shape is cut out and
+    the rest is written as it was.
+    """
     if log_path is None or not log_path.is_file():
         return
-    held = log_path.read_text(encoding="utf-8", errors="replace")
+    held = redact_secret_spans(log_path.read_text(encoding="utf-8", errors="replace"))
     if held:
         sys.stderr.write(held)
         sys.stderr.flush()
 
 
 def last_diagnostic_failure(log_path: Path | None) -> str:
-    """The last failure sentence the suppressed diagnostics hold, or ``""``."""
+    """The last failure sentence the suppressed diagnostics hold, or ``""``.
+
+    Amended 2026-12-06 (OMN-26620 Amendment 23, review fix 4): bytes that are
+    not UTF-8 are read as replacement characters, as ``replay_diagnostics``
+    reads them, so a provider's bad byte cannot turn a failure into a crash.
+    """
     if log_path is None or not log_path.is_file():
         return ""
     prefixes = ("onex delegate failed:", "receipt mode:", "onex delegate:")
-    for line in reversed(log_path.read_text(encoding="utf-8").splitlines()):
+    held = log_path.read_text(encoding="utf-8", errors="replace")
+    for line in reversed(held.splitlines()):
         for prefix in prefixes:
             if line.startswith(prefix):
-                return line[len(prefix) :].strip()
+                return redact_secret_spans(line[len(prefix) :].strip())
     return ""
 
 

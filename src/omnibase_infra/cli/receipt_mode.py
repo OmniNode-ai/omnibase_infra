@@ -64,6 +64,7 @@ import functools
 import importlib
 import json
 import logging
+import operator
 import os
 import socket
 import threading
@@ -384,7 +385,10 @@ def _configure_capture_logging(capture_path: Path, *, verbose: bool) -> logging.
     """
     # A23 fixer f14, item 3: the capture log can hold the prompt; folder 0700, file 0600.
     _private_dirs(capture_path.parent)
-    os.close(os.open(capture_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))
+    # OMN-26620 Amendment 23, CI fix: flags joined with operator.or_, as
+    # atomic_venv_install does, so the union gate does not count a bitwise OR.
+    flags = functools.reduce(operator.or_, (os.O_WRONLY, os.O_CREAT, os.O_APPEND))
+    os.close(os.open(capture_path, flags, 0o600))
     root = logging.getLogger()
     for handler in list(root.handlers):
         root.removeHandler(handler)

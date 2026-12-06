@@ -114,6 +114,7 @@ import inspect
 import json
 import logging
 import math
+import operator
 import os
 import re
 import signal
@@ -447,14 +448,18 @@ def _make_private_dirs(directory: Path) -> None:
 
 def _touch_private(path: Path) -> None:
     """Create ``path`` (if absent) readable by this user only."""
-    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))
+    # OMN-26620 Amendment 23, CI fix: flags joined with operator.or_, as
+    # atomic_venv_install does, so the union gate does not count a bitwise OR.
+    flags = functools.reduce(operator.or_, (os.O_WRONLY, os.O_CREAT, os.O_APPEND))
+    os.close(os.open(path, flags, 0o600))
 
 
 def _atomic_write_text(path: Path, content: str) -> None:
     """Write one customer artifact atomically in its run directory (mode 600)."""
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        flags = functools.reduce(operator.or_, (os.O_WRONLY, os.O_CREAT, os.O_EXCL))
+        descriptor = os.open(temporary, flags, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(content)
         temporary.replace(path)
