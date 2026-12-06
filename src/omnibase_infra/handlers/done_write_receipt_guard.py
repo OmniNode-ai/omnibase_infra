@@ -35,6 +35,7 @@ import os
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import cast
@@ -47,6 +48,9 @@ from omnibase_core.models.ticket.model_done_write_decision import (
 )
 from omnibase_core.models.ticket.model_done_write_receipt_request import (
     ModelDoneWriteReceiptRequest,
+)
+from omnibase_core.validators.no_unguarded_git_subprocess import (
+    scrub_git_location_env,
 )
 from omnibase_infra.enums import EnumInfraTransportType
 from omnibase_infra.errors import ContainerWiringError, ModelInfraErrorContext
@@ -182,6 +186,12 @@ MAX_VERIFIER_ERROR_CHARS = 4000
 #: omnimarket truncates a refusal cause at this length, so the failing check
 #: has to sit inside it (OMN-26725).
 MAX_REFUSAL_REASON_CHARS = 300
+#: Longest tail of a failing check's output kept in the verdict file (OMN-26927).
+MAX_FAILING_OUTPUT_TAIL_CHARS = 2000
+#: Directory under the runtime state directory that holds refusal verdict files.
+VERDICT_FILE_SUBDIR = "done-write-verdicts"
+#: Characters of the verifier revision a refusal reason carries.
+REVISION_REASON_CHARS = 12
 #: Per-check statuses a refusal names, as ``EnumEvidenceCheckStatus`` spells them.
 _NOT_PASSING_CHECK_STATUSES = frozenset({"failed", "skipped"})
 
@@ -447,8 +457,12 @@ def lead_with_failing_check(
     gate: ProtocolDoneWriteReceiptGate,
     verdict: Mapping[str, object],
     counts_reason: str,
+    evidence_prefix: str = "",
 ) -> str:
     """Refusal reason led by the first failed or skipped check, within the cap.
+
+    OMN-26927. ``evidence_prefix`` (the verdict file name and verifier
+    revision) sits ahead of the failing check id, inside the same cap.
 
     OMN-26725. The core rule's reason carries counts only; the check that
     failed (``evidence_id`` and the head of its ``message``) is in the verdict
@@ -460,17 +474,115 @@ def lead_with_failing_check(
         if gate.check_status(check) in _NOT_PASSING_CHECK_STATUSES:
             break
     else:
-        return counts_reason[:MAX_REFUSAL_REASON_CHARS]
+        return prefix_reason(evidence_prefix, counts_reason)
     lead = (
         f"{check.get('evidence_id') or '?'} "
         f"{gate.check_status(check)}: {check.get('message') or ''}"
     ).strip()
-    room = MAX_REFUSAL_REASON_CHARS - len(counts_reason) - len(" | ")
+    lead_prefix = f"{evidence_prefix} | " if evidence_prefix else ""
+    room = MAX_REFUSAL_REASON_CHARS - len(lead_prefix) - len(counts_reason) - len(" | ")
     if room < len("?"):
-        return counts_reason[:MAX_REFUSAL_REASON_CHARS]
+        return prefix_reason(evidence_prefix, counts_reason)
     if len(lead) > room:
         lead = lead[: room - 1] + "…"
-    return f"{lead} | {counts_reason}"
+    return f"{lead_prefix}{lead} | {counts_reason}"
+
+
+def prefix_reason(evidence_prefix: str, reason: str) -> str:
+    """``reason`` behind ``evidence_prefix``, cut to ``MAX_REFUSAL_REASON_CHARS``."""
+    text = f"{evidence_prefix} | {reason}" if evidence_prefix else reason
+    return text[:MAX_REFUSAL_REASON_CHARS]
+
+
+async def verifier_revision(cwd: str, timeout: float) -> tuple[str, str]:
+    """``(revision, note)`` of the tree the verifier ran in (OMN-26927).
+
+    ``git rev-parse HEAD`` in ``cwd``. Without one the revision is ``unknown``
+    and ``note`` says why; a refusal never fails on this read.
+    """
+    if not cwd:
+        return "unknown", "no verifier cwd"
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            "-C",
+            cwd,
+            "rev-parse",
+            "HEAD",
+            env=scrub_git_location_env(os.environ),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except TimeoutError:
+            await reap_timed_out_process(proc)
+            return "unknown", "git rev-parse timed out"
+    except OSError as exc:
+        return "unknown", f"git unavailable: {exc.__class__.__name__}"
+    revision = out.decode(errors="replace").strip()
+    if proc.returncode != 0 or not revision:
+        detail = err.decode(errors="replace").strip().splitlines()
+        return "unknown", detail[-1][:120] if detail else "git rev-parse failed"
+    return revision, ""
+
+
+def resolve_state_dir(
+    state_dir: str = "", environ: Mapping[str, str] | None = None
+) -> Path:
+    """The runtime state directory: the injected one, then the environment, then cwd."""
+    if state_dir:
+        return Path(state_dir)
+    source = os.environ if environ is None else environ
+    named = (
+        source.get("ONEX_STATE_DIR", "").strip()
+        or source.get("ONEX_STATE_ROOT", "").strip()
+    )
+    return Path(named) if named else Path(".onex_state")
+
+
+def write_refusal_verdict_file(
+    gate: ProtocolDoneWriteReceiptGate,
+    *,
+    ticket_id: str,
+    verdict: Mapping[str, object],
+    reason: str,
+    revision: str,
+    revision_note: str,
+    directory: Path,
+    now: datetime | None = None,
+) -> Path | None:
+    """Write the full verdict and each failing check's output tail; ``None`` if it cannot.
+
+    OMN-26927. One file named by ticket and UTC time under ``directory``. The
+    write never raises: an unwritable directory leaves the refusal itself intact.
+    """
+    stamp = (now or datetime.now(UTC)).strftime("%Y%m%dT%H%M%S%fZ")
+    safe_ticket = "".join(c if c.isalnum() or c in "-_" else "_" for c in ticket_id)
+    tails = {
+        str(check.get("evidence_id") or "?"): str(check.get("message") or "")[
+            -MAX_FAILING_OUTPUT_TAIL_CHARS:
+        ]
+        for check in gate.check_records(dict(verdict))
+        if gate.check_status(check) in _NOT_PASSING_CHECK_STATUSES
+    }
+    record = {
+        "ticket_id": ticket_id,
+        "written_at": stamp,
+        "reason": reason,
+        "revision": revision,
+        "revision_note": revision_note,
+        "verdict": dict(verdict),
+        "failing_output_tails": tails,
+    }
+    path = directory / VERDICT_FILE_SUBDIR / f"{safe_ticket}-{stamp}.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Cannot write Done-write verdict file %s: %s", path, exc)
+        return None
+    return path
 
 
 class DoneWriteRefusedError(Exception):
@@ -496,7 +608,9 @@ class DoneWriteReceiptGuard:
         run_dod_verify: TypeRunDodVerifyCommand | None = None,
         cwd: str = "",
         timeout_seconds: float = DEFAULT_DOD_VERIFY_TIMEOUT_SECONDS,
+        state_dir: str = "",
     ) -> None:
+        self._state_dir = state_dir
         self._run_dod_verify = run_dod_verify or run_dod_verify_command
         self._cwd = cwd
         self._timeout_seconds = timeout_seconds
@@ -536,10 +650,34 @@ class DoneWriteReceiptGuard:
                 ticket_id=ticket_id, description=description, verdict=verdict
             )
         )
-        if decision.allowed or gate.verdict_is_all_verified(verdict):
+        if decision.allowed:
             return decision
+        revision, note = await verifier_revision(self._cwd, self._timeout_seconds)
+        path = write_refusal_verdict_file(
+            gate,
+            ticket_id=ticket_id,
+            verdict=verdict,
+            reason=decision.reason,
+            revision=revision,
+            revision_note=note,
+            directory=resolve_state_dir(self._state_dir),
+        )
+        rev_text = (
+            revision[:REVISION_REASON_CHARS]
+            if revision != "unknown"
+            else f"unknown ({note})"
+        )
+        prefix = f"{path.name if path else 'verdict file unwritten'} rev {rev_text}"
+        if gate.verdict_is_all_verified(verdict):
+            return decision.model_copy(
+                update={"reason": prefix_reason(prefix, decision.reason)}
+            )
         return decision.model_copy(
-            update={"reason": lead_with_failing_check(gate, verdict, decision.reason)}
+            update={
+                "reason": lead_with_failing_check(
+                    gate, verdict, decision.reason, prefix
+                )
+            }
         )
 
     async def enforce(
@@ -555,6 +693,7 @@ class DoneWriteReceiptGuard:
 __all__ = [
     "DEFAULT_DOD_VERIFY_TIMEOUT_SECONDS",
     "MAX_VERIFIER_ERROR_CHARS",
+    "MAX_FAILING_OUTPUT_TAIL_CHARS",
     "bound_verifier_error",
     "DoneWriteReceiptGuard",
     "DoneWriteGateResolutionError",
