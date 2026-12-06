@@ -417,7 +417,9 @@ class TestCommandSurface:
 
     @staticmethod
     def _help() -> str:
-        result = CliRunner().invoke(delegate_command, ["--help"])
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): --lane is a
+        # developer option, described by --help-all.
+        result = CliRunner().invoke(delegate_command, ["--help-all"])
         assert result.exit_code == 0, result.output
         return " ".join(result.output.split())
 

@@ -128,6 +128,8 @@ def _common(tmp_path: Path, *, with_bus: bool = True) -> list[str]:
     """A command that parses and would dispatch in-process, offline."""
     args = [
         _PROMPT,
+        # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+        "--verbose",
         "--task-type",
         "summarization",
         "--state-root",
