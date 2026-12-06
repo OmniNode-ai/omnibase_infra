@@ -41,6 +41,6 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "command"
-        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -q 'omninode-runner-hp051-omnibase-ci-runner:v16-a3501920f0706141f671f333673c2505'"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c 'omninode-runner-hp051-omnibase-ci-runner:v16-a3501920f0706141f671f333673c2505'"
         cwd: "."
     binds_ac: ["AC1"]
