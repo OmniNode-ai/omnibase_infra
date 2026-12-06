@@ -31,3 +31,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_public_runner_placement_omn26942.py tests/ci/test_runner_routing_audit.py -q -o addopts=''
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26942-ac1-proof-workflow-wiring
+    description: The fleet multihost contract test reads the arm64 proof workflow as it now stands (legs job on the hosted label, no per-host proof job).
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/observability/test_runner_fleet_multihost_contract.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra
