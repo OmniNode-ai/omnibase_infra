@@ -30,3 +30,10 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_done_write_receipt_guard_verdict_file_omn26927.py tests/unit/handlers/test_done_write_receipt_guard_refusal_names_check_omn26725.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26927-head-carries-verdict-writer
+    description: The checked-out head carries the verdict file writer in the Done-write guard.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/done_write_receipt_guard.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'def write_refusal_verdict_file' | grep -qv '^0$'
+        cwd: .
