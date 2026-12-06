@@ -3,6 +3,7 @@ ticket_id: OMN-26715
 title: A runtime integration branch carries every open launch change, builds one image, and runs on the stability lane for testing
 summary: >-
   Operator RULING 2026-11-26T21:08:59Z made the stability lane the integration test runtime. This change adds the integration source of the stability refresh as a node: it takes the heads of integration/launch-YYYYMMDD in omnibase_core, omnibase_infra and omnimarket, builds the image with stage_workspace.sh, records the current stability images as the rollback target before any change, recreates the stability services on the build and restores the recorded images when /health is not 200 within 5 minutes.
+delivers: [AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
