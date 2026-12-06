@@ -647,6 +647,7 @@ node_build_repository_ref_compute = "omnibase_infra.nodes.node_build_repository_
 node_bus_forwarder_effect = "omnibase_infra.nodes.node_bus_forwarder_effect"
 node_c11_delegation_legs_effect = "omnibase_infra.nodes.node_c11_delegation_legs_effect"
 node_c16_pinned_backend_effect = "omnibase_infra.nodes.node_c16_pinned_backend_effect"
+node_c16_receipt_identity_effect = "omnibase_infra.nodes.node_c16_receipt_identity_effect"
 node_chain_canary_effect = "omnibase_infra.nodes.node_chain_canary_effect"
 node_chain_orchestrator = "omnibase_infra.nodes.node_chain_orchestrator"
 node_chain_replay_compute = "omnibase_infra.nodes.node_chain_replay_compute"

@@ -24,6 +24,7 @@ class EnumPlatformTopic(str, Enum):
     CMD_ARCHITECTURE_VALIDATE_V1 = contract_topic_value('nodes/node_architecture_validator/contract.yaml', 'platform', 'CMD_ARCHITECTURE_VALIDATE_V1')  # onex.cmd.platform.architecture-validate.v1
     CMD_C11_DELEGATION_LEGS_CHECK_V1 = contract_topic_value('nodes/node_c11_delegation_legs_effect/contract.yaml', 'platform', 'CMD_C11_DELEGATION_LEGS_CHECK_V1')  # onex.cmd.platform.c11-delegation-legs-check.v1
     CMD_C16_PINNED_BACKEND_CHECK_V1 = contract_topic_value('nodes/node_c16_pinned_backend_effect/contract.yaml', 'platform', 'CMD_C16_PINNED_BACKEND_CHECK_V1')  # onex.cmd.platform.c16-pinned-backend-check.v1
+    CMD_C16_RECEIPT_IDENTITY_CHECK_V1 = contract_topic_value('nodes/node_c16_receipt_identity_effect/contract.yaml', 'platform', 'CMD_C16_RECEIPT_IDENTITY_CHECK_V1')  # onex.cmd.platform.c16-receipt-identity-check.v1
     CMD_CI_LIVE_CONTACT_CHECK_V1 = contract_topic_value('nodes/node_ci_live_contact_effect/contract.yaml', 'platform', 'CMD_CI_LIVE_CONTACT_CHECK_V1')  # onex.cmd.platform.ci-live-contact-check.v1
     CMD_HOTPATCH_LEDGER_RECONCILE_V1 = contract_topic_value('nodes/node_hotpatch_ledger_reconcile_effect/contract.yaml', 'platform', 'CMD_HOTPATCH_LEDGER_RECONCILE_V1')  # onex.cmd.platform.hotpatch-ledger-reconcile.v1
     CMD_LEDGER_APPEND_V1 = contract_topic_value('nodes/node_ledger_write_effect/contract.yaml', 'platform', 'CMD_LEDGER_APPEND_V1')  # onex.cmd.platform.ledger-append.v1
@@ -39,6 +40,7 @@ class EnumPlatformTopic(str, Enum):
     EVT_ARCHITECTURE_VALIDATED_V1 = contract_topic_value('nodes/node_architecture_validator/contract.yaml', 'platform', 'EVT_ARCHITECTURE_VALIDATED_V1')  # onex.evt.platform.architecture-validated.v1
     EVT_C11_DELEGATION_LEGS_CHECKED_V1 = contract_topic_value('nodes/node_c11_delegation_legs_effect/contract.yaml', 'platform', 'EVT_C11_DELEGATION_LEGS_CHECKED_V1')  # onex.evt.platform.c11-delegation-legs-checked.v1
     EVT_C16_PINNED_BACKEND_CHECKED_V1 = contract_topic_value('nodes/node_c16_pinned_backend_effect/contract.yaml', 'platform', 'EVT_C16_PINNED_BACKEND_CHECKED_V1')  # onex.evt.platform.c16-pinned-backend-checked.v1
+    EVT_C16_RECEIPT_IDENTITY_CHECKED_V1 = contract_topic_value('nodes/node_c16_receipt_identity_effect/contract.yaml', 'platform', 'EVT_C16_RECEIPT_IDENTITY_CHECKED_V1')  # onex.evt.platform.c16-receipt-identity-checked.v1
     EVT_CI_LIVE_CONTACT_CHECKED_V1 = contract_topic_value('nodes/node_ci_live_contact_effect/contract.yaml', 'platform', 'EVT_CI_LIVE_CONTACT_CHECKED_V1')  # onex.evt.platform.ci-live-contact-checked.v1
     EVT_CONTRACT_REGISTERED_V1 = contract_topic_value('nodes/node_contract_loader_effect/contract.yaml', 'platform', 'EVT_CONTRACT_REGISTERED_V1')  # onex.evt.platform.contract-registered.v1
     EVT_DLQ_MESSAGE_V1 = contract_topic_value('services/topics.yaml', 'platform', 'EVT_DLQ_MESSAGE_V1')  # onex.evt.platform.dlq-message.v1
