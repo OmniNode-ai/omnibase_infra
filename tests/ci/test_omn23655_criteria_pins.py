@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
 
-"""The contract of OMN-23655 pins live criteria AC1 to AC4 by hash and retires AC5."""
+"""The contract of OMN-23655 pins live criteria AC1 to AC4 by hash."""
 
 from __future__ import annotations
 
@@ -39,28 +39,30 @@ def test_every_live_label_has_a_pin_equal_to_the_live_hash() -> None:
     assert {k: v["criterion_hash"] for k, v in pins.items()} == LIVE_HASHES
 
 
+def test_the_pins_item_declares_no_binds_ac() -> None:
+    """The repo's binding gate rejects ac_bindings beside binds_ac (OMN-20073)."""
+    pins = [i for i in _contract()["dod_evidence"] if "ac_bindings" in i]
+    assert [i["id"] for i in pins] == ["dod-omn23655-criteria-pins"]
+    assert "binds_ac" not in pins[0]
+
+
 def test_no_item_binds_a_label_this_change_does_not_deliver() -> None:
     for item in _contract()["dod_evidence"]:
         assert item.get("binds_ac", []) == [], item["id"]
 
 
-def test_ac5_is_not_declared_and_is_retired_on_each_item_that_bound_it() -> None:
+def test_ac5_is_not_declared_and_nothing_retires_it() -> None:
+    """AC5 was never merged on dev, so no item may supersede a label it never bound."""
     contract = _contract()
     declared = [
         a["id"] for r in contract["requirements"] for a in r.get("acceptance", [])
     ]
     assert declared == []
-    retired = {
-        rec["item"]
+    assert not [
+        item["id"]
         for item in contract["dod_evidence"]
-        for rec in item.get("supersedes_ac_binding", [])
-        if rec["label"] == "AC5"
-    }
-    assert retired == {
-        "dod-omn23655-ac5-pull-merge-time",
-        "dod-omn23655-ac5-deploy-pull-merge-time",
-        "dod-omn23655-ac5-integration-pull-merge-time",
-    }
+        if "supersedes_ac_binding" in item
+    ]
 
 
 def test_pin_test_detects_a_changed_criterion() -> None:
