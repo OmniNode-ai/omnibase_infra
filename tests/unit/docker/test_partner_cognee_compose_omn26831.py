@@ -9,6 +9,8 @@ docker/docker-compose.principal-issuer.yml (single sidecar service).
 
 from __future__ import annotations
 
+import re
+
 import pytest
 import yaml
 
@@ -20,7 +22,8 @@ OVERRIDE = DOCKER_DIR / "docker-compose.partner-cognee.yml"
 
 
 def _raw() -> dict:
-    return yaml.safe_load(OVERRIDE.read_text())
+    # compose's ``!override`` tag only changes how the overlay merges.
+    return yaml.safe_load(re.sub(r"!override[ \t]*", "", OVERRIDE.read_text()))
 
 
 def test_image_is_a_required_digest_reference() -> None:
@@ -30,7 +33,7 @@ def test_image_is_a_required_digest_reference() -> None:
 
 def test_runtime_networks_are_merged_not_overridden() -> None:
     text = OVERRIDE.read_text()
-    assert "!override" not in text
+    assert "networks: !override" not in text
     runtime = _raw()["services"]["omninode-runtime"]
     assert runtime["networks"] == ["partner-cognee-network"]
 

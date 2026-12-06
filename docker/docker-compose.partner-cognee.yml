@@ -52,13 +52,23 @@ services:
       # (the house tenant) as this runtime's ONEX_TENANT_ID. This lane is not
       # that lane, so it keeps none: blank is unset to omnimarket.
       ONEX_TENANT_ID: ""
+      ONEX_TRAJECTORY_EVALUATION_BACKEND: "off"
     # Merged, not overridden: the base file's bus and store networks stay.
     networks:
       - partner-cognee-network
+  runtime-worker:
+    environment:
+      ONEX_TRAJECTORY_EVALUATION_BACKEND: "off"
   runtime-effects:
+    container_name: ${COMPOSE_PROJECT_NAME}-runtime-effects
     environment:
       # OMN-21551: same as omninode-runtime above.
       ONEX_TENANT_ID: ""
+      ONEX_TRAJECTORY_EVALUATION_BACKEND: "off"
+      # This lane replaces runtime-effects' volumes (below), so the read-binding
+      # file and skill overlay mounts are gone; blank the variables that name them.
+      OMNIMARKET_PROJECTION_READ_BINDING_OVERLAY: ""
+      ONEX_SKILL_OVERLAY_ROOTS: ""
       # OMN-20533: docker-compose.dev-lane.yml binds runtime-effects to the
       # dev lane's tenant-credential READ config and its own Infisical identity.
       # This lane holds no such identity, so it rebinds the house-only config
@@ -70,6 +80,10 @@ services:
       INFISICAL_CLIENT_ID: ${ONEX_RUNTIME_INFISICAL_CLIENT_ID:-}
       INFISICAL_CLIENT_SECRET: ${ONEX_RUNTIME_INFISICAL_CLIENT_SECRET:-}
       INFISICAL_ENVIRONMENT_SLUG: ""
+    volumes: !override
+      - effects_logs:/app/logs
+      - effects_data:/app/data
+      - ../contracts:/app/contracts:ro
   partner-cognee:
     image: ${PARTNER_COGNEE_IMAGE:?PARTNER_COGNEE_IMAGE must be the Cognee MCP image reference ending in @sha256:<digest>, from the lane env file}
     container_name: ${COMPOSE_PROJECT_NAME}-partner-cognee
