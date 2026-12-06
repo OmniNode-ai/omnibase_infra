@@ -77,13 +77,7 @@ jobs:
     # today, so this changes no placement; what it buys is the ability to move
     # the hermetic bulk of CI to the lab fleet without moving a container-backed
     # job in the same write, and to move one back on its own if it regresses.
-    runs-on: >-
-      ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_DOCKER_CI_RUNS_ON_JSON || vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       RUNTIME_HOST: ${{ inputs.runtime_host }}
@@ -986,13 +980,7 @@ jobs:
     name: runtime-boot (mode=catalog-local)
     if: inputs.mode == 'catalog-local'
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
-    runs-on: >-
-      ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_DOCKER_CI_RUNS_ON_JSON || vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
     # Image build (cold) plus a cold runtime boot; the runtime's own
     # start_period is 1800s, so the health wait below is bounded at 30 minutes.
     # OMN-17427: +20 for the dev-lane class phase (a warm rebuild of the

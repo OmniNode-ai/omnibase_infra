@@ -32,9 +32,9 @@ dev_redpanda_mem_limit: 16g
 # its offset and the grace are seconds; the deploy agent reads them, never a literal.
 # OMN-26369: agent/merge-restore is the agent's restore of a DOWN lane for a runtime-image
 # merge no dev job has built; the window is why 6131 and 6133 waited until 15:00Z.
-# OMN-26703: agent/overdue-dev-merge-build is the overdue net's own build request; held to the
-# next :00 it waited out the hour a merge is allowed, so it builds now (the coalesce keeps one
-# build per window).
+# OMN-26703: the overdue net's own build request and the converge the probe-deferral cap or
+# the lag bound released are asked as released requesters: held to the next :00 they waited out
+# the hour a merge is allowed, so they build now, at most one recreate per window_seconds.
 dev_recreate_window:
   window_seconds: 3600
   offset_seconds: 0
@@ -42,7 +42,9 @@ dev_recreate_window:
   pinned_fix_requester_prefixes:
     - operator/pinned-fix/
     - agent/merge-restore
+  released_requester_prefixes:
     - agent/overdue-dev-merge-build
+    - agent/idle-converge-released
 profiles:
   dev:
     compose_project: omnibase-infra
@@ -441,7 +443,11 @@ profiles:
           # consumers four times as fast and the 3072M sized for a limit of 4 was
           # OOM-killed at 3.10 to 3.12 GB on h201 (02:38:51Z, 02:42:21Z), 15
           # restarts; 6144M is 2x the larger kill floor (tests/fixtures/dev_runtime_oom_omn26316).
-          memory_limit: 6144M
+          # OMN-26316: 24576M (24 GiB). 6144M sat full: the folded main role held
+          # 5.87 GB anon, 3.49 GB swapped and 1.9M major faults 35 minutes after
+          # its 04:57Z start on h201 (94 GB RAM, 59 GB available), and the
+          # swap traffic (up to 80 MB/s) stalled the host's other lanes.
+          memory_limit: 24576M
         # OMN-22930 (T8): the BYOK credential READ that only the separate
         # effects service resolved (OMN-20533) now happens in main, because the
         # provider call runs there once the role is folded. The rule is the
