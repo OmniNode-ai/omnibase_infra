@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: OMN-23655
+title: Dev deploy reading follows what the deploy agent reports
+summary: The overdue dev merge build dated a merge by the commit time of the dev head, which for a merge-queue squash precedes the merge by the queue's wait (omnibase_infra#6546, 51 minutes). It now dates the merge by the pull request's merge time and falls back to the commit time only when none is read. AC1 to AC4 of the ticket are not claimed here.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn23655-merge-time
+    statement: The overdue dev merge build takes a merge's time from its pull request's merge time, so a merge-queue squash committed before it merged is not due until merge plus dev_merge_build_window_seconds.
+    acceptance:
+      - id: AC5
+        statement: 'AC5: a merge-queue commit 70 minutes old whose pull request merged 20 minutes ago reads WAIT, not REQUEST, under a 3600 second window; with no pr-state record it falls back to the commit time -- falsifier: the new test fails when the pull request time is ignored'
+evidence_requirements:
+  - kind: tests
+    description: The overdue check dates a merge by its pull request merge time and falls back to the commit time.
+    command: uv run pytest tests/unit/handlers/test_dev_merge_build_pull_merge_time_omn23655.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn23655-ac5-pull-merge-time
+    description: The pull request merge time dates the merge, with the commit time as the fallback; the WAIT test fails when the pr-state time is ignored.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_dev_merge_build_pull_merge_time_omn23655.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC5
