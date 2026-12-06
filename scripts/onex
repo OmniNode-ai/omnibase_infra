@@ -186,7 +186,12 @@ OMNI_HOME="${OMNIBASE_PATH:-$(dirname "$INFRA_DIR")}"
 # config. This is a bootstrap pointer (WHERE configuration lives), the one kind
 # of env value the OMN-17304 ruling admits; it names no transport. An explicit
 # --omnibase-path still wins.
-export OMNIBASE_PATH="$OMNI_HOME"
+#
+# OMN-25070: the same export names ONEX_CLI_SHOW_ALL_COMMANDS (default 1), so
+# every caller of this sanctioned wrapper resolves the internal groups (scm,
+# ledger, gate, ticket) that core hides from the default surface; the customer
+# launcher on PATH keeps that default. A value the caller set is kept.
+export OMNIBASE_PATH="$OMNI_HOME" ONEX_CLI_SHOW_ALL_COMMANDS="${ONEX_CLI_SHOW_ALL_COMMANDS:-1}"
 
 # The DISPATCH venv, never the canonical clone's own `.venv` (OMN-17819).
 #
