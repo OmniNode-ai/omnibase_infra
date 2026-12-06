@@ -249,8 +249,7 @@ _warn_on_shadowed_path_onex() {
   resolved_path_onex="$(readlink -f "$path_onex" 2>/dev/null || echo "$path_onex")"
   resolved_entrypoint="$(readlink -f "$DISPATCH_VENV/bin/onex" 2>/dev/null || echo "$DISPATCH_VENV/bin/onex")"
   resolved_wrapper="$(readlink -f "$SCRIPT_DIR/onex" 2>/dev/null || echo "$SCRIPT_DIR/onex")"
-  [[ "$resolved_path_onex" != "$resolved_entrypoint" ]] || return 0
-  [[ "$resolved_path_onex" != "$resolved_wrapper" ]] || return 0
+  [[ "$resolved_path_onex" != "$resolved_entrypoint" && "$resolved_path_onex" != "$resolved_wrapper" ]] || return 0
   _say "WARNING: a different 'onex' shadows the CLI venv on PATH:"
   _say "  PATH resolves : $path_onex"
   _say "  this wrapper  : ${ENTRYPOINT[*]}"
@@ -532,6 +531,15 @@ _enforce_floor() {
     _say "     $HOST_RECONCILER --omni-home $OMNI_HOME"
   fi
 }
+
+# --------------------------------------------------------------------------- #
+# List every command group (OMN-25070)
+# --------------------------------------------------------------------------- #
+# omnibase-core hides its internal groups (scm, ledger, gate, ticket) from the
+# default listing unless this switch is truthy. Every caller of this wrapper is
+# in-house, so the default is on; a value the caller set is kept. The launcher a
+# customer puts on PATH is not this wrapper and never sets it.
+export ONEX_CLI_SHOW_ALL_COMMANDS="${ONEX_CLI_SHOW_ALL_COMMANDS:-1}"
 
 # --------------------------------------------------------------------------- #
 # Exec the CLI venv's entrypoint -- never PATH
