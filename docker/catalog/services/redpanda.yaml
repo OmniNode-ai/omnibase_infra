@@ -43,7 +43,7 @@ command:
   - --advertise-rpc-addr redpanda:33145
   - --mode dev-container
   - --smp 1
-  - --memory ${REDPANDA_MEMORY:-8G}
+  - --memory ${REDPANDA_MEMORY:-4G}
   - --default-log-level=warn
   - --set redpanda.kafka_batch_max_bytes=4194304
   # OMN-7302: raise partition cap to prevent "Not enough resources" errors

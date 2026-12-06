@@ -198,7 +198,10 @@ class DevRecreateAuditReader:
         for recreate in recreates:
             start = window_start(policy, recreate.at)
             if recreate.at - start <= grace or recreate.requested_by.startswith(
-                policy.pinned_fix_requester_prefixes
+                (
+                    *policy.pinned_fix_requester_prefixes,
+                    *policy.released_requester_prefixes,
+                )
             ):
                 continue
             found.append(

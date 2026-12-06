@@ -91,7 +91,7 @@ EnvironmentFile=%h/.config/onex/worktree-prune.env
 # a multi-word command (`uv run --directory <clone> python`) when uv is present.
 # Every other expansion here is quoted. The value is written by the installer,
 # not by an operator or by anything reaching this host from outside.
-ExecStart=/bin/bash -c 'exec $WORKTREE_PRUNE_PYTHON "$WORKTREE_PRUNE_SCRIPT" --worktrees-root "$HOME/Code/omni_home/omni_worktrees" --ledger "$HOME/Code/omni_home/docs/tracking/ROLLING_WORK_LEDGER.md" --execute --measure-reclaim --report-md "$HOME/.local/log/onex/worktree-prune-latest.md" --report-json "$HOME/.local/log/onex/worktree-prune-latest.json"'
+ExecStart=/bin/bash -c 'exec $WORKTREE_PRUNE_PYTHON "$WORKTREE_PRUNE_SCRIPT" --worktrees-root "$OMNI_HOME/omni_worktrees" --execute --measure-reclaim --report-md "$HOME/.local/log/onex/worktree-prune-latest.md" --report-json "$HOME/.local/log/onex/worktree-prune-latest.json"'
 
 StandardOutput=journal
 StandardError=journal

@@ -40,7 +40,7 @@ from uuid import UUID
 import pytest
 from deploy_agent import agent as agent_mod
 from deploy_agent.idle_converge import (
-    IDLE_CONVERGE_REQUESTER,
+    RELEASED_REQUESTER,
     EnumIdleConvergeVerdict,
     ModelIdleConvergeInputs,
     decide,
@@ -171,7 +171,7 @@ class TestInTheAgent:
         jobs = _jobs(tmp_path)
         assert len(jobs) == 1
         assert jobs[0] is not None
-        assert jobs[0].command["requested_by"] == IDLE_CONVERGE_REQUESTER
+        assert jobs[0].command["requested_by"] == RELEASED_REQUESTER
         assert "omnibase_infra" in reads
 
     def test_a_not_runtime_head_is_not_a_lag(

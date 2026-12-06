@@ -1,0 +1,132 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26842
+title: "The registry holds one row per attached node with its mcp block, access class and own kind, committed by generation (PR one: the read model)"
+summary: >-
+  T5 PR one of the partner MCP adapter plan. The core pin already carries access_class on the contract's mcp tool entries; node capabilities now derive mcp_enabled from the contract's mcp.expose, the listing predicate (ACTIVE, mcp-enabled, committed generation, sealed-roster member, with the legacy rule for unstamped rows) is a handler, and the TLA+ model of announce, delayed announce, re-announce and restart is committed with its TLC output. The writes, generation claim, staged roster commit and the cold-boot lab step are PR two and are not delivered here.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26842-mcp-enabled-from-expose
+    statement: >-
+      mcp-enabled on a projected row equals the contract's mcp.expose.
+    acceptance:
+      - id: AC2
+        statement: >-
+          AC2: mcp-enabled on a projected row equals the contract's mcp.expose -- falsifier: a row with expose false reads enabled, or the reverse
+  - id: req-omn26842-tla-model
+    statement: >-
+      The TLA+ model passes the property that a tool is listed only from a row of the announcer's committed generation.
+    acceptance:
+      - id: AC5
+        statement: >-
+          AC5: the TLA+ model of announce, delayed announcement, re-announce and restart passes the property that a tool is listed only from a row of the announcer's committed generation, with its state count in the PR -- falsifier: no TLC run output or a violated property
+  - id: req-omn26842-row-shape-per-node
+    statement: >-
+      The projection holds one row per attached node keyed by its own id, with its mcp tools including access_class and its own node kind.
+    acceptance:
+      - id: AC1
+        statement: >-
+          AC1: after a cold boot with N attached nodes declaring mcp the projection has N rows keyed by each node's own id, each with [capabilities.mcp.tools](<http://capabilities.mcp.tools>) equal to its contract list including access_class, and node_type is the node's own kind -- falsifier: a lab query of the dev lane table after a cold boot counts a different number, a tool lacks access_class, or the adapter row reads orchestrator
+  - id: req-omn26842-generation-rules
+    statement: >-
+      A late older announcement never regresses a row, a partial new boot withdraws nothing, and a mismatched digest is not promoted.
+    acceptance:
+      - id: AC3
+        statement: >-
+          AC3: an older boot's announcement arriving late never regresses a row, a partial new boot withdraws nothing, and a roster commit with a mismatched digest is not promoted -- falsifier: uv run pytest on the registration generation tests where a row regresses, a row is withdrawn early, or a bad digest is promoted
+  - id: req-omn26842-listing-predicate-hides
+    statement: >-
+      The listing predicate hides a withdrawn, superseded or unsealed row.
+    acceptance:
+      - id: AC4
+        statement: >-
+          AC4: the listing predicate (ACTIVE, mcp-enabled, committed generation, sealed-roster member) hides a withdrawn or superseded row, and PR two merges only after T8 so an ungranted caller lists no write or destructive row -- falsifier: an ungranted caller lists one, or PR two merged first
+evidence_requirements:
+  - kind: tests
+    description: >-
+      Node capabilities derive mcp_enabled from mcp.expose and ignore a supplied value; the committed TLC output holds the model and fails each mutation.
+    command: uv run --frozen pytest tests/unit/models/registration/test_model_node_capabilities_mcp_enabled_omn26842.py tests/unit/formal/test_registry_generation_commit_model.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26842-mcp-enabled-derived
+    description: >-
+      The focused test builds capabilities with expose true and false and with a conflicting supplied flag, and requires mcp_enabled to equal expose; at the merge base the field does not exist and a supplied True stays True with expose false.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/registration/test_model_node_capabilities_mcp_enabled_omn26842.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-tlc-evidence
+    description: >-
+      The committed TLC output for formal/registry_generation_commit reads no error for Model.cfg over 66065 distinct states and one named violation for each of four mutations, bound to the spec's content digest.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/formal/test_registry_generation_commit_model.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-listing-predicate
+    description: >-
+      The listing predicate hides a withdrawn, superseded, pending, unsealed or unstamped-after-commit row and lists a current sealed-roster member and a legacy unstamped row before its announcer's first commit.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_registry_mcp_listing_omn26842.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-ac1-row-shape
+    description: >-
+      The focused test builds one introspection event per node of three kinds (orchestrator, effect adapter, compute), round-trips each, and requires one row per node id, each tool list equal to its contract list with access_class, mcp_enabled true and node_type the node's own kind, the adapter not reading orchestrator. This proves the stored row shape; the cold-boot count on the dev lane table is PR two. At the merge base the listing modules and mcp_enabled do not exist and the file fails to import.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/registration/test_registry_mcp_ac_bindings_omn26842.py -q --no-cov -n 0 -k ac1
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-ac3-generation-rules
+    description: >-
+      The focused test requires a late older-generation row to read superseded and never listed, a staged newer generation to read pending while the committed one stays listed, and the committed TLC output to fail the stale-commit, no-stage and no-digest mutations on their named properties. This proves the rules as modelled and as the predicate reads them; the writes that enforce them are PR two. At the merge base the listing modules and the model results do not exist.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/registration/test_registry_mcp_ac_bindings_omn26842.py -q --no-cov -n 0 -k ac3
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-ac4-hidden-rows
+    description: >-
+      The focused test requires a withdrawn, a superseded and an outside-roster row to read not listable with their named reasons. The ordering after T8 is a merge condition on PR two and is not proven here. At the merge base the handler does not exist.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/registration/test_registry_mcp_ac_bindings_omn26842.py -q --no-cov -n 0 -k ac4
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-deploy-listing-handler-at-head
+    description: >-
+      Deploy probe: the checked-out head on GitHub carries the listing predicate handler; the contents read at the head sha finds no symbol when the handler is absent.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/registry_mcp_listing/handler_registry_mcp_listing.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -q 'class HandlerRegistryMcpListing'
+        cwd: .
+  - id: dod-omn26842-integration-proof-contract-handler
+    description: >-
+      The integration test resolves HandlerRegistryMcpListing from the node's real contract.yaml handler_routing and runs it on a committed row; it fails if the contract names a handler that does not load or the predicate does not list the row.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_registry_mcp_listing_contract_omn26842.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26842-dependency-pins-on-dev-ref
+    description: >-
+      The branch carries the dev pointer move that clears the shared Dependency Pins red: the caller job names the core tag holding the hook-rev exemption to 2026-12-15, and the focused test fails at a merge base whose ci.yml still names the earlier tag.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra

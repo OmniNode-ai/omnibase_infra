@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-26943
+title: The runtime rebuild, release train and onex-api lab delivery workflows pass the public runner placement check
+summary: 'Part 4 of the runner placement migration of this public repository. The lab-free job reemit-queued-receipts selects the literal ubuntu-latest; the eight jobs that reach lab services keep their lab route only behind the private-repository guard, so omnibase_core''s validator_public_runner_placement reports none of the four workflows.'
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26943-placement
+    statement: The four workflows pass the public runner placement check.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: validator_public_runner_placement at the newest omnibase_core dev-merge tag reports zero errors for these files -- falsifier: python -m omnibase_core.validation.validator_public_runner_placement over these files prints an error line'
+evidence_requirements:
+  - kind: tests
+    description: Workflow shape test of the nine jobs and the routing audit tests.
+    command: uv run pytest tests/ci/test_public_runner_family_lab_jobs_omn26943.py tests/ci/test_runner_routing_audit.py -q -o addopts=''
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26943-ac1-lab-jobs-placement
+    description: The lab-free job selects ubuntu-latest, each lab job keeps its route only behind the private-repository guard, and the routing audit controls pass.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_public_runner_family_lab_jobs_omn26943.py tests/ci/test_runner_routing_audit.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26943-ac1-verify-route-tests
+    description: The verify-job route tests of the direct, reusable and sibling workflows read the private-repository route, so a guarded public route does not break them.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_deploy_lane_verify_route_omn19507.py tests/ci/test_runtime_rebuild_sibling_workflow_omn18268.py tests/ci/test_verify_runner_runs_on_omn18408.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra

@@ -247,6 +247,16 @@ class ModelDlqReplayEngineConfig(BaseModel):
         ge=0,
     )
 
+    # OMN-26566: read-request topics whose dead letters are never replayed
+    # (defaults from the contract's replay_policy block, never from code).
+    read_request_topics: tuple[str, ...] = Field(
+        default_factory=lambda: load_replay_policy().read_request_topics
+    )
+    read_request_max_replays: int = Field(
+        default_factory=lambda: load_replay_policy().read_request_max_replays,
+        ge=0,
+    )
+
     @field_validator("bootstrap_servers")
     @classmethod
     def _bootstrap_non_empty(cls, value: str) -> str:
@@ -508,6 +518,46 @@ def should_replay(
         return (
             False,
             f"Non-retryable error type in failure reason: {message.error_type}",
+        )
+
+    if _is_boundary_failure_terminal(message.original_value):
+        return (
+            False,
+            "Boundary failure terminal: the record is an answer, not a request — "
+            "replaying it is deterministically undispatchable and amplifies once "
+            "per rejecting consumer (OMN-17895)",
+        )
+
+    if message.retry_count >= config.max_replay_count:
+        return (
+            False,
+            f"Exceeded max replay count: {message.retry_count} >= {config.max_replay_count}",
+        )
+
+    if message.error_type in NON_RETRYABLE_ERRORS:
+        return (False, f"Non-retryable error type: {message.error_type}")
+
+    # OMN-21324: the consume boundary DLQs under the wrapper's class name, so
+    # the cause is only in the message. Without this clause a refused command
+    # was replayed five times and terminalized six times.
+    if EnumNonRetryableErrorCategory.is_non_retryable_text(message.failure_reason):
+        return (
+            False,
+            f"Non-retryable error type in failure reason: {message.error_type}",
+        )
+
+    if (
+        message.original_topic in config.read_request_topics
+        and message.retry_count >= config.read_request_max_replays
+    ):
+        return (
+            False,
+            f"Read request: {message.original_topic} is declared in the replay "
+            "policy as an idempotent read its requester retries; a replay of a "
+            "failed read is another slow read on the runtime loop that writes a "
+            f"fresh dead letter. {message.retry_count} replays seen, at most "
+            f"{config.read_request_max_replays} allowed for the lineage "
+            "(OMN-26566)",
         )
 
     # OMN-25856: a command its publisher malformed fails ``model_validate`` on

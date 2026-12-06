@@ -1213,6 +1213,22 @@ class HandlerDlqReplay:
                 "(OMN-26316)",
             )
 
+        read_lineage = message.original_topic in config.read_request_topics
+        if (
+            read_lineage
+            and state.deadline_replay_count(message.correlation_id)
+            >= config.read_request_max_replays
+        ):
+            return await self._quarantine(
+                message,
+                f"Read request: {message.original_topic}, the dead letters of "
+                "this correlation were already replayed "
+                f"{state.deadline_replay_count(message.correlation_id)} times "
+                f"(at most {config.read_request_max_replays}); each replay of a "
+                "failed read is another slow read that writes a fresh dead "
+                "letter (OMN-26566)",
+            )
+
         if self._config.dry_run:
             return ModelDlqReplayResult(
                 correlation_id=message.correlation_id,
@@ -1266,7 +1282,7 @@ class HandlerDlqReplay:
 
         if source is not None:
             state.mark_replayed(source, message.consumer_group)
-        if deadline_lineage:
+        if deadline_lineage or read_lineage:
             state.mark_deadline_replayed(message.correlation_id)
         await self._record(message, EnumReplayStatus.COMPLETED, replay_correlation_id)
         return ModelDlqReplayResult(
