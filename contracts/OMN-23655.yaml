@@ -1,16 +1,13 @@
 schema_version: "1.0.0"
 ticket_id: OMN-23655
 title: Dev deploy reading follows what the deploy agent reports
-summary: The overdue dev merge build dated a merge by the commit time of the dev head, which for a merge-queue squash precedes the merge by the queue's wait (omnibase_infra#6546, 51 minutes). It now dates the merge by the pull request's merge time and falls back to the commit time only when none is read. AC1 to AC4 of the ticket are not claimed here.
+summary: The overdue dev merge build dated a merge by the commit time of the dev head, which for a merge-queue squash precedes the merge by the queue's wait (omnibase_infra#6546, 51 minutes). It now dates the merge by the pull request's merge time and falls back to the commit time only when none is read. The live ticket carries AC1 to AC4 and no AC5; this change delivers none of AC1 to AC4 (they stay pinned by hash and unbound) and retires its own AC5 claim.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
   - id: req-omn23655-merge-time
     statement: The overdue dev merge build takes a merge's time from its pull request's merge time, so a merge-queue squash committed before it merged is not due until merge plus dev_merge_build_window_seconds.
-    acceptance:
-      - id: AC5
-        statement: 'AC5: a merge-queue commit 70 minutes old whose pull request merged 20 minutes ago reads WAIT, not REQUEST, under a 3600 second window; with no pr-state record it falls back to the commit time -- falsifier: the new test fails when the pull request time is ignored'
 evidence_requirements:
   - kind: tests
     description: The overdue check dates a merge by its pull request merge time and falls back to the commit time.
@@ -27,23 +24,62 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/handlers/test_dev_merge_build_pull_merge_time_omn23655.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC5
+    binds_ac: []
+    supersedes_ac_binding:
+      - item: dod-omn23655-ac5-pull-merge-time
+        label: AC5
+        reason_kind: no_longer_applicable
+        reason: "OMN-23655 carries no AC5 on the live ticket (read 2026-12-06T03:13:26Z; its criteria were changed to AC1 to AC4 after this contract was bound), so AC5 is no longer a criterion. The item stays as a regression guard of the merge-time reader and binds no criterion."
+        retired_by: lane=q-drift6555-0310c
+        retired_at: '2026-12-06T03:25:00Z'
   - id: dod-omn23655-ac5-deploy-pull-merge-time
     description: The checked-out head carries the pull request merge time reader the deploy agent's overdue check runs.
     source: manual
-    binds_ac:
-      - AC5
+    binds_ac: []
     checks:
       - check_type: command
         check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'def _pull_merge_times' | grep -qv '^0$'
         cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn23655-ac5-deploy-pull-merge-time
+        label: AC5
+        reason_kind: no_longer_applicable
+        reason: "OMN-23655 carries no AC5 on the live ticket (read 2026-12-06T03:13:26Z; its criteria were changed to AC1 to AC4 after this contract was bound), so AC5 is no longer a criterion. The item stays as a regression guard of the merge-time reader and binds no criterion."
+        retired_by: lane=q-drift6555-0310c
+        retired_at: '2026-12-06T03:25:00Z'
   - id: dod-omn23655-ac5-integration-pull-merge-time
     description: The node's own contract settings, a real git checkout and a real pr-state file date a merge-queue commit by its pull request merge time; the integration test fails when the contract drops dev_merge_pr_state_path.
     source: manual
-    binds_ac:
-      - AC5
+    binds_ac: []
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/integration/handlers/test_dev_merge_pull_merge_time_integration_omn23655.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
+    supersedes_ac_binding:
+      - item: dod-omn23655-ac5-integration-pull-merge-time
+        label: AC5
+        reason_kind: no_longer_applicable
+        reason: "OMN-23655 carries no AC5 on the live ticket (read 2026-12-06T03:13:26Z; its criteria were changed to AC1 to AC4 after this contract was bound), so AC5 is no longer a criterion. The item stays as a regression guard of the merge-time reader and binds no criterion."
+        retired_by: lane=q-drift6555-0310c
+        retired_at: '2026-12-06T03:25:00Z'
+  - id: dod-omn23655-criteria-pins
+    description: 'The live criteria AC1 to AC4 of OMN-23655 are pinned here by hash, read 2026-12-06T03:13:26Z. This change reads the pull request merge time for the overdue dev merge build and delivers none of them (no deploy-agent source, no queue position, no probe-merge), so the four labels carry a pin and no binding. AC5 is retired on the three items above. The pins carry no accepted_by: the proposing lane does not accept its own pins.'
+    source: manual
+    binds_ac: []
+    ac_bindings:
+      - label: AC1
+        criterion_hash: 7f0d51eef68400d5d781efdf3cadb08a9d2c02f31be0538e4897b0be4511d15b
+        proposed_by: lane=q-drift6555-0310c
+      - label: AC2
+        criterion_hash: 6a5728c8e341ab85a151afa22ee3d0e3f00348819110b4e50cecd2f63316a538
+        proposed_by: lane=q-drift6555-0310c
+      - label: AC3
+        criterion_hash: 40cbbc98dde67f146e93c6b8ccb14f253545dbd6b07a78273f4b3e4a5d9952e7
+        proposed_by: lane=q-drift6555-0310c
+      - label: AC4
+        criterion_hash: 179e91353d1a971bde86716a1726bc12c56a48483b485494f382e562b6c07651
+        proposed_by: lane=q-drift6555-0310c
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_omn23655_criteria_pins.py -q -p no:randomly --no-cov
+        cwd: .
