@@ -1,7 +1,7 @@
 schema_version: "1.0.0"
 ticket_id: OMN-23655
 title: Dev deploy reading follows what the deploy agent reports
-summary: The overdue dev merge build dated a merge by the commit time of the dev head, which for a merge-queue squash precedes the merge by the queue's wait (omnibase_infra#6546, 51 minutes). It now dates the merge by the pull request's merge time and falls back to the commit time only when none is read. The live ticket carries AC1 to AC4 and no AC5; this change delivers none of AC1 to AC4 (they stay pinned by hash and unbound).
+summary: The overdue dev merge build dated a merge by the commit time of the dev head, which for a merge-queue squash precedes the merge by the queue's wait (omnibase_infra#6546, 51 minutes). It now dates the merge by the pull request's merge time and falls back to the commit time only when none is read. The live ticket carries AC1 to AC4 and no AC5; this change delivers none of AC1 to AC4 (they are neither bound nor pinned here).
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -41,23 +41,3 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/integration/handlers/test_dev_merge_pull_merge_time_integration_omn23655.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
-  - id: dod-omn23655-criteria-pins
-    description: 'The live criteria AC1 to AC4 of OMN-23655 are pinned here by hash, read 2026-12-06T03:13:26Z. This change reads the pull request merge time for the overdue dev merge build and delivers none of them (no deploy-agent source, no queue position, no probe-merge), so the four labels carry a pin and no binding. The pins carry no accepted_by: the proposing lane does not accept its own pins.'
-    source: manual
-    ac_bindings:
-      - label: AC1
-        criterion_hash: 7f0d51eef68400d5d781efdf3cadb08a9d2c02f31be0538e4897b0be4511d15b
-        proposed_by: lane=q-drift6555-0310c
-      - label: AC2
-        criterion_hash: 6a5728c8e341ab85a151afa22ee3d0e3f00348819110b4e50cecd2f63316a538
-        proposed_by: lane=q-drift6555-0310c
-      - label: AC3
-        criterion_hash: 40cbbc98dde67f146e93c6b8ccb14f253545dbd6b07a78273f4b3e4a5d9952e7
-        proposed_by: lane=q-drift6555-0310c
-      - label: AC4
-        criterion_hash: 179e91353d1a971bde86716a1726bc12c56a48483b485494f382e562b6c07651
-        proposed_by: lane=q-drift6555-0310c
-    checks:
-      - check_type: test_passes
-        check_value: uv run pytest tests/ci/test_omn23655_criteria_pins.py -q -p no:randomly --no-cov
-        cwd: .
