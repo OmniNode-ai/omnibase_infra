@@ -1,0 +1,24 @@
+# OMN-26927 per-repo carrier: the done-write verifier budget.
+schema_version: '1.0.0'
+ticket_id: OMN-26927
+summary: 'The done-write verifier budget exceeds a real verifier run'
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-001
+    description: AC1 - the declared done-write verifier budget is at least twice the measured 341.3 s run
+    source: generated
+    checks:
+      - check_type: command
+        check_value: 'uv run pytest tests/unit/models/operational_timeouts/test_model_operational_timeouts.py -k done_write_verify_budget -q'
+  - id: dod-002
+    description: AC2 - the guard takes its budget from the declared value, so a proven ticket's Done write is not cut off at 300 s
+    source: generated
+    checks:
+      - check_type: command
+        check_value: 'grep -q "done_write_verify_seconds: 900.0" src/omnibase_infra/models/operational_timeouts/operational_timeouts.yaml'

@@ -192,6 +192,15 @@ def test_dev_lane_and_done_write_waits_are_the_declared_values() -> None:
     )
 
 
+#: Measured wall time of one real dod_verify run for a 31-check contract
+#: (OMN-26927): the guard's old 300 s budget refused a proven ticket.
+MEASURED_DOD_VERIFY_SECONDS = 341.3
+
+
+def test_done_write_verify_budget_exceeds_the_measured_verifier_run() -> None:
+    assert TIMEOUTS.done_write_verify_seconds > MEASURED_DOD_VERIFY_SECONDS * 2
+
+
 @pytest.mark.asyncio
 async def test_scheduler_stop_passes_the_declared_timeout_to_wait_for() -> None:
     scheduler = RuntimeScheduler(

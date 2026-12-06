@@ -42,9 +42,10 @@ timeouts:
   # Dev-lane container restart: whole wait for it to settle, and poll period.
   dev_lane_restart_wait_seconds: 240.0
   dev_lane_restart_poll_seconds: 3.0
-  # Done-write receipt guard: whole verifier run, and the wait for a killed
+  # Done-write receipt guard: whole verifier run (a real 31-check run took
+  # 341.3 s, so 900 s; OMN-26927), and the wait for a killed
   # verifier process to exit.
-  done_write_verify_seconds: 300.0
+  done_write_verify_seconds: 900.0
   kill_wait_seconds: 5.0
   # Ledger reader node (OMN-20547): wait of one reader call, made by the
   # open-claims handler for git-maintenance.sh and the clone-refusal owner read.
