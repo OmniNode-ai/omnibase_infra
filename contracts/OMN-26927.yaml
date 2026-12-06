@@ -46,3 +46,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_done_write_receipt_guard_verdict_file_integration_omn26927.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26927-infra-verifier-budget
+    description: "AC1: the named call is the done-write guard's dod_verify subprocess (budget done_write_verify_seconds, 300 s), which took 383 s over OMN-26656 on h051; the declared budget is now 540 s, above that reading and under the 600 s dispatch deadline."
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/operational_timeouts/test_done_write_verify_budget_omn26927.py tests/unit/models/operational_timeouts/test_model_operational_timeouts.py -q --no-cov -p no:cacheprovider -n 0
+        cwd: .
