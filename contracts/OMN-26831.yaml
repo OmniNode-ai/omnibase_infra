@@ -1,0 +1,83 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26831"
+title: "A Cognee MCP server runs on the lab's internal network with no outbound route, reachable only from the runtime"
+summary: >-
+  An override compose file adds the Cognee MCP server on its own internal network with a fixed subnet, with the runtime joined by a merged networks entry.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn26831-partner-cognee-compose"
+    statement: "The override composes onto the lane base files, keeps the runtime's networks and pins the image by digest."
+    acceptance:
+      - id: "AC1"
+        statement: >-
+          AC1: the deployed composition (each base file plus this file) validates, the runtime service keeps its bus and store networks, and the image is referenced by @sha256 -- falsifier: docker compose -f <base files> -f docker/docker-compose.partner-cognee.yml config shows a lost network or a tag without a digest
+  - id: "req-omn26831-partner-cognee-isolation"
+    statement: "The server is reachable only from the runtime's network and leaves an access log."
+    acceptance:
+      - id: "AC3"
+        statement: >-
+          AC3: the container has no outbound route and cannot reach the bus or store ports, and is healthy and accepts a TCP connection only from the runtime container's network -- falsifier: an external fetch or an outside connection succeeds, or no connection inside
+      - id: "AC4"
+        statement: >-
+          AC4: a plain HTTP request from the runtime container to the service appears in its access log with the source address -- falsifier: the request is absent from the log
+  - id: "req-omn26831-partner-cognee-repo-checks"
+    statement: "The override passes the repository's compose checks, including the dev-lane fence for services the dev-lane overlay adds."
+    acceptance:
+      - id: "AC2"
+        statement: >-
+          AC2: the file passes the repository's compose validation hook and the host and port address check -- falsifier: either pre-commit hook fails
+evidence_requirements:
+  - kind: "tests"
+    description: "The override's focused compose test."
+    command: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov"
+dod_evidence:
+  - id: "dod-omn26831-ac1-override-shape"
+    description: "The focused test checks the digest reference, the merged runtime networks, the internal network with a fixed subnet and the HTTP, all-tools, telemetry-off settings."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+  - id: "dod-omn26831-ac1-composition-render"
+    description: "Deploy probe: docker compose renders the override over a stand-in base, the runtime keeps its existing network and gains the cognee one, the cognee image is a sha256 reference and the cognee network is internal. It fails when the override loses the runtime's network, drops the digest or drops internal."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "command"
+        check_value: "docker compose --env-file tests/fixtures/partner_cognee/lane.env -f tests/fixtures/partner_cognee/base.yml -f docker/docker-compose.partner-cognee.yml config | grep -q 'internal: true' && docker compose --env-file tests/fixtures/partner_cognee/lane.env -f tests/fixtures/partner_cognee/base.yml -f docker/docker-compose.partner-cognee.yml config --images | grep -q 'cognee-mcp@sha256:' && docker compose --env-file tests/fixtures/partner_cognee/lane.env -f tests/fixtures/partner_cognee/base.yml -f docker/docker-compose.partner-cognee.yml config | grep -q 'omnibase-infra-network'"
+        cwd: "."
+  - id: "dod-omn26831-ac2-dev-lane-layering"
+    description: "The focused test checks the override fences the dev-lane services it layers (scale 0) and blanks the lane tenant on both runtimes, as the repository's dev-lane borrower checks require. It fails at the merge base, where the override does not exist."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov -p no:cacheprovider -k 'dev_lane_layering'"
+        cwd: "."
+  - id: "dod-omn26831-ac3-internal-network-only"
+    description: "The focused test checks the cognee network is internal with a fixed subnet, the server is alone on it with no published port, and its healthcheck probes the service name on that network. A lab probe on h053 with a stub image saw the outbound fetch fail with Network is unreachable."
+    source: "manual"
+    binds_ac: ["AC3"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov -p no:cacheprovider -k 'internal or healthcheck'"
+        cwd: "."
+  - id: "dod-omn26831-ac4-http-access-log"
+    description: "The focused test checks the server runs the HTTP transport with the json-file log driver. A lab probe on h053 with a stub image saw the runtime's GET appear in the server log with source 192.0.2.3."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_partner_cognee_compose_omn26831.py -q -n 0 --no-cov -p no:cacheprovider -k 'access_log'"
+        cwd: "."
+  - id: "dod-omn26831-ac2-effects-rebind-listed"
+    description: "The integration test lists every overlay that layers docker-compose.dev-lane.yml and requires each to rebind runtime-effects to the house secret config; the override is listed and rebinds. It fails at the merge base, where the override does not exist, and fails on the prior head, where the override layered the dev lane without the rebind."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/infra/test_runtime_effects_tenant_credential_read_omn20533.py -q -n 0 --no-cov -p no:cacheprovider -k 'partner or layer'"
+        cwd: "."

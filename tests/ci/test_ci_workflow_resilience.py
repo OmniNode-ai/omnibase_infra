@@ -613,7 +613,7 @@ def test_heavy_cross_repo_jobs_use_cpu_torch_for_sibling_install() -> None:
 def test_topic_enum_drift_has_install_retry_budget() -> None:
     """OMN-12432: topic enum drift must survive one uv git fetch retry."""
     ci_workflow = _load_yaml(CI_WORKFLOW)
-    job = ci_workflow["jobs"]["topic-enum-drift"]
+    job = ci_workflow["jobs"]["topic-gates"]
 
     assert job["timeout-minutes"] >= 15
     setup_step = next(

@@ -1,0 +1,42 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26884
+title: "A change under docker/ in omnibase_infra selects the tests/ci, tests/unit/docker and tests/unit/infra roots at PR-head CI"
+summary: "Every changed path under docker/ selects tests/ci/, tests/unit/docker/ and tests/unit/infra/ additively, so a lone docker/Dockerfile.runtime change runs the tests that read it at the PR head."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26884-docker-tree-selects-readers
+    statement: A changed path under docker/ selects the three reader test roots additively, and the compose-recipe selection and the narrowing of unrelated paths are unchanged.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: every changed path under docker/ selects tests/ci/, tests/unit/docker/ and tests/unit/infra/ additively -- falsifier: uv run pytest on a test where a lone docker/Dockerfile.runtime change selects those roots, red first at the merge base'
+      - id: AC2
+        statement: 'AC2: the existing compose-recipe selection and the narrowing of unrelated paths are unchanged -- falsifier: uv run pytest tests/ci -k detect_test_paths passes'
+evidence_requirements:
+  - kind: tests
+    description: The selector tests pass at the head.
+    command: uv run pytest tests/unit/scripts/ci/test_detect_test_paths.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26884-ac1-docker-tree-selects-readers
+    description: 'AC1: a lone docker/Dockerfile.runtime change selects tests/ci/, tests/unit/docker/ and tests/unit/infra/ (fails at the merge base, passes at the head).'
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/ci/test_detect_test_paths.py -q --no-cov -k any_docker_tree_path_alone_selects_its_reader_roots
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26884-ac2-selection-unchanged
+    description: 'AC2: the compose-recipe selection and the narrowing of unrelated paths still hold across the selector test modules.'
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/ci/test_detect_test_paths.py tests/unit/scripts/ci/test_split_count_sizing_omn18542.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra

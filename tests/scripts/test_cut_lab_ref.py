@@ -310,3 +310,75 @@ def test_ref_missing_in_the_infra_clone_still_aborts(tmp_path: Path) -> None:
     )
     assert result.returncode != 0
     assert not marker.exists()
+
+
+# OMN-24463: the recorded refusal (q-dep6469-1935c, 2026-12-01T19:55Z) -- the
+# Dockerfile/handler selector check exited 64 for ANY ref because cut-lab-ref
+# exported BUILD_SOURCE=workspace but never EXPECTED_BUILD_SOURCE, which the
+# compose files default to "release".
+_RECORDED_SELECTOR_REFUSAL = (
+    "BUILD_SOURCE selector mismatch: BUILD_SOURCE='workspace' "
+    "EXPECTED_BUILD_SOURCE='release'"
+)
+
+
+def _selector_checking_stub(tmp_path: Path) -> Path:
+    """A deploy stand-in that applies the Dockerfile's selector check verbatim."""
+    stub = tmp_path / "selector-check-onex-runtime-deploy"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'build_source="${BUILD_SOURCE:-release}"\n'
+        'expected="${EXPECTED_BUILD_SOURCE:-release}"\n'
+        'if [ "${build_source}" != "${expected}" ]; then\n'
+        "  echo \"BUILD_SOURCE selector mismatch: BUILD_SOURCE='${build_source}' "
+        "EXPECTED_BUILD_SOURCE='${expected}'\" >&2\n"
+        "  exit 64\n"
+        "fi\n"
+        'echo "selector ok: ${build_source}" >&2\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    return stub
+
+
+def _make_clones(tmp_path: Path) -> Path:
+    root = tmp_path / "registry"
+    for repo in LAB_REF_REPOS:
+        path = root / repo
+        path.mkdir(parents=True)
+        _git(path, "init", "-q", "-b", "dev")
+        _git(path, "config", "user.email", "t@t.t")
+        _git(path, "config", "user.name", "t")
+        (path / "f.txt").write_text("x\n", encoding="utf-8")
+        _git(path, "add", "-A")
+        _git(path, "commit", "-q", "-m", "init")
+    return root
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("ref", ["dev", "lab-tag-ref"])
+def test_execute_passes_a_matching_build_source_selector(
+    tmp_path: Path, ref: str
+) -> None:
+    root = _make_clones(tmp_path)
+    _git(root / "omnibase_infra", "tag", "lab-tag-ref")
+    result = _run(
+        root,
+        "--ref",
+        ref,
+        "--lane",
+        "dev",
+        "--execute",
+        deploy_runtime=_selector_checking_stub(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert _RECORDED_SELECTOR_REFUSAL not in result.stderr
+    assert "selector ok: workspace" in result.stderr
+
+
+@pytest.mark.unit
+def test_dry_run_plan_names_the_expected_build_source(tmp_path: Path) -> None:
+    root = _make_clones(tmp_path)
+    result = _run(root, "--ref", "dev", "--lane", "dev")
+    assert result.returncode == 0, result.stderr
+    assert "EXPECTED_BUILD_SOURCE=workspace" in result.stderr

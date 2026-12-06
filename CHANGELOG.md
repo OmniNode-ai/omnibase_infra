@@ -1,3 +1,14 @@
+## v0.38.93 (2026-12-05)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.93 by the scheduled release train.
+- 2 release-relevant commit(s) merged since v0.38.92.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.92
+- : gate overdue build requests on a failed dev head (#6517)
+- : a missing secret mapping warns once per name instead of on every read (#6316)
+
 ## v0.38.92 (2026-12-04)
 
 ### Release

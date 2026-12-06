@@ -435,14 +435,14 @@ if TYPE_CHECKING:
     )
     from omnibase_infra.enums import EnumMessageCategory
     from omnibase_infra.handlers.handler_infisical import HandlerInfisical
-    from omnibase_infra.handlers.handler_kafka_topic_demand_source import (
-        HandlerKafkaTopicDemandSource,
-    )
     from omnibase_infra.models.dispatch.model_dispatch_result import (
         ModelDispatchResult,
     )
     from omnibase_infra.protocols.protocol_pattern_b_broker_transport import (
         ProtocolPatternBBrokerTransport,
+    )
+    from omnibase_infra.protocols.protocol_topic_demand_source import (
+        ProtocolTopicDemandSource,
     )
     from omnibase_infra.runtime.secret_resolver import SecretResolver
     from omnibase_infra.runtime.service_terminal_event_consumer import (
@@ -10239,7 +10239,7 @@ async def subscribe_wired_contract_topics(
     exclusions_out: list[ModelContractAttachExclusion] | None = None,
     core_runtime_topics: frozenset[str] = frozenset(),
     core_runtime_owners: Mapping[str, str] | None = None,
-    demand_source: HandlerKafkaTopicDemandSource | None = None,
+    demand_source: ProtocolTopicDemandSource | None = None,
     demand_watch_stops_out: list[Callable[[], Awaitable[None]]] | None = None,
     defer_retained: bool = False,
 ) -> dict[str, tuple[str, ...]]:
