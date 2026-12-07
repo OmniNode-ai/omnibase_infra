@@ -27,18 +27,28 @@ def _hash(text: str) -> str:
     return hashlib.sha256(re.sub(r"\s+", " ", text).strip().encode()).hexdigest()
 
 
+def _provenance() -> dict:
+    return yaml.safe_load(CONTRACT.read_text())["context"]["ac_binding_provenance"]
+
+
 def _item(item_id: str) -> dict:
     items = yaml.safe_load(CONTRACT.read_text())["dod_evidence"]
     return next(i for i in items if i["id"] == item_id)
 
 
 def test_pins_equal_the_live_hashes_and_are_accepted() -> None:
-    records = _item("dod-omn27017-criteria-rebind")["ac_bindings"]
+    records = _provenance()["dod-omn27017-criteria-rebind"]
     assert {r["label"] for r in records} == set(LIVE_HASHES)
     for rec in records:
         assert rec["criterion_hash"] == LIVE_HASHES[rec["label"]]
         assert rec["accepted_by"]
         assert rec["accepted_at"]
+
+
+def test_no_item_carries_ac_bindings() -> None:
+    """The repo contract rule is binds_ac on the item and provenance in context."""
+    items = yaml.safe_load(CONTRACT.read_text())["dod_evidence"]
+    assert not [i["id"] for i in items if "ac_bindings" in i]
 
 
 def test_deleted_ac3_is_retired_from_its_item() -> None:
@@ -51,5 +61,5 @@ def test_deleted_ac3_is_retired_from_its_item() -> None:
 
 def test_pin_test_detects_a_changed_criterion() -> None:
     """Known bad: an edited AC1 line no longer hashes to the pinned value."""
-    pinned = _item("dod-omn27017-criteria-rebind")["ac_bindings"][0]["criterion_hash"]
+    pinned = _provenance()["dod-omn27017-criteria-rebind"][0]["criterion_hash"]
     assert _hash("AC1: something else") != pinned
