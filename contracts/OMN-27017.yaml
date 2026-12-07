@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-27017
+title: The candidate kind smoke reaches every runtime-family Deployment
+summary: 'Candidate run 47885397930 failed at the broker partition-ceiling step with a container-not-found error from kubectl exec, because nothing waited for the Redpanda Deployment before exec. This change waits for the broker rollout and names the container. AC2 of the ticket (a candidate run whose smoke job succeeds) is read from the re-run recorded in the cloud-candidate report, not from this contract.'
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27017-broker-ready-before-exec
+    statement: The partition-ceiling step execs into the lab broker only after its rollout is available and names the redpanda container.
+    acceptance:
+      - id: AC3
+        statement: 'AC3: the broker sizing step runs kubectl rollout status on the broker Deployment before any kubectl exec and passes -c redpanda -- falsifier: tests/ci/test_boot_gate_size_lane_broker_omn26724.py fails when the step execs with no rollout wait'
+evidence_requirements:
+  - kind: tests
+    description: The sizing step run against a stand-in kubectl that refuses exec until a rollout wait has happened.
+    command: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27017-broker-ready-before-exec
+    description: The sizing step waits for the broker rollout and execs with -c redpanda; a stand-in kubectl that answers container not found before a rollout wait fails the step at the merge base and passes it now, and a broker that never becomes ready fails the step before any exec.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
