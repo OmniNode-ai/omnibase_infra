@@ -31,6 +31,7 @@ from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
 )
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.handlers import handler_lazy_start_ingress as ingress_module
+from omnibase_infra.handlers import kafka_idle_topic_watches as idle_module
 from omnibase_infra.handlers import lazy_start_dormant_topic_watch as watch_module
 from omnibase_infra.handlers.handler_lazy_start_ingress import HandlerLazyStartIngress
 from omnibase_infra.handlers.lazy_start_boot_split import (
@@ -106,6 +107,7 @@ class FakeConsumer:
         self.assigned: list[Any] = []
         self.seeks: dict[Any, int] = {}
         self.paused: list[Any] = []
+        self.resumed: list[Any] = []
         self.stopped = False
         self.group_id: str | None = "unset"
 
@@ -126,6 +128,9 @@ class FakeConsumer:
 
     def pause(self, *partitions: Any) -> None:
         self.paused.extend(partitions)
+
+    def resume(self, *partitions: Any) -> None:
+        self.resumed.extend(partitions)
 
     async def getmany(self, timeout_ms: int = 0) -> dict[Any, list[object]]:
         try:
@@ -211,6 +216,71 @@ async def test_the_watch_reads_from_the_end_without_a_group_and_reports_a_first_
     finally:
         await stop()
     assert consumer.stopped
+
+
+async def test_a_topic_whose_wake_failed_is_read_again_until_the_wake_holds(
+    broker: FakeBroker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A request written straight to the broker is answered once a wake holds (OMN-24874).
+
+    The tenant read consumer of the dev runtime stayed unwoken after one failed wake:
+    the watch dropped the topic, so every later read command waited for the next boot
+    of the runtime (answered 8 to 63 minutes after it was written).
+    """
+    monkeypatch.setattr(idle_module, "WAKE_RETRY_BACKOFF_SECONDS", 0.0)
+    watch = LazyStartDormantTopicWatch(await _container())
+    answers = [False, False, True]
+    asked: list[str] = []
+
+    async def on_first_record(topic: str) -> bool:
+        asked.append(topic)
+        return answers.pop(0)
+
+    stop = await watch.watch({HOUSE_COMMAND}, on_first_record, 100)
+    try:
+        (consumer,) = broker.consumers
+        from aiokafka.structs import TopicPartition
+
+        request = TopicPartition(HOUSE_COMMAND, 1)
+        first = SimpleNamespace(offset=7)
+        # The watch reads the request again from the position it first saw it at.
+        for _ in range(3):
+            await broker.records.put({request: [first]})
+        for _ in range(200):
+            if not answers:
+                break
+            await asyncio.sleep(0.02)
+        assert asked == [HOUSE_COMMAND] * 3
+        assert consumer.seeks[request] == 7
+        assert consumer.resumed.count(request) == 2
+    finally:
+        await stop()
+
+
+async def test_a_wake_that_holds_ends_the_watch_of_its_topic(
+    broker: FakeBroker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(idle_module, "WAKE_RETRY_BACKOFF_SECONDS", 0.0)
+    watch = LazyStartDormantTopicWatch(await _container())
+    asked: list[str] = []
+
+    async def on_first_record(topic: str) -> bool:
+        asked.append(topic)
+        return True
+
+    stop = await watch.watch({HOUSE_COMMAND}, on_first_record, 100)
+    try:
+        (consumer,) = broker.consumers
+        await broker.records.put(_record_for(HOUSE_COMMAND, 0))
+        for _ in range(100):
+            if asked:
+                break
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.2)
+        assert asked == [HOUSE_COMMAND]
+        assert consumer.resumed == []
+    finally:
+        await stop()
 
 
 async def test_a_topic_the_broker_does_not_hold_is_not_watched(
@@ -407,3 +477,6 @@ async def test_a_wake_that_fails_for_a_message_fails_that_contract_only(
     await watch.on_first_record(HOUSE_COMMAND)
     front_door = cast("Any", handler._front_door)
     assert set(front_door.wake_failures) == {HOUSE}
+    # The failure is answered to the watch, which reads the request again (OMN-24874).
+    assert await front_door.wake_for_topic(HOUSE_COMMAND) is False
+    assert await front_door.wake_for_topic(OTHER_COMMAND) is True
