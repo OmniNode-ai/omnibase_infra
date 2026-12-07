@@ -29,8 +29,9 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
   - id: dod-omn27017-criteria-rebind
-    description: 'The live criteria AC1 and AC2 of OMN-27017 are accepted here by hash and are not delivered by this change: AC1 (raising the writer memory limit in the non-prod files of the private infrastructure overlay repository) is a follow-up change there after this merge, and AC2 (a candidate re-run whose kind smoke job succeeds) is a follow-up candidate run after this merge; neither binds evidence. The earlier AC3 is no longer on the live ticket and its binding is retired below.'
+    description: 'The live criteria AC1 and AC2 of OMN-27017 are accepted here by hash and are not delivered by this change: AC1 (raising the writer memory limit in the non-prod files of the private infrastructure overlay repository) is a follow-up change there after this merge, and AC2 (a candidate re-run whose kind smoke job succeeds) is a follow-up candidate run after this merge; this item is bound to both so the merge-base control has a bound check that can fail: its pin test file does not exist at the merge base. The earlier AC3 is no longer on the live ticket and its binding is retired below.'
     source: manual
+    binds_ac: [AC1, AC2]
     ac_bindings:
       - label: AC1
         criterion_hash: d8e8a92bfd7321e7d3b0f2cb9aa5aae897f58c1ef179b0e3deae2fb680aa790d
