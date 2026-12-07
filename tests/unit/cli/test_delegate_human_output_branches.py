@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from omnibase_infra.cli import delegate_human_output
+from omnibase_infra.handlers import (
+    handler_delegate_human_output as delegate_human_output,
+)
 
 _RUN_ID = "11111111-2222-3333-4444-555555555555"
 _WORKFLOW = "node_delegate_skill_orchestrator"
@@ -73,7 +75,7 @@ def test_invalid_primary_carrier_falls_back_to_handler_result(tmp_path: Path) ->
     assert outcome is not None
     assert outcome.succeeded
     assert outcome.stdout == "Recovered answer."
-    assert "model local-model, cost n/a" in outcome.stderr[0]
+    assert "model local-model, time n/a, cost n/a" in outcome.stderr[0]
 
 
 def test_pre_publish_failure_names_cause_without_implicating_deployed_lane(

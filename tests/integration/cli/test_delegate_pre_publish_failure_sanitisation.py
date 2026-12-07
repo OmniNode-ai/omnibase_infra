@@ -30,10 +30,10 @@ characters, ``ghp_`` and the like) are left out on purpose: that detector
 aborts the command at the receipt write, a different layer from the one under
 test.
 
-The receipt carries a second field these tests do not assert on:
-``result.capture_log`` holds the runtime's own raw log of the same refusal,
-which this module's source change does not touch. The assertions are scoped to
-``error`` for that reason, not because ``capture_log`` is clean.
+Amended 2026-12-06 (OMN-26620 Amendment 23, fixer f16, item 6): the receipt's
+``result.capture_log`` held the runtime's raw log of the same refusal, credential
+included. The whole ``--json`` stdout document is now asserted clean, and the
+positive control proves a plain detail still reaches ``capture_log``.
 
 Not driven here: the payload-read refusal path. The CLI writes the payload
 file itself immediately before the run, so it cannot be made unreadable
@@ -185,7 +185,7 @@ _CALLER_ENV_CLEARED: dict[str, str | None] = dict.fromkeys(
 )
 
 
-def _invoke(tmp_path: Path) -> Result:
+def _invoke(tmp_path: Path, *extra: str) -> Result:
     runner = CliRunner(env=_CALLER_ENV_CLEARED)
     with runner.isolated_filesystem(temp_dir=tmp_path):
         return runner.invoke(
@@ -203,9 +203,20 @@ def _invoke(tmp_path: Path) -> Result:
                 str(tmp_path / "state"),
                 "--emit-socket",
                 str(tmp_path / "no-daemon.sock"),
+                *extra,
             ],
             catch_exceptions=False,
         )
+
+
+def _diagnostics(tmp_path: Path) -> str:
+    """Every run's diagnostics.log under the state root, joined.
+
+    Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+    """
+    logs = sorted((tmp_path / "state").glob("runs/*/diagnostics.log"))
+    assert logs, "the --json run left no diagnostics.log to look in"
+    return "\n".join(log.read_text(encoding="utf-8") for log in logs)
 
 
 def _receipt_error(result: Result) -> str:
@@ -215,6 +226,25 @@ def _receipt_error(result: Result) -> str:
     assert receipt.status is EnumSkillResultStatus.FAILED
     assert receipt.result.wire_correlation_id is None, "the run must not have published"
     return receipt.result.error
+
+
+def _capture_files(tmp_path: Path) -> str:
+    """Every capture log the runs left on disk under the state root, joined.
+
+    Amended 2026-12-06 (OMN-26620 Amendment 23, item 10: scrubbing
+    the file on disk too): the capture file is rewritten through the same redaction.
+    """
+    logs = sorted((tmp_path / "state").rglob("captures/*.log"))
+    assert logs, "the run left no capture log on disk to look in"
+    return "\n".join(log.read_text(encoding="utf-8") for log in logs)
+
+
+def _receipt_capture_log(result: Result) -> str:
+    """The capture log the --json receipt inlines (A23 fixer f16, item 6)."""
+    receipt = ModelSkillResult[ModelReceiptRuntimeSummary].model_validate(
+        json.loads(result.stdout.strip())
+    )
+    return receipt.result.capture_log
 
 
 @pytest.mark.usefixtures("echoing_contract")
@@ -233,9 +263,26 @@ class TestValidationRefusalCarriesNoCredential:
         error = _receipt_error(result)
         assert _FILLER not in result.stderr
         assert _FILLER not in error
-        assert "before publish" in result.stderr
-        assert "[REDACTED" in result.stderr
         assert "[REDACTED" in error
+        # A23 fixer f16, item 6: nothing anywhere in the stdout document, and the
+        # capture log the receipt inlines is there and redacted, not just empty.
+        assert _FILLER not in result.stdout
+        assert "[REDACTED" in _receipt_capture_log(result)
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 10): the capture file on
+        # disk is scrubbed too, not only the copy the receipt inlines.
+        on_disk = _capture_files(tmp_path)
+        assert _FILLER not in on_disk
+        assert "[REDACTED" in on_disk
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+        # Both places the detail now goes carry no credential.
+        diagnostics = _diagnostics(tmp_path)
+        assert _FILLER not in diagnostics
+        assert "before publish" in diagnostics
+        assert "[REDACTED" in diagnostics
+        verbose = _invoke(tmp_path, "--verbose")
+        assert _FILLER not in verbose.stderr
+        assert "before publish" in verbose.stderr
+        assert "[REDACTED" in verbose.stderr
 
     @pytest.mark.parametrize("shape", sorted(_CREDENTIAL_DETAILS))
     def test_field_and_model_are_still_named(
@@ -246,8 +293,10 @@ class TestValidationRefusalCarriesNoCredential:
 
         result = _invoke(tmp_path)
         error = _receipt_error(result)
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+        verbose = _invoke(tmp_path, "--verbose")
 
-        for surface in (result.stderr, error):
+        for surface in (verbose.stderr, _diagnostics(tmp_path), error):
             assert "`prompt` value_error" in surface
             assert _MODEL_IMPORT_PATH in surface
 
@@ -262,12 +311,22 @@ class TestValidationRefusalCarriesNoCredential:
         assert result.exit_code != 0, "a refused payload is not a successful run"
         error = _receipt_error(result)
         expected = f"prompt was refused by the intake policy ({_PLAIN_DETAIL})"
-        assert expected in result.stderr
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+        diagnostics = _diagnostics(tmp_path)
+        verbose = _invoke(tmp_path, "--verbose")
+        assert expected in diagnostics
+        assert expected in verbose.stderr
         assert expected in error
+        assert "[REDACTED" not in diagnostics
+        assert "[REDACTED" not in verbose.stderr
         assert "[REDACTED" not in result.stderr
         assert "[REDACTED" not in error
         assert "`prompt` value_error" in error
         assert _MODEL_IMPORT_PATH in error
+        # A23 fixer f16, item 6, positive control: the stdout scan can see a detail
+        # when one is there; the plain one survives in the receipt's capture log.
+        assert _PLAIN_DETAIL in _receipt_capture_log(result)
+        assert _PLAIN_DETAIL in result.stdout
 
 
 class TestImportRefusalCarriesNoCredential:
@@ -300,6 +359,7 @@ class TestImportRefusalCarriesNoCredential:
         error = _receipt_error(result)
         assert _FILLER not in result.stderr
         assert _FILLER not in error
+        assert _FILLER not in result.stdout  # A23 fixer f16, item 6
         assert "could not be imported" in error
         assert "[REDACTED" in error
         assert f"{_UNIMPORTABLE_MODULE}.ModelUnimportable" in error

@@ -1,3 +1,28 @@
+## v0.38.95 (2026-12-07)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.95 by the scheduled release train.
+- 2 release-relevant commit(s) merged since v0.38.94.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.94
+- feat: onex 0.0.3 delegate: plain failures, quiet output, private run files (#6558)
+- : the core pin release bound clears the Dependency Pins check on omnibase_infra (#6559)
+
+## v0.38.94 (2026-12-06)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.94 by the scheduled release train.
+- 5 release-relevant commit(s) merged since v0.38.93.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.93
+- : C16 receipt identity runs as a node call that publishes its verdict (#6546)
+- : run the warm topic-migration scan off the event loop at boot (#6551)
+- : A node with no work waiting costs nothing at runtime start (#5990)
+- : resolve the source work tree HEAD for an editable omnimarket install (#6549)
+- : bound gateway read dead-letter replay and raise the health acceptor cap (#6543)
+
 ## v0.38.93 (2026-12-05)
 
 ### Release
