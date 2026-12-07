@@ -27,10 +27,8 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from typing import Any
-
     from aiokafka import AIOKafkaConsumer
-    from aiokafka.structs import TopicPartition
+    from aiokafka.structs import ConsumerRecord, TopicPartition
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +142,7 @@ async def watch_for_first_records(
 
 async def _rearm_unwoken(
     consumer: AIOKafkaConsumer,
-    batches: dict[TopicPartition, list[Any]],
+    batches: dict[TopicPartition, list[ConsumerRecord[bytes, bytes]]],
     started: list[TopicPartition],
     unwoken: list[str],
     failures: dict[str, int],
