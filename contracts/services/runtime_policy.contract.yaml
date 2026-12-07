@@ -34,7 +34,9 @@ dev_redpanda_mem_limit: 16g
 # merge no dev job has built; the window is why 6131 and 6133 waited until 15:00Z.
 # OMN-26703: the overdue net's own build request and the converge the probe-deferral cap or
 # the lag bound released are asked as released requesters: held to the next :00 they waited out
-# the hour a merge is allowed, so they build now, at most one recreate per window_seconds.
+# the hour a merge is allowed, so they build now. released_min_gap_seconds is the least time
+# after the last recreate they wait: 1800 is operator RULING 2026-11-17T23:39:55Z (one batched
+# dev restart per 30 minutes), so a released build is at most twice an hour.
 dev_recreate_window:
   window_seconds: 3600
   offset_seconds: 0
@@ -45,6 +47,7 @@ dev_recreate_window:
   released_requester_prefixes:
     - agent/overdue-dev-merge-build
     - agent/idle-converge-released
+  released_min_gap_seconds: 1800
 profiles:
   dev:
     compose_project: omnibase-infra

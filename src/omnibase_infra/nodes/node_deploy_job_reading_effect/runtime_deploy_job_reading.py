@@ -569,6 +569,8 @@ _OVERDUE_MODULES = (
 _overdue_last: list[float] = []
 #: OMN-26703: the dev head as the clone holds it. The agent builds from a detached worktree,
 #: where ``@{upstream}`` names nothing and the overdue net never fired; ``origin/dev`` is a ref.
+#: The agent state file the dev recreate window gate writes when it holds an ask (OMN-26703).
+_HOLD_FILE = "dev_recreate_hold_until.txt"
 _TRACKED_HEAD = "origin/dev"
 #: The repository whose checkout is the agent's own (its jobs' built shas are shas of it).
 _OWN_REPOSITORY = "omnibase_infra"
@@ -1443,6 +1445,7 @@ def _emit(
     verdict_class: str = "",
     correlation: str = "",
     earliest_start: datetime | None = None,
+    oldest_unbuilt_merge_age_s: int | None = None,
 ) -> BaseModel | None:
     """Write one decision's row once; never raises and never retries a refused append."""
     try:
@@ -1459,10 +1462,18 @@ def _emit(
             earliest_start=earliest_start,
             decided_at=now,
         )
+        settings = load_settings(execution)
+        if oldest_unbuilt_merge_age_s is not None:
+            cap = settings["build_decision_max_unbuilt_merge_age_seconds"]
+            request = request.model_copy(
+                update={
+                    "oldest_unbuilt_merge_age_s": oldest_unbuilt_merge_age_s,
+                    "max_merge_age_s": cap if isinstance(cap, int) else None,
+                }
+            )
         key = decision_handler_module.decision_key(request)
         if not _mark(Path(execution.STATE_DIR) / _DECISION_STORE, key):
             return None
-        settings = load_settings(execution)
         handler = decision_handler_module.HandlerDevMergeBuildDecision(
             settings=settings,
             append=functools.partial(
@@ -1595,16 +1606,77 @@ def record_idle(
     )
 
 
+def _oldest_unbuilt_merge_at(
+    clone: Path | None, running: str | None, head: str, timeout: float
+) -> datetime | None:
+    """The commit time of the oldest first-parent commit ``head`` has that ``running`` lacks (OMN-26703).
+
+    ``None`` when the clone, the running ref or the log is unread, or the build lacks nothing.
+    """
+    if clone is None or not running:
+        return None
+    log = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(clone),
+            "log",
+            "--first-parent",
+            "--format=%ct",
+            f"{running}..{head}",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout,
+    )
+    stamps = log.stdout.split() if log.returncode == 0 else []
+    if not stamps:
+        return None
+    return datetime.fromtimestamp(min(int(stamp) for stamp in stamps), tz=UTC)
+
+
+def _recreate_hold_until(execution: ModuleType) -> datetime | None:
+    """When the dev recreate window's newest hold ends, as the agent's window gate left it; else ``None``."""
+    try:
+        text = (Path(execution.STATE_DIR) / _HOLD_FILE).read_text(encoding="utf-8")
+        return datetime.fromisoformat(text.strip())
+    except (OSError, ValueError):
+        return None
+
+
 def record_deferred(repository: str, head: str, now: datetime) -> BaseModel | None:
-    """A converge the load gate or the recreate window holds back; never raises."""
+    """A converge the load gate or the recreate window holds back; never raises.
+
+    ``earliest_start`` is the recreate decision's ``next_recreate_at`` (OMN-26703); the row also
+    states how long the oldest merge the running build lacks has waited.
+    """
     _, running = _refs.get(repository, (None, None))
+    execution = _agent()
+    age: int | None = None
+    try:
+        timeout = load_settings(execution)["build_decision_git_diff_timeout_seconds"]
+        merged_at = _oldest_unbuilt_merge_at(
+            _repository_clone(execution, repository),
+            running,
+            head,
+            float(timeout) if isinstance(timeout, int | float) else 30.0,
+        )
+        if merged_at is not None:
+            age = max(0, int((now - merged_at).total_seconds()))
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        logger.exception(
+            "oldest unbuilt merge age unread for %s %s", repository, head[:12]
+        )
     return _emit(
         repository,
         head,
-        _idle_class(_agent(), repository, head, running),
+        _idle_class(execution, repository, head, running),
         now,
         result="deferred",
         reason="deploy_gate",
+        earliest_start=_recreate_hold_until(execution),
+        oldest_unbuilt_merge_age_s=age,
     )
 
 

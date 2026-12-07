@@ -81,6 +81,7 @@ def decision_key(request: ModelDevMergeBuildDecisionRequest) -> str:
             request.trigger_sha,
             request.result or request.runtime_class,
             _token(request.reason) if request.reason else "",
+            "late" if request.late else "",
         )
     )
 
@@ -132,6 +133,17 @@ class HandlerDevMergeBuildDecision:
                     else _UNKNOWN
                 )
                 cells.append(f"earliest_start={earliest}")
+                if request.oldest_unbuilt_merge_age_s is not None:
+                    cells.append(
+                        f"oldest_unbuilt_merge_age_s={request.oldest_unbuilt_merge_age_s}"
+                    )
+                    cells.append(
+                        f"verdict={'NOT_WORKING' if request.late else 'WORKING'}"
+                    )
+                    if request.late:
+                        cells.append(
+                            f"cause={_token(request.reason)}-held-until-{earliest}"
+                        )
         if request.correlation:
             cells.append(f"correlation={_token(request.correlation)}")
         cells.append(f"decided_at={_stamp(request.decided_at)}")
