@@ -16,6 +16,8 @@ requirements:
         statement: "AC2: a head with a required context that is not success and no receipt is refused under dev-required-green with the classify_ci_green reason, and the refusal names the context -- falsifier: uv run pytest tests/scripts/test_release_train_nightly.py -k dev_required_green_refuses"
       - id: AC3
         statement: "AC3: config/release_train_policy.yaml sets lab_evidence dev-required-green for omnibase_infra and omnimarket with a lab_evidence_note citing decision 2, and the loader accepts it -- falsifier: uv run pytest tests/scripts/test_release_train_nightly.py -k policy"
+      - id: AC4
+        statement: "AC4: the train's decision for omnibase_infra and omnimarket is read after the change merges (onex scm run-view of the newest release-train-nightly run, or the workflow's own workflow_dispatch) and a refusal names its required context and the pull request that clears it -- falsifier: onex scm run-view on the newest release-train-nightly run prints a cut verdict for both repositories, or a refusal naming a context"
 evidence_requirements:
   - kind: tests
     description: The release-train decision tests, including the armed-set assertion.
@@ -72,4 +74,20 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k policy -n 0 -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn25646-ac4-refusal-names-context
+    description: >-
+      The checkable part of AC4: a refusal under dev-required-green names the required context that blocks the cut. The post-merge read of the newest release-train-nightly run for omnibase_infra and omnimarket is not bound by this check and stays open on the ticket.
+    source: manual
+    binds_ac:
+      - AC4
+    ac_bindings:
+      - label: AC4
+        criterion_hash: 007536992ba49371d403dc268323c4fbfb945ce38629dbf8e3d596432a965a0d
+        proposed_by: lane=q-rebind6566-1035c
+        accepted_by: lane=q-rebind6566-1035c
+        accepted_at: '2026-12-07T10:35:00Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k dev_required_green_refuses -n 0 -q -p no:cacheprovider
         cwd: .
