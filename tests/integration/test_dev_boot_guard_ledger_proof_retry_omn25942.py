@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+"""The post-roll ledger proof retries a timeout on the shipped declaration (OMN-25942).
+
+Drives the real ``_prove_work_ledger_answers`` against the real
+``work_ledger_query_client.contract.yaml`` of this checkout: a timed-out read is asked
+again up to the declared ``attempts`` and a later answer passes; when every attempt
+times out the proof fails.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+from deploy_agent import executor as executor_mod
+
+pytestmark = pytest.mark.integration
+
+guard_mod = executor_mod.load_dev_boot_guard()
+REPO = Path(__file__).resolve().parents[2]
+CONTRACT = REPO / "src/omnibase_infra/contracts/work_ledger_query_client.contract.yaml"
+DECLARED = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))["post_roll_proof"]
+
+
+def _execution(
+    tmp_path: Path, outcomes: list[BaseException | None]
+) -> tuple[SimpleNamespace, list[list[str]]]:
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        outcome = outcomes[len(calls) - 1]
+        if outcome is not None:
+            raise outcome
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"status": "ok"}), "")
+
+    execution = SimpleNamespace(
+        REPO_DIR=str(REPO),
+        WORKSPACE_ROOT=str(tmp_path),
+        _run=run,
+        subprocess=subprocess,
+    )
+    return execution, calls
+
+
+def _timeout() -> subprocess.TimeoutExpired:
+    return subprocess.TimeoutExpired(cmd="onex", timeout=DECLARED["timeout_s"])
+
+
+def test_timeouts_before_the_last_declared_attempt_still_pass(tmp_path: Path) -> None:
+    attempts = DECLARED["attempts"]
+    assert attempts > 1
+    execution, calls = _execution(tmp_path, [_timeout()] * (attempts - 1) + [None])
+    guard_mod._prove_work_ledger_answers(execution)
+    assert len(calls) == attempts
+
+
+def test_every_attempt_timing_out_fails_the_proof(tmp_path: Path) -> None:
+    attempts = DECLARED["attempts"]
+    execution, calls = _execution(tmp_path, [_timeout()] * attempts)
+    with pytest.raises(guard_mod.DevBootFailedError):
+        guard_mod._prove_work_ledger_answers(execution)
+    assert len(calls) == attempts

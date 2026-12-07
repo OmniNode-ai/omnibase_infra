@@ -68,6 +68,9 @@ settings:
   build_decision_actor: deploy-agent:build-decision
   # The bound on the one git diff that reads a sha's changed paths for its class.
   build_decision_git_diff_timeout_seconds: 30
+  # OMN-26703: a deferred build row reads NOT_WORKING, with its cause, once the oldest merge the
+  # running build lacks is older than this (the goal: a merged change is on dev within an hour).
+  build_decision_max_unbuilt_merge_age_seconds: 3600
   # OMN-26485: a routed command with no job record on its instance after this many seconds
   # writes one alarm row (ten minutes, the ticket's window). The row names the instance and
   # the command; the append's request id is derived from them, so it is written once.
@@ -104,6 +107,8 @@ settings:
   # How often the idle tick judges the checkout's recent dev merges, and how far back it reads them.
   dev_merge_build_check_interval_seconds: 300
   dev_merge_build_lookback_seconds: 86400
+  # A merge's time is its pull request's merge time, read from the PR watcher's state file named here; the commit time of a merge-queue squash precedes the merge.
+  dev_merge_pr_state_path: ""
   # The publish an overdue merge triggers (OMN-26316): the lane is dev only (the handler refuses any
   # other value with a typed error), and the event states the merge went its window with no build.
   dev_merge_build_runtime_lane: dev

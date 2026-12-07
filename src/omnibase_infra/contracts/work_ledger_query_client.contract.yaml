@@ -18,7 +18,10 @@ client:
 # ``argv`` is the ``onex`` command line and ``timeout_s`` its bound in seconds. The
 # bound is 1.5x the slowest recorded answer (19.5 s on the dev runtime, OMN-26316,
 # ``tests/fixtures/omn26316/ledger_proof_latency.json``); the 10 s it held before
-# timed out one of five reads.
+# timed out one of five reads. A read that times out is asked again, up to ``attempts``
+# in all; the roll fails only when every attempt times out. Any other failure fails it
+# at once, and the seconds of the attempt that answered are logged.
 post_roll_proof:
   argv: [ledger, query, --query, rows, --limit, "1"]
   timeout_s: 30
+  attempts: 3

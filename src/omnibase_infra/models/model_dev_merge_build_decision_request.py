@@ -36,4 +36,17 @@ class ModelDevMergeBuildDecisionRequest(BaseModel):
     verdict_class: str = ""
     correlation: str = ""
     earliest_start: datetime | None = None
+    #: OMN-26703: seconds from the oldest merge the running build lacks to ``decided_at``, and the
+    #: declared age past which a dev build reads NOT_WORKING; ``None`` when the age was not read.
+    oldest_unbuilt_merge_age_s: int | None = Field(default=None, ge=0)
+    max_merge_age_s: int | None = Field(default=None, ge=1)
     decided_at: datetime
+
+    @property
+    def late(self) -> bool:
+        """Whether the oldest unbuilt merge has waited past the declared age."""
+        return (
+            self.oldest_unbuilt_merge_age_s is not None
+            and self.max_merge_age_s is not None
+            and self.oldest_unbuilt_merge_age_s > self.max_merge_age_s
+        )

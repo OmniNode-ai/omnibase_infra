@@ -119,8 +119,12 @@ def docker(monkeypatch: pytest.MonkeyPatch) -> dict:
             output = state["logs"]
         elif argv[0].endswith("/scripts/onex"):
             # OMN-25942: the post-roll work-ledger proof.
-            if state["ledger_raises"] is not None:
-                raise state["ledger_raises"]
+            raises = state["ledger_raises"]
+            if isinstance(raises, list):
+                # One entry per call; None means the call answers.
+                raises = raises.pop(0) if raises else None
+            if raises is not None:
+                raise raises
             return subprocess.CompletedProcess(
                 argv, state["ledger_exit"], state["ledger"], ""
             )

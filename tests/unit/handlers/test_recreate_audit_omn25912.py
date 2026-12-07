@@ -391,3 +391,76 @@ def test_recreate_audit_topic_and_bounds_are_declared_in_the_contract_not_the_co
     assert "3600" not in source
     assert "agent/" not in source
     assert "operator/pinned-fix" not in source
+
+
+def _two_starts(
+    second_requester: str, minutes_apart: int
+) -> ModelDevRecreateAuditRequest:
+    first_at = datetime(2026, 12, 7, 2, 5, tzinfo=UTC)
+    starts, manifests, announcements = [], [], []
+    for job, at, who in (
+        ("job-a", first_at, "agent/idle-converge"),
+        (
+            "job-b",
+            first_at + timedelta(minutes=minutes_apart),
+            second_requester,
+        ),
+    ):
+        starts.append(
+            {
+                "event_id": str(uuid4()),
+                "job_id": job,
+                "runtime_lane": "dev",
+                "started_at": (at + timedelta(minutes=9)).isoformat(),
+                "cause": "roll_recreate",
+            }
+        )
+        manifests.append(
+            {
+                "event_id": str(uuid4()),
+                "job_id": job,
+                "issuer": who,
+                "git_ref": "origin/dev",
+                "scope": "runtime",
+                "requested_at": None,
+                "accepted_at": at.isoformat(),
+                "open_pr": "",
+                "rollback": False,
+            }
+        )
+        announcements.append(
+            {
+                "event_id": str(uuid4()),
+                "runtime_lane": "dev",
+                "requested_by": who,
+                "announced_at": (at - timedelta(seconds=2)).isoformat(),
+                "next_recreate_at": at.isoformat(),
+                "reason": "released",
+                "immediate": True,
+            }
+        )
+    return _request(starts=starts, manifests=manifests, announcements=announcements)
+
+
+def test_recreate_audit_a_released_start_a_declared_gap_after_the_last_is_quiet() -> (
+    None
+):
+    """OMN-26703: a released build twice an hour, 30 minutes apart, breaks no rule."""
+    result = DevRecreateAuditReader().handle(
+        _two_starts("agent/overdue-dev-merge-build", 30)
+    )
+    assert Kind.TWO_STARTS_IN_WINDOW not in _by_kind(result.violations)
+
+
+@pytest.mark.parametrize(
+    ("requester", "minutes"),
+    [
+        ("agent/overdue-dev-merge-build", 20),
+        ("agent/idle-converge", 30),
+    ],
+)
+def test_recreate_audit_a_second_start_inside_the_gap_or_unreleased_is_named(
+    requester: str, minutes: int
+) -> None:
+    result = DevRecreateAuditReader().handle(_two_starts(requester, minutes))
+    assert Kind.TWO_STARTS_IN_WINDOW in _by_kind(result.violations)

@@ -97,6 +97,22 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_post_roll_ledger_proof_omn25942.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn25942-acf3-ledger-proof-retry
+    description: A post-roll ledger read that times out is asked again up to the contract's declared attempts; the roll fails only when every attempt times out, a non-timeout failure is not retried, and the answering attempt's seconds are logged.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_post_roll_ledger_proof_omn25942.py -q --no-cov -n 0 -p no:randomly -k "retried or not_retried or does_not_answer or declaration"
+        cwd: .
+  - id: dod-omn25942-acf3-ledger-proof-retry-integration
+    description: The shipped post_roll_proof declaration drives the real proof function; timeouts are retried to the declared attempts and every-attempt timeout fails.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_dev_boot_guard_ledger_proof_retry_omn25942.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
   - id: dod-omn25942-acf2-deploy
     description: Hosted-runner probe that reads the committed dev boot guard handler from GitHub at the checked-out commit and requires the post-roll ledger proof and the declaration it reads.
     source: manual
