@@ -77,7 +77,6 @@ EXPECTED_EVIDENCE_IDS: tuple[str, ...] = (
     "c28-consumer-flow",
     # OMN-18276: ephemeral kind supplies candidate smoke evidence only.
     "candidate-boot-receipt",
-    "lab-load",
     # OMN-19233: the staging delivery gate's verdict, read by the re-run selector.
     "lab-pass-gate-verdict",
     # OMN-18976: the lane observed on a merge that published no rebuild, the
@@ -99,7 +98,6 @@ EXPECTED_EVIDENCE_IDS: tuple[str, ...] = (
     "provider-rung-canary",
     # OMN-19445: the daily R1/MD-14 front-door probe record.
     "r1-front-door-probe",
-    "saturation-record",
 )
 
 
@@ -226,6 +224,28 @@ def _workflow_name(path: Path, workflows_dir: Path) -> str:
         return f".github/workflows/{path.relative_to(workflows_dir).as_posix()}"
     except ValueError:
         return path.name
+
+
+
+# OMN-19998: the dev-lane-liveness workflow, with its two evidence chains, moved to the private
+# operator repository because its lab jobs cannot be scheduled from a public one. These tests grade
+# the gate against that workflow's captured text and its two captured policy entries.
+MOVED_WORKFLOW = FIXTURES_DIR / "dev-lane-liveness.moved.yml.captured"
+MOVED_ENTRIES = FIXTURES_DIR / "dev-lane-liveness.moved.entries.yaml.captured"
+
+
+def moved_entry(artifact_id: str) -> dict[str, Any]:
+    doc = yaml.safe_load(MOVED_ENTRIES.read_text(encoding="utf-8"))
+    return next(e for e in doc["evidence_artifacts"] if str(e.get("id")) == artifact_id)
+
+
+def moved_workflows_dir(tmp_path: Path) -> Path:
+    staged = tmp_path / "moved-workflows"
+    staged.mkdir()
+    (staged / "dev-lane-liveness.yml").write_text(
+        MOVED_WORKFLOW.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    return staged
 
 
 def load_policy(path: Path = POLICY_PATH) -> list[dict[str, Any]]:
@@ -624,7 +644,7 @@ def test_gate_is_red_on_the_pre_repair_lab_lane_workflow(
     (staged / "dev-lane-liveness.yml").write_text(
         PRE_REPAIR_FIXTURE.read_text(encoding="utf-8"), encoding="utf-8"
     )
-    entry = next(e for e in load_policy() if str(e.get("id")) == artifact_id)
+    entry = moved_entry(artifact_id)
     problems = check_entry(entry, staged)
     assert problems, (
         f"the gate passed {artifact_id} on the pre-repair lab-lane workflow. That "
@@ -750,7 +770,7 @@ def test_gate_is_red_on_job_level_suppression_in_the_real_workflow(
     (staged / "dev-lane-liveness.yml").write_text(
         JOB_SUPPRESSED_FIXTURE.read_text(encoding="utf-8"), encoding="utf-8"
     )
-    entry = next(e for e in load_policy() if str(e.get("id")) == "lab-load")
+    entry = moved_entry("lab-load")
     problems = check_entry(entry, staged)
     assert problems, "the gate passed a workflow whose evidence job is suppressed"
     joined = "\n".join(problems)
@@ -766,7 +786,7 @@ def test_gate_is_red_on_step_level_suppression_anywhere_in_the_chain(
     staged = tmp_path / "workflows"
     staged.mkdir()
     doc = yaml.safe_load(
-        (WORKFLOWS_DIR / "dev-lane-liveness.yml").read_text(encoding="utf-8")
+        MOVED_WORKFLOW.read_text(encoding="utf-8")
     )
     steps = doc["jobs"]["lab-load-probe"]["steps"]
     index = {
@@ -787,13 +807,15 @@ def test_gate_is_red_on_step_level_suppression_anywhere_in_the_chain(
         yaml.safe_dump(doc, sort_keys=False), encoding="utf-8"
     )
 
-    entry = next(e for e in load_policy() if str(e.get("id")) == "lab-load")
+    entry = moved_entry("lab-load")
     problems = check_entry(entry, staged)
     assert problems, f"the gate passed a suppressed {suppressed} step"
     assert f"the {suppressed} step" in "\n".join(problems)
 
 
-def test_gate_tolerates_suppression_on_a_best_effort_input_step() -> None:
+def test_gate_tolerates_suppression_on_a_best_effort_input_step(
+    tmp_path: Path,
+) -> None:
     """THE CONTROL. A gate that demands a wrong change gets removed.
 
     `saturation-record` suppresses three genuinely best-effort input steps.
@@ -802,7 +824,7 @@ def test_gate_tolerates_suppression_on_a_best_effort_input_step() -> None:
     to report the very thing it watches for. Without this control, "reject every
     suppressed step in the job" reads as the stricter and therefore better rule.
     """
-    job = _jobs(_load_workflow(WORKFLOWS_DIR / "dev-lane-liveness.yml"))[
+    job = _jobs(_load_workflow(MOVED_WORKFLOW))[
         "saturation-record"
     ]
     suppressed = [str(s.get("name")) for s in _steps(job) if s.get("continue-on-error")]
@@ -810,8 +832,8 @@ def test_gate_tolerates_suppression_on_a_best_effort_input_step() -> None:
         "the best-effort input steps this control exists for are gone; if that "
         "was deliberate, delete this test with the reason, do not weaken it"
     )
-    entry = next(e for e in load_policy() if str(e.get("id")) == "saturation-record")
-    assert not check_entry(entry, WORKFLOWS_DIR), (
+    entry = moved_entry("saturation-record")
+    assert not check_entry(entry, moved_workflows_dir(tmp_path)), (
         f"the gate rejected best-effort input steps {suppressed}, which are not "
         "part of the evidence chain"
     )
@@ -915,7 +937,7 @@ def _staged(tmp_path: Path, mutate: Any) -> Path:
     staged = tmp_path / "workflows"
     staged.mkdir()
     doc = yaml.safe_load(
-        (WORKFLOWS_DIR / "dev-lane-liveness.yml").read_text(encoding="utf-8")
+        MOVED_WORKFLOW.read_text(encoding="utf-8")
     )
     mutate(doc["jobs"]["lab-load-probe"])
     (staged / "dev-lane-liveness.yml").write_text(
@@ -936,7 +958,7 @@ def test_red_when_the_always_uploader_has_no_assertion(tmp_path: Path) -> None:
     """The plan's own wording: an uploader that cannot distinguish "the producer
     failed" from "the producer measured nothing" is the defect."""
     staged = _staged(tmp_path, lambda job: job["steps"].pop(_assertion_index(job)))
-    entry = next(e for e in load_policy() if str(e.get("id")) == "lab-load")
+    entry = moved_entry("lab-load")
     ok, reason = assertion_can_fail_job(entry, staged)
     assert not ok and "no preceding assertion" in reason, reason
 
@@ -954,7 +976,7 @@ def test_red_when_the_assertion_is_skipped_on_a_failed_producer(
     def mutate(job: dict[str, Any]) -> None:
         job["steps"][_assertion_index(job)]["if"] = "success()"
 
-    entry = next(e for e in load_policy() if str(e.get("id")) == "lab-load")
+    entry = moved_entry("lab-load")
     ok, reason = assertion_can_fail_job(entry, _staged(tmp_path, mutate))
     assert not ok and "skipped when the producer fails" in reason, reason
 
@@ -963,7 +985,7 @@ def test_red_when_the_assertion_is_suppressed(tmp_path: Path) -> None:
     def mutate(job: dict[str, Any]) -> None:
         job["steps"][_assertion_index(job)]["continue-on-error"] = True
 
-    entry = next(e for e in load_policy() if str(e.get("id")) == "lab-load")
+    entry = moved_entry("lab-load")
     ok, reason = assertion_can_fail_job(entry, _staged(tmp_path, mutate))
     assert not ok and "assertion step is suppressed" in reason, reason
 
@@ -976,7 +998,7 @@ def test_red_when_the_enclosing_job_is_suppressed(tmp_path: Path) -> None:
     (staged / "dev-lane-liveness.yml").write_text(
         JOB_SUPPRESSED_FIXTURE.read_text(encoding="utf-8"), encoding="utf-8"
     )
-    entry = next(e for e in load_policy() if str(e.get("id")) == "lab-load")
+    entry = moved_entry("lab-load")
     ok, reason = assertion_can_fail_job(entry, staged)
     assert not ok, reason
 
@@ -1000,7 +1022,7 @@ def test_the_rule_does_not_apply_to_an_uploader_that_is_not_always_run(
             if _is_uploader(step):
                 step["if"] = "success()"
 
-    entry = next(e for e in load_policy() if str(e.get("id")) == "lab-load")
+    entry = moved_entry("lab-load")
     ok, reason = assertion_can_fail_job(entry, _staged(tmp_path, mutate))
     assert ok and "rule N/A" in reason, reason
 

@@ -134,32 +134,3 @@ def test_the_captured_step_really_did_import_the_renamed_name(
     )
     assert "load_route_policy" not in defined
     assert "load_contract_policy" in defined
-
-
-def test_the_repaired_workflow_is_accepted(captured_bytes: bytes) -> None:
-    """The accept control. Without it, a checker that refused every workflow
-    would pass the rejection test above while being worthless -- and the
-    byte-inequality assertion is what stops this control silently becoming a
-    second copy of the same test.
-    """
-    assert LIVE.read_bytes() != captured_bytes
-    violations = checker.check_file(LIVE, root=REPO_ROOT)
-    assert violations == [], "\n".join(v.render() for v in violations)
-
-
-def test_the_repair_is_reachable_on_a_bare_interpreter(tmp_path: Path) -> None:
-    """The half a rename alone would have missed.
-
-    Asserts the repaired import target is the reader that does NOT pull in the
-    typed model -- so the fix holds on the job's bare ``python3``, rather than
-    turning one import failure into another.
-    """
-    text = LIVE.read_text(encoding="utf-8")
-    assert "load_contract_runner_group" in text
-    assert "load_route_policy" not in text
-    source = (REPO_ROOT / "scripts/ci/runner_route_decision.py").read_text(
-        encoding="utf-8"
-    )
-    cheap = source.split("def load_contract_runner_group")[1].split("\ndef ")[0]
-    assert "ModelCIRunnerRoutePolicy" not in cheap
-    assert "import yaml" in cheap

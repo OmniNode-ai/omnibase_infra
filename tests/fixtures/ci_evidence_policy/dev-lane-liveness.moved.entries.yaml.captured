@@ -1,0 +1,30 @@
+# Captured from config/ci_evidence_policy.yaml before OMN-19998 moved the dev-lane-liveness workflow
+# to the private operator repository. The ci-evidence tests use these two entries and the captured
+# workflow beside them as the model of a repaired evidence chain.
+evidence_artifacts:
+  # --- dev-lane-liveness.yml: the lab saturation signal (OMN-18031) ---------
+  #
+  # This pair is the plan's named regression fixture. The probe was dead from
+  # the day it landed and produced a ZERO-BYTE lab-load.json on 10 of 12 runs
+  # while every run stayed green, because the producing step's redirect creates
+  # the file before python runs and `if-no-files-found: warn` treats an empty
+  # file and a real measurement identically.
+  - id: lab-load
+    workflow: .github/workflows/dev-lane-liveness.yml
+    job: lab-load-probe
+    producer_step: "Probe the fleet's org busy/idle counts as the lab saturation signal"
+    artifact_name: lab-load
+    required_paths:
+      - lab-load.json
+    rationale: >-
+      The lab half of the runner saturation record. saturation-record consumes it; alert condition 4 (lab_probe_unavailable_sustained) is a statement about this file, so an empty one is a false negative on that alert.
+  - id: saturation-record
+    workflow: .github/workflows/dev-lane-liveness.yml
+    job: saturation-record
+    producer_step: "Build the record and evaluate sustained saturation"
+    artifact_name: saturation-record
+    required_paths:
+      - runner-saturation-record.json
+      - runner-saturation-alerts.json
+    rationale: >-
+      The merged fleet+lab record and the alerts derived from it. The alerts file is required, not optional: the writer emits `[]` when nothing fired, so an ABSENT alerts file means the evaluation never ran, which is a different fact from "no alert fired" and must not read the same.

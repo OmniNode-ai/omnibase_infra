@@ -542,59 +542,6 @@ def test_unfolded_effects_container_absent_is_red(
 # ---------------------------------------------------------------------------
 
 
-def test_lane_probe_is_wired_to_a_firing_surface() -> None:
-    workflow = yaml.safe_load(LANE_WORKFLOW.read_text())
-    jobs = workflow["jobs"]
-
-    assert "dev-lane-liveness" in jobs, (
-        "the lane probe must be wired to a firing surface — an unwired script "
-        "is exactly the OMN-15190 pre-state"
-    )
-    lane_job = jobs["dev-lane-liveness"]
-    probe_step = next(
-        step
-        for step in lane_job["steps"]
-        if "system_health_check.sh" in step.get("run", "")
-    )
-
-    assert "--lane" in probe_step["run"]
-    assert probe_step["env"]["LANE_PROBE_HOST"] == "host.docker.internal", (
-        "inside the deploy-runner container localhost is the container itself; "
-        "an unset probe host manufactures a false RED (OMN-14958)"
-    )
-    assert str(probe_step["env"]["ONEX_LANE_KEEPALIVE"]) == "1"
-
-    # `on` parses as the boolean True in YAML 1.1 unless quoted.
-    triggers = workflow.get("on", workflow.get(True))
-    assert "schedule" in triggers, "the probe must run on a schedule, not on demand"
-
-
-def test_lane_probe_runs_where_the_lane_is_reachable() -> None:
-    """The lane job is self-hosted BY DESIGN, and only on a lab-host runner.
-
-    A lab-host runner is the only place carrying both docker.sock and the
-    host-gateway alias, so it is the only place either half of the probe
-    (compose-project membership, lane host-port reachability) is observable.
-    The lane's broker host-port is on the tailnet — GitHub-hosted compute
-    could only ever assert "I cannot see it."
-
-    OMN-18408 moved this job from `omnibase-deploy` to `omnibase-verify`. Both labels resolve to a container on the same .201 lab host carrying docker.sock and the `host.docker.internal` host-gateway alias, so every reachability reason this pin was written for is unchanged. What changed is that `omnibase-deploy` has exactly one member which also runs the release-train deploy, and this job was queueing behind it. The third label, `host-201`, is required because `omnibase-verify` names a runner CLASS: a second verify-class runner came online on another lab host on 2026-09-16 and cannot see this lane.
-    """
-    # OMN-19894: beside the lane the overlay resolves (the lane of compose
-    # project omnibase-infra), on the runner labels that lane declares; the
-    # resolver itself runs on the overlay's lab pool. No host label here.
-    workflow = yaml.safe_load(LANE_WORKFLOW.read_text())
-    assert (
-        workflow["jobs"]["dev-lane-liveness"]["runs-on"]
-        == "${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}"
-    )
-    assert (
-        workflow["jobs"]["resolve-lane"]["runs-on"]
-        == "${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}"
-    )
-    assert "host-201" not in LANE_WORKFLOW.read_text()
-
-
 def test_fleet_canary_is_not_borrowed_for_the_lane_probe() -> None:
     """The OMN-13915 fate boundary stays intact and unshared.
 

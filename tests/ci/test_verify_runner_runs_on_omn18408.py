@@ -168,10 +168,6 @@ UNPINNED_JOBS = (
     ("baselines-scheduler.yml", "baselines-compute", POOL_RUNS_ON),
     ("dlq-depth-monitor.yml", "dlq-depth-monitor", POOL_RUNS_ON),
     ("r1-front-door-probe.yml", "r1-front-door-probe", POOL_RUNS_ON),
-    ("dev-lane-liveness.yml", "resolve-lane", POOL_RUNS_ON),
-    ("dev-lane-liveness.yml", "dev-lane-liveness", LANE_SIDE_RUNS_ON),
-    ("dev-lane-staleness.yml", "resolve-lane", POOL_RUNS_ON),
-    ("dev-lane-staleness.yml", "dev-lane-staleness", LANE_SIDE_RUNS_ON),
     ("provider-rung-canary.yml", "resolve-lane", POOL_RUNS_ON),
     ("provider-rung-canary.yml", "provider-rung-canary", LANE_SIDE_RUNS_ON),
     (

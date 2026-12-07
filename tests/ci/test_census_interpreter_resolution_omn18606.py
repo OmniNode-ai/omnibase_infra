@@ -210,7 +210,7 @@ def test_the_workflow_names_the_interpreter_it_collects_with() -> None:
     )
     assert "uv run python -c 'import sys; print(sys.executable)'" in body, (
         "resolve through `uv run`, matching the other host-201 jobs "
-        "(dev-lane-staleness.yml)"
+        "(runtime-rebuild-trigger.yml)"
     )
 
 
@@ -260,11 +260,11 @@ def _joined_code(text: str) -> str:
 def test_repo_precedent_for_uv_run_python_on_host_201_still_holds() -> None:
     """Cite the precedent rather than asserting it from memory.
 
-    If `dev-lane-staleness.yml` stops resolving through `uv run python`, the
+    If `runtime-rebuild-trigger.yml` stops resolving through `uv run python`, the
     justification in this workflow's comment is stale and should be re-read
     rather than trusted.
     """
-    precedent = _REPO / ".github" / "workflows" / "dev-lane-staleness.yml"
+    precedent = _REPO / ".github" / "workflows" / "runtime-rebuild-trigger.yml"
     assert (
         "uv run python scripts/ci/check_dev_lane_staleness.py"
         in precedent.read_text(encoding="utf-8")

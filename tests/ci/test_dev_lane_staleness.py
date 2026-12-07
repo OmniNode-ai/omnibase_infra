@@ -294,29 +294,6 @@ class TestConvergenceMode:
 class TestTheWiring:
     """Detection that is not wired is advisory and gets ignored (Operating Rule 5)."""
 
-    def test_the_hourly_workflow_exists_and_is_scheduled(self) -> None:
-        document = yaml.safe_load(STALENESS_WORKFLOW.read_text(encoding="utf-8"))
-        triggers = document.get("on", document.get(True))
-        assert "schedule" in triggers, "an unscheduled watcher watches nothing"
-        assert triggers["schedule"], "empty schedule"
-
-    def test_the_hourly_workflow_runs_where_the_lane_is(self) -> None:
-        """A hosted runner cannot see the .201 docker daemon; it could only ever
-        report 'I cannot look', which this guard treats as a failure."""
-        document = yaml.safe_load(STALENESS_WORKFLOW.read_text(encoding="utf-8"))
-        runs_on = document["jobs"]["dev-lane-staleness"]["runs-on"]
-        # OMN-19894: beside the lane the overlay resolves, never a host label.
-        assert runs_on == "${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}"
-
-    def test_the_hourly_workflow_invokes_the_real_guard(self) -> None:
-        body = STALENESS_WORKFLOW.read_text(encoding="utf-8")
-        assert "scripts/ci/check_dev_lane_staleness.py" in body
-
-    def test_the_hourly_workflow_runs_its_own_positive_control(self) -> None:
-        """A zero-finding result is only evidence once the guard is shown to fire."""
-        body = STALENESS_WORKFLOW.read_text(encoding="utf-8")
-        assert "--positive-control" in body
-
     def test_the_post_merge_workflow_gained_a_convergence_job(self) -> None:
         document = yaml.safe_load(TRIGGER_WORKFLOW.read_text(encoding="utf-8"))
         jobs = document["jobs"]

@@ -231,21 +231,6 @@ def test_the_canary_allowlist_reason_was_not_widened_at_all() -> None:
     assert "lab-load-probe" not in entry["reason"]
 
 
-def test_the_new_hosted_monitor_job_carries_its_own_allowlist_reason() -> None:
-    """dev-lane-liveness.yml gained one bare-hosted job, so it needs an entry
-    naming that job and why it is hosted -- otherwise the audit's bare
-    ubuntu-latest rule would fire, or an unexplained entry would suppress it.
-    """
-    policy = yaml.safe_load(POLICY.read_text(encoding="utf-8"))
-    entry = next(
-        item
-        for item in policy["hosted_runner_allowlist"]
-        if item["path"] == ".github/workflows/dev-lane-liveness.yml"
-    )
-    assert "OMN-18031" in entry["reason"]
-    assert "saturation-record" in entry["reason"]
-
-
 def test_the_audit_route_wiring_pass_is_wired_into_local_workflows() -> None:
     """Rule 5: a check that is not wired as a gate is advisory and gets ignored."""
     source = (REPO_ROOT / "scripts" / "audit-runner-routing.py").read_text(
@@ -317,23 +302,6 @@ def test_the_probe_gate_treats_a_skipped_consumer_as_a_failure() -> None:
 # --- the saturation monitor rides the EXISTING scheduler -------------------
 
 
-def test_the_saturation_monitor_rides_an_existing_scheduler_not_a_third_one() -> None:
-    """It extends dev-lane-liveness.yml, which already runs on a schedule.
-
-    NOT runner-fleet-canary.yml, which is where it first went:
-    tests/ci/test_dev_lane_liveness.py::test_fleet_canary_is_not_borrowed_for_the_lane_probe
-    asserts the canary stays single-job and GitHub-hosted, and its own failure
-    message names this workflow as the home for lane/host-scoped probes. That
-    invariant exists because a canary sharing fate with the fleet it watches
-    proves nothing.
-    """
-    lane = _workflow("dev-lane-liveness.yml")
-    assert _triggers(lane)["schedule"], "dev-lane-liveness must already be scheduled"
-    assert {"dev-lane-liveness", "lab-load-probe", "saturation-record"} <= set(
-        lane["jobs"]
-    )
-
-
 def test_the_canary_is_left_exactly_as_it_was() -> None:
     """Single-job, GitHub-hosted, unchanged cadence -- the OMN-13915 boundary."""
     canary = _workflow("runner-fleet-canary.yml")
@@ -358,97 +326,11 @@ def test_no_third_scheduled_routing_workflow_was_added() -> None:
     assert "runner-route-reusable.yml" not in scheduled
 
 
-def test_the_lab_probe_is_pinned_self_hosted_by_a_literal_not_the_seam() -> None:
-    """It must run ON the lab: a hosted runner has no route to the lab's
-    tailnet/RFC1918 addresses.
-
-    The runs-on is a LITERAL and not OMNI_RUNNER_SELECTOR_V1 on purpose: routed
-    through the seam, a flip could relocate this probe onto GitHub-hosted
-    compute, where it would measure the wrong machine and publish the reading as
-    the lab's. The pre-existing dev-lane-liveness job pins its own runner for
-    the same reason.
-
-    OMN-18253: this used to also assert ``continue-on-error is True`` here, on
-    the reasoning that the job's failure is a data point rather than an outage.
-    That reasoning is correct and is NOT dropped -- it moved into the probe,
-    which exits 0 for a measurement whether or not the lab is saturated and
-    non-zero only when it cannot measure at all. The blanket was what also hid
-    the ModuleNotFoundError that killed 10 of this job's first 12 runs, so the
-    property is now asserted where it is true rather than where it was
-    convenient. tests/ci/test_lab_load_probe_omn18253.py owns that half,
-    including the saturated-lab control; this asserts the blanket is gone.
-    """
-    job = _workflow("dev-lane-liveness.yml")["jobs"]["lab-load-probe"]
-    assert "continue-on-error" not in job
-    assert job["timeout-minutes"] <= 3
-    assert job["runs-on"] == ["self-hosted", "omnibase-ci"]
-    assert "OMNI_TRUSTED_CI_RUNS_ON_JSON" not in str(job["runs-on"])
-
-
-def test_the_saturation_record_runs_even_when_its_input_failed() -> None:
-    """An absent lab probe is the state the monitor most needs to record -- it
-    is alert condition 4, not a reason to skip the sample.
-    """
-    job = _workflow("dev-lane-liveness.yml")["jobs"]["saturation-record"]
-    assert job["if"] == "always()"
-    assert job["runs-on"] == "ubuntu-latest"
-    assert set(job["needs"]) == {"lab-load-probe"}
-
-
 def _step(job: dict[str, Any], name: str) -> dict[str, Any]:
     for step in job["steps"]:
         if step.get("name") == name:
             return step
     raise AssertionError(f"no step named {name!r} in job {job.get('name')!r}")
-
-
-def test_the_lab_probe_step_fails_loudly_and_does_not_read_the_container() -> None:
-    """OMN-18031 follow-up (2026-09-12): the probe step used to run
-    ``set -uo pipefail`` (no ``-e``) around a bare ``python3 -`` call to
-    ``probe_local_lab_load()``, which measures THIS CONTAINER's own
-    ``/proc/loadavg`` and ``os.cpu_count()`` -- not the ``.201`` host
-    ``max_lab_load_ratio`` is calibrated against. It must now fail the step on
-    a crash (``-e``) and call the org-busy/idle-based function instead.
-
-    OMN-18253 moved the call out of the inline heredoc into
-    ``scripts/ci/probe_lab_load.py``, because a heredoc that could not fail
-    honestly -- the probe never raises, so an unreachable API exited 0 -- and
-    could not be driven by a test was half the reason the job stayed dead. The
-    requirement is unchanged and is asserted through the module: the workflow
-    invokes it, and the module sources the ORG-BUSY function rather than the
-    container-scoped one.
-    """
-    job = _workflow("dev-lane-liveness.yml")["jobs"]["lab-load-probe"]
-    step = _step(
-        job, "Probe the fleet's org busy/idle counts as the lab saturation signal"
-    )
-    script = step["run"]
-    assert "set -euo pipefail" in script
-    assert "scripts/ci/probe_lab_load.py" in script
-    assert "probe_local_lab_load" not in script
-
-    module = (
-        Path(__file__).resolve().parents[2] / "scripts" / "ci" / "probe_lab_load.py"
-    ).read_text(encoding="utf-8")
-    assert "probe_lab_saturation_from_fleet" in module
-    assert "probe_local_lab_load" not in module
-
-
-def test_route_reason_is_no_longer_a_hardcoded_literal() -> None:
-    """OMN-18031 follow-up (2026-09-12): ``ROUTE_REASON: unknown`` had no
-    input, so condition 3 (``route_fallback_sustained`` -- the alert the
-    operator actually asked for) could never fire. It must now be sourced
-    from a step output, with ``unknown`` only as its documented fallback.
-    """
-    job = _workflow("dev-lane-liveness.yml")["jobs"]["saturation-record"]
-    step = _step(job, "Build the record and evaluate sustained saturation")
-    route_reason_env = str(step["env"]["ROUTE_REASON"])
-    assert route_reason_env != "unknown"
-    assert "steps.route_reason.outputs.reason" in route_reason_env
-
-    reason_step = _step(job, "Fetch the most recent route decision's reason")
-    assert reason_step["id"] == "route_reason"
-    assert reason_step["continue-on-error"] is True
 
 
 # --- the seam is read, never written --------------------------------------

@@ -126,33 +126,6 @@ def test_the_live_repository_is_clean() -> None:
     assert violations == [], "\n".join(v.render() for v in violations)
 
 
-def test_the_saturation_step_is_covered_rather_than_merely_clean() -> None:
-    """A clean verdict means nothing if the step is not being read.
-
-    Pins that the checker resolves the real ``saturation-record`` heredoc to
-    the real module, so a future edit that makes the step invisible to the
-    checker -- dropping the ``sys.path.insert``, moving the module -- fails
-    here instead of silently un-gating it.
-    """
-    workflow = REPO_ROOT / ".github/workflows/dev-lane-liveness.yml"
-    source = (REPO_ROOT / "scripts/ci/runner_route_decision.py").read_text(
-        encoding="utf-8"
-    )
-    defined = checker.module_level_names(source)
-    assert "load_contract_runner_group" in defined
-    assert "load_route_policy" not in defined
-
-    text = workflow.read_text(encoding="utf-8")
-    names = {
-        name
-        for module, clause in checker._FROM_IMPORT.findall(text)
-        if module == "runner_route_decision"
-        for name in checker.imported_names(clause)
-    }
-    assert names, "the checker's import regex no longer matches the live step"
-    assert names <= defined
-
-
 @pytest.mark.parametrize(
     ("clause", "expected"),
     [
