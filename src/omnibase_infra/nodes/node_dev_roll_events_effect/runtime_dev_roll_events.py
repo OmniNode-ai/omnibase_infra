@@ -498,7 +498,24 @@ def gate_window_seconds(repo_root: Path) -> int:
     return int(policy_env_at(repo_root)["DEV_RECREATE_WINDOW_SECONDS"])
 
 
+#: The next recreate time of the newest window decision that held an ask; ``None`` once an ask is admitted.
+_held_until: list[datetime | None] = [None]
+
+
 def window_admits(agent: object, requested_by: str) -> bool:
+    """Whether the dev recreate window admits ``requested_by`` now; remembers when a hold ends (OMN-26703)."""
+    admitted = _window_admits(agent, requested_by)
+    decision = getattr(agent.__dict__.get("_recreate_gate"), "last_decision", None)
+    _held_until[0] = None if admitted else getattr(decision, "next_recreate_at", None)
+    return admitted
+
+
+def recreate_hold_until() -> datetime | None:
+    """When the window's newest hold ends, for the deferred build row's earliest start (OMN-26703)."""
+    return _held_until[0]
+
+
+def _window_admits(agent: object, requested_by: str) -> bool:
     """Whether the dev recreate window admits ``requested_by`` now (OMN-25912).
 
     The agent holds one gate, built on first use from the checkout's rendered policy;
