@@ -26,7 +26,7 @@ __all__: list[str] = ["install_publish_gate"]
 _GATE_ATTRIBUTE = "_lazy_start_publish_gate"
 
 
-def install_publish_gate(bus: object, gate: Callable[[str], Awaitable[None]]) -> bool:
+def install_publish_gate(bus: object, gate: Callable[[str], Awaitable[object]]) -> bool:
     """Put ``gate`` in front of ``bus.publish``; False when the bus has no instance ``publish``.
 
     Installing twice on one bus keeps the first gate.
