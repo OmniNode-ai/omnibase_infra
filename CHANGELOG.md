@@ -1,3 +1,13 @@
+## v0.38.96 (2026-12-07)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.96 by the scheduled release train.
+- 1 release-relevant commit(s) merged since v0.38.95.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.95
+- : a refused Done write names its verdict file and verifier revision (#6567)
+
 ## v0.38.95 (2026-12-07)
 
 ### Release
