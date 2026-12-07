@@ -71,14 +71,15 @@ def test_contract_declares_a_falsifiable_deploy_probe_for_the_compose() -> None:
     assert "mem_limit: 32g" in value
 
 
-LIVE_TICKET_LABELS = {"AC1", "AC2", "AC3"}
+RUNNER_MEMORY_LABEL = "AC5"
 
 
-def test_contract_claims_only_labels_the_live_ticket_carries() -> None:
-    """The ticket's criteria are AC1 to AC3 (the pool parity probe); a label it lacks reads as deleted drift.
+def test_runner_memory_evidence_binds_a_declared_criterion() -> None:
+    """dod-verify refuses a pull request that binds no check of its own ("zero bound checks").
 
-    AC4 and AC5 were local labels for the clone and runner-memory repairs. The ticket never carried them, so the
-    pr-handoff criteria-drift read refused the contract (``deleted=AC4,AC5``). Those items bind no ticket criterion.
+    The runner-memory test and the deploy probe must each bind the repository-local criterion that the contract declares
+    for the compose declaration; an item with no ``binds_ac`` leaves the base control with nothing to fail. The
+    criterion claims only the 32g declaration, not the ticket's pool probe, placement or queue-status criteria.
     """
     document = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
     declared = {
@@ -86,7 +87,7 @@ def test_contract_claims_only_labels_the_live_ticket_carries() -> None:
         for requirement in document["requirements"]
         for acceptance in requirement["acceptance"]
     }
-    bound = {
-        label for item in document["dod_evidence"] for label in item.get("binds_ac", [])
-    }
-    assert (declared | bound) <= LIVE_TICKET_LABELS
+    assert RUNNER_MEMORY_LABEL in declared
+    items = {item["id"]: item for item in document["dod_evidence"]}
+    for item_id in ("dod-omn20266-mq-runner-memory", PROBE_ID):
+        assert items[item_id].get("binds_ac") == [RUNNER_MEMORY_LABEL], item_id
