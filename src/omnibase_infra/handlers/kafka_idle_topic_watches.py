@@ -21,13 +21,14 @@ This is a registry, not an ONEX handler: it defines no ``handler_type`` or
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from aiokafka import AIOKafkaConsumer
-    from aiokafka.structs import TopicPartition
+    from aiokafka.structs import ConsumerRecord, TopicPartition
 
 logger = logging.getLogger(__name__)
 
@@ -70,21 +71,42 @@ async def nothing_to_stop() -> None:
     return
 
 
-async def _start_one(start: Callable[[str], Awaitable[None]], topic: str) -> None:
+WAKE_RETRY_BACKOFF_SECONDS = 5.0
+WAKE_RETRY_BACKOFF_CAP_SECONDS = 60.0
+
+
+async def _start_one(
+    start: Callable[[str], Awaitable[bool | None]], topic: str
+) -> bool:
+    """Run one topic's start; False only when the start answered that it did not wake.
+
+    A start that returns nothing counts as done, as it always did; one that raises is
+    logged and also counts as done, so a start that is not built to be run twice is
+    never run twice.
+    """
     try:
-        await start(topic)
+        return await start(topic) is not False
     except Exception:  # boundary: one topic's start never ends the watch
         logger.exception("Demand start failed for topic %s (OMN-18087)", topic)
+        return True
 
 
 async def watch_for_first_records(
     consumer: AIOKafkaConsumer,
     watched: list[TopicPartition],
-    on_first_physical_record: Callable[[str], Awaitable[None]],
+    on_first_physical_record: Callable[[str], Awaitable[bool | None]],
     poll_timeout_ms: int,
 ) -> None:
-    """Start each watched topic on its first record; end when none is left."""
+    """Start each watched topic on its first record; end when none is left.
+
+    A start that answers ``False`` did not wake its consumer. The topic is not given
+    up: its partitions go back to the record that asked for the start and the watch
+    reads it again after a backoff that doubles up to a minute, so a client that
+    writes straight to the broker is answered by the next wake that holds, not at the
+    next boot of the runtime.
+    """
     remaining = list(watched)
+    failures: dict[str, int] = {}
     while remaining:
         try:
             batches = await consumer.getmany(timeout_ms=poll_timeout_ms)
@@ -107,8 +129,45 @@ async def watch_for_first_records(
         started = [tp for tp in remaining if tp.topic in arrived]
         remaining = [tp for tp in remaining if tp.topic not in arrived]
         consumer.pause(*started)
+        unwoken: list[str] = []
         for topic in arrived:
-            await _start_one(on_first_physical_record, topic)
+            if await _start_one(on_first_physical_record, topic):
+                failures.pop(topic, None)
+            else:
+                unwoken.append(topic)
+        if unwoken:
+            await _rearm_unwoken(consumer, batches, started, unwoken, failures)
+            remaining.extend(tp for tp in started if tp.topic in unwoken)
+
+
+async def _rearm_unwoken(
+    consumer: AIOKafkaConsumer,
+    batches: dict[TopicPartition, list[ConsumerRecord[bytes, bytes]]],
+    started: list[TopicPartition],
+    unwoken: list[str],
+    failures: dict[str, int],
+) -> None:
+    """Point each unwoken topic's partitions back at the record that asked, and read on."""
+    for topic in unwoken:
+        failures[topic] = failures.get(topic, 0) + 1
+    worst = max(failures[topic] for topic in unwoken)
+    delay = min(
+        WAKE_RETRY_BACKOFF_SECONDS * 2 ** (worst - 1), WAKE_RETRY_BACKOFF_CAP_SECONDS
+    )
+    logger.warning(
+        "Dormant consumer did not wake for topic(s) %s; reading the request again in "
+        "%.0fs (attempt %d)",
+        ", ".join(unwoken),
+        delay,
+        worst,
+    )
+    await asyncio.sleep(delay)
+    again = [tp for tp in started if tp.topic in unwoken]
+    for tp in again:
+        records = batches.get(tp)
+        if records:
+            consumer.seek(tp, records[0].offset)
+    consumer.resume(*again)
 
 
 __all__: list[str] = [
