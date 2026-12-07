@@ -95,7 +95,7 @@ _LEDGER = (
 )
 _EXPECTED_SHAS = {
     "0001_create_ticket_hand_edit_tables.sql": (
-        "411a575e99905dd16100ac9c7c0d9dbadb20d8bd67f22b8dfbebcc71bf6048cd"
+        "75c56b21df0c482d91c691cc6896cee8fb4528d6ed9369e4db7bc4f2ccdee2d7"
     ),
     "0002_grant_omninode_runtime_ticket_hand_edit_tables.sql": (
         "4fad771a3df6b850950e549ce0679b21654e402aee9ca5990d2a390aef11f1e3"
