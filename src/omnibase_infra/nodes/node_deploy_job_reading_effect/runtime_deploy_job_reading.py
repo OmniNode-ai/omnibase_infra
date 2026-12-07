@@ -778,6 +778,53 @@ def _carrying_shas(
     )
 
 
+def _pull_merge_times(settings: dict[str, JsonValue]) -> dict[str, datetime]:
+    """``"<repository>#<number>"`` -> the pull request's merge time, from the pr-state records.
+
+    A merge-queue squash is committed when queue testing starts and lands on dev when the
+    checks pass, so the commit time can precede the merge by the queue's wait (2026-12-06:
+    omnibase_infra#6546, committed 00:19:24Z, merged 01:10:38Z, built 51 minutes early). The
+    file is the PR watcher's state (setting ``dev_merge_pr_state_path``); each merge record carries ``merged_at`` (or ``mergedAt``).
+    An unset, unread or malformed file reads as no times, and the caller falls back to the
+    commit time.
+    """
+    configured = settings.get("dev_merge_pr_state_path")
+    path = str(configured or "")
+    if not path:
+        return {}
+    try:
+        records = json.loads(Path(path).read_text(encoding="utf-8")).get("merges", {})
+    except (OSError, ValueError, AttributeError):
+        logger.warning("overdue dev merge builds: the pr-state file was unread")
+        return {}
+    times: dict[str, datetime] = {}
+    for key, record in records.items() if isinstance(records, dict) else ():
+        if not isinstance(record, dict):
+            continue
+        stamp = record.get("merged_at") or record.get("mergedAt")
+        if not isinstance(stamp, str) or not stamp:
+            continue
+        try:
+            parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        times[str(key)] = parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return times
+
+
+def _merge_time(
+    repository: str,
+    subject: str,
+    commit_time: datetime,
+    pull_times: dict[str, datetime],
+) -> datetime:
+    """The pull request's merge time when one is read for the subject's ``(#n)``, else the commit time."""
+    pull = re.search(r"\(#(\d+)\)\s*$", subject)
+    if pull is None:
+        return commit_time
+    return pull_times.get(f"{repository}#{pull.group(1)}", commit_time)
+
+
 def _dev_merges(
     execution: ModuleType,
     repository: str,
@@ -1162,6 +1209,7 @@ def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | 
         repositories: dict[str, str] = {}
         merge_lists: dict[str, tuple[tuple[str, str], ...]] = {}
         composed = _composed_repositories(execution)
+        pull_times = _pull_merge_times(settings)
         unread = 0
         for repository in composed:
             try:
@@ -1174,7 +1222,8 @@ def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | 
                 continue
             clone = _repository_clone(execution, repository)
             merge_lists[repository] = tuple((m[0], m[2]) for m in merges)
-            for sha, merged_at, runtime_class, subject in merges:
+            for sha, commit_time, runtime_class, subject in merges:
+                merged_at = _merge_time(repository, subject, commit_time, pull_times)
                 subjects[sha] = subject
                 repositories[sha] = repository
                 decisions.append(
