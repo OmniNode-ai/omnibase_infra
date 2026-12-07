@@ -3,6 +3,7 @@ ticket_id: OMN-24874
 title: "item 4: the h053 scenario runs r8 and r9 pass and stay passing"
 summary: >-
   A dormant consumer whose wake failed once is woken again. The dormant-topic watch dropped a topic after one failed wake, so a command written straight to the broker (the tenant read commands of scenarios R8 and R9) waited until the runtime next booted. This change covers the cause of the hourly R9 and R8 failures at the read; AC1 to AC5 of the ticket stay open until the scenario runs read green on h053.
+delivers: [AC-REWAKE]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
