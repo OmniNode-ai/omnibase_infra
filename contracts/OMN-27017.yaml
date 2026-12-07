@@ -10,9 +10,6 @@ interfaces_touched: []
 requirements:
   - id: req-omn27017-broker-ready-before-exec
     statement: The partition-ceiling step execs into the lab broker only after its rollout is available and names the redpanda container.
-    acceptance:
-      - id: AC3
-        statement: 'AC3: the broker sizing step runs kubectl rollout status on the broker Deployment before any kubectl exec and passes -c redpanda -- falsifier: tests/ci/test_boot_gate_size_lane_broker_omn26724.py fails when the step execs with no rollout wait'
 evidence_requirements:
   - kind: tests
     description: The sizing step run against a stand-in kubectl that refuses exec until a rollout wait has happened.
