@@ -149,6 +149,9 @@ databases:
               - savings_validator_catch_signals
               - session_content
               - subagent_waste
+              - ticket_hand_edit_cursor
+              - ticket_hand_edit_open_findings
+              - ticket_hand_edit_written
               - topic_activity
               - topic_produce_windows
               - work_events
@@ -556,5 +559,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: fb6ce49253cf7a14e0b70aee9bfc79dfd7d4da5638536339089e41ff68e1e4b6
+  sha256: e85d16ed7dc16df7fa72bf20f70c2ae1abedda8c84e2688a927f0eea9b83c073
 topology_instance: local
