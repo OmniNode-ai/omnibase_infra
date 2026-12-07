@@ -569,9 +569,8 @@ _OVERDUE_MODULES = (
 _overdue_last: list[float] = []
 #: OMN-26703: the dev head as the clone holds it. The agent builds from a detached worktree,
 #: where ``@{upstream}`` names nothing and the overdue net never fired; ``origin/dev`` is a ref.
-_ROLL_EVENTS = (
-    "omnibase_infra.nodes.node_dev_roll_events_effect.runtime_dev_roll_events"
-)
+#: The agent state file the dev recreate window gate writes when it holds an ask (OMN-26703).
+_HOLD_FILE = "dev_recreate_hold_until.txt"
 _TRACKED_HEAD = "origin/dev"
 #: The repository whose checkout is the agent's own (its jobs' built shas are shas of it).
 _OWN_REPOSITORY = "omnibase_infra"
@@ -1637,11 +1636,13 @@ def _oldest_unbuilt_merge_at(
     return datetime.fromtimestamp(min(int(stamp) for stamp in stamps), tz=UTC)
 
 
-def _recreate_hold_until() -> datetime | None:
-    """The newest recreate decision's ``next_recreate_at``, when its hold has not ended."""
-    roll = sys.modules.get(_ROLL_EVENTS)
-    until: datetime | None = roll.recreate_hold_until() if roll else None
-    return until
+def _recreate_hold_until(execution: ModuleType) -> datetime | None:
+    """When the dev recreate window's newest hold ends, as the agent's window gate left it; else ``None``."""
+    try:
+        text = (Path(execution.STATE_DIR) / _HOLD_FILE).read_text(encoding="utf-8")
+        return datetime.fromisoformat(text.strip())
+    except (OSError, ValueError):
+        return None
 
 
 def record_deferred(repository: str, head: str, now: datetime) -> BaseModel | None:
@@ -1674,7 +1675,7 @@ def record_deferred(repository: str, head: str, now: datetime) -> BaseModel | No
         now,
         result="deferred",
         reason="deploy_gate",
-        earliest_start=_recreate_hold_until(),
+        earliest_start=_recreate_hold_until(execution),
         oldest_unbuilt_merge_age_s=age,
     )
 

@@ -33,7 +33,7 @@ from .test_idle_converge_omn19509 import HEAD, RUNNING
 pytestmark = pytest.mark.unit
 
 runtime_mod = load_dev_boot_guard(JOB_READING)
-roll_mod = load_dev_boot_guard(agent_mod.DEV_ROLL_EVENTS)
+HOLD_FILE = "dev_recreate_hold_until.txt"
 
 MERGED = datetime(2026, 12, 7, 2, 13, tzinfo=UTC)
 QUEUED = datetime(2026, 12, 7, 4, 0, 45, tzinfo=UTC)
@@ -52,7 +52,6 @@ def route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "agent-state").mkdir()
     runtime_mod._refs.clear()
     runtime_mod._not_routed_read.clear()
-    roll_mod._held_until[0] = None
     return sink
 
 
@@ -74,6 +73,8 @@ def test_deferral_row_names_time_earliest_start_is_the_next_recreate(
 ) -> None:
     agent = _dev_agent(tmp_path, monkeypatch)
     agent.__dict__["_recreate_gate"] = _RefusingGate()
+    # In the agent the job store lives in STATE_DIR, where the window gate leaves its hold.
+    monkeypatch.setattr(agent_mod, "STATE_DIR", Path(agent.job_store.state_dir))
 
     agent._maybe_idle_converge()
 
@@ -107,7 +108,9 @@ def _defer(monkeypatch: pytest.MonkeyPatch, merged_at: datetime, now: datetime) 
         runtime_mod, "_oldest_unbuilt_merge_at", lambda *a, **k: merged_at
     )
     runtime_mod._refs["omnimarket"] = (SHA, RUNNING)
-    roll_mod._held_until[0] = NEXT_RECREATE
+    (Path(agent_mod.STATE_DIR) / HOLD_FILE).write_text(
+        NEXT_RECREATE.isoformat(), encoding="utf-8"
+    )
     runtime_mod.record_deferred("omnimarket", SHA, now)
 
 
@@ -157,7 +160,9 @@ def test_deferral_row_names_time_an_unread_merge_age_states_no_verdict(
     _git_stub(monkeypatch)
     monkeypatch.setattr(runtime_mod, "_oldest_unbuilt_merge_at", lambda *a, **k: None)
     runtime_mod._refs["omnimarket"] = (SHA, RUNNING)
-    roll_mod._held_until[0] = NEXT_RECREATE
+    (Path(agent_mod.STATE_DIR) / HOLD_FILE).write_text(
+        NEXT_RECREATE.isoformat(), encoding="utf-8"
+    )
     runtime_mod.record_deferred("omnimarket", SHA, QUEUED)
 
     row = _rows(route, "omnimarket")[0]
