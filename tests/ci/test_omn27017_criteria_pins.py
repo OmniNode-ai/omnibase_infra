@@ -63,3 +63,17 @@ def test_pin_test_detects_a_changed_criterion() -> None:
     """Known bad: an edited AC1 line no longer hashes to the pinned value."""
     pinned = _provenance()["dod-omn27017-criteria-rebind"][0]["criterion_hash"]
     assert _hash("AC1: something else") != pinned
+
+
+def test_the_pinned_change_waits_for_the_broker_before_exec() -> None:
+    """The change these pins ride on: the sizing step waits, then execs into redpanda."""
+    workflow = (
+        CONTRACT.parents[1]
+        / ".github"
+        / "workflows"
+        / "deliver-dev-candidate-to-staging.yml"
+    ).read_text()
+    wait = workflow.index('kubectl rollout status "${BROKER}"')
+    first_exec = workflow.index('kubectl exec -n "${LAB_NAMESPACE}" "${BROKER}"')
+    assert wait < first_exec
+    assert '"${BROKER}" -c redpanda --' in workflow
