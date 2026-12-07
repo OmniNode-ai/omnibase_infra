@@ -176,10 +176,9 @@ PROOF_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "arm64-verify-runner-proo
 def test_every_arm64_verify_host_has_a_leg_in_the_proof_workflow() -> None:
     """A declared arm64 verify host must be proven individually, not as a class.
 
-    One leg per host, each pinned to the class label AND that host's label, so a
-    second host cannot sit broken behind a green check. Since OMN-19894 the legs
-    are data (ARM64_VERIFY_PROOF_LEGS_JSON), not a literal host matrix, and the
-    workflow's legs job holds them to the inventory at run time through
+    Since OMN-19894 the legs are data (ARM64_VERIFY_PROOF_LEGS_JSON), not a
+    literal host matrix, and the workflow's legs job holds them to the inventory
+    at run time through
     .github/actions/resolve-arm64-proof-legs. This asserts the wiring, and that the
     script's reading of the inventory is the compose files' own.
     """
@@ -196,12 +195,12 @@ def test_every_arm64_verify_host_has_a_leg_in_the_proof_workflow() -> None:
     config = load_runner_fleet_config(FLEET_CONFIG)
     workflow = yaml.safe_load(PROOF_WORKFLOW.read_text(encoding="utf-8"))
     jobs = workflow["jobs"]
-    proof = jobs["arm64-verify-proof"]
-    assert proof["needs"] == "legs"
-    assert proof["strategy"]["matrix"]["leg"] == (
-        "${{ fromJSON(needs.legs.outputs.legs) }}"
-    )
-    assert proof["runs-on"] == "${{ matrix.leg.runs_on }}"
+    # OMN-26942: the per-host execution job is gone (a public repository's job
+    # on the lab arm64 verify pool is refused by the public runner placement
+    # check). The legs job, on a hosted label, is what holds the legs variable to
+    # the inventory, so no job here may run on a lab runner label.
+    assert "arm64-verify-proof" not in jobs
+    assert jobs["legs"]["runs-on"] == "ubuntu-latest"
     step = next(step for step in jobs["legs"]["steps"] if step.get("id") == "legs")
     assert step["uses"] == "./.github/actions/resolve-arm64-proof-legs"
     assert step["with"] == {"legs-json": "${{ vars.ARM64_VERIFY_PROOF_LEGS_JSON }}"}

@@ -5,6 +5,21 @@ summary: The venv installer's stage sweep takes the venv reconcile lock on every
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn24568-accepted-20261205t2345z:
+      - label: AC1
+        criterion_hash: fb14e851a7ff206361352ef9defa3f207228a52473c6d577f0813c00bde6f12d
+        proposed_by: lane=dod-closeout-bind-2026-12-05T2345Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-12-05T2345Z-c0
+      - label: AC2
+        criterion_hash: 2678a88f0f6a8ca4def5fa886b871fb080b0c355321ddbf7441667a1e47930d5
+        proposed_by: lane=dod-closeout-bind-2026-12-05T2345Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-12-05T2345Z-c0
+      - label: AC4
+        criterion_hash: 1055ad7303f203ff458e5b077eb89686b464bd554b24c344ec273c4b23116534
+        proposed_by: lane=dod-closeout-bind-2026-12-05T2345Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-12-05T2345Z-c0
 requirements:
   - id: req-omn24568-sweep
     statement: The stage sweep is locked, bounded to a venv root, reports what happened, keeps the only copy of the previous packages and runs on failure too.
@@ -55,4 +70,26 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: uv run onex lab-work run --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane install-fix-6806 -- uv run pytest tests/integration/test_venv_atomic_install_stage_sweep_omn24508.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn24568-accepted-20261205t2345z
+    description: 'AC1, AC2 and AC4: the focused sweep tests for the lock, the failed removal and the refused paths pass at the head.'
+    source: manual
+    binds_ac:
+      - AC1
+      - AC2
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/scripts/test_venv_atomic_stage_sweep.py -q -n 0 --no-cov -p no:cacheprovider -k "lock or failed_removal or relative or not_a_venv"
+        cwd: .
+  - id: dod-omn24568-binding-provenance
+    description: 'AC1, AC2 and AC4: each accepted binding record carries the hash of its criterion statement and the accepted item is a test_passes check.'
+    source: manual
+    binds_ac:
+      - AC1
+      - AC2
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/ci/test_contract_omn24568_binding_provenance.py -q -n 0 --no-cov
         cwd: .

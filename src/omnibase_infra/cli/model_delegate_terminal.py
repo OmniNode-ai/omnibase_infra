@@ -22,7 +22,7 @@ from omnibase_core.models.delegation.wire import (
     ModelDelegationOutputRefusal,
 )
 from omnibase_infra.cli.model_delegate_attempt import ModelDelegateAttempt
-from omnibase_infra.cli.model_delegate_terminal_metrics import (
+from omnibase_infra.models.delegation.model_delegate_terminal_metrics import (
     ModelDelegateTerminalMetrics,
 )
 

@@ -2,15 +2,15 @@
   "corpus": {
     "contracts_by_package": {
       "omnibase_core": 21,
-      "omnibase_infra": 186
+      "omnibase_infra": 189
     },
-    "contracts_discovered": 207,
+    "contracts_discovered": 210,
     "discovery_errors": 0,
-    "distinct_subscribe_topics": 106,
-    "probe_count": 1044,
-    "registered_dispatchers": 147,
-    "registered_routes": 128,
-    "type_scoped_dispatchers": 92
+    "distinct_subscribe_topics": 107,
+    "probe_count": 1047,
+    "registered_dispatchers": 148,
+    "registered_routes": 129,
+    "type_scoped_dispatchers": 93
   },
   "exclusions": [
     {
@@ -46,10 +46,10 @@
     "omnimemory",
     "onex-change-control"
   ],
-  "generated_at_utc": "2026-12-05T04:49:43.241522+00:00",
+  "generated_at_utc": "2026-12-06T11:09:06.228883+00:00",
   "installed_package_versions": {
     "omnibase-core": "0.47.85",
-    "omnibase-infra": "0.38.93",
+    "omnibase-infra": "0.38.94",
     "omniclaude": null,
     "omniintelligence": null,
     "omnimarket": null,

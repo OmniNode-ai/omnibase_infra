@@ -5,6 +5,14 @@ summary: "The two unreachable-broker tests in the service-backed correlation sui
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn24009-ac1-accepted-20261202t0745z:
+      - label: AC1
+        criterion_hash: fe04ab90d778e73f8b7549a8978cbf436a91d97ba8b7569c50f9aee40344b1df
+        proposed_by: lane=dod-closeout-bind-2026-12-02T0745Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-02T0745Z-c3
+        accepted_at: '2026-12-02T08:16:30Z'
 requirements:
   - id: req-omn24009-lookup-independent-refusal
     statement: The unreachable-broker correlation tests get the connection error and the circuit-open refusal whatever the speed of a name lookup.
@@ -66,4 +74,22 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: onex scm pr-checks OmniNode-ai/omnibase_infra
+        cwd: .
+  - id: dod-omn24009-ac1-accepted-20261202t0745z
+    description: 'AC1: the forced-slow-lookup control tests pass at the head; they fail with the connect timeout when the broker address is set back to the unresolvable name (omnibase_infra 5915).'
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: env RUN_HEAVY_TESTS=1 KAFKA_BOOTSTRAP_SERVERS=localhost:1 uv run pytest tests/integration/correlation/test_correlation_propagation_heavy.py -q -k slow_name_lookup -n 0 --no-cov
+        cwd: .
+  - id: dod-omn24009-ac1-binding-provenance
+    description: 'AC1: the accepted binding record carries the hash of the AC1 criterion statement and the accepted item is a test_passes check bound to AC1'
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/ci/test_contract_omn24009_ac1_binding.py -q -n 0 --no-cov
         cwd: .

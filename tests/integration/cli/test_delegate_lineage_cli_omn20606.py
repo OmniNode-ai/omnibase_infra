@@ -94,6 +94,8 @@ def _dispatch(tmp_path: Path, *extra: str) -> tuple[Result, Path]:
             "inmemory",
             "--locus",
             "in-process",
+            # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+            "--verbose",
             "--state-root",
             str(state_root),
             "--emit-socket",
