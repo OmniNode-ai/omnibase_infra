@@ -184,7 +184,7 @@ class LazyStartFrontDoor:
             asyncio.shield(self._wake_of(name)), timeout=self._policy.budget_seconds
         )
 
-    async def wake_for_topic(self, topic: str) -> None:
+    async def wake_for_topic(self, topic: str) -> bool:
         """Wake every dormant consumer of ``topic``, before a message is published to it.
 
         Returns at once when no dormant consumer is left. Wakes every dormant
@@ -194,7 +194,9 @@ class LazyStartFrontDoor:
         topic whose consumer is still starting). A wake that fails, or does not
         finish inside the policy's budget, fails that contract only (OMN-21753):
         it is logged with the contract's name and kept in ``wake_failures``, and
-        this returns so the publish goes on. The start itself has already rolled
+        this returns so the publish goes on. Returns False when any of those
+        wakes failed, so a caller that can try again (the dormant-topic watch)
+        knows the consumer is still not serving. The start itself has already rolled
         the contract back; a later message wakes it again.
         """
         pending = [
@@ -203,11 +205,16 @@ class LazyStartFrontDoor:
             if name in self._dormant and name not in self._serving
         ]
         if not pending:
-            return
-        await asyncio.gather(*(self._wake_for_message(name, topic) for name in pending))
+            return True
+        woke = await asyncio.gather(
+            *(self._wake_for_message(name, topic) for name in pending)
+        )
+        return all(woke)
 
-    async def _wake_for_message(self, name: str, topic: str) -> None:
+    async def _wake_for_message(self, name: str, topic: str) -> bool:
         """Wait, inside the policy's budget, for one dormant consumer's wake.
+
+        Returns False when the wake failed.
 
         Every consumer of the topic waits at once, so the message is held for the
         slowest wake or one budget, never the sum of them (OMN-26316): the runtime's
@@ -229,6 +236,8 @@ class LazyStartFrontDoor:
                 name,
                 topic,
             )
+            return False
+        return True
 
     def _wake_of(self, name: str) -> asyncio.Task[None]:
         """The one in-flight wake of ``name``'s closure; a failed wake is replaced."""

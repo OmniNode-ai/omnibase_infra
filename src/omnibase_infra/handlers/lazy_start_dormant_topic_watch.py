@@ -14,9 +14,11 @@ there, whose own subscription then takes the topic over.
 
 A topic the broker does not hold cannot be read, so a message to it (the broker
 creates it on the write, or refuses the write) is not watched; the count is logged.
-A topic whose wake failed is not watched again in this process: the wake is logged
-with the contract's name, and the next request through the ingress or the publish
-gate wakes it again.
+A topic whose wake failed is watched again: the wake is logged with the contract's
+name, the watch reads the same record again after a backoff and wakes the consumer
+again, so a client that writes straight to the broker is not left unanswered until
+the runtime next boots. The next request through the ingress or the publish gate
+wakes it too.
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ class LazyStartDormantTopicWatch:
     async def watch(
         self,
         topics: Collection[str],
-        on_first_record: Callable[[str], Awaitable[None]],
+        on_first_record: Callable[[str], Awaitable[bool | None]],
         request_chunk: int,
     ) -> Callable[[], Awaitable[None]]:
         """Call ``on_first_record(topic)`` once, on the first record after now.
@@ -124,8 +126,8 @@ class LazyStartDormantTopicWatch:
             len(logical_of),
         )
 
-        async def on_first_physical_record(physical: str) -> None:
-            await on_first_record(logical_of[physical])
+        async def on_first_physical_record(physical: str) -> bool | None:
+            return await on_first_record(logical_of[physical])
 
         task = asyncio.create_task(
             watch_for_first_records(
