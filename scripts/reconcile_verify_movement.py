@@ -113,6 +113,21 @@ class Verdict:
         return self.name in ("MOVED", "ALREADY_AT_TARGET")
 
 
+_BUILD_HASH_RE = re.compile(r"[0-9a-fA-F]{7,}")
+
+
+def same_build(left: str, right: str) -> bool:
+    """Compare exact values or equivalent Git abbreviations in +g local segments."""
+    left_version, _, left_hash = left.partition("+g")
+    right_version, _, right_hash = right.partition("+g")
+    return left == right or bool(
+        left_version == right_version
+        and _BUILD_HASH_RE.fullmatch(left_hash)
+        and _BUILD_HASH_RE.fullmatch(right_hash)
+        and (left_hash.startswith(right_hash) or right_hash.startswith(left_hash))
+    )
+
+
 def verdict(before: str | None, after: str | None, target: str | None) -> Verdict:
     """Judge one surface by content alone.
 
@@ -130,13 +145,13 @@ def verdict(before: str | None, after: str | None, target: str | None) -> Verdic
             "INDETERMINATE",
             "no target to compare against; a surface with no target cannot be attested",
         )
-    if after != target:
+    if not same_build(after, target):
         return Verdict(
             "DID_NOT_MOVE",
             f"observed {after} but target is {target}"
             + (f" (unchanged from {before})" if before == after else ""),
         )
-    if before == after:
+    if before is not None and same_build(before, after):
         return Verdict("ALREADY_AT_TARGET", f"already at {target}")
     return Verdict("MOVED", f"{before or '<absent>'} -> {after}")
 
@@ -145,22 +160,6 @@ def verdict(before: str | None, after: str | None, target: str | None) -> Verdic
 # Venv observations -- no interpreter start
 # --------------------------------------------------------------------------- #
 _DIST_INFO_RE = re.compile(r"^(?P<name>.+?)-(?P<version>[^-]+)\.dist-info$")
-
-
-def resolve_site_packages(venv: Path) -> Path | None:
-    """Locate ``site-packages`` under a venv root without running its python.
-
-    Returns ``None`` rather than raising: an absent venv is a state the caller
-    has to report on, not an exception to unwind through.
-    """
-    lib = Path(venv) / "lib"
-    if not lib.is_dir():
-        return None
-    for child in sorted(lib.iterdir()):
-        candidate = child / "site-packages"
-        if candidate.is_dir():
-            return candidate
-    return None
 
 
 def _dist_info_dir(site_packages: Path, dist: str) -> Path | None:
@@ -232,16 +231,6 @@ def _git(clone: Path, *args: str) -> tuple[int, str]:
     except (OSError, subprocess.SubprocessError) as exc:  # pragma: no cover - env
         return 1, str(exc)
     return proc.returncode, (proc.stdout or proc.stderr).strip()
-
-
-def observe_clone_head(clone: Path) -> str | None:
-    code, out = _git(clone, "rev-parse", "HEAD")
-    return out if code == 0 and out else None
-
-
-def observe_clone_target(clone: Path, ref: str) -> str | None:
-    code, out = _git(clone, "rev-parse", ref)
-    return out if code == 0 and out else None
 
 
 def observe_clone_health(clone: Path) -> CloneHealth:

@@ -28,8 +28,10 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/nodes/node_registration_orchestrator/test_liveness_expiry_applied.py -k liveness_expired_applied -q -n 0
+        cwd: .
       - check_type: command
         check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/services/service_timeout_emitter.py?ref=947331cac0371cc4544cbafc9758c395a6dba96b --jq .content | base64 -d | grep -qF 'EnumRegistrationState.LIVENESS_EXPIRED.value'
+        cwd: .
     binds_ac:
       - AC1
   - id: dod-liveness-expiry-ac2
@@ -38,6 +40,7 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/integration/timeouts/test_liveness_expiry_applied_integration.py -q -n 0
+        cwd: .
     binds_ac:
       - AC2
   - id: dod-liveness-expiry-backlog
@@ -46,5 +49,36 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/integration/timeouts/test_liveness_expiry_applied_integration.py tests/unit/projectors/test_projection_reader_registration.py -k "stamped_before or carrying_a_marker" -q -n 0
+        cwd: .
     binds_ac:
       - AC1
+  - id: dod-omn21028-ac1-accepted-20261204t0745z
+    description: 'AC1: an active registration past its liveness deadline is moved to liveness_expired by the existing timeout path. Fails with the product changes of omnibase_infra#4890 reverted.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/nodes/node_registration_orchestrator/test_liveness_expiry_applied.py -k liveness_expired_applied -q -n 0
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn21028-ac2-accepted-20261204t0745z
+    description: 'AC2: in one tick the row that heartbeated before its deadline stays active while the lapsed row is expired. Fails with the product changes of omnibase_infra#4890 reverted.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/timeouts/test_liveness_expiry_applied_integration.py -q -n 0
+        cwd: .
+    binds_ac:
+      - AC2
+context:
+  ac_binding_provenance:
+    dod-omn21028-ac1-accepted-20261204t0745z:
+      - label: AC1
+        criterion_hash: 6610cdc87dc8a8afb78c59a15820261858678829bf9056589237aef463aac5c1
+        proposed_by: lane=dod-closeout-bind-2026-12-04T0745Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-04T0745Z-c3
+    dod-omn21028-ac2-accepted-20261204t0745z:
+      - label: AC2
+        criterion_hash: 7a8a54b7aa1e2c1e12b60b5de60eef3dd0198ccdda47cfd324f738b1b2527161
+        proposed_by: lane=dod-closeout-bind-2026-12-04T0745Z-c3
+        accepted_by: lane=dod-closeout-accept-2026-12-04T0745Z-c3

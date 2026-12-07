@@ -25,7 +25,9 @@ FAILURE_CLASS_STRING = (
 
 
 def _help_text() -> str:
-    result = CliRunner().invoke(delegate_command, ["--help"])
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): the budget notes moved
+    # behind --help-all.
+    result = CliRunner().invoke(delegate_command, ["--help-all"])
     assert result.exit_code == 0, result.output
     # click wraps help to the terminal width: compare on whitespace-normalised text
     return " ".join(result.output.split())

@@ -101,7 +101,8 @@ class TestTheCriteriaFlagIsReachableAndChecked:
 
     def test_the_flags_exist_and_are_documented(self) -> None:
         """A flag nobody can discover is a flag nobody uses."""
-        help_text = str(_invoke(["--help"]).output)
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): `onex delegate --help` is short customer help; every option is listed by --help-all.
+        help_text = str(_invoke(["--help-all"]).output)
         for flag in (
             "--criteria",
             "--criteria-mode",
@@ -182,5 +183,17 @@ class TestTheFallbackIsAnnouncedInHelp:
         """
         authority = wiring_authority().model_copy(update={"fallback": "summarization"})
         install_stand_in_registry(monkeypatch, authority)
-        help_text = " ".join(str(_invoke(["--help"]).output).split())
-        assert "selection_fallback (summarization)" in help_text
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, fixer f1 item 4): help is
+        # printed from the options' own words and never reads the contract, so
+        # the fallback is checked where the run reads it: the same loader and
+        # resolver the command calls before dispatch, on an unclaimed prompt.
+        from omnibase_infra.cli.task_class_registry import (
+            load_task_class_authority,
+            resolve_task_class,
+        )
+
+        assert _invoke(["--help-all"]).exit_code == 0
+        resolved = resolve_task_class(
+            load_task_class_authority(), "hello", explicit=None
+        )
+        assert resolved.task_type == "summarization"

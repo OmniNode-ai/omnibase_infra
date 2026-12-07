@@ -134,12 +134,16 @@ jobs:
     # Requiring arch-amd64 keeps the publisher on the LAN amd64 pools.
     # If an off-LAN runner ever gains arch-amd64, this pin needs a dedicated
     # LAN label instead.
+    # OMNI_RUNNER_SELECTOR_V1 is retained for private caller events; a public
+    # repository runs hosted (RULING 2026-10-16T07:07:09Z, OMN-26943).
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_RUNTIME_REBUILD_RUNS_ON_JSON || '["self-hosted","omnibase-ci","arch-amd64"]')
+        github.event.repository.private && (
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.full_name != github.repository)
+          && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
+          || fromJSON(vars.OMNI_RUNTIME_REBUILD_RUNS_ON_JSON || '["self-hosted","omnibase-ci","arch-amd64"]')
+        ) || fromJSON('["ubuntu-latest"]')
       }}
     # Matches the omnibase_infra trigger's own ceiling and for the same measured
     # reason (OMN-18200 AC3): the shared CI env is bimodal, and a cold build
@@ -368,7 +372,12 @@ jobs:
     # reasons above for the host label hold unchanged; dev-202's is host-202.
     # An empty output fails fromJSON, so the job cannot start on a guessed
     # runner.
-    runs-on: ${{ fromJSON(needs.trigger-rebuild.outputs.verify_runs_on) }}
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(needs.trigger-rebuild.outputs.verify_runs_on)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     # 25-minute convergence wait plus a tail for the probe, the emit and the
     # upload. A job killed by timeout uploads NO receipt, which is the one
     # outcome worse than a failing one.
@@ -788,8 +797,7 @@ jobs:
   deliver-sibling-candidate:
     name: Announce the merged revision for delivery to staging
     needs: [trigger-rebuild, verify-sibling-converged]
-    runs-on: >-
-      ${{ fromJSON(vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Check the announcement credentials are configured

@@ -883,6 +883,38 @@ hosted_runner_allowlist:
     reason: "OMN-22867: a scheduled, dispatched and reusable workflow that touches no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so every job is pinned to a literal GitHub-hosted label."
   - path: .github/workflows/compose-config-lint.yml
     reason: "OMN-22867: a static gate that touches no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so every job is pinned to a literal GitHub-hosted label."
+  - path: .github/workflows/omni-standards-compliance.yml
+    reason: "OMN-22867: the jobs ci-naming-convention, handler-contract-compliance, omni-standards-gate, type-safety and type-union-check are static gates that touch no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label."
+  - path: .github/workflows/auto-merge.yml
+    reason: "OMN-22867: the job(s) auto-merge touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/auto-tag-on-merge.yml
+    reason: "OMN-22867: the job(s) auto-tag touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/docker-build.yml
+    reason: "OMN-22867: the job(s) build-summary, dockerfile-pin-check, domain-adapter-proof, image-analysis, security-scan touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/hostile-reviewer.yml
+    reason: "OMN-22867: the job(s) hostile-review-gate, hostile-review-thread-gate touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/lane-census-parity.yml
+    reason: "OMN-22867: the job(s) lab-overlay-tests touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/lane-census-staleness.yml
+    reason: "OMN-22867: the job(s) lane-census-staleness touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/nightly-integration.yml
+    reason: "OMN-22867: the job(s) notify-on-failure touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/probe-placement-drift-reusable.yml
+    reason: "OMN-22867: the job(s) drift touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/product-readiness-shadow.yml
+    reason: "OMN-22867: the job(s) lint-shadow, reason-graph, tests-shadow, typecheck-shadow touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/release.yml
+    reason: "OMN-22867: the job(s) post-release-checks, post-release-dev-bump, release, sync-main, trigger-runtime-rebuild touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/release-train-nightly.yml
+    reason: "OMN-22867: the job(s) cut, decide touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/runner-image-build-smoke.yml
+    reason: "OMN-22867: the job(s) runner-image-multiarch-smoke touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/runtime-rebuild-trigger.yml
+    reason: "OMN-22867: the job(s) rerun-refused-deliveries touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/runtime-rebuild-trigger-reusable.yml
+    reason: "OMN-22867: the job(s) deliver-sibling-candidate touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
+  - path: .github/workflows/sibling-lock-refresh.yml
+    reason: "OMN-22867: the job(s) refresh touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
   - path: .github/workflows/delegation-consumer-kwarg-parity.yml
     reason: "OMN-22867: a static gate that touches no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so every job is pinned to a literal GitHub-hosted label."
   - path: .github/workflows/dispatch-parity-gate.yml
@@ -900,7 +932,9 @@ hosted_runner_allowlist:
   - path: .github/workflows/shellcheck-gate.yml
     reason: "OMN-22867: a static gate that touches no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so every job is pinned to a literal GitHub-hosted label."
   - path: .github/workflows/shared-env-runner-parity.yml
-    reason: "OMN-16555: the hosted half of the shared-env two-runner-class parity gate must be pinned to a literal ubuntu-latest -- routing it through OMNI_RUNNER_SELECTOR_V1 would let a var change move it back onto the fleet and void the ephemeral-runner proof. Its self-hosted half does use the standard selector."
+    reason: "OMN-16555: the hosted half of the shared-env two-runner-class parity gate must be pinned to a literal ubuntu-latest -- routing it through OMNI_RUNNER_SELECTOR_V1 would let a var change move it back onto the fleet and void the ephemeral-runner proof. Its self-hosted half was removed by OMN-26942."
+  - path: .github/workflows/arm64-verify-runner-proof.yml
+    reason: "OMN-26942: the inventory check reads this repository's files and one variable and reaches no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so the job is pinned to a literal GitHub-hosted label."
   - path: .github/workflows/runner-pool-spread.yml
     reason: "OMN-19895: the hourly runner-pool single-host-of-fate probe must not share fate with the self-hosted fleet it watches -- the same isolation rationale as runner-fleet-canary.yml above. Routing it through OMNI_RUNNER_SELECTOR_V1 could place it on the very fleet it is checking for single-host concentration, silencing the probe exactly when the fleet is unhealthy."
   - path: .github/workflows/nightly-tests.yml
@@ -977,6 +1011,18 @@ hosted_runner_allowlist:
     reason: "OMN-23241: a workflow that reads no lab service on a read of its steps. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so every job is pinned to a literal GitHub-hosted label."
   - path: .github/workflows/runner-routing-audit.yml
     reason: "OMN-23241: a workflow that reads no lab service on a read of its steps. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so every job is pinned to a literal GitHub-hosted label."
+  - path: .github/workflows/delegation-health-reusable.yml
+    reason: "OMN-26945: the job(s) delegation-health touch no lab service (GitHub API, registry, checked-out tree or a container started on the runner only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label."
+  - path: .github/workflows/dev-baseline-publisher.yml
+    reason: "OMN-26945: the job(s) publish-baseline touch no lab service (GitHub API, registry, checked-out tree or a container started on the runner only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label."
+  - path: .github/workflows/evidence-autoclose-sweep.yml
+    reason: "OMN-26945: the job(s) evidence-autoclose-sweep touch no lab service (GitHub API, registry, checked-out tree or a container started on the runner only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label."
+  - path: .github/workflows/lab-proof-receipt.yml
+    reason: "OMN-26945: the job(s) post touch no lab service (GitHub API, registry, checked-out tree or a container started on the runner only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label."
+  - path: .github/workflows/reusable-runtime-boot.yml
+    reason: "OMN-26945: the job(s) boot, boot-catalog-local touch no lab service (GitHub API, registry, checked-out tree or a container started on the runner only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label."
+  - path: .github/workflows/runner-disk-preflight.yml
+    reason: "OMN-26945: the job(s) runner-disk-preflight touch no lab service (GitHub API, registry, checked-out tree or a container started on the runner only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label."
 # OMN-18031 — per-run routing thresholds for the hosted `route` job.
 #
 # The route job (scripts/ci/runner_route_decision.py) decides, once per run,
@@ -1346,9 +1392,8 @@ route:
         - Stale TODO Gate
         - Subscribe Wiring Health
         - Topic Drift Check
-        - Topic Enum Drift Check
+        - Topic Gates
         - Topic Naming Baseline One-way (OMN-19677) / anti-growth-baseline
-        - Topic Naming Lint
         - Trivyignore Expiry Check (OMN-16229)
         - Type Safety Validation
         - URL Authority Gate

@@ -1,0 +1,44 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26893
+title: "h051 merge-queue runners keep the uv cache on a disk-backed volume, off the memory-charged tmpfs"
+summary: >-
+  The h051 merge-queue runners kept UV_CACHE_DIR inside the tmpfs job workspace, which counts against the 10 GiB container memory limit. The declaration now puts the uv cache on a per-runner named volume on disk; mem_limit and the per-job TMPDIR reap are unchanged.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26893-uv-cache-on-disk
+    statement: >-
+      The uv cache of each h051 merge-queue runner is on a disk-backed named volume, not in a tmpfs.
+    acceptance:
+      - id: AC3
+        statement: >-
+          AC3: UV_CACHE_DIR of every hp051-ci-mq-runner service is a per-runner named volume outside every tmpfs mount, with mem_limit still 10g -- falsifier: a test of the compose declaration that fails when the cache path lies in or under a tmpfs target
+evidence_requirements:
+  - kind: tests
+    description: >-
+      The compose declaration test passes with the volume and fails with UV_CACHE_DIR under the tmpfs workspace.
+    command: uv run --frozen pytest tests/ci/test_ci_mq_pool_omn22123.py -q -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26893-ac3-uv-cache-disk-volume
+    description: >-
+      The test reads the h051 merge-queue compose and requires UV_CACHE_DIR to be a named volume outside every tmpfs target; at the merge base, where the cache sits under the tmpfs workspace, it fails.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ci_mq_pool_omn22123.py -q -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC3]
+  - id: dod-omn26893-ac3-deploy-compose-uv-cache
+    description: >-
+      Docker renders the h051 merge-queue compose without interpolation and the output names the per-runner uv cache volume; at the merge base, where the cache sits in the tmpfs workspace, the grep finds nothing.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config --no-interpolate | grep -q hp051-ci-mq-runner-1-uv-cache
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC3]

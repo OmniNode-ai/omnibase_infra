@@ -20,17 +20,23 @@ THE RULE
 --------
 An idle build is refused when the newest terminal dev job ended ``failed``, recorded the
 infra commit it built (the same read as ``runtime_post_failure_converge``), that commit is
-the dev head the build would stage, and its error names one of the verdict classes in
+the dev head the build would stage, every sibling tip the failed build staged is still the
+tip now (see below), and its error names one of the verdict classes in
 :class:`EnumFailedHeadVerdictClass` (``[runtime_degraded]``, ``[http_error]``,
 ``[probe_unreachable]``, ``BOOT FAILED``, ``compose up timed out``). A newer head is a
 different head, so it is built. A failure with no recorded class, no recorded source or a
 passed job after it refuses nothing. A request a lane or the operator signed never reaches
 this rule: only ``agent/idle-restore`` and ``agent/idle-converge`` do.
 
-Idle converge of omnimarket is judged by the infra head too, because the image is always
-built from the infra tracking ref; the job record keeps no omnimarket ref, so a failure an
-omnimarket move would fix is not told apart and waits for the next infra head or a signed
-request.
+The overdue dev merge build (``agent/overdue-dev-merge-build``) is gated by the same rule: on
+2026-12-03 it rebuilt omnibase_infra 827468d2 three times (jobs 0be463c3, 72a2e408, 1479766c)
+because the overdue decision waits only for a failed job accepted after the merge. It reaches
+the rule from ``runtime_deploy_job_reading._request_overdue_builds`` before it sends a request.
+
+A head is judged by the infra head plus the omnimarket tip the failed build staged: the job
+record keeps the sibling commits of its build (``sibling_refs``), so an omnimarket move the
+build did not carry is a different head and is built. A record with no sibling refs (written
+before the agent kept them) or a tip that is unread counts as the same head.
 
 ONE LEDGER ROW PER HEAD, AND HOW IT SURVIVES A RESTART
 ------------------------------------------------------
@@ -68,9 +74,20 @@ from omnibase_infra.protocols.protocol_post_failure_host import (
 
 logger = logging.getLogger(__name__)
 
-#: The ``requested_by`` of the two idle builds (``idle_converge.IDLE_RESTORE_REQUESTER`` and
-#: ``IDLE_CONVERGE_REQUESTER``); the agent's tests hold the two spellings together.
-IDLE_REQUESTERS: Final = frozenset({"agent/idle-restore", "agent/idle-converge"})
+#: The ``requested_by`` of the idle builds (``idle_converge.IDLE_RESTORE_REQUESTER``,
+#: ``IDLE_CONVERGE_REQUESTER`` and ``IDLE_CONVERGE_RELEASED_REQUESTER``); the agent's tests hold the spellings together.
+IDLE_REQUESTERS: Final = frozenset(
+    {"agent/idle-restore", "agent/idle-converge", "agent/idle-converge-released"}
+)
+
+#: The ``requested_by`` of the overdue dev merge build (``coalesce.OVERDUE_BUILD_REQUESTER``).
+OVERDUE_REQUESTER: Final = "agent/overdue-dev-merge-build"
+
+#: Every requester this rule gates; a request a lane or the operator signed is none of them.
+GATED_REQUESTERS: Final = IDLE_REQUESTERS.union({OVERDUE_REQUESTER})
+
+#: The siblings whose staged tip is part of a head's identity.
+SIBLING_REPOSITORIES: Final = ("omnimarket",)
 
 #: The repository whose dev head every idle build stages at the tracking ref.
 INFRA_REPOSITORY: Final = "omnibase_infra"
@@ -101,8 +118,27 @@ def verdict_class(errors: tuple[str, ...]) -> EnumFailedHeadVerdictClass | None:
     )
 
 
-def refusal(state_dir: Path, head: str) -> ModelFailedHeadRefusal | None:
-    """Why an idle build of ``head`` is refused, read from the job records, or ``None``."""
+def _siblings_moved(job: ModelJobRecord, read_tip: Callable[[str], str | None]) -> bool:
+    """Whether a sibling tip now differs from the one ``job`` staged; unrecorded or unread is not.
+
+    A tip is read only for a sibling the job recorded.
+    """
+    for repository in SIBLING_REPOSITORIES:
+        recorded = job.sibling_refs.get(repository)
+        tip = read_tip(repository) if recorded is not None else None
+        if recorded is not None and tip and not same_revision(tip, recorded):
+            return True
+    return False
+
+
+def refusal(
+    state_dir: Path, head: str, read_tip: Callable[[str], str | None] | None = None
+) -> ModelFailedHeadRefusal | None:
+    """Why a build of ``head`` is refused, read from the job records, or ``None``.
+
+    ``read_tip`` reads a sibling's tip now; one that differs from what the failed job
+    staged makes the head a different one.
+    """
     job: ModelJobRecord | None = latest_terminal_dev_job(state_dir)
     failed = failed_dev_job(job)
     source = failed.sources.get(INFRA_REPOSITORY) if failed is not None else None
@@ -112,6 +148,7 @@ def refusal(state_dir: Path, head: str) -> ModelFailedHeadRefusal | None:
         or source is None
         or found is None
         or not same_revision(head, source)
+        or _siblings_moved(job, read_tip or (lambda repository: None))
     ):
         return None
     return ModelFailedHeadRefusal(
@@ -120,7 +157,7 @@ def refusal(state_dir: Path, head: str) -> ModelFailedHeadRefusal | None:
 
 
 class FailedHeadGate:
-    """The rule's place in the agent's two idle build paths.
+    """The rule's place in the agent's two idle build paths and the overdue build.
 
     Holds only the host, the ledger writer and the heads already logged; the need comes
     from the job records, so a restart of the agent loses nothing it needs.
@@ -136,14 +173,14 @@ class FailedHeadGate:
         self._logged: set[str] = set()
 
     def refuses(self, cmd: ProtocolCommand) -> bool:
-        """Whether the idle build ``cmd`` is refused; writes the head's one ledger row."""
-        if cmd.requested_by not in IDLE_REQUESTERS:
+        """Whether the build ``cmd`` is refused; writes the head's one ledger row."""
+        if cmd.requested_by not in GATED_REQUESTERS:
             return False
         host = self._host
         head = host._idle_read_head_ref(INFRA_REPOSITORY)
         if head is None:
             return False
-        found = refusal(host.job_store.state_dir, head)
+        found = refusal(host.job_store.state_dir, head, host._idle_read_head_ref)
         if found is None:
             return False
         self._record(found, host._idle_converge_now())

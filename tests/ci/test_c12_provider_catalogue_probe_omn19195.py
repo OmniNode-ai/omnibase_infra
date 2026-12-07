@@ -495,7 +495,7 @@ def test_the_workflow_cannot_soften_its_verdict() -> None:
     assert "|| true" not in text
     # OMN-19894: beside the resolved lane's docker daemon, as that lane's
     # overlay entry declares it; never a host label written here.
-    assert "runs-on: ${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}" in text
+    assert "fromJSON(needs.resolve-lane.outputs.docker_runs_on)" in text
     assert "host-201" not in text
     # No pull_request trigger: a path-scoped PR job sits in neither required
     # surface and the advisory-job gate refuses it (the C11 finding).
