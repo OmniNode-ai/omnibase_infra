@@ -65,7 +65,12 @@ class HandlerC11NegativePaths:
                 error_message=run.failure or detail or f"probe exit {run.returncode}",
             )
         detail = str(run.record.get("detail", ""))
-        failures = tuple(str(item) for item in run.record.get("failures", []) or [])
+        raw_failures = run.record.get("failures")
+        failures = (
+            tuple(str(item) for item in raw_failures)
+            if isinstance(raw_failures, list)
+            else ()
+        )
         return ModelC11NegativePathsResult(
             success=run.passed,
             outcome="pass" if run.passed else "fail",
