@@ -1,0 +1,36 @@
+schema_version: 1.0.0
+ticket_id: OMN-26905
+title: The dev runtime attaches the overlay store projection at boot, so a settings-store write after a restart is answered
+summary: >-
+  The dev main boot priority list in contracts/services/runtime_policy.contract.yaml now names projection_overlay_store, and docker/runtime-policy.env is rendered from it. The boot subscription split deferred the projection to first request, and a settings-store write sent after the 03:10Z dev restart on 2026-12-07 woke it only after the setter's reply window had closed.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26905-overlay-store-boot-priority
+    statement: The dev main runtime attaches the overlay store projection at boot, ahead of the demand deferral.
+    acceptance:
+      - id: AC1
+        statement: "AC1: with the real dev main boot policy the boot split attaches projection_overlay_store at boot, and the policy and rendered env name it -- falsifier: uv run pytest on the new test at the merge base exits 0, or at the fix head exits non-zero"
+evidence_requirements:
+  - kind: tests
+    description: The overlay store boot priority test.
+    command: uv run --frozen pytest tests/unit/runtime/test_omn26905_overlay_store_boot_priority.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26905-ac1-boot-split-selects-overlay-store
+    description: >-
+      With the real dev main boot policy the boot split attaches projection_overlay_store at boot and the policy and rendered env name it; the new test fails at the merge base, where it is not on the list.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_omn26905_overlay_store_boot_priority.py -q -p no:cacheprovider
+        cwd: .
+      - check_type: command
+        check_value: grep -qE '^DEV_RUNTIME_MAIN_BOOT_PRIORITY_CONTRACTS=.*,projection_overlay_store$' docker/runtime-policy.env
+        cwd: .
