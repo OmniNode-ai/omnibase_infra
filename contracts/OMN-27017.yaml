@@ -35,13 +35,13 @@ dod_evidence:
       - label: AC1
         criterion_hash: d8e8a92bfd7321e7d3b0f2cb9aa5aae897f58c1ef179b0e3deae2fb680aa790d
         proposed_by: lane=q-rebind6577-1940c
-        accepted_by: lane=q-rebind6577-1940c
-        accepted_at: '2026-12-07T19:55:00Z'
+        accepted_by: lane=landing-L57807-33a891
+        accepted_at: '2026-12-07T20:04:00Z'
       - label: AC2
         criterion_hash: 340097d30bfae6d0ccac86954aaa51dcada146e84a69c07023a07a32f702617b
         proposed_by: lane=q-rebind6577-1940c
-        accepted_by: lane=q-rebind6577-1940c
-        accepted_at: '2026-12-07T19:55:00Z'
+        accepted_by: lane=landing-L57807-33a891
+        accepted_at: '2026-12-07T20:04:00Z'
     supersedes_ac_binding:
       - item: dod-omn27017-broker-ready-before-exec
         label: AC3
