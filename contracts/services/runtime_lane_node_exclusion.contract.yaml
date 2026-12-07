@@ -248,10 +248,12 @@ profiles:
       - id: C11
         nodes:
           - node_c11_delegation_legs_effect
+          - node_c11_negative_paths_effect
           - node_workflow_gateway_effect
         topics: []
       - id: C12
         nodes:
+          - node_c12_provider_catalogue_effect
           - node_inference_credentials
         topics: []
       - id: C13
@@ -398,6 +400,8 @@ profiles:
       - node_branch_prune_effect
       - node_bus_login_exposure_scheduled_effect
       - node_c11_delegation_legs_effect
+      - node_c11_negative_paths_effect
+      - node_c12_provider_catalogue_effect
       - node_c16_pinned_backend_effect
       - node_c16_receipt_identity_effect
       - node_c32_probe_scheduled_effect

@@ -297,6 +297,38 @@
       "package": "omnibase_infra",
       "type_scoped": true
     },
+    "dispatcher.auto.node_c11_negative_paths_effect.HandlerC11NegativePaths.c11_negative_paths_check_2ac531d3": {
+      "category": "command",
+      "contract_name": "node_c11_negative_paths_effect",
+      "event_model_module": "omnibase_infra.models.model_c11_negative_paths_request",
+      "event_model_name": "ModelC11NegativePathsRequest",
+      "handler_id": "dispatcher.auto.node_c11_negative_paths_effect.HandlerC11NegativePaths.c11_negative_paths_check_2ac531d3",
+      "handler_module": "omnibase_infra.handlers.handler_c11_negative_paths",
+      "handler_name": "HandlerC11NegativePaths",
+      "message_types": [
+        "ModelC11NegativePathsRequest",
+        "${topic:contract:platform.CMD_C11_NEGATIVE_PATHS_CHECK_V1}",
+        "platform.c11-negative-paths-check"
+      ],
+      "package": "omnibase_infra",
+      "type_scoped": true
+    },
+    "dispatcher.auto.node_c12_provider_catalogue_effect.HandlerC12ProviderCatalogue.c12_provider_catalogue_check_d81625ce": {
+      "category": "command",
+      "contract_name": "node_c12_provider_catalogue_effect",
+      "event_model_module": "omnibase_infra.models.model_c12_provider_catalogue_request",
+      "event_model_name": "ModelC12ProviderCatalogueRequest",
+      "handler_id": "dispatcher.auto.node_c12_provider_catalogue_effect.HandlerC12ProviderCatalogue.c12_provider_catalogue_check_d81625ce",
+      "handler_module": "omnibase_infra.handlers.handler_c12_provider_catalogue",
+      "handler_name": "HandlerC12ProviderCatalogue",
+      "message_types": [
+        "ModelC12ProviderCatalogueRequest",
+        "${topic:contract:platform.CMD_C12_PROVIDER_CATALOGUE_CHECK_V1}",
+        "platform.c12-provider-catalogue-check"
+      ],
+      "package": "omnibase_infra",
+      "type_scoped": true
+    },
     "dispatcher.auto.node_c16_pinned_backend_effect.HandlerC16PinnedBackend.c16_pinned_backend_check_b2266919": {
       "category": "command",
       "contract_name": "node_c16_pinned_backend_effect",
@@ -3763,15 +3795,15 @@
     "corpus": {
       "contracts_by_package": {
         "omnibase_core": 21,
-        "omnibase_infra": 189
+        "omnibase_infra": 191
       },
-      "contracts_discovered": 210,
+      "contracts_discovered": 212,
       "discovery_errors": 0,
-      "distinct_subscribe_topics": 107,
-      "probe_count": 1047,
-      "registered_dispatchers": 148,
-      "registered_routes": 129,
-      "type_scoped_dispatchers": 93
+      "distinct_subscribe_topics": 109,
+      "probe_count": 1053,
+      "registered_dispatchers": 150,
+      "registered_routes": 131,
+      "type_scoped_dispatchers": 95
     },
     "duplicate_winners": [],
     "epic": "OMN-12525",
@@ -3817,10 +3849,10 @@
       "onex-change-control"
     ],
     "fixture_version": "v2",
-    "generated_at_utc": "2026-12-06T11:09:06.228883+00:00",
+    "generated_at_utc": "2026-12-07T21:44:21.893733+00:00",
     "installed_package_versions": {
-      "omnibase-core": "0.47.85",
-      "omnibase-infra": "0.38.94",
+      "omnibase-core": "0.47.90",
+      "omnibase-infra": "0.38.97",
       "omniclaude": null,
       "omniintelligence": null,
       "omnimarket": null,
@@ -4449,6 +4481,36 @@
         "status": "no_dispatcher"
       },
       "topic": "${topic:contract:platform.CMD_C11_DELEGATION_LEGS_CHECK_V1}"
+    },
+    "P1a::${topic:contract:platform.CMD_C11_NEGATIVE_PATHS_CHECK_V1}": {
+      "family": "P1_topic_event_type_matrix",
+      "input": {
+        "event_type": "platform.c11-negative-paths-check",
+        "payload": "_DictPayload"
+      },
+      "selection": {
+        "dispatcher_ids": [],
+        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_PLATFORM_V1}",
+        "message_category": "command",
+        "message_type": "platform.c11-negative-paths-check",
+        "status": "no_dispatcher"
+      },
+      "topic": "${topic:contract:platform.CMD_C11_NEGATIVE_PATHS_CHECK_V1}"
+    },
+    "P1a::${topic:contract:platform.CMD_C12_PROVIDER_CATALOGUE_CHECK_V1}": {
+      "family": "P1_topic_event_type_matrix",
+      "input": {
+        "event_type": "platform.c12-provider-catalogue-check",
+        "payload": "_DictPayload"
+      },
+      "selection": {
+        "dispatcher_ids": [],
+        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_PLATFORM_V1}",
+        "message_category": "command",
+        "message_type": "platform.c12-provider-catalogue-check",
+        "status": "no_dispatcher"
+      },
+      "topic": "${topic:contract:platform.CMD_C12_PROVIDER_CATALOGUE_CHECK_V1}"
     },
     "P1a::${topic:contract:platform.CMD_C16_PINNED_BACKEND_CHECK_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -6082,6 +6144,36 @@
       },
       "topic": "${topic:contract:platform.CMD_C11_DELEGATION_LEGS_CHECK_V1}"
     },
+    "P1b::${topic:contract:platform.CMD_C11_NEGATIVE_PATHS_CHECK_V1}": {
+      "family": "P1_topic_event_type_matrix",
+      "input": {
+        "event_type": null,
+        "payload": "_DictPayload"
+      },
+      "selection": {
+        "dispatcher_ids": [],
+        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
+        "message_category": "command",
+        "message_type": "_DictPayload",
+        "status": "no_dispatcher"
+      },
+      "topic": "${topic:contract:platform.CMD_C11_NEGATIVE_PATHS_CHECK_V1}"
+    },
+    "P1b::${topic:contract:platform.CMD_C12_PROVIDER_CATALOGUE_CHECK_V1}": {
+      "family": "P1_topic_event_type_matrix",
+      "input": {
+        "event_type": null,
+        "payload": "_DictPayload"
+      },
+      "selection": {
+        "dispatcher_ids": [],
+        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
+        "message_category": "command",
+        "message_type": "_DictPayload",
+        "status": "no_dispatcher"
+      },
+      "topic": "${topic:contract:platform.CMD_C12_PROVIDER_CATALOGUE_CHECK_V1}"
+    },
     "P1b::${topic:contract:platform.CMD_C16_PINNED_BACKEND_CHECK_V1}": {
       "family": "P1_topic_event_type_matrix",
       "input": {
@@ -7369,6 +7461,46 @@
         "status": "success"
       },
       "topic": "${topic:contract:platform.CMD_C11_DELEGATION_LEGS_CHECK_V1}"
+    },
+    "P4::dispatcher.auto.node_c11_negative_paths_effect.HandlerC11NegativePaths.c11_negative_paths_check_2ac531d3::${topic:contract:platform.CMD_C11_NEGATIVE_PATHS_CHECK_V1}": {
+      "construct_only": true,
+      "dispatcher_id": "dispatcher.auto.node_c11_negative_paths_effect.HandlerC11NegativePaths.c11_negative_paths_check_2ac531d3",
+      "event_model": "omnibase_infra.models.model_c11_negative_paths_request.ModelC11NegativePathsRequest",
+      "family": "P4_payload_type_scoping",
+      "input": {
+        "event_type": "platform.c11-negative-paths-check",
+        "payload": "ModelC11NegativePathsRequest"
+      },
+      "selection": {
+        "dispatcher_ids": [
+          "dispatcher.auto.node_c11_negative_paths_effect.HandlerC11NegativePaths.c11_negative_paths_check_2ac531d3"
+        ],
+        "dlq_topic": null,
+        "message_category": "command",
+        "message_type": "platform.c11-negative-paths-check",
+        "status": "success"
+      },
+      "topic": "${topic:contract:platform.CMD_C11_NEGATIVE_PATHS_CHECK_V1}"
+    },
+    "P4::dispatcher.auto.node_c12_provider_catalogue_effect.HandlerC12ProviderCatalogue.c12_provider_catalogue_check_d81625ce::${topic:contract:platform.CMD_C12_PROVIDER_CATALOGUE_CHECK_V1}": {
+      "construct_only": true,
+      "dispatcher_id": "dispatcher.auto.node_c12_provider_catalogue_effect.HandlerC12ProviderCatalogue.c12_provider_catalogue_check_d81625ce",
+      "event_model": "omnibase_infra.models.model_c12_provider_catalogue_request.ModelC12ProviderCatalogueRequest",
+      "family": "P4_payload_type_scoping",
+      "input": {
+        "event_type": "platform.c12-provider-catalogue-check",
+        "payload": "ModelC12ProviderCatalogueRequest"
+      },
+      "selection": {
+        "dispatcher_ids": [
+          "dispatcher.auto.node_c12_provider_catalogue_effect.HandlerC12ProviderCatalogue.c12_provider_catalogue_check_d81625ce"
+        ],
+        "dlq_topic": null,
+        "message_category": "command",
+        "message_type": "platform.c12-provider-catalogue-check",
+        "status": "success"
+      },
+      "topic": "${topic:contract:platform.CMD_C12_PROVIDER_CATALOGUE_CHECK_V1}"
     },
     "P4::dispatcher.auto.node_c16_pinned_backend_effect.HandlerC16PinnedBackend.c16_pinned_backend_check_b2266919::${topic:contract:platform.CMD_C16_PINNED_BACKEND_CHECK_V1}": {
       "construct_only": true,
@@ -23894,6 +24026,26 @@
       "route_id": "route.auto.node_c11_delegation_legs_effect.HandlerC11DelegationLegs.c11_delegation_legs_check_3c848af6.onex_cmd_platform_c11_delegation_legs_check_v1",
       "topic": "${topic:contract:platform.CMD_C11_DELEGATION_LEGS_CHECK_V1}",
       "topic_pattern": "*.cmd.platform.c11-delegation-legs-check.*",
+      "type_scoped": true
+    },
+    {
+      "contract_name": "node_c11_negative_paths_effect",
+      "dispatcher_id": "dispatcher.auto.node_c11_negative_paths_effect.HandlerC11NegativePaths.c11_negative_paths_check_2ac531d3",
+      "handler_id": "dispatcher.auto.node_c11_negative_paths_effect.HandlerC11NegativePaths.c11_negative_paths_check_2ac531d3",
+      "message_category": "command",
+      "route_id": "route.auto.node_c11_negative_paths_effect.HandlerC11NegativePaths.c11_negative_paths_check_2ac531d3.onex_cmd_platform_c11_negative_paths_check_v1",
+      "topic": "${topic:contract:platform.CMD_C11_NEGATIVE_PATHS_CHECK_V1}",
+      "topic_pattern": "*.cmd.platform.c11-negative-paths-check.*",
+      "type_scoped": true
+    },
+    {
+      "contract_name": "node_c12_provider_catalogue_effect",
+      "dispatcher_id": "dispatcher.auto.node_c12_provider_catalogue_effect.HandlerC12ProviderCatalogue.c12_provider_catalogue_check_d81625ce",
+      "handler_id": "dispatcher.auto.node_c12_provider_catalogue_effect.HandlerC12ProviderCatalogue.c12_provider_catalogue_check_d81625ce",
+      "message_category": "command",
+      "route_id": "route.auto.node_c12_provider_catalogue_effect.HandlerC12ProviderCatalogue.c12_provider_catalogue_check_d81625ce.onex_cmd_platform_c12_provider_catalogue_check_v1",
+      "topic": "${topic:contract:platform.CMD_C12_PROVIDER_CATALOGUE_CHECK_V1}",
+      "topic_pattern": "*.cmd.platform.c12-provider-catalogue-check.*",
       "type_scoped": true
     },
     {

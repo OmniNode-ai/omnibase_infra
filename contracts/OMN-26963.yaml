@@ -2,7 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-26963
 title: The delegation chain canaries run as message-service calls instead of GitHub workflows
 summary: >-
-  First canary converted: C16 receipt identity runs as node_c16_receipt_identity_effect, which runs the same probe the C16 workflow runs and publishes its verdict on the bus. No workflow is removed here; AC1 for the other four canaries, AC2 and AC3 stay open.
+  C16 receipt identity runs as node_c16_receipt_identity_effect, C11 negative paths as node_c11_negative_paths_effect and C12 provider catalogue as node_c12_provider_catalogue_effect; each runs the same probe its workflow runs and publishes its verdict on the bus. The C28 consumer flow and the chain canary already publish board probe results from their own nodes. No workflow is removed here and no lab schedule exists yet; AC2 and AC3 stay open.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -28,6 +28,14 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/ci/test_c16_receipt_identity_node_omn26963.py -q --no-cov
+        cwd: .
+  - id: dod-omn26963-c11-c12-nodes
+    description: The C11 node and the C12 node each complete with a pass verdict on a healthy recorded lane and fail with a fail verdict on a recorded red (a cross-tenant leak, an intake that refuses glm); all four cases fail on the base, where the nodes are absent. Their request and result models pass the core pattern check.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_c11_negative_paths_node_omn26963.py tests/integration/ci/test_c12_provider_catalogue_node_omn26963.py tests/unit/models/test_canary_node_models_patterns_omn26963.py -q --no-cov
         cwd: .
   - id: dod-omn26963-deploy-c16-node-on-dev
     description: 'Post-deploy probe: the dev branch carries the C16 receipt-identity handler, so the lab can schedule the node. It reads dev, which holds the handler only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion (AC1 is bound by the node test).'
