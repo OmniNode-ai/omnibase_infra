@@ -41,7 +41,7 @@ dod_evidence:
       - AC1
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/unit/cli -q --no-cov -k probe_ladder
+        check_value: uv run --frozen pytest tests/unit/cli/test_cli_delegate_probe_ladder_omn23164.py -q --no-cov -k probe_ladder
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn23164-probe-ladder-needs-synthetic
     description: A ladder file without --traffic-class synthetic exits with a usage error before the delegation payload is written or dispatched.
@@ -50,7 +50,7 @@ dod_evidence:
       - AC2
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/unit/cli -q --no-cov -k probe_ladder_needs_synthetic
+        check_value: uv run --frozen pytest tests/unit/cli/test_cli_delegate_probe_ladder_omn23164.py -q --no-cov -k probe_ladder_needs_synthetic
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn23164-deploy
     description: Hosted-runner probe that reads the committed ladder loader from GitHub at the checked-out commit and requires the loader that refuses a ladder without synthetic traffic.
