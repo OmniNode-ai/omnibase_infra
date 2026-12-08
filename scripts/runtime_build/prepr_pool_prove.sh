@@ -497,7 +497,7 @@ build)
     # OMN-22863: a proof with omnimarket in it has the slot route layer that tree over the slot's runtime image
     COMPOSED_ARGS=(); market_under_test && COMPOSED_ARGS=(--composed-omnimarket "$R/omnimarket")
     echo "slot $PREPR_SLOT bring-up start $(ts) GIT_SHA=$(git rev-parse HEAD)"
-    OMNI_HOME="$R" bash scripts/runtime_build/prepr_verify_lane.sh --slot "$PREPR_SLOT" --worktree "$R/omnibase_infra" --reason "${REASON:?REASON is required on a prepr slot}" --descriptor-out "$W/descriptor.json" ${COMPOSED_ARGS[@]+"${COMPOSED_ARGS[@]}"} > "$W/build.log" 2>&1
+    ONEX_PRODUCT_CLONE_ROOT="$R" OMNI_HOME="$R" bash scripts/runtime_build/prepr_verify_lane.sh --slot "$PREPR_SLOT" --worktree "$R/omnibase_infra" --reason "${REASON:?REASON is required on a prepr slot}" --descriptor-out "$W/descriptor.json" ${COMPOSED_ARGS[@]+"${COMPOSED_ARGS[@]}"} > "$W/build.log" 2>&1
     src=$?; echo "prepr_verify_lane rc=$src $(ts)"; grep '^\[prepr-verify-lane\]' "$W/build.log" | tail -6
     # The rendered-slot verifier lists its mismatches on lines the grep above does not
     # match, so an exit 12 reached the receipt with its reason dropped (OMN-21433).
