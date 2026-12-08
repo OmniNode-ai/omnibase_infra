@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_chain_canary_check_effect
+contract_name: node_chain_canary_check_effect
+node_name: node_chain_canary_check_effect
+node_type: EFFECT_GENERIC
+descriptor:
+  node_archetype: effect
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: "OMN-26963: run the end-to-end chain canary check on the lab on a schedule and publish its verdict on the bus."
+input_model:
+  name: ModelChainCanaryCheckRequest
+  module: omnibase_infra.models.model_chain_canary_check_request
+  description: "The canary request to run live, or a recorded canary result to grade."
+output_model:
+  name: ModelChainCanaryCheckResult
+  module: omnibase_infra.models.model_chain_canary_check_result
+  description: "Verdict pass, fail or could_not_run with the canary verdict and detail; only pass is success."
+event_bus:
+  subscribe_topics: ["onex.cmd.platform.chain-canary-check.v1"]
+  publish_topics: ["onex.evt.platform.chain-canary-checked.v1", "onex.cmd.platform.chain-canary-check.v1"]
+terminal_event: "onex.evt.platform.chain-canary-checked.v1"
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: chain_canary_check.check
+      handler:
+        name: HandlerChainCanaryCheck
+        module: omnibase_infra.handlers.handler_chain_canary_check
+      event_model:
+        name: ModelChainCanaryCheckRequest
+        module: omnibase_infra.models.model_chain_canary_check_request
+      output_events: [ModelChainCanaryCheckResult]
+capabilities:
+  - name: chain_canary_check.check
+    description: "Red when the delegation does not reach a terminal, a projection or ledger link fails, or the canary cannot look."
+metadata:
+  ticket: OMN-26963
+  author: OmniNode Team
+  description: "Message-service form of the chain-canary workflow; reuses HandlerChainCanary."
+  tags: [effect, ci, delegation]
