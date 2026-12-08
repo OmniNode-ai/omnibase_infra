@@ -6,6 +6,8 @@ node_name: node_c11_negative_paths_effect
 node_type: EFFECT_GENERIC
 descriptor:
   node_archetype: effect
+  # The gateway this check grades, read from the store; any machine resolves the same value.
+  gateway_url: "${env.CHAIN_CANARY_GATEWAY_URL}"
 runtime_profiles: [main]
 contract_version: {major: 1, minor: 0, patch: 0}
 node_version: {major: 1, minor: 0, patch: 0}
@@ -33,6 +35,10 @@ handler_routing:
         name: ModelC11NegativePathsRequest
         module: omnibase_infra.models.model_c11_negative_paths_request
       output_events: [ModelC11NegativePathsResult]
+dependencies:
+  - type: "environment"
+    name: "CHAIN_CANARY_GATEWAY_URL"
+    description: "Base URL of the gateway the check grades, from the configuration store; a request base_url overrides it."
 capabilities:
   - name: c11_negative_paths.check
     description: "Red when a malformed request is answered by auth, the wrong tenant is not refused, or a refusal code collapses into another."
