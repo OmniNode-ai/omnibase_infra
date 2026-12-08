@@ -3,6 +3,7 @@ ticket_id: OMN-26715
 title: A runtime integration branch carries every open launch change, builds one image, and runs on the stability lane for testing
 summary: >-
   Operator RULING 2026-11-26T21:08:59Z made the stability lane the integration test runtime. This change adds the integration source of the stability refresh as a node: it takes the heads of integration/launch-YYYYMMDD in omnibase_core, omnibase_infra and omnimarket, builds the image with stage_workspace.sh, records the current stability images as the rollback target before any change, recreates the stability services on the build and restores the recorded images when /health is not 200 within 5 minutes.
+delivers: [AC26715002]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -12,6 +13,8 @@ requirements:
     acceptance:
       - id: AC3
         statement: "AC3: the image runs on the stability lane through its declared deploy path with the previous stability image recorded as the rollback target, and one delegation end to end through the stability gateway returns a receipt naming the answering model -- falsifier: the stability runtime's image digest equals the built one and the receipt reading; a failed health check rolls back to the recorded image"
+      - id: AC26715002
+        statement: "AC26715002: every pre-PR slot runtime service carries the /mcp mount allow-lists and the composed omnimarket layer is built FROM the infra-only dev-lane image -- falsifier: the two slot tests fail at the merge base and pass at the head"
 evidence_requirements:
   - kind: tests
     description: The stability-integration audit context admits a deploy-* tag and no other context does.
@@ -108,9 +111,10 @@ dod_evidence:
         cwd: .
   - id: dod-omn26715-prepr-slot-mcp-env-and-base
     description: >-
-      Every pre-PR slot runtime service merges the /mcp mount allow-lists (ONEX_MCP_ALLOWED_HOSTS and ONEX_MCP_ALLOWED_ORIGINS) beside the DSN block, and the composed omnimarket layer is built FROM the infra-only dev-lane image so no stale dev omnimarket module survives under /opt/omnimarket. It proves the slot compose and build script, not the stability lane, so it binds no acceptance criterion.
+      Every pre-PR slot runtime service merges the /mcp mount allow-lists (ONEX_MCP_ALLOWED_HOSTS and ONEX_MCP_ALLOWED_ORIGINS) beside the DSN block, and the composed omnimarket layer is built FROM the infra-only dev-lane image so no stale dev omnimarket module survives under /opt/omnimarket. It proves the slot compose and build script, not the stability lane, so it binds only AC26715002.
     source: manual
-    binds_ac: []
+    binds_ac:
+      - AC26715002
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_route_omn22863.py::test_the_composed_layer_replaces_every_slot_service_image tests/unit/scripts/test_prepr_verify_lane_entrypoint_omn18893.py::test_every_slot_runtime_service_carries_the_mcp_allow_lists -q --no-cov -n 0 -p no:cacheprovider
