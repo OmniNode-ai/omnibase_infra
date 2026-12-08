@@ -27,7 +27,7 @@ from omnibase_infra.models.model_c16_receipt_identity_request import (
     ModelC16ReceiptIdentityRequest,
 )
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 SETTING = "CHAIN_CANARY_GATEWAY_URL"
 NODES = Path(__file__).resolve().parents[3] / "src" / "omnibase_infra" / "nodes"
