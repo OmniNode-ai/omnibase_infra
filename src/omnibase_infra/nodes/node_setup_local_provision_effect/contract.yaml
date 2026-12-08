@@ -131,6 +131,13 @@ config:
     read_timeout_seconds: 30
     description: >-
       The dev runtime mounts these clones read-only (docker-compose.dev-lane.yml and docker-compose.dev-tenant-fold.yml, the product clones block), so omnimarket's dod_verify cannot fetch into one to measure its freshness. When a dev runtime job starts, each clone's own HEAD is written as one pin of the version 1 pin file under the registry root (the parent of the agent's compose clone), in a directory both compose files mount read-only and name through DOD_VERIFY_PRODUCT_CLONE_PIN_FILE. A clone whose revision cannot be read gets no pin; no revision lives here.
+  deploy_store_settings:
+    folder: /shared/env
+    names:
+      - ONEX_MCP_ALLOWED_HOSTS
+      - ONEX_MCP_ALLOWED_ORIGINS
+    description: >-
+      OMN-24239 (operator rulings 2026-12-08T13:10:12Z and 13:15:15Z, every host env file moves into the settings store). The settings the lab dev agent reads from this settings store folder for every compose command of the dev lane and the stability lane it follows, over its operator env file, signed in with the host's bootstrap identity (INFISICAL_ADDR, INFISICAL_PROJECT_ID, INFISICAL_ENVIRONMENT_SLUG and the client pair). No other agent reads them.
   overlay_home_lane_env:
     clone_env: DEPLOY_AGENT_OVERLAY_HOME_CLONE
     ref: origin/main

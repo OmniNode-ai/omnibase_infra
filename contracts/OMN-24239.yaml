@@ -1,0 +1,61 @@
+schema_version: 1.0.0
+ticket_id: OMN-24239
+title: Host processes read their settings from the settings store at start, so no lab or runtime host env file holds them
+summary: >-
+  Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
+delivers: [AC5, AC6, AC7]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn24239-host-settings-from-store
+    statement: A host process that read a value from a host env file reads it from the settings store at start, and no value is printed or logged.
+    acceptance:
+      - id: AC5
+        statement: "AC5: the host store reader prints export lines for every requested name from the store folder, all or nothing, and stderr carries names only -- falsifier: uv run --frozen pytest tests/unit/nodes/test_host_store_env_omn24239.py fails when a partial result is printed or a value reaches stderr"
+      - id: AC6
+        statement: "AC6: the lab dev deploy agent's compose environment takes the provision contract's deploy_store_settings from the store over the operator env file, and no other agent reads them -- falsifier: the deploy agent test test_deploy_store_settings_omn24239.py fails when the store value does not win or a prod agent reads it"
+      - id: AC7
+        statement: "AC7: on a lab host a reader started without the host env file value reads it from the store (names and digest match only) -- falsifier: the PR body's Lab line names no host and run where the reader resolved the name from the store"
+evidence_requirements:
+  - kind: tests
+    description: The host store reader and the deploy agent store settings.
+    command: uv run --frozen pytest tests/unit/nodes/test_host_store_env_omn24239.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn24239-host-reader
+    description: The standard-library reader is all or nothing and prints no value on stderr.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_host_store_env_omn24239.py -q --no-cov
+        cwd: .
+  - id: dod-omn24239-deploy-agent-store
+    description: The lab dev agent's compose environment carries the store's values over the operator env file; a prod agent reads none.
+    source: manual
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_deploy_store_settings_omn24239.py -q
+        cwd: .
+  - id: dod-omn24239-deploy-reader-on-dev
+    description: 'Post-deploy probe: the dev branch carries the reader, so lab hosts sync and run it. It reads dev, which holds it only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it. It binds no acceptance criterion; AC7 is bound to the reader process test and proven on lab hosts, cited in the pull request body.'
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py?ref=dev --jq .content | base64 -d | grep -qF 'def read_host_store'
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24239-integration-proof-reader-process
+    description: The reader runs as its own interpreter process against a real HTTP listener speaking the store's sign-in and read endpoints; it prints the stored value and names only on stderr, and prints nothing when one name is missing.
+    source: manual
+    binds_ac: [AC5, AC7]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/nodes/test_host_store_env_live_omn24239.py -q --no-cov
+        cwd: .
