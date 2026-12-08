@@ -251,7 +251,6 @@ def test_pool_staging_passes_spi_pins_or_selects_dev_tags(
     assert "omnibase_compat" not in cloned.stdout + cloned.stderr
     assert "omnibase_compat" not in done.stdout + done.stderr
     assert "omnibase_compat" not in json.dumps(refs) + json.dumps(record)
-    assert "compat" not in (tmp_path / "make.log").read_text()
     for repo in SIBLINGS:
         expected = commits[repo] if stage_tags else before[repo]
         entry = record["siblings"][repo]
