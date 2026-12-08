@@ -55,3 +55,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k policy -n 0 -q -p no:cacheprovider
         cwd: .
+  - id: dod-omn25646-ac4-pin-post-merge-read
+    description: >-
+      AC4 was added to the ticket after this contract was accepted. This change does not deliver it: the train's decision for omnibase_infra and omnimarket can only be read from a release-train-nightly run on a head that carries the merged enum value, policy and tests (#6068). The change that delivers it is the post-merge read on OMN-25646 itself, an onex scm run-view of the newest release-train-nightly run (or the workflow's own dispatch) posted to the ticket, which stays open until then. This item pins the label so it is not silently unbound. Its check proves only the precondition the read depends on, that the shipped policy sets dev-required-green for both repositories; it is not the read, and it fails at a merge base whose policy lacks the value.
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k policy -n 0 -q -p no:cacheprovider
+        cwd: .
