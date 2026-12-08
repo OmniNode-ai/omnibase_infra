@@ -3,8 +3,8 @@
 """OMN-26316: a composed lazy-start boot retries a wake that ran out its budget.
 
 The boot is wired as the kernel wires it (``wire_from_manifest`` creates the front
-door). The first build of the dormant reducer runs past the wake budget, so the
-first wake fails; the background retry then wakes it without a second message and
+door). The first build of the dormant reducer runs past the wake budget and fails, so
+the first wake is recorded as failed; the background retry then wakes it without a second message and
 ``/ready``'s ``lazy_start`` block reads it as serving with no recorded failure.
 
 RED at the merge base: ``ModelLazyStartPolicy`` has no ``wake_retries`` and the
@@ -50,7 +50,7 @@ __all__ = ["lane"]
 
 
 class _SlowFirstBuild:
-    """Wraps the real transaction; its first build runs past the wake budget."""
+    """Wraps the real transaction; its first build runs past the wake budget and then fails."""
 
     def __init__(
         self, inner: ProtocolLazyStartTransaction, first_build_seconds: float
@@ -63,6 +63,7 @@ class _SlowFirstBuild:
         self.builds += 1
         if self.builds == 1:
             await asyncio.sleep(self._seconds)
+            raise TimeoutError("first build ran past the wake budget and failed")
         await self._inner.build(contract_name)
 
     async def attach(self, contract_name: str) -> None:
