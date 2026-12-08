@@ -129,6 +129,9 @@ _DUMMY_BOOTSTRAP_ENV: dict[str, str] = dict.fromkeys(
         # OMN-20932: every lane compose file interpolates its overlay mount from
         # ${ONEX_LANE_OVERLAY_DIR:?}, and compose interpolates the whole model.
         "ONEX_LANE_OVERLAY_DIR",
+        # OMN-27043: the /mcp mount lists; x-runtime-env refuses to render without them.
+        "ONEX_MCP_ALLOWED_HOSTS",
+        "ONEX_MCP_ALLOWED_ORIGINS",
     ),
     "dummy-placeholder-value",
 )
