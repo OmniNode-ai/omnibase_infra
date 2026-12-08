@@ -839,12 +839,15 @@ fi
 # OMN-22863: the runtime image installs no omnimarket (OMN-21279), so a slot built from
 # the infra target alone names no container that runs it and an omnimarket proof can never
 # read its identity. With --composed-omnimarket, omnimarket's Dockerfile.runtime is built
-# over the slot's runtime image from a git archive of the worktree's HEAD (a working tree
+# over the slot's infra-only image (dev-lane-infra-runtime-image; the service images already
+# hold the staged dev omnimarket in /opt/omnimarket, and COPY merged the head's src over it,
+# so every file the head deleted stayed installed: OMN-26715, 92 stale modules on #7236) from
+# a git archive of the worktree's HEAD (a working tree
 # cannot reach the build, as with the siblings above) and tagged as the image of every slot
 # service, so the `up --no-build` below starts every service on it. The project label lets
 # the teardown's image listing find and remove it with the slot.
 if [[ -n "${COMPOSED_OMNIMARKET}" ]]; then
-    git -C "${COMPOSED_OMNIMARKET}" archive --format=tar HEAD | docker build -f Dockerfile.runtime --build-arg "INFRA_RUNTIME_IMAGE=${COMPOSE_PROJECT}-omninode-runtime:latest" --build-arg "OMNIMARKET_VCS_REF=$(git -C "${COMPOSED_OMNIMARKET}" rev-parse HEAD)" --label "com.docker.compose.project=${COMPOSE_PROJECT}" -t "${COMPOSE_PROJECT}-omnimarket-runtime:latest" - || fail "${EXIT_BUILD_FAILED}" "the composed omnimarket image did not build."
+    git -C "${COMPOSED_OMNIMARKET}" archive --format=tar HEAD | docker build -f Dockerfile.runtime --build-arg "INFRA_RUNTIME_IMAGE=${COMPOSE_PROJECT}-dev-lane-infra-runtime-image:latest" --build-arg "OMNIMARKET_VCS_REF=$(git -C "${COMPOSED_OMNIMARKET}" rev-parse HEAD)" --label "com.docker.compose.project=${COMPOSE_PROJECT}" -t "${COMPOSE_PROJECT}-omnimarket-runtime:latest" - || fail "${EXIT_BUILD_FAILED}" "the composed omnimarket image did not build."
     for svc in "${SLOT_BUILD_SERVICES[@]}"; do docker image inspect "${COMPOSE_PROJECT}-${svc}:latest" >/dev/null || fail "${EXIT_BUILD_FAILED}" "slot service ${svc} has no built image for the composed one to replace."; docker tag "${COMPOSE_PROJECT}-omnimarket-runtime:latest" "${COMPOSE_PROJECT}-${svc}:latest" || fail "${EXIT_BUILD_FAILED}" "could not tag the composed image for ${svc}."; done
 fi
 pool_build_lock_release
