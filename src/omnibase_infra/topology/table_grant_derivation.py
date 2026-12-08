@@ -137,6 +137,7 @@ def _declared_table(
 # reported green, the exact "declared but never granted" shape OMN-15656
 # exists to prevent. This is the sanctioned, checked-in way a state_io table
 # still participates in derivation (OMN-15337 / operator ruling R-q).
+_STATE_IO_TABLES = Path(__file__).with_name("state_io_tables.yaml")
 STATE_IO_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = tuple(
     _declared_table(
         f"state_io:{table}",
@@ -145,15 +146,9 @@ STATE_IO_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = tuple(
         database_ref="omnibase_infra",
         role="state",
     )
-    for table, migration in (
-        ("delegation_workflow_state", "090_create_delegation_workflow_state.sql"),
-        ("session_phase_state", "102_create_session_phase_state.sql"),
-        ("pr_landing_workflow_state", "108_create_pr_landing_workflow_state.sql"),
-        ("floor_fill_state", "113_create_floor_fill_state.sql"),
-        ("code_eval_trial_state", "114_create_code_eval_trial_state.sql"),
-        ("branch_deploy_state", "116_create_branch_deploy_state.sql"),
-        ("infra_routing_decisions", "080_create_infra_routing_decisions.sql"),
-    )
+    for table, migration in yaml.safe_load(
+        _STATE_IO_TABLES.read_text(encoding="utf-8")
+    ).items()
 )
 
 

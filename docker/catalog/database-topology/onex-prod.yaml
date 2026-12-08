@@ -454,6 +454,7 @@ databases:
               - infra_routing_decisions
               - pr_landing_workflow_state
               - session_phase_state
+              - work_state_panel_state
             privileges:
               - INSERT
               - SELECT
@@ -559,5 +560,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: 3239f0ec0309c25d98ad8140858072fb80523208a81585c2d455b3393efbf9fe
+  sha256: e88ce530fb7900060b4fe1fd0d845e4130dd6fc68e2fdbc7ddb183ebc45cb039
 topology_instance: onex-prod
