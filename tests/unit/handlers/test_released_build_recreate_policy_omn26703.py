@@ -6,7 +6,7 @@ The deploy agent decided ``deferred:probe_window`` for omnimarket ``a58276b7`` o
 (earliest start moved from 02:56Z to 04:34Z). Once the probe-deferral cap releases a converge,
 it asks the dev recreate window as ``agent/idle-converge``; off the hour the window holds it
 ``window_missed`` and the merge waits for the next :00. A released requester builds now, and
-the policy still allows at most one recreate per window.
+the policy holds it the declared released gap after the last recreate.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def test_a_released_request_builds_off_the_hour(requester: str) -> None:
 
 
 @pytest.mark.parametrize("requester", [RELEASED, OVERDUE])
-def test_a_released_request_is_held_a_window_after_the_last_recreate(
+def test_a_released_request_is_held_the_declared_gap_after_the_last_recreate(
     requester: str,
 ) -> None:
     last = OFF_HOUR - timedelta(minutes=20)
@@ -67,12 +67,12 @@ def test_a_released_request_is_held_a_window_after_the_last_recreate(
     assert decision.verdict is EnumDevRecreateVerdict.HOLD
     assert decision.reason is EnumDevRecreateReason.WINDOW_SPENT
     assert decision.next_recreate_at == last + timedelta(
-        seconds=_declared().window_seconds
+        seconds=_declared().released_gap_seconds()
     )
 
 
-def test_a_released_request_builds_once_a_window_has_passed() -> None:
-    last = OFF_HOUR - timedelta(seconds=_declared().window_seconds)
+def test_a_released_request_builds_once_the_gap_has_passed() -> None:
+    last = OFF_HOUR - timedelta(seconds=_declared().released_gap_seconds())
     assert _ask(RELEASED, last).verdict is EnumDevRecreateVerdict.RECREATE
 
 

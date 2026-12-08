@@ -1,0 +1,46 @@
+schema_version: "1.0.0"
+ticket_id: OMN-23655
+title: Dev deploy reading follows what the deploy agent reports
+summary: The overdue dev merge build dated a merge by the commit time of the dev head, which for a merge-queue squash precedes the merge by the queue's wait (omnibase_infra#6546, 51 minutes). It now dates the merge by the pull request's merge time and falls back to the commit time only when none is read. The live ticket carries AC1 to AC4 and no AC5; this change delivers none of AC1 to AC4 (they are neither bound nor pinned here).
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn23655-merge-time
+    statement: The overdue dev merge build takes a merge's time from its pull request's merge time, so a merge-queue squash committed before it merged is not due until merge plus dev_merge_build_window_seconds.
+    acceptance:
+      - id: AC5
+        statement: A merge-queue squash committed before its pull request merged is not due until the pull request merge time plus dev_merge_build_window_seconds; with no merge time read, the commit time dates it.
+evidence_requirements:
+  - kind: tests
+    description: The overdue check dates a merge by its pull request merge time and falls back to the commit time.
+    command: uv run pytest tests/unit/handlers/test_dev_merge_build_pull_merge_time_omn23655.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn23655-ac5-pull-merge-time
+    description: The pull request merge time dates the merge, with the commit time as the fallback; the WAIT test fails when the pr-state time is ignored.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_dev_merge_build_pull_merge_time_omn23655.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC5]
+  - id: dod-omn23655-ac5-deploy-pull-merge-time
+    description: The checked-out head carries the pull request merge time reader the deploy agent's overdue check runs.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'def _pull_merge_times' | grep -qv '^0$'
+        cwd: .
+  - id: dod-omn23655-ac5-integration-pull-merge-time
+    description: The node's own contract settings, a real git checkout and a real pr-state file date a merge-queue commit by its pull request merge time; the integration test fails when the contract drops dev_merge_pr_state_path.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/handlers/test_dev_merge_pull_merge_time_integration_omn23655.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra

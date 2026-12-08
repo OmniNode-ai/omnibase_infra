@@ -13,7 +13,9 @@
 # `set -e` at `command -v uv`, killing 2/10 rows of the OMN-16511 Stage-0a canary.
 #
 # "Enforcement, not detection": this workflow exercises the shared-env branch on
-# BOTH runner classes whenever its inputs change, so a fleet-only assumption can
+# a GitHub-hosted VM whenever its inputs change (OMN-26942: the self-hosted fleet
+# half is removed, because the public runner placement check refuses a
+# self-hosted label in this public repository), so a fleet-only assumption can
 # never re-enter the shared-env path unnoticed and block the hosted-runner
 # migration a second time.
 #
@@ -54,7 +56,7 @@ permissions:
 env:
   PYTHON_VERSION: "3.12"
   UV_VERSION: "0.6.14"
-  OMNI_CI_ENV_ROOT: "/home/runner/.cache/omni/ci-envs"
+  OMNI_CI_ENV_ROOT: ${{ runner.temp }}/omni-ci-envs
 
 jobs:
   hosted:
@@ -124,79 +126,5 @@ jobs:
           echo "uv: $(command -v uv) ($(uv --version))"
           # Importing a real synced dependency is what separates "the setup step
           # exited 0" from "the environment is actually installed and usable".
-          uv run python -c 'import sys, pydantic; print(f"python {sys.version_info.major}.{sys.version_info.minor}, pydantic {pydantic.VERSION}")'
-          echo "shared CI env verified: ${OMNI_CI_ENV_DIR}"
-
-  self-hosted-fleet:
-    name: shared-env-parity-self-hosted
-    # Fork PRs are routed to hosted runners by policy, which would make this job
-    # a duplicate of the hosted one rather than the fleet half of the parity
-    # proof. Skip it there instead of asserting a class it cannot have.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    # Literal fleet labels, NOT the OMNI_RUNNER_SELECTOR_V1 expression — the
-    # mirror image of the hosted job's literal `ubuntu-latest`, and for the same
-    # reason. This job's whole purpose is to be the FLEET half of a two-class
-    # proof, so its runner class must be a property of the workflow, not of a
-    # repo variable that can be retargeted underneath it.
-    #
-    # That is not hypothetical: OMN-16682 set OMNI_TRUSTED_CI_RUNS_ON_JSON to
-    # ["ubuntu-latest"] at 2026-08-26T22:46:41Z, mid-PR. Both halves of this gate
-    # then resolved to hosted and the "parity" claim would have silently become
-    # "hosted twice" — except the job's own RUNNER_ENVIRONMENT assertion caught
-    # it and went red instead of reporting a green that proved nothing.
-    #
-    # Fork PRs never reach this job (see `if:` above), so pinning self-hosted
-    # labels here cannot route untrusted code onto the fleet.
-    runs-on: [self-hosted, omnibase-ci]
-    timeout-minutes: 45
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - name: Assert this job is running on the self-hosted fleet
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "RUNNER_ENVIRONMENT=${RUNNER_ENVIRONMENT:-<unset>}"
-          echo "RUNNER_NAME=${RUNNER_NAME:-<unset>}"
-          if [ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" ]; then
-            echo "::error::shared-env-parity-self-hosted must run on the omnibase-ci fleet, got RUNNER_ENVIRONMENT='${RUNNER_ENVIRONMENT:-<unset>}'. The runner selector silently falls back, so the class must be asserted, not assumed (OMN-16555)."
-            exit 1
-          fi
-
-      - name: Prove the fleet still supplies its own pre-provisioned toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          # No-regression control for the warm path: uv comes from the runner
-          # image, so the OMN-16555 provisioning branch must never engage here.
-          # If uv were missing, the action now fails closed (corrupt runner
-          # state) rather than self-healing.
-          if ! command -v uv >/dev/null 2>&1; then
-            echo "::error::uv is missing from a self-hosted runner; the runner image is misprovisioned (OMN-16555)."
-            exit 1
-          fi
-          echo "fleet uv: $(command -v uv) ($(uv --version))"
-
-      - name: Set up Python and uv (shared-env mode)
-        uses: ./.github/actions/setup-python-uv
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          uv-version: ${{ env.UV_VERSION }}
-          cache-enabled: 'false'
-          shared-env-enabled: 'true'
-
-      - name: Assert the shared CI env is real and usable
-        shell: bash
-        run: |
-          set -euo pipefail
-          [ -n "${OMNI_CI_ENV_DIR:-}" ] || { echo "::error::OMNI_CI_ENV_DIR unset; the shared-env branch did not run"; exit 1; }
-          [ -f "${OMNI_CI_ENV_DIR}/manifest.json" ] || { echo "::error::shared env manifest missing at ${OMNI_CI_ENV_DIR}/manifest.json"; exit 1; }
-          case "${OMNI_CI_ENV_DIR}" in
-            "${OMNI_CI_ENV_ROOT}"/*) ;;
-            *) echo "::error::OMNI_CI_ENV_DIR '${OMNI_CI_ENV_DIR}' is not under '${OMNI_CI_ENV_ROOT}'"; exit 1 ;;
-          esac
-          [ -L .venv ] || { echo "::error::workspace .venv is not a symlink into the shared env"; exit 1; }
-          echo "uv: $(command -v uv) ($(uv --version))"
           uv run python -c 'import sys, pydantic; print(f"python {sys.version_info.major}.{sys.version_info.minor}, pydantic {pydantic.VERSION}")'
           echo "shared CI env verified: ${OMNI_CI_ENV_DIR}"

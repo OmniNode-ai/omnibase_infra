@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: OMN-20266
 title: Dev broker alarms and canonical clone metadata reconciliation
 summary: >-
-  Preserve the previously landed broker alarm evidence under this ticket ID and add the canonical clone origin/HEAD repair needed by host clone parity. AC4 below is a repository-local reconciliation requirement for this repair; it does not claim completion of the live ticket's pool probe, placement admission or queue-status acceptance criteria.
+  Preserve the previously landed broker alarm evidence under this ticket ID and add the canonical clone origin/HEAD repair needed by host clone parity. AC4 and AC5 below are repository-local requirements for the clone repair and the runner-memory declaration; they do not claim completion of the live ticket's pool probe, placement admission or queue-status acceptance criteria.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -21,6 +21,11 @@ requirements:
     acceptance:
       - id: AC4
         statement: A clone made while origin defaults to main reconciles onto the dev tip and refreshes origin/HEAD when the remote default moves to dev.
+  - id: req-omn20266-mq-runner-memory
+    statement: The h051 merge-queue runners are declared with a memory limit that the measured job working set does not exceed.
+    acceptance:
+      - id: AC5
+        statement: The hp051-ci-mq-runner compose declares mem_limit and memswap_limit of 32g for each of its four runners.
 evidence_requirements:
   - kind: tests
     description: The deployed shell function runs with controlled inspect and clock inputs on Linux without contacting Docker or Slack.
@@ -84,4 +89,24 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: uv run pytest tests/scripts/test_deploy_reconcile_refreshes_origin_head_omn20266.py -q -k test_reconcile_refreshes_a_stale_origin_head_symref
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn20266-mq-runner-memory
+    description: >-
+      Parse the hp051-ci-mq-runner compose and assert each of the four runners declares mem_limit and memswap_limit of 32g. The same test fails against the previous 10g declaration. This binds only the repository declaration; the live raise to 32g was applied on 2026-12-05 and no runner was restarted by this change.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_hp051_mq_runner_memory_omn20266.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC5
+  - id: dod-omn20266-mq-runner-deploy-probe
+    description: >-
+      Hosted-runner deploy check renders the hp051-ci-mq-runner compose in the checked-out tree with docker compose config and reads the 32g mem_limit declaration. It goes red at the merge base, which declares 10g, and green at the PR head. It does not claim any host installation has changed.
+    source: manual
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: command
+        check_value: "docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config --no-interpolate | grep -q 'mem_limit: 32g'"
         cwd: ${OMNI_HOME}/omnibase_infra

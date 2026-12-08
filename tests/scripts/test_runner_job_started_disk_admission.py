@@ -73,8 +73,13 @@ def _run_hook(
     extra_path: Path | None = None,
     min_free_gb: int = 5,
     mount_readings: dict[Path, tuple[str, int | str]] | None = None,
+    after_reset_kb: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
+    if after_reset_kb is not None:
+        env["DISK_ADMISSION_DF_OVERRIDE_AFTER_RESET_KB"] = str(after_reset_kb)
+    else:
+        env.pop("DISK_ADMISSION_DF_OVERRIDE_AFTER_RESET_KB", None)
     env["RUNNER_HOME"] = str(runner_home)
     env["GITHUB_WORKSPACE"] = str(workspace)
     env["RUNNER_NAME"] = runner_name
@@ -145,7 +150,12 @@ def test_separate_filesystem_below_floor_refuses_job(
     assert result.returncode == 1, result.stdout + result.stderr
     assert "::error title=RUNNER-DISK-ADMISSION:" in result.stdout
     assert f"free on {short_mount} (below" in result.stdout
-    assert marker.read_text() == "untouched"
+    if short_path == ".":
+        # Not the runner's own work mount: nothing is reset before refusing.
+        assert marker.read_text() == "untouched"
+    else:
+        # The runner's own work mount was reset, re-measured and still short.
+        assert not marker.exists()
 
 
 @pytest.mark.parametrize("unreadable_path", [".", "_work", "_work/_temp"])
@@ -271,11 +281,16 @@ def test_df_reads_actual_write_paths(tmp_path: Path, unreadable: bool) -> None:
     result = _run_hook(runner_home, workspace, avail_kb=None, extra_path=stub_bin)
 
     assert result.returncode == (0 if unreadable else 1), result.stdout + result.stderr
-    assert calls.read_text().splitlines() == [
-        str(runner_home),
-        str(runner_home / "_work"),
-        str(temp),
+    one_pass = [str(runner_home), str(runner_home / "_work"), str(temp)]
+    # A short _work mount is measured again after the workspace reset.
+    # The host's own TMPDIR is read by an unrelated hook step; keep only the
+    # runner's write paths.
+    read = [
+        line
+        for line in calls.read_text().splitlines()
+        if line.startswith(str(runner_home))
     ]
+    assert read == (one_pass if unreadable else one_pass * 2)
     if unreadable:
         assert f"could not read free space on {runner_home / '_work'};" in result.stdout
     else:
@@ -569,3 +584,80 @@ def test_recovery_clears_consecutive_failure_streak(tmp_path: Path) -> None:
         assert result.returncode == 1
 
     assert list(pause_dir.iterdir()) == []
+
+
+def _work_short_readings(
+    runner_home: Path, work_kb: int
+) -> dict[Path, tuple[str, int]]:
+    """Only the runner's own _work tmpfs reads short; home and /data-like
+    filesystems are healthy."""
+    return {
+        runner_home: ("overlay", FIVE_GB_KB * 10),
+        runner_home / "_work": ("work-tmpfs", work_kb),
+    }
+
+
+def test_work_mount_short_resets_workspace_then_admits_when_remeasure_clears(
+    tmp_path: Path,
+) -> None:
+    """4.8 GB on the runner's own _work mount reads short only because of the
+    previous job's leftover workspace: the hook resets it and, when the
+    re-measure reads 7 GB, admits the job."""
+    runner_home = tmp_path / "actions-runner"
+    workspace = runner_home / "_work" / "repo" / "repo"
+    workspace.mkdir(parents=True)
+    (workspace / "stale.txt").write_text("leftover")
+
+    result = _run_hook(
+        runner_home,
+        workspace,
+        avail_kb=None,
+        mount_readings=_work_short_readings(runner_home, int(4.8 * 1024 * 1024)),
+        after_reset_kb=7 * 1024 * 1024,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "RUNNER-DISK-ADMISSION" not in result.stdout + result.stderr
+    assert "resetting the workspace" in result.stdout
+    assert not (workspace / "stale.txt").exists()
+
+
+def test_work_mount_short_after_reset_still_refuses(tmp_path: Path) -> None:
+    runner_home = tmp_path / "actions-runner"
+    workspace = runner_home / "_work" / "repo" / "repo"
+    workspace.mkdir(parents=True)
+    (workspace / "stale.txt").write_text("leftover")
+
+    result = _run_hook(
+        runner_home,
+        workspace,
+        avail_kb=None,
+        mount_readings=_work_short_readings(runner_home, int(4.8 * 1024 * 1024)),
+        after_reset_kb=int(4.8 * 1024 * 1024),
+    )
+
+    assert result.returncode == 1
+    assert "RUNNER-DISK-ADMISSION" in result.stdout + result.stderr
+
+
+def test_shared_data_mount_short_is_never_reset(tmp_path: Path) -> None:
+    runner_home = tmp_path / "actions-runner"
+    workspace = runner_home / "_work" / "repo" / "repo"
+    workspace.mkdir(parents=True)
+    marker = workspace / "stale.txt"
+    marker.write_text("untouched")
+
+    result = _run_hook(
+        runner_home,
+        workspace,
+        avail_kb=None,
+        mount_readings={
+            runner_home: ("data", int(4.8 * 1024 * 1024)),
+            runner_home / "_work": ("work-tmpfs", FIVE_GB_KB * 10),
+        },
+        after_reset_kb=7 * 1024 * 1024,
+    )
+
+    assert result.returncode == 1
+    assert "RUNNER-DISK-ADMISSION" in result.stdout + result.stderr
+    assert marker.exists()

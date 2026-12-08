@@ -498,7 +498,30 @@ def gate_window_seconds(repo_root: Path) -> int:
     return int(policy_env_at(repo_root)["DEV_RECREATE_WINDOW_SECONDS"])
 
 
+#: The agent state file holding when the window's newest hold ends; the deploy job reading reads it by this name.
+HOLD_FILE = "dev_recreate_hold_until.txt"
+
+
 def window_admits(agent: object, requested_by: str) -> bool:
+    """Whether the dev recreate window admits ``requested_by`` now; records when a hold ends (OMN-26703)."""
+    admitted = _window_admits(agent, requested_by)
+    store = getattr(agent, "job_store", None)
+    if store is None:
+        return admitted
+    held = getattr(agent.__dict__.get("_recreate_gate"), "last_decision", None)
+    until = None if admitted else getattr(held, "next_recreate_at", None)
+    path = Path(store.state_dir) / HOLD_FILE
+    try:
+        if until is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(until.isoformat(), encoding="utf-8")
+    except OSError:
+        logger.exception("dev recreate hold time not recorded")
+    return admitted
+
+
+def _window_admits(agent: object, requested_by: str) -> bool:
     """Whether the dev recreate window admits ``requested_by`` now (OMN-25912).
 
     The agent holds one gate, built on first use from the checkout's rendered policy;

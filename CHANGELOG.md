@@ -1,3 +1,41 @@
+## v0.38.97 (2026-12-08)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.97 by the scheduled release train.
+- 8 release-relevant commit(s) merged since v0.38.96.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.96
+- : C11 and C16 canary nodes read their gateway from a store setting (#6583)
+- : events a projection writer declines on purpose are not owed a row in the apply divergence grade (#6582)
+- : vendor the ticket hand edit alarm node migrations and their topology grants (#6579)
+- : C11 negative paths and C12 provider catalogue run as node calls (#6580)
+- : retry the dev post-roll ledger proof on timeout (#6578)
+- : date an overdue dev merge by its pull request merge time (#6555)
+- : Shorten the released dev build recreate gap to 1800 seconds and name time on deferred rows (#6573)
+- fix: a dormant consumer whose wake failed is woken again (#6576)
+
+## v0.38.96 (2026-12-07)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.96 by the scheduled release train.
+- 1 release-relevant commit(s) merged since v0.38.95.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.95
+- : a refused Done write names its verdict file and verifier revision (#6567)
+
+## v0.38.95 (2026-12-07)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.95 by the scheduled release train.
+- 2 release-relevant commit(s) merged since v0.38.94.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.94
+- feat: onex 0.0.3 delegate: plain failures, quiet output, private run files (#6558)
+- : the core pin release bound clears the Dependency Pins check on omnibase_infra (#6559)
+
 ## v0.38.94 (2026-12-06)
 
 ### Release

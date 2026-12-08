@@ -2,7 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-26963
 title: The delegation chain canaries run as message-service calls instead of GitHub workflows
 summary: >-
-  First canary converted: C16 receipt identity runs as node_c16_receipt_identity_effect, which runs the same probe the C16 workflow runs and publishes its verdict on the bus. No workflow is removed here; AC1 for the other four canaries, AC2 and AC3 stay open.
+  C16 receipt identity runs as node_c16_receipt_identity_effect, C11 negative paths as node_c11_negative_paths_effect and C12 provider catalogue as node_c12_provider_catalogue_effect; each runs the same probe its workflow runs and publishes its verdict on the bus. C28 consumer flow runs as node_c28_consumer_flow_effect and the end-to-end chain canary as node_chain_canary_check_effect, each publishing a checked event on the bus. No workflow is removed here and no lab schedule has been proven yet; AC2 and AC3 stay open.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -28,6 +28,30 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/ci/test_c16_receipt_identity_node_omn26963.py -q --no-cov
+        cwd: .
+  - id: dod-omn26963-c11-c12-nodes
+    description: The C11 node and the C12 node each complete with a pass verdict on a healthy recorded lane and fail with a fail verdict on a recorded red (a cross-tenant leak, an intake that refuses glm); all four cases fail on the base, where the nodes are absent. Their request and result models pass the core pattern check.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_c11_negative_paths_node_omn26963.py tests/integration/ci/test_c12_provider_catalogue_node_omn26963.py tests/unit/models/test_canary_node_models_patterns_omn26963.py -q --no-cov
+        cwd: .
+  - id: dod-omn26963-gateway-setting
+    description: The C11 and C16 nodes read the gateway they grade from the CHAIN_CANARY_GATEWAY_URL store setting declared in their contracts, a request URL overrides it, and an unset setting reads could_not_run naming the setting; no address is written in either handler.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_canary_gateway_setting_omn26963.py -q --no-cov
+        cwd: .
+  - id: dod-omn26963-c28-chain-canary-nodes
+    description: The C28 consumer-flow node and the end-to-end chain canary node each complete with a pass verdict on a healthy recorded run, fail with a fail verdict on a recorded red (a stalled subscription kind, a terminal that never landed) and read could_not_run when the lane is unreadable or the canary disabled; all six cases fail on the base, where the nodes are absent. Their request and result models pass the core pattern check.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_c28_consumer_flow_node_omn26963.py tests/integration/ci/test_chain_canary_check_node_omn26963.py tests/unit/models/test_canary_node_models_patterns_omn26963.py -q --no-cov
         cwd: .
   - id: dod-omn26963-deploy-c16-node-on-dev
     description: 'Post-deploy probe: the dev branch carries the C16 receipt-identity handler, so the lab can schedule the node. It reads dev, which holds the handler only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion (AC1 is bound by the node test).'
