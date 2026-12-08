@@ -37,6 +37,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/ci/test_c11_negative_paths_node_omn26963.py tests/integration/ci/test_c12_provider_catalogue_node_omn26963.py tests/unit/models/test_canary_node_models_patterns_omn26963.py -q --no-cov
         cwd: .
+  - id: dod-omn26963-gateway-setting
+    description: The C11 and C16 nodes read the gateway they grade from the CHAIN_CANARY_GATEWAY_URL store setting declared in their contracts, a request URL overrides it, and an unset setting reads could_not_run naming the setting; no address is written in either handler.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_canary_gateway_setting_omn26963.py -q --no-cov
+        cwd: .
   - id: dod-omn26963-deploy-c16-node-on-dev
     description: 'Post-deploy probe: the dev branch carries the C16 receipt-identity handler, so the lab can schedule the node. It reads dev, which holds the handler only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion (AC1 is bound by the node test).'
     source: manual
