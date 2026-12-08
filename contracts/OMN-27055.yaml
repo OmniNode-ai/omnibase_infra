@@ -1,0 +1,50 @@
+schema_version: 1.0.0
+ticket_id: OMN-27055
+title: h202 dev-runtime-member reads its settings from the settings store, not member.env
+summary: >-
+  Child of OMN-24239 (operator rulings 2026-12-08T13:10:12Z and 13:15:15Z). The h202 dev projection member and its systemd units start through the host store reader, so the member's broker and GitHub credentials come from named store keys and no host env file holds them.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27055-h202-member-from-store
+    statement: The h202 dev-runtime-member reads its settings from the settings store at start through the host store reader.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the host store reader started with names then -- PROGRAM runs the program with the names set, prints no value, and starts nothing when one name is unanswered -- falsifier: uv run --frozen pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q --no-cov"
+      - id: AC2
+        statement: "AC2: the dev projection member compose and the h202 units name store keys and no env file -- falsifier: uv run --frozen pytest tests/unit/test_dev_projection_member_store_omn24239.py -q --no-cov"
+evidence_requirements:
+  - kind: tests
+    description: The reader's exec mode.
+    command: uv run --frozen pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27055-reader-starts-program
+    description: A unit with no EnvironmentFile starts its program through the reader; the program gets the names, nothing is printed, and one unanswered name never starts it.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q --no-cov
+        cwd: .
+  - id: dod-omn27055-member-store-keys
+    description: The h202 projection member's credentials come from named store keys.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_dev_projection_member_store_omn24239.py -q --no-cov
+        cwd: .
+  - id: dod-omn27055-reader-live-process
+    description: The reader runs as its own process against a live store listener, starts the program with the stored value and prints none, and starts nothing when one name is unanswered.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/nodes/test_host_store_env_live_omn24239.py -q --no-cov
+        cwd: .
