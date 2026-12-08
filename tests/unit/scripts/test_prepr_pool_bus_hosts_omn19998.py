@@ -31,6 +31,11 @@ from omnibase_infra.docker.catalog.generator import (
     generate_compose,
 )
 from omnibase_infra.docker.catalog.resolver import CatalogResolver
+from omnibase_infra.models.docker.model_local_env_file import (
+    GENERATED,
+    OVERLAY_KEY,
+    ModelLocalEnvFile,
+)
 from omnibase_infra.models.docker.model_published_port import (
     HOST_PORT_OFFSET_ENV,
     REDPANDA_EXTERNAL_PORT,
@@ -296,3 +301,60 @@ def test_a_bad_offset_is_refused(bad: str) -> None:
     resolved = CatalogResolver(catalog_dir=CATALOG_DIR).resolve(bundles=["local"])
     with pytest.raises(ValueError, match=HOST_PORT_OFFSET_ENV):
         generate_compose(resolved, environment={HOST_PORT_OFFSET_ENV: bad})
+
+
+# ------------------------------------------------------------------ no make on the host
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+def _env(path: Path) -> dict[str, str]:
+    return dict(
+        ln.split("=", 1)
+        for ln in path.read_text(encoding="utf-8").splitlines()
+        if "=" in ln and not ln.startswith("#")
+    )
+
+
+def test_the_prove_script_never_runs_make() -> None:
+    # the two largest lab hosts have no make: `make: command not found` left no env file
+    from tests.unit.scripts.test_prepr_runtime_pool_omn18893 import PROVE_SH
+
+    code = [ln.strip() for ln in PROVE_SH.read_text(encoding="utf-8").splitlines()]
+    assert not [ln for ln in code if ln.startswith("make ") or "&& make " in ln]
+    assert any("ModelLocalEnvFile" in ln for ln in code)
+
+
+def test_the_local_env_file_is_written_from_the_template(tmp_path: Path) -> None:
+    env_file, overlay = (
+        tmp_path / "w" / "local.env",
+        tmp_path / "w" / "local.bifrost.yaml",
+    )
+    done = ModelLocalEnvFile.write(REPO, env_file, overlay)
+    assert len(done) == 2 and "Wrote env file" in done[1]
+    values = _env(env_file)
+    assert all(re.fullmatch(r"[0-9a-f]{64}", values[k]) for k in GENERATED)
+    assert len({values[k] for k in GENERATED}) == len(GENERATED)
+    assert values[OVERLAY_KEY] == str(overlay)
+    assert (
+        overlay.read_bytes()
+        == (REPO / "docker/lane-overlays/local.bifrost.example.yaml").read_bytes()
+    )
+    assert env_file.stat().st_mode & 0o777 == 0o600
+    template = _env(REPO / "docker/local.env.example")
+    assert values.keys() == template.keys()
+
+
+def test_an_existing_env_file_only_gains_the_passwords_it_lacks(tmp_path: Path) -> None:
+    env_file, overlay = tmp_path / "local.env", tmp_path / "local.bifrost.yaml"
+    env_file.write_text(
+        "POSTGRES_PASSWORD=mine\nOMNINODE_RUNTIME_PASSWORD=kept", encoding="utf-8"
+    )
+    overlay.write_text("kept: true\n", encoding="utf-8")
+    ModelLocalEnvFile.write(REPO, env_file, overlay)
+    values = _env(env_file)
+    assert values["POSTGRES_PASSWORD"] == "mine"
+    assert values["OMNINODE_RUNTIME_PASSWORD"] == "kept"
+    assert re.fullmatch(r"[0-9a-f]{64}", values["REDPANDA_SUPERUSER_PASSWORD"])
+    assert "VALKEY_PASSWORD" not in values
+    assert overlay.read_text(encoding="utf-8") == "kept: true\n"

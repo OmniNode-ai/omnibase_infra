@@ -240,7 +240,8 @@ def test_pool_staging_passes_spi_pins_or_selects_dev_tags(
     assert done.returncode == 1, done.stdout + done.stderr
     assert "MODEL_ENDPOINT is required" in done.stderr
     assert "stage rc=0" in done.stdout
-    assert (tmp_path / "make.log").read_text().startswith("local-env ")
+    # OMN-19998: the env file is written by a model the tree under test holds, never by make
+    assert not (tmp_path / "make.log").exists()
     assert not (tmp_path / "docker.log").exists()
     refs = json.loads((tmp_path / "work/refs.json").read_text())
     workspace = root / "omnibase_infra/workspace"
