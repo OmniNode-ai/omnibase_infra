@@ -84,7 +84,7 @@ def identity_file(tmp_path: Path) -> Path:
 def execed(monkeypatch: pytest.MonkeyPatch) -> _Exec:
     fake = _Exec()
     monkeypatch.setattr(host_store, "_call", _fake_call(HELD))
-    monkeypatch.setattr(host_store.os, "execvpe", fake)
+    monkeypatch.setattr(os, "execvpe", fake)
     return fake
 
 
