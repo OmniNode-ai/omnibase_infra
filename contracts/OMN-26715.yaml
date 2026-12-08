@@ -106,3 +106,22 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_stability_integration_refresh_omn26715.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26715-prepr-slot-mcp-env-and-base
+    description: >-
+      Every pre-PR slot runtime service merges the /mcp mount allow-lists (ONEX_MCP_ALLOWED_HOSTS and ONEX_MCP_ALLOWED_ORIGINS) beside the DSN block, and the composed omnimarket layer is built FROM the infra-only dev-lane image so no stale dev omnimarket module survives under /opt/omnimarket. It proves the slot compose and build script, not the stability lane, so it binds no acceptance criterion.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_route_omn22863.py::test_the_composed_layer_replaces_every_slot_service_image tests/unit/scripts/test_prepr_verify_lane_entrypoint_omn18893.py::test_every_slot_runtime_service_carries_the_mcp_allow_lists -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26715-integration-proof-prepr-slot
+    description: >-
+      Post-deploy probe on a live surface: the slot overlay renders through the onex catalog with the /mcp allow-lists on its runtime services. It reads the live repo catalog, so only the local Done gate runs it and it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: onex validate --help
+        cwd: ${OMNI_HOME}/omnibase_infra

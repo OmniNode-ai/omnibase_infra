@@ -297,8 +297,9 @@ def test_compose_env_re_reads_the_materialized_gate_secret(
     monkeypatch.setattr(
         execution,
         "load_dev_boot_guard",
-        lambda: SimpleNamespace(
+        lambda *_: SimpleNamespace(
             fold_compose_env=lambda policy, is_default: {},
+            deploy_store_env=lambda execution, env: {},
         ),
     )
     assert (
@@ -441,7 +442,10 @@ def test_declared_source_settings_flow_from_lane_overlay_without_host_bindings(
     monkeypatch.setattr(
         execution,
         "load_dev_boot_guard",
-        lambda: SimpleNamespace(fold_compose_env=lambda policy, is_default: {}),
+        lambda *_: SimpleNamespace(
+            fold_compose_env=lambda policy, is_default: {},
+            deploy_store_env=lambda execution, env: {},
+        ),
     )
     for name in source:
         monkeypatch.delenv(name, raising=False)
