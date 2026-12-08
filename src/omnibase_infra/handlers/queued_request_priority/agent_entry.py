@@ -16,50 +16,14 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from omnibase_infra.protocols.protocol_queued_command import (
-        ProtocolQueuedCommand,
+    from omnibase_infra.protocols.protocol_queued_consumer import (
+        ProtocolQueuedConsumer,
     )
     from omnibase_infra.protocols.protocol_queued_deploy import ProtocolQueuedDeploy
-
-
-class _QueuedAtOffset(Protocol):
-    offset: int
-
-    @property
-    def command(self) -> ProtocolQueuedCommand: ...
-
-
-class _Supersession(Protocol):
-    superseded: _QueuedAtOffset
-    superseded_by_sha: str
-    superseded_by_correlation_id: str
-    reason: str
-
-
-class _Plan(Protocol):
-    superseded: Sequence[_Supersession]
-
-
-class _JobStore(Protocol):
-    def record_superseded(
-        self,
-        *,
-        correlation_id: str,
-        command: object,
-        superseded_by_sha: str,
-        superseded_by_correlation_id: str,
-        reason: str,
-    ) -> object: ...
-
-
-class _Consumer(Protocol):
-    job_store: _JobStore
-    on_superseded: Callable[[_Supersession], object] | None
-
-    def _command_payload(self, message: object) -> object: ...
+    from omnibase_infra.protocols.protocol_queued_plan import ProtocolQueuedPlan
 
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
@@ -127,7 +91,9 @@ def newest_containing(
 
 
 def record_supersessions(
-    consumer: _Consumer, plan: _Plan, messages_by_offset: dict[int, object]
+    consumer: ProtocolQueuedConsumer,
+    plan: ProtocolQueuedPlan,
+    messages_by_offset: dict[int, object],
 ) -> list[str]:
     """Write each superseded command's terminal record, then announce it.
 
