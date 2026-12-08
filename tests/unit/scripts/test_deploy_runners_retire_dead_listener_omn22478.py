@@ -151,6 +151,7 @@ def _run(
     script = (
         "set -uo pipefail\n"
         "SECONDARY_HOST=false\n"
+        "REMOTE_STORE_ENV=''\n"
         f'github_runner_state() {{ echo "{github_state}"; }}\n'
         f"{script_functions}\n"
         f'{call} "{RUNNER}"\n'

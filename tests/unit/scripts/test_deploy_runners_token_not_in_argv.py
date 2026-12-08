@@ -224,6 +224,7 @@ def test_the_default_deploy_keeps_the_token_out_of_argv(
     functions = "\n".join(
         [
             _extract_assignment(text, "REMOTE_READ_TOKEN"),
+            _extract_assignment(text, "REMOTE_STORE_ENV"),
             _extract_function(text, "ssh_token_stdin"),
             _extract_function(text, "deploy_runners"),
         ]
@@ -266,6 +267,7 @@ def test_the_rolling_recreate_keeps_the_token_out_of_argv(
     functions = "\n".join(
         [
             _extract_assignment(text, "REMOTE_READ_TOKEN"),
+            _extract_assignment(text, "REMOTE_STORE_ENV"),
             _extract_function(text, "ssh_token_stdin"),
             _extract_function(text, "roll_one_runner"),
         ]
@@ -360,6 +362,7 @@ def test_an_empty_stdin_makes_the_remote_script_refuse_before_compose(
         f"""\
         set -u
         {_extract_assignment(text, "REMOTE_READ_TOKEN")}
+        {_extract_assignment(text, "REMOTE_STORE_ENV")}
         {_extract_function(text, "ssh_token_stdin")}
         log() {{ :; }}
         DRY_RUN=false

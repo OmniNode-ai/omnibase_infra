@@ -198,6 +198,8 @@ def _rolling_body(script_text: str) -> str:
     )
     read_token = re.search(r"^REMOTE_READ_TOKEN='.*'$", script_text, flags=re.MULTILINE)
     assert read_token, "REMOTE_READ_TOKEN= is not defined in deploy-runners.sh"
+    store_env = re.search(r"^REMOTE_STORE_ENV='.*'$", script_text, flags=re.MULTILINE)
+    assert store_env, "REMOTE_STORE_ENV= is not defined in deploy-runners.sh"
     return (
         "set -euo pipefail\n"
         'log() { echo "[log] $*"; }\n'
@@ -220,6 +222,8 @@ def _rolling_body(script_text: str) -> str:
         "ROLL_DEAD_MAX_SECONDS=30\nROLL_ONLINE_INTERVAL_SECONDS=10\nROLL_ONLINE_MAX_SECONDS=240\n"
         'DEPLOY_RUNNER_TOKEN="placeholder-not-a-token"\n'
         + read_token.group(0)
+        + "\n"
+        + store_env.group(0)
         + "\n"
         + funcs
         + "\nrolling_deploy\n"
