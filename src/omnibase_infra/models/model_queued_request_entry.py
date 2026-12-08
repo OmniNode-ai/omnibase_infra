@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,3 +24,5 @@ class ModelQueuedRequestEntry(BaseModel):
     services: tuple[str, ...] = ()
     rollback_declared: bool = False
     pinned_image: bool = False
+    #: When the request was first made; ``None`` when its command carries no stamp (OMN-26369).
+    requested_at: datetime | None = None

@@ -15,6 +15,10 @@ import omnibase_infra.models.model_c11_negative_paths_request as c11_request
 import omnibase_infra.models.model_c11_negative_paths_result as c11_result
 import omnibase_infra.models.model_c12_provider_catalogue_request as c12_request
 import omnibase_infra.models.model_c12_provider_catalogue_result as c12_result
+import omnibase_infra.models.model_c28_consumer_flow_request as c28_request
+import omnibase_infra.models.model_c28_consumer_flow_result as c28_result
+import omnibase_infra.models.model_chain_canary_check_request as chain_request
+import omnibase_infra.models.model_chain_canary_check_result as chain_result
 from omnibase_core.validation.checker_pydantic_pattern import PydanticPatternChecker
 
 pytestmark = pytest.mark.unit
@@ -26,7 +30,19 @@ def _issues(source: str, path: str) -> list[str]:
     return checker.issues
 
 
-@pytest.mark.parametrize("module", [c11_request, c11_result, c12_request, c12_result])
+@pytest.mark.parametrize(
+    "module",
+    [
+        c11_request,
+        c11_result,
+        c12_request,
+        c12_result,
+        c28_request,
+        c28_result,
+        chain_request,
+        chain_result,
+    ],
+)
 def test_the_canary_models_have_no_pattern_issue(module: ModuleType) -> None:
     path = Path(str(module.__file__))
     assert _issues(path.read_text(), str(path)) == []
