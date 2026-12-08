@@ -1523,3 +1523,18 @@ def test_entrypoint_stages_siblings_at_dev_tag_checks_every_pin_line_it_reads() 
     assert '-z "${extra}"' in loop
     assert "SIBLING_REPOS[*]" in loop
     assert loop.count("fail ") == 1
+
+
+def test_the_slot_allow_lists_come_from_the_settings_store() -> None:
+    """OMN-24239: the overlay interpolates both lists and the entrypoint reads them from the store.
+
+    Operator rulings 2026-12-08 move host settings into the settings store, so the
+    overlay holds no literal list; it adds only the slot's own runtime host.
+    """
+    text = OVERLAY.read_text(encoding="utf-8")
+    for key in ("ONEX_MCP_ALLOWED_HOSTS", "ONEX_MCP_ALLOWED_ORIGINS"):
+        assert re.search(rf'^  {key}: "\$\{{{key}:\?[^}}]+\}}', text, re.M), key
+    body = _entrypoint_code()
+    store_at = body.index("runtime_host_store_env.py")
+    assert body.index('source "${OMNIBASE_OPERATOR_ENV_FILE}"') < store_at
+    assert "ONEX_MCP_ALLOWED_HOSTS ONEX_MCP_ALLOWED_ORIGINS" in body[store_at:]

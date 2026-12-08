@@ -274,9 +274,13 @@ EXPECTED_RUNNERS="$(config_field expected_count)"
 BURST_RUNNERS="$(config_field burst_count 2>/dev/null || echo "${EXPECTED_RUNNERS}")"
 RUNNER_HOST="$(config_field runner_host)"
 
-# Slack config — passed via environment (cron sources ~/.omnibase/.env)
-: "${SLACK_BOT_TOKEN:?SLACK_BOT_TOKEN must be set}"
-: "${SLACK_CHANNEL_ID:?SLACK_CHANNEL_ID must be set}"
+# OMN-24239: the Slack credential and the fleet's LLM signing key come from the settings
+# store at start, signed in with the host's bootstrap identity file (the store address and
+# machine identity are all a host keeps); a name the environment already sets is kept.
+# The recreate below interpolates LOCAL_LLM_SHARED_SECRET from this process, so docker/.env
+# needs no line for it. deploy-runners.sh syncs the reader to the path below.
+RUNNER_MONITOR_STORE_READER="${RUNNER_MONITOR_STORE_READER:-$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py}"; eval "$(python3 "${RUNNER_MONITOR_STORE_READER}" --folder /shared/env --timeout-seconds 10 --only-unset "${RUNNER_MONITOR_IDENTITY_FILE:-$HOME/.omnibase/.env}" SLACK_BOT_TOKEN SLACK_CHANNEL_ID LOCAL_LLM_SHARED_SECRET)"
+: "${SLACK_BOT_TOKEN:?SLACK_BOT_TOKEN must be set (environment or settings store)}" "${SLACK_CHANNEL_ID:?SLACK_CHANNEL_ID must be set}"
 : "${RUNNER_GITHUB_TOKEN:?RUNNER_GITHUB_TOKEN must be set}"
 
 # ---------------------------------------------------------------------------

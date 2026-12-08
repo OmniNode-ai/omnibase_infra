@@ -282,12 +282,14 @@ def _roll_harness(
     helper = _extract_function(script_text, "ssh_token_stdin")
     read_token = re.search(r"^REMOTE_READ_TOKEN='.*'$", script_text, flags=re.MULTILINE)
     assert read_token, "REMOTE_READ_TOKEN= is not defined in deploy-runners.sh"
+    store_env = re.search(r"^REMOTE_STORE_ENV='.*'$", script_text, flags=re.MULTILINE)
+    assert store_env, "REMOTE_STORE_ENV= is not defined in deploy-runners.sh"
     script = (
         "set -euo pipefail\n"
         'RUNNER_HOST_DIR="/fake/runners"\n'
         "DRY_RUN=false\n"
         f'TOKEN_FILE="{token_file}"\n'
-        f"{read_token.group(0)}\n{helper}\n"
+        f"{read_token.group(0)}\n{store_env.group(0)}\n{helper}\n"
         f"{stubs}\n{fn}\n"
         'rc=0; roll_one_runner "omninode-runner-41" || rc=$?; echo "rc=${rc}"\n'
     )
