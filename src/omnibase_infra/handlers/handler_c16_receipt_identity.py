@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
+from omnibase_infra.handlers._canary_gateway_setting import unset_message
 from omnibase_infra.models.model_c16_receipt_identity_request import (
     ModelC16ReceiptIdentityRequest,
 )
@@ -67,6 +68,8 @@ class HandlerC16ReceiptIdentity:
                 if request.record_path
                 else Path(scratch) / "c16-receipt-identity.json"
             )
+            if not request.replay_path and not request.base_url:
+                return self._could_not_run(unset_message("C16"))
             try:
                 done = subprocess.run(
                     _probe_argv(request, record_path),

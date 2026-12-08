@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: MIT
 """Request to run the C11 negative-paths check (OMN-26963)."""
 
+from functools import partial
+
 from pydantic import BaseModel, ConfigDict, Field
+
+from omnibase_infra.handlers._canary_gateway_setting import declared_gateway_url
 
 
 class ModelC11NegativePathsRequest(BaseModel):
@@ -17,7 +21,10 @@ class ModelC11NegativePathsRequest(BaseModel):
 
     probe_script: str = "scripts/ci/c11_negative_paths_probe.py"
     replay_path: str = ""
-    base_url: str = ""
+    # Bound from the node contract's gateway setting; empty when the store sets none.
+    base_url: str = Field(
+        default_factory=partial(declared_gateway_url, "node_c11_negative_paths_effect")
+    )
     credential_ref: str = ""
     other_tenant_slug: str = ""
     request_timeout_seconds: float = Field(

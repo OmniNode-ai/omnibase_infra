@@ -11,6 +11,7 @@ from __future__ import annotations
 import sys
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
+from omnibase_infra.handlers._canary_gateway_setting import unset_message
 from omnibase_infra.handlers._probe_record_runner import run_probe
 from omnibase_infra.models.model_c11_negative_paths_request import (
     ModelC11NegativePathsRequest,
@@ -51,6 +52,12 @@ class HandlerC11NegativePaths:
     async def handle(
         self, request: ModelC11NegativePathsRequest
     ) -> ModelC11NegativePathsResult:
+        if not request.replay_path and not request.base_url:
+            return ModelC11NegativePathsResult(
+                success=False,
+                outcome="could_not_run",
+                error_message=unset_message("C11"),
+            )
         run = run_probe(
             _probe_argv(request),
             record_path=request.record_path,
