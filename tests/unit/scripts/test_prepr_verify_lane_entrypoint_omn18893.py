@@ -831,6 +831,24 @@ def test_the_slot_env_carries_every_variable_the_overlay_requires() -> None:
     )
 
 
+def test_every_slot_runtime_service_carries_the_mcp_allow_lists() -> None:
+    """OMN-26715: omnimarket's /mcp mount refuses to start with either list unset.
+
+    The slot runtime then answers /health 503 for its whole life, so every pool
+    proof with omnimarket in it failed its health probe. Every service that
+    takes the slot's DSN block must take the allow-lists too, and neither list
+    may be empty.
+    """
+    text = OVERLAY.read_text(encoding="utf-8")
+    merges = re.findall(r"!!merge <<: \[([^\]]*)\]", text)
+    slot_services = [m for m in merges if "*prepr_slot_db_env" in m]
+    assert slot_services, "the overlay merges the slot DSN block into no service"
+    missing = [m for m in slot_services if "*prepr_slot_mcp_env" not in m]
+    assert not missing, f"slot services without the /mcp allow-lists: {missing}"
+    for key in ("ONEX_MCP_ALLOWED_HOSTS", "ONEX_MCP_ALLOWED_ORIGINS"):
+        assert re.search(rf'^  {key}: "[^"]+"$', text, re.M), f"{key} is empty"
+
+
 def test_the_positive_control_still_carries_the_fields_it_controls() -> None:
     """Guard against the positive control being mutated into vacuity.
 
