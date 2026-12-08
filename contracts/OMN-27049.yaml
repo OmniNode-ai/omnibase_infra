@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-27049
+title: h201 onex-pr-queue-snapshot reads its settings from the settings store, not pr-queue-snapshot.env
+summary: >-
+  Child of OMN-24239 (operator rulings 2026-12-08T13:10:12Z and 13:15:15Z). The PR queue snapshot unit on h201 starts through the host store reader: its ExecStart runs the host store reader, which reads PR_QUEUE_LISTEN, PR_QUEUE_PORT, PR_QUEUE_INTERVAL and PR_QUEUE_TOKEN_FILE from the store and starts the server with them set.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27049-pr-queue-snapshot-from-store
+    statement: The h201 onex-pr-queue-snapshot unit reads its settings from the settings store at start.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the host store reader started with names then -- PROGRAM runs the program with the names set, prints no value, and starts nothing when one name is unanswered -- falsifier: uv run --frozen pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q --no-cov"
+evidence_requirements:
+  - kind: tests
+    description: The reader exec mode.
+    command: uv run --frozen pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27049-reader-starts-program
+    description: A unit with no EnvironmentFile starts its program through the reader; the program gets the names, nothing is printed, and one unanswered name never starts it.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q --no-cov
+        cwd: .

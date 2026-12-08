@@ -14,6 +14,11 @@ the process environment, so no file holds it). ``NAME=KEY`` reads the store key
 ``KEY`` into ``NAME``; a bare ``NAME`` reads the key of the same name. With
 ``--only-unset`` a name the environment already sets is left alone.
 
+``... NAME[=KEY] ... -- COMMAND [ARG ...]`` prints nothing and instead runs
+``COMMAND`` and exits with its exit, its environment the reader's own plus the values read, so a
+systemd unit or a bring-up line starts its process from the store with no shell
+``eval`` and no file. The command never starts when any name cannot be read.
+
 The identity file is the host's bootstrap file. Exactly five names are read from it,
 by reading and never by sourcing: ``INFISICAL_ADDR``, ``INFISICAL_PROJECT_ID``,
 ``INFISICAL_ENVIRONMENT_SLUG``, ``INFISICAL_CLIENT_ID`` and ``INFISICAL_CLIENT_SECRET``.
@@ -32,6 +37,7 @@ import http.client
 import json
 import os
 import shlex
+import subprocess
 import sys
 import urllib.parse
 from collections.abc import Mapping, Sequence
@@ -40,6 +46,7 @@ from pathlib import Path
 __all__ = [
     "IDENTITY_NAMES",
     "HostStoreError",
+    "split_command",
     "main",
     "parse_identity",
     "parse_requests",
@@ -172,6 +179,24 @@ def read_host_store(
     return values
 
 
+def split_command(argv: Sequence[str]) -> tuple[list[str], list[str] | None]:
+    """The reader's own arguments and, after the first ``--``, the command to start."""
+    items = list(argv)
+    if "--" not in items:
+        return items, None
+    at = items.index("--")
+    return items[:at], items[at + 1 :]
+
+
+def _exec(command: Sequence[str], environ: Mapping[str, str]) -> int:
+    """Run ``command`` (the caller's own argv after ``--``, no shell) and return its exit.
+
+    A stop signal reaches the command too: systemd and docker signal the whole process
+    group, and the reader holds no state to clean up.
+    """
+    return subprocess.run(list(command), env=dict(environ), check=False).returncode
+
+
 def shell_exports(values: Mapping[str, str]) -> str:
     """``export NAME=value`` lines, one per name, shell-quoted."""
     return "".join(f"export {k}={shlex.quote(v)}\n" for k, v in sorted(values.items()))
@@ -186,8 +211,12 @@ def main(
     parser.add_argument("--folder", required=True)
     parser.add_argument("--timeout-seconds", type=float, required=True)
     parser.add_argument("--only-unset", action="store_true")
-    args = parser.parse_args(argv)
+    own, command = split_command(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(own)
     env = os.environ if environ is None else environ
+    if command is not None and not command:
+        sys.stderr.write("HOST_STORE_ENV_USAGE -- names no command to start\n")
+        return _EXIT_USAGE
     try:
         requests = parse_requests(args.names)
     except HostStoreError as exc:
@@ -206,11 +235,20 @@ def main(
         detail = exc if isinstance(exc, HostStoreError) else type(exc).__name__
         sys.stderr.write(f"HOST_STORE_ENV_FAILED {detail}\n")
         return _EXIT_FAILED
-    sys.stdout.write(shell_exports(values))
     sys.stderr.write(
         f"HOST_STORE_ENV folder={args.folder} resolved={','.join(sorted(values)) or '-'} "
         f"kept={','.join(kept) or '-'}\n"
     )
+    if command is not None:
+        sys.stderr.flush()
+        try:
+            return _exec(command, {**env, **values})
+        except OSError as exc:
+            sys.stderr.write(
+                f"HOST_STORE_ENV_FAILED {command[0]} did not start: {type(exc).__name__}\n"
+            )
+            return _EXIT_FAILED
+    sys.stdout.write(shell_exports(values))
     return 0
 
 
