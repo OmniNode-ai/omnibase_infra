@@ -2421,7 +2421,7 @@ dependencies = [
 
 [[package]]
 name = "omnibase-infra"
-version = "0.38.97"
+version = "0.38.98"
 source = { editable = "." }
 dependencies = [
     { name = "a2a-sdk" },
