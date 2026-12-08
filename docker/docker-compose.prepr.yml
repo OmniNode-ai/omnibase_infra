@@ -147,10 +147,13 @@ x-prepr-slot-marker-env: &prepr_slot_marker_env
 # the life of the slot, so every pool proof with omnimarket in it failed its
 # health probe. A slot is reached only on loopback from the host and by its own
 # runtime container name, which is derived from the slot number the same way
-# container_name is below; neither list is a lane setting or a secret.
+# container_name is below. OMN-24239 (operator rulings 2026-12-08: settings
+# live in the settings store, never in a file): both lists are the store's
+# /shared/env values, which prepr_verify_lane.sh exports before compose runs,
+# and the hosts list adds this slot's own runtime container name.
 x-prepr-slot-mcp-env: &prepr_slot_mcp_env
-  ONEX_MCP_ALLOWED_HOSTS: "localhost:*,127.0.0.1:*,omninode-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-runtime:*"
-  ONEX_MCP_ALLOWED_ORIGINS: "http://localhost:*,http://127.0.0.1:*"
+  ONEX_MCP_ALLOWED_HOSTS: "${ONEX_MCP_ALLOWED_HOSTS:?ONEX_MCP_ALLOWED_HOSTS comes from the settings store, exported by prepr_verify_lane.sh},omninode-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-runtime:*"
+  ONEX_MCP_ALLOWED_ORIGINS: "${ONEX_MCP_ALLOWED_ORIGINS:?ONEX_MCP_ALLOWED_ORIGINS comes from the settings store, exported by prepr_verify_lane.sh}"
 # The fence. A service carrying this profile is excluded from every `up` the
 # entrypoint issues, because the entrypoint enables `prepr` and never this.
 # Spelled as an anchor so the fence cannot be applied inconsistently, and so a
