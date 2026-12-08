@@ -16,15 +16,6 @@ requirements:
         statement: "AC2: a test built from the recorded merge times and the missing job (fixture path in the PR) fails on the broken trigger and passes on the fix -- falsifier: uv run pytest tests/unit/scripts/test_deploy_agent_merge_trigger.py -q --no-cov"
       - id: AC3
         statement: "AC3: after the change is installed on the dev lane, the next merge to origin/dev that touches the runtime image has a deploy-agent job started within 10 minutes of the merge, read from the job record -- falsifier: state/jobs-dev job created_at minus the merge time of that PR is over 600 seconds"
-  - id: req-omn26369-queue-fairness
-    statement: A dev rebuild command queued behind other repositories' commands is recorded, folded when the build that starts already carries it, and promoted to next once it has waited an hour.
-    acceptance:
-      - id: AC4
-        statement: "AC4: the deploy agent writes one queued-behind build-decision row, with position and earliest_start, for each command it receives and leaves waiting -- falsifier: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py -k QueuedBehindRow prints a failure"
-      - id: AC5
-        statement: "AC5: a queued command whose sha is an ancestor of what the starting build stages across the followed repositories (siblings resolved at job start) is folded into that build -- falsifier: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py -k CarriesIsFolded prints a failure"
-      - id: AC6
-        statement: "AC6: a command older than the one-hour age cap is promoted to next and no newer command replaces it -- falsifier: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py -k AgedCommand prints a failure"
 evidence_requirements:
   - kind: tests
     description: The merge-trigger tests over the recorded 2026-11-21 merges and jobs, and the deploy-agent restore and recreate-window suites they sit beside.
@@ -75,26 +66,23 @@ dod_evidence:
         check_value: >-
           gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_dev_roll_events_effect/runtime_dev_roll_events.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | python3 -c 'import sys; src = sys.stdin.read(); assert "def read_runtime_merge" in src; assert "MERGE_RESTORE_REQUESTER" in src; assert "agent/merge-restore" in src'
         cwd: ${OMNI_HOME}/omnibase_infra
-  - id: dod-omn26369-ac4-queued-behind-row
+  - id: dod-omn26369-queued-behind-row
     description: The agent callback writes the queued-behind row with position and earliest_start (unknown while no job has completed), and a deliberate request writes none.
     source: manual
-    binds_ac: [AC4]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py -k "QueuedBehindRow or stays_queued_is_reported" -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
-  - id: dod-omn26369-ac5-carried-fold
+  - id: dod-omn26369-carried-fold
     description: A queued command whose sha is at or behind the starting build's ref, and whose sibling merge was published before the job starts, is folded and its offset committed; the first command the build does not carry ends the fold. The staging tests pin that siblings resolve at job start.
     source: manual
-    binds_ac: [AC5]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py tests/unit/handlers/test_queued_tail_fold_omn26369.py -k "SiblingsAreStagedAtJobStart or CarriesIsFolded or FoldsTheTail or tail_fold" -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
-  - id: dod-omn26369-ac6-age-cap
+  - id: dod-omn26369-age-cap
     description: "A command that waited longer than one hour runs next and is not replaced (known bad, 3601 s: runs unreplaced; known good, 3599 s: replaced by the newer command); the priority node decides it."
     source: manual
-    binds_ac: [AC6]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py tests/unit/handlers/test_queued_request_priority_omn26718.py -k "AgedCommand or omn26369" -q --no-cov -n 0 -p no:cacheprovider
