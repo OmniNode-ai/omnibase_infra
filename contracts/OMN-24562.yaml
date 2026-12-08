@@ -562,5 +562,5 @@ dod_evidence:
       - AC42
     checks:
       - check_type: test_passes
-        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py -q -p no:randomly --no-cov -p no:cacheprovider
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py tests/integration/test_projection_apply_flow_wiring_seam_omn18910.py -q -p no:randomly --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
