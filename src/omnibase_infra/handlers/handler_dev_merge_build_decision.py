@@ -19,6 +19,8 @@ host composition root (the handler imports no other handler); it declares no top
 * ``result=queued | job=<job id>``
 * ``result=deferred | reason=<gate> | earliest_start=<UTC stamp or unknown>``
 * ``result=refused | reason=<verdict>``
+* ``result=queued_behind | position=<commands ahead> | earliest_start=<UTC stamp or unknown>``
+  for a command the agent has received and left waiting behind others (OMN-26369)
 * ``result=refused | job=<failed job> | reason=failed_head | verdict_class=<class>`` for an
   idle build of a head whose last dev job failed (OMN-26493)
 * ``result=refused | reason=untagged_head`` for an idle build of a head that no dev tag on
@@ -126,6 +128,12 @@ class HandlerDevMergeBuildDecision:
                 cells.append(f"reason={_token(request.reason)}")
             if request.verdict_class:
                 cells.append(f"verdict_class={_token(request.verdict_class)}")
+            if request.result == "queued_behind":
+                if request.position is not None:
+                    cells.append(f"position={request.position}")
+                cells.append(
+                    f"earliest_start={_stamp(request.earliest_start) if request.earliest_start else _UNKNOWN}"
+                )
             if request.result == "deferred":
                 earliest = (
                     _stamp(request.earliest_start)

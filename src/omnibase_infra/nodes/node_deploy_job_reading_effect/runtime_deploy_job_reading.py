@@ -1494,6 +1494,7 @@ def _emit(
     verdict_class: str = "",
     correlation: str = "",
     earliest_start: datetime | None = None,
+    position: int | None = None,
     oldest_unbuilt_merge_age_s: int | None = None,
 ) -> BaseModel | None:
     """Write one decision's row once; never raises and never retries a refused append."""
@@ -1509,6 +1510,7 @@ def _emit(
             verdict_class=verdict_class,
             correlation=correlation,
             earliest_start=earliest_start,
+            position=position,
             decided_at=now,
         )
         settings = load_settings(execution)
@@ -1742,6 +1744,36 @@ def record_queued(
         now,
         result="queued",
         job=_field(cmd, "correlation_id"),
+    )
+
+
+def record_queued_behind(
+    cmd: object, position: int, earliest_start: datetime | None
+) -> BaseModel | None:
+    """A command the agent received and left waiting behind others (OMN-26369); never raises.
+
+    Only a dev command from a CI requester (``gha/<repo>/...``) naming a sha writes a row, as for
+    ``record_command``. One row per sha: the first position the agent saw is the one recorded.
+    """
+    execution = _agent()
+    routing = importlib.import_module(f"{execution.__package__}.routing")
+    repository: str | None = routing.requester_repository(_field(cmd, "requested_by"))
+    ref = _field(cmd, "git_ref")
+    if (
+        repository is None
+        or _field(cmd, "runtime_lane") != "dev"
+        or not re.fullmatch(r"[0-9a-f]{40}", ref)
+    ):
+        return None
+    return _emit(
+        repository,
+        ref,
+        _PUBLISHED,
+        datetime.now(UTC),
+        result="queued_behind",
+        correlation=_field(cmd, "correlation_id"),
+        earliest_start=earliest_start,
+        position=position,
     )
 
 

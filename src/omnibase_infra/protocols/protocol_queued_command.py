@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol
 
 from omnibase_infra.protocols.protocol_valued import ProtocolValued
@@ -23,3 +24,4 @@ class ProtocolQueuedCommand(Protocol):
     rollback: object | None
     image_ref: str | None
     image_digest: str | None
+    requested_at: datetime | None
