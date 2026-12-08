@@ -3,7 +3,7 @@
 """The post-release bump disarms dev after publishing v0.38.97 (OMN-13912).
 
 Read the live manifests and exercise the release train and runtime handler.
-At the release commit, dev still carries 0.38.95 and both decisions are armed.
+At the release commit, dev still carries 0.38.96 and both decisions are armed.
 Later bumps must continue to satisfy the same published-version floor.
 """
 
