@@ -27,13 +27,18 @@ from typing import Any
 
 import pytest
 
-from omnibase_infra.docker.catalog.generator import generate_compose
+from omnibase_infra.docker.catalog.generator import (
+    generate_compose,
+)
 from omnibase_infra.docker.catalog.resolver import CatalogResolver
+from omnibase_infra.models.docker.model_published_port import (
+    HOST_PORT_OFFSET_ENV,
+    REDPANDA_EXTERNAL_PORT,
+)
 from tests.helpers.prepr_pool_overlay import pool_overlay_env
 from tests.unit.scripts.test_prepr_runtime_pool_omn18893 import (
     CFG,
     NOW,
-    PROVE_SH,
     FakeHost,
     FakeTransport,
     _params,
@@ -217,22 +222,42 @@ def test_a_moved_run_carries_its_ports_and_offset_to_the_host(tmp_path: Path) ->
         log=lambda s: None,
     )
     env = tp.env_files["bus-a"]
-    assert "PORT_OFFSET=1000" in env
+    assert f"export {HOST_PORT_OFFSET_ENV}=1000" in env.splitlines()
+    assert "export REDPANDA_EXTERNAL_PORT=20092" in env.splitlines()
     assert "MAIN_PORT=9085" in env and "EFFECTS_PORT=9086" in env
     assert "SLOT_PORTS='6436|20092|17379|9085|9086'" in env
     assert "POSITIVE_CONTROL=ci-runner" in env
     assert text.startswith("LAB PROOF "), text
 
 
-def test_params_cannot_set_the_port_offset(tmp_path: Path) -> None:
-    assert "PORT_OFFSET" in pool.RESERVED_PARAMS
+def test_params_cannot_set_the_moved_render() -> None:
+    assert {"ONEX_HOST_PORT_OFFSET", "REDPANDA_EXTERNAL_PORT"} <= set(
+        pool.RESERVED_PARAMS
+    )
 
 
-def test_the_prove_script_exports_the_offset_to_the_render_and_the_broker() -> None:
-    text = PROVE_SH.read_text(encoding="utf-8")
-    line = next(ln for ln in text.splitlines() if "PORT_OFFSET" in ln)
-    assert "ONEX_HOST_PORT_OFFSET" in line and "REDPANDA_EXTERNAL_PORT" in line
-    assert re.search(r"export .*ONEX_HOST_PORT_OFFSET", line)
+def test_an_unmoved_run_exports_nothing(tmp_path: Path) -> None:
+    hosts: dict[str, FakeHost] = {"pool-d": ListeningHost()}
+    tp = ListeningTransport(hosts)
+    pool.run_proof(
+        _offsets(0, 1000),
+        tp,
+        _params(tmp_path),
+        "me",
+        60,
+        "pool-d",
+        [],
+        now_fn=lambda: NOW,
+        log=lambda s: None,
+    )
+    assert "export " not in tp.env_files["pool-d"]
+    assert "MAIN_PORT=8085" in tp.env_files["pool-d"]
+
+
+def test_the_broker_port_constant_is_the_catalogs() -> None:
+    resolved = CatalogResolver(catalog_dir=CATALOG_DIR).resolve(bundles=["local"])
+    ports = resolved.manifests["redpanda"].ports
+    assert ports is not None and ports.external == REDPANDA_EXTERNAL_PORT
 
 
 def test_the_health_gate_reads_the_members_own_ports() -> None:
@@ -248,7 +273,7 @@ def test_the_health_gate_reads_the_members_own_ports() -> None:
 def test_the_render_moves_every_published_port_by_the_offset() -> None:
     resolved = CatalogResolver(catalog_dir=CATALOG_DIR).resolve(bundles=["local"])
     base = generate_compose(resolved, environment={})
-    moved = generate_compose(resolved, environment={pool.HOST_PORT_OFFSET_ENV: "1000"})
+    moved = generate_compose(resolved, environment={HOST_PORT_OFFSET_ENV: "1000"})
 
     def published(compose: dict[str, Any]) -> dict[str, list[str]]:
         return {
@@ -269,5 +294,5 @@ def test_the_render_moves_every_published_port_by_the_offset() -> None:
 @pytest.mark.parametrize("bad", ["-1", "x", "70000"])
 def test_a_bad_offset_is_refused(bad: str) -> None:
     resolved = CatalogResolver(catalog_dir=CATALOG_DIR).resolve(bundles=["local"])
-    with pytest.raises(ValueError, match=pool.HOST_PORT_OFFSET_ENV):
-        generate_compose(resolved, environment={pool.HOST_PORT_OFFSET_ENV: bad})
+    with pytest.raises(ValueError, match=HOST_PORT_OFFSET_ENV):
+        generate_compose(resolved, environment={HOST_PORT_OFFSET_ENV: bad})
