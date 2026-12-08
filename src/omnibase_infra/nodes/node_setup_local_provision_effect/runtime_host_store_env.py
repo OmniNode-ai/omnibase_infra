@@ -14,6 +14,12 @@ the process environment, so no file holds it). ``NAME=KEY`` reads the store key
 ``KEY`` into ``NAME``; a bare ``NAME`` reads the key of the same name. With
 ``--only-unset`` a name the environment already sets is left alone.
 
+A systemd unit cannot ``eval``, so a unit starts its program through this module:
+``... NAME[=KEY] ... -- PROGRAM ARGS`` reads every name, then replaces this process
+with ``PROGRAM`` (``os.execvpe``), the names set in its environment and nothing
+printed. When any name cannot be read the program is never started and the exit is 1,
+so the unit fails at start instead of running without its settings.
+
 The identity file is the host's bootstrap file. Exactly five names are read from it,
 by reading and never by sourcing: ``INFISICAL_ADDR``, ``INFISICAL_PROJECT_ID``,
 ``INFISICAL_ENVIRONMENT_SLUG``, ``INFISICAL_CLIENT_ID`` and ``INFISICAL_CLIENT_SECRET``.
@@ -34,7 +40,7 @@ import os
 import shlex
 import sys
 import urllib.parse
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 __all__ = [
@@ -178,17 +184,30 @@ def shell_exports(values: Mapping[str, str]) -> str:
 
 
 def main(
-    argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = None
+    argv: Sequence[str] | None = None,
+    environ: Mapping[str, str] | None = None,
+    start: Callable[[str, list[str], Mapping[str, str]], object] | None = None,
 ) -> int:
-    parser = argparse.ArgumentParser(prog="runtime_host_store_env.py")
+    """Print export lines, or with ``-- PROGRAM`` start it through ``start`` (``os.execvpe``)."""
+    parser = argparse.ArgumentParser(
+        prog="runtime_host_store_env.py",
+        epilog="NAME[=KEY] ... -- PROGRAM ARGS starts PROGRAM with the names set, printing nothing.",
+    )
     parser.add_argument("identity_file", type=Path)
     parser.add_argument("names", nargs="+", metavar="NAME[=KEY]")
     parser.add_argument("--folder", required=True)
     parser.add_argument("--timeout-seconds", type=float, required=True)
     parser.add_argument("--only-unset", action="store_true")
-    args = parser.parse_args(argv)
+    given = list(sys.argv[1:] if argv is None else argv)
+    program: list[str] | None = None
+    if "--" in given:
+        cut = given.index("--")
+        given, program = given[:cut], given[cut + 1 :]
+    args = parser.parse_args(given)
     env = os.environ if environ is None else environ
     try:
+        if program is not None and not program:
+            raise HostStoreError("no program after --")
         requests = parse_requests(args.names)
     except HostStoreError as exc:
         sys.stderr.write(f"HOST_STORE_ENV_USAGE {exc}\n")
@@ -206,11 +225,17 @@ def main(
         detail = exc if isinstance(exc, HostStoreError) else type(exc).__name__
         sys.stderr.write(f"HOST_STORE_ENV_FAILED {detail}\n")
         return _EXIT_FAILED
-    sys.stdout.write(shell_exports(values))
     sys.stderr.write(
         f"HOST_STORE_ENV folder={args.folder} resolved={','.join(sorted(values)) or '-'} "
-        f"kept={','.join(kept) or '-'}\n"
+        f"kept={','.join(kept) or '-'}{' exec=' + program[0] if program else ''}\n"
     )
+    if program:
+        sys.stderr.flush()
+        # The unit's own program, named in its ExecStart; replacing this process
+        # keeps systemd's main PID the program's.
+        (os.execvpe if start is None else start)(program[0], program, {**env, **values})
+        return 0
+    sys.stdout.write(shell_exports(values))
     return 0
 
 
