@@ -35,7 +35,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 
 from omnibase_infra.enums.enum_lazy_start_outcome import EnumLazyStartOutcome
 from omnibase_infra.handlers.lazy_start_closure import LazyStartClosureGraph
@@ -65,7 +66,11 @@ class LazyStartFrontDoor:
         dormant_contracts: Mapping[str, ModelDiscoveredContract],
         policy: ModelLazyStartPolicy,
         wired_contracts: Mapping[str, ModelDiscoveredContract] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._clock = clock
+        self._failed_at: dict[str, float] = {}
+        self._retries: dict[str, asyncio.Task[None]] = {}
         self._transaction = transaction
         self._dormant = frozenset(dormant_contracts)
         self._topicless = frozenset(
@@ -98,10 +103,20 @@ class LazyStartFrontDoor:
 
         Dormant, not serving and with no recorded wake failure: their consumers are
         absent from the bus registry by design until a first message or request
-        wakes them. A contract whose wake failed is not listed, so it is judged by
-        the live registry like any other that should be attached.
+        wakes them. A contract whose wake failed counts as dormant for two budgets
+        after the failure, while the background retry runs (a wake that ran out
+        one 30 s budget kept the dev runtime docker-unhealthy for minutes); after
+        that it is judged by the live registry like any other that should be
+        attached.
         """
-        return frozenset(self._dormant - self._serving - self.wake_failures.keys())
+        now = self._clock()
+        grace = 2 * self._policy.budget_seconds
+        failed_for_good = {
+            name
+            for name in self.wake_failures
+            if now - self._failed_at.get(name, float("-inf")) >= grace
+        }
+        return frozenset(self._dormant - self._serving - failed_for_good)
 
     def serving_status(self) -> ModelLazyStartServingStatus:
         """The serving set and the failed wakes, as ``/ready`` reports them (OMN-26316)."""
@@ -229,6 +244,8 @@ class LazyStartFrontDoor:
         except Exception as exc:
             detail = sanitize_error_message(exc)
             self.wake_failures[name] = detail
+            self._failed_at[name] = self._clock()
+            self._schedule_wake_retry(name)
             logger.exception(
                 "Lazy start: contract '%s' did not wake for a message to "
                 "'%s'; the publish goes on and only this contract is "
@@ -238,6 +255,48 @@ class LazyStartFrontDoor:
             )
             return False
         return True
+
+    def _schedule_wake_retry(self, name: str) -> None:
+        """Retry ``name``'s wake in the background, once at once and then backing off."""
+        if self._policy.wake_retries == 0 or name in self._retries:
+            return
+        task = asyncio.create_task(self._retry_wake(name), name=f"lazy-retry-{name}")
+        self._retries[name] = task
+        task.add_done_callback(lambda _done: self._retries.pop(name, None))
+
+    async def _retry_wake(self, name: str) -> None:
+        delay = 0.0
+        for attempt in range(1, self._policy.wake_retries + 1):
+            if delay:
+                await asyncio.sleep(delay)
+            if name in self._serving:
+                return
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(self._wake_of(name)),
+                    timeout=self._policy.budget_seconds,
+                )
+            except Exception as exc:
+                self.wake_failures[name] = sanitize_error_message(exc)
+                self._failed_at[name] = self._clock()
+                logger.exception(
+                    "Lazy start: wake retry %d of %d for '%s' failed (OMN-26316)",
+                    attempt,
+                    self._policy.wake_retries,
+                    name,
+                )
+                delay = (
+                    self._policy.wake_retry_backoff_seconds
+                    if delay == 0.0
+                    else delay * 2
+                )
+                continue
+            logger.info(
+                "Lazy start: wake retry %d for '%s' succeeded (OMN-26316)",
+                attempt,
+                name,
+            )
+            return
 
     def _wake_of(self, name: str) -> asyncio.Task[None]:
         """The one in-flight wake of ``name``'s closure; a failed wake is replaced."""
@@ -264,6 +323,7 @@ class LazyStartFrontDoor:
         for member in held:
             self._holders[member].discard(target)
             self.wake_failures.pop(member, None)
+            self._failed_at.pop(member, None)
         logger.info(
             "Lazy start: closure of '%s' woke %d contract(s) (OMN-26396)",
             target,
