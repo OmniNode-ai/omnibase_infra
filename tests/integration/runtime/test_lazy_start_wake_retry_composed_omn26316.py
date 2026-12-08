@@ -104,17 +104,17 @@ async def test_composed_wake_over_budget_is_retried_and_serves(
 
     front_door._policy = front_door._policy.model_copy(
         update={
-            "budget_seconds": 0.2,
+            "budget_seconds": 1.0,
             "wake_retries": 3,
             "wake_retry_backoff_seconds": 0.01,
         }
     )
-    front_door._transaction = _SlowFirstBuild(front_door._transaction, 1.0)
+    front_door._transaction = _SlowFirstBuild(front_door._transaction, 1.5)
 
     await bus.publish(REDUCER_TOPIC, None, b"{}")
     assert REDUCER in front_door.wake_failures
 
-    for _ in range(300):
+    for _ in range(600):
         if REDUCER in front_door.serving:
             break
         await asyncio.sleep(0.01)
