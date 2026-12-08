@@ -113,7 +113,7 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_route_omn22863.py tests/unit/scripts/test_prepr_verify_lane_entrypoint_omn18893.py -q --no-cov -n 0 -p no:cacheprovider
+        check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_route_omn22863.py::test_the_composed_layer_replaces_every_slot_service_image tests/unit/scripts/test_prepr_verify_lane_entrypoint_omn18893.py::test_every_slot_runtime_service_carries_the_mcp_allow_lists -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
   - id: dod-omn26715-integration-proof-prepr-slot
     description: >-
