@@ -148,7 +148,7 @@ class HandlerWorkLedgerQuery:
                                     "enable_idempotence": False,
                                 }
                             ),
-                            group=self._contract.consumer_group_prefix + uuid4().hex,
+                            group=None,
                             topics=(completed,),
                             auto_offset_reset="latest",
                         )

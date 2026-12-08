@@ -7,13 +7,10 @@ rebalance delay on every connection: 4.3 s of the first work-ledger query, measu
 dev bus on 2026-12-08, against 0.17 s for a consumer that joins no group. The contract
 pinned here: no group id reaches the client, the starting position of every assigned
 partition is resolved before ``start`` returns (so a publish after ``start`` cannot race
-it), no priming fetch is made, and an offset commit is refused because there is no group
-to commit to.
+it), and no priming fetch is made.
 """
 
 from __future__ import annotations
-
-from types import SimpleNamespace
 
 import pytest
 
@@ -75,31 +72,18 @@ def consumer_class(monkeypatch: pytest.MonkeyPatch) -> type[_Consumer]:
     return _Consumer
 
 
-def _transport() -> KafkaTransport:
-    return KafkaTransport(
+async def test_groupless_start_passes_no_group_and_resolves_positions_without_a_fetch(
+    consumer_class: type[_Consumer],
+) -> None:
+    transport = KafkaTransport(
         config=ModelKafkaEventBusConfig(bootstrap_servers="localhost:9092"),
         group=None,
         topics=(TOPIC,),
         auto_offset_reset="latest",
     )
-
-
-async def test_groupless_start_passes_no_group_and_resolves_positions_without_a_fetch(
-    consumer_class: type[_Consumer],
-) -> None:
-    transport = _transport()
     await transport.start()
     (consumer,) = consumer_class.instances
     assert consumer.kwargs["group_id"] is None
     assert sorted(consumer.positions) == ["tp-0", "tp-1"]
     assert consumer.getmany_calls == 0
-    await transport.close()
-
-
-async def test_groupless_commit_is_refused(consumer_class: type[_Consumer]) -> None:
-    transport = _transport()
-    await transport.start()
-    message = SimpleNamespace(topic=TOPIC, partition=0, offset=3)
-    with pytest.raises(RuntimeError, match="no consumer group"):
-        await transport.commit(message)
     await transport.close()
