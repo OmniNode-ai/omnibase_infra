@@ -78,12 +78,18 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py tests/unit/handlers/test_queued_tail_fold_omn26369.py -k "SiblingsAreStagedAtJobStart or CarriesIsFolded or FoldsTheTail or tail_fold" -q --no-cov -n 0 -p no:cacheprovider
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py -k "SiblingsAreStagedAtJobStart or CarriesIsFolded or FoldsTheTail" -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_queued_tail_fold_omn26369.py tests/integration/handlers/test_queued_tail_fold_contract_omn26369.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
   - id: dod-omn26369-age-cap
     description: "A command that waited longer than one hour runs next and is not replaced (known bad, 3601 s: runs unreplaced; known good, 3599 s: replaced by the newer command); the priority node decides it."
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py tests/unit/handlers/test_queued_request_priority_omn26718.py -k "AgedCommand or omn26369" -q --no-cov -n 0 -p no:cacheprovider
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_queued_dev_commands_fairness_omn26369.py -k "AgedCommand or omn26369" -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_queued_request_priority_omn26718.py -k "AgedCommand or omn26369" -q --no-cov -n 0 -p no:cacheprovider
         cwd: .

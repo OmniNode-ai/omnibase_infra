@@ -16,10 +16,51 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from omnibase_infra.protocols.protocol_queued_command import (
+        ProtocolQueuedCommand,
+    )
     from omnibase_infra.protocols.protocol_queued_deploy import ProtocolQueuedDeploy
+
+
+class _QueuedAtOffset(Protocol):
+    offset: int
+
+    @property
+    def command(self) -> ProtocolQueuedCommand: ...
+
+
+class _Supersession(Protocol):
+    superseded: _QueuedAtOffset
+    superseded_by_sha: str
+    superseded_by_correlation_id: str
+    reason: str
+
+
+class _Plan(Protocol):
+    superseded: Sequence[_Supersession]
+
+
+class _JobStore(Protocol):
+    def record_superseded(
+        self,
+        *,
+        correlation_id: str,
+        command: object,
+        superseded_by_sha: str,
+        superseded_by_correlation_id: str,
+        reason: str,
+    ) -> object: ...
+
+
+class _Consumer(Protocol):
+    job_store: _JobStore
+    on_superseded: Callable[[_Supersession], object] | None
+
+    def _command_payload(self, message: object) -> object: ...
+
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 _TAIL_FOLD = "handlers/queued_request_priority/handler_queued_tail_fold.py"
@@ -57,10 +98,10 @@ logger = logging.getLogger("deploy_agent.consumer")
 
 
 def newest_containing(
-    queued: Sequence[Any],
+    queued: Sequence[ProtocolQueuedDeploy],
     index: int,
     limit: int,
-    group: Sequence[Any],
+    group: Sequence[ProtocolQueuedDeploy],
     known: Callable[[str, str], bool | None],
 ) -> int | None:
     """Position of the newest command that safely replaces ``queued[index:]``'s run."""
@@ -86,8 +127,8 @@ def newest_containing(
 
 
 def record_supersessions(
-    consumer: Any, plan: Any, messages_by_offset: dict[int, Any]
-) -> list[Any]:
+    consumer: _Consumer, plan: _Plan, messages_by_offset: dict[int, object]
+) -> list[str]:
     """Write each superseded command's terminal record, then announce it.
 
     Record first, announce second, and never the reverse: the durable
@@ -95,7 +136,7 @@ def record_supersessions(
     crash, and it carries ``result_publish_pending`` so the agent's own
     retry loop owes the event even if the hook below never fires.
     """
-    ids: list[Any] = []
+    ids: list[str] = []
     for supersession in plan.superseded:
         superseded_cmd = supersession.superseded.command
         record_msg = messages_by_offset[supersession.superseded.offset]
