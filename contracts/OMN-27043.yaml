@@ -3,6 +3,7 @@ ticket_id: OMN-27043
 title: The deployed compose passes the /mcp mount's allowed hosts and origins to every runtime service, and a test fails when a contract's mount env name is absent from the rendered compose
 summary: >-
   The shared runtime environment anchor of docker-compose.infra.yml carries ONEX_MCP_ALLOWED_HOSTS and ONEX_MCP_ALLOWED_ORIGINS as required interpolations read from the deploy environment (the settings store), so the stability and dev lane files inherit them. The guard test now renders the deployed compose per runtime service.
+delivers: [AC1, AC2]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
