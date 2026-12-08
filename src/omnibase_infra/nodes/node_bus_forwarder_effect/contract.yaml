@@ -289,6 +289,24 @@ config:
           - "onex.evt.omnimarket.pr-state-observed.v1"
         ci_run_failed:
           - "onex.evt.omnimarket.ci-run-failed.v1"
+        # OMN-17427 (L16): the work ledger's append command, mirrored from a
+        # runtime's own bus to the reducer's bus. `ledger_receipt` names the
+        # reducer's answers the writer's runtime must get back (completed and
+        # failed); it is the reverse flow's declared set and is selected by the
+        # reverse leg, never by a forward mirror.
+        ledger_command:
+          - "onex.cmd.omnimarket.work-ledger-append-requested.v1"
+        ledger_receipt:
+          - "onex.evt.omnimarket.work-ledger-append-completed.v1"
+          - "onex.evt.omnimarket.work-ledger-append-failed.v1"
+      # OMN-17427 (L16): the sets whose topics are published under the runtime
+      # tenant's physical topic (`resolve_physical_topic`) instead of byte for
+      # byte under the canonical name, so two runtimes' forwarders writing one
+      # reducer bus land on two topics and the topic name says whose command it
+      # is. A deployment selects a set in `lane_mirror_binding.topic_sets`; this
+      # list says how that set is published, never which deployment selects it.
+      tenant_topic_sets:
+        - "ledger_command"
       # Poll batch size and the source-commit deadline for one drain pass.
       max_messages_per_poll: 50
       poll_timeout_ms: 1000
