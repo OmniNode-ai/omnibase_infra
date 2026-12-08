@@ -4,7 +4,7 @@
 
 A systemd unit or a compose bring-up that used to load a host env file starts its
 command through ``runtime_host_store_env.py ... NAME[=KEY] ... -- COMMAND ...``: the
-reader reads the names from the store and replaces itself with the command, the
+reader reads the names from the store and runs the command, the
 values added to its environment, so no file and no shell ``eval`` holds them. Every
 value here is synthetic.
 """
@@ -147,7 +147,7 @@ def test_a_separator_with_no_command_is_a_usage_error(
 def test_the_started_process_sees_the_value_through_a_real_exec(
     identity_file: Path, tmp_path: Path
 ) -> None:
-    """By path with the system interpreter, the reader replaces itself with the command."""
+    """By path with the system interpreter, the reader runs the command and returns its exit."""
     copy = tmp_path / "runtime_host_store_env.py"
     copy.write_text(
         Path(host_store.__file__).read_text(encoding="utf-8"), encoding="utf-8"
