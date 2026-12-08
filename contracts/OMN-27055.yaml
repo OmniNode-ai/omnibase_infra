@@ -40,3 +40,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/test_dev_projection_member_store_omn24239.py -q --no-cov
         cwd: .
+  - id: dod-omn27055-reader-live-process
+    description: The reader runs as its own process against a live store listener, starts the program with the stored value and prints none, and starts nothing when one name is unanswered.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/nodes/test_host_store_env_live_omn24239.py -q --no-cov
+        cwd: .
