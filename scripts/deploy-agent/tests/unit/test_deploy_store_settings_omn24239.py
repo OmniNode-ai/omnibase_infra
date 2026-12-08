@@ -123,6 +123,7 @@ def test_compose_env_takes_the_store_over_the_operator_env_file(
     for name, value in _lab(**{HOSTS: "stale-file-value"}).items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv(ORIGINS, raising=False)
+    monkeypatch.setattr(executor_mod, "_dev_broker_policy_env", lambda env: {})
     with active_deploy_lane(EnumRuntimeLane.DEV):
         env = executor_mod._compose_env()
     assert env[HOSTS] == STORED[HOSTS]
