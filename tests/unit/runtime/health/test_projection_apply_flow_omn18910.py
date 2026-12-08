@@ -116,6 +116,58 @@ def test_ac1_omn18880_total_refusal_condition_grades_degraded() -> None:
     assert "node_projection_runner_fleet" in verdict.diverging_projections
 
 
+def test_ac1_events_declined_on_purpose_are_not_owed_a_row() -> None:
+    """OMN-24562: a writer that DECLINES every event by design is not diverging.
+
+    Read on the lab dev lane 2026-12-08T02:46Z: ``DodVerdictProjectionWriter``
+    declined every ``dod-verify-completed`` runtime failure notice and reported
+    each through the refusal key (OMN-18992), so ``refused_by_guard`` equalled
+    ``consumed`` and ``upserted`` was zero. The divergence grade counted those
+    declines as lost writes, the runtime read DEGRADED and Docker marked
+    ``omninode-runtime`` unhealthy (95 failing probes), which held back every
+    dev build. The delta model says a guard refusal must not be read as a defect.
+    """
+    verdict = evaluate_projection_apply_flow(
+        windows=_windows(
+            *(
+                (
+                    _delta(
+                        "DodVerdictProjectionWriter",
+                        consumed=APPLY_DIVERGENCE_MIN_CONSUMED,
+                        upserted=0,
+                        refused=APPLY_DIVERGENCE_MIN_CONSUMED,
+                    ),
+                )
+                for _ in range(10)
+            )
+        ),
+        registered_projections=("DodVerdictProjectionWriter",),
+    )
+
+    assert projection_apply_divergence_status(verdict) == "HEALTHY"
+    assert verdict.diverging_projections == ()
+
+
+def test_ac1_negative_control_declines_do_not_hide_unexplained_loss() -> None:
+    """Same consumed volume with only a few declines: the rest is still lost."""
+    verdict = evaluate_projection_apply_flow(
+        windows=_windows(
+            (
+                _delta(
+                    "DodVerdictProjectionWriter",
+                    consumed=APPLY_DIVERGENCE_MIN_CONSUMED * 2,
+                    upserted=0,
+                    refused=3,
+                ),
+            ),
+        ),
+        registered_projections=("DodVerdictProjectionWriter",),
+    )
+
+    assert projection_apply_divergence_status(verdict) == "DEGRADED"
+    assert verdict.diverging_projections == ("DodVerdictProjectionWriter",)
+
+
 def test_ac1_negative_control_a_writing_projection_is_healthy() -> None:
     """The same consumed volume, with rows landing, must not degrade."""
     verdict = evaluate_projection_apply_flow(
