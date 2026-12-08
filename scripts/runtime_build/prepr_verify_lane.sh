@@ -639,10 +639,7 @@ PREPR_SCRUBBED_CREDENTIAL_VARS=(
     LLM_GLM_API_KEY
     LOCAL_LLM_SHARED_SECRET
 )
-for _cred in "${PREPR_SCRUBBED_CREDENTIAL_VARS[@]}"; do
-    unset "${_cred}"
-done
-unset _cred
+unset "${PREPR_SCRUBBED_CREDENTIAL_VARS[@]}"
 
 OMNIBASE_OPERATOR_ENV_FILE="${OMNIBASE_OPERATOR_ENV_FILE:-${HOME}/.omnibase/.env}"
 if [[ ! -r "${OMNIBASE_OPERATOR_ENV_FILE}" ]]; then
@@ -663,6 +660,11 @@ fi
 # shellcheck disable=SC1090
 source "${OMNIBASE_OPERATOR_ENV_FILE}"
 set +a
+# OMN-24239: the /mcp mount's allow-lists, which the runtime anchor requires, come from the
+# settings store over the operator env file, read with the host identity that file holds.
+_store_env="$("${PY}" "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py" --folder /shared/env --timeout-seconds 10 "${OMNIBASE_OPERATOR_ENV_FILE}" ONEX_MCP_ALLOWED_HOSTS ONEX_MCP_ALLOWED_ORIGINS)" \
+    || fail "${EXIT_USAGE}" "the settings store did not answer for the /mcp mount's allow-lists (see HOST_STORE_ENV_FAILED above)."
+eval "${_store_env}"; unset _store_env
 
 # -----------------------------------------------------------------------------
 # 6b. THE SLOT'S DATABASES AND PRINCIPALS (OMN-18892).
