@@ -17,7 +17,9 @@ from pathlib import Path
 import pytest
 
 from omnibase_infra.cli.cli_delegate import _delegation_result
-from omnibase_infra.cli.delegate_human_output import render_delegate_outcome
+from omnibase_infra.handlers.handler_delegate_human_output import (
+    render_delegate_outcome,
+)
 
 _FAILURE_CLASS = "DatabaseError"
 _FAILURE_CODE = "ONEX_CORE_DATABASE_ERROR"

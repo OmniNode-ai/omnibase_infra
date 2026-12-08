@@ -57,5 +57,9 @@ lanes:
     # spec).
     # OMN-26963 adds the c16-receipt-identity-check command and -checked
     # terminal topics (2 more specs).
-    repo_specs: 234
+    # OMN-26963 adds the c11-negative-paths and c12-provider-catalogue check
+    # command and -checked terminal topics (4 more specs).
+    # OMN-26963 adds the c28-consumer-flow and chain-canary check command and
+    # -checked terminal topics (4 more specs).
+    repo_specs: 242
     repo_specs_measured_at: "67b238a971c9d518405199332f9007b034019575"

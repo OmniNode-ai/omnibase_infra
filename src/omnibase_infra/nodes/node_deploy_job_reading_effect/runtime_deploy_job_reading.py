@@ -569,6 +569,8 @@ _OVERDUE_MODULES = (
 _overdue_last: list[float] = []
 #: OMN-26703: the dev head as the clone holds it. The agent builds from a detached worktree,
 #: where ``@{upstream}`` names nothing and the overdue net never fired; ``origin/dev`` is a ref.
+#: The agent state file the dev recreate window gate writes when it holds an ask (OMN-26703).
+_HOLD_FILE = "dev_recreate_hold_until.txt"
 _TRACKED_HEAD = "origin/dev"
 #: The repository whose checkout is the agent's own (its jobs' built shas are shas of it).
 _OWN_REPOSITORY = "omnibase_infra"
@@ -774,6 +776,53 @@ def _carrying_shas(
             }
         )
     )
+
+
+def _pull_merge_times(settings: dict[str, JsonValue]) -> dict[str, datetime]:
+    """``"<repository>#<number>"`` -> the pull request's merge time, from the pr-state records.
+
+    A merge-queue squash is committed when queue testing starts and lands on dev when the
+    checks pass, so the commit time can precede the merge by the queue's wait (2026-12-06:
+    omnibase_infra#6546, committed 00:19:24Z, merged 01:10:38Z, built 51 minutes early). The
+    file is the PR watcher's state (setting ``dev_merge_pr_state_path``); each merge record carries ``merged_at`` (or ``mergedAt``).
+    An unset, unread or malformed file reads as no times, and the caller falls back to the
+    commit time.
+    """
+    configured = settings.get("dev_merge_pr_state_path")
+    path = str(configured or "")
+    if not path:
+        return {}
+    try:
+        records = json.loads(Path(path).read_text(encoding="utf-8")).get("merges", {})
+    except (OSError, ValueError, AttributeError):
+        logger.warning("overdue dev merge builds: the pr-state file was unread")
+        return {}
+    times: dict[str, datetime] = {}
+    for key, record in records.items() if isinstance(records, dict) else ():
+        if not isinstance(record, dict):
+            continue
+        stamp = record.get("merged_at") or record.get("mergedAt")
+        if not isinstance(stamp, str) or not stamp:
+            continue
+        try:
+            parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        times[str(key)] = parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return times
+
+
+def _merge_time(
+    repository: str,
+    subject: str,
+    commit_time: datetime,
+    pull_times: dict[str, datetime],
+) -> datetime:
+    """The pull request's merge time when one is read for the subject's ``(#n)``, else the commit time."""
+    pull = re.search(r"\(#(\d+)\)\s*$", subject)
+    if pull is None:
+        return commit_time
+    return pull_times.get(f"{repository}#{pull.group(1)}", commit_time)
 
 
 def _dev_merges(
@@ -1160,6 +1209,7 @@ def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | 
         repositories: dict[str, str] = {}
         merge_lists: dict[str, tuple[tuple[str, str], ...]] = {}
         composed = _composed_repositories(execution)
+        pull_times = _pull_merge_times(settings)
         unread = 0
         for repository in composed:
             try:
@@ -1172,7 +1222,8 @@ def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | 
                 continue
             clone = _repository_clone(execution, repository)
             merge_lists[repository] = tuple((m[0], m[2]) for m in merges)
-            for sha, merged_at, runtime_class, subject in merges:
+            for sha, commit_time, runtime_class, subject in merges:
+                merged_at = _merge_time(repository, subject, commit_time, pull_times)
                 subjects[sha] = subject
                 repositories[sha] = repository
                 decisions.append(
@@ -1443,6 +1494,8 @@ def _emit(
     verdict_class: str = "",
     correlation: str = "",
     earliest_start: datetime | None = None,
+    position: int | None = None,
+    oldest_unbuilt_merge_age_s: int | None = None,
 ) -> BaseModel | None:
     """Write one decision's row once; never raises and never retries a refused append."""
     try:
@@ -1457,12 +1510,21 @@ def _emit(
             verdict_class=verdict_class,
             correlation=correlation,
             earliest_start=earliest_start,
+            position=position,
             decided_at=now,
         )
+        settings = load_settings(execution)
+        if oldest_unbuilt_merge_age_s is not None:
+            cap = settings["build_decision_max_unbuilt_merge_age_seconds"]
+            request = request.model_copy(
+                update={
+                    "oldest_unbuilt_merge_age_s": oldest_unbuilt_merge_age_s,
+                    "max_merge_age_s": cap if isinstance(cap, int) else None,
+                }
+            )
         key = decision_handler_module.decision_key(request)
         if not _mark(Path(execution.STATE_DIR) / _DECISION_STORE, key):
             return None
-        settings = load_settings(execution)
         handler = decision_handler_module.HandlerDevMergeBuildDecision(
             settings=settings,
             append=functools.partial(
@@ -1595,16 +1657,77 @@ def record_idle(
     )
 
 
+def _oldest_unbuilt_merge_at(
+    clone: Path | None, running: str | None, head: str, timeout: float
+) -> datetime | None:
+    """The commit time of the oldest first-parent commit ``head`` has that ``running`` lacks (OMN-26703).
+
+    ``None`` when the clone, the running ref or the log is unread, or the build lacks nothing.
+    """
+    if clone is None or not running:
+        return None
+    log = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(clone),
+            "log",
+            "--first-parent",
+            "--format=%ct",
+            f"{running}..{head}",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout,
+    )
+    stamps = log.stdout.split() if log.returncode == 0 else []
+    if not stamps:
+        return None
+    return datetime.fromtimestamp(min(int(stamp) for stamp in stamps), tz=UTC)
+
+
+def _recreate_hold_until(execution: ModuleType) -> datetime | None:
+    """When the dev recreate window's newest hold ends, as the agent's window gate left it; else ``None``."""
+    try:
+        text = (Path(execution.STATE_DIR) / _HOLD_FILE).read_text(encoding="utf-8")
+        return datetime.fromisoformat(text.strip())
+    except (OSError, ValueError):
+        return None
+
+
 def record_deferred(repository: str, head: str, now: datetime) -> BaseModel | None:
-    """A converge the load gate or the recreate window holds back; never raises."""
+    """A converge the load gate or the recreate window holds back; never raises.
+
+    ``earliest_start`` is the recreate decision's ``next_recreate_at`` (OMN-26703); the row also
+    states how long the oldest merge the running build lacks has waited.
+    """
     _, running = _refs.get(repository, (None, None))
+    execution = _agent()
+    age: int | None = None
+    try:
+        timeout = load_settings(execution)["build_decision_git_diff_timeout_seconds"]
+        merged_at = _oldest_unbuilt_merge_at(
+            _repository_clone(execution, repository),
+            running,
+            head,
+            float(timeout) if isinstance(timeout, int | float) else 30.0,
+        )
+        if merged_at is not None:
+            age = max(0, int((now - merged_at).total_seconds()))
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        logger.exception(
+            "oldest unbuilt merge age unread for %s %s", repository, head[:12]
+        )
     return _emit(
         repository,
         head,
-        _idle_class(_agent(), repository, head, running),
+        _idle_class(execution, repository, head, running),
         now,
         result="deferred",
         reason="deploy_gate",
+        earliest_start=_recreate_hold_until(execution),
+        oldest_unbuilt_merge_age_s=age,
     )
 
 
@@ -1621,6 +1744,36 @@ def record_queued(
         now,
         result="queued",
         job=_field(cmd, "correlation_id"),
+    )
+
+
+def record_queued_behind(
+    cmd: object, position: int, earliest_start: datetime | None
+) -> BaseModel | None:
+    """A command the agent received and left waiting behind others (OMN-26369); never raises.
+
+    Only a dev command from a CI requester (``gha/<repo>/...``) naming a sha writes a row, as for
+    ``record_command``. One row per sha: the first position the agent saw is the one recorded.
+    """
+    execution = _agent()
+    routing = importlib.import_module(f"{execution.__package__}.routing")
+    repository: str | None = routing.requester_repository(_field(cmd, "requested_by"))
+    ref = _field(cmd, "git_ref")
+    if (
+        repository is None
+        or _field(cmd, "runtime_lane") != "dev"
+        or not re.fullmatch(r"[0-9a-f]{40}", ref)
+    ):
+        return None
+    return _emit(
+        repository,
+        ref,
+        _PUBLISHED,
+        datetime.now(UTC),
+        result="queued_behind",
+        correlation=_field(cmd, "correlation_id"),
+        earliest_start=earliest_start,
+        position=position,
     )
 
 

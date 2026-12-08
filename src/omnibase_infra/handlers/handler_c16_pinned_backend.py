@@ -297,7 +297,10 @@ def observe_pinned_live(
     runs: list[PinnedRun] = []
     for role in PINNED_ROLES:
         backend = config[role]
-        code, out = run_command([*delegate_argv, "--backend-id", backend], timeout)
+        # OMN-26620: --verbose names the receipt path this reads.
+        code, out = run_command(
+            [*delegate_argv, "--backend-id", backend, "--verbose"], timeout
+        )
         receipt: Mapping[str, object] | None = None
         match = re.search(r"full receipt (\S+receipt\.json)", out)
         error = None if code == 0 else f"delegate exited {code}"

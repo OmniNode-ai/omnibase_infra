@@ -80,7 +80,8 @@ class TestTheRungPinIsReachableFromACommandLine:
 
     def test_the_flag_is_listed_in_the_commands_own_help(self) -> None:
         """A caller finds a flag by reading --help, not by reading source."""
-        result = _invoke(["--help"])
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): `onex delegate --help` is short customer help; every option is listed by --help-all.
+        result = _invoke(["--help-all"])
         assert result.exit_code == 0
         assert "--backend-id" in result.output
 

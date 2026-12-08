@@ -368,7 +368,7 @@ def test_a_merge_queue_declaration_on_one_host_is_refused() -> None:
 
 @pytest.mark.parametrize("host", MEMORY_HOSTS)
 def test_the_uv_cache_is_a_disk_named_volume_outside_every_tmpfs(host: str) -> None:
-    """OMN-26893: a uv cache inside the tmpfs counts against the 10 GiB limit and its growth kills validator shards.
+    """OMN-26893: a uv cache inside the tmpfs counts against the memory limit and its growth kills validator shards.
 
     UV_CACHE_DIR names a per-runner named volume (docker-managed disk) that is no tmpfs target and not under one.
     """
@@ -391,4 +391,4 @@ def test_the_uv_cache_is_a_disk_named_volume_outside_every_tmpfs(host: str) -> N
                 name,
                 target,
             )
-        assert service["mem_limit"] == "10g", name
+        assert service["mem_limit"] == "32g", name

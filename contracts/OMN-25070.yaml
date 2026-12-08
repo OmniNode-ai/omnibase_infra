@@ -65,3 +65,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/scripts/test_onex_wrapper_core_module_omn25070.py tests/scripts/test_onex_wrapper.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn25070-infra-wrapper-show-all-commands
+    description: The developer wrapper exports ONEX_CLI_SHOW_ALL_COMMANDS (default 1) before both exec lines, so scm, ledger, gate and ticket --help exit 0 through it with the variable unset, while the customer surface still hides them. Fails on dev, where the wrapper passes no switch.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_onex_wrapper_show_all_commands_omn25070.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra

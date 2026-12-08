@@ -48,7 +48,15 @@ if [ "$1" = "get" ]; then
   for i in $(seq "${FAKE_BROKERS:-1}"); do echo "deployment.apps/broker-$i"; done
   exit 0
 fi
+if [ "$1" = "rollout" ]; then
+  echo "$*" >> "$FAKE_STATE/rollout.log"
+  [ "${FAKE_BROKER_NOT_READY:-0}" = "1" ] && exit 1
+  exit 0
+fi
 if [ "$1" = "exec" ]; then
+  echo "$*" >> "$FAKE_STATE/exec.log"
+  [ -f "$FAKE_STATE/rollout.log" ] || { echo 'error: unable to upgrade connection: container not found ("redpanda")' >&2; exit 1; }
+  case " $* " in *" -c redpanda "*) ;; *) exit 7 ;; esac
   args=("$@")
   while [ "${args[0]}" != "--" ]; do args=("${args[@]:1}"); done
   args=("${args[@]:1}")
@@ -142,6 +150,27 @@ def test_anything_but_one_broker_fails_the_step(tmp_path: Path, brokers: str) ->
     result, _state = _run_step(tmp_path, FAKE_BROKERS=brokers)
     assert result.returncode != 0
     assert "exactly one broker" in result.stdout + result.stderr
+
+
+def test_the_step_waits_for_the_broker_container_before_exec(tmp_path: Path) -> None:
+    """Run 47885397930: exec hit a broker whose container was not running yet.
+
+    kubectl answered ``unable to upgrade connection: container not found
+    ("redpanda")`` because the step ran straight after the apply, with nothing
+    waiting for the broker Deployment. The step now waits for the rollout and
+    names the container.
+    """
+    result, state = _run_step(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "deployment.apps/broker-1" in (state / "rollout.log").read_text()
+
+
+def test_a_broker_that_never_becomes_ready_fails_before_any_exec(
+    tmp_path: Path,
+) -> None:
+    result, state = _run_step(tmp_path, FAKE_BROKER_NOT_READY="1")
+    assert result.returncode != 0
+    assert not (state / "exec.log").exists()
 
 
 def _steps() -> list[dict[str, object]]:

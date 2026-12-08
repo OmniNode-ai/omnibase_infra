@@ -187,6 +187,9 @@ LANE_UNCARRIED_PROFILE_RATCHET: dict[str, int] = {
     # The ledger member loads the work-ledger query and projection nodes by node
     # selection (OMN-26896) and carries no projection profile.
     "dev-ledger-member": 1,
+    # The projection member loads its projection writers by node selection
+    # (OMN-26316) and carries no tenant-projection profile.
+    "dev-projection-member": 1,
 }
 
 _OMNIMARKET_ABSENT_REASON = (

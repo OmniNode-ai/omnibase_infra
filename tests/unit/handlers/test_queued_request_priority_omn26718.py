@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -18,6 +19,8 @@ from omnibase_infra.models.model_queued_request_priority_decision import (
 from omnibase_infra.models.model_queued_request_priority_request import (
     ModelQueuedRequestPriorityRequest,
 )
+
+NOW = datetime(2026, 12, 8, 6, 0, tzinfo=UTC)
 
 pytestmark = pytest.mark.unit
 
@@ -101,3 +104,38 @@ def test_a_redelivered_copy_ends_the_prefix() -> None:
     head = _entry("ci/dev", "a" * 40, scope="full")
     decision = _decide(head, head, supersede=False)
     assert (decision.foldable, decision.refusal) == (1, "duplicate_command")
+
+
+def _aged(
+    head_age: timedelta, *, operator: bool = False
+) -> ModelQueuedRequestPriorityDecision:
+    head = _entry(OVERDUE, "a" * 40, scope="full", requested_at=NOW - head_age)
+    newer = _entry("operator-manual" if operator else "ci/dev", "b" * 40, scope="full")
+    return HandlerQueuedRequestPriority().handle(
+        ModelQueuedRequestPriorityRequest(
+            entries=(head, newer), supersede_queue=True, now=NOW
+        )
+    )
+
+
+def test_a_head_older_than_the_cap_is_promoted_and_not_replaced_omn26369() -> None:
+    decision = _aged(timedelta(hours=1, seconds=1))
+    assert (decision.foldable, decision.refusal) == (1, "aged_head")
+
+
+def test_a_head_inside_the_cap_is_left_to_the_newest_wins_rule_omn26369() -> None:
+    assert _aged(timedelta(hours=1)).foldable == 2
+
+
+def test_a_head_with_no_stamp_or_no_clock_is_never_aged_omn26369() -> None:
+    head = _entry(OVERDUE, "a" * 40, scope="full")
+    request = ModelQueuedRequestPriorityRequest(
+        entries=(head, _entry("ci/dev", "b" * 40, scope="full")),
+        supersede_queue=True,
+        now=NOW,
+    )
+    assert HandlerQueuedRequestPriority().handle(request).foldable == 2
+
+
+def test_an_operator_request_still_outranks_an_aged_automatic_head_omn26369() -> None:
+    assert _aged(timedelta(hours=2), operator=True).operator_path is True
