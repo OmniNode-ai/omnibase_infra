@@ -12,14 +12,8 @@ delivers:
 requirements:
   - id: req-omn19998-pool-bus-hosts
     statement: The pre-PR pool driver must take a lab host read off the bus as an isolated member (--bus-host NAME=TARGET), never over a pool-table entry for the same machine, and must move an isolated slot whose ports a neighbour holds to the first free block of slot.port_offsets.
-    acceptance:
-      - id: AC1999802
-        statement: 'AC1999802: --bus-host adds an isolated member unless the pool table names the machine; a member with a listener on a slot port is FREE on the first free port block with every published port moved by the offset, and BUSY when no block is free -- falsifier: uv run pytest tests/unit/scripts/test_prepr_pool_bus_hosts_omn19998.py -q -n 0 --no-cov fails on the merge base, whose driver has no --bus-host'
   - id: req-omn19998-pool-prove-clone-root
     statement: The pre-PR pool prover must pass ONEX_PRODUCT_CLONE_ROOT to the slot build so compose interpolation of the dev-lane file succeeds.
-    acceptance:
-      - id: AC1999801
-        statement: 'AC1999801: prepr_pool_prove.sh runs prepr_verify_lane.sh with ONEX_PRODUCT_CLONE_ROOT set to the clone root it holds'
   - id: req-omn19998-run-conclusion-filter
     statement: The broker-dispatch-wedge scanner must avoid job-list reads for completed runs that cannot contain a wedge job while retaining reads and detection for candidate runs.
     acceptance:
@@ -159,9 +153,6 @@ requirements:
     statement: 'On 2026-12-02 an overdue omnimarket merge at 10:53Z got no build because the lineage fence judged the command by the infra ref the lane already ran, and a self-update re-exec reset the lag and idle clocks. An overdue command carries the merge repository and time and a sibling merge is contained only when the running whole-workspace build started at or after it; the agent keeps its lag start and idle clock across a re-exec.'
   - id: req-omn19998-overlay-store-follows-main
     statement: The overlay store clone the dev runtime mounts and the deploy agent reads as its overlay home must follow origin/main on its own. Every dev runtime job brings the declared clone onto main first, sets a tracked file edited in place aside as a patch and lays it over the new head, never discards a commit of the clone, and refuses the job when the clone lacks a commit of main older than the declared bound.
-    acceptance:
-      - id: AC1999803
-        statement: 'AC1999803: a dev job moves a store clone behind main to the fetched tip, keeps a settings edit made in place (laid over the new head when it applies, kept in a saved patch when it does not), writes no patch for a clone at the tip, never discards a local commit, and refuses the job when the clone cannot move and lacks a commit of main older than the declared bound -- falsifier: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overlay_store_follows_main_omn19998.py -q -n 0 --no-cov -p no:cacheprovider fails on the merge base, whose overlay revision module never refreshes the clone'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -2089,3 +2080,113 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1999803
+  - id: dod-omn19998-criteria-reaccept
+    description: "Retires the bindings of criteria the live ticket no longer carries; the check is the one of dod-omn19998-ac43-reader-layering"
+    source: manual
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/integration/runtime/test_contract_yaml_reader_import_omn19998.py -q --no-cov"
+        cwd: "."
+    supersedes_ac_binding:
+      - item: "dod-omn19998-pool-bus-hosts"
+        label: "AC1999802"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC1999802 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-pool-prove-clone-root"
+        label: "AC1999801"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC1999801 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-store-follows-main"
+        label: "AC1999803"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC1999803 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-store-follows-main-probe"
+        label: "AC1999803"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC1999803 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-2026-12-01"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-cli-node-first-subscribe"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-reducer-archetype"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-last-three"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-recreate-window-probe-release"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-probe-release-integration"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-deregistered-provision"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-consequential-tests"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-verify-label-infisical-identity"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-host-row-declares-compose-svc"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-roll-reads-declared-compose-svc"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-roll-syncs-and-survives-rename"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-stability-follow-keeps-dev-window"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
