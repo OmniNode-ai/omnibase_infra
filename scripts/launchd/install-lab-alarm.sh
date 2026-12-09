@@ -75,12 +75,10 @@ fi
 
 # OMN-26593: the work-ledger reader node reads its overlay (the moved_readers
 # listing of this alarm's two reader names) under ONEX_SKILL_OVERLAY_ROOTS; the
-# agent would answer every ledger read as unreadable without it. Interim: the
-# append (onex-ledger append-rows -) still resolves the ledger of record from
-# the unit's environment until OMN-26592 lets the bus append run without a
-# path, so LAB_ALARM_LEDGER_RECORD is rendered into the plist for that append
-# only. The alarm never opens that file; drop the variable with OMN-26592.
-: "${ONEX_SKILL_OVERLAY_ROOTS:?set ONEX_SKILL_OVERLAY_ROOTS to the overlay roots that hold node_work_ledger_reader_effect/overlay.yaml}" "${LAB_ALARM_LEDGER_RECORD:?set LAB_ALARM_LEDGER_RECORD to the ledger of record the append resolves}"
+# agent would answer every ledger read as unreadable without it.
+# OMN-26507: the alarm's row goes through the bus append command (the row on
+# stdin), attributed to the host name, so the unit names no ledger file.
+: "${ONEX_SKILL_OVERLAY_ROOTS:?set ONEX_SKILL_OVERLAY_ROOTS to the overlay roots that hold node_work_ledger_reader_effect/overlay.yaml}" "${ONEX_LEDGER_BUS_APPEND_COMMAND:?set ONEX_LEDGER_BUS_APPEND_COMMAND to the bus append command the alarm puts its row through}" "${ONEX_LEDGER_HOST_NAME:?set ONEX_LEDGER_HOST_NAME to the host name the bus append attributes the row to}"
 
 # The brew interpreter, by literal resolved path. launchd runs with a
 # restricted PATH and no login shell, so neither 'python3' nor a
@@ -110,7 +108,7 @@ sed -e "s|@OMNI_HOME@|${OMNI_HOME}|g" \
     -e "s|@ONEX_RUNTIME_SSH_HOST@|${ONEX_RUNTIME_SSH_HOST}|g" \
     -e "s|@ONEX_WORKSPACE_CONFIG_ROOT@|${ONEX_WORKSPACE_CONFIG_ROOT}|g" \
     -e "s|@ONEX_SKILL_OVERLAY_ROOTS@|${ONEX_SKILL_OVERLAY_ROOTS}|g" \
-    -e "s|@LAB_ALARM_LEDGER_RECORD@|${LAB_ALARM_LEDGER_RECORD}|g" \
+    -e "s|@ONEX_LEDGER_BUS_APPEND_COMMAND@|${ONEX_LEDGER_BUS_APPEND_COMMAND}|g;s|@ONEX_LEDGER_HOST_NAME@|${ONEX_LEDGER_HOST_NAME}|g" \
     "${TEMPLATE}" > "${TARGET}"
 
 if [[ "${RENDER_ONLY}" == "1" ]]; then
