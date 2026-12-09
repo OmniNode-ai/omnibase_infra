@@ -194,6 +194,159 @@ def write_product_clone_pins(execution: ModuleType) -> Path:
     return path
 
 
+def _clone_text(clone: Path, *args: str, timeout: int) -> str:
+    """A git read in ``clone``: its stdout, or an empty string when git refuses or cannot run."""
+    try:
+        done = _git(clone, *args, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def _set_edits_aside(clone: Path, edits_dir: Path, *, timeout: int) -> Path:
+    """Save the clone's uncommitted tracked edits as a patch in a folder of their own (OMN-19998)."""
+    folder = (
+        edits_dir / f"{clone.name}-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')}"
+    )
+    folder.mkdir(parents=True, exist_ok=True)
+    patch = folder / "dirty.patch"
+    patch.write_text(
+        _clone_text(clone, "diff", "--binary", "HEAD", timeout=timeout) + "\n",
+        encoding="utf-8",
+    )
+    return patch
+
+
+def _move_clone_to(clone: Path, branch: str, edits_dir: Path, *, timeout: int) -> None:
+    """Fast-forward the clone onto ``origin/<branch>``; a tracked edit made in place is set aside and laid over.
+
+    A settings-set edits a tracked file of the store in place, which holds back a plain
+    fast-forward. The edit is saved as a patch first, the clone moves, and the edit is applied
+    again on the new head when it does; one that does not apply stays in the patch and the clone
+    is left clean at the tip (the rule OMN-26966 gave the registry root's clone).
+    """
+    target = f"refs/remotes/origin/{branch}"
+    if (
+        _git(clone, "merge", "--quiet", "--ff-only", target, timeout=timeout).returncode
+        == 0
+    ):
+        return
+    if not _clone_text(
+        clone, "status", "--porcelain", "--untracked-files=no", timeout=timeout
+    ):
+        logger.error("OMN-19998: %s could not fast-forward onto %s", clone, target)
+        return
+    patch = _set_edits_aside(clone, edits_dir, timeout=timeout)
+    _git(clone, "reset", "--quiet", "--hard", "HEAD", timeout=timeout)
+    if (
+        _git(clone, "merge", "--quiet", "--ff-only", target, timeout=timeout).returncode
+        != 0
+    ):
+        _git(clone, "apply", "--3way", str(patch), timeout=timeout)
+        logger.error("OMN-19998: %s could not fast-forward onto %s", clone, target)
+        return
+    if _git(clone, "apply", "--3way", str(patch), timeout=timeout).returncode == 0:
+        _git(clone, "reset", "--quiet", timeout=timeout)
+        logger.warning(
+            "OMN-19998: %s moved onto %s; its tracked edit, saved in %s, was applied again",
+            clone,
+            target,
+            patch,
+        )
+        return
+    _git(clone, "reset", "--quiet", "--hard", "HEAD", timeout=timeout)
+    logger.warning(
+        "OMN-19998: %s moved onto %s; its tracked edit did not apply and is kept in %s",
+        clone,
+        target,
+        patch,
+    )
+
+
+def refresh_clone(
+    declared: Mapping[str, object],
+    state_dir: Path,
+    environ: Mapping[str, str],
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Bring the declared overlay home clone onto origin/<branch>, so the store follows main (OMN-19998).
+
+    Runs at the start of every dev runtime job. A folder that is no git clone is left to the
+    rules below it. A fetch that fails is a reading, not a failed job: the clone is judged as it
+    stands. A clone that is still behind after the attempt and lacks a commit of the branch older
+    than ``stale_bound_seconds`` refuses the job, naming the clone and the age, because a store that
+    trails main by more than the bound is the failure this refresh exists to end. A clone holding a
+    commit of its own is never reset.
+    """
+    clone_raw = environ.get(str(declared["clone_env"]), "").strip()
+    if not clone_raw:
+        return
+    clone = Path(clone_raw)
+    timeout = int(str(declared["refresh_timeout_seconds"]))
+    if not clone.is_dir() or not _clone_text(
+        clone, "rev-parse", "--git-dir", timeout=timeout
+    ):
+        return
+    branch = str(declared["clone_branch"])
+    target_ref = f"refs/remotes/origin/{branch}"
+    fetched = _git(
+        clone,
+        "fetch",
+        "--quiet",
+        "origin",
+        f"+refs/heads/{branch}:{target_ref}",
+        timeout=timeout,
+    )
+    if fetched.returncode != 0:
+        logger.error(
+            "OMN-19998: %s did not fetch origin %s: %s",
+            clone,
+            branch,
+            fetched.stderr.strip()[:240],
+        )
+    head = _clone_text(clone, "rev-parse", "HEAD", timeout=timeout)
+    target = _clone_text(clone, "rev-parse", target_ref, timeout=timeout)
+    if not head or not target or head == target:
+        return
+    edits_dir = state_dir / str(declared["edit_dir_name"])
+    on_branch = _clone_text(
+        clone, "symbolic-ref", "--short", "-q", "HEAD", timeout=timeout
+    )
+    holds_only_main = (
+        _git(
+            clone, "merge-base", "--is-ancestor", head, target, timeout=timeout
+        ).returncode
+        == 0
+    )
+    if on_branch == branch and holds_only_main:
+        _move_clone_to(clone, branch, edits_dir, timeout=timeout)
+        head = _clone_text(clone, "rev-parse", "HEAD", timeout=timeout)
+        if head == target:
+            return
+    else:
+        logger.error(
+            "OMN-19998: %s is on %r with a commit origin/%s lacks; it is not moved",
+            clone,
+            on_branch,
+            branch,
+        )
+    stamps = _clone_text(
+        clone, "log", "--format=%ct", f"{head}..{target}", timeout=timeout
+    ).split()
+    if not stamps:
+        return
+    moment = now or datetime.now(UTC)
+    age = int(moment.timestamp()) - min(int(stamp) for stamp in stamps)
+    bound = int(str(declared["stale_bound_seconds"]))
+    if age > bound:
+        raise OverlayRevisionError(
+            f"the overlay store clone {clone} is at {head[:12]}, behind origin/{branch} "
+            f"{target[:12]}: the oldest commit it lacks is {age} s old, past the "
+            f"{bound} s bound; bring the clone onto origin/{branch}"
+        )
+
+
 def apply(
     execution: ModuleType,
     state_dir: Path,
@@ -228,6 +381,9 @@ def apply(
     overlay_dir = str(declared["overlay_dir"])
     clone_env = str(declared["clone_env"])
     timeout = int(str(declared["read_timeout_seconds"]))
+
+    # OMN-19998: the store follows main at every dev runtime job, before a root is named.
+    refresh_clone(declared, state_dir, environ)
 
     if revision == "":
         value = environ.get(store_root_env, "")
