@@ -2182,3 +2182,12 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/integration/runtime/test_overlay_store_refresh_clone_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
+  - id: dod-omn19998-h051-slice-limits
+    description: "the h051 pool slices carry MemoryHigh 200G and MemoryMax 240G and the installer reads the 200 GiB limit back"
+    source: manual
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_ci_pools_hp_hosts_omn25674.py tests/ci/test_hp051_pool_omn17232.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+    binds_ac:
+      - AC1999804
