@@ -74,13 +74,14 @@
              answers unreadable and the alarm says so. -->
         <key>ONEX_SKILL_OVERLAY_ROOTS</key>
         <string>@ONEX_SKILL_OVERLAY_ROOTS@</string>
-        <!-- OMN-26593, interim: onex-ledger append-rows - still resolves the
-             ledger of record from this variable until the ledger tool change
-             (OMN-26592) lets the bus append run without a path. It is used
-             for the append only; the alarm reads nothing from that file.
-             Drop this key in the change that lands after OMN-26592. -->
-        <key>ONEX_LEDGER_PATH</key>
-        <string>@LAB_ALARM_LEDGER_RECORD@</string>
+        <!-- OMN-26507: a raised alarm's FRICTION row goes through the bus
+             append command, the row on stdin; config/lab_alarm.json expands
+             these two at load and raises when either is unset. No ledger
+             path is handed to the alarm. -->
+        <key>ONEX_LEDGER_BUS_APPEND_COMMAND</key>
+        <string>@ONEX_LEDGER_BUS_APPEND_COMMAND@</string>
+        <key>ONEX_LEDGER_HOST_NAME</key>
+        <string>@ONEX_LEDGER_HOST_NAME@</string>
     </dict>
 
     <!-- Hourly, at :25. A Minute-only StartCalendarInterval matches every
