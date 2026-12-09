@@ -140,7 +140,7 @@ def test_the_pool_slice_is_the_hosts_aggregate_and_holds_the_measured_peak() -> 
     assert {k: v for k, v in h051[0].items() if k != "Description"} == {
         k: v for k, v in h051[1].items() if k != "Description"
     }
-    assert (h051[0]["MemoryHigh"], h051[0]["MemoryMax"]) == ("128G", "144G")
+    assert (h051[0]["MemoryHigh"], h051[0]["MemoryMax"]) == ("200G", "240G")
     # Measured peak of the shared slice before this pool (2026-11-19T17:15Z) was 50.1 GB with eight runners; the
     # sixteen new ones are budgeted 3 GiB a job (the the second amd64 host pool measured about 2.1 GiB).
     assert _gib(h051[0]["MemoryHigh"]) >= 51 + 16 * 3
@@ -183,5 +183,5 @@ def test_the_declared_installer_resolves_the_pool() -> None:
     assert result.returncode == 0, result.stderr
     assert f"Targets: {prefix}-1" in result.stdout
     assert f"pools/{prefix}/omnirunners.slice" in result.stdout
-    # the installer's own readback list carries the limit in bytes: 128 GiB
-    assert re.search(rf"MemoryHigh={128 * GIB}\b", result.stdout)
+    # the installer's own readback list carries the limit in bytes: 200 GiB
+    assert re.search(rf"MemoryHigh={200 * GIB}\b", result.stdout)
