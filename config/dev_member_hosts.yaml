@@ -50,3 +50,35 @@ members:
 excluded_nodes:
   - node_hook_tool_outcome_compute
   - node_github_repo_gateway_effect
+# OMN-21430: every lab host other than h201 runs a delegation member of the dev
+# runtime, so dev delegation intake is spread across the lab instead of one process
+# (operator rulings 2026-08-30 "runtimes should be on all machines" and
+# 2026-12-09T22:06:48Z "any machine that can serve a request picks up the job").
+#
+# docker/docker-compose.dev-delegation-member.yml is the one compose file; each row
+# renders it with the host's name and hostname. Every hostname starts with `z-`,
+# which sorts after every twelve-hex container id, so the dev runtime keeps the
+# one-partition groups this node also reads (runtime tick, delegation recovery)
+# and the members share the six-partition delegate-skill topic. That compose
+# file's header has the measurement.
+#
+# `store_keys` names the settings-store keys (names only) each credential is read
+# from at start. The dev member broker principal and database URL are one set for
+# every member; they were seeded under the h202 names, and the h053 member read them
+# on 2026-12-09T23:39Z.
+#
+# h051 is declared and was not started on 2026-12-09: its load read 70 on 80 cores.
+delegation_member_node: node_delegate_skill_orchestrator
+delegation_members:
+  - host: h053
+    hostname: z-h053-dev-delegation
+    store_keys: &dev_member_store_keys
+      DEV_KAFKA_SASL_USERNAME: H202_DEV_KAFKA_SASL_USERNAME
+      DEV_KAFKA_SASL_PASSWORD: H202_DEV_KAFKA_SASL_PASSWORD
+      OMNINODE_INTERNAL_DB_URL: H202_OMNINODE_INTERNAL_DB_URL
+  - host: h202
+    hostname: z-h202-dev-delegation
+    store_keys: *dev_member_store_keys
+  - host: h051
+    hostname: z-h051-dev-delegation
+    store_keys: *dev_member_store_keys
