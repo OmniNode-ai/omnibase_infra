@@ -3,4 +3,4 @@
 # Written by .github/workflows/omnimarket-contract-pin-refresh.yml on each pin
 # advance: the sha tests/ci/test_omnimarket_contract_pin_advance_omn17292.py
 # expects every omnimarket pin to carry (OMN-17292, OMN-20068).
-omnimarket_contract_ref: f6e1408269ae0933f8f80154b13ca4951f1bc50a
+omnimarket_contract_ref: cf08ddcc0d1034d3a409aa9d7cfa67fe8803d908
