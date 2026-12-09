@@ -42,6 +42,11 @@ requirements:
     acceptance:
       - id: AC9
         statement: "AC9: uv.lock resolves omnibase-core at least 0.47.57, the pyproject override agrees with the lock, and the installed distribution matches the lock and passes runtime version admission -- falsifier: the cascade test overlaid on the merge base fails because its lock still resolves 0.47.56"
+  - id: req-omn18595-omnimarket-pin-ownership
+    statement: The omnimarket contract pin advances to a revision whose ownership manifest declares every relation and trigger function the infra forward migrations create, so the release fast-forward push judges them against a manifest that carries them.
+    acceptance:
+      - id: AC10
+        statement: "AC10: the omnimarket contract pin, the sibling pin, every inline sibling ref and the contract title name omnimarket cf08ddcc0d1034d3a409aa9d7cfa67fe8803d908, whose ownership manifest declares work_state_panel_state and refresh_work_state_panel_state_updated_at (omnimarket#7483); the lane_work_workflow bridge the pin now covers is deleted -- falsifier: uv run --frozen pytest tests/ci/test_omnimarket_contract_pin_advance_omn17292.py -q --no-cov at the merge base with the test side overlaid fails on the pin, sibling pin, inline refs and contract title"
 evidence_requirements:
   - kind: ci
     description: At a head that changes CHANGELOG.md, the top changelog heading names the pyproject version.
@@ -219,3 +224,12 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC3
+  - id: dod-omn-18595-omnimarket-pin-ownership
+    description: The omnimarket contract pin carries the advanced sha in the pin file, the sibling pins, every inline workflow ref and the OMN-17292 contract title, and the pinned manifest owns work_state_panel_state and its trigger function.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_omnimarket_contract_pin_advance_omn17292.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC10
