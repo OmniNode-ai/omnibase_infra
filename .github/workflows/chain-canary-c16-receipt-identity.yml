@@ -127,6 +127,8 @@ env:
 jobs:
   c16-receipt-identity:
     name: C16 receipt identity (stability lane)
+    # OMN-26940: moved to the private repository, where the same probe runs on the lab pool; this copy never runs.
+    if: ${{ false }}
     environment: stability
     # OMN-26940: public repository jobs run on a hosted runner; the lab route is
     # taken only by a private caller (OMN-22867, public runner placement).

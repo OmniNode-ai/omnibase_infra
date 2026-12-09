@@ -524,7 +524,8 @@ build)
   [ -z "${STAGE_DEV_TAGS-1}" ] || { REFS=(); DR=origin/dev; }
   OMNI_HOME="$R" CONSUMER_LOCK="$R/omnimarket/uv.lock" DEPLOY_REF=$DR bash scripts/runtime_build/stage_workspace.sh ${REFS[@]+"${REFS[@]}"} 2>&1 | tail -5
   echo "stage rc=${PIPESTATUS[0]} $(ts)"
-  make local-env LOCAL_ENV_FILE="$W/local.env" LOCAL_OVERLAY_FILE="$W/local.bifrost.yaml" 2>&1 | tail -2
+  # OMN-19998: what `make local-env` writes, without make (a lab host need not have it)
+  uv run -q python -c 'import sys; from pathlib import Path; from omnibase_infra.models.docker.model_local_env_file import ModelLocalEnvFile as M; print("\n".join(M.write(Path("."), Path(sys.argv[1]), Path(sys.argv[2]))))' "$W/local.env" "$W/local.bifrost.yaml" 2>&1 | tail -2
   # the model rung comes from the pool config (config/lab/prepr_runtime_pool.yaml under the workspace config root)
   : "${MODEL_ENDPOINT:?MODEL_ENDPOINT is required}"
   sed -i.bak -E "s|endpoint_url: &model_endpoint \"[^\"]*\"|endpoint_url: \\&model_endpoint \"${MODEL_ENDPOINT}\"|" "$W/local.bifrost.yaml"

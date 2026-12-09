@@ -67,7 +67,9 @@ def store_address() -> Iterator[str]:
         thread.join(timeout=5)
 
 
-def _run(identity: Path, *names: str) -> subprocess.CompletedProcess[str]:
+def _run(
+    identity: Path, *names: str, command: tuple[str, ...] = ()
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             sys.executable,
@@ -78,6 +80,7 @@ def _run(identity: Path, *names: str) -> subprocess.CompletedProcess[str]:
             "10",
             str(identity),
             *names,
+            *(("--", *command) if command else ()),
         ],
         capture_output=True,
         text=True,
@@ -120,3 +123,43 @@ def test_the_reader_process_prints_nothing_when_one_name_is_missing(
     assert result.returncode != 0
     assert result.stdout == ""
     assert "synthetic-host" not in result.stderr
+
+
+def test_the_reader_process_starts_the_program_with_the_stored_value_and_prints_none(
+    tmp_path: Path, store_address: str
+) -> None:
+    sink = tmp_path / "seen.txt"
+    program = (
+        "import os, pathlib, sys;"
+        "pathlib.Path(sys.argv[1]).write_text(os.environ['ONEX_MCP_ALLOWED_HOSTS']);"
+        "sys.exit(3)"
+    )
+    result = _run(
+        _identity(tmp_path, store_address),
+        "ONEX_MCP_ALLOWED_HOSTS",
+        command=(sys.executable, "-c", program, str(sink)),
+    )
+    assert result.returncode == 3
+    assert sink.read_text(encoding="utf-8") == "synthetic-host.invalid"
+    assert result.stdout == ""
+    assert "synthetic-host" not in result.stderr
+
+
+def test_the_reader_process_starts_nothing_when_one_name_is_missing(
+    tmp_path: Path, store_address: str
+) -> None:
+    sink = tmp_path / "seen.txt"
+    result = _run(
+        _identity(tmp_path, store_address),
+        "ONEX_MCP_ALLOWED_HOSTS",
+        "ONEX_MCP_ALLOWED_ORIGINS",
+        command=(
+            sys.executable,
+            "-c",
+            "import sys, pathlib; pathlib.Path(sys.argv[1]).touch()",
+            str(sink),
+        ),
+    )
+    assert result.returncode != 0
+    assert not sink.exists()
+    assert result.stdout == ""
