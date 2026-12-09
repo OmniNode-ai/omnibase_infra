@@ -51,3 +51,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/scripts/test_deploy_gateway.py -q --no-cov -k "pins_an_image_id or refuses_to_pin"
         cwd: .
+  - id: dod-omn27052-package-import
+    description: Every module of the setup provision node imports as a package member, the gateway wrapper included, and the wrapper still runs as a script.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_setup_local_provision_modules_import_omn27052.py tests/integration/infra/test_gateway_store_compose_omn27052.py -q --no-cov
+        cwd: .
