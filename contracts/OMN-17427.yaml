@@ -786,6 +786,11 @@ requirements:
     acceptance:
       - id: AC174272706101
         statement: The contract resolves to the executable epoch guard, which accepts current epochs and rejects stale epochs; the canonical file-shape checker rejects the same module when its handler binding is removed, and the nearer COMPUTE boundary remains active.
+  - id: req-omn17427-ledger-reply-consumer-no-group
+    statement: The work-ledger query client starts its reply consumer with no consumer group, so a call no longer waits out the broker's initial rebalance delay.
+    acceptance:
+      - id: AC174272710101
+        statement: 'A KafkaTransport started with group=None passes no group to the consumer, resolves every assigned partition position before start returns, and makes no priming fetch; the work-ledger query client asserts that group -- falsifier: uv run --frozen pytest tests/unit/event_bus/test_kafka_transport_groupless_omn17427.py tests/unit/cli/test_work_ledger_query_client_omn20740.py -q --no-cov fails at the merge base, where the groupless test file does not exist and the client still names a group'
 evidence_requirements:
   - kind: tests
     description: The check_dev_broker function is extracted from the deployed reporter and driven through its inspect and clock seams with the measured 2026-10-23 incident line; nothing reaches Docker or the host.
@@ -3553,3 +3558,11 @@ dod_evidence:
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/handlers/test_handlers_dir_declares_effect_archetype_omn17427.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC174272706101]
+  - id: dod-omn17427-ledger-reply-consumer-no-group
+    description: Drives KafkaTransport with group=None against a fake consumer and checks the work-ledger query client's consumer group assertion. The groupless test file is new, so the check fails at the merge base. Needs no broker or credentials.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/event_bus/test_kafka_transport_groupless_omn17427.py tests/unit/cli/test_work_ledger_query_client_omn20740.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC174272710101]
