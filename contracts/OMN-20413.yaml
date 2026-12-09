@@ -180,3 +180,12 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC10
+  - id: dod-omn20413-ac10-store-import-deploy
+    description: The merged wrapper source resolves its sibling reader through the package-aware import, read from the merge commit.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_gateway_store_compose.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"importlib.import_module\" > /dev/null'"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC10
