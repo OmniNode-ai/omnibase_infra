@@ -2075,5 +2075,8 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/handlers/test_overdue_job_built_sha_from_git_sha_omn19998.py -q -n 0 --no-cov
         cwd: .
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/handlers/test_overdue_job_built_sha_from_job_file_omn19998.py -q -n 0 --no-cov
+        cwd: .
     binds_ac:
       - AC1999803
