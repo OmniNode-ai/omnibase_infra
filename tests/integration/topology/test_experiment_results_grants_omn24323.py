@@ -12,6 +12,7 @@ reporting a profile that lacks the grant.
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -89,3 +90,26 @@ def test_experiment_result_0003_enables_row_level_security_with_its_own_policy()
     text = (_VENDORED / "0003_enable_rls_experiment_arm_results.sql").read_text()
     assert "ALTER TABLE public.experiment_arm_results ENABLE ROW LEVEL SECURITY" in text
     assert "CREATE POLICY tenant_isolation ON public.experiment_arm_results" in text
+
+
+def test_experiment_result_0003_is_declared_in_the_ledger_and_classified() -> None:
+    """OMN-24286: the 0003 file has its application ledger row (with its sha256) and a migration class."""
+    root = Path(__file__).resolve().parents[3]
+    name = "0003_enable_rls_experiment_arm_results.sql"
+    rows = [
+        line.split("\t")
+        for line in (
+            root / "docker/migrations/forward/_ledger/application-migrations.tsv"
+        )
+        .read_text()
+        .splitlines()
+        if name in line
+    ]
+    assert len(rows) == 1
+    assert rows[0][0] == f"nodes/node_projection_experiment_result/{name}"
+    assert rows[0][-1] == hashlib.sha256((_VENDORED / name).read_bytes()).hexdigest()
+    classes = (root / "config/migration_classes.yaml").read_text()
+    assert (
+        f"forward/nodes/node_projection_experiment_result/{name}: forward-only"
+        in classes
+    )

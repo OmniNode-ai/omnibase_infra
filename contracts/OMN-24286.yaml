@@ -2,6 +2,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-24286"
 title: "omnibase_infra vendors the experiment arm results ENABLE ROW LEVEL SECURITY migration"
 summary: "omnibase_infra vendors omnimarket's node_projection_experiment_result 0003_enable_rls_experiment_arm_results.sql byte-identical, with its ledger row and migration class, so omnimarket's Sibling Release Compatibility Gate can pass after the pin bump. This change holds the infra vendoring half of the ticket only."
+delivers: ["AC2428601", "AC2428602"]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -31,10 +32,10 @@ dod_evidence:
         cwd: "."
     binds_ac: ["AC2428601"]
   - id: "dod-omn24286-infra-ac2"
-    description: "Hosted probe. The manifest validator accepts the 0003 ledger row."
+    description: "Hosted probe. The 0003 file has its ledger row with a matching sha256 and a migration class; absent at the merge base."
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/scripts/test_node_migration_fence_parity.py -k manifest -q"
+        check_value: "uv run --frozen pytest tests/integration/topology/test_experiment_results_grants_omn24323.py -k ledger_and_classified -q"
         cwd: "."
     binds_ac: ["AC2428602"]
