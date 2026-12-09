@@ -645,12 +645,11 @@ def assess(
             continue
         if s.verdict == "OFFLINE":
             continue
-        judged = s.probe.judge(
+        judged = s.probe.model_copy(update={"offsets": tuple(cfg.port_offsets)}).judge(
             ModelPreprPoolMember.model_validate(s.host),
             holds.get(s.host.surface),
             now,
             me,
-            cfg.port_offsets,
         )
         s.host = placed(s.host, judged.port_offset, judged.positive_control)
         load = f"load {s.probe.load1:.1f} on {s.probe.cores} cores"

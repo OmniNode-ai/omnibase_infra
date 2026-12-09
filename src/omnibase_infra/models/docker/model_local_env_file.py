@@ -74,7 +74,7 @@ class ModelLocalEnvFile(BaseModel):
             elif key == OVERLAY_KEY:
                 line = f"{key}={overlay_file}"
             lines.append(line)
-        fd = os.open(env_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(env_file, os.O_WRONLY + os.O_CREAT + os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
         done.append(f"==> Wrote env file {env_file} (passwords generated)")

@@ -62,6 +62,8 @@ class ModelPreprPoolProbe(BaseModel):
     lease: dict[str, str] | None = None
     # every port listening on the host; None when the probe printed no list
     listening: frozenset[int] | None = None
+    # the free port blocks a slot may move to (OMN-19998); set by the caller
+    offsets: tuple[int, ...] = ()
 
     @property
     def load_ratio(self) -> float:
@@ -73,7 +75,6 @@ class ModelPreprPoolProbe(BaseModel):
         hold: tuple[str, str, str] | None,
         now: dt.datetime,
         me: str | None,
-        offsets: Sequence[int],
     ) -> ModelPreprPoolJudgement:
         """Judge one pool member against this probe.
 
@@ -97,7 +98,7 @@ class ModelPreprPoolProbe(BaseModel):
         offset = 0
         if self.slot_listeners:
             free = ModelPreprPoolPlacement.free_block(
-                member.ports, self.listening, offsets
+                member.ports, self.listening, self.offsets
             )
             if free is None or member.kind != "isolated":
                 reasons.append(f"{self.slot_listeners} listeners on the slot ports")
