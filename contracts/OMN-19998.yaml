@@ -8,7 +8,13 @@ interfaces_touched: []
 delivers:
   - AC1999801
   - AC1999802
+  - AC1999803
 requirements:
+  - id: req-omn19998-overdue-job-built-sha
+    statement: The overdue dev merge build decision must read the sha a dev job built from the job record's own git_sha when the record has no lineage, so a build of an older head never holds a later merge's request for the coalesce hour.
+    acceptance:
+      - id: AC1999803
+        statement: 'AC1999803: a dev job record with lineage null and git_sha b5c84ce973b4 reads built_sha b5c84ce973b4 and the overdue decision for a merge that build lacks is REQUEST overdue_no_build, while a record with no sha still reads unread and coalesces -- falsifier: uv run pytest tests/unit/handlers/test_overdue_job_built_sha_from_git_sha_omn19998.py -q -n 0 --no-cov fails on the merge base, whose reader returns an empty built sha and WAIT coalesced'
   - id: req-omn19998-pool-bus-hosts
     statement: The pre-PR pool driver must take a lab host read off the bus as an isolated member (--bus-host NAME=TARGET), never over a pool-table entry for the same machine, and must move an isolated slot whose ports a neighbour holds to the first free block of slot.port_offsets.
     acceptance:
@@ -2062,3 +2068,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1999802
+  - id: dod-omn19998-overdue-job-built-sha
+    description: The overdue decision reads a lineage-less dev job's built sha from the record's git_sha; the 2026-12-09 job 32ae3c81 shape (lineage null, build of b5c84ce) no longer coalesces the merges it lacks. The test fails on the merge base, where the reader returns an empty built sha and the decision is WAIT coalesced; a record with no sha stays unread and a lineage ref still wins.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_overdue_job_built_sha_from_git_sha_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1999803
