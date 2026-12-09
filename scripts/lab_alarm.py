@@ -42,8 +42,8 @@ alarm, so the edge-triggering above is also the channel's deduplication.
 EVERY RAISED ALARM ALSO REACHES THE LEDGER (OMN-20794)
 
 Each newly raised alarm appends ONE FRICTION row through the ledger tool's own
-``append-rows -`` with the row on stdin (:func:`make_ledger_appender`); it does
-not wait on Slack. A row that could not be written is kept in the state file
+the bus append command with the row on stdin (:func:`make_ledger_appender`); it
+does not wait on Slack. A row that could not be written is kept in the state file
 and retried every tick, and the run exits as an alarm meanwhile. The alarm
 opens no ledger file (OMN-26593).
 
@@ -65,6 +65,7 @@ import stat
 import subprocess
 import sys
 import urllib.parse
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -2120,21 +2121,25 @@ class LedgerAppender(Protocol):
 
 
 def make_ledger_appender(
-    command: Sequence[str],
+    environ: Mapping[str, str],
     *,
     runner: CommandRunner = _run_read_only,
     timeout_seconds: float = 120.0,
 ) -> LedgerAppender:
-    """Bind the ledger's own append: ``append-rows -`` with the row on stdin, no shell, no path."""
+    """Bind the bus append command ``ONEX_LEDGER_BUS_APPEND_COMMAND`` names; no shell, no ledger path.
+
+    The row is the command's stdin; the lane, the host (``ONEX_LEDGER_HOST_NAME``) and a request id are argv.
+    """
 
     def append(row: str) -> None:
+        rid, host = str(uuid.uuid4()), environ["ONEX_LEDGER_HOST_NAME"]
         _run_ledger_tool(
-            command,
-            ["append-rows", "-", "--timeout", "60s"],
+            shlex.split(environ["ONEX_LEDGER_BUS_APPEND_COMMAND"]),
+            f"--lane {LEDGER_LANE} --host {host} --request-id {rid} --rows-file -".split(),
             runner=runner,
             timeout_seconds=timeout_seconds,
             error=LedgerAppendError,
-            stdin=row + "\n",
+            stdin=f"{row} | req={rid}\n",
         )
 
     return append
@@ -2776,9 +2781,6 @@ class ModelAlarmConfig:
     #: ``DEV_TAG_FOLLOWED_REPOSITORIES``) and how old a beat may be.
     dev_tag_heartbeat_repositories: tuple[str, ...] = ("omnimarket",)
     dev_tag_heartbeat_max_age: timedelta = timedelta(minutes=30)
-    #: OMN-20794: the ledger tool's argv prefix, the ``append-rows -`` verb
-    #: excluded. Empty only for a caller that injects its own appender.
-    ledger_append_command: tuple[str, ...] = ()
     #: OMN-26593: the work-ledger reader node's argv prefix (interpreter and
     #: module), the reader's own flags excluded, and the hours each of the two
     #: reads asks for. The ledger file is never opened.
@@ -2830,7 +2832,7 @@ class ModelAlarmConfig:
             raise ValueError(
                 f"{path}: dev_tag_heartbeat_max_age_minutes must be a positive integer"
             )
-        for key in ("ledger_append_command", "ledger_reader_command"):
+        for key in ("ledger_reader_command",):
             command = payload[key]
             if not (
                 isinstance(command, list)
@@ -2873,10 +2875,6 @@ class ModelAlarmConfig:
             ),
             ledger_row_ticket=ledger_ticket,
             ledger_dedupe_window=timedelta(minutes=ledger_window_minutes),
-            ledger_append_command=tuple(
-                expand_env(part, source=path)
-                for part in payload["ledger_append_command"]
-            ),
             ledger_reader_command=tuple(
                 expand_env(part, source=path)
                 for part in payload["ledger_reader_command"]
@@ -3291,7 +3289,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         listener_probe=probe_tcp_listener,
         posting_channel=args.posting_channel,
         env_file=args.env_file,
-        ledger_appender=make_ledger_appender(config.ledger_append_command),
+        ledger_appender=make_ledger_appender(os.environ),
         subject_resolver=make_clone_subject_resolver(
             clone=_REPO_ROOT,
             runtime_path_validator=config.runtime_path_validator,
