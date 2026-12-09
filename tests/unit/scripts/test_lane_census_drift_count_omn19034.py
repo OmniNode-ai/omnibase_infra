@@ -73,6 +73,10 @@ def _snapshot(
 
 
 def _check(manifest: Path, snapshot: Path) -> subprocess.CompletedProcess[str]:
+    # The checker reports a nonzero drift count as advisory when Actions sets
+    # GITHUB_EVENT_NAME=pull_request (OMN-17427). These cases assert the
+    # enforcing mode (push and workflow_dispatch), so they pin the event.
+    env = {**os.environ, "GITHUB_EVENT_NAME": "push"}
     return subprocess.run(
         [
             sys.executable,
@@ -85,6 +89,7 @@ def _check(manifest: Path, snapshot: Path) -> subprocess.CompletedProcess[str]:
         ],
         capture_output=True,
         text=True,
+        env=env,
         timeout=120,
         check=False,
     )

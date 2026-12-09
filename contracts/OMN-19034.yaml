@@ -2,6 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-19034
 title: The census gate exits 0 on a non-zero drift count, and its lab-server reporting leg reads a path that does not exist
 summary: The merged OMN-18949 census gate did not assert drift_count == 0. omnibase_infra#3926 arms that assertion in scripts/check_lane_census_drift.py and points the reporting leg at the census the host writes. This contract records the acceptance-criterion bindings a second lane accepted.
+delivers: [AC1, AC2, AC3, AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
