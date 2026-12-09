@@ -148,14 +148,14 @@ allowed_commands:
     services:
       - redpanda
     reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
-    argv_sha256: 397e9689ab6e6098613a04a5cc4e8b10cdabefabce56cdf4c3d574ce6e78e689
+    argv_sha256: 24f5d6cb15988fcc6f42cbaab37b025ecde7e3ff93f8c1800648dbd953207bb1
     command_hint: redpanda start
   - match: exact
     field: command
     services:
       - redpanda
     reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
-    argv_sha256: 864d826c1adb55fa0918d75faab6ea570a438150526afb60ee7de476af467590
+    argv_sha256: 60371e3ab268bbaa57cbbd697350bf4118ef8978c9ffe68080e0745b8f157af4
     command_hint: redpanda start
   - match: exact
     field: command
