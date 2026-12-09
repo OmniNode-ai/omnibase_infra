@@ -108,10 +108,25 @@ def test_gateway_systemd_unit_waits_for_container_health() -> None:
     unit = GATEWAY_SYSTEMD_UNIT.read_text(encoding="utf-8")
 
     assert "After=network-online.target docker.service tailscaled.service" in unit
+    assert "EnvironmentFile" not in unit
+    assert "Environment=GATEWAY_STORE_FOLDER=/shared/env/" in unit
     assert (
-        'ExecStartPre=/usr/bin/grep -Eq "^GATEWAY_IMAGE=sha256:[0-9a-f]{64}$" '
-        "/etc/omninode/gateway/gateway.env"
-    ) in unit
-    assert "ExecStartPre=/usr/bin/docker image inspect ${GATEWAY_IMAGE}" in unit
-    assert "up -d --no-build --wait --wait-timeout 120 gateway-forwarder" in unit
+        "ExecStartPre=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py check"
+        in unit
+    )
+    assert (
+        "ExecStart=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py up --wait-timeout 120"
+        in unit
+    )
+    wrapper = (
+        REPO_ROOT
+        / "src/omnibase_infra/nodes/node_setup_local_provision_effect"
+        / "runtime_gateway_store_compose.py"
+    ).read_text(encoding="utf-8")
+    assert "str(wait_timeout)," in wrapper
+    assert (
+        "ExecReload=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py reload --wait-timeout 120"
+        in unit
+    )
+    assert "sha256:[0-9a-f]{64}" in wrapper
     assert "WantedBy=multi-user.target" in unit
