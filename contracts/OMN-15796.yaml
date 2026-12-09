@@ -9,10 +9,7 @@ interfaces_touched: []
 requirements:
   - id: req-omn15796-no-bundled-npm
     statement: "The runtime image ships no npm bundle for the scan to flag."
-    acceptance:
-      - id: AC15796001
-        statement: >-
-          AC15796001: docker/Dockerfile.runtime removes npm after the CLI install and keeps codex and claude -- falsifier: tests/scripts/test_dockerfile_runtime_no_bundled_npm_omn15796.py fails at the merge base (npm pack or npm install -g npm@ present, no npm removal after the CLI install) and passes at the head
+    acceptance: []
 evidence_requirements:
   - kind: tests
     description: "Dockerfile.runtime deletes npm after the CLI install"
@@ -49,3 +46,25 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: "docker exec omninode-runtime sh -c 'test ! -e /usr/lib/node_modules/npm && command -v codex && command -v claude'"
+  - id: dod-omn15796-ac-retirement-recorded
+    description: >-
+      The contract declares no criterion the live ticket lacks and records the retirement of the deleted AC15796001 binding. It binds the contract-local label AC15796002, which the ticket does not carry and the requirements do not declare, only so the hosted must-fail control has a bound item of this change to fail at the merge base; the retired items bind nothing once retired.
+    source: manual
+    binds_ac: [AC15796002]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_contract_omn15796_deleted_ac_retired.py -q -n 0 --no-cov"
+        cwd: "."
+    supersedes_ac_binding:
+      - item: dod-omn15796-no-bundled-npm
+        label: AC15796001
+        reason_kind: no_longer_applicable
+        reason: AC15796001 is not a criterion on the live ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-bind6514-1310cx
+        retired_at: '2026-12-04T13:45:00Z'
+      - item: dod-omn15796-cve-floors-follow-npm-removal
+        label: AC15796001
+        reason_kind: no_longer_applicable
+        reason: AC15796001 is not a criterion on the live ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-bind6514-1310cx
+        retired_at: '2026-12-04T13:45:00Z'

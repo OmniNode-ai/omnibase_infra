@@ -1,0 +1,72 @@
+schema_version: 1.0.0
+ticket_id: OMN-19034
+title: The census gate exits 0 on a non-zero drift count, and its lab-server reporting leg reads a path that does not exist
+summary: The merged OMN-18949 census gate did not assert drift_count == 0. omnibase_infra#3926 arms that assertion in scripts/check_lane_census_drift.py and points the reporting leg at the census the host writes. This contract records the acceptance-criterion bindings a second lane accepted.
+delivers: [AC1, AC2, AC3, AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn19034-ac1-accepted-20261124t2345z:
+      - label: AC1
+        criterion_hash: 3cd556039c21268ffa1f244055bab722c255e6cdb252d167fe45648343140e33
+        proposed_by: lane=dod-closeout-bind-2026-11-24T2345Z-c1
+        accepted_by: lane=dod-closeout-accept-2026-11-24T2345Z-c1
+requirements:
+  - id: req-omn-19034-criteria
+    statement: The ticket's labelled acceptance criteria.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the labelled criterion of the same name on the ticket; its recorded criterion_hash and lane acceptance are retained in context.ac_binding_provenance.'
+      - id: AC2
+        statement: 'AC2: drift count 0 with a manifest/snapshot contradiction is still refused, with no drift-count row.'
+      - id: AC3
+        statement: 'AC3: a clean pair still passes.'
+      - id: AC4
+        statement: 'AC4: the lab-server reporter reads the census the host actually writes, and a non-zero live drift reaches the channel naming the lane and the remedy.'
+evidence_requirements:
+  - kind: tests
+    description: 'AC-1: a census snapshot with drift_count 1 exits non-zero and a drift-0 snapshot passes. Fails against the pre-fix gate, which did not assert drift_count == 0.'
+    command: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn19034-ac1-accepted-20261124t2345z
+    description: 'AC-1: a census snapshot with drift_count 1 exits non-zero and a drift-0 snapshot passes. Fails against the pre-fix gate, which did not assert drift_count == 0.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC1
+  - id: dod-omn19034-ac2-rebound-20261205
+    description: 'AC-2: drift count 0 with a manifest/snapshot mismatch is still refused with no drift-count row. The check is one replayable case that also holds AC-1''s refusal, so it is red at the merged fix''s parent and passes at the fix.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC2
+  - id: dod-omn19034-ac3-rebound-20261205
+    description: 'AC-3: a clean census and manifest pair still passes. The check is one replayable case that also holds AC-1''s refusal, so it is red at the merged fix''s parent and passes at the fix.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC3
+  - id: dod-omn19034-ac4-rebound-20261205
+    description: 'AC-4: live drift reaches the reporter channel as its own CRITICAL row naming the lane and the remedy. At the merged fix''s parent the reporter graded it WARNING and named no remedy, so this test is red there and passes at the fix.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_live_drift_reaches_the_channel_as_critical_naming_the_lane_and_remedy"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC4

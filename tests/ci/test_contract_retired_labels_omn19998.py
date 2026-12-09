@@ -21,7 +21,7 @@ import yaml
 pytestmark = pytest.mark.unit
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "OMN-19998.yaml"
-KEPT = {"AC1", "AC2", "AC3"}
+KEPT = {"AC1", "AC2", "AC3", "AC1999804"}
 RETIRED = {
     "AC4",
     "AC5",
@@ -118,7 +118,8 @@ def test_every_retired_label_names_the_item_that_bound_it() -> None:
 
 def test_control_a_contract_declaring_a_retired_label_is_caught() -> None:
     contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
-    contract["requirements"][0].setdefault("acceptance", []).append(
+    carrier = next(r for r in contract["requirements"] if r.get("acceptance"))
+    carrier["acceptance"].append(
         {"id": "AC4", "statement": "AC4: back again -- falsifier: none"}
     )
     assert declared_labels(contract) & retired_labels(contract) == {"AC4"}
