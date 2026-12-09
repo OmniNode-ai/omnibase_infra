@@ -3,20 +3,38 @@ ticket_id: OMN-20471
 title: 'Lab host tenant lookup matches fallback_targets'
 summary: 'A lab host whose hostname is only a fallback_targets entry of its row resolves the lab host tenant, not the keyless local-install tenant.'
 is_seam_ticket: false
+delivers: [AC5]
 interface_change: false
 interfaces_touched: []
+requirements:
+  - id: req-omn20471-fallback-target-tenant
+    statement: A native job on a lab host whose hostname is listed only under fallback_targets of its lab row stamps the lab host tenant.
+    acceptance:
+      - id: AC5
+        statement: 'AC5: read_lab_host_tenant resolves a row by a fallback_targets entry and a hostname the table does not list still resolves no row -- falsifier: uv run pytest tests/unit/cli/test_delegate_tenant_omn17427.py -q -k fallback_target fails at origin/dev and passes on the branch'
 evidence_requirements:
   - kind: tests
     description: Lab host tenant resolution tests pass
-    command: uv run pytest tests/unit/cli/test_delegate_tenant_omn17427.py -q
+    command: uv run pytest tests/unit/cli/test_delegate_tenant_omn17427.py tests/integration/cli/test_delegate_lab_host_tenant_fallback_omn20471.py -q --no-cov -n 0
 emergency_bypass:
   enabled: false
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
-  - id: dod-001
-    description: A hostname listed only under fallback_targets resolves its lab row and stamps the lab host tenant
-    source: generated
+  - id: dod-omn20471-fallback-target-resolves-row
+    description: A hostname listed only under fallback_targets resolves its lab row and stamps the lab host tenant. At origin/dev the lookup matches name and target only, so the focused test fails.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_tenant_omn17427.py -q --no-cov -n 0 -k fallback_target
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn20471-deploy-runtime-fallback-target
+    description: Deploy probe against the live runtime container when one is present on the host (the checkout otherwise); read_lab_host_tenant there resolves a row listed only by a fallback target and fails where the lookup matches name and target only.
+    source: manual
+    binds_ac: [AC5]
     checks:
       - check_type: command
-        check_value: 'uv run pytest tests/unit/cli/test_delegate_tenant_omn17427.py -q -k fallback_target'
+        check_value: >-
+          PROBE='import os, socket, tempfile; from omnibase_infra.cli import cli_delegate as c; socket.gethostname = lambda: "hp-gen8"; d = tempfile.mkdtemp(); p = os.path.join(d, "t.yaml"); open(p, "w").write("hosts:\n  - name: h051\n    target: h051.invalid\n    tenant_id: 820272f9-4aaf-5add-a2df-0af942852ab2\n    fallback_targets: [hp-gen8]\n"); assert c.read_lab_host_tenant({"ONEX_LAB_RUN_HOSTS": p}) == "820272f9-4aaf-5add-a2df-0af942852ab2"'; if docker inspect ${RUNTIME_CONTAINER:-omninode-runtime} >/dev/null 2>&1; then docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c "$PROBE"; else env PYTHONDONTWRITEBYTECODE=1 uv run --frozen python -c "$PROBE"; fi
+        cwd: ${OMNI_HOME}/omnibase_infra
