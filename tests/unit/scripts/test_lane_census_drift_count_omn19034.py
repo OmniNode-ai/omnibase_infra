@@ -207,6 +207,10 @@ def test_live_drift_reaches_the_channel_as_critical_naming_the_lane_and_remedy(
             "OMNINODE_CENSUS_CHECKER": str(CHECKER),
             "OMNINODE_CENSUS_PYTHON": sys.executable,
             "OMNINODE_CENSUS_LIVE_SNAPSHOT": str(snapshot),
+            # The reporter runs the checker with this environment: pin the
+            # enforcing event and a home the runner's account does not own.
+            "GITHUB_EVENT_NAME": "push",
+            "HOME": str(tmp_path),
         }
     )
     staged = _stage_reporter(tmp_path)
