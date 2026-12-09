@@ -140,6 +140,8 @@ permissions:
 jobs:
   c11-negative-paths:
     name: C11 negative paths (dev lane)
+    # OMN-26940: moved to the private repository, where the same probe runs on the lab pool; this copy never runs.
+    if: ${{ false }}
     # OMN-26940: public repository jobs run on a hosted runner; the lab route is
     # taken only by a private caller (OMN-22867, public runner placement).
     runs-on: >-

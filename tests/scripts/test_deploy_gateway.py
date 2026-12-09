@@ -77,6 +77,14 @@ case "$*" in
   "compose -p omninode-gateway -f docker/docker-compose.gateway.yml build"*)
     exit 0
     ;;
+  "image inspect sha256:"*"--format={{.Id}}")
+    if [ "${GW_TEST_PIN_IMAGE_ABSENT:-0}" = "1" ]; then
+      printf 'Error response from daemon: No such image: %s\\n' "$3" >&2
+      exit 1
+    fi
+    printf 'sha256:%064d\\n' "${GW_TEST_DIGEST_SEED:-1}"
+    exit 0
+    ;;
   "image inspect "*"--format={{.Id}}")
     printf 'sha256:%064d\\n' "${GW_TEST_DIGEST_SEED:-1}"
     exit 0
@@ -1382,4 +1390,42 @@ def test_lock_pin_preflight_argv_matches_deploy_runtime_package_set() -> None:
     assert not unknown, (
         "deploy-gateway.sh passes --repo packages check_sibling_lock_pins.py "
         f"rejects: {sorted(unknown)}"
+    )
+
+
+@pytest.mark.unit
+def test_execute_refuses_to_pin_an_image_id_absent_from_the_host(
+    harness: _Harness,
+) -> None:
+    """OMN-27052: the pin step inspects the id on this host and writes nothing
+    when it does not resolve (the h201 store held an id no image carried)."""
+    before = harness.env_file.read_text(encoding="utf-8")
+    result = harness.run(
+        "--execute",
+        GW_TEST_PIN_IMAGE_ABSENT="1",
+        GW_TEST_LABEL_REVISION="3541ac805b86",
+        GW_TEST_DELIVERY_PRESENT="1",
+        GW_TEST_SQLITE_PRESENT="1",
+    )
+    assert result.returncode != 0
+    assert "is not an image on this host" in result.stdout + result.stderr
+    assert harness.env_file.read_text(encoding="utf-8") == before
+    assert not (harness.registry_dir / "registry.json").exists()
+
+
+@pytest.mark.unit
+def test_execute_pins_an_image_id_present_on_the_host(harness: _Harness) -> None:
+    """Positive control: a resolvable id is inspected, then pinned."""
+    result = harness.run(
+        "--execute",
+        GW_TEST_LABEL_REVISION="3541ac805b86",
+        GW_TEST_DELIVERY_PRESENT="1",
+        GW_TEST_SQLITE_PRESENT="1",
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    pinned = "sha256:" + ("0" * 63) + "1"
+    assert f"GATEWAY_IMAGE={pinned}" in harness.env_file.read_text(encoding="utf-8")
+    assert (
+        f"image inspect {pinned} --format={{{{.Id}}}}"
+        in harness.docker_log.read_text(encoding="utf-8")
     )
