@@ -1,3 +1,21 @@
+## v0.38.98 (2026-12-09)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.98 by the scheduled release train.
+- 9 release-relevant commit(s) merged since v0.38.97.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.97
+- chore: move the omnibase-core pin to 0.47.91 (#6600)
+- : vendor the experiment arm results ENABLE ROW LEVEL SECURITY migration (0003) (#6601)
+- : any lab host the bus advertises takes a pre-merge proof, on a free port block (#6595)
+- : the gateway forwarder unit reads its settings from the settings store, not gateway.env (#6597)
+- : the h202 dev-runtime-member reads its settings from the settings store (#6594)
+- : host processes read their settings from the settings store, not a host env file (#6592)
+- : C28 consumer flow and the chain canary run as scheduled node calls (#6588)
+- work_state_panel_state table and runtime grant for the board panel row (#5998)
+- fix: record, fold and promote queued dev rebuild commands (#6585)
+
 ## v0.38.97 (2026-12-08)
 
 ### Release
