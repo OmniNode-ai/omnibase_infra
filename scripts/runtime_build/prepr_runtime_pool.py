@@ -114,7 +114,7 @@ from omnibase_infra.models.lab_proof.model_proof_log_bundle import (
     STACK_BUILT_LINES,
     ModelProofLogBundle,
 )
-from omnibase_infra.models.prepr_pool.model_prepr_pool_placement import (
+from omnibase_infra.models.prepr_pool import (
     AUTO_POSITIVE_CONTROL,
     ModelPreprPoolMember,
     ModelPreprPoolPlacement,
