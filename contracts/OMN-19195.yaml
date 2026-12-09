@@ -38,23 +38,23 @@ dod_evidence:
       - label: AC1
         criterion_hash: 7ee4ea822ad1d458d28c99ecea1069b8d07f618264ab2db3f3cdee62e91d42e8
         proposed_by: lane=q-drift6561-1515cx
-        accepted_by: lane=q-drift6561-1515cx
-        accepted_at: '2026-12-06T15:45:00Z'
+        accepted_by: lane=landing-L59353-128003
+        accepted_at: '2026-12-09T16:50:00Z'
       - label: AC2
         criterion_hash: abaa1272f35946dd6d4bde6add2b26d08bfb7d2bfd8331bb3881ba4fb669657b
         proposed_by: lane=q-drift6561-1515cx
-        accepted_by: lane=q-drift6561-1515cx
-        accepted_at: '2026-12-06T15:45:00Z'
+        accepted_by: lane=landing-L59353-128003
+        accepted_at: '2026-12-09T16:50:00Z'
       - label: AC3
         criterion_hash: f9d39fc17e7c9937a5fa3af978878e9352c9f6ccfb22ec083c8ca21b88498d4d
         proposed_by: lane=q-drift6561-1515cx
-        accepted_by: lane=q-drift6561-1515cx
-        accepted_at: '2026-12-06T15:45:00Z'
+        accepted_by: lane=landing-L59353-128003
+        accepted_at: '2026-12-09T16:50:00Z'
       - label: AC4
         criterion_hash: a7cc3ed3dc1d198217364370d8ac9904b841b65f8008e5f9cd992d2fcf5539e1
         proposed_by: lane=q-drift6561-1515cx
-        accepted_by: lane=q-drift6561-1515cx
-        accepted_at: '2026-12-06T15:45:00Z'
+        accepted_by: lane=landing-L59353-128003
+        accepted_at: '2026-12-09T16:50:00Z'
     supersedes_ac_binding:
       - item: dod-omn19195-exempt-from-list
         label: AC5
