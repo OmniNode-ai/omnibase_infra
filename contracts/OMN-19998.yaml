@@ -8,6 +8,7 @@ interfaces_touched: []
 delivers:
   - AC1999801
   - AC1999802
+  - AC1999803
 requirements:
   - id: req-omn19998-pool-bus-hosts
     statement: The pre-PR pool driver must take a lab host read off the bus as an isolated member (--bus-host NAME=TARGET), never over a pool-table entry for the same machine, and must move an isolated slot whose ports a neighbour holds to the first free block of slot.port_offsets.
@@ -156,6 +157,11 @@ requirements:
     statement: 'The stability integration refresh reads the lane settings it needs (SLACK_CHANNEL_ID) from the lane store and exports them into the compose recreate, so consumer_flow_stall_alert_effect is not dropped by discovery.gate_manifest_on_required_secrets for lack of its channel; a name the store lacks refuses the refresh before any image is retagged, and nothing is generated or written to the store.'
   - id: req-omn19998-overdue-sibling-fence-clocks
     statement: 'On 2026-12-02 an overdue omnimarket merge at 10:53Z got no build because the lineage fence judged the command by the infra ref the lane already ran, and a self-update re-exec reset the lag and idle clocks. An overdue command carries the merge repository and time and a sibling merge is contained only when the running whole-workspace build started at or after it; the agent keeps its lag start and idle clock across a re-exec.'
+  - id: req-omn19998-overlay-store-follows-main
+    statement: The overlay store clone the dev runtime mounts and the deploy agent reads as its overlay home must follow origin/main on its own. Every dev runtime job brings the declared clone onto main first, sets a tracked file edited in place aside as a patch and lays it over the new head, never discards a commit of the clone, and refuses the job when the clone lacks a commit of main older than the declared bound.
+    acceptance:
+      - id: AC1999803
+        statement: 'AC1999803: a dev job moves a store clone behind main to the fetched tip, keeps a settings edit made in place (laid over the new head when it applies, kept in a saved patch when it does not), writes no patch for a clone at the tip, never discards a local commit, and refuses the job when the clone cannot move and lacks a commit of main older than the declared bound -- falsifier: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overlay_store_follows_main_omn19998.py -q -n 0 --no-cov -p no:cacheprovider fails on the merge base, whose overlay revision module never refreshes the clone'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -271,6 +277,9 @@ evidence_requirements:
   - kind: tests
     description: The deferral-window tests run the real readiness probe against a stub rpk that prints the deploy agent's group behind by one record at a frozen offset; they fail on the merge base, where the group is NOT READY after 300 s, and pass with the declared per-prefix bound, with positive controls for the bound, the base window of other groups and the fail-closed declaration.
     command: uv run pytest tests/unit/docker/test_omn19998_deploy_agent_deferral_window.py tests/unit/docker/test_omn18789_broker_readiness_probe.py -q -n 0 --no-cov
+  - kind: tests
+    description: The refresh tests build an origin on main and a host clone, and run the overlay revision module a dev job runs; they move a clone behind main to the tip, keep a settings edit made in place, never discard a local commit, and refuse the job past the age bound. Seven of ten fail on the merge base, whose module never refreshes the clone.
+    command: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overlay_store_follows_main_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
 emergency_bypass:
   enabled: false
   justification: ''
@@ -2062,3 +2071,21 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1999802
+  - id: dod-omn19998-store-follows-main
+    description: A dev job brings the overlay store clone onto origin/main, keeps a settings edit made in place, never discards a local commit and refuses the job past the declared age bound; seven of the ten tests fail on the merge base, whose overlay revision module never refreshes the clone.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overlay_store_follows_main_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC1999803
+  - id: dod-omn19998-store-follows-main-probe
+    description: Hosted deployment artifact probe for AC1999803. Runs the refresh tests and the existing default-clone tests against this checkout in throwaway git repositories; it needs no lab host, credential or live clone.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overlay_store_follows_main_omn19998.py scripts/deploy-agent/tests/unit/test_overlay_store_default_clone_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC1999803
