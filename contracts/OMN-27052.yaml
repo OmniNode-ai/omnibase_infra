@@ -3,7 +3,7 @@ ticket_id: OMN-27052
 title: The gateway forwarder unit reads its settings from the settings store at start, not from gateway.env
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every host env file into the settings store. The thirteen gateway names are seeded in the dev store folder /shared/env/ under the H201_ prefix. The forwarder unit now runs a wrapper that reads them through the host store reader (OMN-24239), checks GATEWAY_IMAGE is a sha256 digest, and runs docker compose with the values in its process environment. The wrapper and the reader sit side by side in the gateway host directory.
-delivers: [AC1]
+delivers: [AC1, AC2]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -13,6 +13,11 @@ requirements:
     acceptance:
       - id: AC1
         statement: "AC1: the unit has no EnvironmentFile and runs the store wrapper for check, up, reload and stop, and the wrapper refuses a GATEWAY_IMAGE that is not a sha256 digest -- falsifier: uv run --frozen pytest tests/unit/infra/test_gateway_compose_credentials.py fails when the unit names an EnvironmentFile or the wrapper lacks the digest check"
+  - id: req-omn27052-pin-presence-check
+    statement: The gateway deploy pin step refuses an image id that is not an image on the host.
+    acceptance:
+      - id: AC2
+        statement: "AC2: update_gateway_env_digest inspects the id on the host and writes nothing when it does not resolve -- falsifier: uv run --frozen pytest tests/scripts/test_deploy_gateway.py -k refuses_to_pin fails when the pin step writes gateway.env for an absent image"
 evidence_requirements:
   - kind: tests
     description: The unit and wrapper shape.
@@ -41,6 +46,7 @@ dod_evidence:
   - id: dod-omn27052-pin-presence-check
     description: The gateway deploy pin step refuses an image id that is not an image on the host and writes nothing.
     source: manual
+    binds_ac: [AC2]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/scripts/test_deploy_gateway.py -q --no-cov -k "pins_an_image_id or refuses_to_pin"
