@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import importlib
+import os
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -80,3 +82,26 @@ def test_up_without_the_unit_wait_timeout_is_a_usage_error(
     code, calls = _run(wrapper, monkeypatch, tmp_path, ["up"])
     assert code == 64
     assert calls == []
+
+
+def test_wrapper_imports_as_a_package_member_with_its_sibling_reader() -> None:
+    """Installed as part of omnibase_infra the sibling is not a top-level module."""
+    package = "omnibase_infra.nodes.node_setup_local_provision_effect"
+    sys.modules.pop("runtime_host_store_env", None)
+    module = importlib.import_module(f"{package}.runtime_gateway_store_compose")
+    assert module.store.__name__ == f"{package}.runtime_host_store_env"
+    assert "runtime_host_store_env" not in sys.modules
+
+
+def test_wrapper_runs_as_a_script_from_the_host_directory(tmp_path: Path) -> None:
+    """The unit runs the file by path: the host directory is on sys.path."""
+    result = subprocess.run(
+        [sys.executable, str(WRAPPER_DIR / "runtime_gateway_store_compose.py"), "up"],
+        cwd=tmp_path,
+        env={"PATH": os.environ.get("PATH", "")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "ModuleNotFoundError" not in result.stderr
+    assert result.returncode != 0
