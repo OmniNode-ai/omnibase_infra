@@ -38,3 +38,10 @@ dod_evidence:
       - check_type: command
         check_value: ssh h201 "systemctl cat onex-gateway-forwarder | grep -q runtime_gateway_store_compose.py && ! systemctl cat onex-gateway-forwarder | grep -q '^EnvironmentFile='"
         cwd: .
+  - id: dod-omn27052-pin-presence-check
+    description: The gateway deploy pin step refuses an image id that is not an image on the host and writes nothing.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_deploy_gateway.py -q --no-cov -k "pins_an_image_id or refuses_to_pin"
+        cwd: .
