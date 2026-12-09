@@ -60,3 +60,12 @@ dod_evidence:
           gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-bus-ha.yml?ref=$(git rev-parse HEAD)" --jq '.content | gsub("\n";"") | @base64d | (contains("${DEV_BUS_HA_SEEDS:?") and contains("--smp 1") and contains("memswap_limit: ${DEV_BUS_HA_MEM_LIMIT:-14g}"))' | grep -qx true
     binds_ac:
       - AC1
+  - id: dod-omn21430-dev-broker-fixed-image-and-shards
+    description: >-
+      The dev broker image is the fixed v25.3.18 at every dev site and its --smp is the 4 shards the broker-load bar (1000 partitions per shard) asks for 3603 partitions, in docker-compose.infra.yml, docker-compose.dev-lane.yml and the catalog service. Reads committed files; the live move happens through the deploy agent after merge. It binds no criterion: AC1 and AC2 need the three-broker cutover.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_dev_broker_smp_omn21430.py tests/unit/docker/test_dev_broker_image_pin_omn17427.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: []
