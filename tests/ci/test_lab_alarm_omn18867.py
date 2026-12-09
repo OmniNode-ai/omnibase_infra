@@ -70,7 +70,6 @@ from scripts.lab_alarm import (
     evaluate_work_ledger_projection_stale,
     exit_code,
     expand_env,
-    make_ledger_appender,
     make_ledger_rows_reader,
     make_runner,
     read_chain_canary_verdict,
@@ -102,6 +101,9 @@ def _neutral_lane_census(monkeypatch: pytest.MonkeyPatch) -> None:
     one; the installer cases prove an unset root is refused.
     """
     use_neutral_lane_census(monkeypatch)
+    # OMN-26507: the shipped config expands the bus append command and host name at load.
+    monkeypatch.setenv("ONEX_LEDGER_BUS_APPEND_COMMAND", "bus-append --bus-lane dev")
+    monkeypatch.setenv("ONEX_LEDGER_HOST_NAME", "h-fixture")
 
 
 SHA = "a" * 40
@@ -2943,78 +2945,6 @@ def test_lab_alarm_failed_ledger_append_is_loud_and_retried(tmp_path: Path) -> N
 
 
 @pytest.mark.unit
-def test_lab_alarm_ledger_appender_puts_the_row_on_stdin_and_names_no_ledger_file() -> (
-    None
-):
-    """AC1 (OMN-26593): ``append-rows -`` with the row on stdin, no ledger path in argv."""
-    calls: list[tuple[list[str], float, str]] = []
-
-    def runner(
-        argv: Sequence[str], *, timeout: float, stdin: str
-    ) -> subprocess.CompletedProcess[str]:
-        calls.append((list(argv), timeout, stdin))
-        return _completed("")
-
-    append = make_ledger_appender(("onex-ledger-bin", "--flag"), runner=runner)
-    row = "2026-10-09T10:25:05Z | FRICTION | lane=lab-alarm | a ; $(b) 'c'"
-    append(row)
-    assert calls[0][0] == [
-        "onex-ledger-bin",
-        "--flag",
-        "append-rows",
-        "-",
-        "--timeout",
-        "60s",
-    ]
-    assert calls[0][2] == row + "\n"
-
-    def refusing(
-        argv: Sequence[str], *, timeout: float, stdin: str
-    ) -> subprocess.CompletedProcess[str]:
-        return _completed("", 2, "refused: FRICTION row carries no cost")
-
-    with pytest.raises(LedgerAppendError, match=r"exited 2.*no cost"):
-        make_ledger_appender(("x",), runner=refusing)("row")
-
-    def hung(
-        argv: Sequence[str], *, timeout: float, stdin: str
-    ) -> subprocess.CompletedProcess[str]:
-        raise subprocess.TimeoutExpired(list(argv), timeout)
-
-    with pytest.raises(LedgerAppendError, match="timed out"):
-        make_ledger_appender(("x",), runner=hung)("row")
-
-
-@pytest.mark.unit
-def test_lab_alarm_ledger_appender_default_runner_feeds_the_row_to_the_child(
-    tmp_path: Path,
-) -> None:
-    """The real subprocess path: the child reads the row from stdin, with no shell."""
-    sink = tmp_path / "received.txt"
-    script = tmp_path / "fake_onex_ledger.py"
-    script.write_text(
-        "import sys, pathlib\n"
-        f"pathlib.Path({str(sink)!r}).write_text("
-        "' '.join(sys.argv[1:]) + '|' + sys.stdin.read())\n",
-        encoding="utf-8",
-    )
-    make_ledger_appender((sys.executable, str(script)))("one | row ; $(x)")
-    assert (
-        sink.read_text(encoding="utf-8")
-        == "append-rows - --timeout 60s|one | row ; $(x)\n"
-    )
-
-
-@pytest.mark.unit
-def test_lab_alarm_shipped_config_declares_the_ledger_append(tmp_path: Path) -> None:
-    payload = json.loads(CONFIG.read_text(encoding="utf-8"))
-    command = payload["ledger_append_command"]
-    assert isinstance(command, list) and command[-1] == "onex-ledger"
-    assert re.fullmatch(r"OMN-\d+", payload["ledger_row_ticket"])
-    assert int(payload["ledger_dedupe_window_minutes"]) > 0
-
-
-@pytest.mark.unit
 def test_lab_alarm_shipped_config_declares_the_ledger_reader(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3410,7 +3340,8 @@ def _render_lab_alarm_plist(
         "ONEX_RUNTIME_SSH_HOST": "fixture-user@lab.fixture.invalid",
         "ONEX_WORKSPACE_CONFIG_ROOT": str(tmp_path / "config-root"),
         "ONEX_SKILL_OVERLAY_ROOTS": str(tmp_path / "overlays-root"),
-        "LAB_ALARM_LEDGER_RECORD": str(tmp_path / "record.md"),
+        "ONEX_LEDGER_BUS_APPEND_COMMAND": "bus-append --bus-lane dev",
+        "ONEX_LEDGER_HOST_NAME": "h-fixture",
     }
     if drop_env is not None:
         del env[drop_env]
@@ -3451,9 +3382,11 @@ def test_a_render_carries_the_lab_host_and_ssh_target_from_the_installing_env(
     # OMN-26593: the work-ledger reader finds its overlay under this root.
     assert str(tmp_path / "overlays-root") in rendered
     assert "@ONEX_SKILL_OVERLAY_ROOTS@" not in rendered
-    # The append's ledger of record rides in the unit's environment, never as an argument.
-    assert str(tmp_path / "record.md") in rendered
-    assert "@LAB_ALARM_LEDGER_RECORD@" not in rendered
+    # OMN-26507: the bus append command and host name ride in the unit's environment.
+    assert "bus-append --bus-lane dev" in rendered
+    assert "h-fixture" in rendered
+    assert "@ONEX_LEDGER_BUS_APPEND_COMMAND@" not in rendered
+    assert "@ONEX_LEDGER_HOST_NAME@" not in rendered
 
 
 @pytest.mark.unit
@@ -3464,7 +3397,8 @@ def test_a_render_carries_the_lab_host_and_ssh_target_from_the_installing_env(
         "ONEX_RUNTIME_SSH_HOST",
         "ONEX_WORKSPACE_CONFIG_ROOT",
         "ONEX_SKILL_OVERLAY_ROOTS",
-        "LAB_ALARM_LEDGER_RECORD",
+        "ONEX_LEDGER_BUS_APPEND_COMMAND",
+        "ONEX_LEDGER_HOST_NAME",
     ],
 )
 def test_the_installer_refuses_rather_than_render_an_empty_lab_host(

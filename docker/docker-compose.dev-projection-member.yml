@@ -24,6 +24,30 @@
 #
 # Bring-up is the deploy agent's render of this file with the host's row from
 # config/dev_member_hosts.yaml; a raw `docker compose up` is not the path.
+#
+# CREDENTIALS FROM THE STORE (OMN-24239, operator rulings 2026-12-08: no host env
+# file; a host keeps only the store address and its machine identity). The three
+# names whose message reads "settings store" are read at start from the store
+# folder /shared/env under the keys the host's row names in `store_keys`. The host
+# store reader signs in with the host's bootstrap identity file and starts compose
+# with the values added to its environment, so no file holds them; it starts nothing
+# when one key is missing. The database URL is taken whole: measured on h202 the
+# member's URL is the stored key itself and no stored password composes into it.
+# From an omnibase_infra checkout on the host (the h202 row shown):
+#
+#   python3 src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py \
+#     ~/.omnibase/.env --folder /shared/env --timeout-seconds 10 \
+#     DEV_KAFKA_SASL_USERNAME=H202_DEV_KAFKA_SASL_USERNAME \
+#     DEV_KAFKA_SASL_PASSWORD=H202_DEV_KAFKA_SASL_PASSWORD \
+#     OMNINODE_INTERNAL_DB_URL=H202_OMNINODE_INTERNAL_DB_URL -- \
+#   env DEV_PROJECTION_MEMBER_RUNTIME_IMAGE=<the delivered image> \
+#     DEV_PROJECTION_MEMBER_HOSTNAME=0-h202-dev-member \
+#     DEV_PROJECTION_MEMBER_NODE_SELECTION=<the row's nodes, comma-joined> \
+#     ONEX_RUNTIME_LANE=<the lane the dev runtime declares> \
+#     KAFKA_BOOTSTRAP_SERVERS=<the dev broker external listener, host:port> \
+#     KAFKA_BROKER_ALLOWLIST=<that listener's host:> \
+#   docker compose --env-file docker/runtime-policy.env \
+#     -f docker/docker-compose.dev-projection-member.yml up -d
 name: dev-projection-member
 services:
   omninode-runtime:
@@ -55,7 +79,7 @@ services:
       KAFKA_SASL_PASSWORD: ${DEV_KAFKA_SASL_PASSWORD:?DEV_KAFKA_SASL_PASSWORD comes from the settings store render}
       KAFKA_MAX_POLL_INTERVAL_MS: "1800000"
       ONEX_DATABASE_TOPOLOGY_PROFILE: local
-      OMNINODE_INTERNAL_DB_URL: "postgresql://omninode_runtime:${OMNINODE_RUNTIME_PASSWORD:?OMNINODE_RUNTIME_PASSWORD comes from the settings store render}@${POSTGRES_HOST:?POSTGRES_HOST comes from the settings store render}:${POSTGRES_PORT:?POSTGRES_PORT comes from the settings store render}/omnidash_analytics"
+      OMNINODE_INTERNAL_DB_URL: ${OMNINODE_INTERNAL_DB_URL:?OMNINODE_INTERNAL_DB_URL comes from the settings store render}
       ONEX_ACTIVE_RUNTIME_PACKAGES: ${ONEX_ACTIVE_RUNTIME_PACKAGES:?runtime policy contract must set ONEX_ACTIVE_RUNTIME_PACKAGES}
       ONEX_CONTRACTS_DIR: /app/contracts
       ONEX_RUNTIME_CONTRACTS_DIR: /app/contracts/runtime

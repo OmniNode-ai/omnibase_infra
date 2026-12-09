@@ -78,6 +78,7 @@ import argparse
 import base64
 import concurrent.futures
 import contextlib
+import dataclasses
 import datetime as dt
 import getpass
 import gzip
@@ -106,11 +107,18 @@ from omnibase_infra.handlers.handler_ledger_rows import (
     bus_row_appender,
     rows_from_environment,
 )
+from omnibase_infra.models.docker.model_published_port import ModelPublishedPort
 from omnibase_infra.models.lab_proof.model_proof_ledger import ModelProofLedger
 from omnibase_infra.models.lab_proof.model_proof_log_bundle import (
     ARCHIVE_KEY,
     STACK_BUILT_LINES,
     ModelProofLogBundle,
+)
+from omnibase_infra.models.prepr_pool import (
+    AUTO_POSITIVE_CONTROL,
+    ModelPreprPoolMember,
+    ModelPreprPoolPlacement,
+    ModelPreprPoolProbe,
 )
 
 
@@ -190,6 +198,7 @@ class PoolHost:
     main_port: int = 8085
     effects_port: int = 8086
     lease_dir: str = ""
+    port_offset: int = 0  # OMN-19998: included in ports, main_port, effects_port
 
 
 @dataclass(frozen=True)
@@ -205,6 +214,7 @@ class PoolConfig:
     # a pre-PR slot's own Bifrost overlay is read from (OMN-19064); where the
     # table was read, not what it says, so two reads of one table compare equal
     lane_overlay_dir: Path | None = field(default=None, compare=False)
+    port_offsets: tuple[int, ...] = (0,)  # OMN-19998: the blocks a slot may move to
 
     def host(self, name: str) -> PoolHost:
         for h in self.hosts:
@@ -353,6 +363,22 @@ def load_pool_config(path: Path | None = None) -> PoolConfig:
         max_load_ratio=float(slot["max_load_ratio"]),
         lane_overlay_dir=path.parent / "lane-overlays",
         hosts=tuple(hosts),
+        port_offsets=ModelPreprPoolPlacement.port_offsets(slot.get("port_offsets")),
+    )
+
+
+def with_bus_hosts(cfg: PoolConfig, specs: Sequence[str]) -> PoolConfig:
+    """The pool plus an isolated member per lab host read off the bus (OMN-19998)."""
+    known = [h.name for h in cfg.hosts] + [h.ssh_target for h in cfg.hosts]
+    added = tuple(
+        PoolHost(name, target, f"{name}-runtime", "unknown", "pool", machine=name)
+        for name, target in ModelPreprPoolPlacement.bus_hosts(specs, known)
+    )
+    common = {"compose_project": cfg.compose_project, "lease_dir": cfg.lease_dir}
+    extra = (dataclasses.replace(h, ports=cfg.ports, **common) for h in added)
+    auto = {"positive_control": AUTO_POSITIVE_CONTROL}
+    return dataclasses.replace(
+        cfg, hosts=cfg.hosts + tuple(dataclasses.replace(h, **auto) for h in extra)
     )
 
 
@@ -576,63 +602,33 @@ class HostState:
     host: PoolHost
     verdict: str  # FREE BUSY OFFLINE OVERLOADED EXCLUDED
     detail: str = ""
-    cores: int = 0
-    load1: float = 0.0
-    slot_containers: int = 0
-    slot_listeners: int = 0
-    other_projects: dict[str, int] = field(default_factory=dict)
-    lease: dict[str, str] | None = None
+    probe: ModelPreprPoolProbe = field(default_factory=ModelPreprPoolProbe)
 
     @property
     def load_ratio(self) -> float:
-        return self.load1 / self.cores if self.cores else float("inf")
+        return self.probe.load_ratio
 
 
-def _probe_command(cfg: PoolConfig, host: PoolHost) -> str:
-    ports = "|".join(str(p) for p in host.ports)
-    return (
-        "echo CORES=$(getconf _NPROCESSORS_ONLN); "
-        "echo LOAD=$( (cut -d' ' -f1 /proc/loadavg 2>/dev/null) || "
-        "(sysctl -n vm.loadavg | tr -d '{}' | awk '{print $1}') ); "
-        f"echo SLOT=$(docker ps -a --filter label=com.docker.compose.project={host.compose_project} -q | wc -l); "
-        "echo LISTEN=$( (ss -ltn 2>/dev/null || lsof -nP -iTCP -sTCP:LISTEN) "
-        f"| grep -cE ':({ports})\\b'); "
-        "echo PROJECTS=$(docker ps --format '{{.Label \"com.docker.compose.project\"}}' "
-        "| sort | uniq -c | awk '{printf \"%s:%s,\", $2, $1}'); "
-        f"echo LEASE=$(cat $HOME/{host.lease_dir}/lease.json 2>/dev/null | tr -d '\\n')"
-    )
+def _probe_command(host: PoolHost) -> str:
+    return ModelPreprPoolProbe.command(host.ports, host.compose_project, host.lease_dir)
 
 
 def parse_probe(host: PoolHost, rc: int, out: str) -> HostState:
-    if rc != 0 or "CORES=" not in out:
-        return HostState(
-            host,
-            "OFFLINE",
-            detail=out.strip().splitlines()[-1:][0] if out.strip() else f"rc={rc}",
-        )
-    kv = {}
-    for line in out.splitlines():
-        if "=" in line:
-            k, _, v = line.partition("=")
-            kv[k.strip()] = v.strip()
-    state = HostState(host, "FREE")
-    try:
-        state.cores = int(kv.get("CORES", "0"))
-        state.load1 = float(kv.get("LOAD", "inf") or "inf")
-        state.slot_containers = int(kv.get("SLOT", "0").split()[0] or 0)
-        state.slot_listeners = int(kv.get("LISTEN", "0").split()[0] or 0)
-    except ValueError:
-        return HostState(host, "OFFLINE", detail=f"unparseable probe: {out[:200]!r}")
-    for item in kv.get("PROJECTS", "").split(","):
-        if ":" in item:
-            name, _, count = item.partition(":")
-            state.other_projects[name or "(none)"] = int(count)
-    if kv.get("LEASE"):
-        try:
-            state.lease = json.loads(kv["LEASE"])
-        except json.JSONDecodeError:
-            state.lease = {"holder": "?", "until": "unparseable"}
-    return state
+    """One host's state from its probe (``ModelPreprPoolProbe``)."""
+    probe = ModelPreprPoolProbe.parse(rc, out)
+    return HostState(host, "OFFLINE" if probe.error else "FREE", probe.error, probe)
+
+
+def placed(host: PoolHost, by: int, control: str) -> PoolHost:
+    """``host`` with its slot's host ports moved ``by`` and its control (OMN-19998)."""
+    return dataclasses.replace(
+        host,
+        port_offset=by,
+        ports=tuple(p + by for p in host.ports),
+        main_port=host.main_port + by,
+        effects_port=host.effects_port + by,
+        positive_control=control,
+    )
 
 
 def assess(
@@ -649,29 +645,23 @@ def assess(
             continue
         if s.verdict == "OFFLINE":
             continue
-        reasons = []
-        if s.lease:
-            until = _parse_ts(s.lease.get("until", ""))
-            if until is not None and until > now and s.lease.get("holder") != me:
-                reasons.append(
-                    f"lease held by {s.lease.get('holder')} until {s.lease.get('until')}"
-                )
-        hold = holds.get(s.host.surface)
-        if hold and hold[1] != me:
-            reasons.append(f"ledger HOLD {hold[0]} by {hold[1]} until {hold[2]}")
-        if s.slot_containers:
-            reasons.append(
-                f"{s.slot_containers} {s.host.compose_project} containers present"
-            )
-        if s.slot_listeners:
-            reasons.append(f"{s.slot_listeners} listeners on the slot ports")
-        if reasons:
-            s.verdict, s.detail = "BUSY", "; ".join(reasons)
+        judged = s.probe.model_copy(update={"offsets": tuple(cfg.port_offsets)}).judge(
+            ModelPreprPoolMember.model_validate(s.host),
+            holds.get(s.host.surface),
+            now,
+            me,
+        )
+        s.host = placed(s.host, judged.port_offset, judged.positive_control)
+        load = f"load {s.probe.load1:.1f} on {s.probe.cores} cores"
+        if judged.reasons:
+            s.verdict, s.detail = "BUSY", "; ".join(judged.reasons)
         elif s.load_ratio > cfg.max_load_ratio:
             s.verdict = "OVERLOADED"
-            s.detail = f"load {s.load1:.1f} on {s.cores} cores (ratio {s.load_ratio:.2f} > {cfg.max_load_ratio})"
+            s.detail = f"{load} (ratio {s.load_ratio:.2f} > {cfg.max_load_ratio})"
         else:
-            s.verdict, s.detail = "FREE", f"load {s.load1:.1f} on {s.cores} cores"
+            s.verdict, s.detail = "FREE", load
+            if s.host.port_offset:
+                s.detail += f"; ports moved by {s.host.port_offset}"
     return list(states)
 
 
@@ -688,7 +678,7 @@ def survey(
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {
             i: executor.submit(
-                transport.run, host, _probe_command(cfg, host), timeout=probe_s
+                transport.run, host, _probe_command(host), timeout=probe_s
             )
             for i, host in enumerate(cfg.hosts)
             if host.status != "excluded"
@@ -1986,8 +1976,8 @@ def run_proof(
         rb = judge(outputs, base_text, ports)
         wiring_or_health = not (
             rb.checks.get("no_wiring_failures", False)
-            and rb.checks.get("health_8085", False)
-            and rb.checks.get("health_8086", False)
+            and rb.checks.get(f"health_{ports[0]}", False)
+            and rb.checks.get(f"health_{ports[1]}", False)
         )
         if (
             base_text is None
@@ -2099,7 +2089,7 @@ RESERVED_PARAMS = tuple(
         "PREPR_SLOT PROJECT MAIN_PORT EFFECTS_PORT SLOT_PORTS POSITIVE_CONTROL "
         "NEIGHBOUR_PROJECTS REASON OVERLAY_FILE POST_UP_COMMAND ONEX_PREPR_LEASE_TOKEN "
         "ONEX_PREPR_LEASE_DIR ONEX_PREPR_REAPER_HELD ONEX_LANE_LOCK_HELD "
-        "ONEX_LANE_LOCK_DIR"
+        "ONEX_LANE_LOCK_DIR ONEX_HOST_PORT_OFFSET REDPANDA_EXTERNAL_PORT"
     )
 )
 
@@ -2172,6 +2162,7 @@ def _run_stack(
         f"POSITIVE_CONTROL={shlex.quote(host.positive_control)}",
         f"NEIGHBOUR_PROJECTS={shlex.quote(neighbour_projects(host))}",
         f"REASON={shlex.quote(f'lab pool run {tag} by {holder} (OMN-18893)')}",
+        *ModelPublishedPort.exports(host.port_offset),
     ]
     if overlay is not None:
         env_lines.append(f"OVERLAY_FILE={remote_dir}/overlay.bifrost.yaml")
@@ -2718,7 +2709,9 @@ def _ledger_lines() -> list[str]:
 def _status_table(states: Sequence[HostState]) -> str:
     rows = ["host             target           surface          verdict     detail"]
     for s in states:
-        projects = ",".join(f"{k}:{v}" for k, v in sorted(s.other_projects.items()))
+        projects = ",".join(
+            f"{k}:{v}" for k, v in sorted(s.probe.other_projects.items())
+        )
         detail = s.detail + (f" [running: {projects}]" if projects else "")
         rows.append(
             f"{s.host.name:<16} {s.host.ssh_target:<16} {s.host.surface:<16} {s.verdict:<11} {detail}"
@@ -2762,6 +2755,13 @@ def build_parser() -> argparse.ArgumentParser:
             "workspace config root: $ONEX_WORKSPACE_CONFIG_ROOT, else the "
             "workspace config owner of $OMNI_HOME)"
         ),
+    )
+    parser.add_argument(
+        "--bus-host",
+        action="append",
+        default=[],
+        metavar="NAME=TARGET",
+        help="also take this lab host, read off the bus, as an isolated member",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
     st = sub.add_parser("status", help="probe every pool host, read only")
@@ -2877,7 +2877,7 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
     args = build_parser().parse_args(argv)
 
     try:
-        cfg = load_pool_config(args.config)
+        cfg = with_bus_hosts(load_pool_config(args.config), args.bus_host)
     except (OSError, ValueError, KeyError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         if args.cmd == "verify" and args.result_out is not None:
@@ -2917,9 +2917,10 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
                             "compose_project": s.host.compose_project,
                             "verdict": s.verdict,
                             "detail": s.detail,
-                            "cores": s.cores,
-                            "load1": s.load1,
-                            "running_projects": s.other_projects,
+                            "cores": s.probe.cores,
+                            "load1": s.probe.load1,
+                            "port_offset": s.host.port_offset,
+                            "running_projects": s.probe.other_projects,
                         }
                         for s in states
                     ],

@@ -117,4 +117,4 @@ def test_credentials_and_image_are_required_interpolations() -> None:
     environment = service["environment"]
     for name in ("KAFKA_SASL_PASSWORD", "KAFKA_SASL_USERNAME"):
         assert ":?" in environment[name], name
-    assert "OMNINODE_RUNTIME_PASSWORD:?" in environment["OMNINODE_INTERNAL_DB_URL"]
+    assert "OMNINODE_INTERNAL_DB_URL:?" in environment["OMNINODE_INTERNAL_DB_URL"]
