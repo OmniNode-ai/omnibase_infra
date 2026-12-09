@@ -17,14 +17,20 @@ Required environment, set by the unit with no default:
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import ModuleType
 
-import runtime_host_store_env as store  # sibling module; the host dir is on sys.path
+# Installed package: the sibling is a package module. Run as a script from the flat
+# gateway host directory (the unit's ExecStart): it is a top-level module on sys.path.
+store: ModuleType = importlib.import_module(
+    f"{__package__}.runtime_host_store_env" if __package__ else "runtime_host_store_env"
+)
 
 GATEWAY_NAMES = (
     "GATEWAY_IMAGE",

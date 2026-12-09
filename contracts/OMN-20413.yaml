@@ -2,6 +2,7 @@ schema_version: "1.0.0"
 ticket_id: OMN-20413
 title: "OCC-writer refresh PRs carry a head-bound contract for the ticket they cite"
 summary: The lane census and omnimarket contract-pin producer workflows render contracts/<ticket>.yaml inline, binding the value each refresh moves, so repo-evidence / dod-verify finds a contract at the bot PR head whose check fails at the merge base.
+delivers: [AC10]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -51,6 +52,11 @@ requirements:
     acceptance:
       - id: AC9
         statement: 'AC9: the vendored file matches the omnimarket#6306 bytes, has one checksum-bound ledger row and the expand-only class, and is not fenced -- falsifier: uv run pytest tests/unit/migrations/test_omn20413_work_ledger_seq_provisional_vendor.py -q'
+  - id: req-omn20413-gateway-store-compose-package-import
+    statement: The gateway store wrapper imports its sibling store reader from the installed package, and still as a flat script on the host, so Latest Core Smoke imports it.
+    acceptance:
+      - id: AC10
+        statement: 'AC10: importing omnibase_infra.nodes.node_setup_local_provision_effect.runtime_gateway_store_compose succeeds and the flat-directory import test passes -- falsifier: the import raises ModuleNotFoundError for runtime_host_store_env when only the top-level import exists'
 evidence_requirements:
   - kind: tests
     description: The rendering lines of both producer workflows run as written against a refreshed and a pre-refresh file.
@@ -162,3 +168,15 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC9
+  - id: dod-omn20413-ac10-store-import
+    description: The wrapper imports from the package and the flat host-directory import test still passes.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_gateway_compose_credentials.py tests/integration/infra/test_gateway_store_compose_omn27052.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: command
+        check_value: uv run --frozen python -c "import omnibase_infra.nodes.node_setup_local_provision_effect.runtime_gateway_store_compose"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC10
