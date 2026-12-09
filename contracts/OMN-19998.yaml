@@ -2187,5 +2187,5 @@ dod_evidence:
     source: manual
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/ci/test_ci_pools_hp_hosts_omn25674.py -q -n 0 --no-cov -p no:cacheprovider"
+        check_value: "uv run --frozen pytest tests/ci/test_ci_pools_hp_hosts_omn25674.py tests/ci/test_hp051_pool_omn17232.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
