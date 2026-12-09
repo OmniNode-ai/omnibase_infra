@@ -420,6 +420,11 @@ profiles:
           # bus command; the boot subscription split deferred both to first
           # request and a command on the broker never wakes a dormant node, so
           # they attach at boot (OMN-26782).
+          # The tenant savings and delegations read nodes answer the hourly h053
+          # scenarios R8 and R9 by bus command; deferred to first request, a read
+          # written straight to the broker waited on a wake and R9 recorded "no
+          # tenant read terminal: TimeoutError" in 10 of 26 runs from
+          # 2026-12-08T13:00Z to 2026-12-09T13:00Z, so they attach at boot (OMN-24874).
           # The deploy agent's rebuild-completed event is read by the redeploy
           # deploy effect's consumer; its lazy wake (a closure of 8 contracts)
           # ran past the wake budget at 04:15:36Z on 2026-11-30 and the event
@@ -448,6 +453,8 @@ profiles:
             - node_github_repo_gateway_effect
             - node_tenant_provision_effect
             - node_tenant_api_key_effect
+            - node_tenant_savings_read_effect
+            - node_tenant_delegations_read_effect
             - node_dev_roll_window_gate_effect
             - node_redeploy_deploy_effect
             - projection_overlay_store
