@@ -65,14 +65,12 @@ def test_ledger_bus_append_puts_the_row_on_stdin_of_the_bus_command() -> None:
         "--host",
         "h-test",
         "--request-id",
-        "rid-1",
+        argv[8],
         "--rows-file",
         "-",
     ]
-    assert (
-        stdin
-        == "2026-12-09T00:00:00Z | FRICTION | lane=lab-alarm | a ; $(b) 'c' | req=rid-1\n"
-    )
+    row = "2026-12-09T00:00:00Z | FRICTION | lane=lab-alarm | a ; $(b) 'c'"
+    assert stdin == f"{row} | req={argv[8]}\n"
 
 
 def test_ledger_bus_append_refusal_and_timeout_are_ledger_append_errors() -> None:
