@@ -37,4 +37,7 @@ repo_slice:
   # OMN-19998 lowers it by 4: ledger-query, nightly-promotion, runtime-deployment-proof
   # and platform contract-deregistered topics are retired (231 to 227).
   # OMN-26463 adds the runtime-canary-receipt event topic (1 more spec).
-  max_specs: 228
+  # OMN-26963 adds the c16-receipt-identity-check command and checked terminal topics (2 more specs).
+  # OMN-26963 adds the c11-negative-paths and c12-provider-catalogue check and checked topics (4 more specs).
+  # OMN-26963 adds the c28-consumer-flow and chain-canary check and checked topics (4 more specs).
+  max_specs: 238

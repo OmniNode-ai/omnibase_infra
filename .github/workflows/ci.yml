@@ -1208,20 +1208,26 @@ jobs:
           git fetch origin "${FREEZE_BASE_REF}" --quiet || echo "Warning: could not fetch origin/${FREEZE_BASE_REF} (may already be available from checkout)" >&2
           uv run python -m omnibase_infra.nodes.node_migration_freeze_check_compute.runtime_migration_freeze_check --base "origin/${FREEZE_BASE_REF}"
 
-  # Topic enum drift check -- CI gate for contract-driven topic enum pipeline (OMN-3187)
-  # Ensures generated enum files stay in sync with contract.yaml definitions
-  topic-enum-drift:
+  # Topic gates (OMN-26822): the topic enum drift check (OMN-3187) and the topic naming
+  # lint (OMN-3188) are short validators that each paid for their own runner, checkout
+  # and uv setup. They run here as steps of one job. Every step carries
+  # `if: ${{ !cancelled() }}`, so one red step does not hide the others; the job is red
+  # when any step is red. tests/ci/test_topic_gates_fold_omn26822.py refuses a step
+  # without the guard. Registered in scripts/ci/ci_summary_gate.py STRICT_GATE_JOBS.
+  topic-gates:
     if: always()
-    name: Topic Enum Drift Check
+    name: Topic Gates
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
       - name: Checkout code
+        if: ${{ !cancelled() }}
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/setup-python-uv
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -1229,12 +1235,31 @@ jobs:
           cache-version: ${{ env.CACHE_VERSION }}
           cache-enabled: "false"
 
-      - name: Check topic enum drift
+      - name: Check topic enum drift (OMN-3187)
+        if: ${{ !cancelled() }}
+        run: uv run python scripts/generate_topic_enums.py --check
+
+      - name: Lint topic names (OMN-3188)
+        if: ${{ !cancelled() }}
         run: |
-          echo "================================================================"
-          echo "Topic Enum Drift Check (OMN-3187)"
-          echo "================================================================"
-          uv run python scripts/generate_topic_enums.py --check
+          uv run python scripts/validation/lint_topic_names.py \
+            --scan-contracts src/omnibase_infra/nodes
+
+      # OMN-19315: this required context checks consumer sets in Python too.
+      - name: Refuse mixed consumer topic namespaces
+        if: ${{ !cancelled() }}
+        run: uv run --frozen python scripts/validation/lint_topic_names.py --scan-python src/omnibase_infra
+
+      - name: Prove consumer namespace refusal and valid controls
+        if: ${{ !cancelled() }}
+        run: uv run --frozen pytest tests/unit/scripts/validation/test_lint_topic_names.py -q --no-cov
+
+      - name: Check for placeholder topic names (OMN-4805)
+        if: ${{ !cancelled() }}
+        run: |
+          uv run python scripts/validation/lint_topic_names.py \
+            --check-placeholders \
+            --scan-dir src/omnibase_infra
 
   # OMN-19677: the baseline can only shrink relative to the merge base;
   # registered as a strict CI Summary gate.
@@ -1247,51 +1272,6 @@ jobs:
     with:
       baseline-path: scripts/validation/topic_naming_baseline.txt
       parser: line-set
-
-  # Topic naming lint -- CI gate for ONEX topic naming convention (OMN-3188)
-  # Validates onex.{kind}.{producer}.{event}.v{n} format in all contract.yaml files
-  topic-naming-lint:
-    if: always()
-    name: Topic Naming Lint
-    # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - name: Setup Python and uv
-        uses: ./.github/actions/setup-python-uv
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          uv-version: ${{ env.UV_VERSION }}
-          cache-version: ${{ env.CACHE_VERSION }}
-          cache-enabled: "false"
-
-      - name: Lint topic names
-        run: |
-          echo "================================================================"
-          echo "Topic Naming Lint (OMN-3188)"
-          echo "================================================================"
-          uv run python scripts/validation/lint_topic_names.py \
-            --scan-contracts src/omnibase_infra/nodes
-
-      # OMN-19315: this required context checks consumer sets in Python too.
-      - name: Refuse mixed consumer topic namespaces
-        run: uv run --frozen python scripts/validation/lint_topic_names.py --scan-python src/omnibase_infra
-
-      - name: Prove consumer namespace refusal and valid controls
-        run: uv run --frozen pytest tests/unit/scripts/validation/test_lint_topic_names.py -q --no-cov
-
-      - name: Check for placeholder topic names (OMN-4805)
-        run: |
-          echo "================================================================"
-          echo "Placeholder Topic Denylist Check (OMN-4805)"
-          echo "================================================================"
-          uv run python scripts/validation/lint_topic_names.py \
-            --check-placeholders \
-            --scan-dir src/omnibase_infra
 
   # OMN-17320: exposed-identifier gate. Blocks any denylisted customer identifier
   # from re-entering this PUBLIC repo. Provenance: OMN-17288 scrubbed a live tenant
@@ -1673,7 +1653,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: OmniNode-ai/omnimarket
-          ref: f6e1408269ae0933f8f80154b13ca4951f1bc50a # .github/sibling-pins.yaml
+          ref: cf08ddcc0d1034d3a409aa9d7cfa67fe8803d908 # .github/sibling-pins.yaml
           path: .probe-roots/omnimarket
           persist-credentials: false
           sparse-checkout: |
@@ -2288,7 +2268,7 @@ jobs:
     # still gates the merge: it is in STRICT_GATE_JOBS of
     # scripts/ci/ci_summary_gate.py, and the NO-`needs` CI Summary poller fails
     # when it fails (tests/ci/test_ci_test_matrix_not_gated_on_lint.py).
-    needs: [onex-validation, infra-node-handler-ownership, migration-freeze, fingerprint-check, demo-loop-gate, topic-enum-drift, topic-naming-lint, topic-drift-check, arch-invariants, schema-handshake, plugin-env-service-completeness, compose-required-env-coverage, contract-path-preflight, contract-sync-gate]
+    needs: [onex-validation, infra-node-handler-ownership, migration-freeze, fingerprint-check, demo-loop-gate, topic-gates, topic-drift-check, arch-invariants, schema-handshake, plugin-env-service-completeness, compose-required-env-coverage, contract-path-preflight, contract-sync-gate]
     # OMN-19927: on a push or a dispatch this job must run even when the
     # docs-only tier skipped its lint-class needs, because the provenance
     # step below decides whether that push may skip tests at all. On every
@@ -2428,7 +2408,7 @@ jobs:
   test-parallel:
     name: Tests (Split ${{ matrix.split }}/${{ needs.detect-changes.outputs.split_count }})
     # OMN-22545: no `lint` here either, for the reason given on `detect-changes`.
-    needs: [zone-filter, onex-validation, migration-freeze, fingerprint-check, demo-loop-gate, topic-enum-drift, topic-naming-lint, topic-drift-check, arch-invariants, schema-handshake, plugin-env-service-completeness, compose-required-env-coverage, contract-path-preflight, contract-sync-gate, detect-changes]
+    needs: [zone-filter, onex-validation, migration-freeze, fingerprint-check, demo-loop-gate, topic-gates, topic-drift-check, arch-invariants, schema-handshake, plugin-env-service-completeness, compose-required-env-coverage, contract-path-preflight, contract-sync-gate, detect-changes]
     # OMN-16216: draft-state CI admission gate (mirrors onex_change_control
     # PR #6686 / OMN-15731). The heavy split-matrix test run only dispatches
     # once the PR is out of draft; `contains(...'ci:ready')` is retained as a
@@ -4575,7 +4555,7 @@ jobs:
   # (dev-20261205044737-0b3968d9b784); the input names that tag so this job reads the extended
   # date, because the tag it replaced still held the date 2026-12-04.
   dependency-pins:
-    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261203015923-01b6a16081b3
+    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261208172827-e5ce777be567
     with:
       omnibase-core-ref: dev-20261205044737-0b3968d9b784
     permissions:

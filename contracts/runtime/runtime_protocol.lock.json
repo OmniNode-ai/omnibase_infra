@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
-  "package_version": "0.38.77",
-  "protocol_count": 25,
+  "package_version": "0.38.92",
+  "protocol_count": 26,
   "protocols": {
     "ProtocolAutoWiringManifestLike": {
       "runtime_checkable": false,
@@ -1363,6 +1363,35 @@
             }
           ],
           "return_annotation": "UUID"
+        }
+      }
+    },
+    "ProtocolTopicDemandSource": {
+      "runtime_checkable": false,
+      "method_count": 1,
+      "methods": {
+        "watch_idle_topics": {
+          "parameters": [
+            {
+              "name": "topics",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Collection[str]",
+              "default": null
+            },
+            {
+              "name": "on_first_record",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Callable[[str], Awaitable[None]]",
+              "default": null
+            },
+            {
+              "name": "watch_retained",
+              "kind": "KEYWORD_ONLY",
+              "annotation": "Collection[str]",
+              "default": "()"
+            }
+          ],
+          "return_annotation": "tuple[frozenset[str], Callable[[], Awaitable[None]]]"
         }
       }
     },

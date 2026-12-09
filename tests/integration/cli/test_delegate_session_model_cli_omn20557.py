@@ -101,6 +101,8 @@ def _dispatch(tmp_path: Path, *extra: str) -> tuple[Result, Path]:
             "inmemory",
             "--locus",
             "in-process",
+            # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+            "--verbose",
             "--state-root",
             str(state_root),
             "--emit-socket",
@@ -122,7 +124,8 @@ def _sole_payload(state_root: Path) -> dict[str, object]:
 
 class TestTheSessionModelReachesTheDispatchedRequest:
     def test_the_flag_is_listed_in_the_commands_own_help(self) -> None:
-        result = _invoke("--help")
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): `onex delegate --help` is short customer help; every option is listed by --help-all.
+        result = _invoke("--help-all")
         assert result.exit_code == 0
         assert "--session-model" in result.output
 
@@ -136,13 +139,15 @@ class TestTheSessionModelReachesTheDispatchedRequest:
     def test_the_session_model_is_written_into_the_dispatched_metadata(
         self, tmp_path: Path
     ) -> None:
-        result, state_root = _dispatch(tmp_path, "--session-model", "claude-opus-5-5")
+        result, state_root = _dispatch(
+            tmp_path, "--session-model", "example-session-model-5"
+        )
 
         assert result.exit_code == 0, result.stderr
-        assert "session model: claude-opus-5-5" in result.stderr
+        assert "session model: example-session-model-5" in result.stderr
         metadata = _sole_payload(state_root)["metadata"]
         assert isinstance(metadata, dict)
-        assert metadata["session_model"] == "claude-opus-5-5"
+        assert metadata["session_model"] == "example-session-model-5"
 
     def test_no_flag_writes_no_session_model_key(self, tmp_path: Path) -> None:
         result, state_root = _dispatch(tmp_path)

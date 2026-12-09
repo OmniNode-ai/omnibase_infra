@@ -1,0 +1,109 @@
+# OMN-26316: a projection member of the dev runtime, on a lab host other than h201.
+#
+# WHY. The dev runtime folds every role into one process, so its consumers saturate
+# the 3-CPU cap. Each host declared in config/dev_member_hosts.yaml runs this one
+# service with its own hostname and node selection and takes those projection groups
+# off the dev runtime. See that file for the measurement and the partition reasoning.
+#
+# SAME GROUPS, SO A MEMBER, NOT A SECOND OWNER. KAFKA_INSTANCE_ID is `runtime-main`,
+# the dev runtime's value, so each selected node joins the dev runtime's group. The
+# hostname starts with `0-`, which sorts before every twelve-hex container id, so the
+# roundrobin assignor hands each one-partition group to this member while both run.
+# Read the spread with `rpk group describe <group>`.
+#
+# NO OVERLAY ROOT. The service names no ONEX_SKILL_OVERLAY_ROOTS and mounts no
+# overlay, so it hot-loads nothing; a node that needs an overlay root is never in a
+# member's selection (config/dev_member_hosts.yaml `excluded_nodes`).
+#
+# DELIVERED, NOT COPIED. The image is the dev runtime image the deploy agent
+# delivers to the host (DEV_PROJECTION_MEMBER_RUNTIME_IMAGE, set by the agent's
+# render), never a `docker save` copy; the broker and database credentials are
+# required interpolations the host's settings-store render supplies, never a file
+# copied from the h201 container. This file carries no secret value and no host
+# address.
+#
+# Bring-up is the deploy agent's render of this file with the host's row from
+# config/dev_member_hosts.yaml; a raw `docker compose up` is not the path.
+#
+# CREDENTIALS FROM THE STORE (OMN-24239, operator rulings 2026-12-08: no host env
+# file; a host keeps only the store address and its machine identity). The three
+# names whose message reads "settings store" are read at start from the store
+# folder /shared/env under the keys the host's row names in `store_keys`. The host
+# store reader signs in with the host's bootstrap identity file and starts compose
+# with the values added to its environment, so no file holds them; it starts nothing
+# when one key is missing. The database URL is taken whole: measured on h202 the
+# member's URL is the stored key itself and no stored password composes into it.
+# From an omnibase_infra checkout on the host (the h202 row shown):
+#
+#   python3 src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py \
+#     ~/.omnibase/.env --folder /shared/env --timeout-seconds 10 \
+#     DEV_KAFKA_SASL_USERNAME=H202_DEV_KAFKA_SASL_USERNAME \
+#     DEV_KAFKA_SASL_PASSWORD=H202_DEV_KAFKA_SASL_PASSWORD \
+#     OMNINODE_INTERNAL_DB_URL=H202_OMNINODE_INTERNAL_DB_URL -- \
+#   env DEV_PROJECTION_MEMBER_RUNTIME_IMAGE=<the delivered image> \
+#     DEV_PROJECTION_MEMBER_HOSTNAME=0-h202-dev-member \
+#     DEV_PROJECTION_MEMBER_NODE_SELECTION=<the row's nodes, comma-joined> \
+#     ONEX_RUNTIME_LANE=<the lane the dev runtime declares> \
+#     KAFKA_BOOTSTRAP_SERVERS=<the dev broker external listener, host:port> \
+#     KAFKA_BROKER_ALLOWLIST=<that listener's host:> \
+#   docker compose --env-file docker/runtime-policy.env \
+#     -f docker/docker-compose.dev-projection-member.yml up -d
+name: dev-projection-member
+services:
+  omninode-runtime:
+    image: ${DEV_PROJECTION_MEMBER_RUNTIME_IMAGE:?set DEV_PROJECTION_MEMBER_RUNTIME_IMAGE to the image the deploy agent delivered}
+    pull_policy: never
+    container_name: omninode-dev-projection-member-runtime
+    # Sorts before every container-id hostname; the value is the host's row.
+    hostname: ${DEV_PROJECTION_MEMBER_HOSTNAME:?set DEV_PROJECTION_MEMBER_HOSTNAME from config/dev_member_hosts.yaml}
+    restart: unless-stopped
+    stop_grace_period: 90s
+    ports:
+      - "127.0.0.1:${DEV_PROJECTION_MEMBER_HEALTH_PORT:-48088}:8085"
+    environment:
+      RUNTIME_PROFILE: main
+      ONEX_RUNTIME_NODE_SELECTION: ${DEV_PROJECTION_MEMBER_NODE_SELECTION:?set DEV_PROJECTION_MEMBER_NODE_SELECTION from config/dev_member_hosts.yaml}
+      ONEX_RUNTIME_CAPABILITIES: projection.writer
+      ONEX_RUNTIME_LANE: ${ONEX_RUNTIME_LANE:?set ONEX_RUNTIME_LANE to the lane the dev runtime declares}
+      ONEX_RUNTIME_LANE_HEALTH_SPEAKER: "false"
+      ONEX_RUNTIME_SCHEDULER_ENABLED: "false"
+      OTEL_SERVICE_NAME: omninode-dev-projection-member-runtime
+      KAFKA_INSTANCE_ID: runtime-main
+      ONEX_GROUP_ID: onex-runtime-dev-projection-member
+      BUS_ID: local
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:?set KAFKA_BOOTSTRAP_SERVERS to the dev broker external listener}
+      KAFKA_BROKER_ALLOWLIST: ${KAFKA_BROKER_ALLOWLIST:?set KAFKA_BROKER_ALLOWLIST to the listener host prefix}
+      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SASL_MECHANISM: SCRAM-SHA-256
+      KAFKA_SASL_USERNAME: ${DEV_KAFKA_SASL_USERNAME:?DEV_KAFKA_SASL_USERNAME comes from the settings store render}
+      KAFKA_SASL_PASSWORD: ${DEV_KAFKA_SASL_PASSWORD:?DEV_KAFKA_SASL_PASSWORD comes from the settings store render}
+      KAFKA_MAX_POLL_INTERVAL_MS: "1800000"
+      ONEX_DATABASE_TOPOLOGY_PROFILE: local
+      OMNINODE_INTERNAL_DB_URL: ${OMNINODE_INTERNAL_DB_URL:?OMNINODE_INTERNAL_DB_URL comes from the settings store render}
+      ONEX_ACTIVE_RUNTIME_PACKAGES: ${ONEX_ACTIVE_RUNTIME_PACKAGES:?runtime policy contract must set ONEX_ACTIVE_RUNTIME_PACKAGES}
+      ONEX_CONTRACTS_DIR: /app/contracts
+      ONEX_RUNTIME_CONTRACTS_DIR: /app/contracts/runtime
+      ONEX_STATE_ROOT: /app/data/.onex_state
+      ONEX_STATE_DIR: /app/data/.onex_state
+      ONEX_WIRING_STRICT_MODE: "1"
+      ONEX_ENVIRONMENT: local
+      USE_EVENT_ROUTING: "true"
+    volumes:
+      - dev_projection_member_runtime_data:/app/data
+      - dev_projection_member_runtime_logs:/app/logs
+    tmpfs:
+      - /run/onex-runtime:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8085/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 600s
+    labels:
+      - "com.omninode.service=dev-projection-member-runtime"
+      - "com.omninode.layer=runtime"
+      - "com.omninode.ticket=OMN-26316"
+      - "com.omninode.lane=dev-projection-member"
+volumes:
+  dev_projection_member_runtime_data:
+  dev_projection_member_runtime_logs:

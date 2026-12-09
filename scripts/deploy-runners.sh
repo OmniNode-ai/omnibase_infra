@@ -240,18 +240,21 @@
 #                                   omninode-runner-N fleet (the Hostile
 #                                   Review Gate's reviewer fails closed
 #                                   without it). Fail-fast `:?` in compose,
-#                                   like the two above -- but nothing needs to
-#                                   export it, because compose reads it from
-#                                   `docker/.env` in the compose PROJECT
-#                                   DIRECTORY (the directory of the first `-f`
-#                                   file), which resolves the same way for the
-#                                   runner-monitor auto-bounce cron as for
-#                                   this script. That file is host-generated,
-#                                   mode 600, and is deliberately absent from
-#                                   SYNC_PATHS below so an rsync from this
-#                                   repo can never overwrite or blank it --
-#                                   the same rule the lab credentials
-#                                   directory follows.
+#                                   like the two above. It comes from the
+#                                   settings store (OMN-24239, operator
+#                                   rulings 2026-12-08): every remote command
+#                                   this script runs, and runner-monitor.sh,
+#                                   first runs REMOTE_STORE_ENV, which reads
+#                                   it with the host's bootstrap identity and
+#                                   exports it, so compose interpolates it
+#                                   from the process and the host's
+#                                   `docker/.env` needs no line for it. A
+#                                   value the remote environment already sets
+#                                   is kept. The host's `docker/.env` is
+#                                   deliberately absent from SYNC_PATHS below
+#                                   so an rsync from this repo can never
+#                                   overwrite or blank it -- the same rule the
+#                                   lab credentials directory follows.
 # See knowledge-base-internal:runbooks/omnibase-infra-release-train-lab.md for the full recreate procedure.
 
 set -euo pipefail
@@ -403,6 +406,7 @@ SYNC_PATHS=(
     ".github/actions/setup-python-uv/action.yml"
     "pyproject.toml"
     "uv.lock"
+    "src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
     "docker/runners/Dockerfile"
     "docker/runners/runner-image.lock.json"
     "docker/runners/entrypoint.sh"
@@ -632,11 +636,8 @@ err()  { echo "[deploy-runners] ERROR: $*" >&2; exit 1; }
 run_ssh() {
     # Run a command on the runner host via SSH
     # Usage: run_ssh "command string"
-    if "${DRY_RUN}"; then
-        log "[DRY RUN] ssh ${RUNNER_HOST}: $1"
-        return 0
-    fi
-    ssh "${RUNNER_HOST}" "$1"
+    if "${DRY_RUN}"; then log "[DRY RUN] ssh ${RUNNER_HOST}: $1"; return 0; fi
+    ssh "${RUNNER_HOST}" "${REMOTE_STORE_ENV}$1"
 }
 
 # ---------------------------------------------------------------------------
@@ -669,14 +670,19 @@ fetch_registration_token() {
 # it. Single-quoted on purpose: it is expanded by the REMOTE shell.
 REMOTE_READ_TOKEN='RUNNER_TOKEN=$(cat); if [ -z "${RUNNER_TOKEN}" ]; then echo "[deploy-runners] no registration token arrived on stdin" >&2; exit 64; fi; export RUNNER_TOKEN'
 
+# OMN-24239: remote shell fragment that exports the fleet's LLM signing key from the settings
+# store before any compose command, so the runner host's docker/.env needs no line for it.
+# It reads the host's bootstrap identity file (the store address and machine identity are
+# all a host keeps) and leaves a value the remote environment already sets. Single-quoted
+# on purpose: the REMOTE shell expands it. Before the first sync the reader is absent and
+# this does nothing; compose then refuses the unset name, naming it.
+REMOTE_STORE_ENV='r="$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME/.omnibase/.env" LOCAL_LLM_SHARED_SECRET)"; fi; '
+
 # ssh_token_stdin <token> <remote script> [<prefix for the remote script>]
 ssh_token_stdin() {
     local token="${1}" script="${2}" prefix="${3:-}"
-    if "${DRY_RUN}"; then
-        log "[DRY RUN] ssh ${RUNNER_HOST}: ${script} (registration token on stdin)"
-        return 0
-    fi
-    printf '%s' "${token}" | ssh "${RUNNER_HOST}" "${prefix}${script}"
+    if "${DRY_RUN}"; then log "[DRY RUN] ssh ${RUNNER_HOST}: ${script} (registration token on stdin)"; return 0; fi
+    printf '%s' "${token}" | ssh "${RUNNER_HOST}" "${prefix}${REMOTE_STORE_ENV}${script}"
 }
 
 # ---------------------------------------------------------------------------
@@ -746,9 +752,12 @@ rsync_artifacts() {
         "${RUNNER_FLEET_CONFIG}" \
         "${RUNNER_HOST}:${RUNNER_HOST_DIR}/config/runner_fleet.yaml"
 
-    rsync -av --checksum \
-        "${REPO_ROOT}/pyproject.toml" \
-        "${REPO_ROOT}/uv.lock" \
+    # OMN-24239: --relative keeps the settings store reader at its repository path on the
+    # host, where runner-monitor.sh and every remote compose command (REMOTE_STORE_ENV) run it.
+    rsync -av --checksum --relative \
+        "${REPO_ROOT}/./pyproject.toml" \
+        "${REPO_ROOT}/./uv.lock" \
+        "${REPO_ROOT}/./src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py" \
         "${RUNNER_HOST}:${RUNNER_HOST_DIR}/"
 
     rsync -av --checksum \
@@ -2001,7 +2010,7 @@ secondary_ssh() {
     # stdin from /dev/null: the per-runner loop below reads its targets from a
     # here-string, and an ssh that inherits stdin swallows every line after the
     # first (the first 16-runner run on .202 created one runner and waited on 15).
-    ssh "${RUNNER_HOST}" "${SECONDARY_PATH_PREAMBLE} $1" </dev/null
+    ssh "${RUNNER_HOST}" "${SECONDARY_PATH_PREAMBLE} ${REMOTE_STORE_ENV}$1" </dev/null
 }
 
 # The compose variables this file reads a registration token from. The .200 and
@@ -2180,7 +2189,7 @@ relabel_remote() {
     if "${SECONDARY_HOST}"; then
         preamble="${SECONDARY_PATH_PREAMBLE} "
     fi
-    ssh "${RUNNER_HOST}" "${preamble}$1" </dev/null
+    ssh "${RUNNER_HOST}" "${preamble}${REMOTE_STORE_ENV}$1" </dev/null
 }
 
 relabel_compose_cmd() {

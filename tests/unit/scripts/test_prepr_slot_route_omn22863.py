@@ -162,7 +162,8 @@ def test_the_composed_layer_replaces_every_slot_service_image(tmp_path: Path) ->
     assert done.returncode == 0, done.stderr
     calls = (tmp_path / "calls.txt").read_text().splitlines()
     build = next(c for c in calls if c.startswith("docker build"))
-    assert f"INFRA_RUNTIME_IMAGE={PROJECT}-omninode-runtime:latest" in build
+    # OMN-26715: FROM the infra-only image; a service image already holds dev omnimarket
+    assert f"INFRA_RUNTIME_IMAGE={PROJECT}-dev-lane-infra-runtime-image:latest" in build
     assert f"OMNIMARKET_VCS_REF={commit}" in build
     # teardown finds the image by the project label, so the layer carries it
     assert f"--label com.docker.compose.project={PROJECT}" in build

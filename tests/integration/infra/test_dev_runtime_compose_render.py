@@ -85,6 +85,9 @@ _RENDER_ONLY = "render-only"
 BASE_REQUIRED_ENV: dict[str, str] = {
     # OMN-20932: lane overlays are private; the mount refuses without this.
     "ONEX_LANE_OVERLAY_DIR": "/nonexistent/onex-lane-overlays",
+    # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
+    "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
+    "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
     # OMN-24854: the dev lane mounts the config/lab folder; the render needs a non-empty name.
     "ONEX_LANE_DECLARATION_DIR": "/nonexistent/config/lab",
     "ONEX_PRODUCT_CLONE_ROOT": "/nonexistent/workspace",
@@ -248,6 +251,24 @@ _UNFOLDED_WRITER_PROFILES |= {
 }
 
 
+# The partner Cognee overlay's own `:?` inputs, render-only stand-ins (same
+# values as tests/fixtures/partner_cognee/lane.env). Harmless to other renders.
+_PARTNER_COGNEE_RENDER_ENV: dict[str, str] = {
+    "PARTNER_COGNEE_IMAGE": "registry.invalid/cognee-mcp@sha256:aaaa",
+    "PARTNER_COGNEE_MCP_ALLOWED_HOSTS": "partner-cognee",
+    "PARTNER_COGNEE_PORT": "8000",
+    "PARTNER_COGNEE_SUBNET": "192.0.2.0/24",
+    "PARTNER_COGNEE_LLM_PROVIDER": "custom",
+    "PARTNER_COGNEE_LLM_MODEL": "m",
+    "PARTNER_COGNEE_LLM_ENDPOINT": "http://x/v1",
+    "PARTNER_COGNEE_LLM_API_KEY": "k",
+    "PARTNER_COGNEE_EMBEDDING_PROVIDER": "custom",
+    "PARTNER_COGNEE_EMBEDDING_MODEL": "m",
+    "PARTNER_COGNEE_EMBEDDING_ENDPOINT": "http://x/v1",
+    "PARTNER_COGNEE_EMBEDDING_API_KEY": "k",
+}
+
+
 def _render_env(**overrides: str) -> dict[str, str]:
     env = {
         "HOME": os.environ.get("HOME", ""),
@@ -261,6 +282,7 @@ def _render_env(**overrides: str) -> dict[str, str]:
         },
         **BASE_REQUIRED_ENV,
         **_UNFOLDED_WRITER_PROFILES,
+        **_PARTNER_COGNEE_RENDER_ENV,
     }
     env.update(overrides)
     return env
@@ -1159,6 +1181,7 @@ _READ_BINDING_GROUP = "local.omnimarket-projections.runtime-read.consume.v1"
 _BORROWER_OVERLAYS: dict[str, str] = {
     "docker-compose.dev-105.yml": "runtime",
     "docker-compose.dev-202.yml": "runtime",
+    "docker-compose.partner-cognee.yml": "runtime",
     "docker-compose.prepr.yml": "prepr",
 }
 # The pre-PR slot overlay's own `:?` inputs. Render-only stand-ins: the real

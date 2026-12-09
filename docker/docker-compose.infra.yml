@@ -151,6 +151,12 @@ x-runtime-env: &runtime-env
   # OMN-26151: the logical secret gateway.database.dsn resolves from this env. Empty here
   # (every lane layers this file); the dev and stability overlays set the fail-closed value.
   GATEWAY_DATABASE_DSN: ${GATEWAY_DATABASE_DSN:-}
+  # OMN-27043: the /mcp mount refuses to boot with either list unset, and a stability
+  # deploy read health 503 for that. The values are the lane's settings, read from the
+  # settings store into the deploy env and never written here; compose refuses to render
+  # when one is missing.
+  ONEX_MCP_ALLOWED_HOSTS: ${ONEX_MCP_ALLOWED_HOSTS:?ONEX_MCP_ALLOWED_HOSTS required - the hosts the /mcp mount accepts, from the settings store}
+  ONEX_MCP_ALLOWED_ORIGINS: ${ONEX_MCP_ALLOWED_ORIGINS:?ONEX_MCP_ALLOWED_ORIGINS required - the origins the /mcp mount accepts, from the settings store}
   # OMN-3431: Local Docker Redpanda — containers use Docker-internal redpanda:9092
   KAFKA_BOOTSTRAP_SERVERS: "redpanda:9092"
   # Allowlist lets service_kernel.py's denylist accept Docker-internal redpanda: hostname
@@ -713,7 +719,7 @@ services:
   #            All broker addresses are hardcoded literals in compose.
   # Memory: REDPANDA_MEMORY defaults to 8G. Override via env for constrained hosts.
   redpanda:
-    image: redpandadata/redpanda:v25.2.14
+    image: redpandadata/redpanda:v25.3.18
     ulimits:
       nofile:
         soft: 65535
@@ -738,7 +744,7 @@ services:
       - --rpc-addr redpanda:33145
       - --advertise-rpc-addr redpanda:33145
       - --mode dev-container
-      - --smp 1
+      - --smp 4
       # OMN-19085: the dev lane reads its OWN dial, not the shared
       # REDPANDA_MEMORY. Three lanes -- dev (this file), stability-test
       # (docker-compose.stability-test.yml) and judge (docker-compose.judge.yml)
@@ -831,7 +837,7 @@ services:
   # this container to complete before starting, to avoid hitting partition limits
   # on fresh Redpanda volumes.
   redpanda-partition-cap:
-    image: redpandadata/redpanda:v25.2.14
+    image: redpandadata/redpanda:v25.3.18
     container_name: omnibase-infra-redpanda-partition-cap
     entrypoint: ["/bin/sh", "-c"]
     extends:

@@ -23,3 +23,4 @@ class ModelDelegateTerminalMetrics(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     cost_usd: float | None = Field(default=None)
+    cost_savings_usd: float | None = Field(default=None)

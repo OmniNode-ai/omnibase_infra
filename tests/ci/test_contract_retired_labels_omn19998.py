@@ -97,7 +97,7 @@ def declared_labels(contract: dict[str, Any]) -> set[str]:
     }
 
 
-def test_the_contract_retires_the_contract_only_labels_and_still_declares_only_the_live_ac1_to_ac3() -> (
+def test_the_contract_retires_the_contract_only_labels_and_still_declares_only_the_live_labels() -> (
     None
 ):
     contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
@@ -118,7 +118,40 @@ def test_every_retired_label_names_the_item_that_bound_it() -> None:
 
 def test_control_a_contract_declaring_a_retired_label_is_caught() -> None:
     contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
-    contract["requirements"][0]["acceptance"].append(
+    contract["requirements"][0].setdefault("acceptance", []).append(
         {"id": "AC4", "statement": "AC4: back again -- falsifier: none"}
     )
     assert declared_labels(contract) & retired_labels(contract) == {"AC4"}
+
+
+OWN_BOUND_ITEMS = {
+    "dod-omn19998-store-follows-main": "AC1999803",
+    "dod-omn19998-store-follows-main-probe": "AC1999803",
+}
+
+
+def retired_pairs(contract: dict[str, Any]) -> set[tuple[str, str]]:
+    return {
+        (str(entry["item"]), str(entry["label"]))
+        for item in contract.get("dod_evidence", [])
+        for entry in item.get("supersedes_ac_binding", [])
+    }
+
+
+def test_an_item_a_pull_request_binds_keeps_its_binding() -> None:
+    """A retired binding leaves the check with an empty ``binds_ac``, so the must-fail
+    control at the merge base finds no bound check of the pull request's own and refuses
+    it as carried unchanged. The two items that prove the overlay store refresh stay bound."""
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    items = {item["id"]: item for item in contract["dod_evidence"]}
+    for item_id, label in OWN_BOUND_ITEMS.items():
+        assert label in items[item_id]["binds_ac"], item_id
+        assert (item_id, label) not in retired_pairs(contract), (item_id, label)
+
+
+def test_control_a_retired_own_binding_is_caught() -> None:
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    contract["dod_evidence"][0].setdefault("supersedes_ac_binding", []).append(
+        {"item": "dod-omn19998-store-follows-main", "label": "AC1999803"}
+    )
+    assert ("dod-omn19998-store-follows-main", "AC1999803") in retired_pairs(contract)

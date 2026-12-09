@@ -37,6 +37,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from omnibase_infra.runtime.auto_wiring.handler_wiring import (
+    ROWS_REFUSED_KEY,
     _make_projection_dispatch_callback,
 )
 from omnibase_infra.runtime.health.projection_apply_flow import (
@@ -82,13 +83,17 @@ class _RefusingProjection:
 
     topics = [TOPIC]
 
-    def __init__(self, rows_upserted: int = 0) -> None:
+    def __init__(self, rows_upserted: int = 0, rows_refused: int = 0) -> None:
         self._rows_upserted = rows_upserted
+        self._rows_refused = rows_refused
         self.calls = 0
 
     def handle(self, input_data: dict[str, object]) -> dict[str, int]:
         self.calls += 1
-        return {"rows_upserted": self._rows_upserted}
+        report = {"rows_upserted": self._rows_upserted}
+        if self._rows_refused:
+            report[ROWS_REFUSED_KEY] = self._rows_refused
+        return report
 
 
 class _SilentBus:
@@ -192,6 +197,24 @@ def test_negative_control_the_same_seam_with_rows_landing_stays_green() -> None:
 
     assert _dimension(event, DIVERGENCE).status == "HEALTHY"  # type: ignore[attr-defined]
     assert _dimension(event, DROPPED).status == "HEALTHY"  # type: ignore[attr-defined]
+
+
+@pytest.mark.integration
+def test_a_projection_declining_every_event_on_purpose_stays_green() -> None:
+    """OMN-24562: events the writer declines through the refusal key owe no row.
+
+    The same traffic as the refusing case, but each event is reported through
+    the shipped refusal key, as ``DodVerdictProjectionWriter`` reports a
+    runtime failure notice. The dimension must not read that as a lost write.
+    """
+    handler = _RefusingProjection(rows_upserted=0, rows_refused=1)
+    _drive(handler, APPLY_DIVERGENCE_MIN_CONSUMED)
+
+    assert handler.calls == APPLY_DIVERGENCE_MIN_CONSUMED
+
+    event = asyncio.run(_run_monitor_once())
+
+    assert vars(_dimension(event, DIVERGENCE))["status"] == "HEALTHY"
 
 
 @pytest.mark.integration

@@ -788,11 +788,11 @@ class EnumLineageVerdict(StrEnum):
         compared and found at or ahead of it (or the comparison was never the
         fence's to make). A raised or off-branch head builds alone.
         """
-        return self in (
-            EnumLineageVerdict.DESCENDANT,
-            EnumLineageVerdict.EQUAL,
-            EnumLineageVerdict.NOT_APPLICABLE,
-            EnumLineageVerdict.UNPROVEN,
+        return self not in (
+            EnumLineageVerdict.CONTAINED,
+            EnumLineageVerdict.RAISED,
+            EnumLineageVerdict.RETURNS_TO_TRACKING,
+            EnumLineageVerdict.DIVERGENT,
         )
 
 

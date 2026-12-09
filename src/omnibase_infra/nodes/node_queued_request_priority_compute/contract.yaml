@@ -29,9 +29,18 @@ handler_routing:
       event_model:
         name: ModelQueuedRequestPriorityRequest
         module: omnibase_infra.models.model_queued_request_priority_request
+    - operation: queued_request.fold_tail
+      handler:
+        name: HandlerQueuedTailFold
+        module: omnibase_infra.handlers.queued_request_priority.handler_queued_tail_fold
+      event_model:
+        name: ModelQueuedTailFoldRequest
+        module: omnibase_infra.models.model_queued_tail_fold_request
 capabilities:
   - name: queued_request.priority
     description: Run an operator-path request ahead of the automatic requests queued before it.
+  - name: queued_request.tail_fold
+    description: Fold a queued request that the build starting now already carries (OMN-26369).
 metadata:
   ticket: OMN-26718
   author: OmniNode Team

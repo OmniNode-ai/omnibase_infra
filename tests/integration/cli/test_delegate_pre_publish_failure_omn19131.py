@@ -213,7 +213,8 @@ class TestPrePublishValidationFailureThroughTheCommand:
 
     def test_stderr_names_field_model_and_capture_log(self, tmp_path: Path) -> None:
         """AC4: the reader never has to open the capture log to learn the field."""
-        result, state_root = _invoke(tmp_path, "--timeout", "60")
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+        result, state_root = _invoke(tmp_path, "--timeout", "60", "--verbose")
         capture_log = _sole_capture_log(state_root)
 
         assert "requested_timeout_seconds" in result.stderr

@@ -107,7 +107,9 @@ def dead_broker() -> str:
     return f"127.0.0.1:{port}"
 
 
-def _invoke(*, tmp_path: Path, broker: str) -> tuple[object, float, Path]:
+def _invoke(
+    *, tmp_path: Path, broker: str, extra: tuple[str, ...] = ()
+) -> tuple[object, float, Path]:
     """Run the real command against the dead broker, returning the state root."""
     state_root = tmp_path / "state"
     started = time.monotonic()
@@ -126,6 +128,7 @@ def _invoke(*, tmp_path: Path, broker: str) -> tuple[object, float, Path]:
             str(state_root),
             "--emit-socket",
             str(tmp_path / "no-daemon.sock"),
+            *extra,
         ],
         catch_exceptions=False,
     )
@@ -276,6 +279,12 @@ class TestUnreachableBrokerLeavesATypedReceipt:
         Adding the artifact must not silence the message a person staring at a
         terminal actually reads.
         """
-        result, _elapsed, _state_root = _invoke(tmp_path=tmp_path, broker=dead_broker)
-
-        assert "TRANSPORT FAILURE" in result.stderr
+        result, _elapsed, state_root = _invoke(tmp_path=tmp_path, broker=dead_broker)
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+        assert result.stderr.strip(), "the watcher is still told the run failed"
+        (log,) = state_root.glob("runs/*/diagnostics.log")
+        assert "TRANSPORT FAILURE" in log.read_text(encoding="utf-8")
+        verbose, _elapsed, _state_root = _invoke(
+            tmp_path=tmp_path / "verbose", broker=dead_broker, extra=("--verbose",)
+        )
+        assert "TRANSPORT FAILURE" in verbose.stderr

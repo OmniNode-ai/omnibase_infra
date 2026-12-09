@@ -1,0 +1,128 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# OMN-26831 (partner MCP adapter plan, task T12): a Cognee MCP server on the lab
+# lane, on its own internal network with no outbound route, reachable only from
+# the runtime container.
+#
+# Override, layered on the lane's base compose files (docker-compose.infra.yml
+# plus docker-compose.dev-lane.yml). Exemplar: docker-compose.judge.yml for the
+# lane-scoped project shape and docker-compose.principal-issuer.yml for a single
+# sidecar service that joins a lane network without publishing a port.
+#
+# Network shape:
+#   * partner-cognee-network is `internal: true` (no gateway, so no outbound
+#     route) and carries a fixed subnet taken from the lane env file.
+#   * omninode-runtime gets one more networks entry. Compose UNIONS a plain
+#     `networks:` list with the base file, so the runtime keeps its bus and
+#     store networks. Never use the override tag on the runtime networks here.
+#   * partner-cognee is attached ONLY to partner-cognee-network, so it cannot
+#     reach the bus or the store. It publishes no port.
+#   * The lab model endpoint reaches the same network through the lane env's
+#     PARTNER_COGNEE_MODEL_ENDPOINT_SERVICE entry, merged by the lane's
+#     rendering; this file names no model host.
+#
+# Every value is supplied by the lane env file rendered from the settings store:
+# the image reference (must end in @sha256:<digest>), the subnet, the allowed
+# hosts and the Cognee model settings. This file carries no value literal; an
+# unset variable fails compose render.
+#
+# Validation (each base file plus this one):
+#   docker compose --env-file <lane env file> \
+#     -f docker/docker-compose.infra.yml \
+#     -f docker/docker-compose.dev-lane.yml \
+#     -f docker/docker-compose.partner-cognee.yml config --quiet
+x-partner-cognee-logging: &partner-cognee-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  # This file layers docker-compose.dev-lane.yml, which makes the architecture
+  # graph store (OMN-24714) and the settings store's Valkey (OMN-26774) part of
+  # that lane. This lane starts neither, so each is scaled to 0, the fence the
+  # other files layering it use.
+  omnibase-infra-memgraph:
+    scale: 0
+  settings-store-valkey:
+    scale: 0
+  omninode-runtime:
+    environment:
+      # OMN-21551: docker-compose.dev-lane.yml names the dev lane's own tenant
+      # (the house tenant) as this runtime's ONEX_TENANT_ID. This lane is not
+      # that lane, so it keeps none: blank is unset to omnimarket.
+      ONEX_TENANT_ID: ""
+      ONEX_TRAJECTORY_EVALUATION_BACKEND: "off"
+    # Merged, not overridden: the base file's bus and store networks stay.
+    networks:
+      - partner-cognee-network
+  runtime-worker:
+    environment:
+      ONEX_TRAJECTORY_EVALUATION_BACKEND: "off"
+  runtime-effects:
+    container_name: ${COMPOSE_PROJECT_NAME}-runtime-effects
+    environment:
+      # OMN-21551: same as omninode-runtime above.
+      ONEX_TENANT_ID: ""
+      ONEX_TRAJECTORY_EVALUATION_BACKEND: "off"
+      # This lane replaces runtime-effects' volumes (below), so the read-binding
+      # file and skill overlay mounts are gone; blank the variables that name them.
+      OMNIMARKET_PROJECTION_READ_BINDING_OVERLAY: ""
+      ONEX_SKILL_OVERLAY_ROOTS: ""
+      # OMN-20533: docker-compose.dev-lane.yml binds runtime-effects to the
+      # dev lane's tenant-credential READ config and its own Infisical identity.
+      # This lane holds no such identity, so it rebinds the house-only config
+      # and the base anchor's identity names; without this, effects would demand
+      # a store identity at boot and refuse.
+      ONEX_SECRET_RESOLVER_CONFIG_JSON: ${DEV_RUNTIME_EFFECTS_SECRET_RESOLVER_CONFIG_JSON:?runtime policy contract must set DEV_RUNTIME_EFFECTS_SECRET_RESOLVER_CONFIG_JSON}
+      INFISICAL_ADDR: ${ONEX_RUNTIME_INFISICAL_ADDR:-}
+      INFISICAL_PROJECT_ID: ${ONEX_RUNTIME_INFISICAL_PROJECT_ID:-}
+      INFISICAL_CLIENT_ID: ${ONEX_RUNTIME_INFISICAL_CLIENT_ID:-}
+      INFISICAL_CLIENT_SECRET: ${ONEX_RUNTIME_INFISICAL_CLIENT_SECRET:-}
+      INFISICAL_ENVIRONMENT_SLUG: ""
+    volumes: !override
+      - effects_logs:/app/logs
+      - effects_data:/app/data
+      - ../contracts:/app/contracts:ro
+  partner-cognee:
+    image: ${PARTNER_COGNEE_IMAGE:?PARTNER_COGNEE_IMAGE must be the Cognee MCP image reference ending in @sha256:<digest>, from the lane env file}
+    container_name: ${COMPOSE_PROJECT_NAME}-partner-cognee
+    environment:
+      TRANSPORT_MODE: http
+      COGNEE_MCP_TOOL_MODE: all
+      MCP_ALLOWED_HOSTS: ${PARTNER_COGNEE_MCP_ALLOWED_HOSTS:?PARTNER_COGNEE_MCP_ALLOWED_HOSTS must list the hosts the runtime reaches the server by, from the lane env file}
+      # Cognee model settings: a lab model, never a cloud one.
+      LLM_PROVIDER: ${PARTNER_COGNEE_LLM_PROVIDER:?PARTNER_COGNEE_LLM_PROVIDER required}
+      LLM_MODEL: ${PARTNER_COGNEE_LLM_MODEL:?PARTNER_COGNEE_LLM_MODEL must name a lab model}
+      LLM_ENDPOINT: ${PARTNER_COGNEE_LLM_ENDPOINT:?PARTNER_COGNEE_LLM_ENDPOINT must be the lab model endpoint reachable on the cognee network}
+      LLM_API_KEY: ${PARTNER_COGNEE_LLM_API_KEY:?PARTNER_COGNEE_LLM_API_KEY required}
+      EMBEDDING_PROVIDER: ${PARTNER_COGNEE_EMBEDDING_PROVIDER:?PARTNER_COGNEE_EMBEDDING_PROVIDER required}
+      EMBEDDING_MODEL: ${PARTNER_COGNEE_EMBEDDING_MODEL:?PARTNER_COGNEE_EMBEDDING_MODEL must name a lab embedding model}
+      EMBEDDING_ENDPOINT: ${PARTNER_COGNEE_EMBEDDING_ENDPOINT:?PARTNER_COGNEE_EMBEDDING_ENDPOINT required}
+      EMBEDDING_API_KEY: ${PARTNER_COGNEE_EMBEDDING_API_KEY:?PARTNER_COGNEE_EMBEDDING_API_KEY required}
+      # Telemetry off.
+      TELEMETRY_DISABLED: "1"
+      ANONYMIZED_TELEMETRY: "false"
+    networks:
+      - partner-cognee-network
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('partner-cognee', ${PARTNER_COGNEE_PORT:?PARTNER_COGNEE_PORT required}), 3).close()\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *partner-cognee-logging
+    restart: unless-stopped
+    labels:
+      - "com.omninode.service=partner-cognee"
+      - "com.omninode.layer=partner"
+      - "com.omninode.ticket=OMN-26831"
+networks:
+  partner-cognee-network:
+    name: ${COMPOSE_PROJECT_NAME}-partner-cognee-network
+    driver: bridge
+    # No gateway: the container has no outbound route.
+    internal: true
+    ipam:
+      config:
+        - subnet: ${PARTNER_COGNEE_SUBNET:?PARTNER_COGNEE_SUBNET must be the fixed subnet of the cognee network, from the lane env file}

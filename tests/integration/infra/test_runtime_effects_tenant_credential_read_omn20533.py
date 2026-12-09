@@ -81,6 +81,7 @@ _FOLDED_MAIN = "omninode-runtime"
 _BORROWER_OVERLAYS = (
     "docker-compose.dev-105.yml",
     "docker-compose.dev-202.yml",
+    "docker-compose.partner-cognee.yml",
     "docker-compose.prepr.yml",
 )
 

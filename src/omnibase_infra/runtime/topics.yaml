@@ -38,6 +38,16 @@ topics:
   # OMN-23176: the C16 workflow runs the pinned-backend probe through the generic
   # node CLI, which publishes the check command on its local runtime bus.
   - onex.cmd.platform.c16-pinned-backend-check.v1
+  # OMN-26963: the scheduled C16 receipt-identity check is invoked through the
+  # node CLI, which publishes the check command on its local runtime bus.
+  - onex.cmd.platform.c16-receipt-identity-check.v1
+  # OMN-26963: the scheduled C11 negative-paths and C12 provider-catalogue checks
+  # are invoked through the node CLI, which publishes the check command locally.
+  - onex.cmd.platform.c11-negative-paths-check.v1
+  - onex.cmd.platform.c12-provider-catalogue-check.v1
+  # OMN-26963: the scheduled C28 consumer-flow and end-to-end chain-canary checks.
+  - onex.cmd.platform.c28-consumer-flow-check.v1
+  - onex.cmd.platform.chain-canary-check.v1
   # OMN-23177: the C11 workflow runs the delegation-legs probe through the generic
   # node CLI, which publishes the check command on its local runtime bus.
   - onex.cmd.platform.c11-delegation-legs-check.v1

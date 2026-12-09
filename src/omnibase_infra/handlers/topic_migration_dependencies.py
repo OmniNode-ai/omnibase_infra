@@ -16,6 +16,7 @@ follows finds the stored scan and builds the same topic set.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import importlib
 import inspect
@@ -82,6 +83,7 @@ async def warm_topic_migration_scan(
     whether wiring fails: a handler that cannot be imported, a missing contracts
     root and a failed scan are all left for the synchronous construction that
     follows, which raises the same error inside the same wiring boundary as before.
+    The detection imports the handler module, so it runs on a worker thread too.
     """
     if contract.handler_routing is None or not root.is_dir():
         return
@@ -91,7 +93,11 @@ async def warm_topic_migration_scan(
         for entry in contract.handler_routing.handlers
         if "provisioner" not in held.get(entry.handler.name, {})
     ]
-    if any(map(_requires_migration_collaborators, entries)):
+    # the detection imports each handler module, which holds the loop at one CPU
+    needs = await asyncio.gather(
+        *(asyncio.to_thread(_requires_migration_collaborators, e) for e in entries)
+    )
+    if any(needs):
         with ModelBootClock.phase("provisioner"), contextlib.suppress(Exception):
             # the synchronous construction re-raises what the warm read cannot
             await ModelContractTopicScan.read_off_loop(contracts_root=root)

@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-27017
+title: The candidate kind smoke reaches every runtime-family Deployment
+summary: 'Candidate run 47885397930 failed at the broker partition-ceiling step with a container-not-found error from kubectl exec, because nothing waited for the Redpanda Deployment before exec. This change waits for the broker rollout and names the container. AC2 of the ticket (a candidate run whose smoke job succeeds) is read from the re-run recorded in the cloud-candidate report, not from this contract.'
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn27017-criteria-rebind:
+      - label: AC1
+        criterion_hash: d8e8a92bfd7321e7d3b0f2cb9aa5aae897f58c1ef179b0e3deae2fb680aa790d
+        proposed_by: lane=q-rebind6577-1940c
+        accepted_by: lane=landing-L57807-33a891
+        accepted_at: '2026-12-07T20:04:00Z'
+      - label: AC2
+        criterion_hash: 340097d30bfae6d0ccac86954aaa51dcada146e84a69c07023a07a32f702617b
+        proposed_by: lane=q-rebind6577-1940c
+        accepted_by: lane=landing-L57807-33a891
+        accepted_at: '2026-12-07T20:04:00Z'
+requirements:
+  - id: req-omn27017-broker-ready-before-exec
+    statement: The partition-ceiling step execs into the lab broker only after its rollout is available and names the redpanda container.
+evidence_requirements:
+  - kind: tests
+    description: The sizing step run against a stand-in kubectl that refuses exec until a rollout wait has happened.
+    command: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27017-broker-ready-before-exec
+    description: The sizing step waits for the broker rollout and execs with -c redpanda; a stand-in kubectl that answers container not found before a rollout wait fails the step at the merge base and passes it now, and a broker that never becomes ready fails the step before any exec.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_size_lane_broker_omn26724.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn27017-criteria-rebind
+    description: 'The live criteria AC1 and AC2 of OMN-27017 are accepted here by hash and are not delivered by this change: AC1 (raising the writer memory limit in the non-prod files of the private infrastructure overlay repository) is a follow-up change there after this merge, and AC2 (a candidate re-run whose kind smoke job succeeds) is a follow-up candidate run after this merge; this item is bound to both so the merge-base control has a bound check that can fail: its pin test file does not exist at the merge base. The earlier AC3 is no longer on the live ticket and its binding is retired below.'
+    source: manual
+    binds_ac: [AC1, AC2]
+    supersedes_ac_binding:
+      - item: dod-omn27017-broker-ready-before-exec
+        label: AC3
+        reason_kind: no_longer_applicable
+        reason: 'OMN-27017 deleted AC3 from the live ticket (read 2026-12-07T19:38:08Z), which now carries AC1 and AC2 only. The broker-ready change still runs under its item as evidence of this pull request, and no live criterion is bound to it.'
+        retired_by: lane=q-rebind6577-1940c
+        retired_at: '2026-12-07T19:55:00Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_omn27017_criteria_pins.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .

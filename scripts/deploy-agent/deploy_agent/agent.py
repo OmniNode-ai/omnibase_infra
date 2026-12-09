@@ -192,11 +192,8 @@ logger = logging.getLogger(__name__)
 def _unit_drift_report() -> dict[str, object]:
     """Expose stale installed units, or the reason observation failed (OMN-20037)."""
     try:
-        repo_root = (
-            Path(os.environ.get("DEPLOY_AGENT_DIR", DEPLOY_AGENT_DIR))
-            .resolve()
-            .parents[1]
-        )
+        agent_dir = Path(os.environ.get("DEPLOY_AGENT_DIR", DEPLOY_AGENT_DIR))
+        repo_root = agent_dir.resolve().parents[1]
         hostname = socket.gethostname()
         results = check_units(
             load_manifest(repo_root / "deploy" / "unit-drift-manifest.yaml"),
@@ -920,6 +917,9 @@ class DeployAgent:
             ancestry_resolver=GitAncestryResolver(REPO_DIR),
             on_superseded=self._publish_superseded,
             on_rejected=self._publish_rejection_notice,
+            on_queued_behind=functools.partial(
+                self._job_reading, "record_queued_behind"
+            ),
             # OMN-19270. The lineage fence compares each command with the
             # provenance the lane's runtime image was built from, and with the
             # job that built it. Infra ancestry asks the resolver above, so it

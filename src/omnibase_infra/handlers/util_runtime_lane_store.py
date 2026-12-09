@@ -4,12 +4,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import shlex
 import subprocess
 from collections.abc import Callable, Mapping
 from importlib.resources.abc import Traversable
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 from uuid import UUID
 
@@ -30,6 +33,18 @@ _STORE_ENV = (
 #: (``<LANE>_SASL_STORE_HOST`` names the ``<lane>`` lane), so no second copy of it lives here.
 STORE_LANE_ID = _STORE_ENV[0].removesuffix("_SASL_STORE_HOST").lower().replace("_", "-")
 _IDENTITY_ENV = ("INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET")
+#: The host's store address in its bootstrap file, beside the identity (OMN-24239).
+_HOST_STORE_ENV = (
+    "INFISICAL_ADDR",
+    "INFISICAL_PROJECT_ID",
+    "INFISICAL_ENVIRONMENT_SLUG",
+)
+#: The node contract that declares the deploy's store settings, relative to the agent checkout.
+_PROVISION_CONTRACT = (
+    "src/omnibase_infra/nodes/node_setup_local_provision_effect/contract.yaml"
+)
+
+logger = logging.getLogger(__name__)
 
 
 class OverlayHomeLaneEnvError(RuntimeError):
@@ -189,6 +204,28 @@ def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
 
     Refuses by name when an address or identity value is missing; never echoes a value.
     """
+    needed = (*_STORE_ENV, *_IDENTITY_ENV)
+    missing = [name for name in needed if not operator_env.get(name, "").strip()]
+    if missing:
+        raise RuntimeError(f"operator env lacks: {', '.join(missing)}")
+    return _infisical_store(
+        operator_env,
+        host=operator_env["STABILITY_TEST_SASL_STORE_HOST"],
+        project_id=operator_env["STABILITY_TEST_SASL_STORE_PROJECT_ID"],
+        environment_slug=operator_env["STABILITY_TEST_SASL_STORE_ENVIRONMENT"],
+        secret_path=operator_env["STABILITY_TEST_SASL_STORE_PATH"],
+    )
+
+
+def _infisical_store(
+    identity: Mapping[str, str],
+    *,
+    host: str,
+    project_id: str,
+    environment_slug: str,
+    secret_path: str,
+) -> ProtocolSecretStore:
+    """The Infisical-backed store at one location, signed in with ``identity``'s client."""
     from pydantic import SecretStr
 
     from omnibase_infra.adapters._internal.adapter_infisical import AdapterInfisical
@@ -199,17 +236,13 @@ def build_store(operator_env: dict[str, str]) -> ProtocolSecretStore:
         InfisicalSecretStore,
     )
 
-    needed = (*_STORE_ENV, *_IDENTITY_ENV)
-    missing = [name for name in needed if not operator_env.get(name, "").strip()]
-    if missing:
-        raise RuntimeError(f"operator env lacks: {', '.join(missing)}")
     config = ModelInfisicalAdapterConfig(
-        host=operator_env["STABILITY_TEST_SASL_STORE_HOST"],
-        client_id=SecretStr(operator_env["INFISICAL_CLIENT_ID"]),
-        client_secret=SecretStr(operator_env["INFISICAL_CLIENT_SECRET"]),
-        project_id=UUID(operator_env["STABILITY_TEST_SASL_STORE_PROJECT_ID"]),
-        environment_slug=operator_env["STABILITY_TEST_SASL_STORE_ENVIRONMENT"],
-        secret_path=operator_env["STABILITY_TEST_SASL_STORE_PATH"],
+        host=host,
+        client_id=SecretStr(identity["INFISICAL_CLIENT_ID"]),
+        client_secret=SecretStr(identity["INFISICAL_CLIENT_SECRET"]),
+        project_id=UUID(project_id),
+        environment_slug=environment_slug,
+        secret_path=secret_path,
     )
     adapter = AdapterInfisical(config)
     adapter.initialize()
@@ -248,3 +281,83 @@ def stability_store_location(
         declared=declared,
         parse_fragment=parse_store_location,
     )
+
+
+async def _read_all(
+    store: ProtocolSecretStore, names: tuple[str, ...]
+) -> dict[str, str]:
+    return {name: value for name in names if (value := await store.get_secret(name))}
+
+
+def deploy_store_env(
+    execution: ModuleType, environ: Mapping[str, str]
+) -> dict[str, str]:
+    """Everything a deploy's compose command reads from the settings store.
+
+    The lab lanes' :func:`deploy_store_settings`, then, for a stability job, the broker
+    SASL passwords its overlay declares and the environment lacks (OMN-24562), whose
+    render raises with its own names-only message.
+    """
+    values = deploy_store_settings(execution, environ)
+    lane = execution._ActiveDeployLane.lane
+    if lane == execution.EnumRuntimeLane.STABILITY_TEST:
+        sasl = execution.load_dev_boot_guard(execution._SASL_ENV_MODULE)
+        values.update(sasl.render_missing(execution, {**environ, **values}))
+    return values
+
+
+def deploy_store_declaration(execution: ModuleType) -> tuple[str, tuple[str, ...]]:
+    """The contract's ``config.deploy_store_settings``: the store folder and the names."""
+    contract = Path(str(execution.__file__)).resolve().parents[3] / _PROVISION_CONTRACT
+    declared = yaml.safe_load(contract.read_text(encoding="utf-8"))["config"][
+        "deploy_store_settings"
+    ]
+    return str(declared["folder"]), tuple(str(n) for n in declared["names"])
+
+
+def deploy_store_settings(
+    execution: ModuleType, environ: Mapping[str, str]
+) -> dict[str, str]:
+    """The lab lanes' declared settings, read from the settings store (OMN-24239).
+
+    ``_compose_env`` applies the result over the operator env file for every compose
+    command of the lab dev agent (the dev lane and the stability lane it follows), so a
+    value changed in the store reaches the next command and the operator env file needs
+    no line for it. The folder and names are the provision node contract's
+    ``config.deploy_store_settings``. The store is addressed and signed in from the
+    host's bootstrap names in ``environ`` (:data:`_HOST_STORE_ENV` and the identity).
+    Any other agent reads nothing here: a prod or cloud agent never takes a lab setting.
+
+    A store that does not answer leaves the names to the environment and logs which,
+    names only; compose then refuses a required name that nothing set, naming it.
+    """
+    raw = environ.get(execution.ENV_ALLOWED_LANES, "").strip()
+    if not (raw and execution.is_lab_dev_fence(execution.parse_allowed_lanes(raw))):
+        return {}
+    folder, names = deploy_store_declaration(execution)
+    missing = [n for n in (*_HOST_STORE_ENV, *_IDENTITY_ENV) if not environ.get(n)]
+    values: dict[str, str] = {}
+    try:
+        if missing:
+            raise RuntimeError(f"the deploy environment lacks: {', '.join(missing)}")
+        store = _infisical_store(
+            environ,
+            host=environ["INFISICAL_ADDR"],
+            project_id=environ["INFISICAL_PROJECT_ID"],
+            environment_slug=environ["INFISICAL_ENVIRONMENT_SLUG"],
+            secret_path=folder,
+        )
+        values = asyncio.run(_read_all(store, names))
+    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+        logger.warning(
+            "HOST_STORE_READ_FAILED %s: %s", type(exc).__name__, str(exc)[:200]
+        )
+    unread = [name for name in names if name not in values]
+    if unread:
+        logger.warning(
+            "HOST_STORE_READ settings store %s did not answer for %s; the "
+            "environment's values, if any, stand (OMN-24239)",
+            folder,
+            ", ".join(unread),
+        )
+    return values

@@ -183,7 +183,7 @@ def test_namespace_check_is_in_blocking_ci_and_precommit() -> None:
 
     root = Path(__file__).resolve().parents[4]
     workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
-    job = workflow["jobs"]["topic-naming-lint"]
+    job = workflow["jobs"]["topic-gates"]
     assert job["name"] in STRICT_GATE_JOBS
     assert not job.get("continue-on-error", False)
     runs = [step.get("run", "") for step in job["steps"]]

@@ -147,12 +147,11 @@ def test_default_failure_is_one_plain_line_and_nonzero(
     result = _invoke(tmp_path)
     assert result.exit_code != 0
     assert result.stdout == ""
-    failure_lines = [
-        line
-        for line in result.stderr.splitlines()
-        if line.startswith("onex delegate failed: ")
-    ]
-    assert len(failure_lines) == 1
+    # OMN-26620 AC51: one line saying what failed and the fix, with no codes.
+    (line,) = result.stderr.splitlines()
+    assert "No model answered" in line
+    assert "returned_to_caller" not in line
+    assert not line.startswith("{")
 
 
 def test_the_run_delegate_default_is_the_json_contract() -> None:
@@ -186,16 +185,25 @@ def test_command_success_uses_real_receipt_mode_and_writes_artifacts(
         assert json.loads(result.stdout) == receipt["receipt"]
         assert artifacts in result.stderr
     else:
-        assert result.stdout == f"{response}\n{artifacts}\n"
+        # OMN-26620 AC50: the answer alone; the artifacts line is a diagnostic.
+        assert result.stdout == f"{response}\n"
         assert artifacts not in result.stderr
     for diagnostic in ("task class:", "ticket:", "transport:", "onex-runtime:"):
         assert diagnostic not in result.stdout
-    assert "task class:" in result.stderr
-    assert "ticket:" in result.stderr
-    assert "transport:" in result.stderr
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, item 4): a --json run that succeeded
+    # says only its artifacts line; the developer lines are in its diagnostics log.
+    said = (run_dir / "diagnostics.log").read_text()
+    if flags == ("--json",):
+        assert "task class:" not in result.stderr
+    assert "task class:" in said
+    assert "ticket:" in said
+    assert "transport:" in said
 
 
-@pytest.mark.parametrize("flags", [(), ("--json",)])
+# OMN-26620 AC51: the typed cause is shown with --verbose or --json, not by default.
+# Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a failed --json run says one
+# plain line on stderr; the typed cause needs --verbose with it.
+@pytest.mark.parametrize("flags", [("--verbose",), ("--json", "--verbose")])
 def test_command_failure_prints_cause_reason_and_distinct_error_before_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: tuple[str, ...]
 ) -> None:
@@ -211,7 +219,7 @@ def test_command_failure_prints_cause_reason_and_distinct_error_before_json(
     assert "no_provider_key" in lines[0]
     assert "no model configured" in lines[0]
     assert "Set PROVIDER_KEY to enable this backend" in lines[0]
-    if flags:
+    if "--json" in flags:
         parsed = json.loads(result.stdout)
         assert parsed["exit_code"] != 0
         assert result.output.index(lines[0]) < result.output.index(

@@ -174,7 +174,7 @@ _IN_REPO_PROVENANCE: dict[str, str] = {
     # exclusion lane env entries (1016 -> 1025).
     # OMN-26725 moved it five more with the lane chain tenant pass-through note
     # and entry (1030 -> 1035).
-    "omnibase_infra:docker/docker-compose.infra.yml:1035": "KC_DB_USERNAME: postgres",
+    "omnibase_infra:docker/docker-compose.infra.yml:1041": "KC_DB_USERNAME: postgres",
     "omnibase_infra:docker/postgres/init/02-keycloak-db.sql:4": (
         "CREATE DATABASE keycloak"
     ),
@@ -206,7 +206,7 @@ _UNDECLARED_DERIVATION: tuple[UndeclaredDeploymentDatabase, ...] = (
             "four-column checksum ledger"
         ),
         provenance=(
-            "omnibase_infra:docker/docker-compose.infra.yml:1035",
+            "omnibase_infra:docker/docker-compose.infra.yml:1041",
             "omnibase_infra:docker/postgres/init/02-keycloak-db.sql:4",
             "omninode_infra:k8s/auth/keycloak-values.yaml:32",
             "omninode_infra:scripts/init-databases.sh:603",

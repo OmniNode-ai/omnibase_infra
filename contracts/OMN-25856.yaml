@@ -38,6 +38,11 @@ requirements:
     acceptance:
       - id: AC25856007
         statement: "AC25856007: the boot guard refuses a mounted runtime contracts tree whose files differ from the image's build-time sha256 manifest (the older image with the newer runtime_config.yaml) and passes a matching one -- falsifier: uv run --frozen pytest tests/unit/runtime/test_contracts_revision_guard_omn25856.py fails at origin/dev and passes on the PR branch"
+  - id: req-omn25856-editable-omnimarket-drift-guard
+    statement: The omnimarket drift guard resolves the installed commit of an editable or directory install from its source work tree's HEAD, so a per-check venv built by uv sync from a local checkout is not refused as not installed from git.
+    acceptance:
+      - id: AC25856009
+        statement: "AC25856009: installed_omnimarket_commit returns the source work tree HEAD for a real uv sync editable install of a throwaway git project and None for a file URL outside a git tree -- falsifier: uv run --frozen pytest tests/unit/cli/test_omnimarket_drift_guard.py -k editable fails at origin/dev and passes on the PR branch"
 evidence_requirements:
   - kind: tests
     description: The publisher-malformed refusal, the handler's quarantine count and the transient-failure control.
@@ -183,4 +188,20 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_contract_omn25912_lab_work_bus_lane_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-editable-install-work-tree-head
+    description: installed_omnimarket_commit returns the source work tree HEAD for a real uv sync editable install of a throwaway git project (the shape of the Temporal closer's per-check venv) and None for a file URL outside any git tree; at origin/dev the editable case returns None.
+    source: manual
+    binds_ac: [AC25856009]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_omnimarket_drift_guard.py -k "editable or outside_git" -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-editable-install-integration
+    description: A fresh interpreter with GIT_DIR exported for another repository resolves an editable-shape direct_url.json to the named source work tree's HEAD, and a file URL outside a git tree to None; the unit editable check pins uv sync to the throwaway project so it also runs under the hosted verifier's exported venv.
+    source: manual
+    binds_ac: [AC25856009]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/cli/test_omnimarket_drift_guard_editable_install_omn25856.py -q --no-cov -n 0 -p no:randomly
         cwd: .

@@ -161,7 +161,8 @@ def test_post_roll_ledger_proof_runs_without_the_agents_sasl_declaration(
     contract = repo / guard.WORK_LEDGER_CONTRACT
     contract.parent.mkdir(parents=True)
     contract.write_text(
-        "post_roll_proof:\n  argv: [ledger, query]\n  timeout_s: 10\n", encoding="utf-8"
+        "post_roll_proof:\n  argv: [ledger, query]\n  timeout_s: 10\n  attempts: 1\n",
+        encoding="utf-8",
     )
     onex = repo / guard.ONEX_ENTRY
     onex.write_text(
