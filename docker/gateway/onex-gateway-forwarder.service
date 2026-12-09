@@ -13,8 +13,8 @@ WorkingDirectory=/opt/omninode/gateway
 # The host sets GATEWAY_STORE_IDENTITY_FILE (its store sign-in file) in a drop-in.
 Environment=GATEWAY_STORE_FOLDER=/shared/env/
 ExecStartPre=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py check
-ExecStart=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py up
-ExecReload=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py reload
+ExecStart=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py up --wait-timeout 120
+ExecReload=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py reload --wait-timeout 120
 ExecStop=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py stop
 TimeoutStartSec=180
 TimeoutStopSec=60

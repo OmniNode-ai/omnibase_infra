@@ -115,7 +115,7 @@ def test_gateway_systemd_unit_waits_for_container_health() -> None:
         in unit
     )
     assert (
-        "ExecStart=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py up"
+        "ExecStart=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py up --wait-timeout 120"
         in unit
     )
     wrapper = (
@@ -123,6 +123,10 @@ def test_gateway_systemd_unit_waits_for_container_health() -> None:
         / "src/omnibase_infra/nodes/node_setup_local_provision_effect"
         / "runtime_gateway_store_compose.py"
     ).read_text(encoding="utf-8")
-    assert '"--wait-timeout", "120", "gateway-forwarder"' in wrapper
+    assert "str(wait_timeout)," in wrapper
+    assert (
+        "ExecReload=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py reload --wait-timeout 120"
+        in unit
+    )
     assert "sha256:[0-9a-f]{64}" in wrapper
     assert "WantedBy=multi-user.target" in unit

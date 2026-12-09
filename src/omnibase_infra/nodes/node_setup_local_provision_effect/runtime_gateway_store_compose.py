@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Run the gateway forwarder's compose commands on settings read from the store (OMN-27052).
 
-``runtime_gateway_store_compose.py check|up|reload|stop``, run by the
+``runtime_gateway_store_compose.py check|up|reload|stop [--wait-timeout N]``, run by the
 onex-gateway-forwarder unit in place of an EnvironmentFile. It reads the thirteen
 gateway names (store keys ``H201_<NAME>``) from the store folder through
 :mod:`runtime_host_store_env` (its sibling file on the host), checks that
@@ -46,7 +46,9 @@ IMAGE_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 _DOCKER = "/usr/bin/docker"
 
 
-def compose_command(action: str, compose_file: Path, image: str) -> list[str]:
+def compose_command(
+    action: str, compose_file: Path, image: str, wait_timeout: int
+) -> list[str]:
     """The docker argv for one unit action; ``check`` inspects the pinned image."""
     if action == "check":
         return [_DOCKER, "image", "inspect", "--format", "{{.Id}}", image]
@@ -58,7 +60,13 @@ def compose_command(action: str, compose_file: Path, image: str) -> list[str]:
         "-f",
         str(compose_file),
     ]
-    wait = ["--no-build", "--wait", "--wait-timeout", "120", "gateway-forwarder"]
+    wait = [
+        "--no-build",
+        "--wait",
+        "--wait-timeout",
+        str(wait_timeout),
+        "gateway-forwarder",
+    ]
     if action == "up":
         return [*base, "up", "-d", *wait]
     if action == "reload":
@@ -73,9 +81,19 @@ def main(
 ) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     env = dict(os.environ if environ is None else environ)
-    if len(args) != 1 or args[0] not in {"check", "up", "reload", "stop"}:
+    wait_timeout = -1
+    if len(args) == 3 and args[1] == "--wait-timeout" and args[2].isdigit():
+        wait_timeout = int(args[2])
+        args = args[:1]
+    needs_wait = len(args) == 1 and args[0] in {"up", "reload"}
+    if (
+        len(args) != 1
+        or args[0] not in {"check", "up", "reload", "stop"}
+        or (needs_wait and wait_timeout < 0)
+    ):
         sys.stderr.write(
-            "usage: runtime_gateway_store_compose.py check|up|reload|stop\n"
+            "usage: runtime_gateway_store_compose.py check|up|reload|stop "
+            "[--wait-timeout SECONDS]\n"
         )
         return 64
     missing = [
@@ -105,7 +123,9 @@ def main(
         return 1
     sys.stderr.write(f"GATEWAY_STORE_ENV resolved={','.join(sorted(values))}\n")
     compose_file = Path(__file__).resolve().parent / "docker-compose.gateway.yml"
-    argv_out = compose_command(args[0], compose_file, values["GATEWAY_IMAGE"])
+    argv_out = compose_command(
+        args[0], compose_file, values["GATEWAY_IMAGE"], wait_timeout
+    )
     return subprocess.run(argv_out, env={**env, **values}, check=False).returncode
 
 
