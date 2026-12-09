@@ -77,3 +77,11 @@ dod_evidence:
         check_value: >-
           grep -F 'rows_from_environment' scripts/runtime_build/prepr_runtime_pool.py > /dev/null && gh api 'repos/OmniNode-ai/omnibase_infra/contents/scripts/runtime_build/prepr_runtime_pool.py?ref=omn-26507-infra-runtime-ledger-to-bus' --jq .content | base64 -d | grep -F 'rows_from_environment' > /dev/null
         cwd: .
+  - id: dod-omn26507-ac2-lab-alarm-bus-append
+    description: The lab alarm puts its FRICTION row on stdin of the bus append command with no ledger path, and its unit, installer and config name no ledger file or ledger path variable; both fail on the merge base, where the alarm ran onex-ledger append-rows and the plist carried the ledger-of-record variable.
+    source: manual
+    binds_ac: [AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_lab_alarm_ledger_bus_omn26507.py -q --no-cov
+        cwd: .

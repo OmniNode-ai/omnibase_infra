@@ -1653,7 +1653,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: OmniNode-ai/omnimarket
-          ref: f6e1408269ae0933f8f80154b13ca4951f1bc50a # .github/sibling-pins.yaml
+          ref: cf08ddcc0d1034d3a409aa9d7cfa67fe8803d908 # .github/sibling-pins.yaml
           path: .probe-roots/omnimarket
           persist-credentials: false
           sparse-checkout: |
@@ -4555,7 +4555,7 @@ jobs:
   # (dev-20261205044737-0b3968d9b784); the input names that tag so this job reads the extended
   # date, because the tag it replaced still held the date 2026-12-04.
   dependency-pins:
-    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261206152635-2c741fd4bdc5
+    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261208172827-e5ce777be567
     with:
       omnibase-core-ref: dev-20261205044737-0b3968d9b784
     permissions:

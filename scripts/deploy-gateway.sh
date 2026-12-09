@@ -798,16 +798,20 @@ retain_previous_image() {
 update_gateway_env_digest() {
     local env_file="$1" new_digest="$2"
     log_step "Pin GATEWAY_IMAGE -> ${new_digest}"
-    local tmp_file
-    tmp_file="$(mktemp)"
+    # OMN-27052: never pin an image id this host cannot resolve. A pin to an id
+    # that is not local fails the unit's ExecStartPre check on the next start
+    # (the 2026-12-08 h201 failure: the store held sha256:31ff66ee..., a
+    # different image than the one running).
+    docker image inspect "${new_digest}" --format='{{.Id}}' >/dev/null \
+        || { log_error "GATEWAY_IMAGE ${new_digest} is not an image on this host; refusing to pin it"; exit 1; }
+    local tmp_file; tmp_file="$(mktemp)"
     awk -v new="GATEWAY_IMAGE=${new_digest}" '
         BEGIN { done=0 }
         /^GATEWAY_IMAGE=/ { print new; done=1; next }
         { print }
         END { if (!done) print new }
     ' "${env_file}" >"${tmp_file}"
-    sudo install -m 0444 -o root -g root "${tmp_file}" "${env_file}"
-    rm -f "${tmp_file}"
+    sudo install -m 0444 -o root -g root "${tmp_file}" "${env_file}"; rm -f "${tmp_file}"
     log_info "gateway.env now pins GATEWAY_IMAGE=${new_digest}"
 }
 
