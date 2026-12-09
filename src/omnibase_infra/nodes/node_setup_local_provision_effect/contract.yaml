@@ -110,8 +110,12 @@ config:
     store_root_env: DEV_LANE_OVERLAY_STORE_ROOTS_DIR
     overlay_dir: overlays
     read_timeout_seconds: 30
+    clone_branch: main
+    refresh_timeout_seconds: 60
+    stale_bound_seconds: 7200
+    edit_dir_name: overlay-clone-edits
     description: >-
-      Renders one revision of the overlays repository into the dev agent's state directory and names it as the dev lane's overlay store root for the deploy that declares it; no value lives here.
+      Renders one revision of the overlay home repository into the dev agent's state directory and names it as the dev lane's overlay store root for the deploy that declares it; no value lives here. Before either, it brings the declared clone onto origin/clone_branch and refuses the job when the clone lacks a commit of that branch older than stale_bound_seconds; a tracked edit made in place is saved under edit_dir_name and laid over the new head.
   product_clone_pin:
     repositories:
       - omnibase_core
