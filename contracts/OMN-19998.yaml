@@ -8,10 +8,13 @@ interfaces_touched: []
 delivers:
   - AC1999801
   - AC1999802
-  - AC1999803
+  - AC1999804
 requirements:
   - id: req-omn19998-overdue-job-built-sha
     statement: The overdue dev merge build decision must read the sha a dev job built from the job record's own git_sha when the record has no lineage, so a build of an older head never holds a later merge's request for the coalesce hour.
+    acceptance:
+      - id: AC1999804
+        statement: 'AC1999804: a dev job record with lineage null and a full-sha git_sha reads that sha as its built sha, so a build of an older head no longer coalesces a merge it lacks; a record with no sha stays unread and a lineage ref still wins -- falsifier: uv run pytest tests/unit/handlers/test_overdue_job_built_sha_from_git_sha_omn19998.py -q -n 0 --no-cov fails on the merge base'
   - id: req-omn19998-pool-bus-hosts
     statement: The pre-PR pool driver must take a lab host read off the bus as an isolated member (--bus-host NAME=TARGET), never over a pool-table entry for the same machine, and must move an isolated slot whose ports a neighbour holds to the first free block of slot.port_offsets.
   - id: req-omn19998-pool-prove-clone-root
@@ -2070,7 +2073,7 @@ dod_evidence:
         check_value: uv run pytest tests/integration/handlers/test_overdue_job_built_sha_from_job_file_omn19998.py -q -n 0 --no-cov
         cwd: .
     binds_ac:
-      - AC1999803
+      - AC1999804
   - id: dod-omn19998-criteria-reaccept
     description: "Retires the bindings of criteria the live ticket no longer carries; the check is the one of dod-omn19998-ac43-reader-layering"
     source: manual
@@ -2079,12 +2082,6 @@ dod_evidence:
         check_value: "uv run pytest tests/integration/runtime/test_contract_yaml_reader_import_omn19998.py -q --no-cov"
         cwd: "."
     supersedes_ac_binding:
-      - item: "dod-omn19998-overdue-job-built-sha"
-        label: "AC1999803"
-        reason_kind: "no_longer_applicable"
-        reason: "The live ticket no longer carries AC1999803 and nothing on it replaces it; the item stays and still runs."
-        retired_by: "q-reacc6604-1010c"
-        retired_at: "2026-12-09T10:11:37Z"
       - item: "dod-omn19998-pool-bus-hosts"
         label: "AC1999802"
         reason_kind: "no_longer_applicable"

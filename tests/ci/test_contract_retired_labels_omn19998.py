@@ -21,7 +21,7 @@ import yaml
 pytestmark = pytest.mark.unit
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "OMN-19998.yaml"
-KEPT = {"AC1", "AC2", "AC3"}
+KEPT = {"AC1", "AC2", "AC3", "AC1999804"}
 RETIRED = {
     "AC4",
     "AC5",
