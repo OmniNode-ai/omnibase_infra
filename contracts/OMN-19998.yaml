@@ -5,10 +5,6 @@ summary: The completed-run scan skips job reads for runs whose conclusion is suc
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers:
-  - AC1999801
-  - AC1999802
-  - AC1999803
 requirements:
   - id: req-omn19998-pool-bus-hosts
     statement: The pre-PR pool driver must take a lab host read off the bus as an isolated member (--bus-host NAME=TARGET), never over a pool-table entry for the same machine, and must move an isolated slot whose ports a neighbour holds to the first free block of slot.port_offsets.
@@ -2190,3 +2186,11 @@ dod_evidence:
         reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
         retired_by: "q-reacc6608-1010c"
         retired_at: "2026-12-09T10:11:04Z"
+  - id: dod-omn19998-integration-proof-overlay-refresh
+    description: "refresh_clone run against real git repositories moves a clone behind main to the tip and never resets a clone holding a commit of its own"
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/runtime/test_overlay_store_refresh_clone_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
