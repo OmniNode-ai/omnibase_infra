@@ -34,8 +34,6 @@ dod_evidence:
   - id: dod-omn19195-criteria-pins
     description: 'The live criteria AC1 to AC4 of OMN-19195 are accepted here by hash: AC2 is declared verbatim and bound by the c12 probe tests; AC1, AC3 and AC4 were delivered by the merged producer and carry a pin and no binding here. AC5, which the ticket no longer carries, is retired.'
     source: manual
-    binds_ac:
-      - AC2
     ac_bindings:
       - label: AC1
         criterion_hash: 7ee4ea822ad1d458d28c99ecea1069b8d07f618264ab2db3f3cdee62e91d42e8
