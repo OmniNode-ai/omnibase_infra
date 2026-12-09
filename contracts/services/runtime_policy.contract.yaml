@@ -428,7 +428,10 @@ profiles:
           # the setter publishes on the event topic it subscribes; deferred to first
           # request, a write sent after the 03:10Z restart on 2026-12-07 woke it
           # only after 5 min and the setter's reply window had closed, so it
-          # attaches at boot (OMN-26905).
+          # attaches at boot (OMN-26905). The work ledger projection feeds the
+          # push and handoff readers that fail closed on its watermark; deferred,
+          # it sat dormant after the 02:54Z restart on 2026-12-09 and 12 lanes
+          # were blocked, so it attaches at boot (OMN-26316).
           priority_contracts:
             - node_delegate_skill_orchestrator
             - node_delegation_orchestrator
@@ -448,6 +451,7 @@ profiles:
             - node_dev_roll_window_gate_effect
             - node_redeploy_deploy_effect
             - projection_overlay_store
+            - projection_work_ledger
           # OMN-26316: 6144M. The join limit of 16 above joined the boot
           # consumers four times as fast and the 3072M sized for a limit of 4 was
           # OOM-killed at 3.10 to 3.12 GB on h201 (02:38:51Z, 02:42:21Z), 15
