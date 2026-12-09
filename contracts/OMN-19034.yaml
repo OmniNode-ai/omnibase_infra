@@ -28,7 +28,7 @@ requirements:
 evidence_requirements:
   - kind: tests
     description: 'AC-1: a census snapshot with drift_count 1 exits non-zero and a drift-0 snapshot passes. Fails against the pre-fix gate, which did not assert drift_count == 0.'
-    command: uv run pytest -q -n 0 --no-cov "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
+    command: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
 emergency_bypass:
   enabled: false
   justification: ''
@@ -39,7 +39,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest -q -n 0 --no-cov "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
+        check_value: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC1
@@ -48,7 +48,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest -q -n 0 --no-cov "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
+        check_value: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC2
@@ -57,7 +57,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest -q -n 0 --no-cov "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
+        check_value: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_drift_count_gate_refuses_one_item_and_keeps_the_other_two_behaviours"
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC3
@@ -66,7 +66,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest -q -n 0 --no-cov "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_live_drift_reaches_the_channel_as_critical_naming_the_lane_and_remedy"
+        check_value: uv run pytest -q -n 0 --no-cov --noconftest "tests/unit/scripts/test_lane_census_drift_count_omn19034.py::test_live_drift_reaches_the_channel_as_critical_naming_the_lane_and_remedy"
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC4
