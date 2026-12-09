@@ -769,3 +769,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/test_omn26316_fail_closed_projection_boot_priority.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26316-boot-register-yields-per-contract
+    description: "On the 2026-12-09 dev roll the loop thread stack at the event_loop_unresponsive mark (05:03:14Z, 10.4 s) read Path.read_text <- build_registered_events (handler_package_announcer.py:538) <- bootstrap (service_kernel.py:5116): the kernel built a registration event for every discovered contract, reading each file, in one synchronous call on the loop. The kernel now builds one event per loop turn through yield_each. The new test fails at origin/dev (the kernel calls build_registered_events and no build_registered_event exists) and passes on the branch. The live roll is not read by this item."
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_boot_register_yields_omn26316.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

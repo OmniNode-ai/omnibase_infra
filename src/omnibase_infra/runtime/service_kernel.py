@@ -151,7 +151,7 @@ from omnibase_infra.handlers.boot_topic_provisioning import auto_create_missing_
 from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
 from omnibase_infra.handlers.handler_package_announcer import (
-    build_registered_events,
+    register_contracts_per_turn,
     run_boot_step0,
 )
 from omnibase_infra.handlers.handler_prebuilt_manifest import run_boot_catalog
@@ -5113,16 +5113,13 @@ async def bootstrap() -> int:
                 # catalog is the source now, so the router is fed the same events
                 # in process and a boot publishes nothing on that topic.
                 if auto_wiring_manifest_discovered is not None:
-                    for registered_event in build_registered_events(
-                        auto_wiring_manifest_discovered.contracts, correlation_id
-                    ):
-                        await contract_router.register_announced(
-                            registered_event,
-                            correlation_id,
-                            topic=ModelNodeAnnouncementTopic.suffix_for(
-                                runtime_profile
-                            ),
-                        )
+                    # OMN-26316: one contract file read per loop turn.
+                    await register_contracts_per_turn(
+                        auto_wiring_manifest_discovered.contracts,
+                        correlation_id,
+                        contract_router,
+                        ModelNodeAnnouncementTopic.suffix_for(runtime_profile),
+                    )
 
         # 9.6b. Start the lane's runtime tick producer (OMN-20590).
         # RuntimeScheduler (OMN-953) was never started by any runtime, so

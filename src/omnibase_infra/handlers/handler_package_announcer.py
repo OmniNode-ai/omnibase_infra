@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 from uuid import UUID
 
 import yaml
@@ -528,38 +528,72 @@ class HandlerPackageAnnouncer:
         )
 
 
+class ProtocolRegisterAnnounced(Protocol):
+    """The contract router's in-process registration entry (OMN-21590)."""
+
+    async def register_announced(
+        self,
+        event: ModelContractRegisteredEvent,
+        correlation_id: UUID,
+        *,
+        topic: str,
+    ) -> object: ...
+
+
+def build_registered_event(
+    contract: ModelDiscoveredContract, correlation_id: UUID
+) -> ModelContractRegisteredEvent | None:
+    """One registration event for a contract; an unreadable one is logged and skipped (None)."""
+    try:
+        contract_yaml = contract.contract_path.read_text(encoding="utf-8")
+        content_hash = contract.contract_content_hash or contract_content_hash(
+            contract.contract_path, correlation_id=correlation_id
+        )
+    except (OSError, UnicodeDecodeError, ContractContentHashError) as exc:
+        logger.warning(
+            "Contract registration skipped for %s: %s (correlation_id=%s)",
+            contract.name,
+            type(exc).__name__,
+            correlation_id,
+        )
+        return None
+    version = contract.contract_version
+    return ModelContractRegisteredEvent(
+        node_name=contract.name,
+        node_version=ModelSemVer(
+            major=version.major, minor=version.minor, patch=version.patch
+        ),
+        contract_hash=content_hash,
+        contract_yaml=contract_yaml,
+        correlation_id=correlation_id,
+    )
+
+
 def build_registered_events(
     contracts: Iterable[ModelDiscoveredContract], correlation_id: UUID
 ) -> tuple[ModelContractRegisteredEvent, ...]:
     """One registration event per readable contract; an unreadable one is logged and skipped."""
-    events: list[ModelContractRegisteredEvent] = []
-    for contract in contracts:
-        try:
-            contract_yaml = contract.contract_path.read_text(encoding="utf-8")
-            content_hash = contract.contract_content_hash or contract_content_hash(
-                contract.contract_path, correlation_id=correlation_id
-            )
-        except (OSError, UnicodeDecodeError, ContractContentHashError) as exc:
-            logger.warning(
-                "Contract registration skipped for %s: %s (correlation_id=%s)",
-                contract.name,
-                type(exc).__name__,
-                correlation_id,
-            )
-            continue
-        version = contract.contract_version
-        events.append(
-            ModelContractRegisteredEvent(
-                node_name=contract.name,
-                node_version=ModelSemVer(
-                    major=version.major, minor=version.minor, patch=version.patch
-                ),
-                contract_hash=content_hash,
-                contract_yaml=contract_yaml,
-                correlation_id=correlation_id,
-            )
-        )
-    return tuple(events)
+    built = (build_registered_event(c, correlation_id) for c in contracts)
+    return tuple(event for event in built if event is not None)
+
+
+async def register_contracts_per_turn(
+    contracts: Iterable[ModelDiscoveredContract],
+    correlation_id: UUID,
+    router: ProtocolRegisterAnnounced,
+    topic: str,
+) -> None:
+    """Build and register one contract's event per event-loop turn (OMN-26316).
+
+    The kernel's boot pass read every contract file in one synchronous call: the
+    loop ran no task for 10.4 s on the 2026-12-09 dev roll (stack ``read_text <-
+    build_registered_events <- bootstrap``). ``yield_each`` hands the loop back
+    after each contract, so the longest hold is one file read.
+    """
+    async for contract in yield_each(contracts):
+        event = build_registered_event(contract, correlation_id)
+        if event is not None:
+            await router.register_announced(event, correlation_id, topic=topic)
 
 
 async def run_boot_step0(
@@ -600,11 +634,13 @@ __all__ = [
     "apply_announcement",
     "build_announcements",
     "build_catalog_direct",
+    "build_registered_event",
     "build_registered_events",
     "installed_file_reader",
     "local_announce_request",
     "read_contract_yaml",
     "read_package_inventory",
+    "register_contracts_per_turn",
     "run_boot_step0",
     "resolve_contract_path",
     "tier0_policy",
