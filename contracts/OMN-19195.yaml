@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-19195
+title: C12 probe, the customer-only exemption follows the shipped catalogue list
+summary: The c12 grader exempts the providers the shipped catalogue module generates from its own models.dev list, read from that list in code, besides the four it declares; a row that exempts itself stays RED.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn19195-exempt
+    statement: A catalogue growth the grader does not cover fails, and one the shipped list names passes.
+    acceptance:
+      - id: AC2
+        statement: 'AC2 — A PASS record grades PASS and each broken observation grades FAIL; an unreachable container never grades PASS. -- falsifier: the offline test module over recorded fixtures exits non-zero'
+evidence_requirements:
+  - kind: tests
+    description: Focused c12 probe tests, growth named by the shipped list passes and growth it does not name fails.
+    command: uv run --frozen pytest tests/ci/test_c12_provider_catalogue_probe_omn19195.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn19195-exempt-from-list
+    description: The c12 grader exempts a growth the shipped list names and fails a self-exempting row the list does not name.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_c12_provider_catalogue_probe_omn19195.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn19195-criteria-pins
+    description: 'The live criteria AC1 to AC4 of OMN-19195 are accepted here by hash: AC2 is declared verbatim and bound by the c12 probe tests; AC1, AC3 and AC4 were delivered by the merged producer and carry a pin and no binding here. AC5, which the ticket no longer carries, is retired.'
+    source: manual
+    ac_bindings:
+      - label: AC1
+        criterion_hash: 7ee4ea822ad1d458d28c99ecea1069b8d07f618264ab2db3f3cdee62e91d42e8
+        proposed_by: lane=q-drift6561-1515cx
+        accepted_by: lane=landing-L59353-128003
+        accepted_at: '2026-12-09T16:50:00Z'
+      - label: AC2
+        criterion_hash: abaa1272f35946dd6d4bde6add2b26d08bfb7d2bfd8331bb3881ba4fb669657b
+        proposed_by: lane=q-drift6561-1515cx
+        accepted_by: lane=landing-L59353-128003
+        accepted_at: '2026-12-09T16:50:00Z'
+      - label: AC3
+        criterion_hash: f9d39fc17e7c9937a5fa3af978878e9352c9f6ccfb22ec083c8ca21b88498d4d
+        proposed_by: lane=q-drift6561-1515cx
+        accepted_by: lane=landing-L59353-128003
+        accepted_at: '2026-12-09T16:50:00Z'
+      - label: AC4
+        criterion_hash: a7cc3ed3dc1d198217364370d8ac9904b841b65f8008e5f9cd992d2fcf5539e1
+        proposed_by: lane=q-drift6561-1515cx
+        accepted_by: lane=landing-L59353-128003
+        accepted_at: '2026-12-09T16:50:00Z'
+    supersedes_ac_binding:
+      - item: dod-omn19195-exempt-from-list
+        label: AC5
+        reason_kind: no_longer_applicable
+        reason: AC5 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries; it now binds AC2.
+        retired_by: q-drift6561-1515cx
+        retired_at: '2026-12-06T15:45:00Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn19195_criteria_pins.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

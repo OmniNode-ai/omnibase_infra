@@ -1,3 +1,15 @@
+## v0.38.99 (2026-12-09)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.99 by the scheduled release train.
+- 3 release-relevant commit(s) merged since v0.38.98.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.98
+- : the overlay store clone a dev job mounts follows origin/main (#6608)
+- : gateway store compose wrapper imports as a package member (#6610)
+- chore: advance the omnimarket contract pin to cf08ddcc0d10 (#6607)
+
 ## v0.38.98 (2026-12-09)
 
 ### Release

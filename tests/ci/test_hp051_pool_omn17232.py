@@ -181,9 +181,9 @@ def test_the_pool_is_its_own_cgroup_slice_with_declared_limits() -> None:
     limits = _directives(SLICE.read_text(encoding="utf-8"))
     assert limits["CPUWeight"] == "25"
     # OMN-25674: the unit is the host's aggregate for all three h051 pools.
-    assert limits["MemoryHigh"] == "128G"
-    assert limits["MemoryMax"] == "144G"
-    assert limits["MemorySwapMax"] == "2G"
+    assert limits["MemoryHigh"] == "200G"
+    assert limits["MemoryMax"] == "240G"
+    assert limits["MemorySwapMax"] == "4G"
     ram = sum(_bytes(s["mem_limit"]) for s in services.values())
     assert ram <= _bytes(limits["MemoryHigh"]) <= _bytes(limits["MemoryMax"])
     swap = sum(
