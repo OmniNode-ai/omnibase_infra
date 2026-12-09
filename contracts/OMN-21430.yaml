@@ -3,6 +3,7 @@ ticket_id: OMN-21430
 title: "The dev bus on three brokers: compose, design and scratch proof"
 summary: >-
   Part of OMN-21430. Adds docker/docker-compose.dev-bus-ha.yml (one member of a three-broker Redpanda cluster per host), the member list docker/redpanda/dev-bus-ha/hosts.tsv (h201, h202, h200), one env example per member, a .bootstrap.yaml with default_topic_replications 3 and internal_topic_replication_factor 3, the design with its cutover order and rollback (the internal planning note 2026-10-26-dev-bus-three-brokers, not kept in this repository), and a scratch proof script (tests/lab/dev_bus_ha/scratch_three_broker_proof.sh) with its recorded run. The recorded run used three throwaway v24.3.18 brokers on one Docker host (h200), not three hosts. The live dev bus is not cut over by this change: it is still one broker on h201, so AC1 and AC2 are not met by this change. The bindings below cover the committed design and the scratch run only; the live cutover is a later change under this ticket, and the ticket stays open.
+delivers: [AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -19,6 +20,12 @@ requirements:
       - id: AC2
         statement: |-
           AC2: stopping one broker leaves a GitHub write answered -- falsifier: the lab receipt shows the write failing with one broker stopped
+  - id: req-omn21430-dev-broker-fixed-image-and-shards
+    statement: "The dev broker runs the fixed v25.3.18 image and the 4 shards the broker-load bar asks for 3603 partitions, at every dev site."
+    acceptance:
+      - id: AC3
+        statement: |-
+          AC3: the dev broker image is v25.3.18 and its --smp is 4 in docker-compose.infra.yml, docker-compose.dev-lane.yml and the catalog service -- falsifier: uv run --frozen pytest tests/unit/docker/test_dev_broker_smp_omn21430.py tests/unit/docker/test_dev_broker_image_pin_omn17427.py -q fails
 evidence_requirements:
   - kind: tests
     description: "The compose, member list, bootstrap config and recorded scratch proof hold the properties the design rests on."
@@ -62,10 +69,10 @@ dod_evidence:
       - AC1
   - id: dod-omn21430-dev-broker-fixed-image-and-shards
     description: >-
-      The dev broker image is the fixed v25.3.18 at every dev site and its --smp is the 4 shards the broker-load bar (1000 partitions per shard) asks for 3603 partitions, in docker-compose.infra.yml, docker-compose.dev-lane.yml and the catalog service. Reads committed files; the live move happens through the deploy agent after merge. It binds no criterion: AC1 and AC2 need the three-broker cutover.
+      The dev broker image is the fixed v25.3.18 at every dev site and its --smp is the 4 shards the broker-load bar (1000 partitions per shard) asks for 3603 partitions, in docker-compose.infra.yml, docker-compose.dev-lane.yml and the catalog service. Reads committed files; the live move happens through the deploy agent after merge. It binds AC3 only: AC1 and AC2 need the three-broker cutover.
     source: manual
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/docker/test_dev_broker_smp_omn21430.py tests/unit/docker/test_dev_broker_image_pin_omn17427.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac: []
+    binds_ac: [AC3]
