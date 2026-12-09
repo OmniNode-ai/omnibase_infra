@@ -285,8 +285,6 @@ requirements:
     statement: The hostile review thread gate accepts a fixed-in sha that a rebase rewrote when a commit in the PR carries the same patch, and still refuses a sha that is not in the PR.
   - id: req-omn17427-placement-epoch-guard-binding
     statement: The relocated placement epoch guard has an explicit handler binding in its COMPUTE contract.
-  - id: req-omn17427-ledger-reply-consumer-no-group
-    statement: The work-ledger query client starts its reply consumer with no consumer group, so a call no longer waits out the broker's initial rebalance delay.
 evidence_requirements:
   - kind: tests
     description: The check_dev_broker function is extracted from the deployed reporter and driven through its inspect and clock seams with the measured 2026-10-23 incident line; nothing reaches Docker or the host.
@@ -3054,14 +3052,6 @@ dod_evidence:
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/handlers/test_handlers_dir_declares_effect_archetype_omn17427.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC174272706101]
-  - id: dod-omn17427-ledger-reply-consumer-no-group
-    description: Drives KafkaTransport with group=None against a fake consumer and checks the work-ledger query client's consumer group assertion. The groupless test file is new, so the check fails at the merge base. Needs no broker or credentials.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/event_bus/test_kafka_transport_groupless_omn17427.py tests/unit/cli/test_work_ledger_query_client_omn20740.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac: [AC174272710101]
   - id: dod-omn17427-criteria-reaccept
     description: "Retires the bindings of criteria the live ticket no longer carries; the check is the one of dod-omn17427-scm-pr-create-acl-whole"
     source: manual
@@ -4922,11 +4912,5 @@ dod_evidence:
         label: "AC174272706101"
         reason_kind: "no_longer_applicable"
         reason: "The live ticket no longer carries AC174272706101 and nothing on it replaces it; the item stays and still runs."
-        retired_by: "q-reacc6593-1010c"
-        retired_at: "2026-12-09T10:11:59Z"
-      - item: "dod-omn17427-ledger-reply-consumer-no-group"
-        label: "AC174272710101"
-        reason_kind: "no_longer_applicable"
-        reason: "The live ticket no longer carries AC174272710101 and nothing on it replaces it; the item stays and still runs."
         retired_by: "q-reacc6593-1010c"
         retired_at: "2026-12-09T10:11:59Z"
