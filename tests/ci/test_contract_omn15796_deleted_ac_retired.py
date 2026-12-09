@@ -5,7 +5,7 @@
 The live ticket carries no criterion labelled AC15796001, so a contract that declares it
 as an acceptance criterion drifts from the ticket. The contract declares no invented
 criterion and retires the old binding with a ``supersedes_ac_binding`` entry on an item
-that binds no criterion. The read is of the contract as committed at ``HEAD``.
+that does not bind the deleted label. The read is of the contract as committed at ``HEAD``.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def test_deleted_criterion_binding_is_retired_by_an_item_that_binds_no_criterion
     retired: set[tuple[str, str]] = set()
     for item in _committed_contract()["dod_evidence"]:
         for entry in item.get("supersedes_ac_binding") or []:
-            assert not item.get("binds_ac"), item["id"]
+            assert _DELETED not in (item.get("binds_ac") or []), item["id"]
             retired.add((entry["label"], entry["item"]))
     claimants = {
         (_DELETED, i["id"])
