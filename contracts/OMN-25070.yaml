@@ -19,6 +19,9 @@ requirements:
     statement: The developer wrapper scripts/onex runs omnibase-core's CLI module with the dispatch venv's own interpreter, never a bin/onex launcher.
   - id: req-omn25070-infra-core-pin-04791
     statement: omnibase_infra pins omnibase-core 0.47.91 (tag dev-20261208172827-e5ce777be567), so omnimarket can lock the core that onex 0.0.4's uninstall needs without locking a newer core than the infra commit it pins.
+    acceptance:
+      - id: AC34
+        statement: "AC34 (this repository's core-pin part): omnibase_infra pins omnibase-core 0.47.91, the core release that makes uninstall a customer command (omnibase_core#2431), so omnimarket can lock it for onex uninstall -- falsifier: the pin tests and the locked omnibase-core version check fail at the merge base, which locks 0.47.90"
 evidence_requirements:
   - kind: tests
     description: The tests that pin each caller's command text, and the compose render probe.
@@ -78,6 +81,7 @@ dod_evidence:
   - id: dod-omn25070-infra-core-pin-04791
     description: The pin tests hold pyproject, uv.lock, the workflow callers and every pre-commit rev to the 0.47.91 tag, and the locked environment resolves omnibase-core 0.47.91. Fails on dev, where uv.lock locks 0.47.90.
     source: manual
+    binds_ac: [AC34]
     checks:
       - check_type: command
         check_value: uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py tests/ci/test_imperative_guard_pin_repaired_omn23544.py -q --no-cov && uv run --frozen python -c "import importlib.metadata as m, sys; sys.exit(m.version('omnibase-core') != '0.47.91')"
