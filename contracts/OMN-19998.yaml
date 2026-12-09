@@ -5,7 +5,16 @@ summary: The completed-run scan skips job reads for runs whose conclusion is suc
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+delivers:
+  - AC1999801
+  - AC1999802
+  - AC1999804
 requirements:
+  - id: req-omn19998-overdue-job-built-sha
+    statement: The overdue dev merge build decision must read the sha a dev job built from the job record's own git_sha when the record has no lineage, so a build of an older head never holds a later merge's request for the coalesce hour.
+    acceptance:
+      - id: AC1999804
+        statement: 'AC1999804: a dev job record with lineage null and a full-sha git_sha reads that sha as its built sha, so a build of an older head no longer coalesces a merge it lacks; a record with no sha stays unread and a lineage ref still wins -- falsifier: uv run pytest tests/unit/handlers/test_overdue_job_built_sha_from_git_sha_omn19998.py -q -n 0 --no-cov fails on the merge base'
   - id: req-omn19998-pool-bus-hosts
     statement: The pre-PR pool driver must take a lab host read off the bus as an isolated member (--bus-host NAME=TARGET), never over a pool-table entry for the same machine, and must move an isolated slot whose ports a neighbour holds to the first free block of slot.port_offsets.
   - id: req-omn19998-pool-prove-clone-root
@@ -2058,6 +2067,18 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1999802
+  - id: dod-omn19998-overdue-job-built-sha
+    description: The overdue decision reads a lineage-less dev job's built sha from the record's git_sha; the 2026-12-09 job 32ae3c81 shape (lineage null, build of b5c84ce) no longer coalesces the merges it lacks. The test fails on the merge base, where the reader returns an empty built sha and the decision is WAIT coalesced; a record with no sha stays unread and a lineage ref still wins.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_overdue_job_built_sha_from_git_sha_omn19998.py -q -n 0 --no-cov
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/handlers/test_overdue_job_built_sha_from_job_file_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1999804
   - id: dod-omn19998-store-follows-main
     description: A dev job brings the overlay store clone onto origin/main, keeps a settings edit made in place, never discards a local commit and refuses the job past the declared age bound; seven of the ten tests fail on the merge base, whose overlay revision module never refreshes the clone.
     source: manual
