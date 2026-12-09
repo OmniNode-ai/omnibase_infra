@@ -53,6 +53,7 @@ def test_declaration_is_the_ticketed_command_and_bound() -> None:
     assert DECLARED == {
         "argv": ["ledger", "query", "--query", "rows", "--limit", "1"],
         "timeout_s": 30,
+        "attempts": 3,
     }
 
 
@@ -79,7 +80,33 @@ def test_a_ledger_that_does_not_answer_in_time_fails_the_roll_and_restores(
     assert all("boot-good" in s["image"] for s in recovered["services"].values()), (
         "the previous image is kept"
     )
-    assert len(_ledger_commands(docker)) == 1, "recovery is not asked for the proof"
+    assert len(_ledger_commands(docker)) == DECLARED["attempts"], (
+        "every declared attempt is spent, and recovery is not asked for the proof"
+    )
+
+
+def test_a_timeout_is_retried_and_a_later_answer_keeps_the_roll(
+    tmp_path: Path, docker: dict, caplog: pytest.LogCaptureFixture
+) -> None:
+    guard, mark_failed = _roll(tmp_path)
+    timeout = subprocess.TimeoutExpired(cmd="onex", timeout=DECLARED["timeout_s"])
+    docker["ledger_raises"] = [timeout, timeout]
+    with caplog.at_level("INFO"):
+        with guard.protect(JOB, COMMIT, mark_failed):
+            pass
+    mark_failed.assert_not_called()
+    assert len(_ledger_commands(docker)) == 3
+    assert "work ledger proof answered in" in caplog.text
+    assert "on attempt 3 of 3" in caplog.text
+
+
+def test_a_non_timeout_failure_is_not_retried(tmp_path: Path, docker: dict) -> None:
+    guard, mark_failed = _roll(tmp_path)
+    docker["ledger"], docker["ledger_exit"] = "", 1
+    with pytest.raises(boot_guard_tests.guard_mod.DevBootRecoveryError):
+        with guard.protect(JOB, COMMIT, mark_failed):
+            pass
+    assert len(_ledger_commands(docker)) == 1
 
 
 def test_a_ledger_that_answers_keeps_the_roll_and_runs_the_declared_command(
@@ -143,6 +170,7 @@ def test_the_command_and_bound_come_from_the_declaration_not_the_guard(
                 "post_roll_proof": {
                     "argv": ["ledger", "query", "--query", "holds"],
                     "timeout_s": 3,
+                    "attempts": 1,
                 }
             }
         )

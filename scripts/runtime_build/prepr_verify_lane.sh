@@ -639,10 +639,7 @@ PREPR_SCRUBBED_CREDENTIAL_VARS=(
     LLM_GLM_API_KEY
     LOCAL_LLM_SHARED_SECRET
 )
-for _cred in "${PREPR_SCRUBBED_CREDENTIAL_VARS[@]}"; do
-    unset "${_cred}"
-done
-unset _cred
+unset "${PREPR_SCRUBBED_CREDENTIAL_VARS[@]}"
 
 OMNIBASE_OPERATOR_ENV_FILE="${OMNIBASE_OPERATOR_ENV_FILE:-${HOME}/.omnibase/.env}"
 if [[ ! -r "${OMNIBASE_OPERATOR_ENV_FILE}" ]]; then
@@ -663,6 +660,11 @@ fi
 # shellcheck disable=SC1090
 source "${OMNIBASE_OPERATOR_ENV_FILE}"
 set +a
+# OMN-24239: the /mcp mount's allow-lists, which the runtime anchor requires, come from the
+# settings store over the operator env file, read with the host identity that file holds.
+_store_env="$("${PY}" "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py" --folder /shared/env --timeout-seconds 10 "${OMNIBASE_OPERATOR_ENV_FILE}" ONEX_MCP_ALLOWED_HOSTS ONEX_MCP_ALLOWED_ORIGINS)" \
+    || fail "${EXIT_USAGE}" "the settings store did not answer for the /mcp mount's allow-lists (see HOST_STORE_ENV_FAILED above)."
+eval "${_store_env}"; unset _store_env
 
 # -----------------------------------------------------------------------------
 # 6b. THE SLOT'S DATABASES AND PRINCIPALS (OMN-18892).
@@ -839,12 +841,15 @@ fi
 # OMN-22863: the runtime image installs no omnimarket (OMN-21279), so a slot built from
 # the infra target alone names no container that runs it and an omnimarket proof can never
 # read its identity. With --composed-omnimarket, omnimarket's Dockerfile.runtime is built
-# over the slot's runtime image from a git archive of the worktree's HEAD (a working tree
+# over the slot's infra-only image (dev-lane-infra-runtime-image; the service images already
+# hold the staged dev omnimarket in /opt/omnimarket, and COPY merged the head's src over it,
+# so every file the head deleted stayed installed: OMN-26715, 92 stale modules on #7236) from
+# a git archive of the worktree's HEAD (a working tree
 # cannot reach the build, as with the siblings above) and tagged as the image of every slot
 # service, so the `up --no-build` below starts every service on it. The project label lets
 # the teardown's image listing find and remove it with the slot.
 if [[ -n "${COMPOSED_OMNIMARKET}" ]]; then
-    git -C "${COMPOSED_OMNIMARKET}" archive --format=tar HEAD | docker build -f Dockerfile.runtime --build-arg "INFRA_RUNTIME_IMAGE=${COMPOSE_PROJECT}-omninode-runtime:latest" --build-arg "OMNIMARKET_VCS_REF=$(git -C "${COMPOSED_OMNIMARKET}" rev-parse HEAD)" --label "com.docker.compose.project=${COMPOSE_PROJECT}" -t "${COMPOSE_PROJECT}-omnimarket-runtime:latest" - || fail "${EXIT_BUILD_FAILED}" "the composed omnimarket image did not build."
+    git -C "${COMPOSED_OMNIMARKET}" archive --format=tar HEAD | docker build -f Dockerfile.runtime --build-arg "INFRA_RUNTIME_IMAGE=${COMPOSE_PROJECT}-dev-lane-infra-runtime-image:latest" --build-arg "OMNIMARKET_VCS_REF=$(git -C "${COMPOSED_OMNIMARKET}" rev-parse HEAD)" --label "com.docker.compose.project=${COMPOSE_PROJECT}" -t "${COMPOSE_PROJECT}-omnimarket-runtime:latest" - || fail "${EXIT_BUILD_FAILED}" "the composed omnimarket image did not build."
     for svc in "${SLOT_BUILD_SERVICES[@]}"; do docker image inspect "${COMPOSE_PROJECT}-${svc}:latest" >/dev/null || fail "${EXIT_BUILD_FAILED}" "slot service ${svc} has no built image for the composed one to replace."; docker tag "${COMPOSE_PROJECT}-omnimarket-runtime:latest" "${COMPOSE_PROJECT}-${svc}:latest" || fail "${EXIT_BUILD_FAILED}" "could not tag the composed image for ${svc}."; done
 fi
 pool_build_lock_release

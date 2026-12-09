@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: MIT
 """Request to run the C16 receipt-identity check (OMN-26963)."""
 
+from functools import partial
+
 from pydantic import BaseModel, ConfigDict, Field
+
+from omnibase_infra.handlers._canary_gateway_setting import declared_gateway_url
 
 
 class ModelC16ReceiptIdentityRequest(BaseModel):
@@ -17,7 +21,12 @@ class ModelC16ReceiptIdentityRequest(BaseModel):
 
     probe_script: str = "scripts/ci/c16_receipt_identity_probe.py"
     replay_path: str = ""
-    base_url: str = ""
+    # Bound from the node contract's gateway setting; empty when the store sets none.
+    base_url: str = Field(
+        default_factory=partial(
+            declared_gateway_url, "node_c16_receipt_identity_effect"
+        )
+    )
     credential_ref: str = ""
     terminal_topic: str = ""
     runner_identity: str = ""

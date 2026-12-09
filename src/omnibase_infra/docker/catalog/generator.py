@@ -34,6 +34,7 @@ from omnibase_infra.docker.catalog.validator_host_ports import (
     find_duplicate_host_ports,
 )
 from omnibase_infra.errors import ProtocolConfigurationError
+from omnibase_infra.models.docker.model_published_port import ModelPublishedPort
 from omnibase_infra.models.docker.model_rendered_bundle import ModelRenderedBundle
 
 _RUNTIME_IMAGE_BUILD_SERVICE = "omninode-runtime"
@@ -201,6 +202,7 @@ def generate_compose(
 ) -> dict[str, object]:
     """Generate a docker-compose dict from a resolved stack."""
     configured_environment = environment or {}
+    offset = ModelPublishedPort.offset(configured_environment)  # OMN-19998
     project = resolved.project
     services: dict[str, dict[str, object]] = {}
     all_volumes: set[str] = set()
@@ -283,11 +285,7 @@ def generate_compose(
         # address (OMN-19972); without one, the historical form binds all
         # interfaces.
         if manifest.ports:
-            external = resolved.port_overrides.get(name, manifest.ports.external)
-            port = f"{external}:{manifest.ports.internal}"
-            if resolved.publish_host:
-                port = f"{resolved.publish_host}:{port}"
-            svc["ports"] = [port]
+            svc["ports"] = [ModelPublishedPort.of(name, manifest, resolved, offset)]
 
         # Volumes
         volumes = list(manifest.volumes)

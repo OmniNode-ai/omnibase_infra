@@ -76,6 +76,7 @@ from deploy_agent.coalesce import (
     ModelCoalescePlan,
     ModelQueuedCommand,
     ModelSupersession,
+    entry,
     plan_coalesce,
 )
 from deploy_agent.events import (
@@ -102,7 +103,12 @@ from deploy_agent.lineage_fence import (
     is_workspace_rebuild,
 )
 from deploy_agent.load_gate import EnumLoadGateVerdict, LoadGate
-from deploy_agent.queue_depth import LagSampler, ModelControlTopicLag
+from deploy_agent.queue_depth import (
+    LagSampler,
+    ModelControlTopicLag,
+    load_jobs,
+    mean_service_time,
+)
 from deploy_agent.ref_fence import decide_merged_ref
 from deploy_agent.routing import (
     ROUTED_LANES,
@@ -159,6 +165,9 @@ SelfUpdateHook = Callable[[Callable[[], None]], None]
 # retry loop owes the event either way. Losing the coalescing decision because
 # a broker was briefly away would be the worse trade.
 SupersededHook = Callable[[ModelSupersession], None]
+
+#: OMN-26369: told of a command left waiting: the command, its place, its earliest start.
+QueuedBehindHook = Callable[[ModelRebuildRequested, int, datetime | None], None]
 
 # OMN-17079. The consumer decides six of the eight rejection reasons and, before this
 # hook, expressed each as a bare string returned to a caller that only logged it -- so
@@ -260,6 +269,7 @@ class DeployConsumer:
     #: AttributeError from the middle of a refusal, which would turn a handled
     #: rejection into an unhandled exception on the poll loop.
     on_rejected: RejectedHook | None = None
+    on_queued_behind: QueuedBehindHook | None = None
     #: OMN-19270, on the same terms again: a consumer built without a reader
     #: runs no lineage fence, which is the pre-change behaviour.
     running_build: RunningBuildReader | None = None
@@ -300,6 +310,7 @@ class DeployConsumer:
         ancestry_resolver: AncestryResolver | None = None,
         on_superseded: SupersededHook | None = None,
         on_rejected: RejectedHook | None = None,
+        on_queued_behind: QueuedBehindHook | None = None,
         running_build: RunningBuildReader | None = None,
         ref_resolver: RefResolver | None = None,
         tracking_ref: str | None = None,
@@ -353,6 +364,7 @@ class DeployConsumer:
         self.ancestry_resolver = ancestry_resolver
         self.on_superseded = on_superseded
         self.on_rejected = on_rejected
+        self.on_queued_behind = on_queued_behind
         # OMN-19270. The lineage fence reads the running build through this
         # reader and compares infra refs through ``ancestry_resolver``; it runs
         # only when both are present. Without a ref resolver a symbolic ref
@@ -775,8 +787,8 @@ class DeployConsumer:
         # self-update boundary, the accept, the commit and the returned
         # command -- is about the RUNNER, which is this message only when
         # nothing was folded.
-        runner_cmd, runner_msg, superseded_ids, runner_lineage = self._coalesce(
-            cmd, msg, lookahead, lineage
+        runner_cmd, runner_msg, superseded_ids, runner_lineage, last_msg = (
+            self._coalesce(cmd, msg, lookahead, lineage)
         )
 
         # Step 7: Self-update boundary (OMN-16442). This is the last point at
@@ -839,7 +851,7 @@ class DeployConsumer:
         # deployed (job 7b970ab9, 2026-09-30). The job runs instead. The
         # uncommitted record is redelivered after the group rejoin and is then
         # refused as the duplicate it really is.
-        commit_error = self._commit_through(runner_msg, replay_from=replay_from)
+        commit_error = self._commit_through(last_msg, replay_from=replay_from)
         if commit_error is not None:
             logger.error(
                 "Accepted command %s but its offset commit was refused, "
@@ -985,7 +997,9 @@ class DeployConsumer:
         msg: Any,
         lookahead: list[Any] | None,
         head_lineage: ModelLineageDecision | None,
-    ) -> tuple[ModelRebuildRequested, Any, list[UUID], ModelLineageDecision | None]:
+    ) -> tuple[
+        ModelRebuildRequested, Any, list[UUID], ModelLineageDecision | None, Any
+    ]:
         # Decide which of the fetched batch runs; record the ones it replaces.
         #
         # Returns the command to run, its Kafka record, the correlation ids it
@@ -995,8 +1009,8 @@ class DeployConsumer:
         # behaviour, reached by the same code path rather than by a branch
         # around it.
         unchanged: tuple[
-            ModelRebuildRequested, Any, list[UUID], ModelLineageDecision | None
-        ] = (cmd, msg, [], head_lineage)
+            ModelRebuildRequested, Any, list[UUID], ModelLineageDecision | None, Any
+        ] = (cmd, msg, [], head_lineage, msg)
         if self.ancestry_resolver is None or not lookahead:
             return unchanged
 
@@ -1027,13 +1041,23 @@ class DeployConsumer:
             )
             messages_by_offset[candidate.offset] = candidate
 
+        now = datetime.now(UTC)
         plan = plan_coalesce(
             queued,
             contains=self.ancestry_resolver,
             supersede_lanes=self.supersede_lanes,
+            now=now,
         )
+        # OMN-26369. A build resolves its siblings at job start, so what queues behind the runner
+        # and is already in that build needs no build of its own.
+        tail = [q for q in queued if q.offset > plan.runner.offset]
+        carried = entry["carried_tail"](
+            ModelSupersession, plan.runner, tail, self.ancestry_resolver, now
+        )
+        plan = plan.model_copy(update={"superseded": (*plan.superseded, *carried)})
         logger.info("%s", plan.journal_line())
         if not plan.superseded:
+            self._announce_queued_behind(tail, now)
             return unchanged
 
         runner_msg = messages_by_offset[plan.runner.offset]
@@ -1055,57 +1079,25 @@ class DeployConsumer:
                     plan.runner.command.correlation_id,
                     runner_lineage.journal_line(),
                 )
+                self._announce_queued_behind(queued[1:], now)
                 return unchanged
 
+        self._announce_queued_behind(tail[len(carried) :], now)
+        newest = max(s.superseded.offset for s in plan.superseded)
         return (
             plan.runner.command,
             runner_msg,
-            self._record_supersessions(plan, messages_by_offset),
+            entry["record_supersessions"](self, plan, messages_by_offset),
             runner_lineage,
+            messages_by_offset[max(plan.runner.offset, newest)],
         )
 
-    def _record_supersessions(
-        self, plan: ModelCoalescePlan, messages_by_offset: dict[int, Any]
-    ) -> list[UUID]:
-        """Write each superseded command's terminal record, then announce it.
-
-        Record first, announce second, and never the reverse: the durable
-        record is what makes the supersession survive a broker outage or a
-        crash, and it carries ``result_publish_pending`` so the agent's own
-        retry loop owes the event even if the hook below never fires.
-        """
-        ids: list[UUID] = []
-        for supersession in plan.superseded:
-            superseded_cmd = supersession.superseded.command
-            record_msg = messages_by_offset[supersession.superseded.offset]
-            self.job_store.record_superseded(
-                correlation_id=superseded_cmd.correlation_id,
-                command=self._command_payload(record_msg),
-                superseded_by_sha=supersession.superseded_by_sha,
-                superseded_by_correlation_id=supersession.superseded_by_correlation_id,
-                reason=supersession.reason,
-            )
-            logger.info(
-                "coalesce: %s (ref=%s) superseded by %s (ref=%s)",
-                superseded_cmd.correlation_id,
-                superseded_cmd.git_ref,
-                supersession.superseded_by_correlation_id,
-                supersession.superseded_by_sha,
-            )
-            if self.on_superseded is not None:
-                try:
-                    self.on_superseded(supersession)
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning(
-                        "coalesce: publishing the superseded event for %s "
-                        "failed (%s: %s); the durable record is written and "
-                        "the publish is still owed",
-                        superseded_cmd.correlation_id,
-                        type(exc).__name__,
-                        exc,
-                    )
-            ids.append(superseded_cmd.correlation_id)
-        return ids
+    def _announce_queued_behind(
+        self, remaining: list[ModelQueuedCommand], now: datetime
+    ) -> None:
+        if self.on_queued_behind is not None and remaining:
+            mean, _ = mean_service_time(load_jobs(self.job_store))
+            entry["announce_queued_behind"](self.on_queued_behind, remaining, now, mean)
 
     def _decode_for_lookahead(self, msg: Any) -> ModelRebuildRequested | None:
         """Read a queued record without consuming it, or return ``None``.

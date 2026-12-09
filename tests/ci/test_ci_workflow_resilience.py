@@ -1355,35 +1355,23 @@ SHARED_ENV_PARITY_WORKFLOW = (
 RUNNER_ROUTING_POLICY = REPO_ROOT / "config" / "runner_routing_policy.yaml"
 
 
-def test_shared_env_parity_gate_covers_both_runner_classes() -> None:
-    """OMN-16555: the shared-env branch must be exercised on hosted AND fleet.
+def test_shared_env_parity_gate_covers_hosted_runner_class() -> None:
+    """OMN-16555: the shared-env branch must be exercised on a hosted runner.
 
-    The defect was invisible for as long as it was because shared-env mode was
-    only ever run on the self-hosted fleet. A gate that runs on one class only
-    would leave that hole open.
+    OMN-26942 removed the self-hosted fleet half: the public runner placement
+    check refuses a self-hosted label in this public repository.
     """
     workflow = _load_yaml(SHARED_ENV_PARITY_WORKFLOW)
     jobs = workflow["jobs"]
 
-    # BOTH halves pin literal runner labels rather than the var-driven
-    # OMNI_RUNNER_SELECTOR_V1 expression. A parity gate whose runner classes are
-    # decided by repo variables is not a parity gate: OMN-16682 retargeted
-    # OMNI_TRUSTED_CI_RUNS_ON_JSON to ["ubuntu-latest"] on 2026-08-26, which
-    # would have collapsed both halves onto hosted while still reading green.
+    # The hosted job pins a literal runner label rather than the var-driven
+    # OMNI_RUNNER_SELECTOR_V1 expression, and no fleet job remains.
     assert jobs["hosted"]["runs-on"] == "ubuntu-latest"
-    assert jobs["self-hosted-fleet"]["runs-on"] == ["self-hosted", "omnibase-ci"]
+    assert "self-hosted-fleet" not in jobs
 
-    # Pinning fleet labels is only safe because fork PRs never reach that job;
-    # untrusted code must never be routed onto a self-hosted runner.
-    fleet_if = jobs["self-hosted-fleet"]["if"]
-    assert "head.repo.full_name == github.repository" in fleet_if
-
-    # Both jobs must assert their own runner class before trusting the result:
+    # The job must assert its own runner class before trusting the result:
     # a green conclusion is not evidence of where the job ran.
-    for job_name, expected_class in (
-        ("hosted", "github-hosted"),
-        ("self-hosted-fleet", "self-hosted"),
-    ):
+    for job_name, expected_class in (("hosted", "github-hosted"),):
         assertion_steps = [
             step
             for step in jobs[job_name]["steps"]
@@ -1395,9 +1383,9 @@ def test_shared_env_parity_gate_covers_both_runner_classes() -> None:
             f"{expected_class!r} (OMN-16555 evidence rule)"
         )
 
-    # Both jobs must actually enter the shared-env branch, and both must prove
-    # the resulting environment is usable rather than merely exiting zero.
-    for job_name in ("hosted", "self-hosted-fleet"):
+    # The job must actually enter the shared-env branch and prove the resulting
+    # environment is usable rather than merely exiting zero.
+    for job_name in ("hosted",):
         setup_step = next(
             step
             for step in jobs[job_name]["steps"]
@@ -1444,7 +1432,7 @@ def test_shared_env_parity_hosted_job_is_routing_allowlisted() -> None:
 
 
 def test_shared_env_parity_jobs_carry_positive_controls() -> None:
-    """Each job must prove its runner class really has the shape it claims.
+    """The hosted job must prove its runner class really has the shape it claims.
 
     Without these, the hosted job could silently stop exercising the ephemeral
     bootstrap (if hosted images ever ship uv) and keep reporting green while
@@ -1455,10 +1443,3 @@ def test_shared_env_parity_jobs_carry_positive_controls() -> None:
     hosted_controls = "\n".join(step.get("run", "") for step in jobs["hosted"]["steps"])
     assert "uv is unexpectedly pre-installed" in hosted_controls
     assert "already exists on a fresh hosted VM" in hosted_controls
-
-    fleet_controls = "\n".join(
-        step.get("run", "") for step in jobs["self-hosted-fleet"]["steps"]
-    )
-    # The fleet's warm path depends on uv coming from the runner image; if it
-    # ever does not, that is corrupt runner state and must surface as such.
-    assert "uv is missing from a self-hosted runner" in fleet_controls

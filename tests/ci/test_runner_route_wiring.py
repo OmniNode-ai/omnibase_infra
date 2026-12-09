@@ -300,7 +300,8 @@ def test_the_probe_proves_both_wiring_shapes(consumer: str, producer: str) -> No
     """
     jobs = _workflow("runner-route-probe.yml")["jobs"]
     job = jobs[consumer]
-    assert job["runs-on"] == f"${{{{ fromJSON(needs.{producer}.outputs.labels) }}}}"
+    # OMN-26942: a public repository's consumer runs on the hosted label.
+    assert job["runs-on"] == "ubuntu-latest"
     assert job["needs"] == producer
 
 

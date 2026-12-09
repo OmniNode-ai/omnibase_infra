@@ -1,0 +1,13 @@
+{
+  "_provenance": {
+    "source": "python -m omnibase_core.validation.validator_public_runner_placement over the four workflow files at origin/dev 7011af731147fcd8c22748370122a992cc362db7",
+    "captured_utc": "2026-12-05T07:03:08+00:00"
+  },
+  "error_lines": [
+    "ERROR: .github/workflows/arm64-verify-runner-proof.yml:jobs.arm64-verify-proof: computed runs-on in public repository omnibase_infra (rule self_hosted_in_public)",
+    "ERROR: .github/workflows/arm64-verify-runner-proof.yml:jobs.legs: computed runs-on in public repository omnibase_infra (rule self_hosted_in_public)",
+    "ERROR: .github/workflows/runner-route-probe.yml:jobs.consume-inline: computed runs-on in public repository omnibase_infra (rule self_hosted_in_public)",
+    "ERROR: .github/workflows/runner-route-probe.yml:jobs.consume-reusable: computed runs-on in public repository omnibase_infra (rule self_hosted_in_public)",
+    "ERROR: .github/workflows/shared-env-runner-parity.yml:jobs.self-hosted-fleet: self_hosted_label runs-on in public repository omnibase_infra (rule self_hosted_in_public)"
+  ]
+}

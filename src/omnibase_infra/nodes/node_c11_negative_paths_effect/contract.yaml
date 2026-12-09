@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_c11_negative_paths_effect
+contract_name: node_c11_negative_paths_effect
+node_name: node_c11_negative_paths_effect
+node_type: EFFECT_GENERIC
+descriptor:
+  node_archetype: effect
+  # The gateway this check grades, read from the store; any machine resolves the same value.
+  gateway_url: "${env.CHAIN_CANARY_GATEWAY_URL}"
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: "OMN-26963: run the C11 negative-paths probe on the lab on a schedule and publish its verdict on the bus."
+input_model:
+  name: ModelC11NegativePathsRequest
+  module: omnibase_infra.models.model_c11_negative_paths_request
+  description: "The probe's own arguments: a replay file, or the tenant-bearing API URL, credential variable name and other-tenant slug."
+output_model:
+  name: ModelC11NegativePathsResult
+  module: omnibase_infra.models.model_c11_negative_paths_result
+  description: "Verdict pass, fail or could_not_run with the probe record; only pass is success."
+event_bus:
+  subscribe_topics: ["onex.cmd.platform.c11-negative-paths-check.v1"]
+  publish_topics: ["onex.evt.platform.c11-negative-paths-checked.v1"]
+terminal_event: "onex.evt.platform.c11-negative-paths-checked.v1"
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: c11_negative_paths.check
+      handler:
+        name: HandlerC11NegativePaths
+        module: omnibase_infra.handlers.handler_c11_negative_paths
+      event_model:
+        name: ModelC11NegativePathsRequest
+        module: omnibase_infra.models.model_c11_negative_paths_request
+      output_events: [ModelC11NegativePathsResult]
+dependencies:
+  - type: "environment"
+    name: "CHAIN_CANARY_GATEWAY_URL"
+    description: "Base URL of the gateway the check grades, from the configuration store; a request base_url overrides it."
+capabilities:
+  - name: c11_negative_paths.check
+    description: "Red when a malformed request is answered by auth, the wrong tenant is not refused, or a refusal code collapses into another."
+metadata:
+  ticket: OMN-26963
+  author: OmniNode Team
+  description: "Message-service form of the chain-canary C11 workflow; reuses scripts/ci/c11_negative_paths_probe.py."
+  tags: [effect, ci, delegation]

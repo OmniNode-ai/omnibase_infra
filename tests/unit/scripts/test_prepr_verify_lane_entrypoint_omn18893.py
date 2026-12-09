@@ -831,6 +831,24 @@ def test_the_slot_env_carries_every_variable_the_overlay_requires() -> None:
     )
 
 
+def test_every_slot_runtime_service_carries_the_mcp_allow_lists() -> None:
+    """OMN-26715: omnimarket's /mcp mount refuses to start with either list unset.
+
+    The slot runtime then answers /health 503 for its whole life, so every pool
+    proof with omnimarket in it failed its health probe. Every service that
+    takes the slot's DSN block must take the allow-lists too, and neither list
+    may be empty.
+    """
+    text = OVERLAY.read_text(encoding="utf-8")
+    merges = re.findall(r"!!merge <<: \[([^\]]*)\]", text)
+    slot_services = [m for m in merges if "*prepr_slot_db_env" in m]
+    assert slot_services, "the overlay merges the slot DSN block into no service"
+    missing = [m for m in slot_services if "*prepr_slot_mcp_env" not in m]
+    assert not missing, f"slot services without the /mcp allow-lists: {missing}"
+    for key in ("ONEX_MCP_ALLOWED_HOSTS", "ONEX_MCP_ALLOWED_ORIGINS"):
+        assert re.search(rf'^  {key}: "[^"]+"$', text, re.M), f"{key} is empty"
+
+
 def test_the_positive_control_still_carries_the_fields_it_controls() -> None:
     """Guard against the positive control being mutated into vacuity.
 
@@ -1505,3 +1523,18 @@ def test_entrypoint_stages_siblings_at_dev_tag_checks_every_pin_line_it_reads() 
     assert '-z "${extra}"' in loop
     assert "SIBLING_REPOS[*]" in loop
     assert loop.count("fail ") == 1
+
+
+def test_the_slot_allow_lists_come_from_the_settings_store() -> None:
+    """OMN-24239: the overlay interpolates both lists and the entrypoint reads them from the store.
+
+    Operator rulings 2026-12-08 move host settings into the settings store, so the
+    overlay holds no literal list; it adds only the slot's own runtime host.
+    """
+    text = OVERLAY.read_text(encoding="utf-8")
+    for key in ("ONEX_MCP_ALLOWED_HOSTS", "ONEX_MCP_ALLOWED_ORIGINS"):
+        assert re.search(rf'^  {key}: "\$\{{{key}:\?[^}}]+\}}', text, re.M), key
+    body = _entrypoint_code()
+    store_at = body.index("runtime_host_store_env.py")
+    assert body.index('source "${OMNIBASE_OPERATOR_ENV_FILE}"') < store_at
+    assert "ONEX_MCP_ALLOWED_HOSTS ONEX_MCP_ALLOWED_ORIGINS" in body[store_at:]

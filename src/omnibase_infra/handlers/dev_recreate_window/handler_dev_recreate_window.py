@@ -99,16 +99,16 @@ class HandlerDevRecreateWindow:
             )
         if request.requested_by.startswith(policy.released_requester_prefixes):
             # OMN-26703: a build the agent judged overdue skips the hour's start, never the
-            # hour: one recreate per window length from the last one.
-            window = timedelta(seconds=policy.window_seconds)
+            # declared gap: the least time between two recreates comes from the policy.
+            gap = timedelta(seconds=policy.released_gap_seconds())
             if (
                 request.last_recreate_at is not None
-                and now - request.last_recreate_at < window
+                and now - request.last_recreate_at < gap
             ):
                 return ModelDevRecreateDecision(
                     verdict=EnumDevRecreateVerdict.HOLD,
                     reason=EnumDevRecreateReason.WINDOW_SPENT,
-                    next_recreate_at=request.last_recreate_at + window,
+                    next_recreate_at=request.last_recreate_at + gap,
                 )
             return ModelDevRecreateDecision(
                 verdict=EnumDevRecreateVerdict.RECREATE,

@@ -354,24 +354,32 @@ def _without_agent_broker_declaration(
     ]
 
 
-def _prove_work_ledger_answers(execution: ModuleType) -> None:
+def _prove_work_ledger_answers(execution: ModuleType) -> float:
     """After a dev runtime recreate verified, prove one ledger read answers (OMN-25942).
 
     The command line and the bound are ``post_roll_proof`` in
     ``work_ledger_query_client.contract.yaml`` of the checkout the agent runs from;
     this module types neither. The read runs from the agent's own lab host and must
-    exit 0 inside the bound with one JSON object. Anything else fails the roll, which
-    ``protect`` turns into the previous image's restore.
+    exit 0 inside the bound with one JSON object. A read that times out is asked again,
+    up to the declared ``attempts``; the roll fails when every attempt times out, and at
+    once on any other failure. Returns the seconds the answering attempt took.
+    ``protect`` turns a failure into the previous image's restore.
     """
     contract = Path(execution.REPO_DIR) / WORK_LEDGER_CONTRACT
     declared = yaml.safe_load(contract.read_text(encoding="utf-8"))["post_roll_proof"]
-    argv, bound = declared["argv"], declared["timeout_s"]
+    argv, bound, attempts = (
+        declared["argv"],
+        declared["timeout_s"],
+        declared["attempts"],
+    )
     if not (
         isinstance(argv, list)
         and argv
         and all(isinstance(part, str) for part in argv)
         and isinstance(bound, int)
         and bound > 0
+        and isinstance(attempts, int)
+        and attempts > 0
     ):
         raise DevBootFailedError("work ledger proof declaration is malformed")
     command = [
@@ -380,17 +388,30 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
         "--timeout",
         str(bound),
     ]
-    try:
-        done = execution._run(
-            _without_agent_broker_declaration(command, execution.WORKSPACE_ROOT),
-            timeout=bound,
-        )
-    except execution.subprocess.TimeoutExpired as exc:
-        raise DevBootFailedError(f"work ledger: no answer within {bound}s") from exc
-    except OSError as exc:
-        raise DevBootFailedError(
-            f"work ledger: {argv[0]} could not start: {_safe(str(exc))}"
-        ) from exc
+    for attempt in range(1, attempts + 1):
+        started = time.monotonic()
+        try:
+            done = execution._run(
+                _without_agent_broker_declaration(command, execution.WORKSPACE_ROOT),
+                timeout=bound,
+            )
+            break
+        except execution.subprocess.TimeoutExpired as exc:
+            logger.warning(
+                "work ledger proof attempt %d of %d: no answer within %ds",
+                attempt,
+                attempts,
+                bound,
+            )
+            if attempt == attempts:
+                raise DevBootFailedError(
+                    f"work ledger: no answer within {bound}s on each of {attempts} attempts"
+                ) from exc
+        except OSError as exc:
+            raise DevBootFailedError(
+                f"work ledger: {argv[0]} could not start: {_safe(str(exc))}"
+            ) from exc
+    answered_s = time.monotonic() - started
     if done.returncode != 0:
         raise DevBootFailedError(
             f"work ledger: {argv[0]} exited {done.returncode}: "
@@ -402,6 +423,13 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
         answer = None
     if not isinstance(answer, dict):
         raise DevBootFailedError("work ledger: the answer is not one JSON object")
+    logger.info(
+        "work ledger proof answered in %.1fs on attempt %d of %d",
+        answered_s,
+        attempt,
+        attempts,
+    )
+    return answered_s
 
 
 def _safe(text: str) -> str:

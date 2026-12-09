@@ -2121,9 +2121,10 @@ def _compose_env(extra_env: Mapping[str, str] | None = None) -> dict[str, str]:
     env.update({**llm_env, "ONEX_PRODUCT_CLONE_ROOT": WORKSPACE_ROOT})
     if rendered_lane_overlay_dir is not None:
         env[LANE_OVERLAY_DIR_ENV] = rendered_lane_overlay_dir
-    if _ActiveDeployLane.lane == EnumRuntimeLane.STABILITY_TEST:
-        sasl = load_dev_boot_guard(_SASL_ENV_MODULE)
-        env.update(sasl.render_missing(sys.modules[__name__], env))
+    # OMN-24239: the lab lanes' declared settings, and a stability job's broker SASL
+    # passwords (OMN-24562), come from the settings store over the operator env file.
+    lane_store = load_dev_boot_guard("handlers.util_runtime_lane_store")
+    env.update(lane_store.deploy_store_env(sys.modules[__name__], env))
     # OMN-18073: refuse before compose interpolation writes a provably-mangled
     # value into every container this deploy creates. Deliberately AFTER the
     # re-read above, so a mangled value arriving from the store is refused on

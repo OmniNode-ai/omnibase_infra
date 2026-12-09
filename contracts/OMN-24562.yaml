@@ -156,6 +156,11 @@ requirements:
     acceptance:
       - id: AC41
         statement: 'AC41: the runner image gosu wrapper removes /usr/local/bin/onex when RUNNER_LABELS carries omnibase-verify and leaves it for every other pool -- falsifier: uv run --frozen pytest tests/ci/test_runner_verify_pool_onex_path_omn24562.py -q fails at the merge base'
+  - id: req-omn24562-apply-divergence-declines
+    statement: A projection writer that declines every event on purpose does not read as consumed-without-writing, so the runtime health stays off DEGRADED for it.
+    acceptance:
+      - id: AC42
+        statement: 'AC42: evaluate_projection_apply_flow does not list a projection whose consumed events were all reported refused by the writer, and still lists one whose consumed events were refused only in small part -- falsifier: uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py -q -k declined_on_purpose or unexplained_loss'
 evidence_requirements:
   - kind: tests
     description: The alarm row tests and the job reading tests.
@@ -549,4 +554,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_verify_pool_onex_path_omn24562.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac42-apply-divergence-declines
+    description: 'AC42: a writer that declines every event by design is HEALTHY on projection_apply_divergence; declines that cover only a few events leave the projection DEGRADED. The declined case fails on the merge base.'
+    source: manual
+    binds_ac:
+      - AC42
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py tests/integration/test_projection_apply_flow_wiring_seam_omn18910.py -q -p no:randomly --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra

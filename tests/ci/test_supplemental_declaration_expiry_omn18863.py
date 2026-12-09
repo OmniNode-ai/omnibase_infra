@@ -129,6 +129,14 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "lab_alerts": "omnimarket OMN-26663 (node_projection_lab_alerts)",
     "lane_work_workflow": "omnimarket OMN-26708 (node_projection_lane_work)",
     "savings_priced_models": "omnimarket OMN-26444 (node_projection_metering_summary)",
+    **dict.fromkeys(
+        (
+            "ticket_hand_edit_written",
+            "ticket_hand_edit_cursor",
+            "ticket_hand_edit_open_findings",
+        ),
+        "omnimarket OMN-23776 (node_ticket_hand_edit_alarm_effect)",
+    ),
 }
 
 _SKIP_REASON = (

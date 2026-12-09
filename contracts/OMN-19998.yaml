@@ -5,7 +5,20 @@ summary: The completed-run scan skips job reads for runs whose conclusion is suc
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+delivers:
+  - AC1999801
+  - AC1999802
 requirements:
+  - id: req-omn19998-pool-bus-hosts
+    statement: The pre-PR pool driver must take a lab host read off the bus as an isolated member (--bus-host NAME=TARGET), never over a pool-table entry for the same machine, and must move an isolated slot whose ports a neighbour holds to the first free block of slot.port_offsets.
+    acceptance:
+      - id: AC1999802
+        statement: 'AC1999802: --bus-host adds an isolated member unless the pool table names the machine; a member with a listener on a slot port is FREE on the first free port block with every published port moved by the offset, and BUSY when no block is free -- falsifier: uv run pytest tests/unit/scripts/test_prepr_pool_bus_hosts_omn19998.py -q -n 0 --no-cov fails on the merge base, whose driver has no --bus-host'
+  - id: req-omn19998-pool-prove-clone-root
+    statement: The pre-PR pool prover must pass ONEX_PRODUCT_CLONE_ROOT to the slot build so compose interpolation of the dev-lane file succeeds.
+    acceptance:
+      - id: AC1999801
+        statement: 'AC1999801: prepr_pool_prove.sh runs prepr_verify_lane.sh with ONEX_PRODUCT_CLONE_ROOT set to the clone root it holds'
   - id: req-omn19998-run-conclusion-filter
     statement: The broker-dispatch-wedge scanner must avoid job-list reads for completed runs that cannot contain a wedge job while retaining reads and detection for candidate runs.
     acceptance:
@@ -2031,3 +2044,21 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1
+  - id: dod-omn19998-pool-prove-clone-root
+    description: The pool prover's slot build line declares ONEX_PRODUCT_CLONE_ROOT; the test fails on the base script, which omits it.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_prepr_pool_prove_clone_root_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1999801
+  - id: dod-omn19998-pool-bus-hosts
+    description: The pool driver takes bus-advertised lab hosts as isolated members on a free port block; the test fails on the merge base, whose driver has no --bus-host and no port blocks.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_prepr_pool_bus_hosts_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1999802

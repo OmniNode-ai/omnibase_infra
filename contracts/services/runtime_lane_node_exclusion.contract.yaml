@@ -248,10 +248,12 @@ profiles:
       - id: C11
         nodes:
           - node_c11_delegation_legs_effect
+          - node_c11_negative_paths_effect
           - node_workflow_gateway_effect
         topics: []
       - id: C12
         nodes:
+          - node_c12_provider_catalogue_effect
           - node_inference_credentials
         topics: []
       - id: C13
@@ -269,6 +271,7 @@ profiles:
       - id: C15
         nodes:
           - node_chain_canary_effect
+          - node_chain_canary_check_effect
           - node_delegation_chain_ledger_effect
           - node_delegation_routing_reducer
           - node_delegation_orchestrator
@@ -290,6 +293,7 @@ profiles:
       - id: C28
         nodes:
           - node_board_probe_effect
+          - node_c28_consumer_flow_effect
         topics:
           - onex.evt.omnimarket.projection-consumer-flow-applied.v1
       - id: C29
@@ -398,10 +402,14 @@ profiles:
       - node_branch_prune_effect
       - node_bus_login_exposure_scheduled_effect
       - node_c11_delegation_legs_effect
+      - node_c11_negative_paths_effect
+      - node_c12_provider_catalogue_effect
       - node_c16_pinned_backend_effect
       - node_c16_receipt_identity_effect
+      - node_c28_consumer_flow_effect
       - node_c32_probe_scheduled_effect
       - node_canonical_clone_refresh_effect
+      - node_chain_canary_check_effect
       - node_chain_canary_effect
       - node_ci_fix_effect
       - node_ci_rerun_effect

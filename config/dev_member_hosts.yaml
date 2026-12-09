@@ -16,6 +16,8 @@
 # HOW IT IS USED. docker/docker-compose.dev-projection-member.yml is the one
 # compose file; each host below renders it with that host's hostname and node
 # selection (DEV_PROJECTION_MEMBER_HOSTNAME, DEV_PROJECTION_MEMBER_NODE_SELECTION).
+# A row's `store_keys` names the settings-store key each credential is read from at
+# start (OMN-24239); see that compose file's CREDENTIALS FROM THE STORE.
 # tests/unit/test_dev_projection_member_hosts_omn26316.py renders it per host.
 #
 # NOT HERE. No node named in `nodes` may be the gateway read node
@@ -39,6 +41,12 @@ members:
       - projection_session_content
       - projection_work_events
       - projection_session_replay
+    # OMN-24239: the store keys (names only) the bring-up reads the compose file's
+    # settings-store credentials from, in /shared/env. h051 has none seeded yet.
+    store_keys:
+      DEV_KAFKA_SASL_USERNAME: H202_DEV_KAFKA_SASL_USERNAME
+      DEV_KAFKA_SASL_PASSWORD: H202_DEV_KAFKA_SASL_PASSWORD
+      OMNINODE_INTERNAL_DB_URL: H202_OMNINODE_INTERNAL_DB_URL
 excluded_nodes:
   - node_hook_tool_outcome_compute
   - node_github_repo_gateway_effect

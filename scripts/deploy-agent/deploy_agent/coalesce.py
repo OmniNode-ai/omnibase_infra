@@ -56,7 +56,7 @@
 #
 # ``NOT_A_DESCENDANT`` AND THE JUMP (OMN-26316)
 #     Refs that are each contained in a LATER command need not contain one
-#     another. See ``_newest_containing``: the group jumps to the newest command
+#     another. See ``newest_containing`` in the priority node's agent entry: the group jumps to the newest command
 #     that contains everything it passes over, and otherwise ends here.
 #
 # ``QUEUE SUPERSEDE`` (OMN-26637)
@@ -94,6 +94,7 @@ import runpy
 import subprocess  # fixed argv, no shell, trusted git binary
 import time
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -164,6 +165,7 @@ class EnumCoalesceRefusal(StrEnum):
     NOT_A_DESCENDANT = "not_a_descendant"
     DUPLICATE_COMMAND = "duplicate_command"
     OPERATOR_REQUEST = "operator_request"
+    AGED_HEAD = "aged_head"
 
 
 class ModelQueuedCommand(BaseModel):
@@ -272,40 +274,12 @@ class ModelCoalescePlan(BaseModel):
 AncestryResolver = Callable[[str, str], bool | None]
 
 
-def _newest_containing(
-    queued: Sequence[ModelQueuedCommand],
-    index: int,
-    limit: int,
-    group: Sequence[ModelQueuedCommand],
-    known: AncestryResolver,
-) -> int | None:
-    """Position of the newest command that safely replaces ``queued[index:]``'s run."""
-    # OMN-26316. ``queued[index]`` does not contain the group's last member,
-    # but the NEWEST command of the foldable run behind it may contain that
-    # member and every command between. Two PR heads and the merge carrying
-    # both are not ancestor-related pairwise, and the consecutive scan ended
-    # at the first, rebuilding each stale ref in turn at a mean service time
-    # over 1700 s (queue_depth, 2026-11-24). Every command passed over must
-    # pass the static rules, be no redelivered copy and be PROVEN contained in
-    # the runner: anything unproven or negative returns None and the group ends
-    # where the consecutive scan ended. Only the newest command is a candidate,
-    # so a poll asks at most one question per queued command. The head was
-    # vetted by the lineage fence, so the runner descends from the running ref.
-    run = queued[index:limit]
-    if len(run) < 2:
-        return None
-    runner_ref = run[-1].command.git_ref
-    members = [group[-1], *run[:-1]]
-    if all(known(m.command.git_ref, runner_ref) is True for m in members):
-        return index + len(run) - 1
-    return None
-
-
 def plan_coalesce(
     queued: Sequence[ModelQueuedCommand],
     *,
     contains: AncestryResolver,
     supersede_lanes: frozenset[EnumRuntimeLane] = frozenset(),
+    now: datetime | None = None,
 ) -> ModelCoalescePlan:
     """Decide which of a fetched batch runs, and which it supersedes.
 
@@ -338,7 +312,9 @@ def plan_coalesce(
     # OMN-26718. node_queued_request_priority_compute owns the static half (which queued
     # requests may fold, and an operator-path request running ahead of automatic ones).
     handler = entry["handler_class"]()
-    fold = handler().handle(entry["request"](queued, supersede_queue=supersede_queue))
+    fold = handler().handle(
+        entry["request"](queued, supersede_queue=supersede_queue, now=now)
+    )
     limit, index = fold.foldable, 1
     if fold.operator_path:
         group, index = list(queued[:limit]), limit
@@ -360,7 +336,7 @@ def plan_coalesce(
             break
         newest: int | None = index
         if not verdict:
-            newest = _newest_containing(queued, index, limit, group, known)
+            newest = entry["newest_containing"](queued, index, limit, group, known)
         if newest is None:
             stop_reason = EnumCoalesceRefusal.NOT_A_DESCENDANT
             break

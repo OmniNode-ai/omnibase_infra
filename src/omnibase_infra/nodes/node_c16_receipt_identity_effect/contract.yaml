@@ -6,6 +6,8 @@ node_name: node_c16_receipt_identity_effect
 node_type: EFFECT_GENERIC
 descriptor:
   node_archetype: effect
+  # The gateway this check grades, read from the store; any machine resolves the same value.
+  gateway_url: "${env.CHAIN_CANARY_GATEWAY_URL}"
 runtime_profiles: [main]
 contract_version: {major: 1, minor: 0, patch: 0}
 node_version: {major: 1, minor: 0, patch: 0}
@@ -33,6 +35,10 @@ handler_routing:
         name: ModelC16ReceiptIdentityRequest
         module: omnibase_infra.models.model_c16_receipt_identity_request
       output_events: [ModelC16ReceiptIdentityResult]
+dependencies:
+  - type: "environment"
+    name: "CHAIN_CANARY_GATEWAY_URL"
+    description: "Base URL of the gateway the check grades, from the configuration store; a request base_url overrides it."
 capabilities:
   - name: c16_receipt_identity.check
     description: "Red when a receipt's identity disagrees with its route, a SKIP reads as a pass, or a dead run carries no typed cause."

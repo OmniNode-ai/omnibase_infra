@@ -72,6 +72,12 @@ class HandlerQueuedRequestPriority:
                             for _ in entries[:index]
                         ),
                     )
+            if self._waited(request, head) > request.max_wait_seconds:
+                # OMN-26369: a request that waited past the cap is promoted to next; the
+                # newest-wins rule would otherwise replace it again and again.
+                return ModelQueuedRequestPriorityDecision(
+                    foldable=1, refusal="aged_head" if len(entries) > 1 else ""
+                )
         seen = {head.correlation_id}
         for position, candidate in enumerate(entries[1:], start=1):
             # OMN-19521: a redelivered copy of a request already in the group is not newer work.
@@ -86,6 +92,14 @@ class HandlerQueuedRequestPriority:
                 )
             seen.add(candidate.correlation_id)
         return ModelQueuedRequestPriorityDecision(foldable=len(entries))
+
+    @staticmethod
+    def _waited(
+        request: ModelQueuedRequestPriorityRequest, entry: ModelQueuedRequestEntry
+    ) -> float:
+        if request.now is None or entry.requested_at is None:
+            return 0.0
+        return (request.now - entry.requested_at).total_seconds()
 
     @staticmethod
     def _static_refusal(

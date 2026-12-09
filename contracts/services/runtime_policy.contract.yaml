@@ -34,7 +34,9 @@ dev_redpanda_mem_limit: 16g
 # merge no dev job has built; the window is why 6131 and 6133 waited until 15:00Z.
 # OMN-26703: the overdue net's own build request and the converge the probe-deferral cap or
 # the lag bound released are asked as released requesters: held to the next :00 they waited out
-# the hour a merge is allowed, so they build now, at most one recreate per window_seconds.
+# the hour a merge is allowed, so they build now. released_min_gap_seconds is the least time
+# after the last recreate they wait: 1800 is operator RULING 2026-11-17T23:39:55Z (one batched
+# dev restart per 30 minutes), so a released build is at most twice an hour.
 dev_recreate_window:
   window_seconds: 3600
   offset_seconds: 0
@@ -45,6 +47,7 @@ dev_recreate_window:
   released_requester_prefixes:
     - agent/overdue-dev-merge-build
     - agent/idle-converge-released
+  released_min_gap_seconds: 1800
 profiles:
   dev:
     compose_project: omnibase-infra
@@ -421,6 +424,14 @@ profiles:
           # deploy effect's consumer; its lazy wake (a closure of 8 contracts)
           # ran past the wake budget at 04:15:36Z on 2026-11-30 and the event
           # reached no consumer, so it attaches in the first wave (OMN-24562).
+          # The overlay store projection answers every settings-store write, which
+          # the setter publishes on the event topic it subscribes; deferred to first
+          # request, a write sent after the 03:10Z restart on 2026-12-07 woke it
+          # only after 5 min and the setter's reply window had closed, so it
+          # attaches at boot (OMN-26905). The work ledger projection feeds the
+          # push and handoff readers that fail closed on its watermark; deferred,
+          # it sat dormant after the 02:54Z restart on 2026-12-09 and 12 lanes
+          # were blocked, so it attaches at boot (OMN-26316).
           priority_contracts:
             - node_delegate_skill_orchestrator
             - node_delegation_orchestrator
@@ -439,6 +450,8 @@ profiles:
             - node_tenant_api_key_effect
             - node_dev_roll_window_gate_effect
             - node_redeploy_deploy_effect
+            - projection_overlay_store
+            - projection_work_ledger
           # OMN-26316: 6144M. The join limit of 16 above joined the boot
           # consumers four times as fast and the 3072M sized for a limit of 4 was
           # OOM-killed at 3.10 to 3.12 GB on h201 (02:38:51Z, 02:42:21Z), 15
