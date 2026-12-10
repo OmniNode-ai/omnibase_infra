@@ -195,6 +195,15 @@ GOVERNED_LANES: dict[str, LaneSpec] = {
             "runtime"
         ),
     ),
+    "dev-delegation-member": LaneSpec(
+        overlay="docker-compose.dev-delegation-member.yml",
+        mutable_here=True,
+        owner_note=(
+            "delegation member of the dev runtime on a lab host other than h201 "
+            "(OMN-27110); node selection holds node_delegate_skill_orchestrator "
+            "only, so it runs none of the tracked writers"
+        ),
+    ),
 }
 
 
@@ -419,6 +428,8 @@ LANE_UNCOVERED_RATCHET: dict[str, int] = {
     "dev-ledger-member": 16,
     # Measured: the overlay declares no separate writer service; the writers run inside its one runtime (OMN-26316).
     "dev-projection-member": 16,
+    # Measured: node selection holds one orchestrator and no writer (OMN-27110).
+    "dev-delegation-member": 16,
 }
 
 # Writers the mutable dev lane has that the PROOF lane does not. The proof lane

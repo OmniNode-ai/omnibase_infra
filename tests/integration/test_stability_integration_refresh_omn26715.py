@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -13,6 +14,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from omnibase_core.validators.no_unguarded_git_subprocess import (
+    scrub_git_location_env,
+)
 from omnibase_infra.handlers.handler_stability_integration_refresh import (
     DockerStabilityIntegrationHost,
 )
@@ -75,3 +79,61 @@ def test_health_status_is_not_200_when_nothing_listens(tmp_path: Path) -> None:
 def test_the_contract_on_disk_declares_the_effect_node() -> None:
     contract = yaml.safe_load(_CONTRACT.read_text(encoding="utf-8"))
     assert contract["node_type"] == "EFFECT_GENERIC"
+
+
+def _git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=scrub_git_location_env(os.environ),
+    )
+    return done.stdout.strip()
+
+
+def test_merged_changes_lists_the_merges_the_integration_branch_holds_over_dev(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "registry" / "omnibase_infra"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "dev")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+    _git(repo, "update-ref", "refs/remotes/origin/dev", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "integration/launch-20261126")
+    for number in (1, 2):
+        _git(repo, "checkout", "-q", "-b", f"feature-{number}", "dev")
+        _git(repo, "commit", "-q", "--allow-empty", "-m", f"work {number}")
+        _git(repo, "checkout", "-q", "integration/launch-20261126")
+        _git(
+            repo,
+            "merge",
+            "-q",
+            "--no-ff",
+            f"feature-{number}",
+            "-m",
+            f"Merge pr {number}",
+        )
+    _git(
+        repo,
+        "update-ref",
+        "refs/remotes/origin/integration/launch-20261126",
+        "integration/launch-20261126",
+    )
+
+    changes = _host(tmp_path).merged_changes(
+        "omnibase_infra", "integration/launch-20261126"
+    )
+
+    assert changes == ("Merge pr 1", "Merge pr 2")
