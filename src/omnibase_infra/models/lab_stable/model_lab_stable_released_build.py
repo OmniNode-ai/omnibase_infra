@@ -17,7 +17,7 @@ class ModelLabStableReleasedBuild(BaseModel):
     """A released build of one lab image.
 
     ``digest`` is the content digest of the image. ``release`` names the
-    omnibase_infra tag and ``receipt_id`` the passing lab-pass receipt bound to
+    omnibase_infra tag and ``receipt`` the passing lab-pass receipt bound to
     that digest; both are required, so a build with no release or no passing
     receipt cannot be written down as a pin or a rollback target.
     """
@@ -26,4 +26,4 @@ class ModelLabStableReleasedBuild(BaseModel):
 
     digest: str = Field(pattern=DIGEST_PATTERN)
     release: str = Field(min_length=1)
-    receipt_id: str = Field(min_length=1)
+    receipt: str = Field(min_length=1)

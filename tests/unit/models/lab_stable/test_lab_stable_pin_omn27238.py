@@ -28,7 +28,7 @@ DIGEST_B = "sha256:" + "b" * 64
 
 
 def _build(digest: str) -> dict[str, Any]:
-    return {"digest": digest, "release": "v0.0.0-fixture", "receipt_id": "receipt-1"}
+    return {"digest": digest, "release": "v0.0.0-fixture", "receipt": "receipt-1"}
 
 
 def _pin() -> dict[str, Any]:
@@ -52,7 +52,7 @@ def test_a_complete_pin_validates() -> None:
     assert pin.images[0].rollback_target.digest == DIGEST_B
 
 
-@pytest.mark.parametrize("field", ["digest", "release", "receipt_id"])
+@pytest.mark.parametrize("field", ["digest", "release", "receipt"])
 @pytest.mark.parametrize("slot", ["current", "rollback_target"])
 def test_a_missing_build_field_is_refused(slot: str, field: str) -> None:
     data = _pin()

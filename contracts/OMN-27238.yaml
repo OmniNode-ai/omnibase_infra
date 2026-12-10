@@ -2,7 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-27238
 title: Lab stable step 1, merges rebuild only the integration lane
 summary: >-
-  The dev branch merge trigger names the integration lane and never the dev lane, the lab stable pin record has a digest-only schema with release, receipt id and rollback target for every image, and the deploy agent carries no setting or code path that makes the stability lane follow dev. The live restore of the dev lane onto a released digest set is not delivered here, because no released digest set with a passing receipt existed on the dev host.
+  The dev branch merge trigger names the integration lane and never the dev lane, the lab stable pin record has a digest-only schema with release, receipt and rollback target for every image, and the deploy agent carries no setting or code path that makes the stability lane follow dev. The live restore of the dev lane onto a released digest set is not delivered here, because no released digest set with a passing receipt existed on the dev host.
 delivers: [AC1, AC3, AC4]
 is_seam_ticket: false
 interface_change: false
@@ -14,13 +14,13 @@ requirements:
       - id: AC1
         statement: "AC1: a merge to the dev branch dispatches a rebuild of the integration lane only -- falsifier: uv run --frozen pytest tests/scripts/test_trigger_redeploy_start.py -q --no-cov fails when any dev-lane dispatch appears for a merge event"
       - id: AC3
-        statement: "AC3: the pin record carries digest, release, receipt id and rollback target for every lab image -- falsifier: uv run --frozen pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py -q --no-cov fails on a missing field or a tag in place of a digest"
+        statement: "AC3: the pin record carries digest, release, receipt and rollback target for every lab image -- falsifier: uv run --frozen pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py -q --no-cov fails on a missing field or a tag in place of a digest"
       - id: AC4
         statement: "AC4: no code path makes stability follow dev -- falsifier: uv run --extra dev --directory scripts/deploy-agent pytest tests/unit/test_no_stability_follow_omn27238.py finds DEPLOY_AGENT_FOLLOW_STABILITY in the deploy-agent unit"
 evidence_requirements:
   - kind: tests
     description: The trigger lane mapping, the pin schema and the deploy-agent follow removal.
-    command: uv run --frozen pytest tests/scripts/test_trigger_redeploy_start.py tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py -q --no-cov
+    command: uv run --frozen pytest tests/scripts/test_trigger_redeploy_start.py tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py tests/integration/models/lab_stable/test_lab_stable_pin_yaml_omn27238.py -q --no-cov
 emergency_bypass:
   enabled: false
   justification: ""
@@ -35,12 +35,12 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/scripts/test_trigger_redeploy_start.py tests/unit/scripts/test_pr_merged_rebuild_trigger.py -q --no-cov
         cwd: .
   - id: dod-omn27238-pin-schema
-    description: The pin schema refuses a tag in place of a digest and a missing digest, release, receipt id or rollback target.
+    description: The pin schema refuses a tag in place of a digest and a missing digest, release, receipt or rollback target.
     source: manual
     binds_ac: [AC3]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py -q --no-cov
+        check_value: uv run --frozen pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py tests/integration/models/lab_stable/test_lab_stable_pin_yaml_omn27238.py -q --no-cov
         cwd: .
   - id: dod-omn27238-no-follow-dev
     description: The deploy-agent unit, policy and idle tick carry no stability follow setting or symbol, and a follow setting in the environment no longer widens a dev fence.
