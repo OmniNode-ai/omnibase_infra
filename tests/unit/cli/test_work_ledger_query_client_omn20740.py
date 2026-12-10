@@ -116,7 +116,9 @@ async def test_query_uses_the_dev_grant_and_preserves_freshness(
         ModelKafkaEventBusConfig(bootstrap_servers="broker.invalid:9092")
     )
     result = await client.query({"query": "rows", "term": "OMN-20740"})
-    assert wire.consumer_options["group_id"].startswith(config.consumer_group_prefix)
+    # OMN-17427 (L4): the private reply consumer joins no group. A fresh group paid the
+    # broker's initial rebalance delay (4.3 s of every first query, measured 2026-12-08).
+    assert wire.consumer_options["group_id"] is None
     assert wire.consumer_options["enable_auto_commit"] is False
     assert wire.consumer_options["auto_offset_reset"] == "latest"
     assert wire.sent[0][0] == config.command_topic
