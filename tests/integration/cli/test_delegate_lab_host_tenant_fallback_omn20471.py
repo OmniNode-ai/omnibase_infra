@@ -17,6 +17,9 @@ from pathlib import Path
 
 import pytest
 
+# The hosted runner resolves omnibase_infra through PYTHONPATH=src (the package is not installed in
+# its venv) and the probe's env is scrubbed, so the fresh interpreter is given the source root.
+_SRC = str(Path(__file__).resolve().parents[3] / "src")
 _HOUSE = "820272f9-4aaf-5add-a2df-0af942852ab2"
 
 _PROBE = (
@@ -35,12 +38,16 @@ def _resolve(table: Path, hostname: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
         timeout=120,
-        env={"ONEX_LAB_RUN_HOSTS": str(table), "PATH": "/usr/bin:/bin"},
+        env={
+            "ONEX_LAB_RUN_HOSTS": str(table),
+            "PATH": "/usr/bin:/bin",
+            "PYTHONPATH": _SRC,
+        },
     )
 
 
 @pytest.mark.integration
-def test_fallback_target_hostname_resolves_the_lab_tenant(tmp_path: Path) -> None:
+def test_fallback_targets_hostname_resolves_the_lab_tenant(tmp_path: Path) -> None:
     table = tmp_path / "lab_run_hosts.yaml"
     table.write_text(
         "hosts:\n"
@@ -55,7 +62,7 @@ def test_fallback_target_hostname_resolves_the_lab_tenant(tmp_path: Path) -> Non
 
 
 @pytest.mark.integration
-def test_unlisted_hostname_is_not_a_lab_host(tmp_path: Path) -> None:
+def test_hostname_outside_fallback_targets_is_not_a_lab_host(tmp_path: Path) -> None:
     table = tmp_path / "lab_run_hosts.yaml"
     table.write_text(
         "hosts:\n"

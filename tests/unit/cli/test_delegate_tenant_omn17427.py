@@ -502,7 +502,7 @@ class TestHostWithNoLabRow:
         monkeypatch.setattr(cli_delegate, "read_install_identity", lambda: _MINTED)
 
     @pytest.mark.parametrize("in_process", [True, False])
-    def test_hostname_listed_as_fallback_target_resolves_the_row(
+    def test_hostname_listed_in_fallback_targets_resolves_the_row(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, in_process: bool
     ) -> None:
         """OMN-20471: h051's hostname is hp-gen8, listed only as a fallback target."""
