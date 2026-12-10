@@ -190,6 +190,9 @@ LANE_UNCARRIED_PROFILE_RATCHET: dict[str, int] = {
     # The projection member loads its projection writers by node selection
     # (OMN-26316) and carries no tenant-projection profile.
     "dev-projection-member": 1,
+    # The delegation member loads one orchestrator by node selection (OMN-27110)
+    # and carries no projection profile.
+    "dev-delegation-member": 1,
 }
 
 _OMNIMARKET_ABSENT_REASON = (

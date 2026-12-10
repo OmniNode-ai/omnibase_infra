@@ -1,0 +1,131 @@
+# OMN-21430: a delegation member of the dev runtime, on a lab host other than h201.
+#
+# WHY. Every dev delegation entered through one process: node_delegate_skill_orchestrator
+# in the dev runtime on h201, on a one-partition topic. A handler holds its slot until
+# the delegation it started answers (up to 240 s), so one slow run held the others
+# behind it, and each roll of the dev runtime reaped the runs in flight (read
+# 2026-12-09 about 23:20Z: 24 recreates that day). Each host declared under
+# `delegation_members` in config/dev_member_hosts.yaml runs this one service and takes
+# a share of the delegate-skill topic, so a delegation is picked up by whichever host
+# has room and a roll of h201 no longer stops intake.
+#
+# SAME GROUP, A SHARE OF THE PARTITIONS. KAFKA_INSTANCE_ID is `runtime-main`, the dev
+# runtime's value, so the node joins the dev runtime's group. The delegate-skill
+# command topic carries six partitions (its contract declares none, so the
+# provisioner's default of six applies) and the roundrobin assignor deals them across
+# the members.
+#
+# THE HOSTNAME SORTS LAST. The other one-partition topics this node reads (the
+# runtime tick for its reaper, delegation-completed and delegation-failed for
+# recovery) go to the member whose id sorts first. A member id starts with the group
+# instance id and ends in the container hostname; the dev runtime's hostname is a
+# twelve-hex container id and every member hostname here starts with `z-`, which sorts
+# after every hex digit. So the dev runtime keeps those partitions while it runs and a
+# member takes them only while it is down. This is the opposite choice to the
+# projection members (`0-`), which are meant to take their groups over.
+#
+# THE EFFECTS ROLE. The node's descriptor declares the effects profile, so a member
+# booted under `main` owns nothing (read on h202 2026-12-09T23:35Z: "profile=main
+# owned=0 skipped=1") and wires the kernel's delegation-orchestrator subscriptions
+# instead, with no dispatcher behind them. Under `effects` the member wires exactly
+# the node's four subscriptions.
+#
+# NO OVERLAY ROOT, NO PROJECTION BINDING. The member mounts no overlay and sets no
+# projection binding, so its claim store is container-local SQLite, the same as the
+# dev runtime's (docker/projection-runtime-binding/runtime-read.yaml explains why the
+# dev lane leaves that binding unset).
+#
+# DELIVERED, NOT BUILT HERE. The image is the dev runtime image at the dev head
+# (DEV_DELEGATION_MEMBER_RUNTIME_IMAGE), never `latest`; the broker address and every
+# credential are required interpolations, and the credentials come from the settings
+# store at start (runtime_host_store_env.py, OMN-24239) under the keys the host's row
+# names in `store_keys`. This file carries no secret value and no host address.
+#
+# Bring-up on a host, from an omnibase_infra checkout (the h053 row shown):
+#
+#   python3 src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py \
+#     ~/.omnibase/.env --folder /shared/env --timeout-seconds 10 \
+#     DEV_KAFKA_SASL_USERNAME=<row store_keys> DEV_KAFKA_SASL_PASSWORD=<row store_keys> \
+#     OMNINODE_INTERNAL_DB_URL=<row store_keys> -- \
+#   env DEV_DELEGATION_MEMBER_RUNTIME_IMAGE=<the dev runtime image> \
+#     DEV_DELEGATION_MEMBER_HOST=h053 DEV_DELEGATION_MEMBER_HOSTNAME=z-h053-dev-delegation \
+#     ONEX_RUNTIME_LANE=<the lane the dev runtime declares> \
+#     DEV_BROKER_HOST=<the dev broker external listener host> \
+#     DEV_BROKER_ADDRESS=<that host's LAN address> DEV_BROKER_PORT=<the listener port> \
+#   docker compose -f docker/docker-compose.dev-delegation-member.yml up -d
+#
+# Read the spread with `rpk group describe` on the group
+# local.omnimarket.node_delegate_skill_orchestrator.consume.<version>.__i.runtime-main.__t.onex.cmd.omnimarket.delegate-skill.v1.
+name: dev-delegation-member
+services:
+  omninode-runtime:
+    image: ${DEV_DELEGATION_MEMBER_RUNTIME_IMAGE:?set DEV_DELEGATION_MEMBER_RUNTIME_IMAGE to the dev runtime image at the dev head}
+    pull_policy: never
+    container_name: omninode-dev-delegation-member-runtime
+    # Sorts after every container-id hostname; the value is the host's row.
+    hostname: ${DEV_DELEGATION_MEMBER_HOSTNAME:?set DEV_DELEGATION_MEMBER_HOSTNAME from config/dev_member_hosts.yaml}
+    restart: unless-stopped
+    stop_grace_period: 90s
+    # The broker advertises its external listener by a tailnet name that a container
+    # does not resolve on every lab host; pin it to the broker's LAN address.
+    extra_hosts:
+      - "${DEV_BROKER_HOST:?set DEV_BROKER_HOST to the dev broker external listener host}:${DEV_BROKER_ADDRESS:?set DEV_BROKER_ADDRESS to that host's LAN address}"
+    ports:
+      - "127.0.0.1:${DEV_DELEGATION_MEMBER_HEALTH_PORT:-48089}:8085"
+    environment:
+      RUNTIME_PROFILE: effects
+      ONEX_RUNTIME_NODE_SELECTION: node_delegate_skill_orchestrator
+      ONEX_RUNTIME_CAPABILITIES: workflow.orchestration
+      ONEX_RUNTIME_LANE: ${ONEX_RUNTIME_LANE:?set ONEX_RUNTIME_LANE to the lane the dev runtime declares}
+      ONEX_RUNTIME_LANE_HEALTH_SPEAKER: "false"
+      ONEX_RUNTIME_SCHEDULER_ENABLED: "false"
+      OTEL_SERVICE_NAME: omninode-dev-delegation-member-${DEV_DELEGATION_MEMBER_HOST:?set DEV_DELEGATION_MEMBER_HOST from config/dev_member_hosts.yaml}
+      ONEX_PROVENANCE_HOST: ${DEV_DELEGATION_MEMBER_HOST:?set DEV_DELEGATION_MEMBER_HOST from config/dev_member_hosts.yaml}
+      KAFKA_INSTANCE_ID: runtime-main
+      ONEX_GROUP_ID: onex-runtime-dev-delegation-member-${DEV_DELEGATION_MEMBER_HOST:?set DEV_DELEGATION_MEMBER_HOST from config/dev_member_hosts.yaml}
+      BUS_ID: local
+      KAFKA_BOOTSTRAP_SERVERS: ${DEV_BROKER_HOST:?set DEV_BROKER_HOST}:${DEV_BROKER_PORT:?set DEV_BROKER_PORT to the dev broker external listener port}
+      KAFKA_BROKER_ALLOWLIST: "${DEV_BROKER_HOST:?set DEV_BROKER_HOST}:"
+      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SASL_MECHANISM: SCRAM-SHA-256
+      KAFKA_SASL_USERNAME: ${DEV_KAFKA_SASL_USERNAME:?DEV_KAFKA_SASL_USERNAME comes from the settings store render}
+      KAFKA_SASL_PASSWORD: ${DEV_KAFKA_SASL_PASSWORD:?DEV_KAFKA_SASL_PASSWORD comes from the settings store render}
+      KAFKA_MAX_POLL_INTERVAL_MS: "1800000"
+      ONEX_DATABASE_TOPOLOGY_PROFILE: local
+      OMNINODE_INTERNAL_DB_URL: ${OMNINODE_INTERNAL_DB_URL:?OMNINODE_INTERNAL_DB_URL comes from the settings store render}
+      ONEX_ACTIVE_RUNTIME_PACKAGES: ${ONEX_ACTIVE_RUNTIME_PACKAGES:?runtime policy contract must set ONEX_ACTIVE_RUNTIME_PACKAGES}
+      # The dev runtime's tenant, so the terminal event stamps the same tenant
+      # whichever host served the run.
+      ONEX_TENANT_ID: 820272f9-4aaf-5add-a2df-0af942852ab2
+      ONEX_LANE_CHAIN_TENANT_IDS: ed0a22f8-2ffa-4766-8f3f-d450a9068db7
+      ONEX_CONTEXT_SOURCE_TENANT_ID: lab
+      ONEX_CONTRACTS_DIR: /app/contracts
+      ONEX_RUNTIME_CONTRACTS_DIR: /app/contracts/runtime
+      ONEX_STATE_ROOT: /app/data/.onex_state
+      ONEX_STATE_DIR: /app/data/.onex_state
+      ONEX_WIRING_STRICT_MODE: "1"
+      ONEX_TOPIC_ENFORCEMENT_MODE: warn
+      ONEX_BOOT_UNIVERSE_PROVISION: "0"
+      ONEX_ENVIRONMENT: local
+      USE_EVENT_ROUTING: "true"
+    volumes:
+      - dev_delegation_member_data:/app/data
+      - dev_delegation_member_logs:/app/logs
+    tmpfs:
+      - /run/onex-runtime:uid=1000,gid=1000,mode=0770
+    cpus: 4
+    mem_limit: 8g
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8085/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 600s
+    labels:
+      - "com.omninode.service=dev-delegation-member-runtime"
+      - "com.omninode.layer=runtime"
+      - "com.omninode.ticket=OMN-21430"
+      - "com.omninode.lane=dev-delegation-member"
+volumes:
+  dev_delegation_member_data:
+  dev_delegation_member_logs:

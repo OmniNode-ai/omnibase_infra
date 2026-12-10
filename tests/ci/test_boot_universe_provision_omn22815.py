@@ -109,7 +109,16 @@ def test_only_the_dev_compose_changes_the_switch() -> None:
         if SWITCH in path.read_text(encoding="utf-8")
     )
 
-    assert referencing == ["docker-compose.infra.yml"]
+    # The delegation member (OMN-27110) is a runtime that is not the dev
+    # runtime: it must not provision the universe, so it pins the switch to off.
+    assert referencing == [
+        "docker-compose.dev-delegation-member.yml",
+        "docker-compose.infra.yml",
+    ]
+    member = (DOCKER_DIR / "docker-compose.dev-delegation-member.yml").read_text(
+        encoding="utf-8"
+    )
+    assert re.search(rf'^\s*{SWITCH}:\s*"0"\s*$', member, re.MULTILINE)
 
 
 def test_failing_control_a_dev_anchor_that_leaves_the_warm_on_is_caught() -> None:

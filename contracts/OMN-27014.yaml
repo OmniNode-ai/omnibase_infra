@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27014"
+title: "omnibase_infra pull requests pass the dod-verify check: its shared red is fixed at the cause"
+summary: "The five red repo-evidence / dod-verify checks (omnibase_infra 6617, 6625, 6627, 6596, 6036) read from their job logs name five different refusals, not one: 6617 changes only a contract and no test-side file (no test-side change: the bound tests cannot be shown to fail at the merge base), 6625 binds zero checks for OMN-27109, 6627 binds a test that also passes at the merge base, 6596 carries every item of OMN-17427 unchanged, and 6036 has bound tests that pass at the merge base and scoped local_done_gate items. This change holds the 6617 half only: it adds the committed-contract test the contract-only re-accept lacked and binds it, failing at the merge base. The other four heads are owned by their own branches; AC1 is not delivered here."
+delivers: ["AC2"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn27014-reaccept-test-side"
+    statement: "The OMN-21430 criteria re-accept carries a committed-contract test, so the merge-base control has a test-side change whose bound test fails at the merge base."
+    acceptance:
+      - id: "AC2"
+        statement: "AC2: a test built from the recorded failing run fails before the fix and passes after it -- falsifier: uv run pytest on the test file the fix adds, red at the merge base and green at the head"
+evidence_requirements:
+  - kind: "tests"
+    description: "The committed OMN-21430 contract declares only AC1 and AC2 and retires AC3; at the merge base it declares AC3 and retires nothing."
+    command: "uv run --frozen pytest tests/ci/test_contract_omn21430_deleted_acs_retired.py -q --no-cov -n 0 -p no:randomly"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27014-reaccept-test-side-red-at-base"
+    description: "Hosted probe. The recorded dod-verify refusal on 6617 (no test-side change) is answered by tests/ci/test_contract_omn21430_deleted_acs_retired.py: green at the head, red at the merge base where the contract still declares AC3."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_contract_omn21430_deleted_acs_retired.py -q --no-cov -n 0 -p no:randomly"
+        cwd: "."
+    binds_ac: ["AC2"]
