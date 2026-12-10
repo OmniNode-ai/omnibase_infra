@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-27126
+title: The lab host tenant lookup matches the table's fallback_targets
+summary: >-
+  Child of OMN-20471. read_lab_host_tenant also matches a lab row by the names listed under its fallback_targets, so a native job on a host known only by a fallback hostname resolves the lab tenant instead of the keyless install identity.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27126-fallback-targets-tenant
+    statement: A lab host whose hostname appears only in its row's fallback_targets resolves to the lab row's tenant.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a lab host whose tenant appears only in the routing table's fallback_targets resolves to that tenant in the lab host tenant lookup -- falsifier: uv run pytest tests -q -k fallback_targets fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: The tenant lookup over a row listing the hostname only under fallback_targets.
+    command: uv run --frozen pytest tests/unit/cli/test_delegate_tenant_omn17427.py tests/integration/cli/test_delegate_lab_host_tenant_fallback_omn20471.py -q --no-cov -k fallback_targets
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27126-fallback-targets-tenant
+    description: A hostname listed only under a row's fallback_targets resolves that row's tenant, in process and as a fresh interpreter reading the table from disk; both cases fail on the base, where the lookup matches name and target only.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_tenant_omn17427.py tests/integration/cli/test_delegate_lab_host_tenant_fallback_omn20471.py -q --no-cov -k fallback_targets
+        cwd: .

@@ -502,6 +502,19 @@ class TestHostWithNoLabRow:
         monkeypatch.setattr(cli_delegate, "read_install_identity", lambda: _MINTED)
 
     @pytest.mark.parametrize("in_process", [True, False])
+    def test_hostname_listed_in_fallback_targets_resolves_the_row(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, in_process: bool
+    ) -> None:
+        """OMN-20471: h051's hostname is hp-gen8, listed only as a fallback target."""
+        monkeypatch.setattr(cli_delegate.socket, "gethostname", lambda: "hp-gen8")
+        row = self._row("h051", "h051") + "    fallback_targets:\n    - hp-gen8\n"
+        environ = self._table(tmp_path, monkeypatch, row, self._row("h053", "h053"))
+        assert (
+            resolve_delegate_tenant(in_process=in_process, environ=environ)
+            == self._HOUSE
+        )
+
+    @pytest.mark.parametrize("in_process", [True, False])
     def test_table_without_this_host_keeps_install_identity(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, in_process: bool
     ) -> None:
