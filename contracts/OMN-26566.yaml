@@ -1,6 +1,6 @@
 schema_version: 1.0.0
 ticket_id: OMN-26566
-delivers: [AC4]
+delivers: [AC3]
 title: The C16 workflow reads the per-check stability gateway key name
 summary: >-
   omnimarket#6803 declares the stability gateway key of check C16 under its own secret store name, STABILITY_TEST_C16_GATEWAY_API_KEY (node_secret_store_effect/contract.yaml, stability_gateway_api_key_c16), so a C16 provision never touches the name C11 reads. The C16 workflow fetches its gateway credential from the stability Infisical under that name; C11 and C15 are unchanged.
@@ -23,11 +23,6 @@ requirements:
     acceptance:
       - id: AC3
         statement: "AC3: one STATUS row `crit=C16 probe=c16-receipt-identity verdict=<green|red> read_at=<UTC>` with the failing step of the re-run probe is on the ledger after this ticket's creation -- falsifier: a ledger grep for `crit=C16 probe=c16-receipt-identity` finds no STATUS row dated after this ticket's creation"
-  - id: req-omn26566-c16-terminal-read-wire-correlation
-    statement: The C16 probe reads the healthy run's terminal under the correlation id the gateway receipt reports, since the gateway rewrites the submitted number before the runtime sees it.
-    acceptance:
-      - id: AC4
-        statement: "AC4: a healthy run whose gateway receipt reports a correlation id other than the submitted number has its terminal scanned under the reported id -- falsifier: `uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k gateway_reports -q --no-cov` exits non-zero on the base"
 evidence_requirements:
   - kind: tests
     description: The three stability workflows' fetch wiring and the fetch action against a loopback store.
@@ -97,7 +92,7 @@ dod_evidence:
   - id: dod-omn26566-terminal-read-under-wire-correlation
     description: A healthy run whose gateway receipt reports a correlation id other than the submitted number has its terminal scanned under the reported id (the gateway scopes the number by tenant before the runtime sees it; stability dispatch 48422820701 found no terminal under the submitted number while the terminal sat at partition 2 offset 193 of delegate-skill-completed.v1); the test fails on the base, where the probe scanned for the submitted number.
     source: manual
-    binds_ac: [AC4]
+    binds_ac: [AC3]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k gateway_reports -q --no-cov
