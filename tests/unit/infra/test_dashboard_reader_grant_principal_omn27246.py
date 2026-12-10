@@ -119,10 +119,12 @@ def test_each_successor_resolves_the_principal_it_grants_to(successor: str) -> N
     # The fall-back is the role the migration itself connects as, which is the
     # same principal the runtime's omnidash DSN names on a cloud lane.
     assert "target_role := current_user" in statements
-    # Every grant goes through format(%I), so the resolved name is quoted as an
-    # identifier rather than interpolated as text.
-    assert statements.count("format(") >= 2
-    assert "%I" in statements
+    # Both branches grant with static SQL (the application database SQL gate
+    # cannot prove a dynamic relation target): role_omnidash by name where it
+    # exists, CURRENT_USER where it does not.
+    assert "EXECUTE" not in statements
+    assert "TO role_omnidash;" in statements
+    assert "TO CURRENT_USER;" in statements
     # The assertion reads back the principal that was actually granted.
     assert "AND grantee = target_role" in statements
     assert "RAISE EXCEPTION" in text
@@ -141,7 +143,7 @@ def test_declared_checksum_matches_the_file_on_disk(relative: str) -> None:
 
 @pytest.mark.parametrize("successor", sorted(SUPERSEDED.values()))
 def test_each_successor_declares_a_migration_class(successor: str) -> None:
-    # forward-only, not expand-only: the grant goes through EXECUTE, which the
+    # forward-only, not expand-only: the grant sits in a DO block, which the
     # class checker cannot read (OMN-19344 rule RB).
     assert f"forward/nodes/{successor}: forward-only" in CLASSES.read_text(
         encoding="utf-8"

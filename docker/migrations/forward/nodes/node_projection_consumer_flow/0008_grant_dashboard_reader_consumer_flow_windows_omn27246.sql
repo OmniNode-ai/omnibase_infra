@@ -39,9 +39,14 @@ BEGIN
     RAISE NOTICE 'role_omnidash is not a role on this cluster; granting to %', target_role;
   END IF;
 
-  EXECUTE format('GRANT USAGE ON SCHEMA omninode_internal TO %I', target_role);
-  EXECUTE format(
-    'GRANT SELECT, DELETE ON omninode_internal.consumer_flow_windows TO %I', target_role);
+  -- Static GRANTs on both branches: the gate cannot prove a dynamic target.
+  IF target_role = 'role_omnidash' THEN
+    GRANT USAGE ON SCHEMA omninode_internal TO role_omnidash;
+    GRANT SELECT, DELETE ON omninode_internal.consumer_flow_windows TO role_omnidash;
+  ELSE
+    GRANT USAGE ON SCHEMA omninode_internal TO CURRENT_USER;
+    GRANT SELECT, DELETE ON omninode_internal.consumer_flow_windows TO CURRENT_USER;
+  END IF;
 
   SELECT string_agg(p.privilege, ', ' ORDER BY p.privilege) INTO missing
   FROM (VALUES ('SELECT'), ('DELETE')) AS p(privilege)

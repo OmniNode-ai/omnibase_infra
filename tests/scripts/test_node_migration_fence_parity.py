@@ -597,6 +597,15 @@ FENCED_EXPERIMENT_RESULT_RLS_IDS = (
 FENCED_EVAL_RESULTS_RLS_IDS = (
     "node:node_projection_eval_results:0002_force_rls_eval_results_tables.sql",
 )
+# OMN-27246: the five dashboard-reader grants that name role_omnidash, each
+# superseded in the same commit by a successor that resolves the principal.
+FENCED_DASHBOARD_READER_GRANT_IDS = (
+    "node:node_projection_consumer_flow:0006_grant_role_omnidash_consumer_flow_windows_retention.sql",
+    "node:node_projection_pr_state:0002_grant_role_omnidash_pr_state_select.sql",
+    "node:node_projection_lab_job:0002_grant_role_omnidash_lab_job_state_select.sql",
+    "node:node_projection_registration:0008_grant_role_omnidash_projection_watermarks.sql",
+    "node:node_projection_work_ledger:0005_grant_role_omnidash_work_ledger_rows_select.sql",
+)
 EXPECTED_FENCE = (
     FENCED_DELEGATION_IDS
     + FENCED_REGISTRATION_IDS
@@ -620,6 +629,7 @@ EXPECTED_FENCE = (
     + FENCED_SKILL_LIFECYCLE_RLS_IDS
     + FENCED_EXPERIMENT_RESULT_RLS_IDS
     + FENCED_EVAL_RESULTS_RLS_IDS
+    + FENCED_DASHBOARD_READER_GRANT_IDS
 )
 
 # --- OMN-15336 item 4 repair (D1, 2026-08-05): FORCE-RLS grandfather snapshot
@@ -1005,13 +1015,14 @@ def test_manifest_pins_the_known_baseline_fence() -> None:
         + FENCED_SKILL_LIFECYCLE_RLS_IDS
         + FENCED_EXPERIMENT_RESULT_RLS_IDS
         + FENCED_EVAL_RESULTS_RLS_IDS
+        + FENCED_DASHBOARD_READER_GRANT_IDS
     ), (
         "the OMN-19978 usage_by_model_day, OMN-19790 delegation_eval_items, "
         "OMN-20154 provider_quota_state, OMN-19793 eval-run, OMN-20242 "
         "delegation_dispositions, OMN-20613 budget_applied_events, OMN-19987 "
         "run_trace, OMN-19988 local_environment, OMN-20169 capability-map, "
         "OMN-19991 local_alerts, OMN-19986 local_identity, OMN-21933 "
-        "skill_executions and OMN-24323 experiment_arm_results and OMN-25505 eval results RLS holds are not the expected ids"
+        "skill_executions and OMN-24323 experiment_arm_results and OMN-25505 eval results RLS and OMN-27246 dashboard reader grant holds are not the expected ids"
     )
 
 

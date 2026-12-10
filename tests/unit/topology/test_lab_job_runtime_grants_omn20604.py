@@ -53,4 +53,6 @@ def test_both_lab_job_migrations_are_vendored() -> None:
         # Infra-owned, not vendored: the read grant for the lab job check store
         # (OMN-17427), like node_projection_registration/0008.
         "0002_grant_role_omnidash_lab_job_state_select.sql",
+        # OMN-27246: successor that resolves the reader principal.
+        "0003_grant_dashboard_reader_lab_job_state_omn27246.sql",
     ]
