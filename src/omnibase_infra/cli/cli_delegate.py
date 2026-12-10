@@ -2339,7 +2339,7 @@ def read_lab_host_tenant(
                 row
                 for row in rows
                 if row["name"] == hostname
-                or row["target"] == hostname
+                or hostname in (row["target"], *(row.get("fallback_targets") or ()))
                 or _lab_target_is_local(str(row["target"]))
             ]
         if not matches and not host:
