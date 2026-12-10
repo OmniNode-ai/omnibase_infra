@@ -36,10 +36,9 @@ logger = logging.getLogger(__name__)
 #: The fake clock: a window start, so the real policy's verdict is RECREATE and the tick goes on
 #: to its job path. The date is fixed, never today's.
 FAKE_NOW = datetime(2026, 1, 5, 0, 0, 0, tzinfo=UTC)
-_OLD = "1" * 40
 _NEW = "3" * 40
 #: One entry per tick: its name and the callable that runs it once.
-TICKS = ("idle_restore", "idle_converge", "stability_follow")
+TICKS = ("idle_restore", "idle_converge")
 
 
 @dataclass(frozen=True)
@@ -131,8 +130,6 @@ def run_self_check(agent: object, repo_root: Path) -> SelfCheckReport:
         (agent, "_idle_read_head_ref", lambda repo: _NEW),
         (agent, "_idle_read_dev_tags", lambda repo: [tag]),
         (agent, "_idle_running_contains", lambda *args: False),
-        (agent, "_stability_read_running_ref", lambda repo: _OLD),
-        (store, "latest_terminal_status", lambda lane: "success"),
         # A tick's accepted job stays accepted (nothing runs it), so none counts as in flight.
         (store, "has_active_job", lambda: False),
         (agent, "_decide_idle_converge", lambda repository, now: decision),
@@ -146,13 +143,9 @@ def run_self_check(agent: object, repo_root: Path) -> SelfCheckReport:
         presence["value"] = (EnumRuntimePresence.RUNNING, "self-check: running")
         methodcaller("_maybe_idle_converge")(agent)
 
-    def follow() -> None:
-        methodcaller("_maybe_stability_follow", FAKE_NOW)(agent)
-
     ticks: dict[str, Callable[[], None]] = {
         "idle_restore": restore,
         "idle_converge": converge,
-        "stability_follow": follow,
     }
     with ExitStack() as stack:
         for target, name, value in overrides:
