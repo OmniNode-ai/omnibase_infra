@@ -521,7 +521,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_stability_follows_dev_tag_omn19998.py scripts/deploy-agent/tests/unit/test_lane_env_fragment_omn20867.py -q -p no:randomly
+        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_no_stability_follow_omn27238.py scripts/deploy-agent/tests/unit/test_lane_env_fragment_omn20867.py -q -p no:randomly
         cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: test_passes
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_forward_migration_converge_when_checkout_moves.py scripts/deploy-agent/tests/unit/test_lane_mirror_phase_omn20867.py -q -p no:randomly
@@ -1696,7 +1696,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/unit/handlers/test_stability_follow_dev_window_omn19998.py -q -n 0 --no-cov
+        check_value: uv run pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py -q -n 0 --no-cov
         cwd: .
     binds_ac:
       - AC52

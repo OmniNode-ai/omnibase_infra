@@ -19,11 +19,7 @@ from pathlib import Path
 
 import pytest
 from deploy_agent import agent as agent_mod
-from deploy_agent.idle_converge import (
-    IDLE_CONVERGE_REQUESTER,
-    IDLE_RESTORE_REQUESTER,
-    STABILITY_FOLLOW_REQUESTER,
-)
+from deploy_agent.idle_converge import IDLE_CONVERGE_REQUESTER, IDLE_RESTORE_REQUESTER
 from pydantic import ValidationError
 
 from omnibase_infra.handlers.dev_recreate_window.handler_dev_recreate_window import (
@@ -66,11 +62,7 @@ PROD_UNIT_DIGESTS = (
         ),
     ),
 )
-REQUESTERS = (
-    IDLE_CONVERGE_REQUESTER,
-    IDLE_RESTORE_REQUESTER,
-    STABILITY_FOLLOW_REQUESTER,
-)
+REQUESTERS = (IDLE_CONVERGE_REQUESTER, IDLE_RESTORE_REQUESTER)
 
 
 def _declared_policy() -> ModelDevRecreatePolicy:

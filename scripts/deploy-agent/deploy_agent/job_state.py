@@ -435,19 +435,6 @@ class JobStore:
             default=None,
         )
 
-    def latest_terminal_status(self, lane: str) -> str | None:
-        # OMN-21485: the lane's deploy receipt: the verdict of its newest terminal
-        # job (superseded and still-running records say nothing about whether the
-        # last deploy that RAN passed); None when the lane has none.
-        done = [
-            (j.completed_at, j.status)
-            for j in self._jobs()
-            if j.command.get("runtime_lane") == lane
-            and j.status in ("success", "failed")
-            and j.completed_at
-        ]
-        return max(done)[1] if done else None
-
     def newest_successful_build_ref(self, lane: str) -> str | None:
         """The ref the lane's newest successful job built, or ``None`` (OMN-26316)."""
         done = [

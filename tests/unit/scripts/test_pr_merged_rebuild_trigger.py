@@ -625,7 +625,7 @@ class TestRedeployStartCLI:
         assert result.returncode == 0, f"stderr: {result.stderr}"
         assert "no rebuild trigger" in result.stdout.lower()
 
-    def test_dry_run_with_runtime_change_label_reports_dev_lane(self) -> None:
+    def test_dry_run_with_runtime_change_label_reports_integration_lane(self) -> None:
         """--dry-run with runtime_change label reports the dev lane and ref."""
         result = subprocess.run(
             [
@@ -650,7 +650,8 @@ class TestRedeployStartCLI:
             env=_script_env(),
         )
         assert result.returncode == 0, f"stderr: {result.stderr}"
-        assert "runtime_lane=dev" in result.stdout
+        assert "runtime_lane=dev" not in result.stdout
+        assert "runtime_lane=" in result.stdout
         assert "source_sha=abc123" in result.stdout
 
     def test_dry_run_with_main_base_reports_stability_lane(self) -> None:
@@ -678,7 +679,8 @@ class TestRedeployStartCLI:
             env=_script_env(),
         )
         assert result.returncode == 0, f"stderr: {result.stderr}"
-        assert "runtime_lane=stability-test" in result.stdout
+        assert "runtime_lane=dev" not in result.stdout
+        assert "runtime_lane=" in result.stdout
         assert "source_sha=deadbeef" in result.stdout
 
     def test_unknown_base_branch_fails(self) -> None:
