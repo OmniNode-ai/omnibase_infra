@@ -46,7 +46,7 @@ dod_evidence:
     execution_scope: local_done_gate
     checks:
       - check_type: command
-        check_value: 'onex ledger query --help'
+        check_value: 'uv run --frozen onex ledger query --help'
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn24202-env-identity-fallback
     description: lane_event_bus_config takes KAFKA_SASL_USERNAME and KAFKA_SASL_PASSWORD from the process when no stored identity exists, and names the missing identity when neither exists.
@@ -55,4 +55,12 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_lane_kafka_event_bus_config_env_identity_omn24202.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24202-deployed-env-identity
+    description: The deployed runtime container carries the lane config module that reads the process SASL identity.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: command
+        check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'import omnibase_infra.handlers.lane_kafka_event_bus_config as m; assert m._USERNAME_NAME == \"KAFKA_SASL_USERNAME\"'"
         cwd: ${OMNI_HOME}/omnibase_infra
