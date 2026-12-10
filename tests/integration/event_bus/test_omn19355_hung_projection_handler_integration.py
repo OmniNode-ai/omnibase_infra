@@ -156,7 +156,7 @@ def _raw_msg(offset: int) -> MagicMock:
 
 
 @pytest.mark.asyncio
-async def test_a_parked_projection_thread_is_abandoned_and_the_next_record_projects() -> (
+async def test_a_parked_projection_thread_is_cancelled_and_the_next_record_projects() -> (
     None
 ):
     handler = _ParkingHandler()
@@ -226,22 +226,21 @@ async def test_a_parked_projection_thread_is_abandoned_and_the_next_record_proje
                 == EnumDlqFailureClass.DISPATCH_DEADLINE_EXCEEDED
             )
             status = bus.dispatch_deadline_status()
-            assert status.orphaned_dispatches == 1
-            assert status.status == "degraded"
+            # OMN-27109: the deadline cancels the dispatch task, so the
+            # consume loop no longer counts it as an orphan; only the parked
+            # worker thread (and its gate slot) outlives the cancel.
+            assert status.deadline_expiries_total == 1
+            assert status.orphaned_dispatches == 0
             gate = _projection_inflight_gate()
-            assert gate._value == PROJECTION_HANDLER_MAX_INFLIGHT - 1, (  # type: ignore[attr-defined]
-                "the parked thread must keep its projection gate slot; a slot "
-                "released under a live thread hides the leak it represents"
+            assert gate._value == PROJECTION_HANDLER_MAX_INFLIGHT, (  # type: ignore[attr-defined]
+                "the cancelled dispatch leaves its async gate scope; the "
+                "parked worker thread is no longer counted by the gate (OMN-27109)"
             )
             assert (
                 config.consumer_dispatch_orphan_limit < PROJECTION_HANDLER_MAX_INFLIGHT
             )
 
             handler.release.set()
-            for _ in range(100):
-                if bus.dispatch_deadline_status().orphaned_dispatches == 0:
-                    break
-                await asyncio.sleep(0.02)
             assert bus.dispatch_deadline_status().orphaned_dispatches == 0
             assert gate._value == PROJECTION_HANDLER_MAX_INFLIGHT  # type: ignore[attr-defined]
         finally:
