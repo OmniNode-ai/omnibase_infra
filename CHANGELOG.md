@@ -1,3 +1,15 @@
+## v0.38.100 (2026-12-10)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.100 by the scheduled release train.
+- 3 release-relevant commit(s) merged since v0.38.99.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.99
+- : lab host tenant lookup matches the table's fallback_targets (#6609)
+- : the work-ledger reply consumer joins no consumer group (L4: holds 5.2 s to 1.8 s) (#6619)
+- : the deploy agent's overdue path reads a job's built commit from git_sha when lineage is null (#6604)
+
 ## v0.38.99 (2026-12-09)
 
 ### Release
