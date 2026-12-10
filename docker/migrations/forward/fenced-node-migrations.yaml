@@ -958,3 +958,39 @@ fenced_node_migrations:
   # separate operator-sequenced release. No lane release is added here.
   - id: "node:node_projection_eval_results:0002_force_rls_eval_results_tables.sql"
     ticket: "OMN-25505"
+  # OMN-27246: the five dashboard-reader grants that name role_omnidash. They
+  # are SUPERSEDED ids, not pending rulings, in the sense the delegation 0023
+  # entry above already uses: each one is replaced in the same commit by an
+  # ordered successor that resolves the principal instead of naming it.
+  #
+  # role_omnidash exists only where docker/legacy-rds-fixture/cluster-seed.sql
+  # or scripts/provision_db_slot.sh created it. No cloud lane has it, and the
+  # migrate Job's identity is NOCREATEROLE, so on cloud dev the Job died
+  # BackoffLimitExceeded on the first of the five with `ERROR: role
+  # "role_omnidash" does not exist` (cloud dev, 2026-12-10T18:27:47Z),
+  # taking every node migration after it with it. The files were never editable
+  # in place: their sha256 is declared in _ledger/application-migrations.tsv and
+  # recorded per lane, so an edit refuses every lane that already applied them
+  # (the trap OMN-27016 is working around for delegation_routing 0004).
+  #
+  # NO LANE RELEASE IS ADDED, on any runner, deliberately. A warm compose volume
+  # keeps the grants it already recorded; a fresh volume and every cloud lane get
+  # the same grants from the successor named beside each entry, which grants to
+  # role_omnidash where it exists and to the role the migration connects as
+  # where it does not. Releasing one of these ids would re-introduce the wall it
+  # was fenced for.
+  # Superseded by node_projection_consumer_flow/0008_grant_dashboard_reader_consumer_flow_windows_omn27246.sql
+  - id: "node:node_projection_consumer_flow:0006_grant_role_omnidash_consumer_flow_windows_retention.sql"
+    ticket: "OMN-27246"
+  # Superseded by node_projection_pr_state/0003_grant_dashboard_reader_pr_state_omn27246.sql
+  - id: "node:node_projection_pr_state:0002_grant_role_omnidash_pr_state_select.sql"
+    ticket: "OMN-27246"
+  # Superseded by node_projection_lab_job/0003_grant_dashboard_reader_lab_job_state_omn27246.sql
+  - id: "node:node_projection_lab_job:0002_grant_role_omnidash_lab_job_state_select.sql"
+    ticket: "OMN-27246"
+  # Superseded by node_projection_registration/0009_grant_dashboard_reader_projection_watermarks_omn27246.sql
+  - id: "node:node_projection_registration:0008_grant_role_omnidash_projection_watermarks.sql"
+    ticket: "OMN-27246"
+  # Superseded by node_projection_work_ledger/0014_grant_dashboard_reader_work_ledger_rows_omn27246.sql
+  - id: "node:node_projection_work_ledger:0005_grant_role_omnidash_work_ledger_rows_select.sql"
+    ticket: "OMN-27246"

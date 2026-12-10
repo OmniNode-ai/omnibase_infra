@@ -1,0 +1,42 @@
+schema_version: 1.0.0
+ticket_id: OMN-27246
+title: Node migrations grant to role_omnidash, a role only the compose fixture creates, so the cloud dev and staging migrate jobs stop
+summary: >-
+  Child of OMN-27016. Five node migrations grant to role_omnidash and assert the grant back from information_schema.role_table_grants. No cloud lane has that role and the migrate Job is NOCREATEROLE, so cloud dev died on the first of the five and every node migration after it. The five files are not edited, because their declared checksum is recorded per lane: each is fenced and replaced by an ordered successor that resolves the principal at apply time, role_omnidash where it exists and the role the migration connects as where it does not. AC3 is the live cloud-dev readback and is not bound here.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27246-dashboard-reader-principal
+    statement: No node migration grants to role_omnidash by name, and the grants those files carried are delivered on every lane by a successor that resolves the principal.
+    acceptance:
+      - id: AC1
+        statement: "AC1: every node migration that grants to role_omnidash by name is fenced, and each one has an ordered successor in its own stream that resolves the principal at apply time -- falsifier: uv run pytest tests/unit/infra/test_dashboard_reader_grant_principal_omn27246.py -q fails at the merge base and passes on the change"
+      - id: AC2
+        statement: "AC2: the five superseded files are not edited and no lane release un-gates them: each declared checksum in _ledger/application-migrations.tsv equals its file's sha256 on disk -- falsifier: uv run pytest tests/unit/infra/test_dashboard_reader_grant_principal_omn27246.py -q -k 'checksum or lane_release' fails at the merge base"
+evidence_requirements:
+  - kind: tests
+    description: Nothing grants to role_omnidash unfenced, every fenced id has an ordered successor that resolves the principal, and no superseded file was edited in place.
+    command: uv run --frozen pytest tests/unit/infra/test_dashboard_reader_grant_principal_omn27246.py -q --no-cov -n 0 -p no:randomly
+dod_evidence:
+  - id: dod-omn27246-nothing-grants-by-name
+    description: No node migration grants to role_omnidash by name without a fence entry, and each fenced id has a higher-ordinal successor that resolves the principal through format(%I) and asserts on the role it granted. Fails at the merge base, where the five are unfenced and have no successor.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_dashboard_reader_grant_principal_omn27246.py -q --no-cov -n 0 -p no:randomly -k "is_fenced or resolves_the_principal or ordered_successor"
+        cwd: .
+  - id: dod-omn27246-files-not-edited
+    description: Every superseded and successor file's declared checksum equals its sha256 on disk, so no already-applied file was edited in place, and the runner's lane release names none of the fenced ids.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_dashboard_reader_grant_principal_omn27246.py -q --no-cov -n 0 -p no:randomly -k "checksum or lane_release or migration_class"
+        cwd: .
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
