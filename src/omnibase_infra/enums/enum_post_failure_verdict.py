@@ -12,6 +12,7 @@ class EnumPostFailureVerdict(StrEnum):
     NO_FAILED_JOB = "no_failed_job"
     SOURCE_UNKNOWN = "source_unknown"
     HEAD_UNREADABLE = "head_unreadable"
+    BEHIND = "behind"
     UP_TO_DATE = "up_to_date"
     ALREADY_ATTEMPTED = "already_attempted"
     WINDOWS_UNREADABLE = "windows_unreadable"

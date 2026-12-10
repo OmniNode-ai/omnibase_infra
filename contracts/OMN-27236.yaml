@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27236"
+title: "The post-failure converge reports behind, not up to date, when dev runs an older revision than its head"
+summary: "After dev job 04bbd833 built the dev head 2427bf912, failed and rolled back to 95d8b3694, the post-failure converge refused with up_to_date because the head was the failed job's own source. It now reads the lane's running revision and reports behind when that revision is a strict ancestor of the head; it still starts no rebuild of a head that failed. AC2 is not delivered here: the hand-run trigger it names was retired by OMN-24427 and the sender is node_branch_deploy_command_effect in omnimarket."
+delivers: ["AC1"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn27236-behind"
+    statement: "The post-failure converge names a lane that runs an ancestor of the dev head as behind."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: the converge reports behind when the running revision is an ancestor of the dev head -- falsifier: a test with running 95d8b3694 and head 2427bf912 asserts behind and fails on the base commit"
+evidence_requirements:
+  - kind: "tests"
+    description: "The behind verdict test fails at the merge base and passes at the head."
+    command: "uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_post_failure_converge_behind_omn27236.py -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27236-behind"
+    description: "Running 95d8b3694 with head 2427bf912 yields the behind verdict; running the head yields up_to_date. The test fails at the merge base (no behind verdict)."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_post_failure_converge_behind_omn27236.py -q"
+        cwd: "."
+    binds_ac: ["AC1"]

@@ -202,6 +202,13 @@ def decide(inputs: ModelPostFailureInputs) -> ModelPostFailureDecision:
     if not behind:
         if any(inputs.heads.get(repo) is None for repo in failed.sources):
             return refuse(verdict.HEAD_UNREADABLE, "a dev head could not be read")
+        if lagging := sorted(inputs.running_behind):
+            return refuse(
+                verdict.BEHIND,
+                f"the lane runs an older {', '.join(lagging)} revision than the dev "
+                f"head {', '.join(str(inputs.heads[repo])[:12] for repo in lagging)} "
+                f"job {failed.correlation_id} built, and that head is not rebuilt",
+            )
         return refuse(
             verdict.UP_TO_DATE,
             f"every dev head is the source job {failed.correlation_id} built",
@@ -302,9 +309,13 @@ class PostFailureConverge:
         job_active = host.job_store.has_active_job()
         failed = failed_dev_job(latest_terminal_dev_job(host.job_store.state_dir))
         heads: dict[str, str | None] = {}
+        running_behind: frozenset[str] = frozenset()
         probe_blocker = windows_error = None
         if failed is not None and failed.sources and not job_active:
             heads = {repo: host._idle_read_head_ref(repo) for repo in failed.sources}
+            running_behind = frozenset(
+                repo for repo, head in heads.items() if self._running_behind(repo, head)
+            )
             try:
                 probe_blocker = host._idle_probe_blocker(now)
             except Exception as exc:
@@ -317,10 +328,22 @@ class PostFailureConverge:
             job_active=job_active,
             failed_job=failed,
             heads=heads,
+            running_behind=running_behind,
             probe_blocker=probe_blocker,
             windows_error=windows_error,
             attempted=frozenset(self.attempted),
             frozen_reason=getattr(host, "_lane_flags", _NO_FLAGS).frozen_reason(now),
+        )
+
+    def _running_behind(self, repo: str, head: str | None) -> bool:
+        """Whether the lane's running ``repo`` revision is a strict ancestor of ``head``."""
+        host = self._host
+        running = host._idle_read_running_ref(repo)
+        return (
+            head is not None
+            and running is not None
+            and not same_revision(head, running)
+            and host._idle_running_contains(repo, running, head)
         )
 
 

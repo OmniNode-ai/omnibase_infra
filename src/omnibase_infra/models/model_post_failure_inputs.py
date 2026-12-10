@@ -26,3 +26,6 @@ class ModelPostFailureInputs(BaseModel):
     #: ``<repository>@<head>`` for every head a rebuild was already started for.
     attempted: frozenset[str]
     frozen_reason: str | None = None
+    #: Repositories whose running revision is a strict ancestor of their dev head
+    #: (OMN-27236): the lane trails the head even when the head is what the failed job built.
+    running_behind: frozenset[str] = frozenset()
