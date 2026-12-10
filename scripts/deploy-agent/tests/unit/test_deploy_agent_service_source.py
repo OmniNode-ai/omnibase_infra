@@ -431,18 +431,19 @@ def test_dev_unit_restarts_after_an_external_sigterm() -> None:
     assert "RestartForceExitStatus=SIGTERM" in directives
 
 
-def test_dev_lane_unit_keeps_the_stability_lane_on_dev_tags() -> None:
-    """OMN-21485: the dev fence stays dev alone; the follow setting adds the stability lane.
+def test_dev_lane_unit_fences_dev_and_the_integration_lane() -> None:
+    """OMN-27238: the integration setting adds the lane every merge rebuilds.
 
-    The setting is named in the protected-environment list too, so an operator
-    env file sourced by the launcher cannot switch the follow off or on.
+    The dev lane is lab stable; the unit carries no follow-dev setting, and the
+    integration setting is in the protected-environment list, so an operator env
+    file sourced by the launcher cannot switch it.
     """
     text = (_DEPLOY_DIR / "deploy-agent-dev.service").read_text()
     lines = [ln.strip() for ln in text.splitlines()]
 
     assert "Environment=DEPLOY_AGENT_ALLOWED_LANES=dev" in lines
-    assert "Environment=DEPLOY_AGENT_FOLLOW_STABILITY=1" in lines
+    assert "Environment=DEPLOY_AGENT_INTEGRATION_LANE=1" in lines
     protected = next(
         ln for ln in lines if ln.startswith('Environment="DEPLOY_AGENT_ENV_PROTECTED=')
     )
-    assert "DEPLOY_AGENT_FOLLOW_STABILITY" in protected.split()
+    assert "DEPLOY_AGENT_INTEGRATION_LANE" in protected.split()
