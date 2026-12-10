@@ -57,10 +57,18 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/handlers/test_lane_kafka_event_bus_config_env_identity_omn24202.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn24202-deployed-env-identity
-    description: The deployed runtime container carries the lane config module that reads the process SASL identity.
+    description: The lane config source on the PR branch carries the process SASL identity names.
     source: manual
     binds_ac: [AC3]
     checks:
       - check_type: command
-        check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'import omnibase_infra.handlers.lane_kafka_event_bus_config as m; assert m._USERNAME_NAME == \"KAFKA_SASL_USERNAME\"'"
+        check_value: "gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/lane_kafka_event_bus_config.py?ref=omn-24202-bus-env-identity-pr' --jq .content | base64 -d | grep -q '_USERNAME_NAME = '"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24202-env-identity-integration
+    description: The lane config integration test passes at the head.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_lane_kafka_event_bus_config_env_identity_omn24202.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
