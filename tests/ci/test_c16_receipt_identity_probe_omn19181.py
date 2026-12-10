@@ -338,6 +338,54 @@ def test_the_healthy_correlation_id_survives_live_observation_and_recording(
 
 
 @pytest.mark.unit
+def test_the_terminal_is_read_under_the_correlation_id_the_gateway_reports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OMN-26566: the gateway scopes a caller's number by tenant before it reaches
+    the bus, so the terminal carries the id the gateway's own receipt reports, never
+    the one the probe submitted. Reading the submitted one finds no terminal."""
+    captured = probe.observations_from_replay(_load())
+    wire = {"correlation_id": "cid-wire-healthy"}
+
+    def submit(_base_url: str, payload: Any, **_kwargs: Any) -> probe._Submitted:
+        side = "healthy" if payload == probe.HEALTHY_PAYLOAD else "dying"
+        return probe._Submitted(202, side, f"cid-{side}", None)
+
+    def observe_run(
+        _base_url: str, submitted: probe._Submitted, **_kwargs: Any
+    ) -> probe.RunObservation:
+        if submitted.workflow_id != "healthy":
+            return captured.dying
+        return probe.RunObservation(
+            captured.healthy.submit_status,
+            status={**(captured.healthy.status or {}), **wire},
+            receipt={**(captured.healthy.receipt or {}), **wire},
+        )
+
+    read: list[str] = []
+
+    def read_terminal(
+        _topic: str, correlation_id: str, **_kwargs: Any
+    ) -> probe.TerminalObservation:
+        read.append(correlation_id)
+        return captured.healthy_terminal
+
+    monkeypatch.setattr(probe, "_submit", submit)
+    monkeypatch.setattr(probe, "_observe_run", observe_run)
+    monkeypatch.setattr(probe, "_read_terminal", read_terminal)
+    observations = probe.observe_live(
+        base_url="http://gateway.invalid",
+        api_key="test",
+        terminal_topic="terminal-topic",
+        budget_seconds=2.0,
+        runner_identity="test",
+    )
+    assert read == ["cid-wire-healthy"]
+    # The record still names the number the probe itself submitted.
+    assert observations.healthy_correlation_id == "cid-healthy"
+
+
+@pytest.mark.unit
 def test_replay_healthy_correlation_id_is_optional_and_must_be_a_string() -> None:
     payload = _load()
     assert "healthy_correlation_id" not in payload["observations"]
