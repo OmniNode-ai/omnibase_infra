@@ -202,6 +202,20 @@ def decide(inputs: ModelPostFailureInputs) -> ModelPostFailureDecision:
     if not behind:
         if any(inputs.heads.get(repo) is None for repo in failed.sources):
             return refuse(verdict.HEAD_UNREADABLE, "a dev head could not be read")
+        # OMN-27233: the head being the failed job's source means a rebuild would fail the
+        # same way, but a boot-guard rollback leaves the lane on the build before it, which
+        # trails that head. Say so: the lane is not up to date.
+        trailing = sorted(inputs.running_behind & failed.sources.keys())
+        if trailing:
+            return refuse(
+                verdict.BEHIND,
+                "; ".join(
+                    f"the lane runs {repo} {(inputs.running.get(repo) or '')[:12]}, "
+                    f"an ancestor of dev head {(inputs.heads.get(repo) or '')[:12]}, "
+                    f"the source job {failed.correlation_id} built"
+                    for repo in trailing
+                ),
+            )
         return refuse(
             verdict.UP_TO_DATE,
             f"every dev head is the source job {failed.correlation_id} built",
@@ -302,9 +316,22 @@ class PostFailureConverge:
         job_active = host.job_store.has_active_job()
         failed = failed_dev_job(latest_terminal_dev_job(host.job_store.state_dir))
         heads: dict[str, str | None] = {}
+        running: dict[str, str | None] = {}
+        running_behind: set[str] = set()
         probe_blocker = windows_error = None
         if failed is not None and failed.sources and not job_active:
             heads = {repo: host._idle_read_head_ref(repo) for repo in failed.sources}
+            for repo, head in heads.items():
+                if head is None:
+                    continue
+                running[repo] = host._idle_read_running_ref(repo)
+                current = running[repo]
+                if (
+                    current is not None
+                    and not same_revision(head, current)
+                    and host._idle_running_contains(repo, current, head)
+                ):
+                    running_behind.add(repo)
             try:
                 probe_blocker = host._idle_probe_blocker(now)
             except Exception as exc:
@@ -317,6 +344,8 @@ class PostFailureConverge:
             job_active=job_active,
             failed_job=failed,
             heads=heads,
+            running=running,
+            running_behind=frozenset(running_behind),
             probe_blocker=probe_blocker,
             windows_error=windows_error,
             attempted=frozenset(self.attempted),
