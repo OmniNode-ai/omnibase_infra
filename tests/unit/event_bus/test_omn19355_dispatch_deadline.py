@@ -218,13 +218,21 @@ class _Handlers:
         self.handled: list[int] = []
         self.entered: list[int] = []
         # The live shape: the handler is parked in a to_thread worker, which is
-        # the one thing the consume loop cannot cancel.
+        # the one thing the consume loop cannot stop.
         self.release = threading.Event()
 
     async def __call__(self, offset: int) -> None:
         self.entered.append(offset)
         if offset in self.hung:
-            await asyncio.to_thread(self.release.wait)
+            # OMN-27109: the deadline cancels the dispatch task, so a handler
+            # that stays an orphan is one that swallows the cancel while its
+            # worker thread runs on.
+            work = asyncio.ensure_future(asyncio.to_thread(self.release.wait))
+            while not work.done():
+                try:
+                    await asyncio.shield(work)
+                except asyncio.CancelledError:
+                    continue
             return
         if offset in self.slow:
             await asyncio.sleep(self.slow[offset])

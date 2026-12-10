@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -32,4 +33,16 @@ class ModelOrphanedDispatch(BaseModel):
             f"{self.topic} partition={partition} offset={offset} "
             f"group={self.consumer_group} "
             f"subscription={self.subscription_key} age={now - self.started_at:.0f}s"
+        )
+
+    @staticmethod
+    def suspended_at(dispatch: asyncio.Future[None]) -> str:
+        """The file, line and function the dispatch's task is suspended in."""
+        frames = dispatch.get_stack() if isinstance(dispatch, asyncio.Task) else []
+        if not frames:
+            return "unknown"
+        innermost = frames[-1]
+        return (
+            f"{innermost.f_code.co_filename}:{innermost.f_lineno} "
+            f"in {innermost.f_code.co_name}"
         )
