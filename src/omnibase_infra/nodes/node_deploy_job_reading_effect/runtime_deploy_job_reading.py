@@ -592,14 +592,22 @@ _IN_FLIGHT = frozenset({"accepted", "in_progress"})
 
 
 def _built_sha(data: dict[str, JsonValue]) -> str:
-    """The sha a job built: the lineage's resolved ref, else its build ref; empty when unread."""
+    """The sha a job built: the lineage's resolved ref, else its build ref, else the record's own checkout sha; empty when unread.
+
+    A job the lineage check never judged (``lineage: null``, as on an ``agent/idle-converge-released``
+    job) still records the sha its source was pulled at in ``git_sha``. Reading that sha as
+    unread made the overdue decision doubt the job and coalesce every merge for the whole
+    coalesce window, 14 minutes past the due time on 2026-12-09.
+    """
     lineage = data.get("lineage")
-    if not isinstance(lineage, dict):
-        return ""
-    for key in ("resolved_ref", "build_ref"):
-        value = lineage.get(key)
-        if isinstance(value, str) and _FULL_SHA.fullmatch(value):
-            return value
+    if isinstance(lineage, dict):
+        for key in ("resolved_ref", "build_ref"):
+            value = lineage.get(key)
+            if isinstance(value, str) and _FULL_SHA.fullmatch(value):
+                return value
+    pulled = data.get("git_sha")
+    if isinstance(pulled, str) and _FULL_SHA.fullmatch(pulled):
+        return pulled
     return ""
 
 

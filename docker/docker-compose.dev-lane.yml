@@ -570,7 +570,7 @@ services:
       - --rpc-addr redpanda:33145
       - --advertise-rpc-addr redpanda:33145
       - --mode dev-container
-      - --smp 1
+      - --smp 4
       - --memory ${DEV_REDPANDA_MEMORY:?DEV_REDPANDA_MEMORY must be rendered from runtime policy}
       - --default-log-level=warn
       - --set topic_partitions_per_shard=7000
@@ -671,7 +671,7 @@ services:
   # built with no credentials at all -- does not. The IAM leg stays a staging
   # concern.
   redpanda-scram-user:
-    image: redpandadata/redpanda:v25.2.14
+    image: redpandadata/redpanda:v25.3.18
     container_name: omnibase-infra-redpanda-scram-user
     entrypoint: ["/bin/sh", "-c"]
     environment:
@@ -776,7 +776,7 @@ services:
   # are AWS_MSK_IAM over SASL_SSL. The mechanism differs; the failure mode
   # pinned -- a client built with no credentials at all -- does not.
   redpanda-sasl-enable:
-    image: redpandadata/redpanda:v25.2.14
+    image: redpandadata/redpanda:v25.3.18
     container_name: omnibase-infra-redpanda-sasl-enable
     entrypoint: ["/bin/sh", "-c"]
     environment:
