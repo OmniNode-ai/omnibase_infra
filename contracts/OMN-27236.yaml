@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27236
+title: The deploy agent reports behind, not up to date, when dev runs an older revision than its head
+summary: After a boot-guard rollback the post-failure converge compared the dev head only with the commit the failed job built, so a lane rolled back to 95d8b3694 while dev head 2427bf912 was the failed build read as up_to_date. The rule now also reads the lane's running revision and reports behind when it is a strict ancestor of the head. It still starts no rebuild of a head that already failed.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27236-post-failure-behind
+    statement: The post-failure converge reports behind when the lane's running revision is an ancestor of the dev head that the failed job built.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the converge reports behind when the running revision is an ancestor of the dev head -- falsifier: cd omnibase_infra && uv run --frozen pytest scripts/deploy-agent/tests/unit/test_post_failure_converge_omn26429.py -q --no-cov -k behind"
+evidence_requirements:
+  - kind: tests
+    description: The behind decision and agent tests at the pushed head; they fail at the merge base, where the verdict does not exist.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest scripts/deploy-agent/tests/unit/test_post_failure_converge_omn26429.py -q --no-cov -k behind
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27236-ac1-behind-verdict
+    description: Running 95d8b3694 with dev head 2427bf912 as the failed build reads behind and starts no rebuild; a running revision that is not an ancestor stays up_to_date.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest scripts/deploy-agent/tests/unit/test_post_failure_converge_omn26429.py -q --no-cov -k behind
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]

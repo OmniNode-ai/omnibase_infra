@@ -185,6 +185,31 @@ class TestDecision:
         decision = decide(_inputs(heads={"omnibase_infra": FAILED_SOURCE}))
         assert decision.verdict is EnumPostFailureVerdict.UP_TO_DATE
 
+    def test_a_lane_rolled_back_to_an_ancestor_of_the_failed_head_is_behind(
+        self,
+    ) -> None:
+        # OMN-27236: job 04bbd833 built 2427bf912 (the head) and failed; the boot
+        # guard rolled the lane back to 95d8b3694. The head is the failed source, so
+        # no rebuild runs, but the verdict must say behind, not up_to_date.
+        head = "2427bf9123cc267eec7654f2a8e5d5b8fcc1e61f"
+        running = "95d8b3694" + "0" * 31
+        decision = decide(
+            _inputs(
+                failed_job=_failed(sources={"omnibase_infra": head}),
+                heads={"omnibase_infra": head},
+                running_behind={"omnibase_infra": running},
+            )
+        )
+        assert decision.verdict is EnumPostFailureVerdict.BEHIND
+        assert decision.heads == {}
+        assert "95d8b3694" in decision.detail and "2427bf912" in decision.detail
+
+    def test_a_lane_on_the_head_is_up_to_date(self) -> None:
+        decision = decide(
+            _inputs(heads={"omnibase_infra": FAILED_SOURCE}, running_behind={})
+        )
+        assert decision.verdict is EnumPostFailureVerdict.UP_TO_DATE
+
     def test_a_short_recorded_source_matches_the_full_head(self) -> None:
         failed = _failed(sources={"omnimarket": "5b683a9cbadf"})
         decision = decide(
@@ -574,3 +599,29 @@ class TestInTheAgent:
         idle_branch = source[source.index("else:") :]
         assert "_post_failure.check" in idle_branch
         assert source.count("_post_failure.check") == 1
+
+
+class TestBehindInTheAgent:
+    def test_the_head_is_the_failed_build_and_the_lane_runs_an_ancestor(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """OMN-27236: no rebuild starts, and the verdict reads behind."""
+        agent = _agent(tmp_path, monkeypatch, head=FAILED_SOURCE)
+        agent._idle_read_running_ref = lambda repo: "95d8b3694" + "0" * 31
+        agent._idle_running_contains = lambda repo, ancestor, descendant: True
+
+        _tick(agent)
+
+        assert agent._post_failure.last_verdict is EnumPostFailureVerdict.BEHIND
+        assert _post_failure_jobs(tmp_path) == []
+
+    def test_a_running_revision_that_is_not_an_ancestor_stays_up_to_date(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent = _agent(tmp_path, monkeypatch, head=FAILED_SOURCE)
+        agent._idle_read_running_ref = lambda repo: "f" * 40
+        agent._idle_running_contains = lambda repo, ancestor, descendant: False
+
+        _tick(agent)
+
+        assert agent._post_failure.last_verdict is EnumPostFailureVerdict.UP_TO_DATE
