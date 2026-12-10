@@ -1,5 +1,6 @@
 schema_version: 1.0.0
 ticket_id: OMN-26566
+delivers: [AC3]
 title: The C16 workflow reads the per-check stability gateway key name
 summary: >-
   omnimarket#6803 declares the stability gateway key of check C16 under its own secret store name, STABILITY_TEST_C16_GATEWAY_API_KEY (node_secret_store_effect/contract.yaml, stability_gateway_api_key_c16), so a C16 provision never touches the name C11 reads. The C16 workflow fetches its gateway credential from the stability Infisical under that name; C11 and C15 are unchanged.
@@ -87,4 +88,12 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/dlq/test_dlq_gateway_read_quarantine_omn26566.py -q --no-cov
+        cwd: .
+  - id: dod-omn26566-terminal-read-under-wire-correlation
+    description: A healthy run whose gateway receipt reports a correlation id other than the submitted number has its terminal scanned under the reported id (the gateway scopes the number by tenant before the runtime sees it; stability dispatch 48422820701 found no terminal under the submitted number while the terminal sat at partition 2 offset 193 of delegate-skill-completed.v1); the test fails on the base, where the probe scanned for the submitted number.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k gateway_reports -q --no-cov
         cwd: .
