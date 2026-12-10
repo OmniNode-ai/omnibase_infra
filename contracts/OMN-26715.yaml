@@ -142,18 +142,18 @@ dod_evidence:
       - label: AC1
         criterion_hash: f0ce25e24d8a6528c0c3c63b1eed3230305c56b29ef6fcbe9b4066fce0a02ca1
         proposed_by: lane=q-drift6562-1820cnn
-        accepted_by: lane=q-drift6562-1820cnn
-        accepted_at: '2026-12-06T18:45:00Z'
+        accepted_by: lane=landing-L59880-8494a7
+        accepted_at: '2026-12-10T10:18:16Z'
       - label: AC2
         criterion_hash: d88452cace5d5a181143e5b406b81333696f4b2d547ae6e411b57e7a6f0f08a8
         proposed_by: lane=q-drift6562-1820cnn
-        accepted_by: lane=q-drift6562-1820cnn
-        accepted_at: '2026-12-06T18:45:00Z'
+        accepted_by: lane=landing-L59880-8494a7
+        accepted_at: '2026-12-10T10:18:16Z'
       - label: AC3
         criterion_hash: a17a75e9c26853810317d528f2f3cdce671f1d34f2b08100e573464214f79062
         proposed_by: lane=q-drift6562-1820cnn
-        accepted_by: lane=q-drift6562-1820cnn
-        accepted_at: '2026-12-06T18:45:00Z'
+        accepted_by: lane=landing-L59880-8494a7
+        accepted_at: '2026-12-10T10:18:16Z'
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_omn26715_criteria_pins.py -q --no-cov -n 0 -p no:cacheprovider
