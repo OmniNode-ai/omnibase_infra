@@ -1,0 +1,45 @@
+schema_version: 1.0.0
+ticket_id: OMN-27233
+title: The dev lane ledger append is refused while its bus binding reads healthy, which blocks every dev deploy
+summary: >-
+  The healthy bus-binding line in the deploy agent's log is the append command's own tick on stderr, not its answer. The command answered exit 65, a ledger refusal on stdout, because the retried dev boot STATUS row was stamped anew on every pass under a stable request id, so the ledger held a different row under that id. The row is now stamped once and kept in the incident file, the log names the exit code, the receipt status and message, and the post-failure converge reads the lane's running revision and reports behind when it is an ancestor of the dev head.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27233-append-delivered
+    statement: A retried dev boot STATUS append whose first answer was lost is the same row, so the ledger answers it and the incident leaves the pending set.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a ledger append on the dev lane whose bus binding reads healthy with an empty outbox is delivered, not refused -- falsifier: a test with a healthy durable binding and an empty outbox asserts the append is sent and acknowledged, and fails on the base commit"
+  - id: req-omn27233-converge-behind
+    statement: The post-failure converge reads the lane's running revision and reports behind when it is an ancestor of the dev head.
+    acceptance:
+      - id: AC2
+        statement: "AC2: the deploy agent's post-failure converge reports behind, not up_to_date, when the running revision is an ancestor of the dev head -- falsifier: a test with running 95d8b3694 and head 2427bf912 asserts behind"
+evidence_requirements:
+  - kind: tests
+    description: The retry and log tests pass at the head and fail on the base commit.
+    command: uv run --frozen pytest tests/integration/handlers/test_dev_boot_report_retry_stable_row_omn27233.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27233-append-retry-stable-row
+    description: A STATUS retried after a lost answer carries the same row and is acknowledged, and a refusal log names the exit code and the receipt.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_boot_report_retry_stable_row_omn27233.py tests/integration/handlers/test_dev_boot_report_pass_bound_omn26316.py tests/unit/handlers/test_handler_dev_boot_guard_status_append_env_omn26316.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27233-post-failure-behind
+    description: The post-failure converge reports behind for a running ancestor of the dev head and up_to_date when the lane runs the head.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_post_failure_converge_omn26429.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
