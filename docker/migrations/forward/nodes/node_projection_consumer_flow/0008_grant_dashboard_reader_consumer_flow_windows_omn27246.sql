@@ -33,7 +33,7 @@ DECLARE
   target_role text;
   missing text;
 BEGIN
-  SELECT rolname INTO target_role FROM pg_roles WHERE rolname = 'role_omnidash';
+  SELECT rolname INTO target_role FROM pg_catalog.pg_roles WHERE rolname = 'role_omnidash';
   IF target_role IS NULL THEN
     target_role := current_user;
     RAISE NOTICE 'role_omnidash is not a role on this cluster; granting to %', target_role;

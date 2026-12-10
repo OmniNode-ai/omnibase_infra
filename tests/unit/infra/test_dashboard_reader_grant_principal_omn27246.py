@@ -115,7 +115,7 @@ def test_each_successor_resolves_the_principal_it_grants_to(successor: str) -> N
     assert not TOKEN.search(statements.replace("'role_omnidash'", "", 1)) or (
         "pg_roles" in statements
     )
-    assert "FROM pg_roles WHERE rolname = 'role_omnidash'" in statements
+    assert "FROM pg_catalog.pg_roles WHERE rolname = 'role_omnidash'" in statements
     # The fall-back is the role the migration itself connects as, which is the
     # same principal the runtime's omnidash DSN names on a cloud lane.
     assert "target_role := current_user" in statements
