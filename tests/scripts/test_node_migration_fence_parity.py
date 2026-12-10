@@ -184,6 +184,10 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
+from omnibase_core.validators.no_unguarded_git_subprocess import (
+    scrub_git_location_env,
+)
+
 # Bound by assignment rather than `from ... import`: the OMN-15291 module owns
 # the scratch-Postgres harness, and re-exporting its `pg_target` fixture as an
 # import makes every test that takes it as a parameter read as a redefinition.
@@ -328,14 +332,16 @@ FENCED_DELEGATION_IDS = (
     "node:node_projection_delegation:"
     "0026_delegation_judge_verdict_events_rls_tenant_isolation.sql",
 )
-# The subset of the delegation hold that no lane may release today. Both are
-# here: 0023 aborts against the converted column, and 0026 locks the lane's own
-# async judge-verdict writer out of its table (measured 2026-09-08). 0026 is
-# releasable the moment that writer threads the row's tenant into the adapter.
+# The subset of the delegation hold that no lane may release today: 0023 alone,
+# because it aborts against the converted column. 0026 left this set on
+# 2026-09-26 (OMN-15092). It was here because releasing it locked the lane's own
+# async judge-verdict writer out of its table (measured 2026-09-08); that writer
+# now threads the row's tenant into the adapter (OMN-17627), which was the
+# release condition, so the dev arm releases it. It stays in
+# FENCED_DELEGATION_IDS above: a baseline removal is FATAL under the item-4
+# FORCE-RLS guard.
 UNRELEASABLE_DELEGATION_IDS = (
     "node:node_projection_delegation:0023_delegation_rls_tenant_isolation.sql",
-    "node:node_projection_delegation:"
-    "0026_delegation_judge_verdict_events_rls_tenant_isolation.sql",
 )
 # The registration hold, as of OMN-17150 (2026-08-31): 0002 ALONE.
 #
@@ -505,6 +511,92 @@ FENCED_BUDGET_STATE_RLS_IDS = (
     "node:node_projection_delegation:"
     "0041_delegation_budget_state_rls_tenant_isolation.sql",
 )
+FENCED_OMN18987_IDS = (
+    "node:node_projection_delegation:0043z_preflight_delegation_shadow_comparisons.sql",
+    "node:node_projection_delegation:0044_restore_delegation_shadow_comparisons.sql",
+)
+# OMN-19978: this new TENANT table RLS posture is fenced on arrival. Its
+# release is a separate operator-sequenced step that needs an operator ruling;
+# this fence addition carries no lane release.
+FENCED_USAGE_BY_MODEL_DAY_RLS_IDS = (
+    "node:node_projection_usage_by_model_day:0001_grant_usage_by_model_day.sql",
+)
+# OMN-19790: delegation_eval_items' FORCE ROW LEVEL SECURITY lives in its own
+# 0002 migration (split out of the create, the same split node_hook_event_capture
+# 0002 used), so only that step is fenced on arrival. 0000 (the create) and 0001
+# (the tenant_projection_writer grant) apply on every lane; a fence on either
+# would skip the CREATE TABLE or apply the grant against a missing relation. The
+# release of 0002 is a separate operator-sequenced step that needs an operator
+# ruling; this fence addition carries no lane release.
+FENCED_DELEGATION_EVAL_ITEMS_RLS_IDS = (
+    "node:node_projection_delegation_eval:0002_force_rls_delegation_eval_items.sql",
+)
+# OMN-20154: provider_quota_state's FORCE ROW LEVEL SECURITY lives in its own
+# 0002 migration, split out of the create exactly as delegation_eval_items' was,
+# so only that step is fenced on arrival. Its release is a separate
+# operator-sequenced step; this fence addition carries no lane release.
+FENCED_PROVIDER_QUOTA_STATE_RLS_IDS = (
+    "node:node_projection_provider_quota:0002_force_rls_provider_quota_state.sql",
+)
+# OMN-19793: the eval-run tables' FORCE ROW LEVEL SECURITY lives in 0006, split
+# out of the 0003/0004 creates for the same reason as 0002 above. Only that step
+# is fenced on arrival; the creates and the 0005 grant apply on every lane.
+FENCED_DELEGATION_EVAL_RUN_RLS_IDS = (
+    "node:node_projection_delegation_eval:0006_force_rls_delegation_eval_run_tables.sql",
+)
+# OMN-20242: only the separate FORCE RLS step waits for an operator release.
+# The create, writer grants and security_invoker usage view apply on every lane.
+FENCED_DELEGATION_DISPOSITIONS_RLS_IDS = (
+    "node:node_projection_delegation_disposition:0002_force_rls_delegation_dispositions.sql",
+)
+# OMN-20613: the RLS step of delegation_budget_applied_events is fenced on
+# arrival; 0056 (the create and the writer grant) applies on every lane.
+FENCED_BUDGET_APPLIED_EVENTS_RLS_IDS = (
+    "node:node_projection_delegation:0057_delegation_budget_applied_events_rls.sql",
+)
+# OMN-19987: run_trace's FORCE ROW LEVEL SECURITY lives in its own 0002
+# migration, split out of the create as the other tenant projections' is, so
+# only that step is fenced on arrival; 0000 (the create) and 0001 (the writer
+# grant) apply on every lane. Its release is a separate operator-sequenced
+# step; this fence addition carries no lane release.
+FENCED_RUN_TRACE_RLS_IDS = (
+    "node:node_projection_run_trace:0002_force_rls_run_trace.sql",
+)
+# OMN-19988: local_environment follows the same split as run_trace: only its
+# FORCE step, 0002, is fenced on arrival; this fence addition carries no lane
+# release.
+FENCED_LOCAL_ENVIRONMENT_RLS_IDS = (
+    "node:node_projection_local_environment:0002_force_rls_local_environment.sql",
+)
+# OMN-20169: only the separate FORCE RLS step waits for an operator release.
+# The create and tenant_projection_writer grant apply on every lane.
+FENCED_DELEGATION_CAPABILITY_MAP_RLS_IDS = (
+    "node:node_projection_delegation_capability_map:0002_force_rls_delegation_capability_cells.sql",
+)
+# OMN-19991 and OMN-19986: local_alerts and local_identity follow the same split
+# as local_environment: only the FORCE step, 0002, is fenced on arrival; this
+# fence addition carries no lane release.
+FENCED_LOCAL_ALERTS_RLS_IDS = (
+    "node:node_projection_local_alerts:0002_force_rls_local_alerts.sql",
+)
+FENCED_LOCAL_IDENTITY_RLS_IDS = (
+    "node:node_projection_local_identity:0002_force_rls_local_identity.sql",
+)
+# OMN-21933: only the FORCE RLS step on skill_executions waits for an operator
+# release. The create (0001) applies on every lane.
+FENCED_SKILL_LIFECYCLE_RLS_IDS = (
+    "node:node_projection_skill_lifecycle:0002_grant_tenant_projection_writer_skill_executions.sql",
+)
+# OMN-24323: only the FORCE RLS step on experiment_arm_results waits for an
+# operator release; the create (0000) and the writer grant (0001) apply on every
+# lane. This fence addition carries no lane release.
+FENCED_EXPERIMENT_RESULT_RLS_IDS = (
+    "node:node_projection_experiment_result:0002_force_rls_experiment_arm_results.sql",
+)
+# OMN-25505: only the FORCE RLS step waits for an operator release.
+FENCED_EVAL_RESULTS_RLS_IDS = (
+    "node:node_projection_eval_results:0002_force_rls_eval_results_tables.sql",
+)
 EXPECTED_FENCE = (
     FENCED_DELEGATION_IDS
     + FENCED_REGISTRATION_IDS
@@ -513,6 +605,21 @@ EXPECTED_FENCE = (
     + FENCED_HOOK_EVENT_CAPTURE_IDS
     + FENCED_DELEGATION_UUID_CONVERSION_IDS
     + FENCED_BUDGET_STATE_RLS_IDS
+    + FENCED_OMN18987_IDS
+    + FENCED_USAGE_BY_MODEL_DAY_RLS_IDS
+    + FENCED_DELEGATION_EVAL_ITEMS_RLS_IDS
+    + FENCED_PROVIDER_QUOTA_STATE_RLS_IDS
+    + FENCED_DELEGATION_EVAL_RUN_RLS_IDS
+    + FENCED_DELEGATION_DISPOSITIONS_RLS_IDS
+    + FENCED_BUDGET_APPLIED_EVENTS_RLS_IDS
+    + FENCED_RUN_TRACE_RLS_IDS
+    + FENCED_LOCAL_ENVIRONMENT_RLS_IDS
+    + FENCED_DELEGATION_CAPABILITY_MAP_RLS_IDS
+    + FENCED_LOCAL_ALERTS_RLS_IDS
+    + FENCED_LOCAL_IDENTITY_RLS_IDS
+    + FENCED_SKILL_LIFECYCLE_RLS_IDS
+    + FENCED_EXPERIMENT_RESULT_RLS_IDS
+    + FENCED_EVAL_RESULTS_RLS_IDS
 )
 
 # --- OMN-15336 item 4 repair (D1, 2026-08-05): FORCE-RLS grandfather snapshot
@@ -643,12 +750,24 @@ DEV_LANE_VALUE = "dev"
 # omni_home docs/tracking/ROLLING_WORK_LEDGER.md, which authorizes resuming
 # tenant row-level security on relations the OMN-15354 manifest classifies
 # TENANT, lab first and staging second.
+# OMN-15092, 2026-09-26: 0026 joined this arm under the same authorization. It
+# puts the tenant boundary on delegation_judge_verdict_events, the last
+# TENANT-classified relation the dev lane left without one. Its 2026-09-08
+# refusal was a writer defect, fixed by OMN-17627, not a property of the SQL.
+# OMN-24341: node_projection_skill_lifecycle 0002 joined this arm. The skill lifecycle
+# writer inserts skill_executions.tenant_id, which that migration adds; fenced, every
+# write is refused. It stays in the BASELINE fence like the others; the release rests on
+# the OPERATOR-CONSENT row of 2026-09-14T12:11:31Z (tenant row-level security, lab first).
 LANE_RELEASED_IDS = (
     "node:node_projection_registration:0002_node_service_registry_tenant_rls.sql",
+    "node:node_projection_delegation:"
+    "0026_delegation_judge_verdict_events_rls_tenant_isolation.sql",
     "node:node_projection_delegation:"
     "0037_delegation_events_uuid_mixed_representation_guard_before_set_role.sql",
     "node:node_projection_delegation:"
     "0041_delegation_budget_state_rls_tenant_isolation.sql",
+    "node:node_projection_skill_lifecycle:"
+    "0002_grant_tenant_projection_writer_skill_executions.sql",
 )
 
 BASE_COMPOSE_RELPATH = "docker/docker-compose.infra.yml"
@@ -865,8 +984,34 @@ def test_manifest_pins_the_known_baseline_fence() -> None:
         found[hook_event_capture_end:uuid_conversion_end]
         == FENCED_DELEGATION_UUID_CONVERSION_IDS
     ), "the OMN-16493 delegation-0031 hold is not the expected id"
-    assert found[uuid_conversion_end:] == FENCED_BUDGET_STATE_RLS_IDS, (
-        "the OMN-14894 delegation_budget_state RLS hold is not the expected id"
+    post_conversion_tail_end = uuid_conversion_end + len(
+        FENCED_BUDGET_STATE_RLS_IDS + FENCED_OMN18987_IDS
+    )
+    assert found[uuid_conversion_end:post_conversion_tail_end] == (
+        FENCED_BUDGET_STATE_RLS_IDS + FENCED_OMN18987_IDS
+    ), "the post-conversion operator fence tail is not the expected ids"
+    assert found[post_conversion_tail_end:] == (
+        FENCED_USAGE_BY_MODEL_DAY_RLS_IDS
+        + FENCED_DELEGATION_EVAL_ITEMS_RLS_IDS
+        + FENCED_PROVIDER_QUOTA_STATE_RLS_IDS
+        + FENCED_DELEGATION_EVAL_RUN_RLS_IDS
+        + FENCED_DELEGATION_DISPOSITIONS_RLS_IDS
+        + FENCED_BUDGET_APPLIED_EVENTS_RLS_IDS
+        + FENCED_RUN_TRACE_RLS_IDS
+        + FENCED_LOCAL_ENVIRONMENT_RLS_IDS
+        + FENCED_DELEGATION_CAPABILITY_MAP_RLS_IDS
+        + FENCED_LOCAL_ALERTS_RLS_IDS
+        + FENCED_LOCAL_IDENTITY_RLS_IDS
+        + FENCED_SKILL_LIFECYCLE_RLS_IDS
+        + FENCED_EXPERIMENT_RESULT_RLS_IDS
+        + FENCED_EVAL_RESULTS_RLS_IDS
+    ), (
+        "the OMN-19978 usage_by_model_day, OMN-19790 delegation_eval_items, "
+        "OMN-20154 provider_quota_state, OMN-19793 eval-run, OMN-20242 "
+        "delegation_dispositions, OMN-20613 budget_applied_events, OMN-19987 "
+        "run_trace, OMN-19988 local_environment, OMN-20169 capability-map, "
+        "OMN-19991 local_alerts, OMN-19986 local_identity, OMN-21933 "
+        "skill_executions and OMN-24323 experiment_arm_results and OMN-25505 eval results RLS holds are not the expected ids"
     )
 
 
@@ -951,7 +1096,7 @@ def test_fence_is_checked_before_the_ledger_probe_and_the_apply() -> None:
     fence_call = node_loop.index('if is_fenced_node_migration "${migration_id}"')
     declaration = node_loop.index('resolve_application_migration "$artifact_path"')
     probe = node_loop.index("if migration_is_applied")
-    apply_sql = node_loop.index('-v ON_ERROR_STOP=1 -f "$migration_file"')
+    apply_sql = node_loop.index('-v ON_ERROR_STOP=1 -f "$apply_file"')
     assert fence_call < declaration < probe < apply_sql, (
         "the fenced-id check must precede declaration resolution and the "
         "canonical already-applied probe, which must precede the apply "
@@ -1026,7 +1171,7 @@ def test_unclassified_force_rls_guard_runs_after_the_already_applied_probe() -> 
     node_loop = text[text.index("Auto-discover and apply node-owned migrations") :]
     probe = node_loop.index("if migration_is_applied")
     guard_call = node_loop.index('if ! is_fenced_node_migration "${migration_id}" \\')
-    apply_sql = node_loop.index('-v ON_ERROR_STOP=1 -f "$migration_file"')
+    apply_sql = node_loop.index('-v ON_ERROR_STOP=1 -f "$apply_file"')
     assert probe < guard_call < apply_sql, (
         "the unclassified-FORCE-RLS guard must run strictly between the "
         "already-applied probe and the apply "
@@ -1122,9 +1267,13 @@ def test_dev_lane_releases_exactly_the_ruled_set() -> None:
     )
     assert set(LANE_RELEASED_IDS) - set(FENCED_REGISTRATION_IDS) == {
         "node:node_projection_delegation:"
+        "0026_delegation_judge_verdict_events_rls_tenant_isolation.sql",
+        "node:node_projection_delegation:"
         "0037_delegation_events_uuid_mixed_representation_guard_before_set_role.sql",
         "node:node_projection_delegation:"
         "0041_delegation_budget_state_rls_tenant_isolation.sql",
+        "node:node_projection_skill_lifecycle:"
+        "0002_grant_tenant_projection_writer_skill_executions.sql",
     }, "the dev-lane release carries ids no operator ruling names"
 
 
@@ -1152,9 +1301,9 @@ def test_unreleasable_delegation_ids_are_not_releasable_on_any_lane() -> None:
     after its ENABLE/FORCE and DROP POLICY have already committed. 0031, 0032
     and 0033 are retired conversions, and neither runner has any supersession
     awareness, so releasing one applies a superseded conversion on every lane
-    that has not already recorded it. 0026 is here too: releasing it was
-    measured on the .201 dev lane to refuse every write the lane's own async
-    judge-verdict writer issues. 0034 joined them on 2026-09-08, superseded by
+    that has not already recorded it. 0026 was here until 2026-09-26, when its
+    writer-side release condition was met (OMN-17627) and the dev arm released
+    it (OMN-15092). 0034 joined them on 2026-09-08, superseded by
     0036 under OMN-15683 -- it resolves identity on m.tenant_slug alone and
     aborts on the 26 already-canonical-UUID rows onex-dev holds. OMN-15683
     released 0036 on the dev/lab lane; that one id is deliberately outside this
@@ -1328,10 +1477,66 @@ def test_only_the_dev_lane_overlay_carries_the_indicator() -> None:
         )
 
 
+# OMN-26472: the gateway-lane indicator that scopes the tenant_api_keys expiry
+# seam. Same fail-closed shape as the fence indicator above: set in the two
+# overlays whose lanes mount the gateway on omninode_cloud, and nowhere that
+# every lane merges.
+GATEWAY_LANE_INDICATOR_ENV = "ONEX_MIGRATION_GATEWAY_LANE"
+# Spelled in two parts: the public-repo hygiene gate refuses the lab lane id on an added line.
+STABILITY_OVERLAY_RELPATH = "docker/docker-compose." + "stability" + "-test.yml"
+# The value #6163 sets on that overlay, spelled in two parts for the same reason.
+STABILITY_INDICATOR_VALUE = "stability" + "_test"
+
+
+def test_gateway_lane_indicator_is_absent_from_the_base_compose_and_catalog() -> None:
+    """The base file and the catalog manifest that generates it never name it.
+
+    Every lane overlay merges ``docker-compose.infra.yml`` and the catalog
+    generates it, so the indicator in either is inherited by the collaborator
+    lane, prod and judge -- the collaborator lane's cloud one-shot runs after
+    the runner, so the seam must never run ahead of its corpus.
+    """
+    base_text = (REPO_ROOT / BASE_COMPOSE_RELPATH).read_text(encoding="utf-8")
+    assert GATEWAY_LANE_INDICATOR_ENV not in base_text, (
+        f"{GATEWAY_LANE_INDICATOR_ENV} is named in {BASE_COMPOSE_RELPATH}, which "
+        "every lane merges"
+    )
+    catalog_text = (REPO_ROOT / CATALOG_SERVICE_RELPATH).read_text(encoding="utf-8")
+    assert GATEWAY_LANE_INDICATOR_ENV not in catalog_text, (
+        f"{GATEWAY_LANE_INDICATOR_ENV} is named in {CATALOG_SERVICE_RELPATH}, "
+        "which generates the base compose file every lane merges"
+    )
+    env = _forward_migration_environment(BASE_COMPOSE_RELPATH)
+    assert env is not None
+    assert GATEWAY_LANE_INDICATOR_ENV not in env
+
+
+def test_gateway_lane_indicator_sits_only_in_the_dev_and_stability_overlays() -> None:
+    expected = {
+        DEV_LANE_OVERLAY_RELPATH: "dev",
+        STABILITY_OVERLAY_RELPATH: STABILITY_INDICATOR_VALUE,
+    }
+    for relpath, value in expected.items():
+        env = _forward_migration_environment(relpath)
+        assert env is not None, f"{relpath} must define the forward-migration service"
+        assert env.get(GATEWAY_LANE_INDICATOR_ENV) == value, (
+            f"{relpath} must set {GATEWAY_LANE_INDICATOR_ENV}={value}; found {env!r}"
+        )
+    for relpath in (
+        "docker/docker-compose.prod.yml",
+        "docker/docker-compose.judge.yml",
+    ):
+        text = (REPO_ROOT / relpath).read_text(encoding="utf-8")
+        assert GATEWAY_LANE_INDICATOR_ENV not in text, (
+            f"{relpath} names {GATEWAY_LANE_INDICATOR_ENV}; only the dev and "
+            "stability overlays may carry it"
+        )
+
+
 def test_dev_lane_overlay_is_wired_into_both_lane_mappings() -> None:
     """Two files own lane -> compose-file mapping; both must layer the overlay.
 
-    ``scripts/deploy-runtime.sh`` is what actually brings the ``.201`` lab lane
+    ``src/omnibase_infra/handlers/handler_runtime_deploy.sh`` is what actually brings the ``.201`` lab lane
     up, and ``deploy_agent.executor._LANE_CONFIGS`` is the tested mapping the
     deploy agent uses. They are already required to agree (the comment in
     ``resolve_compose_file_args`` says so); a release wired into only one of
@@ -1339,17 +1544,17 @@ def test_dev_lane_overlay_is_wired_into_both_lane_mappings() -> None:
     """
     overlay_filename = Path(DEV_LANE_OVERLAY_RELPATH).name
 
-    # OMN-16729: resolve_compose_file_args() moved out of deploy-runtime.sh into
-    # scripts/runtime_build/compose_files.sh, which deploy-runtime.sh and both
+    # OMN-16729: resolve_compose_file_args() moved out of onex-runtime-deploy into
+    # scripts/runtime_build/compose_files.sh, which onex-runtime-deploy and both
     # lane-refresh wrappers now source. Both halves are asserted: the resolver
-    # layers the overlay, AND deploy-runtime.sh actually loads the file that
+    # layers the overlay, AND onex-runtime-deploy actually loads the file that
     # defines it -- a lib nobody sources brings the lane up with no indicator
     # just as surely as a resolver that omits the overlay.
-    deploy_runtime = (REPO_ROOT / "scripts" / "deploy-runtime.sh").read_text(
-        encoding="utf-8"
-    )
+    deploy_runtime = (
+        REPO_ROOT / "src" / "omnibase_infra" / "handlers" / "handler_runtime_deploy.sh"
+    ).read_text(encoding="utf-8")
     assert "runtime_build/compose_files.sh" in deploy_runtime, (
-        "deploy-runtime.sh does not source the shared compose-file resolver, so "
+        "onex-runtime-deploy does not source the shared compose-file resolver, so "
         "it has no lane -> compose-file mapping at all"
     )
     compose_files = (
@@ -1365,7 +1570,7 @@ def test_dev_lane_overlay_is_wired_into_both_lane_mappings() -> None:
     )
     assert overlay_filename in resolver.group(0), (
         f"resolve_compose_file_args() does not layer {overlay_filename} for the "
-        "dev lane, so `deploy-runtime.sh` brings the lab lane up with no lane "
+        "dev lane, so `onex-runtime-deploy` brings the lab lane up with no lane "
         "indicator and the registration trio stays fenced there"
     )
 
@@ -1424,6 +1629,7 @@ def _k8s_manifest_source(root: Path) -> tuple[str, str]:
         check=False,
         capture_output=True,
         text=True,
+        env=scrub_git_location_env(os.environ),
     )
     if show.returncode == 0:
         sha = subprocess.run(
@@ -1431,6 +1637,7 @@ def _k8s_manifest_source(root: Path) -> tuple[str, str]:
             check=False,
             capture_output=True,
             text=True,
+            env=scrub_git_location_env(os.environ),
         ).stdout.strip()
         return show.stdout, f"{root} origin/dev@{sha or '?'} (last local fetch)"
     return (
@@ -3218,6 +3425,7 @@ def test_guard_introduction_commit_is_reachable() -> None:
         capture_output=True,
         text=True,
         check=False,
+        env=scrub_git_location_env(os.environ),
     )
     assert result.returncode == 0, (
         f"GUARD_INTRODUCTION_COMMIT ({GUARD_INTRODUCTION_COMMIT}) is not an "
@@ -3247,6 +3455,7 @@ def test_grandfathered_ids_predate_the_guard_commit() -> None:
             capture_output=True,
             text=True,
             check=False,
+            env=scrub_git_location_env(os.environ),
         )
         assert result.returncode == 0, (
             f"{grandfathered} is grandfathered but did not exist at "

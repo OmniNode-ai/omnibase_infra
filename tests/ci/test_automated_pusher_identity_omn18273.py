@@ -104,6 +104,23 @@ EXEMPT: dict[str, str] = {
     "release-train-lab.yml": (
         "pushes a tag only; a tag carries no commit, so no trailer can attach to it"
     ),
+    "dev-merge-tag.yml": (
+        "Pushes a lightweight dev-<UTC>-<sha12> tag on every push to dev "
+        "(OMN-19998). It uses the workflow token on purpose: a tag pushed with "
+        "that token starts no workflow, and nothing should start from a dev-* "
+        "tag. Consumers find the tags by polling `git ls-remote`, and "
+        "`release.yml` only listens for v* tags, so the App token would add "
+        "nothing but the chance of a dev merge fanning out extra runs. "
+        "tests/ci/test_dev_merge_tag_workflow_omn19998.py pins its trigger, "
+        "name and idempotency."
+    ),
+    "hook-push-rehearsal.yml": (
+        "Pushes only to a throwaway local bare repository under $RUNNER_TEMP "
+        "(OMN-20413): the push exists to run this repository's pre-push hook set "
+        "on a sample commit the way a controller worker's push does. No GitHub "
+        "ref is written and no token is used, so no push identity or trailer "
+        "applies. tests/ci/test_hook_push_rehearsal_caller_omn17427.py pins it."
+    ),
 }
 
 TRAILER_WORKFLOW = "Onex-Workflow:"

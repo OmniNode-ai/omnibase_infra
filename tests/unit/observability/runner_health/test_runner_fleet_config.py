@@ -9,11 +9,14 @@ import shlex
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import pytest
 import yaml
+from pydantic import ValidationError
 
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
+from tests.ci._runner_compose_text import RUNNER_HOME, read_runner_compose
 
 REPO_ROOT = Path(__file__).parents[4]
 
@@ -27,18 +30,35 @@ def test_runner_fleet_config_loads_from_repo_config() -> None:
     assert config.runner_name_prefix == "omninode-runner"
     # OMN-18411: capped 88 -> 60 after a CI burst drove one-minute load to
     # 100.9 on the 32-core host -- the registered runner count is the
-    # worst-case concurrent-job ceiling. All 60 are always-on steady-state
-    # (no burst tier), so burst_count == expected_count.
-    assert config.expected_count == 60
-    assert config.burst_count == 60
+    # worst-case concurrent-job ceiling. OMN-19077 proposed capping 60 -> 40
+    # after 58 concurrent jobs drove IO pressure to 52.8 and crashed dockerd;
+    # operator ruling 2026-09-24 (ROLLING_WORK_LEDGER.md:3794) kept the fleet
+    # at 60 and fixed the incident with the aggregate omnirunners.slice
+    # cgroup instead. All 60 are always-on steady-state (no burst tier), so
+    # burst_count == expected_count. OMN-19895 (operator consent
+    # ROLLING_WORK_LEDGER.md:13156) SPREAD the 60 across two hosts: these
+    # scalars are the primary host's 44, and .202's omnipc2-ci-runner pool
+    # carries the other 16, so the action fleet's declared total stays 60.
+    # OMN-19077 (operator consent ROLLING_WORK_LEDGER.md:66460) cut the
+    # primary host's share 44 -> 10, so the declared total was 26. OMN-22111
+    # declares h053's 8 `omnibase-ci` runners before the primary share is
+    # lowered (OMN-19998 resized it from 8 to 5), so it is 31 until `--retire-surplus` follows the proof.
+    # OMN-22898 (operator, 2026-11-09: the primary host swaps all the time, take
+    # its CI runners off first) cut the primary host's share 10 -> 0 once the
+    # 16 runners of the second amd64 host and the 5 `hp053-ci-runner` carried its labels, so
+    # the declared total is 16 + 5 = 21.
+    # OMN-25674 declares the 16 runners h051 takes over from the second amd64 host before its
+    # 16 are drained (make before break), so it is 16 + 16 + 5 = 37 until the
+    # pool there is removed, and 21 again after.
+    assert config.expected_count == 0
+    assert config.burst_count == 0
+    assert config.declared_total("action") == 37
 
 
 def test_runner_compose_matches_configured_count() -> None:
     config = load_runner_fleet_config(REPO_ROOT / "config" / "runner_fleet.yaml")
     compose = yaml.safe_load(
-        (REPO_ROOT / "docker" / "docker-compose.runners.yml").read_text(
-            encoding="utf-8"
-        )
+        read_runner_compose(REPO_ROOT / "docker" / "docker-compose.runners.yml")
     )
 
     services = compose["services"]
@@ -58,11 +78,46 @@ def test_runner_compose_matches_configured_count() -> None:
     assert len(all_runner_services) == config.burst_count
 
 
+def test_primary_host_declares_only_its_host_specific_runners() -> None:
+    """OMN-22898: the primary host declares no general runner, and every
+    host-specific runner it carries is still declared in the config and the
+    compose file, so removing the general pool took nothing else with it.
+    """
+    config = load_runner_fleet_config(REPO_ROOT / "config" / "runner_fleet.yaml")
+    compose = yaml.safe_load(
+        read_runner_compose(REPO_ROOT / "docker" / "docker-compose.runners.yml")
+    )
+    primary = config.primary_host()
+    assert primary.expected_count == 0
+    pools = {pool.runner_name_prefix: pool.expected_count for pool in primary.pools}
+    assert pools == {
+        "omninode-verify-runner": 3,
+        "omninode-customer-plane-runner": 2,
+    }
+    assert set(compose["services"]) == {
+        "omninode-deploy-runner",
+        "omninode-prod-deploy-runner-1",
+        *(f"omninode-verify-runner-{n}" for n in range(1, 4)),
+        *(f"omninode-customer-plane-runner-{n}" for n in range(1, 3)),
+    }
+    # The general runners are not gone from the fleet, they are on the hosts
+    # that carry the same labels.
+    action_hosts = {
+        host.host for host in config.hosts if host.declared_count("action") > 0
+    }
+    # OMN-25674: h051 declares the pool that takes over the second amd64 host's capacity.
+    second_host = next(
+        host
+        for host in config.hosts
+        if host.host not in {"h051", "h053"} and host.declared_count("action") > 0
+    )
+    assert action_hosts == {"h051", "h053", second_host.host}
+    assert config.runner_host not in action_hosts
+
+
 def test_runner_compose_resource_limits_match_live_capacity() -> None:
     compose = yaml.safe_load(
-        (REPO_ROOT / "docker" / "docker-compose.runners.yml").read_text(
-            encoding="utf-8"
-        )
+        read_runner_compose(REPO_ROOT / "docker" / "docker-compose.runners.yml")
     )
 
     base = compose["x-runner-base"]
@@ -84,9 +139,7 @@ def test_runner_compose_has_fleet_uv_concurrency_cap() -> None:
     built-in default. A fleet default of 2 would loosen the composite path.
     """
     compose = yaml.safe_load(
-        (REPO_ROOT / "docker" / "docker-compose.runners.yml").read_text(
-            encoding="utf-8"
-        )
+        read_runner_compose(REPO_ROOT / "docker" / "docker-compose.runners.yml")
     )
     env = compose["x-runner-base"]["environment"]
     assert env["UV_CONCURRENT_DOWNLOADS"] == "1"
@@ -102,9 +155,7 @@ def test_runner_compose_pypi_index_wiring_stays_inert() -> None:
     yet stood up. This guards against accidentally activating the egress cache
     from the design/canary PR.
     """
-    raw = (REPO_ROOT / "docker" / "docker-compose.runners.yml").read_text(
-        encoding="utf-8"
-    )
+    raw = read_runner_compose(REPO_ROOT / "docker" / "docker-compose.runners.yml")
     compose = yaml.safe_load(raw)
     env = compose["x-runner-base"]["environment"]
     # Not an active env key...
@@ -134,58 +185,51 @@ def test_runner_fleet_config_pypi_cache_is_recorded_but_fleet_inert() -> None:
     assert config.pypi_cache.fallback_index_url == "https://pypi.org/simple/"
 
 
-def test_pypi_canary_membership_matches_override_file() -> None:
-    """OMN-14027 C1: ``pypi_cache.canary_runners`` must name exactly the services
-    wired in docker/docker-compose.pypi-canary.yml.
+def test_pypi_canary_ended_with_its_runners() -> None:
+    """OMN-22898 retired omninode-runner-2/4/5, the only runners the C1 canary
+    wired at the cache, so the canary ended: ``pypi_cache.canary_runners`` is
+    empty and the override file that named those services is gone.
 
-    Without this gate the two drift silently and the recorded canary membership
-    stops describing what is actually wired — the same class of failure as the
-    canary that reverted unnoticed, just in the config plane instead of the
-    runtime plane.
+    A compose override that names a service the base file lacks renders a
+    service with no image, which fails `docker compose config` and so blocks
+    the monitor's auto-repair. This keeps the recorded canary membership, the
+    override file and the layering list agreeing that no canary exists.
     """
     config = load_runner_fleet_config(REPO_ROOT / "config" / "runner_fleet.yaml")
     assert config.pypi_cache is not None
+    assert config.pypi_cache.canary_runners == ()
 
-    override_path = REPO_ROOT / "docker" / "docker-compose.pypi-canary.yml"
-    override = yaml.safe_load(override_path.read_text(encoding="utf-8"))
-    wired = set(override["services"])
+    assert not (REPO_ROOT / "docker" / "docker-compose.pypi-canary.yml").exists()
 
-    assert set(config.pypi_cache.canary_runners) == wired, (
-        "config/runner_fleet.yaml pypi_cache.canary_runners "
-        f"({sorted(config.pypi_cache.canary_runners)}) does not match the services "
-        f"wired in {override_path.name} ({sorted(wired)})"
-    )
-
-    # Every canary member must be a real steady-state runner service.
     compose = yaml.safe_load(
-        (REPO_ROOT / "docker" / "docker-compose.runners.yml").read_text(
-            encoding="utf-8"
+        read_runner_compose(REPO_ROOT / "docker" / "docker-compose.runners.yml")
+    )
+    overrides_list = REPO_ROOT / "docker" / "compose-overrides.list"
+    entries = {
+        line.split("#", 1)[0].strip()
+        for line in overrides_list.read_text(encoding="utf-8").splitlines()
+        if line.split("#", 1)[0].strip()
+    }
+    for entry in sorted(entries):
+        override = yaml.safe_load(
+            (REPO_ROOT / "docker" / entry).read_text(encoding="utf-8")
         )
-    )
-    assert wired <= set(compose["services"]), (
-        "canary override names services absent from the fleet compose file: "
-        f"{sorted(wired - set(compose['services']))}"
-    )
-
-    # Each wired runner must actually carry the cache index env, pointed at the
-    # configured endpoint, with PyPI retained as the fallback so a cache
-    # miss/outage degrades rather than failing the job closed.
-    for name in sorted(wired):
-        env = override["services"][name]["environment"]
-        assert env["UV_DEFAULT_INDEX"] == config.pypi_cache.simple_index_url
-        assert env["PIP_INDEX_URL"] == config.pypi_cache.simple_index_url
-        assert env["PIP_EXTRA_INDEX_URL"] == config.pypi_cache.fallback_index_url
-        assert env["UV_INDEX_STRATEGY"] == "unsafe-best-match"
+        named = set(override.get("services") or {})
+        assert named <= set(compose["services"]), (
+            f"{entry} names services absent from the fleet compose file: "
+            f"{sorted(named - set(compose['services']))}"
+        )
 
 
-def test_pypi_canary_override_is_layered_by_auto_repair() -> None:
-    """OMN-14027 C1: the canary override must be listed in
-    docker/compose-overrides.list, and runner-monitor.sh must consume that list.
+def test_compose_overrides_are_layered_by_auto_repair() -> None:
+    """OMN-14027 C1: the override files listed in docker/compose-overrides.list
+    must be consumed by runner-monitor.sh.
 
     The auto-bounce cron recreates runner containers unattended. If it recreates
-    from docker-compose.runners.yml alone, canary wiring is stripped with no log
-    line and no alert, and the soak keeps reporting on runners that silently
-    reverted to direct egress. This gate keeps that path wired.
+    from docker-compose.runners.yml alone, override wiring is stripped with no
+    log line and no alert. This gate keeps that path wired. The C1 PyPI canary
+    entry itself was removed when the canary ended (OMN-22898); the model-review
+    overlay stays listed.
     """
     overrides_list = REPO_ROOT / "docker" / "compose-overrides.list"
     entries = {
@@ -193,16 +237,44 @@ def test_pypi_canary_override_is_layered_by_auto_repair() -> None:
         for line in overrides_list.read_text(encoding="utf-8").splitlines()
         if line.split("#", 1)[0].strip()
     }
-    assert "docker-compose.pypi-canary.yml" in entries
+    assert "docker-compose.pypi-canary.yml" not in entries
+    assert "docker-compose.model-review-canary.yml" in entries
 
     monitor = (REPO_ROOT / "docker" / "runners" / "runner-monitor.sh").read_text(
         encoding="utf-8"
     )
     assert "COMPOSE_OVERRIDES_LIST" in monitor
     # The force-recreate call sites must use the layered args, not COMPOSE_FILE
-    # alone — that regression is exactly what strips the canary.
+    # alone -- that regression is exactly what strips an override.
     assert 'docker compose "${COMPOSE_FILE_ARGS[@]}" up -d --force-recreate' in monitor
     assert 'docker compose -f "${COMPOSE_FILE}" up -d --force-recreate' not in monitor
+
+
+def test_a_primary_host_with_no_general_runners_is_a_valid_config(
+    tmp_path: Path,
+) -> None:
+    """OMN-22898: ``expected_count`` and ``burst_count`` of 0 are legal, so a
+    host can drop its general pool and keep its other pools. A negative count
+    is still refused."""
+    body = (
+        "version: '1.0'\n"
+        "github_org: OmniNode-ai\n"
+        "runner_host: example.ts.net\n"
+        "runner_group: omnibase-ci\n"
+        "runner_name_prefix: omninode-runner\n"
+        "expected_count: {count}\n"
+        "burst_count: {count}\n"
+    )
+    zero = tmp_path / "zero.yaml"
+    zero.write_text(body.format(count=0), encoding="utf-8")
+    config = load_runner_fleet_config(zero)
+    assert (config.expected_count, config.burst_count) == (0, 0)
+    assert config.declared_total("action") == 0
+
+    negative = tmp_path / "negative.yaml"
+    negative.write_text(body.format(count=-1), encoding="utf-8")
+    with pytest.raises(ValidationError):
+        load_runner_fleet_config(negative)
 
 
 def test_runner_fleet_config_pypi_cache_is_optional(tmp_path: Path) -> None:
@@ -240,33 +312,79 @@ def test_runner_fleet_config_git_mirror_is_recorded() -> None:
     assert config.git_mirror.port == 9418
     assert config.git_mirror.serialized is True
     assert config.git_mirror.refresh_interval_seconds == 120
-    assert "onex_change_control" in config.git_mirror.repos
+    assert "onex_change_control" not in config.git_mirror.repos
     assert config.git_mirror.kill_switch_env == "OMNI_GIT_MIRROR_DISABLE"
 
 
-def test_runner_fleet_config_git_mirror_covers_all_nine_repos() -> None:
+def test_runner_fleet_config_git_mirror_covers_every_ci_repo() -> None:
     """OMN-16056: the C2 git mirror's original 5-repo set (OMN-16053) left
-    omniweb, omnimemory, omnibase_compat, and knowledge-base doing full remote
-    fetches -- exposed to the same GnuTLS/early-EOF checkout-failure class the
-    mirror exists to remove (one of the 21 pre-mirror OMN-16030 failures was
-    exactly a sibling fetch of one of these: omnimarket's `Clone
-    omnibase_compat` step). This asserts the fix's full coverage, not just
-    membership of one repo.
+    several CI repositories doing full remote fetches. Sibling checkouts
+    saw the same GnuTLS and early-EOF failures as primary checkouts
+    (OMN-16030). This test checks the full mirror set.
+
+    OMN-20597: knowledge-base-internal was the largest gap of all. Over
+    2026-10-04T18:09Z..10-05T11:05Z its unmirrored depth-1 checkout spent
+    2,048 of ~2,075 self-hosted checkout minutes (p50 158 s, max 1831 s),
+    while the mirrored repos checked out in 0-4 s.
     """
     config = load_runner_fleet_config(REPO_ROOT / "config" / "runner_fleet.yaml")
 
     assert config.git_mirror is not None
     assert set(config.git_mirror.repos) == {
-        "onex_change_control",
         "omnibase_infra",
+        "omninode_infra",
         "omnibase_core",
         "omnimarket",
         "omniclaude",
         "omniweb",
         "omnimemory",
-        "omnibase_compat",
-        "knowledge-base",
+        "knowledge_base",
+        "knowledge-base-internal",
     }
+
+
+def _refresh_script_mirror_repos(script_text: str) -> list[str]:
+    """The MIRROR_REPOS bash array as the refresh script executes it."""
+    match = re.search(r"^MIRROR_REPOS=\(\n(.*?)^\)$", script_text, re.M | re.S)
+    assert match is not None, "MIRROR_REPOS=( ... ) array not found"
+    repos: list[str] = []
+    for line in match.group(1).splitlines():
+        entry = line.split("#", 1)[0].strip()
+        if entry:
+            repos.append(entry)
+    return repos
+
+
+def test_runner_fleet_config_git_mirror_repos_match_refresh_script() -> None:
+    """OMN-20597: the yaml list is the fleet record and the script's
+    MIRROR_REPOS is what the host actually mirrors. Nothing compared them, so
+    omninode_infra was added to the script (OMN-19895) and never to the record.
+    A repo in one and not the other is either mirrored without a record or
+    recorded without a mirror; both read as coverage that is not there.
+    """
+    config = load_runner_fleet_config(REPO_ROOT / "config" / "runner_fleet.yaml")
+    script = REPO_ROOT / "docker" / "runners" / "git-mirror-refresh.sh"
+
+    assert config.git_mirror is not None
+    assert list(config.git_mirror.repos) == _refresh_script_mirror_repos(
+        script.read_text(encoding="utf-8")
+    )
+
+
+def test_refresh_script_mirror_repos_parser_sees_a_divergence() -> None:
+    """Positive control for the parity test: the parser must return the array
+    entries and skip comments, or the parity assertion proves nothing."""
+    text = (
+        "set -euo pipefail\n"
+        "MIRROR_REPOS=(\n"
+        "    alpha\n"
+        "    # a comment line\n"
+        "    beta  # trailing comment\n"
+        ")\n"
+        'for repo in "${MIRROR_REPOS[@]}"; do :; done\n'
+    )
+    assert _refresh_script_mirror_repos(text) == ["alpha", "beta"]
+    assert _refresh_script_mirror_repos(text) != ["alpha", "beta", "gamma"]
 
 
 def test_runner_fleet_config_tool_cache_durability_is_recorded() -> None:
@@ -289,7 +407,9 @@ def test_runner_fleet_config_tool_cache_durability_is_recorded() -> None:
 
     procedure = config.tool_cache.recreate_procedure
     kb, _, kb_path = procedure.partition(":")
-    assert kb in {"knowledge-base", "knowledge-base-internal"}, procedure
+    assert config.git_mirror is not None
+    knowledge_bases = {r for r in config.git_mirror.repos if r.startswith("knowledge")}
+    assert kb in knowledge_bases, procedure
     assert kb_path.endswith(".md"), procedure
     assert not kb_path.startswith("/"), procedure
     assert len(Path(kb_path).parts) >= 2, procedure
@@ -364,13 +484,17 @@ def test_deploy_runner_monitor_cron_uses_bash_for_source() -> None:
 
     assert "/bin/bash -lc" in deploy_script
     assert "source ${monitor_env}" in deploy_script
-    # OMN-18819 moved the cron logs off /tmp into the fleet state dir.
-    assert (
-        ">> ${RUNNER_HOST_DIR}/.onex_state/runner-fleet-logs/runner-monitor.log 2>&1"
-        in deploy_script
+    # OMN-18819 moved the logs off /tmp into the fleet state dir; OMN-20805
+    # moved the schedule from a crontab line to a user timer whose service
+    # appends to the same file.
+    assert 'local log_dir="${RUNNER_HOST_DIR}/.onex_state/runner-fleet-logs"' in (
+        deploy_script
     )
+    assert '"omninode-runner-monitor|*:0/3||runner-monitor.log"' in deploy_script
+    assert "StandardOutput=append:${log_dir}/${logfile}" in deploy_script
+    assert "StandardError=append:${log_dir}/${logfile}" in deploy_script
     assert "/tmp/runner-monitor.log" not in deploy_script  # noqa: S108
-    assert 'local cron_line="*/3 * * * * set -a && source' not in deploy_script
+    assert 'local monitor_cron_line="*/3 * * * *' not in deploy_script
 
 
 def test_deploy_runner_repair_cron_runs_every_ten_minutes() -> None:
@@ -379,15 +503,14 @@ def test_deploy_runner_repair_cron_runs_every_ten_minutes() -> None:
         encoding="utf-8"
     )
 
-    assert "*/10 * * * *" in deploy_script
-    assert "runner-repair-check" in deploy_script
-    assert "MONITOR_AUTO_BOUNCE=1" in deploy_script
-    assert "OFFLINE_IDLE_RECREATE_AGE_SECONDS=600" in deploy_script
-    # OMN-18819 moved the cron logs off /tmp into the fleet state dir.
     assert (
-        ">> ${RUNNER_HOST_DIR}/.onex_state/runner-fleet-logs/runner-repair.log 2>&1"
-        in deploy_script
-    )
+        '"omninode-runner-repair|*:0/10|MONITOR_AUTO_BOUNCE=1 '
+        'OFFLINE_IDLE_RECREATE_AGE_SECONDS=600|runner-repair.log"'
+    ) in deploy_script
+    assert "runner-repair-check" in deploy_script  # the legacy line it retires
+    # OMN-18819 moved the logs off /tmp into the fleet state dir; OMN-20805
+    # moved the schedule to a user timer whose service appends to the same file.
+    assert "StandardOutput=append:${log_dir}/${logfile}" in deploy_script
     assert "/tmp/runner-repair.log" not in deploy_script  # noqa: S108
     assert "grep -Ev 'runner-monitor|runner-repair-check'" in deploy_script
 
@@ -446,15 +569,13 @@ def test_runner_compose_healthcheck_uses_egress_script() -> None:
     """OMN-12433: every runner service must run the egress healthcheck script,
     not the old pgrep-only test, and mount the script into the container."""
     compose = yaml.safe_load(
-        (REPO_ROOT / "docker" / "docker-compose.runners.yml").read_text(
-            encoding="utf-8"
-        )
+        read_runner_compose(REPO_ROOT / "docker" / "docker-compose.runners.yml")
     )
 
     base_test = compose["x-runner-base"]["healthcheck"]["test"]
-    assert base_test == ["CMD-SHELL", "/usr/local/bin/healthcheck.sh"]
+    assert base_test == ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
 
-    hc_mount = "./runners/healthcheck.sh:/usr/local/bin/healthcheck.sh:ro"
+    hc_mount = "./runners:/opt/onex-runner-hooks:ro"
     for name, definition in compose["services"].items():
         if not re.fullmatch(r"omninode-runner-\d+", name):
             continue
@@ -463,50 +584,91 @@ def test_runner_compose_healthcheck_uses_egress_script() -> None:
         assert hc_mount in definition["volumes"], f"{name} missing healthcheck mount"
         # No runner may regress to the bare pgrep-only healthcheck.
         resolved_test = definition.get("healthcheck", {}).get("test", base_test)
-        assert resolved_test == ["CMD-SHELL", "/usr/local/bin/healthcheck.sh"]
+        assert resolved_test == ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
 
 
-def test_runner_compose_reconciled_to_capacity_capped_60_fleet() -> None:
-    """OMN-18411: the repo compose must match the .201 fleet of 60
-    always-on steady-state runners, so `deploy-runners.sh` cannot orphan-remove
-    or resurrect runners beyond 60. All 60 runners are steady (no burst
-    profiles) and each mounts the OMN-12433 egress healthcheck script.
+def test_runner_compose_reconciled_to_the_spread_60_fleet() -> None:
+    """OMN-18411, reaffirmed by OMN-19077's operator ruling 2026-09-24
+    (ROLLING_WORK_LEDGER.md:3794): the action fleet is 60 always-on
+    steady-state runners. OMN-19895 (operator consent
+    ROLLING_WORK_LEDGER.md:13156) spread them across two hosts so no required
+    check relies on one machine: 44 in the primary compose file and 16 in
+    .202's docker-compose.runners-omnipc2-ci-runner.yml. Each file must match
+    its own declared count exactly, so `deploy-runners.sh` can neither
+    orphan-remove nor resurrect a runner, and every runner in both mounts the
+    OMN-12433 egress healthcheck script and is steady (no burst profile).
+    OMN-19077 (operator consent ROLLING_WORK_LEDGER.md:66460) cut the primary
+    file 44 -> 10, so the fleet was 26. OMN-22898 cut it 10 -> 0, so the primary
+    file declares no general runner and the two files hold 16.
 
     Capped down from 88 (OMN-15978) after a CI burst drove one-minute load to
     100.9 on the 32-core `.201` host: idle runners cost nothing, so the
     registered runner count is what sets the worst-case concurrent-job
     ceiling on a fixed-core box.
     """
-    compose = yaml.safe_load(
-        (REPO_ROOT / "docker" / "docker-compose.runners.yml").read_text(
-            encoding="utf-8"
-        )
-    )
+    hc_mount = "./runners:/opt/onex-runner-hooks:ro"
+    total = 0
+    for filename, prefix, volume_prefix, count in (
+        ("docker-compose.runners.yml", "omninode-runner", "runner", 0),
+        (
+            "docker-compose.runners-omnipc2-ci-runner.yml",
+            "omnipc2-ci-runner",
+            "omnipc2-ci-runner",
+            16,
+        ),
+    ):
+        compose = yaml.safe_load(read_runner_compose(REPO_ROOT / "docker" / filename))
+        runner_services = {
+            name: definition
+            for name, definition in compose["services"].items()
+            if re.fullmatch(rf"{prefix}-\d+", name)
+        }
+        assert len(runner_services) == count, f"{filename}: expected {count}"
+        indices = sorted(int(name.rsplit("-", 1)[1]) for name in runner_services)
+        assert indices == list(range(1, count + 1)), f"{filename}: gaps {indices}"
+        for name, definition in runner_services.items():
+            assert "profiles" not in definition, f"{name} unexpectedly profile-gated"
+            assert hc_mount in definition["volumes"], (
+                f"{name} missing healthcheck mount"
+            )
+            assert definition["volumes"][-1] == (
+                f"{volume_prefix}-{name.rsplit('-', 1)[1]}-creds:{RUNNER_HOME}/.runner-creds"
+            )
+        volume_names = {
+            name
+            for name in compose["volumes"]
+            if re.fullmatch(rf"{volume_prefix}-\d+-creds", name)
+        }
+        assert len(volume_names) == count
+        total += count
+    assert total == 16
 
-    runner_services = {
+
+def test_every_general_pool_runner_runs_in_the_aggregate_slice() -> None:
+    """OMN-19077: the general pool shares ONE cgroup whose aggregate limits
+    live in docker/runners/systemd/omnirunners.slice. A runner outside it is a
+    sibling of the lab lanes in system.slice again, and a CI burst is
+    reclaimed from the lanes. The non-pool runners (deploy, verify,
+    customer-plane, prod-deploy) are deliberately not in it.
+    """
+    compose = yaml.safe_load(
+        read_runner_compose(REPO_ROOT / "docker" / "docker-compose.runners.yml")
+    )
+    slice_unit = REPO_ROOT / "docker" / "runners" / "systemd" / "omnirunners.slice"
+    assert slice_unit.is_file()
+    pool = {
         name: definition
         for name, definition in compose["services"].items()
         if re.fullmatch(r"omninode-runner-\d+", name)
     }
-    assert len(runner_services) == 60, "expected exactly 60 runner services"
-    # Contiguous runner-1 .. runner-60, no gaps.
-    indices = sorted(int(name.rsplit("-", 1)[1]) for name in runner_services)
-    assert indices == list(range(1, 61))
-
-    hc_mount = "./runners/healthcheck.sh:/usr/local/bin/healthcheck.sh:ro"
-    for name, definition in runner_services.items():
-        # All 60 are steady-state: no burst profile gating any runner.
-        assert "profiles" not in definition, f"{name} unexpectedly profile-gated"
-        assert hc_mount in definition["volumes"], f"{name} missing healthcheck mount"
-        assert definition["volumes"][-1] == (
-            f"runner-{name.rsplit('-', 1)[1]}-creds:/home/runner/.runner-creds"
-        )
-
-    # A backing named volume exists for each of the 60 runners.
-    volume_names = {
-        name for name in compose["volumes"] if re.fullmatch(r"runner-\d+-creds", name)
-    }
-    assert len(volume_names) == 60
+    # OMN-22898: the primary host declares no general pool, so there is none to
+    # check. The loop below still holds a general runner added back to the slice.
+    assert pool == {}
+    for name, definition in pool.items():
+        assert definition.get("cgroup_parent") == slice_unit.name, name
+    for name, definition in compose["services"].items():
+        if name not in pool:
+            assert "cgroup_parent" not in definition, name
 
 
 def test_deploy_ships_healthcheck_script_to_host() -> None:
@@ -523,3 +685,21 @@ def test_deploy_ships_healthcheck_script_to_host() -> None:
     assert '"docker/runners/healthcheck.sh"' in deploy_script
     # And in the real rsync invocation that ships into docker/runners/.
     assert '"${REPO_ROOT}/docker/runners/healthcheck.sh" \\' in deploy_script
+
+
+def test_job_dir_host_root_is_an_absolute_path_or_absent() -> None:
+    """OMN-26093: a host row's job-directory root is absolute, and only h053 declares one."""
+    config = load_runner_fleet_config(REPO_ROOT / "config" / "runner_fleet.yaml")
+    declared = {
+        host.host: host.job_dir_host_root
+        for host in config.hosts
+        if host.job_dir_host_root is not None
+    }
+    assert declared == {"h053": "/mnt/h053-nvme/runners/hp053-ci-runner"}
+    document = yaml.safe_load(
+        (REPO_ROOT / "config" / "runner_fleet.yaml").read_text(encoding="utf-8")
+    )
+    row = next(h for h in document["hosts"] if h["host"] == "h053")
+    row["job_dir_host_root"] = "relative/path"
+    with pytest.raises(ValidationError):
+        type(config).model_validate(document)

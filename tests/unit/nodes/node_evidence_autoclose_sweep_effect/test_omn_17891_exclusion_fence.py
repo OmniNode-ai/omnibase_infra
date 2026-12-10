@@ -220,12 +220,14 @@ def _handler(
 def _request(**overrides: object) -> ModelEvidenceAutocloseSweepRequest:
     defaults: dict[str, object] = {
         "correlation_id": uuid4(),
-        "occ_repo": _OCC_REPO,
+        "evidence_repo": _OCC_REPO,
         "lookback_hours": 6,
         "apply": True,
     }
     defaults.update(overrides)
-    return ModelEvidenceAutocloseSweepRequest(**defaults)
+    return ModelEvidenceAutocloseSweepRequest(
+        **{"demotion_window_hours": 0, **defaults}
+    )
 
 
 async def test_an_excluded_candidate_is_refused_under_apply_and_never_mutated() -> None:

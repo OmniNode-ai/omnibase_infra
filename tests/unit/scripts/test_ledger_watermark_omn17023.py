@@ -17,6 +17,8 @@ advancing past unread rows.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -28,13 +30,92 @@ pytestmark = pytest.mark.unit
 
 _REPO = Path(__file__).resolve().parents[3]
 _SCRIPT = _REPO / "scripts" / "ledger_watermark.py"
-_LOCK = _REPO / "scripts" / "ledger_lock.py"
 
 SECTION = "## §5 Action Log (append-only)"
 SOURCE = "rolling_work_ledger"
 
 EXIT_UNRESOLVED = 3
 EXIT_SCHEMA = 4
+
+
+@pytest.fixture(autouse=True, params=[False, True])
+def canonical_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Path:
+    """Copy the canonical parser package into the fixture's registry layout."""
+    internal = Path(
+        os.environ.get(
+            "OMNIBASE_INTERNAL_HOME",
+            str(Path(os.environ["OMNI_HOME"]).parent / "omnibase_internal"),
+        )
+    )
+    source = internal / "src" / "omnibase_internal"
+    assert (source / "ledger" / "lock.py").is_file(), source
+    home = tmp_path / "registry"
+    home.mkdir()
+    package = tmp_path / "omnibase_internal" / "src" / "omnibase_internal"
+    shutil.copytree(source, package, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setenv("OMNI_HOME", str(home))
+    monkeypatch.delenv("OMNIBASE_INTERNAL_HOME", raising=False)
+    if request.param:
+        physical = tmp_path / "physical" / "registry"
+        physical.mkdir(parents=True)
+        home.rmdir()
+        home.symlink_to(physical, target_is_directory=True)
+        monkeypatch.setenv("OMNIBASE_INTERNAL_HOME", str(package.parents[1]))
+    return internal
+
+
+def test_parser_uses_canonical_package_even_with_a_broken_adjacent_copy(
+    tmp_path: Path,
+    canonical_parser: Path,
+) -> None:
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    script = isolated / _SCRIPT.name
+    shutil.copyfile(_SCRIPT, script)
+    (isolated / "ledger_lock.py").write_text(
+        'raise RuntimeError("OLD SIBLING LOCK WAS LOADED")\n', encoding="utf-8"
+    )
+    ledger = _ledger(tmp_path, 4)
+    state = _v2_state(tmp_path, ledger, {"anchor_heading": None, "anchor_digest": None})
+    result = _run(
+        [str(ledger), "--state", str(state), "--source", SOURCE, "--resolve"], script
+    )
+    assert _out(result)["unread_entries"] == 4
+
+
+def test_parser_refuses_without_registry_root(tmp_path: Path) -> None:
+    env = dict(os.environ)
+    env.pop("OMNI_HOME", None)
+    result = subprocess.run(
+        [sys.executable, str(_SCRIPT), "--help"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode != 0
+    assert "OMNI_HOME" in result.stderr
+
+
+def test_parser_refuses_missing_canonical_package(tmp_path: Path) -> None:
+    env = {
+        **os.environ,
+        "OMNI_HOME": str(tmp_path / "missing" / "registry"),
+        "OMNIBASE_INTERNAL_HOME": str(tmp_path / "absent-internal"),
+    }
+    result = subprocess.run(
+        [sys.executable, str(_SCRIPT), "--help"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode != 0
+    assert "omnibase_internal" in result.stderr
 
 
 def _run(args: list[str], script: Path = _SCRIPT) -> subprocess.CompletedProcess[str]:
@@ -228,6 +309,7 @@ def test_advance_does_not_run_when_resolution_failed(tmp_path: Path) -> None:
 
 def test_the_watermark_survives_a_roll_and_names_the_rows_a_line_mark_would_skip(
     tmp_path: Path,
+    canonical_parser: Path,
 ) -> None:
     ledger = _ledger(tmp_path, 12)
     archive_dir = tmp_path / "archive"
@@ -247,8 +329,14 @@ def test_the_watermark_survives_a_roll_and_names_the_rows_a_line_mark_would_skip
     # move to the archive, leaving only the 3 unread ones live
     roll = subprocess.run(
         [
-            sys.executable,
-            str(_LOCK),
+            "env",
+            "-u",
+            "PYTHONPATH",
+            "uv",
+            "run",
+            "--project",
+            str(canonical_parser),
+            "onex-ledger",
             str(ledger),
             "--roll-section",
             "--force-roll",
@@ -267,6 +355,7 @@ def test_the_watermark_survives_a_roll_and_names_the_rows_a_line_mark_would_skip
         text=True,
         timeout=60,
         check=False,
+        env={k: v for k, v in os.environ.items() if k != "UV_PROJECT_ENVIRONMENT"},
     )
     assert roll.returncode == 0, roll.stderr
 
@@ -318,6 +407,7 @@ def test_duplicate_headings_are_disambiguated_by_digest(tmp_path: Path) -> None:
 
 def test_rows_archived_before_they_were_read_are_still_reported_unread(
     tmp_path: Path,
+    canonical_parser: Path,
 ) -> None:
     """A roll archives the OLDEST rows; it does not ask whether they were read.
 
@@ -345,8 +435,14 @@ def test_rows_archived_before_they_were_read_are_still_reported_unread(
     # ... then a roll archives entries 1-4, two of which were never read
     roll = subprocess.run(
         [
-            sys.executable,
-            str(_LOCK),
+            "env",
+            "-u",
+            "PYTHONPATH",
+            "uv",
+            "run",
+            "--project",
+            str(canonical_parser),
+            "onex-ledger",
             str(ledger),
             "--roll-section",
             "--force-roll",
@@ -365,6 +461,7 @@ def test_rows_archived_before_they_were_read_are_still_reported_unread(
         text=True,
         timeout=60,
         check=False,
+        env={k: v for k, v in os.environ.items() if k != "UV_PROJECT_ENVIRONMENT"},
     )
     assert roll.returncode == 0, roll.stderr
 

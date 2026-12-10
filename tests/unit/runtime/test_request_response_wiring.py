@@ -31,11 +31,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import SecretStr
 
 from omnibase_core.models.contracts.subcontracts import (
     ModelCorrelationConfig,
@@ -44,10 +46,20 @@ from omnibase_core.models.contracts.subcontracts import (
     ModelRequestResponseInstance,
 )
 from omnibase_infra.enums import EnumInfraTransportType
+from omnibase_infra.enums.generated.enum_omnibase_infra_topic import (
+    EnumOmnibaseInfraTopic,
+)
+from omnibase_infra.enums.generated.enum_router_topic import EnumRouterTopic
 from omnibase_infra.errors import (
     InfraTimeoutError,
     InfraUnavailableError,
     ProtocolConfigurationError,
+)
+from omnibase_infra.event_bus.lane_client_transport_binding import (
+    bind_lane_client_transport,
+)
+from omnibase_infra.event_bus.model_lane_client_transport import (
+    ModelLaneClientTransport,
 )
 from omnibase_infra.protocols import ProtocolEventBusLike
 
@@ -76,10 +88,10 @@ def request_response_config() -> ModelRequestResponseConfig:
         instances=[
             ModelRequestResponseInstance(
                 name="routing",
-                request_topic="onex.cmd.routing.request.v1",
+                request_topic=EnumRouterTopic.CMD_ROUTE_REQUEST_V1.value,
                 reply_topics=ModelReplyTopics(
-                    completed="onex.evt.routing.completed.v1",
-                    failed="onex.evt.routing.failed.v1",
+                    completed=EnumRouterTopic.EVT_ROUTING_COMPLETE_V1.value,
+                    failed=EnumRouterTopic.EVT_ROUTING_FAILED_V1.value,
                 ),
                 timeout_seconds=5,  # Short for tests
             )
@@ -94,19 +106,19 @@ def request_response_config_multiple() -> ModelRequestResponseConfig:
         instances=[
             ModelRequestResponseInstance(
                 name="routing",
-                request_topic="onex.cmd.routing.request.v1",
+                request_topic=EnumRouterTopic.CMD_ROUTE_REQUEST_V1.value,
                 reply_topics=ModelReplyTopics(
-                    completed="onex.evt.routing.completed.v1",
-                    failed="onex.evt.routing.failed.v1",
+                    completed=EnumRouterTopic.EVT_ROUTING_COMPLETE_V1.value,
+                    failed=EnumRouterTopic.EVT_ROUTING_FAILED_V1.value,
                 ),
                 timeout_seconds=5,
             ),
             ModelRequestResponseInstance(
                 name="analysis",
-                request_topic="onex.cmd.intelligence.analyze.v1",
+                request_topic=EnumOmnibaseInfraTopic.CMD_CODING_AGENT_INVOKE_V1.value,
                 reply_topics=ModelReplyTopics(
-                    completed="onex.evt.intelligence.analyzed.v1",
-                    failed="onex.evt.intelligence.failed.v1",
+                    completed=EnumOmnibaseInfraTopic.EVT_CODING_AGENT_COMPLETED_V1.value,
+                    failed=EnumOmnibaseInfraTopic.EVT_CODING_AGENT_FAILED_V1.value,
                 ),
                 timeout_seconds=30,
             ),
@@ -208,8 +220,8 @@ class TestRequestResponseWiringInit:
         self, wiring: RequestResponseWiring
     ) -> None:
         """Test that resolve_topic returns topic unchanged (realm-agnostic)."""
-        topic = wiring.resolve_topic("onex.cmd.routing.request.v1")
-        assert topic == "onex.cmd.routing.request.v1"
+        topic = wiring.resolve_topic(EnumRouterTopic.CMD_ROUTE_REQUEST_V1.value)
+        assert topic == EnumRouterTopic.CMD_ROUTE_REQUEST_V1.value
 
 
 # =============================================================================
@@ -307,11 +319,11 @@ class TestCorrelationIdHandling:
     ) -> None:
         """Verify result contains correlation_id for tracing."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
         )
 
         # Create a mock instance
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -355,7 +367,7 @@ class TestTimeoutBehavior:
     ) -> None:
         """Verify InfraTimeoutError is raised (not InfraUnavailableError)."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -368,7 +380,7 @@ class TestTimeoutBehavior:
 
         # Create mock instance with very short timeout
         instance_name = "routing"
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name=instance_name,
             request_topic="test.onex.cmd.routing.request.v1",
             completed_topic="test.onex.evt.routing.completed.v1",
@@ -397,7 +409,7 @@ class TestTimeoutBehavior:
     ) -> None:
         """Verify ModelTimeoutErrorContext fields are correct."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -410,7 +422,7 @@ class TestTimeoutBehavior:
 
         instance_name = "routing"
         request_topic = "test.onex.cmd.routing.request.v1"
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name=instance_name,
             request_topic=request_topic,
             completed_topic="test.onex.evt.routing.completed.v1",
@@ -442,7 +454,7 @@ class TestTimeoutBehavior:
     ) -> None:
         """Verify pending map doesn't leak on timeout."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -454,7 +466,7 @@ class TestTimeoutBehavior:
         )
 
         instance_name = "routing"
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name=instance_name,
             request_topic="test.onex.cmd.routing.request.v1",
             completed_topic="test.onex.evt.routing.completed.v1",
@@ -568,10 +580,10 @@ class TestPendingMapHandling:
     async def test_successful_response_resolves_future(self) -> None:
         """Verify completed topic resolves future with result."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
         )
 
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -602,10 +614,10 @@ class TestPendingMapHandling:
     async def test_failed_response_rejects_future(self) -> None:
         """Verify failed topic sets exception on future."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
         )
 
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -639,7 +651,7 @@ class TestPendingMapHandling:
     ) -> None:
         """Verify missing correlation_id doesn't crash consumer."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -650,7 +662,7 @@ class TestPendingMapHandling:
             bootstrap_servers="localhost:9092",
         )
 
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -693,7 +705,7 @@ class TestCleanup:
     ) -> None:
         """Verify consumer tasks are cancelled on cleanup."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -710,7 +722,7 @@ class TestCleanup:
 
         consumer_task = asyncio.create_task(mock_consumer())
 
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -738,7 +750,7 @@ class TestCleanup:
     ) -> None:
         """Verify waiting futures get exceptions on cleanup."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -749,7 +761,7 @@ class TestCleanup:
             bootstrap_servers="localhost:9092",
         )
 
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -794,7 +806,7 @@ class TestCleanup:
     ) -> None:
         """Verify cleanup can be called multiple times safely."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -805,7 +817,7 @@ class TestCleanup:
             bootstrap_servers="localhost:9092",
         )
 
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -844,7 +856,7 @@ class TestCircuitBreaker:
     ) -> None:
         """Verify 5 failures opens circuit."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -856,7 +868,7 @@ class TestCircuitBreaker:
         )
 
         instance_name = "routing"
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name=instance_name,
             request_topic="test.onex.cmd.routing.request.v1",
             completed_topic="test.onex.evt.routing.completed.v1",
@@ -889,7 +901,7 @@ class TestCircuitBreaker:
         import time
 
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -901,7 +913,7 @@ class TestCircuitBreaker:
         )
 
         instance_name = "routing"
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name=instance_name,
             request_topic="test.onex.cmd.routing.request.v1",
             completed_topic="test.onex.evt.routing.completed.v1",
@@ -980,7 +992,7 @@ class TestResponseMessageHandling:
     ) -> None:
         """Verify empty message value is logged and skipped."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -991,7 +1003,7 @@ class TestResponseMessageHandling:
             bootstrap_servers="localhost:9092",
         )
 
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -1016,7 +1028,7 @@ class TestResponseMessageHandling:
     ) -> None:
         """Verify invalid JSON is logged and skipped."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -1027,7 +1039,7 @@ class TestResponseMessageHandling:
             bootstrap_servers="localhost:9092",
         )
 
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -1052,7 +1064,7 @@ class TestResponseMessageHandling:
     ) -> None:
         """Verify missing correlation_id in response is logged."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -1063,7 +1075,7 @@ class TestResponseMessageHandling:
             bootstrap_servers="localhost:9092",
         )
 
-        instance = RequestResponseInstanceState(
+        instance = ModelRequestResponseInstanceState(
             name="test",
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -1098,7 +1110,7 @@ class TestWireRequestResponse:
     ) -> None:
         """Verify duplicate instance name raises ProtocolConfigurationError."""
         from omnibase_infra.runtime.request_response_wiring import (
-            RequestResponseInstanceState,
+            ModelRequestResponseInstanceState,
             RequestResponseWiring,
         )
 
@@ -1111,7 +1123,7 @@ class TestWireRequestResponse:
 
         # Pre-register an instance
         instance_name = "routing"
-        wiring._instances[instance_name] = RequestResponseInstanceState(
+        wiring._instances[instance_name] = ModelRequestResponseInstanceState(
             name=instance_name,
             request_topic="test.topic",
             completed_topic="test.completed",
@@ -1124,10 +1136,10 @@ class TestWireRequestResponse:
         # Try to wire another instance with same name
         instance = ModelRequestResponseInstance(
             name=instance_name,  # Same name
-            request_topic="onex.cmd.routing.request.v1",
+            request_topic=EnumRouterTopic.CMD_ROUTE_REQUEST_V1.value,
             reply_topics=ModelReplyTopics(
-                completed="onex.evt.routing.completed.v1",
-                failed="onex.evt.routing.failed.v1",
+                completed=EnumRouterTopic.EVT_ROUTING_COMPLETE_V1.value,
+                failed=EnumRouterTopic.EVT_ROUTING_FAILED_V1.value,
             ),
             timeout_seconds=5,
         )
@@ -1136,3 +1148,266 @@ class TestWireRequestResponse:
             await wiring._wire_instance(instance)
 
         assert "already wired" in exc_info.value.message
+
+
+# =============================================================================
+# Failure Terminal Tests
+# =============================================================================
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestFailureTerminalReason:
+    """A failure terminal's own failure_reason is the raised cause."""
+
+    @pytest.mark.parametrize(
+        "shape",
+        ["flat", "envelope"],
+    )
+    async def test_failure_reason_is_the_raised_cause(
+        self, mock_event_bus: MagicMock, shape: str
+    ) -> None:
+        from omnibase_infra.runtime.request_response_wiring import (
+            ModelRequestResponseInstanceState,
+            RequestResponseWiring,
+        )
+
+        wiring = RequestResponseWiring(
+            event_bus=mock_event_bus,
+            environment="test",
+            app_name="test-app",
+            bootstrap_servers="localhost:9092",
+        )
+        instance = ModelRequestResponseInstanceState(
+            name="test",
+            request_topic="test.topic",
+            completed_topic="test.completed",
+            failed_topic="test.failed",
+            timeout_seconds=5,
+            correlation_config=ModelCorrelationConfig(),
+            consumer_group="test.group",
+        )
+        correlation = str(uuid4())
+        future: asyncio.Future[dict[str, object]] = (
+            asyncio.get_running_loop().create_future()
+        )
+        instance.pending[correlation] = future
+        reason = "task class 'agent_delegation' is declared but not routable"
+        body: dict[str, object] = (
+            {"correlation_id": correlation, "failure_reason": reason}
+            if shape == "flat"
+            else {
+                "correlation_id": correlation,
+                "payload": {"correlation_id": correlation, "failure_reason": reason},
+            }
+        )
+        message = MagicMock()
+        message.value = json.dumps(body).encode("utf-8")
+        message.topic = "test.failed"
+
+        await wiring._handle_response_message(instance, message)
+
+        with pytest.raises(RuntimeError) as exc_info:
+            await future
+        assert str(exc_info.value) == f"Request failed: {reason}"
+
+    async def test_a_failure_terminal_without_a_reason_says_so(
+        self, mock_event_bus: MagicMock
+    ) -> None:
+        from omnibase_infra.runtime.request_response_wiring import (
+            ModelRequestResponseInstanceState,
+            RequestResponseWiring,
+        )
+
+        wiring = RequestResponseWiring(
+            event_bus=mock_event_bus,
+            environment="test",
+            app_name="test-app",
+            bootstrap_servers="localhost:9092",
+        )
+        instance = ModelRequestResponseInstanceState(
+            name="test",
+            request_topic="test.topic",
+            completed_topic="test.completed",
+            failed_topic="test.failed",
+            timeout_seconds=5,
+            correlation_config=ModelCorrelationConfig(),
+            consumer_group="test.group",
+        )
+        correlation = str(uuid4())
+        future: asyncio.Future[dict[str, object]] = (
+            asyncio.get_running_loop().create_future()
+        )
+        instance.pending[correlation] = future
+        message = MagicMock()
+        message.value = json.dumps({"correlation_id": correlation}).encode("utf-8")
+        message.topic = "test.failed"
+
+        await wiring._handle_response_message(instance, message)
+
+        with pytest.raises(RuntimeError) as exc_info:
+            await future
+        assert "Request failed: Request failed" not in str(exc_info.value)
+        assert "no failure_reason" in str(exc_info.value)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_reply_consumer_authenticates_as_the_bound_lane_transport(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_event_bus: MagicMock,
+    request_response_config: ModelRequestResponseConfig,
+) -> None:
+    """The reply consumer uses the bound lane auth without ambient credentials."""
+    import omnibase_infra.runtime.request_response_wiring as module
+
+    consumer_kwargs: dict[str, object] = {}
+
+    class FakeConsumer:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            consumer_kwargs.update(kwargs)
+
+        async def start(self) -> None:
+            pass
+
+        async def stop(self) -> None:
+            pass
+
+        def __aiter__(self) -> FakeConsumer:
+            return self
+
+        async def __anext__(self) -> object:
+            while True:
+                await asyncio.sleep(3600)
+
+    monkeypatch.setattr(module, "AIOKafkaConsumer", FakeConsumer)
+    for name in (
+        "KAFKA_SECURITY_PROTOCOL",
+        "KAFKA_SASL_MECHANISM",
+        "KAFKA_SASL_USERNAME",
+        "KAFKA_SASL_PASSWORD",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    transport = ModelLaneClientTransport(
+        lane="dev",
+        bootstrap_servers="lane.invalid:19092",
+        security_protocol="SASL_PLAINTEXT",
+        sasl_mechanism="SCRAM-SHA-256",
+        sasl_username="dev-cli-host",
+        sasl_password=SecretStr("not-a-real-secret"),
+        declared_in=Path("omnimarket/config/ci_bus_lanes.yaml"),
+    )
+    with bind_lane_client_transport(transport):
+        wiring = module.RequestResponseWiring(
+            event_bus=mock_event_bus,
+            environment="test",
+            app_name="app",
+            bootstrap_servers="lane.invalid:19092",
+        )
+        try:
+            await wiring.wire_request_response(request_response_config)
+        finally:
+            await wiring.cleanup()
+
+    assert consumer_kwargs["security_protocol"] == "SASL_PLAINTEXT"
+    assert consumer_kwargs["sasl_mechanism"] == "SCRAM-SHA-256"
+    assert consumer_kwargs["sasl_plain_username"] == "dev-cli-host"
+
+
+@pytest.mark.unit
+async def test_enveloped_request_only_accepts_its_tenants_typed_reply(
+    wiring: RequestResponseWiring,
+    mock_event_bus: MagicMock,
+    request_response_config: ModelRequestResponseConfig,
+) -> None:
+    from pydantic import BaseModel
+
+    from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
+    from omnibase_infra.runtime.request_response_wiring import (
+        ModelRequestResponseInstanceState,
+    )
+
+    class Command(BaseModel):
+        prompt: str
+
+    class Reply(BaseModel):
+        answer: str
+
+    route = request_response_config.instances[0]
+    instance = ModelRequestResponseInstanceState(
+        name=route.name,
+        request_topic=route.request_topic,
+        completed_topic=route.reply_topics.completed,
+        failed_topic=route.reply_topics.failed,
+        timeout_seconds=route.timeout_seconds,
+        correlation_config=ModelCorrelationConfig(),
+        consumer_group="test.group",
+    )
+    wiring._instances[route.name] = instance
+    correlation_id = uuid4()
+    envelope = ModelEventEnvelope[Command](
+        payload=Command(prompt="a test prompt"),
+        tenant_id="tenant-a",
+        correlation_id=correlation_id,
+        source_tool="test-tool",
+    )
+
+    async def publish(**message: object) -> None:
+        assert message["topic"] == route.request_topic
+        assert message["key"] == str(correlation_id).encode()
+        assert (
+            ModelEventEnvelope[Command].model_validate_json(message["value"])
+            == envelope
+        )
+
+        async def reply(topic: str, tenant: str | None, answer: str) -> None:
+            body = ModelEventEnvelope[Reply](
+                payload=Reply(answer=answer),
+                tenant_id=tenant,
+                correlation_id=correlation_id,
+            )
+            record = MagicMock(topic=topic, value=body.model_dump_json().encode())
+            await wiring._handle_response_message(instance, record)
+
+        await reply(instance.completed_topic, None, "missing tenant")
+        await reply(instance.failed_topic, "tenant-b", "sibling fault")
+        await reply(instance.completed_topic, "tenant-b", "sibling answer")
+        await reply(instance.completed_topic, "tenant-a", "matching answer")
+
+    mock_event_bus.publish.side_effect = publish
+    result = await wiring.send_enveloped_request(route.name, envelope, Reply)
+    assert result.answer == "matching answer"
+    assert instance.pending == {}
+    assert wiring._circuit_breaker_failures == 0
+
+
+@pytest.mark.unit
+async def test_unwire_refuses_pending_calls_and_preserves_other_routes(
+    wiring: RequestResponseWiring,
+    request_response_config_multiple: ModelRequestResponseConfig,
+) -> None:
+    from omnibase_infra.runtime.request_response_wiring import (
+        ModelRequestResponseInstanceState,
+    )
+
+    for route in request_response_config_multiple.instances:
+        wiring._instances[route.name] = ModelRequestResponseInstanceState(
+            name=route.name,
+            request_topic=route.request_topic,
+            completed_topic=route.reply_topics.completed,
+            failed_topic=route.reply_topics.failed,
+            timeout_seconds=route.timeout_seconds,
+            correlation_config=ModelCorrelationConfig(),
+            consumer_group="test.group",
+        )
+    pending: asyncio.Future[dict[str, object]] = (
+        asyncio.get_running_loop().create_future()
+    )
+    wiring._instances["routing"].pending[str(uuid4())] = pending
+
+    await wiring.unwire_request_response("routing")
+    assert set(wiring._instances) == {"analysis"}
+    with pytest.raises(RuntimeError, match=r"routing.*cleaned up"):
+        await pending
+    await wiring.unwire_request_response("routing")

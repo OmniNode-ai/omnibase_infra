@@ -60,6 +60,10 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_core.validators.no_unguarded_git_subprocess import (
+    scrub_git_location_env,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HOOK_SCRIPT = REPO_ROOT / "docker" / "runners" / "runner-job-started.sh"
 _MAIN_BODY_MARKER = "\nwire_pypi_cache || true\n"
@@ -113,7 +117,7 @@ def _run_git(*args: str, cwd: Path, env: dict[str, str] | None = None) -> str:
         text=True,
         timeout=15,
         check=True,
-        env=env,
+        env=scrub_git_location_env(os.environ if env is None else env),
     )
     return result.stdout.strip()
 
@@ -201,6 +205,7 @@ def mirror_daemon(tmp_path: Path) -> Iterator[tuple[str, int, Path]]:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        env=scrub_git_location_env(os.environ),
     )
     try:
         # Readiness: the daemon logs "Ready to rock" once listening, but
@@ -341,6 +346,7 @@ def test_branch_ref_present_on_mirror_installs_rewrite(tmp_path: Path) -> None:
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env=scrub_git_location_env(os.environ),
     )
     try:
         deadline = time.monotonic() + 10
@@ -427,15 +433,15 @@ def test_exact_sha_present_on_mirror_installs_rewrite(
     mirror_daemon: tuple[str, int, Path], tmp_path: Path
 ) -> None:
     host, port, mirror_root = mirror_daemon
-    pinned_sha = _make_mirror_repo(mirror_root, "onex_change_control", branch="dev")
+    pinned_sha = _make_mirror_repo(mirror_root, "fixture-sibling", branch="dev")
     workflow = (
         "jobs:\n"
         "  test-job:\n"
         "    steps:\n"
-        "      - name: Checkout OCC exact pin\n"
+        "      - name: Checkout fixture sibling exact pin\n"
         "        uses: actions/checkout@pin\n"
         "        with:\n"
-        "          repository: OmniNode-ai/onex_change_control\n"
+        "          repository: OmniNode-ai/fixture-sibling\n"
         f"          ref: {pinned_sha}\n"
     )
     workspace, sha = _seed_own_repo_workspace(
@@ -452,8 +458,8 @@ def test_exact_sha_present_on_mirror_installs_rewrite(
     assert result.returncode == 0, result.stderr
     count, pairs = _github_env_pairs(Path(env["GITHUB_ENV"]))
     assert count == 2, result.stderr
-    fetch_key = f"url.git://{host}:{port}/onex_change_control.git.insteadOf"
-    assert (fetch_key, "https://github.com/OmniNode-ai/onex_change_control") in pairs
+    fetch_key = f"url.git://{host}:{port}/fixture-sibling.git.insteadOf"
+    assert (fetch_key, "https://github.com/OmniNode-ai/fixture-sibling") in pairs
 
 
 def test_exact_sha_absent_from_mirror_fails_open_not_a_silent_fallthrough(
@@ -467,16 +473,16 @@ def test_exact_sha_absent_from_mirror_fails_open_not_a_silent_fallthrough(
     must never receive a rewrite in the first place, because if it did, the
     checkout step would hard-fail with no recovery."""
     host, port, mirror_root = mirror_daemon
-    _make_mirror_repo(mirror_root, "onex_change_control", branch="dev")
+    _make_mirror_repo(mirror_root, "fixture-sibling", branch="dev")
     missing_sha = "f" * 40  # syntactically valid, guaranteed absent from a fresh repo
     workflow = (
         "jobs:\n"
         "  test-job:\n"
         "    steps:\n"
-        "      - name: Checkout OCC exact pin\n"
+        "      - name: Checkout fixture sibling exact pin\n"
         "        uses: actions/checkout@pin\n"
         "        with:\n"
-        "          repository: OmniNode-ai/onex_change_control\n"
+        "          repository: OmniNode-ai/fixture-sibling\n"
         f"          ref: {missing_sha}\n"
     )
     workspace, sha = _seed_own_repo_workspace(
@@ -680,6 +686,41 @@ def test_kill_switch_disables_without_breaking_the_job(
 # ---------------------------------------------------------------------------
 
 
+def test_unset_rewrite_repos_installs_no_uv_rewrite_for_mirrored_pin(
+    mirror_daemon: tuple[str, int, Path], tmp_path: Path
+) -> None:
+    """Retired defaults must not opt a dependency into uv mirror routing."""
+    host, port, mirror_root = mirror_daemon
+    pinned_sha = _make_mirror_repo(mirror_root, "fixture-sibling", branch="dev")
+    uv_lock = f"""[[package]]
+name = "fixture-sibling"
+source = {{ git = "https://github.com/OmniNode-ai/fixture-sibling.git?rev={pinned_sha}#{pinned_sha}" }}
+"""
+    sha = _make_mirror_repo(
+        mirror_root,
+        "omnibase_infra",
+        files={"uv.lock": uv_lock},
+    )
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    _run_git("init", "--quiet", cwd=workspace)
+
+    env = _base_env(tmp_path, host, port, github_sha=sha)
+    env.pop("OMNI_GIT_MIRROR_REWRITE_REPOS", None)
+    del env["OMNI_GIT_MIRROR_REWRITE_DISABLE"]
+    result = _run_functions(
+        workspace_dir=workspace,
+        env=env,
+        calls=(
+            'test -z "${_C2B_REWRITE_REPOS}"; '
+            'wire_uv_git_mirror_rewrite "$1"; _c2_rewrite_flush'
+        ),
+        tmp_path=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    assert _github_env_pairs(Path(env["GITHUB_ENV"])) == (0, [])
+
+
 def test_shared_accumulator_merges_uv_and_sibling_rewrites_without_clobbering(
     mirror_daemon: tuple[str, int, Path], tmp_path: Path
 ) -> None:
@@ -689,7 +730,7 @@ def test_shared_accumulator_merges_uv_and_sibling_rewrites_without_clobbering(
     first mechanism's KEY_0/VALUE_0 -- this is the regression the shared
     _c2_rewrite_add_pair/_c2_rewrite_flush accumulator exists to prevent."""
     host, port, mirror_root = mirror_daemon
-    occ_sha = _make_mirror_repo(mirror_root, "onex_change_control", branch="dev")
+    fixture_sha = _make_mirror_repo(mirror_root, "fixture-sibling", branch="dev")
     _make_mirror_repo(mirror_root, "omnimarket", branch="dev")
 
     workflow = (
@@ -703,8 +744,8 @@ def test_shared_accumulator_merges_uv_and_sibling_rewrites_without_clobbering(
         "          ref: dev\n"
     )
     uv_lock = f"""[[package]]
-name = "onex-change-control"
-source = {{ git = "https://github.com/OmniNode-ai/onex_change_control.git?rev={occ_sha}#{occ_sha}" }}
+name = "fixture-sibling"
+source = {{ git = "https://github.com/OmniNode-ai/fixture-sibling.git?rev={fixture_sha}#{fixture_sha}" }}
 """
     mirror_root.mkdir(exist_ok=True)
     sha = _make_mirror_repo(
@@ -722,6 +763,7 @@ source = {{ git = "https://github.com/OmniNode-ai/onex_change_control.git?rev={o
 
     env = _base_env(tmp_path, host, port, github_sha=sha)
     del env["OMNI_GIT_MIRROR_REWRITE_DISABLE"]  # opt the uv mechanism back in
+    env["OMNI_GIT_MIRROR_REWRITE_REPOS"] = "fixture-sibling"
     result = _run_functions(
         workspace_dir=workspace,
         env=env,
@@ -737,10 +779,10 @@ source = {{ git = "https://github.com/OmniNode-ai/onex_change_control.git?rev={o
     assert count == 4, (
         f"expected 2 pairs (uv + sibling) = 4 entries, got {count}: {result.stderr}"
     )
-    occ_fetch_key = f"url.git://{host}:{port}/onex_change_control.git.insteadOf"
+    fixture_fetch_key = f"url.git://{host}:{port}/fixture-sibling.git.insteadOf"
     market_fetch_key = f"url.git://{host}:{port}/omnimarket.git.insteadOf"
     keys = [k for k, _ in pairs]
-    assert occ_fetch_key in keys, (
+    assert fixture_fetch_key in keys, (
         "uv-mechanism entry was clobbered by the sibling-checkout flush"
     )
     assert market_fetch_key in keys, (
@@ -820,6 +862,10 @@ def test_full_script_success_path_installs_sibling_checkout_rewrite(
     )
     assert result.returncode == 0, result.stderr
     count, pairs = _github_env_pairs(github_env)
-    assert count == 2, result.stderr
+    assert count == 4, result.stderr
+    assert ("http.lowSpeedLimit", "1") in pairs
+    assert ("http.lowSpeedTime", "60") in pairs
+    rewrite_pairs = [(key, value) for key, value in pairs if key.startswith("url.")]
+    assert len(rewrite_pairs) == 2, result.stderr
     fetch_key = f"url.git://{host}:{port}/omnimarket.git.insteadOf"
-    assert (fetch_key, "https://github.com/OmniNode-ai/omnimarket") in pairs
+    assert (fetch_key, "https://github.com/OmniNode-ai/omnimarket") in rewrite_pairs

@@ -4,14 +4,19 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from omnibase_core.validators.no_unguarded_git_subprocess import (
+    scrub_git_location_env,
+)
 from scripts.ci.check_application_database_sql import (
     changed_sql_paths,
+    pull_request_merge_ref_base,
     validate_changed_sql,
     violation_key,
 )
@@ -32,6 +37,7 @@ def _git(repository: Path, *arguments: str) -> str:
     result = subprocess.run(
         ["git", *arguments],
         cwd=repository,
+        env=scrub_git_location_env(os.environ),
         capture_output=True,
         text=True,
         check=True,
@@ -70,7 +76,7 @@ db_io:
   db_tables:
     - name: {table_name}
       database_ref: application
-      schema: tenant
+      schema: public
       migration: qualified.sql
       access: read_write
       role: test_relation
@@ -92,7 +98,7 @@ database_objects:
   - name: safe_report
     kind: function
     database_ref: application
-    schema: tenant
+    schema: public
     domain: TENANT
     owner_declaration: service:sql_gate_function_test
     function_signature: "()"
@@ -114,7 +120,7 @@ def test_gate_checks_only_real_changed_sql_files(tmp_path: Path) -> None:
     base_revision = _commit(repository, "baseline")
 
     (repository / "qualified.sql").write_text(
-        "CREATE TABLE tenant.changed_table (id uuid);\n",
+        "CREATE TABLE public.changed_table (id uuid);\n",
         encoding="utf-8",
     )
     manifest = _ownership_manifest(repository, "changed_table")
@@ -140,6 +146,170 @@ def test_gate_checks_only_real_changed_sql_files(tmp_path: Path) -> None:
     assert any("unqualified.sql" in violation for violation in violations)
     assert any("schema-qualified" in violation for violation in violations)
     assert all("unchanged_legacy.sql" not in violation for violation in violations)
+
+
+@pytest.mark.parametrize(
+    ("declared_schema", "declared_name", "duplicate", "passes"),
+    [
+        ("omninode_internal", "automation_liveness_state", False, True),
+        ("public", "automation_liveness_state", False, False),
+        ("omninode_internal", "another_table", False, False),
+        ("omninode_internal", "automation_liveness_state", True, False),
+    ],
+)
+def test_infra_first_ownership_requires_one_exact_migration_declaration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    declared_schema: str,
+    declared_name: str,
+    duplicate: bool,
+    passes: bool,
+) -> None:
+    from omnibase_core.models.contracts.subcontracts.model_db_table_declaration import (
+        ModelDbTableDeclaration,
+    )
+    from omnibase_infra.topology.table_grant_derivation import ContractTableDeclaration
+    from scripts.ci import check_application_database_sql as gate
+
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    _git(repository, "init", "--initial-branch=main")
+    (repository / "baseline.txt").write_text("baseline\n", encoding="utf-8")
+    base = _commit(repository, "baseline")
+    migration = Path("migrations/create.sql")
+    (repository / migration).parent.mkdir()
+    (repository / migration).write_text(
+        "CREATE TABLE omninode_internal.automation_liveness_state (id uuid);\n",
+        encoding="utf-8",
+    )
+    declaration = ContractTableDeclaration(
+        node="legacy_migration:automation_liveness_state",
+        contract_path=migration,
+        table=ModelDbTableDeclaration(
+            name=declared_name,
+            database_ref="application",
+            schema=declared_schema,
+            migration=str(migration),
+            access="read_write",
+            role="automation_liveness_state",
+        ),
+    )
+    monkeypatch.setattr(gate, "STATE_IO_TABLE_DECLARATIONS", (), raising=False)
+    monkeypatch.setattr(
+        gate,
+        "LEGACY_MIGRATION_TABLE_DECLARATIONS",
+        (declaration, declaration) if duplicate else (declaration,),
+        raising=False,
+    )
+    head = _commit(repository, "infra-first table")
+    outcome = gate.validate_changed_sql(
+        repository, base, head, ownership_manifest_paths=()
+    )
+    assert (outcome.violations == ()) is passes, outcome.violations
+    if not passes:
+        return
+
+    # A declaration for this table never authorizes another table or a view.
+    (repository / "unowned.sql").write_text(
+        "CREATE TABLE omninode_internal.unowned (id uuid);\n"
+        "CREATE VIEW omninode_internal.automation_liveness_state "
+        "AS SELECT 1 AS id;\n",
+        encoding="utf-8",
+    )
+    red_head = _commit(repository, "undeclared objects")
+    red = gate.validate_changed_sql(
+        repository, head, red_head, ownership_manifest_paths=()
+    )
+    assert any("unowned" in violation for violation in red.violations)
+    assert any("VIEW" in violation for violation in red.violations)
+
+    # Upstream manifest authority replaces the temporary bridge, rather than
+    # introducing a second owner when the downstream projection lands.
+    manifest = _ownership_manifest(repository, "automation_liveness_state")
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace(
+            "schema: public", "schema: omninode_internal"
+        ),
+        encoding="utf-8",
+    )
+    assert not gate.validate_changed_sql(
+        repository, base, head, ownership_manifest_paths=(manifest,)
+    ).violations
+
+    manifest.write_text(
+        'schema_version: "1.0"\n'
+        "service: sql_gate_test\n"
+        "target_database_ref: application\n"
+        "db_io:\n  db_tables: []\n"
+        "relation_evidence:\n"
+        "  - name: automation_liveness_state\n"
+        "    kind: view\n"
+        "    database_ref: application\n"
+        "    schema: omninode_internal\n"
+        "    domain: OMNINODE_INTERNAL\n"
+        "    owner_declaration: service:sql_gate_test\n",
+        encoding="utf-8",
+    )
+    wrong_kind = gate.validate_changed_sql(
+        repository, base, head, ownership_manifest_paths=(manifest,)
+    )
+    assert any(
+        "lacks an authoritative ownership declaration" in violation
+        for violation in wrong_kind.violations
+    )
+
+    # Deleting the declared source makes its ownership unavailable.
+    (repository / migration).unlink()
+    assert not gate._supplemental_ownership_identities(
+        repository, (), declarations=(declaration,)
+    )
+
+
+@pytest.mark.live_contact("tests/ci/fixtures/omn15361_infra_first_ownership.json")
+def test_recorded_infra_first_ownership_incident(
+    recorded_response: dict[str, object], tmp_path: Path
+) -> None:
+    """Replay the actual migration declarations behind the dispatched CI red."""
+    from omnibase_core.models.contracts.subcontracts.model_db_table_declaration import (
+        ModelDbTableDeclaration,
+    )
+    from omnibase_infra.topology.table_grant_derivation import ContractTableDeclaration
+    from scripts.ci.check_application_database_sql import (
+        _supplemental_ownership_identities,
+    )
+
+    rows = recorded_response["declarations"]
+    assert isinstance(rows, list)
+    declarations = tuple(
+        ContractTableDeclaration(
+            node=row["node"],
+            contract_path=Path(row["contract_path"]),
+            table=ModelDbTableDeclaration.model_validate(row["table"]),
+        )
+        for row in rows
+    )
+    migrations = recorded_response["migrations"]
+    assert isinstance(migrations, dict)
+    for relative, sql in migrations.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(sql, encoding="utf-8")
+    resolved = _supplemental_ownership_identities(
+        tmp_path, (), declarations=declarations
+    )
+    assert {item.name for item in resolved} == {
+        "automation_liveness_state",
+        "automation_run_history",
+        "automation_alarm_episodes",
+    }
+    original_output = recorded_response["original_gate_stdout"]
+    assert isinstance(original_output, str)
+    for identity in resolved:
+        assert (
+            f"application target {identity.schema}.{identity.name} "
+            "requires exactly one ownership declaration"
+        ) in original_output
+    assert "application_database_sql_gate=FAIL" in original_output
 
 
 def test_gate_exempts_only_the_omn15503_legacy_node_migration_path(
@@ -248,7 +418,7 @@ def test_qualified_create_requires_an_authoritative_ownership_declaration(
     (repository / "baseline.txt").write_text("baseline\n", encoding="utf-8")
     base_revision = _commit(repository, "baseline")
     (repository / "unclassified.sql").write_text(
-        "CREATE TABLE tenant.unclassified (id uuid);\n",
+        "CREATE TABLE public.unclassified (id uuid);\n",
         encoding="utf-8",
     )
     head_revision = _commit(repository, "unclassified")
@@ -271,7 +441,7 @@ def test_qualified_non_create_target_requires_authoritative_ownership(
     (repository / "baseline.txt").write_text("baseline\n", encoding="utf-8")
     base_revision = _commit(repository, "baseline")
     (repository / "undeclared_alter.sql").write_text(
-        "ALTER TABLE tenant.undeclared ADD COLUMN payload text;\n",
+        "ALTER TABLE public.undeclared ADD COLUMN payload text;\n",
         encoding="utf-8",
     )
     head_revision = _commit(repository, "qualified alter")
@@ -294,7 +464,7 @@ def test_duplicate_or_conflicting_owner_declarations_fail_closed(
     (repository / "baseline.txt").write_text("baseline\n", encoding="utf-8")
     base_revision = _commit(repository, "baseline")
     (repository / "qualified.sql").write_text(
-        "CREATE TABLE tenant.changed_table (id uuid);\n",
+        "CREATE TABLE public.changed_table (id uuid);\n",
         encoding="utf-8",
     )
     first = _ownership_manifest(
@@ -327,7 +497,7 @@ def test_red_control_wrong_routine_overload(tmp_path: Path) -> None:
     (repository / "baseline.txt").write_text("baseline\n", encoding="utf-8")
     base_revision = _commit(repository, "baseline")
     (repository / "wrong-overload.sql").write_text(
-        "ALTER FUNCTION tenant.safe_report(uuid) OWNER TO owner_onex_tenant;\n",
+        "ALTER FUNCTION public.safe_report(uuid) OWNER TO owner_onex_tenant;\n",
         encoding="utf-8",
     )
     manifest = _function_ownership_manifest(repository)
@@ -351,7 +521,7 @@ def test_red_control_wrong_object_kind(
     (repository / "baseline.txt").write_text("baseline\n", encoding="utf-8")
     base_revision = _commit(repository, "baseline")
     (repository / "wrong-kind.sql").write_text(
-        "ALTER TABLE tenant.safe_report ADD COLUMN payload text;\n",
+        "ALTER TABLE public.safe_report ADD COLUMN payload text;\n",
         encoding="utf-8",
     )
     manifest = _function_ownership_manifest(repository)
@@ -487,7 +657,7 @@ def _baseline_repository(tmp_path: Path) -> tuple[Path, str, str, Path]:
     repository.mkdir()
     _git(repository, "init", "--initial-branch=main")
     (repository / "seed.sql").write_text(
-        "CREATE TABLE tenant.seeded (id uuid);\n", encoding="utf-8"
+        "CREATE TABLE public.seeded (id uuid);\n", encoding="utf-8"
     )
     base_revision = _commit(repository, "baseline")
 
@@ -663,11 +833,11 @@ def _two_commit_repository(tmp_path: Path) -> tuple[Path, str, str]:
     repository.mkdir()
     _git(repository, "init", "--initial-branch=main")
     (repository / "seed.sql").write_text(
-        "CREATE TABLE tenant.seed_table (id uuid);\n", encoding="utf-8"
+        "CREATE TABLE public.seed_table (id uuid);\n", encoding="utf-8"
     )
     base = _commit(repository, "baseline")
     (repository / "next.sql").write_text(
-        "CREATE TABLE tenant.next_table (id uuid);\n", encoding="utf-8"
+        "CREATE TABLE public.next_table (id uuid);\n", encoding="utf-8"
     )
     head = _commit(repository, "next")
     return repository, base, head
@@ -724,3 +894,83 @@ def test_ci_workflow_base_revision_has_no_hardcoded_pin() -> None:
         "push events have no pull_request/merge_group base; the fallback "
         "must be github.event.before"
     )
+
+
+def _pull_request_merge_repository(
+    tmp_path: Path, *, feature_sql: bool
+) -> tuple[Path, str, str, str]:
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    _git(repository, "init", "--initial-branch=main")
+    (repository / "seed.sql").write_text("SELECT 1;\n", encoding="utf-8")
+    event_base = _commit(repository, "baseline A")
+
+    _git(repository, "switch", "-c", "feature")
+    feature_path = "feature.sql" if feature_sql else "feature.txt"
+    (repository / feature_path).write_text("SELECT 2;\n", encoding="utf-8")
+    _commit(repository, "feature change")
+
+    _git(repository, "switch", "main")
+    (repository / "dev_only.sql").write_text("SELECT 3;\n", encoding="utf-8")
+    current_base = _commit(repository, "dev commit B")
+    _git(repository, "checkout", "--detach", current_base)
+    _git(
+        repository,
+        "-c",
+        "user.name=OMN-15361 proof",
+        "-c",
+        "user.email=omn-15361@example.invalid",
+        "merge",
+        "--no-ff",
+        "feature",
+        "-m",
+        "synthetic pull request merge M",
+    )
+    return repository, event_base, current_base, _git(repository, "rev-parse", "HEAD")
+
+
+def test_pull_request_merge_ref_excludes_new_base_branch_sql(tmp_path: Path) -> None:
+    repository, event_base, current_base, merge_head = _pull_request_merge_repository(
+        tmp_path, feature_sql=False
+    )
+    assert [
+        path.name for path in changed_sql_paths(repository, event_base, merge_head)
+    ] == ["dev_only.sql"]
+    resolved_base = pull_request_merge_ref_base(repository, merge_head)
+    assert resolved_base == current_base
+    assert changed_sql_paths(repository, resolved_base, merge_head) == ()
+
+
+def test_pull_request_merge_ref_includes_feature_sql(tmp_path: Path) -> None:
+    repository, _event_base, _current_base, merge_head = _pull_request_merge_repository(
+        tmp_path, feature_sql=True
+    )
+    resolved_base = pull_request_merge_ref_base(repository, merge_head)
+    assert [
+        path.name for path in changed_sql_paths(repository, resolved_base, merge_head)
+    ] == ["feature.sql"]
+
+
+def test_pull_request_merge_ref_rejects_single_parent_commit(tmp_path: Path) -> None:
+    repository, _base, head = _two_commit_repository(tmp_path)
+    with pytest.raises(RuntimeError, match="not a pull request merge commit"):
+        pull_request_merge_ref_base(repository, head)
+
+
+def test_ci_workflow_sql_steps_guard_pull_request_merge_ref() -> None:
+    workflow = (_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    lines = workflow.splitlines()
+    step_starts = [
+        index for index, line in enumerate(lines) if line.startswith("      - name:")
+    ]
+    sql_steps: list[str] = []
+    for start, end in zip(step_starts, [*step_starts[1:], len(lines)], strict=True):
+        step = "\n".join(lines[start:end])
+        if "scripts/ci/check_application_database_sql.py" in step:
+            sql_steps.append(step)
+    assert len(sql_steps) == 2
+    for step in sql_steps:
+        assert "run: >-" in step
+        run_block = step.split("run: >-", maxsplit=1)[1]
+        assert "github.event_name == 'pull_request'" in run_block
+        assert "--pull-request-merge-ref" in run_block

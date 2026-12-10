@@ -23,6 +23,11 @@ JUDGE_NETWORK = "omnibase-infra-judge-network"
 # surfaces its `:?`-required vars even for services excluded from the judge
 # profile. These values are never used to run containers — `config` only.
 LAYERED_RENDER_DUMMY_ENV = {
+    # OMN-20932: lane overlays are private; the mount refuses without this.
+    "ONEX_LANE_OVERLAY_DIR": "/nonexistent/onex-lane-overlays",
+    # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
+    "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
+    "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
     # OMN-16843: x-runtime-env builds OMNINODE_INTERNAL_DB_URL from this with
     # the fail-closed ${VAR:?} form, so the layered render aborts without it.
     # Render-only, never a real credential.
@@ -83,7 +88,7 @@ OUT_OF_SCOPE_SERVICES = {
 }
 EXPECTED_PUBLISHED_PORTS = {
     "postgres": {"35436"},
-    "redpanda": {"49092", "49644"},
+    "redpanda": {"59092", "59644"},
     "redpanda-partition-cap": set(),
     "valkey": {"56379"},
     "forward-migration": set(),
@@ -144,6 +149,11 @@ def _compose_render_env() -> dict[str, str]:
         "PATH": os.environ.get("PATH", ""),
         "PYTHONPATH": python_path,
         "USER": os.environ.get("USER", ""),
+        "ONEX_LANE_OVERLAY_DIR": LAYERED_RENDER_DUMMY_ENV["ONEX_LANE_OVERLAY_DIR"],
+        "ONEX_MCP_ALLOWED_HOSTS": LAYERED_RENDER_DUMMY_ENV["ONEX_MCP_ALLOWED_HOSTS"],
+        "ONEX_MCP_ALLOWED_ORIGINS": LAYERED_RENDER_DUMMY_ENV[
+            "ONEX_MCP_ALLOWED_ORIGINS"
+        ],
     }
 
 
@@ -182,10 +192,10 @@ def _compose_config_json() -> dict[str, Any]:
     return cast("dict[str, Any]", rendered_config)
 
 
-def _layered_compose_config_json() -> dict[str, Any]:
+def _layered_compose_config_json(profile: str = "judge") -> dict[str, Any]:
     """Render the DEPLOYED shape: base infra compose + judge overlay.
 
-    deploy-runtime.sh (resolve_compose_file_args, OMN-13581) layers
+    onex-runtime-deploy (resolve_compose_file_args, OMN-13581) layers
     docker-compose.judge.yml ON TOP of docker-compose.infra.yml on the .201
     host — the standalone render alone cannot catch base<->overlay merge
     defects (OMN-13772: plain-list networks:/ports: union-merged with the base,
@@ -204,7 +214,7 @@ def _layered_compose_config_json() -> dict[str, Any]:
             "-f",
             COMPOSE_FILE,
             "--profile",
-            "judge",
+            profile,
             "config",
             "--format",
             "json",
@@ -315,7 +325,7 @@ def test_judge_lane_render_raises_redpanda_fd_and_partition_capacity() -> None:
 
     assert redpanda["ulimits"]["nofile"] == {"soft": 65535, "hard": 65535}
     assert "--overprovisioned" in command
-    assert command[command.index("--memory") + 1] == "8G"
+    assert command[command.index("--memory") + 1] == "2G"
     assert "--reserve-memory" in command
     assert command[command.index("--reserve-memory") + 1] == "0M"
     assert "--check=false" in command
@@ -360,6 +370,32 @@ def test_layered_render_isolates_every_judge_service_to_judge_network() -> None:
 
 
 @pytest.mark.integration
+def test_judge_layered_render_under_deploy_default_profile_has_its_infra() -> None:
+    """OMN-19925: the layered render under the deploy script's `runtime` profile.
+
+    onex-runtime-deploy passes only ``--profile runtime``. Compose rejects the
+    project ('depends on undefined service "redpanda"') when a service the app
+    services depend_on is filtered out by profile; the render raising is the
+    failure, so reaching the assertions is itself the proof.
+    """
+    services = _layered_compose_config_json(profile="runtime")["services"]
+
+    for infra in (
+        "postgres",
+        "redpanda",
+        "redpanda-partition-cap",
+        "valkey",
+        "forward-migration",
+        "migration-gate",
+        "intelligence-migration",
+    ):
+        assert infra in services, infra
+        assert "judge" in services[infra]["container_name"]
+    for app in ("omninode-runtime", "runtime-effects", "projection-api"):
+        assert app in services, app
+
+
+@pytest.mark.integration
 def test_judge_lane_delegation_routing_tiers_path_binding() -> None:
     """OMN-15645: DELEGATION_ROUTING_TIERS_PATH must reach the judge lane's
     runtime services via the layered (deployed) shape, to a fixed,
@@ -367,7 +403,7 @@ def test_judge_lane_delegation_routing_tiers_path_binding() -> None:
 
     The judge lane's own ``x-judge-runtime-env`` anchor does not declare this
     key, so a *standalone* judge.yml render omits it — only the layered
-    base+overlay render (``deploy-runtime.sh``'s actual deployed shape) proves
+    base+overlay render (``onex-runtime-deploy``'s actual deployed shape) proves
     the base file's ``x-runtime-env`` anchor binding survives into this lane.
     See ``test_dev_lane_delegation_routing_tiers_path_binding`` in
     ``test_dev_runtime_compose_render.py`` for the full seam citation.
@@ -421,3 +457,42 @@ def test_judge_secret_refs_are_rendered_from_runtime_policy() -> None:
             "source_type": "env",
             "source_path": "LLM_GLM_API_KEY",
         }
+
+
+@pytest.mark.integration
+def test_judge_redpanda_render_matches_the_running_broker() -> None:
+    """OMN-20260: rendered broker is 59092, LAN-advertised, own memory dial, loopback admin."""
+    advertise_host = "192.0.2.10"  # RFC 5737 documentation address
+    result = subprocess.run(
+        _docker_compose_command("config", "--format", "json"),
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        env={
+            **_compose_render_env(),
+            "JUDGE_REDPANDA_ADVERTISE_HOST": advertise_host,
+            "REDPANDA_MEMORY": "24G",
+        },
+        text=True,
+    )
+    redpanda = json.loads(result.stdout)["services"]["redpanda"]
+    command = redpanda["command"]
+    advertised = command[command.index("--advertise-kafka-addr") + 1]
+    ports = {(p.get("host_ip", ""), str(p["published"])) for p in redpanda["ports"]}
+
+    assert ("", "59092") in ports
+    assert ("127.0.0.1", "59644") in ports
+    assert advertised == f"internal://redpanda:9092,external://{advertise_host}:59092"
+    assert "localhost" not in advertised
+    # The shared REDPANDA_MEMORY (24G live) must not reach the judge broker.
+    assert command[command.index("--memory") + 1] == "2G"
+
+
+# OMN-26472: judge never carries the gateway-lane indicator that scopes the
+# tenant_api_keys expiry seam to the dev and stability lanes. Read from the
+# layered render, the shape the host deploys (base infra + judge overlay).
+@pytest.mark.integration
+def test_judge_forward_migration_carries_no_gateway_lane_indicator() -> None:
+    services = _layered_compose_config_json()["services"]
+    environment = services["forward-migration"].get("environment", {})
+    assert "ONEX_MIGRATION_GATEWAY_LANE" not in environment

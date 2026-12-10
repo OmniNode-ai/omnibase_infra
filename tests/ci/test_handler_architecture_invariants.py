@@ -58,10 +58,22 @@ _RUNTIME_UTILITY_EXCLUSIONS: frozenset[str] = frozenset(
         "handler_risk.py",
         # Onboarding orchestrator utility (module-level async function, not ONEX handler class)
         "handler_onboarding.py",
+        # Ledger test-write guard (stdlib module-level functions,
+        # not an ONEX handler class; OMN-19513)
+        "handler_ledger_write_guard.py",
         # Declarative runtime boot wrappers (lightweight callables, not full ONEX handler protocol)
         "handler_contract_scan.py",
         "handler_event_bus_wiring.py",
         "handler_runtime_lifecycle.py",
+        # In-process derived-write SQL plumbing called by the projection topology
+        # operation: static helpers and a typed cursor wrapper, not ONEX handler
+        # classes (no envelope, never dispatched; OMN-21015)
+        "handler_projection_derived_write.py",
+        "handler_projection_write_cursor.py",
+        # Placement rebuild fold and serving-count read: module-level
+        # functions, not ONEX handler classes (OMN-21421)
+        "handler_placement_rebuild.py",
+        "handler_placement_serving.py",
     }
 )
 

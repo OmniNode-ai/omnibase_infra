@@ -68,11 +68,9 @@ scope:
     - scripts/check_lane_attestation.py
     - scripts/check_lane_census_age.py
     - scripts/check_lane_env_drift.py
-    - scripts/check_migration_freeze.sh
     - scripts/check_migration_required.py
     - scripts/check_no_cloud_bus_wrapper.sh
     - scripts/check_prod_promotion_lineage.py
-    - scripts/check_release_identity.py
     - scripts/check_required_env_vars.py
     - scripts/check_runtime_image_identity.py
     - scripts/check_schema_fingerprint.py
@@ -81,12 +79,35 @@ scope:
     - scripts/check_terminal_cost_completeness.py
     - scripts/check_test_failure_ratchet.py
     - scripts/check_topic_drift.py
-    - scripts/check_version_pins.py
     - scripts/ci/build_runner_image.sh
     - scripts/ci/canonical_handler_shape_baseline.py
     - scripts/ci/check_deploy_scope_dod.py
     - scripts/ci/check_integration_skips.py
-    - scripts/ci/check_occ_companion_merged.py
+    # OMN-17423: the same class as check_trivyignore_expiry.py below -- a
+    # purely preventive control with no bad state to replay. AC4 of that
+    # ticket mandates a gate that refuses a log statement formatting a
+    # credential value; the gate exists and is non-vacuous (its self-test
+    # pins an exact count against a committed fixture of nine injected
+    # violations, and `run_self_test(fixture, 8)` returns 1).
+    #
+    # There is no real incident to capture, and that was MEASURED, not
+    # assumed. Running this gate over seven repos at their current heads and
+    # back through history -- 392 commits of omninode_infra's docker/onex-api
+    # and ~1,900 of omnibase_infra's src/ -- found ZERO first-party logger
+    # calls that format a credential value. Every hit was third-party code
+    # under .venv. That agrees with OMN-17423's own AC1 probe, which drove
+    # sentinels through the live dev request path on 2026-09-15 and found no
+    # fingerprint on any collected service log, and is why AC1 was rescoped
+    # to fallback (c) rather than closed on a RED-first capture.
+    #
+    # Fabricating a case would violate R2: an invented "this once happened"
+    # fixture has no locator that resolves. Baselining instead is the honest
+    # record, and it is debt -- if a credential-in-log incident ever does
+    # occur, its bytes belong in a case here and this line comes out.
+    #
+    # Operator ruling 2026-09-24 (Jake Brower), on the conflict between this
+    # rule and OMN-17423 AC4.
+    - scripts/ci/check_no_credential_in_log.py
     - scripts/ci/check_shell_hygiene.sh
     # OMN-16229: a genuinely new preventive control, not a replay of an
     # existing bad state -- .trivyignore never existed in this repo before
@@ -96,13 +117,62 @@ scope:
     # no locator that resolves). Honest debt, not a case.
     - scripts/ci/check_trivyignore_expiry.py
     - scripts/ci/ci_env_digest.py
+    # OMN-19175: a PROBE, not a guard, and the same class as
+    # model_review_capability_canary.py two lines below and
+    # runner_fleet_canary.sh further down. It drives four negative paths
+    # against a deployed lane and grades them against expectations declared in
+    # its own source; there is no historical incident whose BYTES it replays,
+    # because the behaviour it asserts was landed preventively by OMN-18042 and
+    # never regressed. Capturing a fixture for an incident that did not happen
+    # is exactly the hand-typed approximation R2 exists to refuse, so the
+    # honest record is debt rather than a manufactured case. Its own grading
+    # logic IS proven offline, over recorded observations, in
+    # tests/ci/test_c11_negative_paths_probe_omn19175.py -- that is a
+    # regression suite, not an incident replay, and the two are not
+    # interchangeable.
+    - scripts/ci/c11_negative_paths_probe.py
+    # OMN-19195: the C12 producer and its in-container observer, a PROBE in
+    # the same class as the C11 entry above. The catalogue properties it reads
+    # were landed preventively (OMN-17353, OMN-18311) and have no historical
+    # incident whose bytes it could replay. Its grading is proven offline over
+    # a recorded lab observation in
+    # tests/ci/test_c12_provider_catalogue_probe_omn19195.py -- a regression
+    # suite, not an incident replay.
+    - scripts/ci/c12_provider_catalogue_observe.py
+    - scripts/ci/c12_provider_catalogue_probe.py
+    # OMN-16987: the provider-rung liveness canary and its in-runtime
+    # observer, a PROBE in the same class as the C11 and C12 entries above. It
+    # measures live provider state, not a past incident's bytes; its grading is
+    # proven offline over a recorded lab observation and a fake transport in
+    # tests/ci/test_provider_rung_canary_probe_omn16987.py -- a regression
+    # suite, not an incident replay.
+    - scripts/ci/provider_rung_canary_observe.py
+    - scripts/ci/provider_rung_canary_probe.py
+    # OMN-19445: the daily R1/MD-14 front-door probe, a PROBE in the same
+    # class as provider-rung-canary above -- it measures live front-door
+    # state (one `onex delegate` call, graded by exit code), not a past
+    # incident's bytes. Its grading is proven offline over a stubbed
+    # subprocess call in tests/ci/test_r1_front_door_probe_omn19445.py -- a
+    # regression suite with positive controls, not an incident replay. A real
+    # replay case (the OMN-16932 stale --kafka-bootstrap SASL refusal, run
+    # f1a9f38f) would need committed bytes from that run's own log, which this
+    # PR did not fetch; tracked as follow-up debt here rather than fabricated.
+    - scripts/ci/r1_front_door_probe.py
+    # OMN-19181: a PROBE, the C16 producer, and the same class as the C11 one
+    # above. Its grading IS driven by real bytes -- three observations captured
+    # read-only from the .201 dev lane's gateway_workflows rows and their bus terminals
+    # rows, including a live untyped 429 death and a run left 'published' for
+    # two days -- in tests/ci/test_c16_receipt_identity_probe_omn19181.py. They
+    # are recorded as a regression suite rather than a replay case because a
+    # psql read has no re-fetchable locator of the kind R3 requires; claiming
+    # one would be the free-text provenance this registry exists to refuse.
+    - scripts/ci/c16_receipt_identity_probe.py
     # OMN-17876: the offline contract canary is a new preventive evidence
     # projection; it deliberately cannot replay a live runner incident.
     - scripts/ci/model_review_capability_canary.py
     - scripts/ci/detect_test_paths.py
     - scripts/ci/ensure_ci_env.sh
     - scripts/ci/merge_queue_enqueue.py
-    - scripts/ci/occ_manual_replay_precheck.py
     - scripts/ci/parity_red_on_base_baseline.py
     # OMN-18769: NOT A GUARD, and this entry is the honest place the current
     # inventory can hold it. publish_lab_fact_event.py publishes a lab-pass
@@ -123,7 +193,6 @@ scope:
     - scripts/ci/verify_pypi_pin_resolvability.py
     - scripts/ci_check_kafka_no_localhost_default.py
     - scripts/deploy-agent/deploy_agent/executor.py
-    - scripts/deploy-runtime.sh
     - scripts/generate_claude_lane_block.py
     - scripts/generate_topic_enums.py
     - scripts/hooks/prepush_smart_tests.sh
@@ -149,8 +218,6 @@ scope:
     - scripts/validate-kafka-schema-handshake.py
     - scripts/validate-pr-contract-sync.sh
     - scripts/validate.py
-    - scripts/validate_no_env_fallbacks.py
-    - scripts/validation/check_ai_slop.py
     - scripts/validation/check_kafka_no_hardcoded_fallback.sh
     - scripts/validation/check_no_infra_inmemory_import.sh
     - scripts/validation/check_published_events_consistency.py
@@ -158,8 +225,6 @@ scope:
     - scripts/validation/check_topic_suffix_exports.py
     - scripts/validation/lint_topic_names.py
     - scripts/validation/run_topic_lint.sh
-    - scripts/validation/validate_migration_freeze.py
-    - scripts/validation/validate_migration_sequence.py
     - scripts/validation/validate_model_dump_json_mode.py
     - scripts/validation/validate_naming.py
     - scripts/validation/validate_precommit_fail_loud.py
@@ -168,6 +233,40 @@ scope:
     - scripts/validation/validate_test_root_collection.py
     - scripts/verify-merge-queue-no-bypass.sh
 cases:
+  - id: omn19407-onex-cli-kept-its-own-vocabulary
+    guard: scripts/validation/check_cli_registry_vocabulary.py
+    incident: OMN-19407
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    discriminator: tests/ci/test_incident_replay_omn19407.py::test_the_same_guard_accepts_the_cli_that_reads_the_registry
+    artifact:
+      fixture: tests/fixtures/omn19407/cli_delegate.py.captured
+      sha256: ed879dd330394da11c06afafbadf8b5be28d333db49d2ae00eafe2bb7134184a
+    capture:
+      method: git-object
+      source: git-object:OmniNode-ai/omnibase_infra@1888c0a83d77bd6383484cd0afbe741cad52a568:src/omnibase_infra/cli/cli_delegate.py
+      captured_at: '2026-09-24T17:40:00Z'
+      captured_by: lane cli-registry-only (OMN-19407)
+    test: tests/ci/test_incident_replay_omn19407.py::test_the_real_guard_refuses_the_cli_that_kept_its_own_lists
+    why: >-
+      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is A CLI THAT KEPT ITS OWN LIST while nothing refused it. On 2026-09-24 onex delegate offered eleven task classes from a hand-written TASK_TYPE_CHOICES tuple while the task-class contract declared fifteen, so documentation, validator_generation and escalation could not be named; DELEGATE_SOURCE_CHOICES and a literal --criteria-mode choice were further copies, each pinned by a test that held yet another copy. The operator ruled the same day that the CLI fetches everything from the registry. THE ARTIFACT IS NOT A RECONSTRUCTION -- it is the cli_delegate.py blob at dev 1888c0a83, re-fetchable at the recorded locator, and the real guard run over it names exactly those three copies. THE DISCRIMINATOR IS LOAD-BEARING: a guard that refused every CLI module would replay this perfectly and block every CLI change, so the same guard is run over the real CLI package on the fixing branch and must accept it.
+  - id: omn19655-exact-core-pin-published-strands-downstream-floors
+    guard: scripts/ci/check_sibling_compatible_range.py
+    incident: OMN-19655
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    discriminator: tests/scripts/test_check_sibling_compatible_range.py::test_the_same_guard_accepts_that_manifest_with_the_ruled_range
+    artifact:
+      fixture: tests/fixtures/omn19655/omnibase-infra-v0.38.57-pyproject.toml.captured
+      sha256: fe8963fe3c45d3f671358c27cf159c09f272249837746506c628b0c4eda8c0ed
+    capture:
+      method: git-object
+      source: git-object:OmniNode-ai/omnibase_infra@bd51068da4c289a75fcf3c19c2459b7b8b05bbbd:pyproject.toml
+      captured_at: '2026-09-25T20:22:47Z'
+      captured_by: lane infra-core-range-83 (OMN-19655)
+    test: tests/scripts/test_check_sibling_compatible_range.py::test_the_guard_rejects_the_manifest_0_38_57_was_released_from
+    why: >-
+      Newly wired enforcement (a pre-commit hook plus the live-tree test), so default-deny demands a real case. THE ARTIFACT IS the pyproject.toml omnibase-infra 0.38.57 was released from (tag v0.38.57, commit bd51068d), read from the git object and committed unmodified, 45474 bytes. It published omnibase-core==0.47.22 as an exact pin, the shape that left every downstream core floor raise unresolvable until infra re-released (the omnimarket release failed on every dev push on 2026-09-25). Nothing refused that shape then. The operator ruled on 2026-09-25 that infra publishes >=FLOOR,<NEXT_MINOR and keeps the exact pin only in [tool.uv] override-dependencies, and this guard retains the published range requirement. OMN-17427 subsequently replaces the exact override with a dev-merge tag alone. THE DISCRIMINATOR IS LOAD-BEARING: the same captured bytes with only the published core requirement changed to the ruled range must pass, so a guard that rejected every manifest cannot satisfy this case.
   - id: omn18942-fleet-failure-findings-delivered-to-nowhere
     guard: scripts/omninode-fleet-failure-probe.py
     incident: OMN-18942
@@ -381,22 +480,6 @@ cases:
     captured_by: lane replay (OMN-17335)
     test: tests/scripts/test_reconcile_uv_privilege_omn17335.py::test_the_shipped_reconciler_that_resolved_uv_from_path_only_is_rejected
     why: 'The artifact is the verbatim venv reconciler as it shipped on dev at 1b66d58f -- the code the `.201` maintenance cron actually ran. Line 210 is the whole defect: `UV_BIN="$(command -v uv 2>/dev/null || true)"`, then INDETERMINATE on an empty result. The cron.d unit pins PATH to /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin, which cannot reach a user-local install by construction, so the reconciler refused every hour on a host where uv 0.11.5 was installed the whole time at ~/.local/bin/uv (verified live: `sudo /home/<owner>/.local/bin/uv --version` -> uv 0.11.5, and the venv''s own pyvenv.cfg records `uv = 0.11.5`). The ticket filed against the refusal then re-ran the same PATH-shaped probe over ssh, got the same empty answer, and concluded the tool was not installed on the machine at all -- an empty result promoted to evidence of absence, twice, inside the family of scripts built to stop exactly that. This file was reviewed, merged and scheduled with nothing objecting. The case drives the real gate over these exact bytes and requires it to say no.'
-  - id: omn17320-slug-reintroduced-with-every-gate-green
-    guard: scripts/validation/check_exposed_identifiers.py
-    incident: OMN-17288
-    regression_class: false_green
-    guard_verdict_on_artifact: reject
-    artifact:
-      fixture: tests/fixtures/omn17320/migration-supersessions.tsv.captured
-      sha256: b4ec90804b1de237eaa60fca16975616006139d24780c4c0c32b48b181506579
-    capture:
-      method: git-object
-      source: git-object:OmniNode-ai/omnibase_infra@6527db3f966c03b3ead809425b5381fd71c12d74:docker/migrations/forward/_ledger/migration-supersessions.tsv
-      captured_at: "2026-08-31T12:05:00Z"
-      captured_by: lane replay (OMN-17320)
-    test: tests/ci/test_incident_replay_omn17320.py::test_the_real_guard_rejects_the_captured_artifact
-    why: >-
-      This guard is newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green being replaced is the ABSENCE of any guard at all: OMN-17288 scrubbed a live tenant slug out of five files in this repo (#3062, 3f10ee5e), and three hours later omnimarket#2239 reintroduced the same slug there, with the rebase carrying it onto omnimarket#2241 -- the PR whose own acceptance criterion was "zero grep hits" -- while every enforced gate reported green. Nothing in either repo was looking. The artifact is docker/migrations/forward/_ledger/migration-supersessions.tsv exactly as it stood on dev at 6527db3f (= 3f10ee5e^), immediately before the scrub, one of the five files the OMN-17288 census enumerated. ONE REDACTION, recorded here because it is load-bearing: the 11-byte slug on line 7 is replaced by an 11-byte stand-in; every other byte of the 8455 is verbatim and the length is preserved, so every offset in the file is unchanged and the replay still asserts the finding at the slug's real position (line 7, column 379). The pre-redaction sha256 is 9673ad7099caae45d4b3e120bc4d78142321147388cfc6ffba259cb9f2d736ca, so anyone re-fetching the git object can verify byte-for-byte what changed. The redaction is unavoidable rather than convenient: this repo is PUBLIC, and committing the real value as a fixture is precisely the disclosure the guard under test exists to prevent -- an unredacted fixture would fail the very gate it is proving. OMN-17288 set this same precedent in this same registry, redacting a byte range out of tests/fixtures/omn16906/commit-7090f386f.gh-api.json.captured and moving its sha256 pin with the original hash documented. What is genuinely replayed is the part that matters: the guard runs over the REAL TSV field structure, the REAL prose and the REAL token boundaries at the REAL byte offset, not over a line an author imagined -- which is the exact complaint OMN-15547 exists to answer. Direction is false_green, so guard_verdict_on_artifact is reject; an accept control in the same module (test_the_shipped_denylist_does_not_fire_on_this_artifact) requires the SHIPPED denylist to pass the same bytes, so a guard that simply rejects everything cannot satisfy this case.
   - id: omn17307-reconciler-judged-by-exit-code
     guard: scripts/check_reconciler_movement_proof.py
     incident: OMN-17307
@@ -654,7 +737,7 @@ cases:
     why: >-
       Dependabot PR #2883 (dependabot/pip/kafka-python-gte-2.3.2-and-lt-4.0.0) failed runner-image-build-smoke live on 2026-08-25 with "runner image shared_env_digest is stale (recorded='8c8cf47e7d5c90a88a258f46', recomputed='d4474468b118409953224dca')" (job 97701790777, run 32815140802) -- OMN-12567's identity gate is correct, but Dependabot bumped pyproject.toml/uv.lock and could never run scripts/ci/runner_image_identity.py --mode generate to fix its own branch (unlike a human/agent PR author, who regenerates the lock as part of their own commit -- OMN-16080, OMN-16354 both diagnosed the identical mechanism and both concluded only a manual per-PR regen was possible, which does not exist for a Dependabot branch). scripts/ci/dependabot_lock_refresh.py is the bot remediation for exactly this gap, wired into .github/workflows/dependabot-runner-image-lock-refresh.yml as newly wired enforcement-adjacent automation -- it stands in for the manual regen step and must actually detect the drift a human would have caught. This case captures the real pyproject.toml bytes from PR #2883's actual head commit (edc32c1f) verbatim via `git show`, unmodified since capture; its sibling files in the same fixtures directory (pr2883-uv.lock.captured, pr2883-runner-image.lock.json.captured, same commit, same `git-object:` provenance, independently sha256-pinned in the replay test) complete the real three-file incident state. The replay stages all three as a real dependabot/* branch in a local git repository and drives the actual regenerate_for_ref() function, requiring it to detect the drift (a non-None result) rather than the false-green failure mode of wrongly reporting the lock already fresh, which would have left PR #2883 red forever with no automated fix.
   - id: omn16705-inplace-rewrite-of-an-applied-node-migration
-    guard: scripts/validation/check_migration_append_only.py
+    guard: src/omnibase_infra/nodes/node_migration_append_only_check_compute/runtime_migration_append_only_check.py
     incident: OMN-16705
     regression_class: false_green
     guard_verdict_on_artifact: reject
@@ -666,7 +749,7 @@ cases:
       source: "git-object:OmniNode-ai/omnibase_infra@7de798a4af5718752b57505059d5d418d3ec9cd1:docker/migrations/forward/nodes/node_projection_tenant_credentials/0000_create_tenant_inference_credentials.sql"
       captured_at: "2026-08-27T04:00:00Z"
       captured_by: OMN-16705 forward-fix lane
-    test: tests/ci/test_migration_append_only_guard_omn16705.py::test_the_omn16450_rewrite_is_rejected_by_the_real_guard
+    test: tests/ci/test_migration_append_only_check_node.py::test_the_omn16450_rewrite_is_rejected_by_the_node
     why: >-
       This guard is newly wired enforcement, so its own default-deny rule demands a real regression case rather than a baseline exemption. The false_green is total: OMN-16450 (#2866) merged green on 2026-08-24 with every migration gate passing, because the manifest validator only asks whether the DECLARED checksum matches the CURRENT file -- and #2866 restamped both together, which is precisely the shape this artifact carries. The .201 dev lane had applied the previous bytes (c1691130, commit 559ee461a, applied 2026-08-22 20:09:18+00, read live from platform_catalog.schema_migrations), so from that merge onward bootstrap.sql raised "conflicting migration checksum in canonical node history" and the forward-migration one-shot exited 3 on EVERY run, leaving db_metadata.migrations_complete FALSE and the migration gate unhealthy. Nobody found out until an unrelated dev-lane refresh three days later (OMN-16696). The fixture is the verbatim rewritten blob from #2866's merge commit; its sibling 0000_create_tenant_inference_credentials.559ee461a.sql.captured in the same directory is the applied-bytes control, independently sha256-pinned in the replay test. The replay reconstructs the exact merge as a two-revision git repository -- base declaring the applied bytes, head carrying the rewritten bytes with the manifest checksum restamped to match -- and drives the real check() over it, requiring it to reject. A world with this guard could not have merged #2866; the world without it did, and 88f4ac346 two days earlier did the same thing to the sibling routing migration.
   - id: omn17298-rls-enabled-with-no-policy-across-a-do-block-commit
@@ -685,6 +768,22 @@ cases:
     test: tests/ci/test_incident_replay_omn17298.py::test_omn17298_replay_rejects_the_real_canary_0003_bytes
     why: >-
       This guard is newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The failure it catches shipped THREE times and passed every existing migration gate each time, because none of them reads the SQL: the manifest validator only asks whether a declared checksum matches its file, and check_migration_append_only.py only asks whether a declared file was edited. The shape is a DROP POLICY inside a `DO $$` block whose matching CREATE POLICY sits after `END$$`. The forward runner is `psql -v ON_ERROR_STOP=1 -f <file>` with NO --single-transaction (it says so itself), so `END$$` COMMITS and the relation is left, for a real interval, enforcing row-level security with zero policies -- which denies every row to every non-owner, non-BYPASSRLS principal and surfaces as SQLSTATE 42501, indistinguishable at the call site from a missing GRANT. That collision is not academic: it is what sent OMN-17298's own diagnosis to the wrong seam for its first hour. Instance 1 was migration 0032 (OMN-17288, superseded by 0033, applied on no lane). Instance 2 was the opening hypothesis of OMN-17298, falsified by live readback. Instance 3 is this artifact, found by running the new guard over the checked-in tree -- not by review -- and it is the only one of the three that ACTUALLY RAN: the .201 dev lane's platform_catalog.schema_migrations records node:node_canary_score_reducer:0003_capability_scores_tenant_id_to_uuid.sql applied 2026-08-17 02:30:59.157734+00 with checksum d1eeefff11fbec255216154ba26aa6f0f29602a0b6fd8fd89e8de5d8d3282b2c, which is byte-for-byte the sha256 of this fixture -- so these are provably the exact bytes a real database executed, not a reconstruction. The window was traversed and happened not to be interrupted; same-day readback shows the lane in the intended end state. The replay drives the real violations_for() over those verbatim bytes (captured via `git cat-file` from 211e81e5c, the commit that landed the file, and byte-identical to the current tree since it has never been rewritten) and requires a RULE B rejection. Its accept control in the same module is migration 0033's verbatim blob from 3f10ee5e4, independently sha256-pinned: 0033 is the remedy for the identical shape one node over, and its own header QUOTES the defective DROP POLICY / CREATE POLICY pair in prose, so a byte-blind matcher passes the reject case and fails the fix. Without that control a guard hard-wired to report a violation would replay this incident perfectly while condemning every correct migration.
+  - id: omn19344-destructive-migration-read-as-rollback-neutral
+    guard: scripts/validation/check_migration_class.py
+    incident: OMN-19344
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    artifact:
+      fixture: tests/fixtures/omn19344/087_drop_stale_delegation_events_decoy.a1ca993ca.sql.captured
+      sha256: f1c5da54c354dd249df058d0aac0432d6099bf46e3ce479a951aafb0b68c8015
+    capture:
+      method: git-object
+      source: "git-object:OmniNode-ai/omnibase_infra@a1ca993cabe62e4b01fbb137a5ca8b00541430cd:docker/migrations/forward/087_drop_stale_delegation_events_decoy.sql"
+      captured_at: "2026-09-24T01:40:00Z"
+      captured_by: OMN-19344 wr-recovery lane
+    test: tests/ci/test_incident_replay_omn19344.py::test_omn19344_replay_rejects_087_declared_expand_only
+    why: >-
+      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is that every gate in the tree passed migration 087 as rollback-neutral: no migration declared a machine-readable class, check_migrations_applied in lab_pass_receipt.py accepts a lane AHEAD of the delivered tree by design (OMN-18388), and no down-script exists for 087. So a rollback selector reading PASS lab-pass receipts would have treated any composition older than 087 as eligible, over a schema from which 087 had dropped public.delegation_events with CASCADE (the unified verification plan's review round 3, finding 1, which is what added rule RB). NOT A RECONSTRUCTION -- the .201 dev lane's omnibase_infra.public.schema_migrations records docker/087_drop_stale_delegation_events_decoy.sql applied 2026-07-31 06:44:26.707462+00 (read read-only 2026-09-24), after a1ca993ca, the last commit to touch the file (2026-06-21); the fixture is that commit's blob via git cat-file and hashes identically to the current tree. The replay drives the real violations_for() over those bytes declared expand-only and requires a rejection naming the DROP. THE DISCRIMINATOR is load-bearing: the same module accepts the same bytes declared forward-only and accepts migration 020, a real additive file, declared expand-only, so a guard hard-wired to refuse cannot pass it.
   - id: omn17374-topology-declared-grant-that-no-migration-issues
     guard: scripts/validation/check_topology_grant_delivery.py
     incident: OMN-17374
@@ -701,22 +800,6 @@ cases:
     test: tests/ci/test_incident_replay_omn17374.py::test_replay_rejects_the_real_registry_mirror_bytes
     why: >-
       This guard is newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is complete and it is the FIFTH instance of one class in a fortnight (OMN-15701, OMN-16436, OMN-16993, OMN-17290, OMN-17374). The topology's per-principal TABLE grant blocks are GENERATED from node contract db_io.db_tables by scripts/generate_application_database_table_grants.py, so `omninode_runtime -> public.tenant_registry_mirror` has been the platform's declared intent since #3037 landed. Nothing in the repository ever checked that a migration ISSUES a declared grant, and no existing gate could: the manifest validator only asks whether a declared checksum matches its file, check_migration_append_only.py only asks whether a declared file was edited, and application_database_domain_enforcement asserts against a DECLARED state rather than against what any migration emits. So #3037 merged green with every migration gate passing. The artifact is that merge's own 0000_create_tenant_registry_mirror.sql, captured verbatim via `git cat-file` from 61676f5c5; it CREATEs the relation and grants SELECT to exactly two roles, role_omnidash and app_dashboard, and nothing to the principal both contracts route through. Provenance is un-forgeable rather than reconstructed: the .201 dev lane's platform_catalog.schema_migrations records this artifact's own sha256 (5a5f36011b2d3075b49c94f577b2019e6fbcf28e05137cc8a9941d1d9f5dd1ba) as the applied checksum at 2026-08-31 03:04:20.727769+00, read live 2026-09-01, so these are provably the bytes a real database executed. The consequence, probed in-container on the runtime's own OMNINODE_INTERNAL_DB_URL: `current_user: omninode_runtime` then `permission denied for table tenant_registry_mirror` -- refusing BOTH node_projection_delegation's write-time tenant lookup (OMN-16804's resolver re-raises anything that is not a MISSING RELATION, so it never reaches its own legacy-map fallback and the change is not monotonic, the exact property its docstring claims) AND node_projection_tenant_registry's own INSERT, which is why the mirror held zero rows while its consumer group reported Stable at LAG 0 for eight days. The replay drives the real delivered_grants() over those verbatim bytes and requires the declared pair to be absent, while additionally requiring the two grants the artifact DOES issue to be detected -- a matcher that merely noticed "a GRANT exists here" would pass a blind check and stay blind to which principal was authorized. The accept control in the same module is the fix shipping in this commit: with 0001 present the same pair resolves as delivered, so a guard hard-wired to report a violation fails the control.
-  - id: omn16508-empty-pr-number-vacuously-passed-a-required-gate
-    guard: scripts/ci/resolve_contract_compliance_pr.py
-    incident: OMN-16508
-    regression_class: false_green
-    guard_verdict_on_artifact: reject
-    artifact:
-      fixture: tests/fixtures/omn16508/commit-6d7090da-pulls.gh-api.json.captured
-      sha256: 4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945
-    capture:
-      method: live-fetch
-      source: "gh-api:repos/OmniNode-ai/omnibase_infra/commits/6d7090daa3c410d9ee51ddc3a0b61a82a8a25662/pulls"
-      captured_at: "2026-08-27T11:50:53Z"
-      captured_by: OMN-16508 fail-closed lane
-    test: tests/ci/test_incident_replay_omn16508.py::test_the_real_no_merged_pr_response_is_rejected_not_vacuously_passed
-    why: >-
-      This resolver is newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green it replaces was total and invisible: ci.yml's contract-compliance step met an empty PR_NUMBER with `exit 0`, and because "Contract Compliance Check" is a GATE_JOBS entry in scripts/ci/ci_summary_gate.py while CI Summary is this repo's ONLY required branch-protection context, the umbrella poller counted a run that executed zero DoD check_values as a provable pass. The job's `if:` admits push and merge_group, neither of which populates github.event.pull_request.number, so every such run reported a working gate while checking nothing -- and unlike omnibase_core's fail-closed equivalent (OMN-16346), a green gate never prompts anyone to look. Scope note against the ticket body, which claimed "every dev push": on.push.branches here is [main], so the live surface is push-to-main plus merge_group, the latter unexercised today (no registry repo has a queue on dev as of 2026-08-24) but a latent bypass of the sole required context the instant a queue returns, with zero further code change. The artifact is what the GitHub API verbatim returns for a commit no merged PR ever produced -- 6d7090da, head of PR #2890, closed without merging -- an empty association list, which is exactly the state the old step converted into green. The replay drives the real resolve_pr_number() over those bytes and requires None (fail closed). Its accept control in the same module, commit-5b904d88-pulls.gh-api.json.captured (21KB, a real main commit whose source PR #2378 merged with merge_commit_sha equal to that SHA, independently sha256-pinned in the test), is what stops a hard-wired `return None` from replaying the incident perfectly while failing every legitimate push-to-main closed.
   - id: omn16755-dead-subscribe-mints-a-permanently-empty-consumer-group
     guard: scripts/check_subscribe_wiring_health.py
     incident: OMN-16755
@@ -748,7 +831,7 @@ cases:
       captured_by: release-hygiene lane (OMN-13912)
     test: tests/ci/test_incident_replay_omn13912.py::test_the_real_v0_38_11_dev_tree_is_flagged_as_armed
     why: >-
-      The false_green is the release train's own silence. The artifact is the verbatim pyproject.toml of the commit the v0.38.11 tag points at -- 4529c3486, read straight out of the git object, declaring version = "0.38.11" -- so at the instant the tag was pushed, dev's [project].version was EQUAL to the newly published version. That is precisely the state check_release_identity.py (OMN-13412) rejects for any diff touching src/**, and the train's verdict on it was "done, nothing further": it published, tagged, and exited, leaving the gate armed against dev. It is not a one-off. The identical shape is recoverable for v0.38.10 (tagged 5d3f77792 2026-08-26T01:38:23Z, dev still 0.38.10 until a07fefde4 2026-08-26T03:44:31Z) and for this tag (dev still 0.38.11 until 93c42ada4 2026-08-28T02:27:16Z) -- ~2h06m and ~1h38m in which every packaged-source dev PR carried a red release-identity, and in both cases the disarm was performed by an unrelated feature PR (OMN-16536, OMN-16769) that simply happened to bump the version, not by anything that knew it was disarming a gate. The replay drives the real decide() over those captured bytes with released_version v0.38.11 and requires action == bump to 0.38.12, i.e. the guard must call the exact tree the train called fine ARMED. Direction is false_green so no discriminator is required, but the same test asserts the post-bump target strictly exceeds the published version -- the invariant check_release_identity.py itself enforces -- so the case pins that the remedy actually disarms rather than merely differing.
+      The false_green is the release train's own silence. The artifact is the verbatim pyproject.toml of the commit the v0.38.11 tag points at -- 4529c3486, read straight out of the git object, declaring version = "0.38.11" -- so at the instant the tag was pushed, dev's [project].version was EQUAL to the newly published version. That is precisely the state the check-release-identity gate (OMN-13412) rejects for any diff touching src/**, and the train's verdict on it was "done, nothing further": it published, tagged, and exited, leaving the gate armed against dev. It is not a one-off. The identical shape is recoverable for v0.38.10 (tagged 5d3f77792 2026-08-26T01:38:23Z, dev still 0.38.10 until a07fefde4 2026-08-26T03:44:31Z) and for this tag (dev still 0.38.11 until 93c42ada4 2026-08-28T02:27:16Z) -- ~2h06m and ~1h38m in which every packaged-source dev PR carried a red release-identity, and in both cases the disarm was performed by an unrelated feature PR (OMN-16536, OMN-16769) that simply happened to bump the version, not by anything that knew it was disarming a gate. The replay drives the real decide() over those captured bytes with released_version v0.38.11 and requires action == bump to 0.38.12, i.e. the guard must call the exact tree the train called fine ARMED. Direction is false_green so no discriminator is required, but the same test asserts the post-bump target strictly exceeds the published version -- the invariant the check-release-identity gate itself enforces -- so the case pins that the remedy actually disarms rather than merely differing.
   - id: omn16906-quoted-boolean-default-killed-every-delivery-run-at-startup
     guard: scripts/ci/check_workflow_input_default_types.py
     incident: OMN-16906
@@ -968,23 +1051,6 @@ cases:
     why: >
       This guard was on the debt baseline, and this case is the line that removes it. CI Summary is the ONLY required branch-protection context on omnibase_infra dev, so a false red here is a merge outage, and it produced two of them inside one hour on 2026-09-14 -- omnibase_infra#3512 and #3499 -- each cleared only by a human gh run rerun --failed. The shipped external-context resolution admitted exactly one conclusion, success, and issued a TERMINAL FAILURE on every other completed conclusion, with no concept of a row that carries no verdict about the head. Two such rows reach it. The FIRST is the code-scanning placeholder, which is what the registered artifact captures: the context name CodeQL is published by two producers, the github-actions analysis job inside security-scan.yml and the github-advanced-security results check, and GHAS writes its own row seconds after the head appears, concludes neutral with the title "1 configuration not found", and updates that same row to success only when the analysis uploads minutes later. Because the placeholder STARTS later, latest-wins picks it over the live producer. NOT A RECONSTRUCTION -- the registered bytes are the verbatim gh api response taken while both rows coexisted on omnibase_infra#3511, and driving the REAL shipped resolution over them returns CodeQL as an external-context failure on a head whose analysis went on to pass, which is the red this case pins the fix against. The SECOND is a cancellation from a run superseded by the OCC autobind stamp's body edit, captured in three sibling files read by the same replay and re-fetchable on the same grammar: the two pages of the #3512 head's check-runs (gh-api:repos/OmniNode-ai/omnibase_infra/commits/689344f87256b87ce3b33bbcc79f18c75f1c7874/check-runs?per_page=100 and its page=2) and the failing poller's own job log (gh-api:repos/OmniNode-ai/omnibase_infra/actions/jobs/103815923213/logs, reproducible byte-for-byte through gzip -nc). The log is why the replay does not have to re-implement the rule it replaces in order to know what that rule did: it names, in the poller's own words, the two contexts it called failures at 00:01:32Z. The replay reads the check-run payload as of that instant using the same started_at filter the OMN-15496 merge-time fixture documents -- rows are excluded, never edited -- and finds exactly one row for call-reject-skip-token / scan / reject-skip-gate-token, cancelled at 00:01:03Z, with the replacement run's row arriving at 00:02:00Z, 57 seconds later, green. THE DISCRIMINATORS ARE THE SUBSTANCE, not a formality: an accept-only proof cannot tell a corrected guard from one stuck open, and this guard being stuck open would silently retire the sole required context on this repository. Five are driven over the same real bytes. A real failure from the analysis producer still fails; a head whose ONLY CodeQL row is the placeholder still fails closed, which is the skip-as-pass vector OMN-15057 and OMN-14854 exist for; a cancellation older than the declared grace still fails; a caller that supplies no clock gets the old strict reading rather than an unbounded wait; and a failure conclusion in the same captured slice still fails on the poll that observes it. The wait a cancellation now earns is bounded, disclosed in the poller's report, and still converted to FAILURE by the caller's own deadline, so nothing here can make the required context green or absent.
 
-  - id: omn18352-occ-preflight-heal-said-nothing-to-do-and-went-green
-    guard: scripts/ci/occ_preflight_heal.py
-    incident: OMN-18352
-    regression_class: false_green
-    guard_verdict_on_artifact: reject
-    discriminator: tests/ci/test_incident_replay_omn18352.py::test_the_same_guard_leaves_the_healed_attempt_alone
-    artifact:
-      fixture: tests/fixtures/omn18352/heal-job103790926965.log.gz.captured
-      sha256: bfb7e04f805d2c0e1b1c1c71eaa3557e7235a9cfa907be0aaff37fd893eb0b04
-    capture:
-      method: gh-api
-      source: gh-api:repos/OmniNode-ai/omnibase_infra/actions/jobs/103790926965/logs
-      captured_at: '2026-09-14T02:35:00Z'
-      captured_by: lane omn18352-heal-race (OMN-18352)
-    test: tests/ci/test_incident_replay_omn18352.py::test_the_real_guard_reruns_the_stale_verdict_the_shipped_heal_skipped
-    why: >-
-      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is recorded in the shipped guard's own words. On omnibase_infra#3503 (head fe5db385) the OCC autobind stamped the PR body at 20:53:00Z, which fired OCC Preflight Heal run 34782126673; its single job 103790926965 logged at 20:53:06Z "Run 34782083407 is queued; a rerun is only valid on a completed run. Nothing to do." and the job concluded success. The shipped heal required its target CI run to already read completed, and the ~48-job matrix was a minute old, so the one moment the heal was ever invoked was the one moment its precondition could not hold. Nothing re-invoked it: a rerun emits no edited event and the run reaching completed at 21:12:08Z was not an event the workflow listened to, so occ-preflight / eligibility stayed FAILURE from 20:52:21Z and CI Summary fail-closed behind it until a human ran gh run rerun --failed at 21:21:21Z. A green job that healed nothing is indistinguishable from a green job that had nothing to heal, which is why this sat unnoticed from OMN-14241 shipping on 2026-08-20 until it recurred verbatim and was reproduced the same session on #3505. NOT A RECONSTRUCTION -- the cited fixture is the verbatim job log, re-fetchable with gh api repos/OmniNode-ai/omnibase_infra/actions/jobs/103790926965/logs and reproducible byte-for-byte through gzip -nc, and four sibling captures are committed beside it so every fact the replay decides on comes from bytes rather than from this paragraph: the heal run payload (its conclusion is the false green, and its created_at IS the body edit, which is why no PR-body capture is needed at all), the CI run's attempt-1 payload, attempt 1's job list carrying the failed occ-preflight / eligibility and its started_at, and attempt 2's job list. The replay asserts the whole ordering -- preflight started 20:52:09Z, stamp edit 20:53:00Z, run finished 21:12:08Z -- out of the captures before the guard is involved. WHY THE GUARD IS DRIVEN TWICE, which is the substance of the fix: at 20:53:06Z, with the run in the state the log itself names, the guard still says RUN_NOT_COMPLETED, because a single failed job cannot be re-run inside an unfinished run and no guard can change that; at 21:12:08Z, on the same run and the same stale verdict, it says RERUN_REQUIRED. The defect was never the guard's arithmetic, it was that the completion moment had no invocation point, so the fix is the workflow_run completed trigger and the replay pins that the guard would have issued at 21:12:08Z exactly the rerun the human issued at 21:21:21Z. THE DISCRIMINATOR IS MANDATORY AND IS THE DIFFERENCE BETWEEN A GATE AND A LOOP: a guard hardwired to RERUN_REQUIRED would replay this incident perfectly and then re-queue jobs on the completion of every CI run in the repository, including the completions of its own reruns, without bound. The same guard is driven over attempt 2's REAL job list -- the human rerun, where occ-preflight / eligibility concluded success -- and is required to leave it alone; a third case reads attempt 2's real preflight start of 21:21:26Z and requires the guard to stop on a verdict that post-dates the body edit, which is the condition that terminates the completion trigger feeding itself.
   - id: omn18268-dev-lane-vendored-a-stale-omnimarket-with-every-signal-green
     guard: scripts/ci/check_lane_sibling_revision.py
     incident: OMN-18268
@@ -1035,23 +1101,6 @@ cases:
     test: tests/ci/test_incident_replay_omn18364.py::test_the_real_shipped_workflow_is_rejected_by_the_real_checker
     why: >-
       Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The artifact is the verbatim blob 4136c7d28 merged when it added the OMN-18316 step "Assert the lab rollout deadlines are bounded under the applier wait" to the candidate-boot-gate job: the step invokes `uv run --no-project --with pytest --with pyyaml`, the job runs on ubuntu-latest, and the job's own astral-sh/setup-uv step sits ninety lines BELOW it. The step therefore exited 127 with `uv: command not found` on its first run and on every run after; on run 34813917209 the jobs API records it started 2026-09-14T07:14:51Z and completed 2026-09-14T07:14:51Z, zero seconds, because the shell never found the binary. THE FALSE GREEN IS NOT THE STEP, IT IS THE RECEIPT: that step's outcome is interpolated into the onex-lab lab-pass receipt as `rollout_deadline_bounded`, so the receipt from that run reads `result: FAIL` with `rollout_deadline_bounded: fail` and the evidence string "every Deployment's progressDeadlineSeconds under apply_lab_lane.sh's own 900s/300s rollout waits" -- a substantive-looking verdict on an invariant nothing had examined, indistinguishable to any later reader from a real wedge finding. The lab-pass gate is fail-closed, so `Announce the bundle to omninode_infra` was skipped by `needs:` and NO candidate reached staging after the last successful delivery at 2026-09-13T15:03:41Z on head 8f7417501e1a; 4136c7d28 is itself the head of the first failing delivery run, 34771240107 at 17:19:27Z. The visible symptom seventeen hours later was two red C1 staging deploys (34810407786, 34816195729) failing the OMN-18281 post-deploy gate with "onex-api=0.4.81, runtime=0.4.75; patch skew 6 exceeds tolerance 0" -- onex-api rebuilds on every omninode_infra push while the runtime plane can only advance on an announced candidate, so the two drift apart for exactly as long as delivery is blocked. THIS IS THE SECOND OCCURRENCE OF THE CLASS IN THE SAME JOB: the comment block above that job's Install uv step already records the first, where lab_pass_receipt.py imported pydantic with nothing in the job installing it and the gate "has never emitted a passing receipt ... it is fail-always". A lesson written in prose did not survive one edit, which is why it is a ratchet now. THE REPLAY drives the real scan_document() over the captured bytes and requires it to reject that one step, and a sibling case asserts the artifact exhibits ORDER rather than absence -- the installer IS present in the captured job, below the step -- because a guard that only asked "does this job install uv?" would have called the shipped file clean. THE ACCEPT CONTROL in the same module drives the repaired live workflow and requires zero violations, and asserts the two files are not byte-identical; without it a checker that rejected every workflow would replay this incident perfectly and fail the entire repository. Scope is drawn at hosted runners on purpose: the fleet provisions a toolchain and ~200 steps here rely on it, so flagging them would make the checker unusable and it would be turned off.
-  - id: omn16958-bare-interpreter-hooks-refused-a-macos-commit
-    guard: scripts/validation/validate_precommit_interpreter.py
-    incident: OMN-16958
-    regression_class: false_green
-    guard_verdict_on_artifact: reject
-    discriminator: tests/ci/test_precommit_interpreter_gate.py::test_live_config_has_no_bare_interpreter_hooks
-    artifact:
-      fixture: tests/fixtures/omn16958/pre-commit-config.yaml.captured
-      sha256: 3049619aa68af6d5e660234111a7e25ab38d400fcdaebd25f48435c5c06e3a9b
-    capture:
-      method: git-object
-      source: "git-object:OmniNode-ai/omnibase_infra@9114ea9cc06175d584bfe67827e19efe3cd95682:.pre-commit-config.yaml"
-      captured_at: "2026-09-15T16:10:00Z"
-      captured_by: lane lakshman-omn16958-infra-interpreter
-    test: tests/ci/test_incident_replay_omn16958.py::test_the_real_guard_rejects_the_config_that_refused_the_commit
-    why: >-
-      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is the absence of any check on hook interpreters: on 2026-09-15 an OMN-18172 commit on macOS was refused by workflow-input-default-type-parity and workflow-uv-available with "Executable `python` not found", because both were language: system hooks whose entry was a bare python and macOS ships none outside an activated venv, while every gate in this repo stayed green. The same config carried seven entries invoking a bare python3, which resolve whatever interpreter the committer's PATH exposes rather than the project environment. NOT A RECONSTRUCTION -- the artifact is the byte-for-byte .pre-commit-config.yaml blob at 9114ea9cc, the origin/dev head the OMN-16958 fix branched from, taken with git show and re-fetchable at the recorded locator. The guard is omnimarket's OMN-17219 validate_precommit_interpreter.py ported unchanged; the replay points its CONFIG_PATH at the captured bytes and requires exit 1 naming exactly those nine entries. The two language: python hooks with a bare python entry in the same blob (check-required-env-vars, check-dev-lane-required-env-vars) are outside the guard's language: system/script scope, because pre-commit supplies their interpreter; they were converted in the same PR regardless. THE DISCRIMINATOR IS LOAD-BEARING: a guard that refused every config would satisfy the reject trivially and block every commit, so the same guard is required to accept the live config after the fix.
   - id: omn18572-onex-api-lane-ran-the-parent-commit-unlabelled
     guard: scripts/ci/check_lane_onex_api_revision.py
     incident: OMN-18572
@@ -1095,7 +1144,7 @@ cases:
       sha256: ac2f987782cb5f2cbc24447119286e1b75425747c95fb798e632f97714378dce
     capture:
       method: host-file
-      source: host-file:omni-201-ts:/home/jonah/.config/systemd/user/onex-disk-gc.service.d/20-lane-census.conf
+      source: host-file:lab-host:/etc/systemd/user/onex-disk-gc.service.d/20-lane-census.conf
       captured_at: "2026-09-17T18:05:00Z"
       captured_by: lane lane-census-timer-stall-1637
     why: >-
@@ -1202,3 +1251,156 @@ cases:
     test: tests/ci/test_incident_replay_omn18949.py::test_the_guard_rejects_the_captured_artifact
     why: >-
       Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is that NOTHING read the census findings or the table generator's static maps at all, so a retired lane's rows survived in both of them, invisible, for six days. 2e4eec05cae24801f14036dba2fcfd14391dda11 (2026-09-14T10:22:41Z, OMN-18320) removed the lab compose prod lane from the census manifest; the generator's _LANE_PORT_MAP and _LANE_BOUNDARY kept a prod entry, and because the generator iterates the MANIFEST's lanes those rows rendered nothing and were seen by no surface. They were removed only at ba9a779c6bc276bbd2a00ce6e18eb6261c5b2046 (2026-09-20T14:51:49Z, OMN-18890), and only because the new pre-PR verify pool claimed 28085 and 28086 -- the exact ports the dead row still named. That commit's own comment states the hazard: a map in which two lanes claim one port is a map that will be read wrong exactly once. NOT A RECONSTRUCTION -- both artifacts are read out of the object store at the failing commit and are re-fetchable at the recorded locator; the second (the generator at that same sha, sha256 ec3f57ac4ca9e93d2cd178219d5d1d36ce06b787cf23c1d712be42da1f672bfd) carries the two static maps, parsed with ast rather than executed so the replay gains no dependency on what that revision imported. The test drives the real orphan_map_entries and the real evaluate with those bytes and requires the generator_map_orphan verdict nobody had. THE DISCRIMINATOR IS LOAD-BEARING: a guard reporting an orphan for every input would satisfy that trivially and red every future change, so the same two functions are required to return nothing against the current committed tree, and a third case requires the finding to name prod and nothing else, because a guard flagging live lanes would be switched off within a day and would be its own defect.
+  - id: omn18774-an-internal-declared-relation-carried-a-tenant-guc-policy
+    guard: scripts/validation/check_tenant_guc_domain_parity.py
+    incident: OMN-18774
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    discriminator: tests/ci/test_incident_replay_omn17422.py::test_replay_accepts_the_real_0043_remedy
+    artifact:
+      fixture: tests/fixtures/omn17422/0027_generation_events_tenant_rls.6194dc4d9.sql.captured
+      sha256: 00284bf64e3b2a8935bf1737d78dea64c6801966d61edf2b0e6ff19c19d85962
+    capture:
+      method: git-object
+      source: git-object:OmniNode-ai/omnibase_infra@6194dc4d9d581e4f68aeef4405717709cc338310:docker/migrations/forward/nodes/node_projection_delegation/0027_generation_events_tenant_rls.sql
+      captured_at: 2026-09-22T17:30:00Z
+      captured_by: OMN-17422 AC5 ratchet lane
+    test: tests/ci/test_incident_replay_omn17422.py::test_replay_rejects_the_real_0027_bytes
+    why: >-
+      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is that a policy predicated on the app.tenant_id session GUC was attached to a relation whose declared writer can never set that GUC, and every existing gate passed it: check_migration_rls_policy_atomicity.py asks only whether an admitting policy exists and whether it exists without a committed window, and says in its own header that whether the predicate admits the writer is deliberately out of scope; check_topology_grant_delivery.py asks only whether a declared grant was issued. Neither reads the relation's DOMAIN. Exactly one code path issues set_config('app.tenant_id', ...) -- tenant_transaction, reached only from TenantProjectionTableOperation -- and the Internal and Catalog operations state in their own docstrings that they never open a tenant transaction, so an omninode_internal declaration and a GUC-predicated policy cannot both be right. OMN-18774 found generation_events and node_service_registry in exactly that state, writing only because the connection owned the table and FORCE was off, and failing closed the moment the runtime uses the non-bypassing login lab security parity requires. NOT A RECONSTRUCTION -- onex-dev's own public.node_schema_migrations, read read-only 2026-09-22, records node:node_projection_delegation:0027_generation_events_tenant_rls.sql applied 2026-07-28T21:15:06Z with checksum 00284bf64e3b2a8935bf1737d78dea64c6801966d61edf2b0e6ff19c19d85962, which is byte-for-byte the sha256 of this fixture, so these are provably the bytes a real database executed. The artifact is captured with git cat-file from 6194dc4d9, the commit that landed the file, NOT from the current tree, which hashes 9f5ffade664f1e1aaf86ea990c7b66edd99e076f099f00791ecddacaef6ebd7f because the file was amended after it ran; pinning the tree copy would have replayed bytes nothing executed. THE DISCRIMINATOR IS LOAD-BEARING: a guard hard-wired to report a violation would replay this incident perfectly and condemn its own remedy, so the same module drives 0043 -- the migration OMN-18774 landed, sha256 b119079fd139d1a271a0ad50001b1c120f115db98c8cbc401ff4f0251a0ff05b, byte-identical to what that lane applied on 2026-09-19T02:19:48Z -- after 0027 in the same lineage and requires a clean verdict. That case is also the append-only property under test: 0027's CREATE POLICY is still in the corpus verbatim and always will be, so a gate matching text rather than net end state reports a fixed defect as live. A third case drives 0043 alone, because its header quotes the shape it removes and a byte-blind matcher would trip on the remedy's own prose.
+  - id: omn19412-the-prose-probe-window-list-left-c11-unblacked
+    guard: scripts/ci/check_lab_probe_windows.py
+    incident: OMN-19412
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    discriminator: tests/ci/test_incident_replay_omn19412.py::test_the_same_guard_accepts_the_same_bytes_with_the_committed_entry
+    artifact:
+      fixture: tests/fixtures/omn19412/chain-canary-c11-negative-paths.yml.captured
+      sha256: adb37c7c26e5c96f02ee4054f3a0d04ba1c3941865a0cd56e9d376445f98c12a
+    capture:
+      method: git-object
+      source: git-object:OmniNode-ai/omnibase_infra@186be1a4dc64294a662495cff26b936d6d9dc387:.github/workflows/chain-canary-c11-negative-paths.yml
+      captured_at: '2026-09-24T17:19:32Z'
+      captured_by: lane lab-sync-t03-19412 (OMN-19412)
+    test: tests/ci/test_incident_replay_omn19412.py::test_the_real_guard_refuses_the_row_list_on_the_captured_c11
+    why: >-
+      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is A PROBE WINDOW LIST THAT OMITTED A PROBE. Until config/lab_probe_windows.yaml the only list of lab probe windows was one ledger row, omni_home docs/tracking/ROLLING_WORK_LEDGER.md at 2026-09-23T20:23:28Z (lane merge-drain-7f), which named C16 and C15 and derived four runtime-merge blackouts from them (20:45Z-21:45Z, 22:55Z-23:45Z, 00:55Z-01:45Z, 02:45Z-03:45Z). It did not name C11, whose job reads the same dev lane at 02:17Z, 08:17Z, 14:17Z and 20:17Z, none of them inside any of those blackouts, so a runtime merge at 02:00Z was within the row's rules and would have redeployed the lane under C11's run. Nothing could have noticed, because a prose list has no reader that compares it with the workflows. The case does not claim such a merge happened; the gap in the list is the defect. NOT A RECONSTRUCTION -- the artifact is the C11 workflow read with git show out of the object store at the dev commit the lane branched from, re-fetchable at the recorded locator and unmodified. The test drives the real check with the row's own list (the committed C15 and C16 entries) over those bytes and requires the unlisted-probe refusal naming the C11 workflow and its cron; a second assertion shows, from the same bytes, that every C11 start falls outside all four of the row's blackouts, so the refusal is not vacuous. THE DISCRIMINATOR IS LOAD-BEARING: a guard that refused every workflow would replay this perfectly and block every pull request, so the same function is driven over the same bytes with the committed C11 entry and required to return no error.
+  - id: omn19412-a-host-agnostic-probe-placement-read-as-unreadable
+    guard: scripts/ci/check_lab_probe_windows.py
+    incident: OMN-19412
+    regression_class: false_red
+    guard_verdict_on_artifact: accept
+    discriminator: tests/ci/test_incident_replay_omn19412_expression_placement.py::test_the_same_guard_refuses_the_captured_c13_with_the_variable_unset
+    artifact:
+      fixture: tests/fixtures/omn19412/c13-customer-local-delegation.yml.captured
+      sha256: 52d7cf3d3a45812f3e8ac3141a94f424177cb66756e008e634db037653ffc2a7
+    capture:
+      method: git-object
+      source: git-object:OmniNode-ai/omninode_infra@14972e07c96041933d20aec101f962710cb79fcc:.github/workflows/c13-customer-local-delegation.yml
+      captured_at: '2026-09-28T06:26:36Z'
+      captured_by: lane lab-probe-windows-fix-83 (OMN-19412)
+    test: tests/ci/test_incident_replay_omn19412_expression_placement.py::test_the_real_guard_accepts_the_captured_c13_on_the_live_pool
+    why: >-
+      The false_red is A HOST-AGNOSTIC PROBE PLACEMENT READ AS UNREADABLE. omninode_infra#1725 (OMN-17427) merged to dev at 2026-09-28T05:28:12Z and, as operator rulings 2026-09-28T01:58:06Z and 01:58:17Z required, placed C13, C14 and C29 with runs-on fromJSON(vars.CUSTOMER_MACHINE_RUNS_ON_JSON) instead of the literal omnipc2-customer label. The check read literal labels only and reported "a job is placed by an expression, so its runner label cannot be read" for all three, so the required Lab Probe Windows job, a strict gate of CI Summary, failed on every open omnibase_infra pull request from that minute (run 36382911915, job 108802601005, among at least ten PRs). The workflow was good; the verdict was wrong. NOT A RECONSTRUCTION -- the artifact is the C13 workflow read with git show at the #1725 merge commit, re-fetchable at the recorded locator and unmodified, and the variable value the test supplies is the one gh variable list returned for omninode_infra at capture time. The test drives the real check with the committed C13 entry over those bytes and requires acceptance. THE DISCRIMINATOR IS LOAD-BEARING: a guard that accepted every expression would replay this perfectly and hide a probe whose pool nobody can name, so the same bytes are driven with the variable unset and must be refused, naming the job and the variable. SINCE THE OMN-19412 FOLLOW-UP the check resolves the placement from the committed value in config/runner_routing_policy.yaml probe_placement_variables rather than the live variable (no CROSS_REPO_PAT read), so the test supplies that committed value and the discriminator declares it null; an undeclared variable is refused too.
+  - id: omn19412-a-live-placement-moved-while-the-committed-record-named-the-old-pool
+    guard: scripts/ci/check_probe_placement_drift.py
+    incident: OMN-19412
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    discriminator: tests/ci/test_incident_replay_omn19412_placement_drift.py::test_the_same_guard_accepts_the_moved_placement_once_it_is_committed
+    artifact:
+      fixture: tests/fixtures/omn19412/c13-job-108812316933.json.captured
+      sha256: 293108ebaa450a4c61ac562d7adc2e5766ef8f971539c7b884c620d992e8997e
+    capture:
+      method: gh-api
+      source: gh-api:repos/OmniNode-ai/omninode_infra/actions/jobs/108812316933
+      captured_at: '2026-09-28T07:52:00Z'
+      captured_by: lane probe-windows-no-pat-83 (OMN-19412)
+    test: tests/ci/test_incident_replay_omn19412_placement_drift.py::test_the_real_guard_refuses_the_moved_placement_against_the_old_committed_value
+    why: >-
+      The false_green is A LIVE PLACEMENT THAT MOVED WHILE THE COMMITTED RECORD NAMED THE OLD POOL, with no surface comparing the two. omninode_infra#1725 (merged 2026-09-28T05:28:12Z) placed C13, C14 and C29 by fromJSON(vars.CUSTOMER_MACHINE_RUNS_ON_JSON), and the live variable put them on omnibase-verify while omnibase_infra's committed record still said omnipc2-customer; the disagreement surfaced only as a fleet-wide red on the required Lab Probe Windows check (about 55 minutes, FRICTION 2026-09-28T07:03:41Z lane lab-probe-windows-fix-83). Since the OMN-19412 follow-up that check resolves placements from the committed probe_placement_variables map instead of reading live variables with the operator's CROSS_REPO_PAT, and check_probe_placement_drift.py keeps that map equal to live. NOT A RECONSTRUCTION -- the artifact is the C13 job of run 36386308491 as the Actions API returned it, re-fetchable at the recorded locator and committed unmodified; its labels are the evaluated fromJSON(vars.CUSTOMER_MACHINE_RUNS_ON_JSON), which has no fallback, so they are the variable's live value as the runner resolved it. The test drives the real guard with those labels as the live vars and the pre-fix committed placement, and requires a refusal naming the variable and both pools. THE DISCRIMINATOR IS LOAD-BEARING: a guard stuck red would replay the refusal perfectly, so the same bytes with the committed value equal to the live one must be accepted.
+  - id: omn19565-lab-evidence-none-left-library-prs-unproved
+    guard: scripts/ci/validate_lab_proof_profiles.py
+    incident: OMN-19565
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    discriminator: tests/ci/test_incident_replay_omn19565.py::test_the_same_guard_accepts_the_committed_registry
+    artifact:
+      fixture: tests/fixtures/omn19565/release_train_policy.yaml.captured
+      sha256: ffa119e3655fb832ecd260043253887ec7f8b924e42cc7e91b2d9b5feaf4280d
+    capture:
+      method: git-object
+      source: git-object:OmniNode-ai/omnibase_infra@c7150a15a94d5c4cc929de5f07bab2e7b622b497:config/release_train_policy.yaml
+      captured_at: '2026-09-25T14:57:02Z'
+      captured_by: lane lab-proof-build-1 (OMN-19565)
+    test: tests/ci/test_incident_replay_omn19565.py::test_the_real_guard_refuses_the_registry_the_captured_file_describes
+    why: >-
+      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is A PER-REPOSITORY LAB-EVIDENCE DECLARATION THAT ACCEPTED "NONE". Until config/lab_proof_profiles.yaml, config/release_train_policy.yaml was the only file that declared, per repository, what lab evidence stands behind a change, and it declared lab_evidence none for five of its seven repositories (omnibase_core, omnibase_spi, omnimemory, omniintelligence, omniclaude), with its own header saying they cannot produce a receipt for any sha. Every check that read the file was green, and a pull request in any of those repositories merged with no lab proof of any kind. The operator ruled on 2026-09-25T13:07:40Z (omni_home rolling ledger, lane merge-drain-83) that every code PR gets a lab proof before merge through a per-repository profile declared as data. NOT A RECONSTRUCTION -- the artifact is config/release_train_policy.yaml read with git show out of the object store at the omnibase_infra dev commit this lane branched from, re-fetchable at the recorded locator and unmodified. The test builds the proof registry those bytes describe, a row only for the two repositories whose captured lab_evidence is not none, drives the real check over it, and requires a refusal naming every repository the captured file left at none. THE DISCRIMINATOR IS LOAD-BEARING: a check that refused every registry would replay this perfectly and block every pull request, so the same check is driven over the committed registry, which carries a row for every repository, and required to accept.
+  - id: omn14141-a-bundled-runner-must-not-swallow-the-flat-schema-red
+    guard: scripts/ci/run_validators_in_process.py
+    incident: OMN-14141
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    discriminator: tests/ci/test_incident_replay_omn19613.py::test_the_same_runner_passes_the_same_contract_once_fixed
+    artifact:
+      fixture: tests/fixtures/omn19613/node_session_state_effect.contract.yaml.flat.captured
+      sha256: 3a50b4edfadbc69f357a071d2b389a771e03c36dae0da02bc4d928254286cf44
+    capture:
+      method: git-object
+      source: git-object:OmniNode-ai/omnibase_infra@b896ca5c42aceff3e8f575563ac0c84600b491e6:src/omnibase_infra/nodes/node_session_state_effect/contract.yaml
+      captured_at: '2026-09-25T15:27:52Z'
+      captured_by: lane ci-infra (OMN-19613)
+    test: tests/ci/test_incident_replay_omn19613.py::test_the_runner_fails_the_step_on_the_real_flat_schema_contract
+    why: >-
+      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. OMN-19613 moves the Lint job's fourteen omnibase_infra validator steps into one interpreter, and the only way that move can go wrong is a false green: one red validator swallowed by the passing validators around it, or its exit code lost in the aggregation, so the step reports success over a real violation. The artifact is the incident that made the first of those fourteen gates exist. The flat handler_class/handler_module routing schema parsed to zero dispatchers and phantom-wired the subscribed topic while the node reported WIRED and committed offsets (OMN-14141, the WI-14 root cause), and node_session_state_effect carried that exact shape until 340c539c. The fixture is its contract.yaml at b896ca5c, the parent of that fix, byte for byte from git cat-file. The replay places the flat-schema gate first in the list, follows it with two gates that pass on this repository's own tree, and requires the step to fail with exactly one error annotation, titled with the flat-schema gate's step name, and with the later gates still run. The discriminator drives the identical list over the same contract as fixed in 340c539c (tests/fixtures/omn19613/node_session_state_effect.contract.yaml.nested.captured, sha256 9d783707ca5a7a2a505c652e3422af63f5920672fa0df1c4f0926cd97246f806) and requires success, so a runner that fails everything cannot satisfy the case.
+  - id: omn10122-the-pr-diff-scope-must-still-hand-plugin-emit-daemon-to-the-guard
+    guard: scripts/ci/precommit_diff_scope.py
+    incident: OMN-10122
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    discriminator: tests/ci/test_incident_replay_omn19613.py::test_the_same_scope_leaves_the_daemon_out_of_an_unrelated_pr
+    artifact:
+      fixture: tests/fixtures/omn19613/plugin_emit_daemon.py.captured
+      sha256: b8eabf6d555889dec8286f0b2c95124d2d9abbe0adc44347b4aca83915e03197
+    capture:
+      method: git-object
+      source: git-object:OmniNode-ai/omnibase_infra@8d78fa80d70823a9dab5584d0729cd5231a37a32:src/omnibase_infra/plugins/plugin_emit_daemon.py
+      captured_at: '2026-09-25T15:27:52Z'
+      captured_by: lane ci-infra (OMN-19613)
+    test: tests/ci/test_incident_replay_omn19613.py::test_the_scope_hands_the_real_plugin_emit_daemon_to_the_guard
+    why: >-
+      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. OMN-19613 narrows the no-plugin-daemon-classes pre-commit step to the PR's own files on pull_request, and the only way a narrowing can go wrong is a false green: the scope computes the wrong range, the violating file is not in it, and the guard says OK. PluginEmitDaemon is the incident behind the guard: a Plugin* class that owned a daemon lifecycle, added by OMN-7640, deleted by OMN-10122 once it was replaced by a node entry point, and the reason OMN-10123 built the Plugin* lifecycle guard. The fixture is that file at 8d78fa80, the parent of the deletion, byte for byte from git cat-file, 13866 bytes. The replay adds it in a PR whose merge commit sits on a base that moved after the PR branched, which is the shape of GitHub's pull_request checkout, asks the real scope script for its range, and runs the real omnibase_core guard over the Python files in that range: the daemon must be in the range, the base's own new commit must not be, and the guard must reject. A scope that diffed against the second parent, or included the base branch's own commits, fails one of those three assertions. The discriminator is a PR that touches only an unrelated file with the same daemon already on the base, where the same scope must leave the daemon out and the guard must accept, so a scope that simply returns the whole tree cannot satisfy the case; the whole-tree fallbacks (push, merge_group, dispatch, a hook-config or workflow change, a moved omnibase-core pin, an unresolvable base) are pinned separately in tests/ci/test_lint_validator_runner.py.
+  - id: omn19451-a-red-delegation-nightly-stopped-nothing-at-merge-time
+    guard: scripts/ci/delegation_health_check.py
+    incident: OMN-19451
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    artifact:
+      fixture: tests/fixtures/omn19451/omnimarket-run-35832924275.gh-api.json.captured
+      sha256: 0e6e15521278ef172dae93512285e8a7f527cfe1f766a7326f7dce25fd086940
+    capture:
+      method: gh-api
+      source: gh-api:repos/OmniNode-ai/omnimarket/actions/runs/35832924275
+      captured_at: '2026-09-29T02:40:00Z'
+      captured_by: lane deleg-omn-19451-r2 (OMN-19451)
+    test: tests/ci/test_incident_replay_omn19451.py::test_the_real_check_refuses_a_runtime_pr_while_the_real_red_nightly_stands
+    discriminator: tests/ci/test_incident_replay_omn19451.py::test_the_same_check_admits_the_real_green_nightly
+    why: >-
+      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green being replaced is an ABSENCE: the delegation regression nightly concluded failure in run 35832924275 (2026-09-23, five hard breaks against the stability-test lane) and nothing slowed runtime merges while it stood red, because auto-merge, the landing lane and humans read no delegation verdict; only staging delivery did (OMN-19311). The artifact is that run exactly as the REST API returned it, and the replay drives the real check over it and requires a refusal naming the run id. THE DISCRIMINATOR IS MANDATORY: the newest green scheduled nightly at capture time, run 36394450393, captured the same way, is admitted by the same code path, so a check that refused everything cannot satisfy this case. NO MODIFICATIONS: both fixtures are the exact bytes the REST API returned; the only e-mail addresses in them are GitHub bot noreply addresses.
+  - id: omn20173-compose-default-addressed-the-glm-coding-plan-endpoint
+    guard: scripts/check_no_coding_plan_endpoint.py
+    incident: OMN-20173
+    regression_class: false_green
+    guard_verdict_on_artifact: reject
+    discriminator: tests/ci/test_incident_replay_omn20173.py::test_the_same_guard_accepts_the_tracked_tree_on_the_fixing_branch
+    artifact:
+      fixture: tests/fixtures/omn20173/docker-compose.judge.yml.captured
+      sha256: 8b13e93fe66e7ffe3fb87efc5c09ebeb25eb2b6861a60f58d45091e2ef1eacfd
+    capture:
+      method: git-object
+      source: git-object:OmniNode-ai/omnibase_infra@3a12fa83d32ed235cf2883ba8894dbc5254df3e7:docker/docker-compose.judge.yml
+      captured_at: '2026-09-30T20:10:00Z'
+      captured_by: lane glm-direct-off (OMN-20173)
+    test: tests/ci/test_incident_replay_omn20173.py::test_the_real_guard_refuses_the_compose_default_that_addressed_the_coding_plan
+    why: >-
+      Newly wired enforcement, so default-deny demands a real regression case rather than a baseline exemption. The false_green is A COMPOSE DEFAULT THAT SENT SYSTEM TRAFFIC TO THE GLM CODING PLAN ENDPOINT while the only test that named the path pinned every committed z.ai URL to it. On 2026-09-30 the terms report found that the Coding Plan bars directly invoking the model API from our own systems, and the judge, dogfood and lakshman compose files each defaulted LLM_GLM_URL to the Coding Plan path. THE ARTIFACT IS docker-compose.judge.yml at dev 3a12fa83d read from the git object and committed unmodified, 31664 bytes, re-fetchable at the recorded locator; line 145 carries the default and the real guard refuses it by file and line. THE DISCRIMINATOR IS LOAD-BEARING: a guard that refused every compose file would replay this perfectly, so the same guard is run over the tracked tree on the fixing branch and must accept it.

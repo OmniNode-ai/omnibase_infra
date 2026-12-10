@@ -47,6 +47,7 @@ DELEGATION = NODES / "node_projection_delegation"
 SAVINGS = NODES / "node_projection_savings"
 
 MIGRATION_FILE = SAVINGS / "088_savings_views_invoker_scoped.sql"
+REPAIR_MIGRATION = SAVINGS / "092_restore_savings_views_security_invoker.sql"
 PREVIOUS_MIGRATION = "087_savings_views_read_persisted_provenance.sql"
 
 SAVINGS_VIEWS = (
@@ -109,6 +110,9 @@ def _apply(conn: psycopg2.extensions.connection, *, stop_after: str | None) -> N
             "THEN CREATE ROLE role_omnidash; END IF; "
             "END$$;"
         )
+        # omninode_internal is provisioned by omnibase_infra forward 098 on every
+        # lane; delegation 0051 asserts it rather than creating it.
+        cur.execute("CREATE SCHEMA IF NOT EXISTS omninode_internal")
         for path in sorted(DELEGATION.glob("*.sql")):
             if path.name in _FENCED:
                 continue
@@ -176,9 +180,11 @@ def test_088_turns_invoker_rights_on_and_087_leaves_them_off(
     try:
         _apply(conn, stop_after=None)
         assert _security_invoker(conn) == dict.fromkeys(SAVINGS_VIEWS, "true")
-        # Idempotent: a corpus re-run must not fail on it.
+        # The full corpus must preserve 088's rights, including later replacements.
+        # Re-running 088 and the forward repair must both be idempotent.
         with conn.cursor() as cur:
             cur.execute(_schema_safe(MIGRATION_FILE.read_text(encoding="utf-8")))
+            cur.execute(_schema_safe(REPAIR_MIGRATION.read_text(encoding="utf-8")))
         assert _security_invoker(conn) == dict.fromkeys(SAVINGS_VIEWS, "true")
     finally:
         conn.close()

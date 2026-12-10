@@ -23,6 +23,10 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_core.validators.no_unguarded_git_subprocess import (
+    scrub_git_location_env,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODULE_PATH = REPO_ROOT / "scripts" / "runtime_build" / "deploy_source_ref.py"
 
@@ -43,7 +47,7 @@ def _git(repo: Path, *args: str) -> str:
         check=True,
         capture_output=True,
         text=True,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        env={**scrub_git_location_env(), "GIT_TERMINAL_PROMPT": "0"},
     )
     return result.stdout.strip()
 
@@ -71,6 +75,107 @@ def _make_behind_dirty_repo(path: Path) -> tuple[str, str]:
     _git(path, "checkout", "-q", "--detach", sha_a)
     (path / "untracked.txt").write_text("dirty\n", encoding="utf-8")
     return sha_a, sha_b
+
+
+@pytest.mark.unit
+def test_immutable_checkout_resolves_all_pins_before_any_checkout(
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    before_first, target_first = _make_behind_dirty_repo(first)
+    _make_behind_dirty_repo(second)
+    (first / "untracked.txt").unlink()
+    (second / "untracked.txt").unlink()
+    rc = mod.main(
+        [
+            "checkout",
+            "--require-immutable-refs",
+            "--no-fetch",
+            "--repo",
+            f"first={first}",
+            "--repo",
+            f"second={second}",
+            "--repo-ref",
+            f"first={target_first}",
+            "--repo-ref",
+            f"second={'f' * 40}",
+            "--output",
+            str(tmp_path / "refs.json"),
+        ]
+    )
+    assert rc == mod.CHECKOUT_FAILED
+    assert _git(first, "rev-parse", "HEAD") == before_first
+    assert not (tmp_path / "refs.json").exists()
+
+
+@pytest.mark.unit
+def test_immutable_checkout_never_uses_destructive_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    _before, target = _make_behind_dirty_repo(repo)
+    (repo / "untracked.txt").unlink()
+    original_git = mod._git
+    calls: list[tuple[str, ...]] = []
+
+    def record_git(path: Path, *args: str) -> str:
+        calls.append(args)
+        return original_git(path, *args)
+
+    monkeypatch.setattr(mod, "_git", record_git)
+    rc = mod.main(
+        [
+            "checkout",
+            "--require-immutable-refs",
+            "--no-fetch",
+            "--repo",
+            f"repo={repo}",
+            "--repo-ref",
+            f"repo={target}",
+            "--output",
+            str(tmp_path / "refs.json"),
+        ]
+    )
+    assert rc == 0
+    assert _git(repo, "rev-parse", "HEAD") == target
+    assert not any(args[0] in {"reset", "clean"} for args in calls)
+    assert not any("--force" in args for args in calls)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("invalid", ["duplicate", "unknown", "missing", "branch"])
+def test_immutable_selection_validation_precedes_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid: str
+) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def no_git(_path: Path, *args: str) -> str:
+        calls.append(args)
+        raise AssertionError("invalid selections must not reach git")
+
+    monkeypatch.setattr(mod, "_git", no_git)
+    refs = ["repo=" + "a" * 40]
+    if invalid == "duplicate":
+        refs += refs
+    elif invalid == "unknown":
+        refs.append("other=" + "b" * 40)
+    elif invalid == "missing":
+        refs = []
+    else:
+        refs = ["repo=dev"]
+    command = [
+        "checkout",
+        "--require-immutable-refs",
+        "--repo",
+        f"repo={tmp_path / 'repo'}",
+        "--output",
+        str(tmp_path / "refs.json"),
+    ]
+    for ref in refs:
+        command.extend(["--repo-ref", ref])
+    assert mod.main(command) == mod.USAGE_ERROR
+    assert calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -315,3 +420,109 @@ def test_cli_checkout_then_assert_green_and_red(tmp_path: Path) -> None:
     )
     rc = mod.main(["assert", "--vcs-provenance", str(vcs), "--expected-refs", str(out)])
     assert rc == mod.ASSERT_FAILED
+
+
+def _make_canonical_clone(registry: Path) -> tuple[Path, str, str]:
+    """A canonical clone ``<registry>/omnimarket``: commits A then B on ``dev``,
+    HEAD ON the branch at B, with untracked operator work beside it.
+
+    Returns (clone, sha_A, sha_B).
+    """
+    clone = registry / "omnimarket"
+    sha_a, sha_b = _make_behind_dirty_repo(clone)
+    (clone / "untracked.txt").unlink()
+    _git(clone, "checkout", "-q", "dev")
+    (clone / "operator.txt").write_text("work in progress\n", encoding="utf-8")
+    return clone, sha_a, sha_b
+
+
+def _assert_canonical_untouched(clone: Path, sha_b: str) -> None:
+    assert _git(clone, "symbolic-ref", "-q", "HEAD") == "refs/heads/dev"
+    assert _git(clone, "rev-parse", "HEAD") == sha_b
+    assert (clone / "operator.txt").read_text(encoding="utf-8") == (
+        "work in progress\n"
+    )
+
+
+@pytest.mark.unit
+def test_checkout_refuses_to_detach_a_canonical_clone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OMN-20263 falsifier: the deploy agent's RT-1 step checked a pinned SHA out
+    IN ``$OMNI_HOME/omnimarket``, leaving the shared clone on a detached HEAD
+    (46 times in 30 hours on h202). Pre-fix this call detaches the clone at A and
+    ``clean -ffdx`` deletes ``operator.txt``; post-fix it refuses first."""
+    registry = tmp_path / "omni_home"
+    clone, sha_a, sha_b = _make_canonical_clone(registry)
+    monkeypatch.setenv("OMNI_HOME", str(registry))
+    monkeypatch.delenv("ONEX_REGISTRY_ROOTS", raising=False)
+
+    with pytest.raises(mod.DeploySourceRefError) as excinfo:
+        mod.clean_checkout(clone, sha_a, fetch=False)
+
+    assert excinfo.value.exit_code == mod.CHECKOUT_FAILED
+    assert "canonical clone" in str(excinfo.value)
+    _assert_canonical_untouched(clone, sha_b)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("immutable", [False, True])
+def test_cli_checkout_pins_a_worktree_and_leaves_the_canonical_clone_on_its_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, immutable: bool
+) -> None:
+    """OMN-20263: with ``--worktree-root`` the pinned SHA lands in a detached
+    worktree of the clone, the manifest names that worktree, and the canonical
+    clone keeps its branch, HEAD and untracked work. A second run replaces the
+    worktree (the deploy agent stages every rebuild)."""
+    registry = tmp_path / "omni_home"
+    clone, sha_a, sha_b = _make_canonical_clone(registry)
+    monkeypatch.setenv("OMNI_HOME", str(registry))
+    monkeypatch.delenv("ONEX_REGISTRY_ROOTS", raising=False)
+    trees = tmp_path / "state" / "deploy_source_trees"
+    out = tmp_path / "deploy-source-refs.json"
+    pin = (
+        ["--require-immutable-refs", "--repo-ref", f"omnimarket={sha_a}"]
+        if immutable
+        else ["--ref", sha_a]
+    )
+    argv = [
+        "checkout",
+        "--no-fetch",
+        "--repo",
+        f"omnimarket={clone}",
+        *pin,
+        "--worktree-root",
+        str(trees),
+        "--output",
+        str(out),
+    ]
+
+    for _run in range(2):
+        assert mod.main(argv) == 0
+        row = json.loads(out.read_text(encoding="utf-8"))["repos"]["omnimarket"]
+        tree = Path(row["path"])
+        assert _git(tree, "rev-parse", "HEAD") == sha_a
+        assert _git(tree, "status", "--porcelain") == ""
+        assert trees.resolve() in tree.parents
+        assert row["expected_sha"] == sha_a
+        _assert_canonical_untouched(clone, sha_b)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("location", ["legacy", "keyed"])
+def test_pinned_worktree_refuses_non_git_entries(tmp_path: Path, location: str) -> None:
+    """Quarantining foreign Git trees never authorizes moving arbitrary work."""
+    clone = tmp_path / "repo"
+    _old_sha, sha = _make_behind_dirty_repo(clone)
+    root = tmp_path / "trees"
+    tree = mod.pinned_worktree(clone, sha, root, force=False)
+    _git(clone, "worktree", "remove", str(tree))
+    target = root / clone.name if location == "legacy" else tree
+    target.mkdir(parents=True)
+    sentinel = target / "operator-work.txt"
+    sentinel.write_text("must not move or delete\n")
+
+    with pytest.raises(mod.DeploySourceRefError, match="refusing to overwrite"):
+        mod.pinned_worktree(clone, sha, root, force=True)
+    assert sentinel.read_text() == "must not move or delete\n"
+    assert not list(target.parent.glob(f"{target.name}.foreign-*"))

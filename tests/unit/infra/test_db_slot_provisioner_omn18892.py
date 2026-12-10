@@ -56,11 +56,13 @@ Ticket: OMN-18892. Parent epic: OMN-18888 (AC-4). Depends on: OMN-18890.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PROVISIONER = REPO_ROOT / "scripts" / "provision_db_slot.sh"
@@ -105,6 +107,7 @@ LOGIN_ONLY_ROLES = (
     "omninode_runtime",
     "tenant_projection_writer",
     "chain_canary_reader",
+    "gateway_runtime",
 )
 
 
@@ -256,6 +259,202 @@ class TestDerivedScope:
         # no error at all -- so length is a refusal, never a truncation.
         result = _run_scope("abcdefghijkl", "--check-identifier", "a" * 60)
         assert result.returncode == EXIT_IDENTIFIER_TOO_LONG, result.stderr
+
+
+class TestDirectiveDatabasesAreProvisionedForTheSlot:
+    """A database an ``onex-create-database`` directive names exists before the runner asks for it.
+
+    The runner asks the slot's migration principal, which is NOCREATEDB, to create the
+    directive's database, and the first live slot bring-up died on 042_create_keycloak_db.sql
+    with "permission denied to create database" (OMN-19064). The provisioner holds the admin
+    connection, so it creates the slot-suffixed database itself.
+    """
+
+    @staticmethod
+    def _scope_over(migrations_dir: Path) -> subprocess.CompletedProcess[str]:
+        env = {
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            "ONEX_DB_SLOT": "prepr1",
+            "MIGRATIONS_DIR": str(migrations_dir),
+        }
+        return subprocess.run(
+            ["bash", str(PROVISIONER), "--print-scope"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+
+    def test_the_keycloak_directive_database_is_in_the_slot_scope(self) -> None:
+        result = _run_scope("prepr1")
+        assert result.returncode == EXIT_OK, result.stderr
+        assert "keycloak_prepr1" in _scope_values(result.stdout, "directive_database")
+
+    def test_a_database_the_maps_already_derive_is_not_listed_twice(self) -> None:
+        # omnidash_analytics carries the directive and is also in the service map.
+        result = _run_scope("prepr1")
+        directive = _scope_values(result.stdout, "directive_database")
+        managed = _scope_values(result.stdout, "database")
+        assert "omnidash_analytics_prepr1" in managed
+        assert directive, "positive control: the directive scan found nothing"
+        assert set(directive).isdisjoint(managed)
+
+    def test_the_list_is_read_from_the_corpus_not_named_in_the_script(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "001_a.sql").write_text(
+            "-- onex-create-database: widgetdb\nSELECT 1;\n", encoding="utf-8"
+        )
+        result = self._scope_over(tmp_path)
+        assert result.returncode == EXIT_OK, result.stderr
+        assert _scope_values(result.stdout, "directive_database") == ["widgetdb_prepr1"]
+
+    def test_an_empty_corpus_is_a_broken_scan_and_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        result = self._scope_over(tmp_path)
+        assert result.returncode == EXIT_DERIVED_NAME_OUT_OF_FENCE, result.stderr
+
+    def test_apply_creates_each_directive_database_and_closes_it_to_public(
+        self,
+    ) -> None:
+        text = PROVISIONER.read_text(encoding="utf-8")
+        apply_section = text.split("directive-created databases (OMN-19064)", 1)[1]
+        apply_section = apply_section.split("grants, slot's own set only", 1)[0]
+        assert "for _db in $SLOT_DIRECTIVE_DATABASES" in apply_section
+        assert "CREATE DATABASE" in apply_section
+        assert "REVOKE CONNECT ON DATABASE" in apply_section
+
+
+class TestTenantProjectionWriterReachesTheSlotOmnidashDatabase:
+    """Migration 103 needs the CONNECT grant and says the provisioning seam owns it.
+
+    Live slot bring-up (OMN-19064): 103 refused because role_omnibase_prepr1
+    holds no grant option on omnidash_analytics_prepr1, so the slot provisioner
+    grants CONNECT to the slot's own tenant_projection_writer.
+    """
+
+    def test_apply_grants_connect_on_the_slot_omnidash_database_to_the_slot_writer(
+        self,
+    ) -> None:
+        text = PROVISIONER.read_text(encoding="utf-8")
+        assert 'derive omnidash_analytics)"' in text
+        assert 'derive tenant_projection_writer)"' in text
+        assert (
+            'GRANT CONNECT ON DATABASE \\"${_tpw_db}\\" TO \\"${_tpw_role}\\";' in text
+        )
+
+    def test_both_names_are_inside_the_slot_fence(self) -> None:
+        result = _run_scope("prepr1")
+        assert "omnidash_analytics_prepr1" in _scope_values(result.stdout, "database")
+        assert "tenant_projection_writer_prepr1" in _scope_values(result.stdout, "role")
+
+
+class TestRuntimePrincipalReachesTheSlotOmnidashDatabase:
+    """The slot runtime opens its savings pool as omninode_runtime_<slot> (OMN-17427).
+
+    Live bring-up of pre-PR slot 2 (2026-10-19): the runtime died 5/5 boots on
+    "HandlerSavingsCorrelation requires constructor parameters ['pool']" because
+    its OMNINODE_INTERNAL_DB_URL pool was refused with "permission denied for
+    database omnidash_analytics_prepr2". The only flat migration that grants
+    omninode_runtime CONNECT is 099, which a slot skips as undeliverable, so the
+    slot provisioner owns that grant.
+    """
+
+    def test_the_only_flat_runtime_connect_grant_is_undeliverable_under_a_slot(
+        self,
+    ) -> None:
+        forward = REPO_ROOT / "docker" / "migrations" / "forward"
+        grant = re.compile(
+            r"GRANT\s+CONNECT\s+ON\s+DATABASE\s+omnidash_analytics\s+TO\s+omninode_runtime\b"
+        )
+        granting = sorted(
+            path.name
+            for path in forward.glob("*.sql")
+            if grant.search(path.read_text(encoding="utf-8"))
+        )
+        manifest = yaml.safe_load(
+            (forward / "cross-database-flat-migrations.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        undeliverable = {
+            entry["file"]
+            for entry in manifest["entries"]
+            if entry.get("disposition") == "undeliverable"
+        }
+        assert granting, "no flat migration grants omninode_runtime CONNECT"
+        assert set(granting) <= undeliverable, (
+            f"{granting} now deliver the runtime CONNECT grant under a slot; "
+            "the provisioner grant may be redundant"
+        )
+
+    def test_apply_grants_connect_to_the_slot_runtime_and_reads_it_back(
+        self,
+    ) -> None:
+        text = PROVISIONER.read_text(encoding="utf-8")
+        assert 'derive omninode_runtime)"' in text
+        assert (
+            'GRANT CONNECT ON DATABASE \\"${_tpw_db}\\" TO \\"${_runtime_role}\\";'
+            in text
+        )
+        assert (
+            "SELECT has_database_privilege('${_runtime_role}', '${_tpw_db}', 'CONNECT')"
+            in text
+        )
+
+    def test_the_runtime_principal_is_inside_the_slot_fence(self) -> None:
+        result = _run_scope("prepr1")
+        assert "omninode_runtime_prepr1" in _scope_values(result.stdout, "role")
+
+
+class TestOmnidashPrincipalCanCreateTheLedgerSchema:
+    """The ledger convergence opens with CREATE SCHEMA, which needs CREATE on the database (OMN-19064)."""
+
+    def test_apply_grants_create_on_the_slot_omnidash_database_and_reads_it_back(
+        self,
+    ) -> None:
+        text = PROVISIONER.read_text(encoding="utf-8")
+        assert 'derive role_omnidash)"' in text
+        assert (
+            'GRANT CREATE ON DATABASE \\"${_dash_db}\\" TO \\"${_dash_role}\\";' in text
+        )
+        assert (
+            "has_database_privilege('${_dash_role}', '${_dash_db}', 'CREATE')" in text
+        )
+
+
+class TestIntelligencePrincipalCanCreateItsExtensions:
+    """The intelligence corpus opens with CREATE EXTENSION, which needs CREATE on the database.
+
+    Live slot bring-up (2026-10-19, slot 1): the intelligence migration
+    stopped with 'permission denied to create extension "pgcrypto"' against the
+    fresh omniintelligence_prepr1, before the runtime came up. Every extension
+    the corpus names is trusted, and a trusted extension waives SUPERUSER but
+    still needs CREATE on the database, which the slot principal did not hold.
+    """
+
+    def test_the_intelligence_corpus_creates_extensions(self) -> None:
+        corpus = REPO_ROOT / "docker" / "migrations" / "intelligence"
+        assert any(
+            re.search(r"^\s*CREATE EXTENSION", f.read_text(encoding="utf-8"), re.M)
+            for f in corpus.glob("*.sql")
+        )
+
+    def test_apply_grants_create_on_the_slot_intelligence_database_and_reads_it_back(
+        self,
+    ) -> None:
+        text = PROVISIONER.read_text(encoding="utf-8")
+        assert 'derive omniintelligence)"' in text
+        assert 'derive role_omniintelligence)"' in text
+        assert (
+            'GRANT CREATE ON DATABASE \\"${_intel_db}\\" TO \\"${_intel_role}\\";'
+            in text
+        )
+        assert (
+            "has_database_privilege('${_intel_role}', '${_intel_db}', 'CREATE')" in text
+        )
 
 
 class TestSeamsAreFenced:
@@ -507,3 +706,384 @@ class TestTheDirectiveScanDistinguishesAbsenceFromABrokenScan:
             1
         ].split("fi", 1)[0]
         assert "exit" not in no_directive_branch
+
+
+INTELLIGENCE_RUNNER = REPO_ROOT / "scripts" / "run-intelligence-migrations.sh"
+OVERLAY = REPO_ROOT / "docker" / "docker-compose.prepr.yml"
+
+
+@pytest.mark.parametrize("runner", [RUNNER, INTELLIGENCE_RUNNER])
+def test_slot_runner_refuses_shared_principal_before_connecting(
+    runner: Path, tmp_path: Path
+) -> None:
+    log = tmp_path / "connections"
+    stub = tmp_path / "psql"
+    stub.write_text('#!/bin/sh\nprintf "connected\\n" >> "$PROBE_LOG"\nexit 23\n')
+    stub.chmod(0o700)
+    proc = subprocess.run(
+        ["sh", str(runner)],
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "ONEX_DB_SLOT": "prepr1",
+            "POSTGRES_USER": "postgres",
+            "POSTGRES_PASSWORD": "test-only",
+            "PG_WAIT_RETRIES": "1",
+            "MIGRATION_LOCK_WAIT_SECONDS": "1",
+            "MIGRATIONS_DIR": str(REPO_ROOT / "docker" / "migrations" / "forward"),
+            "NODE_POSTGRES_DB": "omnidash_analytics",
+            "PROBE_LOG": str(log),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert "slot_fence_refusal" in proc.stderr
+    assert not log.exists(), "the unsafe identity reached PostgreSQL"
+
+
+def _compose_mapping(node: yaml.Node) -> dict[str, yaml.Node]:
+    assert isinstance(node, yaml.MappingNode)
+    return {key.value: value for key, value in node.value}
+
+
+@pytest.mark.parametrize(
+    ("service", "role", "password"),
+    [
+        ("forward-migration", "role_omnibase", "ROLE_OMNIBASE_PASSWORD"),
+        (
+            "intelligence-migration",
+            "role_omniintelligence",
+            "ROLE_OMNIINTELLIGENCE_PASSWORD",
+        ),
+    ],
+)
+def test_slot_overlay_binds_migrations_to_existing_slot_principals(
+    service: str, role: str, password: str
+) -> None:
+    # Compose nodes retain the override tags without constructing objects.
+    root = yaml.compose(OVERLAY.read_text(), Loader=yaml.SafeLoader)
+    assert root is not None
+    services = _compose_mapping(_compose_mapping(root)["services"])
+    env = _compose_mapping(_compose_mapping(services[service])["environment"])
+    assert env["POSTGRES_USER"].value.startswith(f"{role}_${{ONEX_DB_SLOT:?")
+    assert env["POSTGRES_PASSWORD"].value.startswith(f"${{{password}:?")
+    if service == "forward-migration":
+        assert env["ROLE_OMNIDASH_PASSWORD"].value.startswith(
+            "${ROLE_OMNIDASH_PASSWORD:?"
+        )
+        assert env["ROLE_OMNINODE_PASSWORD"].value.startswith(
+            "${ROLE_OMNINODE_PASSWORD:?"
+        )
+
+
+def _slot_connection_helpers() -> str:
+    text = RUNNER.read_text()
+    start = text.index("# ---- BEGIN slot migration connections (OMN-18892) ----")
+    end = text.index("# ---- END slot migration connections (OMN-18892) ----")
+    return text[start:end]
+
+
+def _run_slot_connection(
+    tmp_path: Path,
+    database: str,
+    *,
+    safe: str = "t",
+    credential_value: str = "test-only",
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    log = tmp_path / "connections"
+    stub = tmp_path / "psql"
+    stub.write_text(
+        """#!/bin/sh
+user=""
+db=""
+previous=""
+for arg in "$@"; do
+    [ "$previous" = "-U" ] && user="$arg"
+    [ "$previous" = "-d" ] && db="$arg"
+    previous="$arg"
+done
+printf '%s %s\n' "$db" "$user" >> "$PROBE_LOG"
+if [ "$PGPASSWORD" != "$PROBE_EXPECTED_CREDENTIAL" ]; then
+    echo "authentication mismatch" >&2
+    exit 23
+fi
+case "$*" in
+    *"rolsuper"*) printf '%s\n' "$PROBE_SAFE" ;;
+    *"-f"*) printf 'applied\n' ;;
+esac
+"""
+    )
+    stub.chmod(0o700)
+    proc = subprocess.run(
+        [
+            "sh",
+            "-c",
+            _slot_connection_helpers()
+            + '\nslot_verify_migration_identity "$1" && psql -d "$1" -U "$PGUSER" -f candidate.sql',
+            "sh",
+            database,
+        ],
+        env={
+            "PATH": f"{tmp_path}{os.pathsep}/usr/bin:/bin",
+            "SLOT_ACTIVE": "1",
+            "ONEX_DB_SLOT": "prepr1",
+            "PGUSER": "role_omnibase_prepr1",
+            "PGHOST": "postgres",
+            "PGPORT": "5432",
+            "POSTGRES_PASSWORD": f"{credential_value}-infra"
+            if credential_value
+            else "",
+            "ROLE_OMNIDASH_PASSWORD": f"{credential_value}-analytics"
+            if credential_value
+            else "",
+            "ROLE_OMNINODE_PASSWORD": f"{credential_value}-cloud"
+            if credential_value
+            else "",
+            "PROBE_EXPECTED_CREDENTIAL": f"{credential_value}-"
+            + {
+                "omnibase_infra_prepr1": "infra",
+                "omnidash_analytics_prepr1": "analytics",
+                "omninode_cloud_prepr1": "cloud",
+            }.get(database, "outside"),
+            "PROBE_SAFE": safe,
+            "PROBE_LOG": str(log),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    return proc, log.read_text().splitlines() if log.exists() else []
+
+
+@pytest.mark.parametrize(
+    ("database", "role"),
+    [
+        ("omnibase_infra_prepr1", "role_omnibase_prepr1"),
+        ("omnidash_analytics_prepr1", "role_omnidash_prepr1"),
+        ("omninode_cloud_prepr1", "role_omninode_prepr1"),
+    ],
+)
+def test_forward_connections_use_the_database_own_slot_principal(
+    tmp_path: Path, database: str, role: str
+) -> None:
+    proc, calls = _run_slot_connection(tmp_path, database)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "applied", (
+        "positive control: the file was not applied"
+    )
+    assert calls == [f"{database} {role}", f"{database} {role}"]
+
+
+@pytest.mark.parametrize(
+    "database", ["postgres", "omnibase_infra", "omnibase_infra_prepr2"]
+)
+def test_forward_connections_refuse_out_of_slot_databases(
+    tmp_path: Path, database: str
+) -> None:
+    proc, calls = _run_slot_connection(tmp_path, database)
+    assert proc.returncode == 4, proc.stderr
+    assert "slot_fence_refusal" in proc.stderr
+    assert calls == []
+
+
+@pytest.mark.parametrize("safe", ["f", "", "unexpected"])
+def test_forward_migration_refuses_escalated_or_unreadable_identity(
+    tmp_path: Path, safe: str
+) -> None:
+    proc, calls = _run_slot_connection(tmp_path, "omnibase_infra_prepr1", safe=safe)
+    assert proc.returncode == 4, proc.stderr
+    assert "slot_fence_refusal" in proc.stderr
+    assert len(calls) == 1
+    assert "applied" not in proc.stdout
+
+
+def test_forward_connections_refuse_missing_slot_credential(tmp_path: Path) -> None:
+    proc, calls = _run_slot_connection(
+        tmp_path, "omnidash_analytics_prepr1", credential_value=""
+    )
+    assert proc.returncode == 4, proc.stderr
+    assert "slot_fence_refusal" in proc.stderr
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("active", "expected"), [("0", "omninode_cloud"), ("1", "omninode_cloud_prepr1")]
+)
+def test_cloud_history_discovery_uses_the_lanes_own_database(
+    active: str, expected: str
+) -> None:
+    text = RUNNER.read_text()
+    helper = (
+        "import_cloud_history() {"
+        + text.split("import_cloud_history() {", 1)[1].split("\n}\n", 1)[0]
+        + "\n}\n"
+    )
+    proc = subprocess.run(
+        [
+            "sh",
+            "-c",
+            'validate_database_identifier() { :; }\nslot_fence_assert() { :; }\ndatabase_exists() { printf "%s\\n" "$1" >&2; return 1; }\n'
+            + helper
+            + "\nimport_cloud_history analytics",
+        ],
+        env={"PATH": "/usr/bin:/bin", "SLOT_ACTIVE": active, "ONEX_DB_SLOT": "prepr1"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stderr.strip() == expected
+
+
+@pytest.mark.parametrize("safe", ["t", "f", "", "unexpected"])
+def test_intelligence_checks_identity_before_applying_branch_sql(
+    tmp_path: Path, safe: str
+) -> None:
+    log = tmp_path / "connections"
+    stub = tmp_path / "psql"
+    stub.write_text(
+        """#!/bin/sh
+user=""
+db=""
+previous=""
+for arg in "$@"; do
+    [ "$previous" = "-U" ] && user="$arg"
+    [ "$previous" = "-d" ] && db="$arg"
+    previous="$arg"
+done
+printf '%s %s\n' "$db" "$user" >> "$PROBE_LOG"
+case "$*" in
+    *"rolsuper"*) printf '%s\n' "$PROBE_SAFE" ;;
+    *"FROM pg_database WHERE datname"*) echo 1 ;;
+    *"-f"*) echo applied >> "$PROBE_LOG" ;;
+esac
+"""
+    )
+    stub.chmod(0o700)
+    proc = subprocess.run(
+        ["sh", str(INTELLIGENCE_RUNNER)],
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "ONEX_DB_SLOT": "prepr1",
+            "POSTGRES_USER": "role_omniintelligence_prepr1",
+            "POSTGRES_PASSWORD": "test-only",
+            "PG_WAIT_RETRIES": "1",
+            "MIGRATIONS_DIR": str(REPO_ROOT / "docker" / "migrations" / "intelligence"),
+            "PROBE_SAFE": safe,
+            "PROBE_LOG": str(log),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    calls = log.read_text().splitlines()
+    assert calls, "positive control: the runner did not connect"
+    assert set(calls) <= {
+        "omniintelligence_prepr1 role_omniintelligence_prepr1",
+        "applied",
+    }
+    if safe == "t":
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert "applied" in calls
+    else:
+        assert proc.returncode == 4, proc.stdout + proc.stderr
+        assert len(calls) == 2
+        assert "applied" not in calls
+        assert "slot_fence_refusal" in proc.stderr
+
+
+class TestRunnerTargetsAreUnchangedWithTheTokenUnset:
+    """OMN-18892: with the slot token unset the runner behaves as it does today.
+
+    The ticket's last criterion is that, with the suffix unset, the created set
+    is byte-identical to today's. ``test_the_fence_is_inert_with_the_token_unset``
+    reads the script text. This class runs the fence block itself, so the names
+    the runner would target, the fence assertion and the migration file it would
+    apply are read from what the shell computes, with a slot run beside them as
+    the positive control that the same probe sees a difference when one exists.
+    """
+
+    PROBE = r"""
+set -eu
+. "$FENCE_FILE"
+printf 'active=%s\n' "$SLOT_ACTIVE"
+printf 'pgdb=%s\n' "$PGDB"
+printf 'nodedb=%s\n' "$NODE_PGDB"
+if slot_fence_assert omnibase_infra "database"; then
+    printf 'assert=admitted\n'
+fi
+printf 'file=%s\n' "$(slot_migration_file "$MIGRATION_FILE")"
+"""
+
+    @staticmethod
+    def _fence_block() -> str:
+        text = RUNNER.read_text(encoding="utf-8")
+        start = text.index("# ---- BEGIN pre-PR verify slot fence (OMN-18892) ----")
+        end = text.index("# ---- END pre-PR verify slot fence (OMN-18892) ----")
+        return text[start:end]
+
+    def _probe(
+        self, tmp_path: Path, **env: str
+    ) -> tuple[subprocess.CompletedProcess[str], Path]:
+        fence = tmp_path / "fence.sh"
+        fence.write_text(self._fence_block(), encoding="utf-8")
+        migration = tmp_path / "003_connect.sql"
+        migration.write_text(
+            "\\connect omnidash_analytics\nSELECT 1;\n", encoding="utf-8"
+        )
+        proc = subprocess.run(
+            ["sh", "-c", self.PROBE],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "TMPDIR": str(tmp_path),
+                "FENCE_FILE": str(fence),
+                "MIGRATION_FILE": str(migration),
+                "PGDB": "omnibase_infra",
+                "NODE_PGDB": "omnidash_analytics",
+                "PGUSER": "postgres",
+                **env,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=20,
+        )
+        return proc, migration
+
+    @pytest.mark.parametrize("token_env", [{}, {"ONEX_DB_SLOT": ""}])
+    def test_targets_and_migration_file_are_the_shared_lanes_own(
+        self, tmp_path: Path, token_env: dict[str, str]
+    ) -> None:
+        proc, migration = self._probe(tmp_path, **token_env)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.splitlines() == [
+            "active=0",
+            "pgdb=omnibase_infra",
+            "nodedb=omnidash_analytics",
+            "assert=admitted",
+            f"file={migration}",
+        ]
+        assert proc.stderr == ""
+        assert list(tmp_path.glob("slot-migration.*")) == []
+
+    def test_a_slot_changes_the_same_probe_output(self, tmp_path: Path) -> None:
+        # Positive control: the probe reports a difference when a slot is set,
+        # so the unchanged output above cannot be a probe that reads nothing.
+        proc, migration = self._probe(
+            tmp_path, ONEX_DB_SLOT="prepr1", PGUSER="role_omnibase_prepr1"
+        )
+        assert proc.returncode == 4, proc.stdout + proc.stderr
+        assert [
+            line for line in proc.stdout.splitlines() if not line.startswith("[")
+        ] == [
+            "active=1",
+            "pgdb=omnibase_infra_prepr1",
+            "nodedb=omnidash_analytics_prepr1",
+        ]
+        assert "slot_fence_refusal" in proc.stderr
+        assert migration.read_text(encoding="utf-8").startswith("\\connect omnidash")

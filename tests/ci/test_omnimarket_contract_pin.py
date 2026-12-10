@@ -124,10 +124,8 @@ def test_pre_setup_steps_run_on_stdlib_only() -> None:
     ``python3 scripts/resolve_omnimarket_contract_pin.py`` (which imported
     ``yaml``) and ``uv run python .../check_omnimarket_contract_pin_advance.py``
     roughly seventy lines *above* this job's ``Setup Python and uv`` step. The
-    runners' ambient ``python3`` has no PyYAML -- this same workflow's
-    contract-compliance job carries an explicit
-    ``python3 -m pip install --quiet --user pyyaml`` step precisely because of
-    that -- and ``uv`` is not on PATH until the setup step runs. Either would
+    runners' ambient ``python3`` cannot be assumed to have PyYAML, and ``uv``
+    is not on PATH until the setup step runs. Either would
     have ``ImportError``/``command not found`` on **every** PR and taken the
     required check down repo-wide: the exact org-wide red this ticket removes,
     self-inflicted.
@@ -436,7 +434,9 @@ def test_a_scheduled_bot_advances_the_pin_and_regenerates_in_one_commit() -> Non
 
     # `on:` parses as the boolean True under YAML 1.1.
     triggers = document.get("on", document.get(True))
-    assert "schedule" in triggers, "the pin must advance on a schedule"
+    assert "schedule" not in triggers, (
+        "the pin advances only on demand (RULING 2026-11-09T21:54:25Z)"
+    )
     assert "workflow_dispatch" in triggers, "and be advanceable on demand"
 
     body = _REFRESH_WORKFLOW.read_text(encoding="utf-8")
@@ -504,7 +504,7 @@ db_io:
   db_tables:
     - name: omn17292_replay_projection
       database_ref: application
-      schema: tenant
+      schema: public
       migration: 0001_create_omn17292_replay_projection.sql
       access: write
       role: instruction_eval_aggregate

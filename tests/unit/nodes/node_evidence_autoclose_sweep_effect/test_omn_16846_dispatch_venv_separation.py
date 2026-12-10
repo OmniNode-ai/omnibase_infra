@@ -70,9 +70,11 @@ from typing import Any
 import pytest
 import yaml
 
+from omnibase_infra.handlers.done_write_receipt_guard import (
+    dod_verify_argv as _dod_verify_argv,
+)
 from omnibase_infra.nodes.node_evidence_autoclose_sweep_effect.handlers.handler_evidence_autoclose_sweep import (
     HandlerEvidenceAutocloseSweep,
-    _dod_verify_argv,
 )
 
 pytestmark = pytest.mark.unit
@@ -115,16 +117,24 @@ def _dispatch_indices(steps: list[dict[str, Any]]) -> list[int]:
 # --------------------------------------------------------------------------
 
 
-def test_dod_verify_argv_uses_the_sweep_interpreters_own_onex() -> None:
+def test_dod_verify_argv_uses_the_sweep_interpreters_own_core_cli() -> None:
     argv = _dod_verify_argv("OMN-16759")
 
-    assert argv[0] == str(Path(sys.executable).parent / "onex"), (
+    assert argv[:3] == [sys.executable, "-m", "omnibase_core.cli.cli_commands"], (
         "the verifier must be dispatched from the interpreter the sweep is "
         "itself running in, so the sweep's dispatch venv (which carries the "
         "co-installed omnimarket) is decided by composition rather than by "
-        "whatever project the process cwd happens to resolve to"
+        "whatever project the process cwd happens to resolve to; it runs "
+        "omnibase-core's CLI module because the onex launcher file leaves "
+        "omnibase-core (OMN-25070)"
     )
-    assert argv[1:] == ["skill", "dod_verify", "OMN-16759"]
+    assert argv[3:] == [
+        "skill",
+        "dod_verify",
+        "OMN-16759",
+        "--execution-audience",
+        "hosted",
+    ], "the hosted sweep must not execute local_done_gate evidence"
 
 
 def test_dod_verify_argv_does_not_shell_out_through_uv_run() -> None:
@@ -137,6 +147,20 @@ def test_dod_verify_argv_does_not_shell_out_through_uv_run() -> None:
         "behaviour checks run pytest in, where the OMN-15620 purity gate "
         "correctly refuses it (run 33194402437: failed=3, "
         "behavior_proving=0)"
+    )
+
+
+def test_hosted_diagnostic_invocation_declares_its_audience() -> None:
+    """The workflow's direct diagnostic verifier uses the same hosted boundary."""
+    diagnostic_steps = [
+        str(step.get("run", ""))
+        for step in _steps()
+        if "== per-ticket dod_verify detail ==" in str(step.get("run", ""))
+    ]
+    assert len(diagnostic_steps) == 1
+    assert (
+        'skill dod_verify "${ticket}" --execution-audience hosted'
+        in diagnostic_steps[0]
     )
 
 
@@ -163,7 +187,10 @@ async def test_real_runner_execs_the_resolved_argv(
     await handler._run_dod_verify_command_real("OMN-16759", cwd="", timeout=5.0)
 
     assert captured, "the real runner never spawned a subprocess"
-    assert list(captured[0]) == _dod_verify_argv("OMN-16759")
+    # The runner adds one scratch ``--state-root`` of its own (OMN-25667).
+    argv = list(captured[0])
+    assert argv[:-2] == _dod_verify_argv("OMN-16759")
+    assert argv[-2] == "--state-root"
 
 
 # --------------------------------------------------------------------------

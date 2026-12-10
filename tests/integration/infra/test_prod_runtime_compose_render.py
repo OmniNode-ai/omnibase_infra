@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.lane_overlay_fixtures import LANE_OVERLAY_TARGET
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 COMPOSE_FILES = (
     "docker/docker-compose.infra.yml",
@@ -28,6 +30,11 @@ def _cidr(prefix: str, suffix: str) -> str:
 
 
 COMPOSE_RENDER_ENV = {
+    # OMN-20932: lane overlays are private; the mount refuses without this.
+    "ONEX_LANE_OVERLAY_DIR": "/nonexistent/onex-lane-overlays",
+    # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
+    "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
+    "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
     # OMN-16843: x-runtime-env builds OMNINODE_INTERNAL_DB_URL from this with
     # the fail-closed ${VAR:?} form, so the layered render aborts without it.
     # Render-only, never a real credential.
@@ -59,9 +66,6 @@ COMPOSE_RENDER_ENV = {
     ),
     "BIFROST_LOCAL_EMBEDDING_ENDPOINT_URL": _http_url(
         "llm-embedding.invalid/v1/chat/completions"
-    ),
-    "BIFROST_LOCAL_DS_V4_FLASH_ENDPOINT_URL": _http_url(
-        "llm-deepseek.invalid/v1/chat/completions"
     ),
     "LLM_GLM_API_KEY": "render-only-glm-api-key",
     "LLM_GLM_MODEL_NAME": "glm-4.5",
@@ -192,3 +196,45 @@ def test_prod_delegation_routing_tiers_path_binding() -> None:
             "surface and must not bind DELEGATION_ROUTING_TIERS_PATH; got "
             f"{environment.get('DELEGATION_ROUTING_TIERS_PATH')!r}"
         )
+
+
+@pytest.mark.integration
+def test_prod_runtime_services_mount_the_lane_overlay_the_renderer_reads() -> None:
+    """OMN-17101: the prod `volumes: !override` lists must keep the overlay bind.
+
+    The entrypoint's Bifrost render reads ``BIFROST_LANE_OVERLAY_PATH`` and
+    fails the container start when the file is absent. A prod volume list that
+    replaces the base list without the overlay bind starts the container with
+    the env var set and nothing at that path.
+    """
+    rendered_config = _compose_config_json()
+    services = rendered_config["services"]
+
+    for service_name in ("omninode-runtime", "runtime-effects", "runtime-worker"):
+        service = services[service_name]
+        overlay_path = service["environment"].get("BIFROST_LANE_OVERLAY_PATH")
+        assert overlay_path == LANE_OVERLAY_TARGET, (
+            f"Service '{service_name}' must read its overlay at "
+            f"{LANE_OVERLAY_TARGET!r}; got {overlay_path!r}"
+        )
+        mounted = [
+            volume
+            for volume in service["volumes"]
+            if volume.get("target") == overlay_path
+        ]
+        assert len(mounted) == 1, (
+            f"Service '{service_name}' sets BIFROST_LANE_OVERLAY_PATH="
+            f"{overlay_path!r} but its rendered volumes mount nothing there"
+        )
+        assert mounted[0]["type"] == "bind"
+        assert mounted[0]["read_only"] is True
+        assert mounted[0]["source"].endswith("/omnibase-infra-prod.bifrost.yaml")
+
+
+# OMN-26472: prod never carries the gateway-lane indicator that scopes the
+# tenant_api_keys expiry seam to the dev and stability lanes.
+@pytest.mark.integration
+def test_prod_forward_migration_carries_no_gateway_lane_indicator() -> None:
+    services = _compose_config_json()["services"]
+    environment = services["forward-migration"].get("environment", {})
+    assert "ONEX_MIGRATION_GATEWAY_LANE" not in environment

@@ -42,6 +42,7 @@ import psycopg2
 import pytest
 import yaml
 
+from tests.helpers.util_migration_shape import without_guarded_column_additions
 from tests.integration.migrations.conftest import EphemeralPostgres
 
 REPO_ROOT = Path(__file__).parent.parent.parent.parent
@@ -124,6 +125,12 @@ WRITER_GRANT_FILES = {
         / "003_grant_tenant_projection_writer_tenant_inference_credentials.sql"
     ),
 }
+# OMN-19977: 0004 is an applied transcription that predates every relation a
+# vendored node migration adds later (metering_summary, usage_by_model_day). Such
+# a relation carries its tenant_projection_writer grant in its own node lineage,
+# in the grant migration vendored byte-identical from omnimarket, so the writer
+# grant set is read from every forward node migration, not from 0004 alone.
+FORWARD_NODES_ROOT = REPO_ROOT / "docker" / "migrations" / "forward" / "nodes"
 AGGREGATE_VIEWS_FILE = (
     REPO_ROOT
     / "docker"
@@ -141,6 +148,29 @@ SAVINGS_AGGREGATE_VIEWS_FILE = (
     / "nodes"
     / "node_projection_savings"
     / "089_savings_aggregate_views_per_tenant.sql"
+)
+# OMN-21970: the per-day view's SELECT is carried by the migration that creates
+# it, for the same reason 0039's and 089's are.
+DAILY_VIEW_FILE = (
+    REPO_ROOT
+    / "docker"
+    / "migrations"
+    / "forward"
+    / "nodes"
+    / "node_projection_delegation"
+    / "0067_delegation_daily_view.sql"
+)
+
+# OMN-26623: the weekly delegation-quality view's SELECT is carried by the migration
+# that creates it, for the same reason 0067's is.
+WEEKLY_QUALITY_VIEW_FILE = (
+    REPO_ROOT
+    / "docker"
+    / "migrations"
+    / "forward"
+    / "nodes"
+    / "node_projection_delegation"
+    / "0070_delegation_quality_weekly_view.sql"
 )
 BOOTSTRAP_SCRIPT = (
     REPO_ROOT / "docker" / "migrations" / "forward" / "000_create_multiple_databases.sh"
@@ -162,6 +192,28 @@ def _executable_lines(path: Path) -> list[str]:
         for line in path.read_text().splitlines()
         if not line.lstrip().startswith("--")
     ]
+
+
+_WRITER_GRANT_STATEMENT = re.compile(
+    r"GRANT SELECT, INSERT, UPDATE ON "
+    r"((?:public\.)?[a-z0-9_]+(?:, (?:public\.)?[a-z0-9_]+)*) "
+    rf"TO {PRINCIPAL}\b"
+)
+
+
+def _writer_grants_in(path: Path) -> set[str]:
+    """Relations one migration grants SELECT, INSERT, UPDATE to the writer.
+
+    Whitespace is collapsed first, so a statement split over several lines
+    (the usage_by_model_day grant names two relations in one GRANT) reads the
+    same as the one-line form 0004 uses inside its DO block.
+    """
+    text = " ".join(" ".join(_executable_lines(path)).split())
+    return {
+        name.strip().removeprefix("public.")
+        for match in _WRITER_GRANT_STATEMENT.finditer(text)
+        for name in match.group(1).split(",")
+    }
 
 
 def _executable_text(path: Path) -> str:
@@ -393,14 +445,16 @@ def test_grant_migration_matches_the_topology_declared_writable_table_set() -> N
     """
     declared = _declared_table_objects("INSERT")
 
-    granted = set(
-        re.findall(
-            r"GRANT SELECT, INSERT, UPDATE ON public\.([a-z0-9_]+) "
-            rf"TO {PRINCIPAL}",
-            GRANT_FILE.read_text(),
+    transcribed = _writer_grants_in(GRANT_FILE)
+    granted: set[str] = set().union(
+        *(
+            _writer_grants_in(path)
+            for path in sorted(FORWARD_NODES_ROOT.glob("*/*.sql"))
         )
     )
 
+    assert transcribed, "positive control: 0004 transcribes writer grants"
+    assert transcribed <= granted
     assert declared, "positive control: the topology declares writable tables"
     assert granted == declared, (
         "grant migration drifted from the topology declaration: "
@@ -440,7 +494,10 @@ def test_read_only_declarations_are_granted_select_and_never_write() -> None:
     assert read_only, "positive control: the topology declares read-only relations"
 
     aggregate_views_sql = (
-        AGGREGATE_VIEWS_FILE.read_text() + SAVINGS_AGGREGATE_VIEWS_FILE.read_text()
+        AGGREGATE_VIEWS_FILE.read_text()
+        + SAVINGS_AGGREGATE_VIEWS_FILE.read_text()
+        + DAILY_VIEW_FILE.read_text()
+        + WEEKLY_QUALITY_VIEW_FILE.read_text()
     )
     select_granted = set(
         re.findall(
@@ -567,6 +624,35 @@ def _seed_fixture_cluster(pg: EphemeralPostgres, *, legacy: bool) -> None:
         assert result.returncode == 0, result.stderr
 
 
+#: Wall-clock budget for one full pass of the forward migration set.
+#:
+#: 180s was tuned against the native backend, where the cluster answers on a
+#: unix socket in the same kernel. It is not a property of the migrations: the
+#: container backend publishes TCP on loopback instead, and the runner pays that
+#: extra round trip once per psql invocation across the whole forward set, which
+#: overruns 180s on an otherwise healthy host. A budget that encodes one
+#: transport's cost silently reclassifies a slower transport as a failure, so
+#: the number is named here, allowed to differ per backend, and overridable for
+#: a host slower than both.
+_FORWARD_RUNNER_TIMEOUT_ENV = "ONEX_FORWARD_RUNNER_TIMEOUT_SECONDS"
+_FORWARD_RUNNER_TIMEOUT_NATIVE = 180
+_FORWARD_RUNNER_TIMEOUT_TCP = 600
+
+
+def _forward_runner_timeout(pg: EphemeralPostgres) -> int:
+    override = os.environ.get(_FORWARD_RUNNER_TIMEOUT_ENV, "")
+    if override:
+        return int(override)
+    # The native backend passes a socket DIRECTORY as the host; the container
+    # backend passes a loopback address. That distinction is exactly the cost
+    # difference the budget has to absorb.
+    return (
+        _FORWARD_RUNNER_TIMEOUT_NATIVE
+        if Path(pg.socket_dir).is_dir()
+        else _FORWARD_RUNNER_TIMEOUT_TCP
+    )
+
+
 def _run_forward_migrations(pg: EphemeralPostgres) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["sh", str(RUNNER)],
@@ -583,13 +669,13 @@ def _run_forward_migrations(pg: EphemeralPostgres) -> subprocess.CompletedProces
         },
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=_forward_runner_timeout(pg),
         check=False,
     )
 
 
 @pytest.mark.integration
-@pytest.mark.postgres
+@pytest.mark.ephemeral_pg
 @pytest.mark.parametrize("legacy", [False, True], ids=("fresh", "legacy"))
 def test_owner_lineage_grants_complete_the_real_forward_runner(
     ephemeral_postgres: EphemeralPostgres, legacy: bool
@@ -786,3 +872,89 @@ def test_the_provisioned_role_reads_back_the_attested_identity_tuple(
 
     assert identity is not None
     assert identity[0] == PRINCIPAL
+
+
+# =============================================================================
+# OMN-21920: the agent_* create migration converges a drifted agent_status_events
+# =============================================================================
+#
+# These two proofs sit here, not in the OMN-15376 shape-drift module, on
+# purpose. That module is collected and skipped in the sharded test splits, and
+# the Skip Count Ratchet (OMN-18776) holds the skipped set to a shrink-only
+# baseline, so a case added there turns the ratchet red. ``ephemeral_pg`` makes
+# the splits deselect these two and the Migration Integration Test job execute
+# them with ONEX_MIGRATION_PROOF_REQUIRE_PG=1, where a missing backend fails.
+
+AGENT_ACTIONS_CREATE = (
+    REPO_ROOT
+    / "docker/migrations/forward/nodes/node_projection_agent_actions"
+    / "0000_create_agent_observability_tables.sql"
+)
+
+# agent_status_events as it stood before correlation_id existed.
+_DRIFTED_AGENT_STATUS_EVENTS = """
+CREATE TABLE public.agent_status_events (
+    agent_name VARCHAR(255),
+    session_id VARCHAR(255),
+    state VARCHAR(50),
+    message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+"""
+
+
+def _seed_drifted_agent_status_events(pg: EphemeralPostgres) -> None:
+    seeded = pg.psql("-v", "ON_ERROR_STOP=1", "-c", _DRIFTED_AGENT_STATUS_EVENTS)
+    assert seeded.returncode == 0, seeded.stderr
+
+
+@pytest.mark.integration
+@pytest.mark.ephemeral_pg
+def test_unfixed_agent_actions_create_is_red_on_a_drifted_agent_status_events(
+    ephemeral_postgres: EphemeralPostgres, tmp_path: Path
+) -> None:
+    """RED: with the guarded column additions removed, the index fails."""
+    _seed_drifted_agent_status_events(ephemeral_postgres)
+    unfixed_sql, removed = without_guarded_column_additions(
+        AGENT_ACTIONS_CREATE.read_text(encoding="utf-8")
+    )
+    assert removed > 0, "no guarded column addition found - RED would be vacuous"
+    unfixed = tmp_path / AGENT_ACTIONS_CREATE.name
+    unfixed.write_text(unfixed_sql, encoding="utf-8")
+
+    result = ephemeral_postgres.psql("-v", "ON_ERROR_STOP=1", "-f", str(unfixed))
+
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert 'column "correlation_id" does not exist' in output, output
+
+
+@pytest.mark.integration
+@pytest.mark.ephemeral_pg
+def test_agent_actions_create_converges_a_drifted_agent_status_events(
+    ephemeral_postgres: EphemeralPostgres,
+) -> None:
+    """GREEN: the real file adds correlation_id and its index on the same table."""
+    _seed_drifted_agent_status_events(ephemeral_postgres)
+
+    result = ephemeral_postgres.psql(
+        "-v", "ON_ERROR_STOP=1", "-f", str(AGENT_ACTIONS_CREATE)
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    conn = ephemeral_postgres.connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM information_schema.columns "
+                "WHERE table_name = 'agent_status_events' "
+                "AND column_name = 'correlation_id'"
+            )
+            assert cur.fetchone() == (1,)
+            cur.execute(
+                "SELECT count(*) FROM pg_indexes "
+                "WHERE indexname = 'idx_agent_status_correlation'"
+            )
+            assert cur.fetchone() == (1,)
+    finally:
+        conn.close()

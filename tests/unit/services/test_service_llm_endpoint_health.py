@@ -711,9 +711,7 @@ class TestServiceLlmEndpointHealthProbe:
     ) -> None:
         """Complete chat URLs must not be probed as /chat/completions/v1/models."""
         cfg = ModelLlmEndpointHealthConfig(
-            endpoints={
-                "cloud-glm": ("https://api.z.ai/api/coding/paas/v4/chat/completions")
-            },
+            endpoints={"cloud-glm": ("https://api.z.ai/api/paas/v4/chat/completions")},
             probe_interval_seconds=5.0,
             probe_timeout_seconds=2.0,
         )
@@ -731,8 +729,8 @@ class TestServiceLlmEndpointHealthProbe:
 
         assert status_map["cloud-glm"].available is True
         assert seen_urls == [
-            "https://api.z.ai/api/coding/paas/v4/health",
-            "https://api.z.ai/api/coding/paas/v4/models",
+            "https://api.z.ai/api/paas/v4/health",
+            "https://api.z.ai/api/paas/v4/models",
         ]
 
     @pytest.mark.asyncio
@@ -750,9 +748,7 @@ class TestServiceLlmEndpointHealthProbe:
         re-probed every 30s.
         """
         cfg = ModelLlmEndpointHealthConfig(
-            endpoints={
-                "cloud-glm": ("https://api.z.ai/api/coding/paas/v4/chat/completions")
-            },
+            endpoints={"cloud-glm": ("https://api.z.ai/api/paas/v4/chat/completions")},
             probe_interval_seconds=5.0,
             probe_timeout_seconds=2.0,
             circuit_breaker_threshold=1,
@@ -1242,8 +1238,11 @@ class TestServiceLlmEndpointHealthLifecycle:
             ),
         ):
             await svc.start()
-            # Let a few probe cycles run
-            await real_sleep(0.15)
+            # Wait for the loop to survive the first error and probe again.
+            # A fixed sleep is load-dependent; the condition is the contract.
+            deadline = asyncio.get_running_loop().time() + 10.0
+            while probe_count < 2 and asyncio.get_running_loop().time() < deadline:
+                await real_sleep(0.01)
             await svc.stop()
 
         # Should have continued after the first error

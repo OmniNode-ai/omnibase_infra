@@ -106,9 +106,35 @@ def _minimal_fixture(tmp_path: Path) -> tuple[Path, Path]:
     return migrations_dir, ledger_dir
 
 
+def _non_empty_tsv_row_count(path: Path) -> int:
+    """Row count derived live from a checked-in TSV, never a hand-maintained literal.
+
+    OMN-19899: a hardcoded count in this file had to be bumped, with a fresh
+    comment paragraph appended, on every single migration-adding PR -- the
+    identical PR set that also appends a row to ``application-migrations.tsv``,
+    so the two collided as a matched pair of hot files. Deriving every count in
+    this test from the checked-in tree removes this file from that set without
+    weakening the assertion: ``validate_manifests`` already proves
+    ``declared|blocked == filesystem`` file-for-file, and the counts below just
+    read the same checked-in tree the validator read.
+    """
+    return sum(
+        1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    )
+
+
 def test_checked_in_manifest_is_exact_and_all_blockers_are_explicit() -> None:
     result = _validate()
 
+    # FROZEN HISTORY (OMN-19899): the paragraphs below record why each migration
+    # up to and including OMN-17886 was added. Landing a new migration no longer
+    # requires appending a new paragraph here -- the counts this test asserts are
+    # now derived live from the checked-in tree (see _non_empty_tsv_row_count and
+    # the glob below), so do not add a new dated entry for a migration landed
+    # after OMN-19899. This removed a second, adjacent hot file from every
+    # migration-adding PR: this comment block used to be edited on the exact
+    # same PRs that also appended a row to application-migrations.tsv.
+    #
     # 98 as of OMN-15819 (rebased onto OMN-15717): 97 from OMN-15717 (94 from
     # the OMN-14894 vendor-parity repair -- the manifest mirrors the vendored
     # node migration tree after restoring the nine house-tenant RLS
@@ -742,9 +768,128 @@ def test_checked_in_manifest_is_exact_and_all_blockers_are_explicit() -> None:
     # completion time, and 0001_grant_omninode_runtime_dod_verify_runs.sql,
     # which ISSUES the grants the topology only declares -- the table half and
     # the BIGSERIAL cursor's own standalone sequence, both asserted.
-    assert len(result.declarations) == 202
+    #
+    # 202 -> 203 for OMN-19031, which adds ONE node-owned migration:
+    # node_projection_consumer_flow/0005_add_node_id_ingest_index.sql. It
+    # indexes (node_id, ingest_sequence DESC) on
+    # omninode_internal.consumer_flow_windows, the predicate
+    # ConsumerFlowProjectionWriter runs once per heartbeat event. No index
+    # covered node_id, so the plan was a Parallel Seq Scan; measured on
+    # onex-dev at 10,352,358 rows / 5,842 MB it took 38.8s against the asyncpg
+    # pool's command_timeout of 30, and the writer wrote nothing for seven
+    # days. The ordinal is 0005 rather than the source tree's own next free
+    # 0002 because THIS tree carries four files the node tree does not, and
+    # 0002_reconcile_consumer_flow_window_shapes.sql is the one that does
+    # ADD COLUMN IF NOT EXISTS node_id UUID -- files apply in sort order, so a
+    # 0002 index would sort before the reconcile that guarantees its column.
+    #
+    # 203 -> 205 for OMN-18993 (blocking child of OMN-18887), which vendors TWO
+    # node-owned migrations in the pair shape used above for
+    # node_projection_lab_lane_health and node_projection_dod_verdict:
+    # node_delegate_skill_orchestrator/0001_delegate_skill_command_claims.sql,
+    # the durable correlation-keyed claim that stops a redelivered
+    # delegate-skill command from re-running the inference and billing it
+    # twice, and 0001_grant_omninode_runtime_delegate_skill_command_claims.sql,
+    # which ISSUES the grants the topology only declares. The grant rides in
+    # the owning node's own lineage rather than a shared file, so it is a
+    # second declaration here rather than an edit to the first.
+    #
+    # Domain omninode_internal, not tenant: per-node control state carrying no
+    # row-level security, so a tenant posture would assert an isolation the
+    # schema does not enforce. Vendored into omnibase_infra FIRST per the
+    # node-migration-vendor-parity ordering, ahead of omnimarket#2744.
+    #
+    # 205 -> 207 for OMN-18999 (surface 2 of 4 under OMN-18946), which vendors
+    # TWO node-owned migrations in the same pair shape as OMN-18900 directly
+    # above: 0000_create_prod_promotion_gate_decisions.sql, one durable row per
+    # prod-promotion-gate evaluation keyed on the redeploy run, so that a
+    # refusal leaves a queryable row instead of only a return value, and
+    # 0001_grant_omninode_runtime_prod_promotion_gate_decisions.sql, which
+    # ISSUES the grants the topology only declares -- the table half and the
+    # BIGSERIAL cursor's own standalone sequence, both asserted. The grant
+    # rides in the owning node's own lineage, so it is a second declaration
+    # here rather than an edit to the first.
+    # 207 -> 209 for OMN-18987: the append-only 0043z predecessor and the
+    # immutable 0044 delegation-shadow-comparisons restoration migration.
+    #
+    # 209 -> 211 for OMN-18903 (decision 2 of epic OMN-18850), which vendors
+    # TWO node-owned migrations in the same pair shape as every pair above:
+    # node_projection_ci_attempt_outcome/0000_create_ci_attempt_outcome.sql,
+    # the read model holding one row per (repository, pull request, head
+    # commit, check, run attempt) with its cause code, and
+    # 0001_grant_omninode_runtime_ci_attempt_outcome.sql, which ISSUES the
+    # grants the topology only declares. Two declarations rather than one for
+    # the same reason as every pair above: the create runs as the migration
+    # role and the grant names the runtime role.
+    #
+    # Vendored into omnibase_infra FIRST per the node-migration
+    # vendor-parity ordering, ahead of omnimarket#2730.
+    #
+    # 211 -> 212 for OMN-19013: the append-only delegation quality-reader
+    # correction must be a first-class vendored application migration. Its
+    # exact source bytes and manifest binding are pinned separately by
+    # test_omn19013_terminal_construction_vendor.py.
+    #
+    # 212 -> 213 for OMN-18930: node_projection_delegation/0046 adds the three
+    # nullable delegation_events cohort-key columns (additive, expand-only).
+    # Vendored FIRST, ahead of the omnimarket source, per the vendor-parity
+    # ordering.
+    # 213 -> 214 for OMN-19438: one node-owned migration,
+    # nodes/node_projection_savings/091_savings_estimates_house_tenant_uuid_backfill.sql,
+    # vendored here FIRST per the node-migration vendor-parity ordering. It moves
+    # savings_estimates rows stored under the house slug to the house tenant's
+    # UUID and makes the UUID the column default, after the writer fix is live.
+    # 214 -> 216 for OMN-19514: node_projection_delegation/0047 adds the
+    # nullable delegation_events.ticket_id column, and
+    # node_projection_dod_verdict/0002 adds the nullable
+    # dod_verify_runs.delegation_correlation_id column, so a delegation run
+    # joins to its ticket and to the DoD verdict that judged it. Both additive
+    # (expand-only), vendored FIRST per the vendor-parity ordering.
+    # 216 -> 217 for OMN-19721: node_projection_runtime_error_fingerprints/0002
+    # adds the nullable runtime_error_fingerprints.last_applied_event_id column,
+    # so a broker redelivery of one runtime-error event is counted once.
+    # 217 -> 218 for OMN-19550: node_projection_session_content/0001 creates
+    # omninode_internal.session_content and grants the projection writer role.
+    # Additive (expand-only), vendored FIRST per the vendor-parity ordering.
+    # 217 -> 219 for OMN-19716: node_projection_topic_activity/0000 creates the
+    # topic_activity table and 0001 grants the runtime role SELECT, INSERT and
+    # UPDATE on it. Vendored FIRST per the vendor-parity ordering.
+    # 219 -> 220 for OMN-19860: node_projection_delegation/0048 adds the
+    # nullable delegation_events.caller_lane column, so a delegation row names
+    # the ledger lane that issued it. Additive (expand-only), vendored FIRST
+    # per the vendor-parity ordering.
+    # 220 -> 222 for OMN-19833: node_projection_pr_landing/0000 creates the
+    # pr_landing_state and pr_landing_transitions read models and 0001 grants
+    # the runtime role on both. Vendored FIRST per the vendor-parity ordering,
+    # ahead of omnimarket#3000.
+    # 222 -> 223 for OMN-19550: node_projection_session_content/0001 creates
+    # omninode_internal.session_content and grants the projection writer role.
+    # Additive (expand-only), vendored FIRST per the vendor-parity ordering.
+    # 223 -> 224 for OMN-17886: node_gateway_link_health_write_effect/0002
+    # revokes the runtime role's privileges on the gateway_link_health_status
+    # view. The node lives in omnibase_infra, so nothing is vendored.
+    # OMN-19899: counts below are derived live from the checked-in tree, not a
+    # hardcoded literal -- see _non_empty_tsv_row_count. The comment block above
+    # is frozen history and no longer needs a new paragraph per migration; a
+    # drift between the declaration count and the actual node .sql files is
+    # already caught inside validate_manifests() itself (filesystem_paths ==
+    # manifest_paths), so this is a second, independent read of the same tree.
+    # OMN-17887 (node_projection_tenant_credentials/004_drop_empty_tenant_schema.sql)
+    # is covered by this live derivation and needs no paragraph or literal here.
+    # 296 -> 298 for OMN-20604: node_projection_lab_job/0000 creates the
+    # lab_job_state and lab_job_transitions read models and 0001 grants the
+    # runtime role on both. Vendored FIRST ahead of omnimarket#3434; the live
+    # count below includes both declarations.
+    # 329 -> 330 for OMN-17427: node_llm_delegation_call_effect/0000
+    # creates delegation_lab_jobs and delegation_lab_job_outbox and grants the
+    # runtime role on both. Vendored FIRST ahead of omnimarket#4277; the live
+    # count below includes this declaration.
+    live_node_sql_count = len(list((MIGRATIONS_DIR / "nodes").glob("*/*.sql")))
+    assert len(result.declarations) + len(result.blocked) == live_node_sql_count
     assert result.blocked == ()
-    assert len(result.legacy_node_declarations) == 2
+    assert len(result.legacy_node_declarations) == _non_empty_tsv_row_count(
+        LEDGER_DIR / "legacy-node-migrations.tsv"
+    )
     #
     # cloud_aliases 30 -> 43 for OMN-18553. These 13 are not new migrations; they
     # are names omninode_infra's corpus had ALREADY written into omninode_cloud's
@@ -753,7 +898,9 @@ def test_checked_in_manifest_is_exact_and_all_blockers_are_explicit() -> None:
     # OMN-18544 let it apply in full on the .201 dev lane, all 13 surfaced at once
     # and aborted the forward-migration one-shot at exit 3. Measured on the lane:
     # 42 distinct log names, 29 declared, 13 not.
-    assert len(result.cloud_aliases) == 43
+    assert len(result.cloud_aliases) == _non_empty_tsv_row_count(
+        LEDGER_DIR / "cloud-migration-aliases.tsv"
+    )
 
 
 def test_completion_gate_is_green_after_domain_classification_is_complete() -> None:
@@ -1075,3 +1222,30 @@ def test_duplicate_verified_adoptions_are_rejected(tmp_path: Path) -> None:
         validator.ManifestError, match="duplicate verified checksum adoption"
     ):
         _validate(migrations_dir, ledger_dir)
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "0000_create_work_ledger.sql",
+        "0001_grant_omninode_runtime_work_ledger.sql",
+        "0007_work_ledger_history_import.sql",
+        "0008_grant_omninode_runtime_ledger_line_citation.sql",
+    ],
+)
+def test_work_ledger_migrations_are_declared_in_the_internal_domain(
+    filename: str,
+) -> None:
+    """OMN-19513: both migrations from omnimarket#3050 are checksum-bound."""
+    artifact_path = f"nodes/node_projection_work_ledger/{filename}"
+    declarations = [
+        declaration
+        for declaration in _validate(require_complete=True).declarations
+        if declaration.artifact_path == artifact_path
+    ]
+    assert len(declarations) == 1
+    declaration = declarations[0]
+    assert declaration.domain == "omninode_internal"
+    assert declaration.checksum == validator._content_sha256(
+        MIGRATIONS_DIR / artifact_path
+    )

@@ -302,8 +302,7 @@ async def mcp_app(
 ) -> AsyncGenerator[Starlette, None]:
     """Create MCP Starlette app for testing.
 
-    This fixture creates the MCP server app but does not start it.
-    Tests can use httpx.AsyncClient with ASGITransport to test the app directly.
+    Run the SDK lifespan while the HTTP client exercises the app.
 
     Args:
         mcp_transport: Transport instance.
@@ -313,6 +312,7 @@ async def mcp_app(
     Yields:
         Starlette application configured with MCP server.
     """
+    from omnibase_infra.handlers.http_mount.asgi_mounts import LifespanDriver
     from omnibase_spi.protocols.types.protocol_mcp_tool_types import (
         ProtocolMCPToolDefinition,
     )
@@ -337,10 +337,13 @@ async def mcp_app(
         tool_executor=tool_executor,
     )
 
-    yield app
-
-    # Cleanup
-    await mcp_transport.stop()
+    lifespan = LifespanDriver(app)
+    await lifespan.startup()
+    try:
+        yield app
+    finally:
+        await lifespan.shutdown()
+        await mcp_transport.stop()
 
 
 # =============================================================================
@@ -398,7 +401,7 @@ class TestMcpAppCreation:
 
         Verifies:
         - App is created successfully
-        - Tools are registered with the FastMCP server
+        - Tools are registered with the MCPServer server
         - App is a valid ASGI application (Starlette or MCPAuthMiddleware wrapper)
 
         Note:
@@ -449,70 +452,46 @@ class TestMcpHttpEndpoint:
     async def test_mcp_endpoint_reachable(
         self, mcp_app: Starlette, mcp_handler_config: ModelMcpHandlerConfig
     ) -> None:
-        """Test that MCP endpoint is reachable via HTTP.
-
-        Verifies:
-        - MCP endpoint responds to requests
-        - Correct path is configured
-
-        Note:
-            This test uses a broad status code assertion because we are testing
-            endpoint reachability, not specific MCP protocol behavior. The MCP
-            streamable HTTP transport may return various status codes depending
-            on protocol state, request format, and server configuration.
-        """
+        """The SDK rejects a GET that cannot accept its SSE stream."""
         import httpx
 
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=mcp_app),
-            base_url="http://testserver",
+            base_url="http://127.0.0.1:8080",
         ) as client:
-            response = await client.get(f"{mcp_handler_config.path}")
-            # Broad assertion is intentional for this reachability test:
-            # - 200: Success (endpoint fully operational)
-            # - 307: Temporary redirect (mounted app requires trailing slash)
-            # - 400: Bad request (endpoint exists but request format wrong)
-            # - 404: Route exists but specific path not found
-            # - 405: Method not allowed (endpoint exists, wrong HTTP method)
-            # All of these indicate the endpoint is reachable and responding.
-            assert response.status_code in (200, 307, 400, 404, 405)
+            response = await client.get(
+                mcp_handler_config.path,
+                headers={"Accept": "application/json"},
+            )
+        assert response.status_code == 406
 
     async def test_mcp_post_endpoint(
         self, mcp_app: Starlette, mcp_handler_config: ModelMcpHandlerConfig
     ) -> None:
-        """Test that MCP endpoint accepts POST requests.
-
-        Verifies:
-        - MCP endpoint handles POST method
-        - JSON-RPC format is expected
-
-        Note:
-            This test uses a broad status code assertion because we are testing
-            that the endpoint can process POST requests, not specific JSON-RPC
-            semantics. The MCP protocol state and initialization status affect
-            the exact response code returned.
-        """
+        """The SDK negotiates its protocol at the exact configured path."""
         import httpx
 
+        protocol = "2025-11-25"
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=mcp_app),
-            base_url="http://testserver",
-            follow_redirects=True,
+            base_url="http://127.0.0.1:8080",
         ) as client:
-            # Send a minimal JSON-RPC request with trailing slash
-            # to avoid 307 redirect
             response = await client.post(
-                f"{mcp_handler_config.path}/",
-                json={"jsonrpc": "2.0", "method": "tools/list", "id": 1},
-                headers={"Content-Type": "application/json"},
+                mcp_handler_config.path,
+                json={
+                    "jsonrpc": "2.0",
+                    "method": "initialize",
+                    "id": 1,
+                    "params": {
+                        "protocolVersion": protocol,
+                        "capabilities": {},
+                        "clientInfo": {"name": "handler-test", "version": "1"},
+                    },
+                },
+                headers={"Accept": "application/json, text/event-stream"},
             )
-            # Broad assertion is intentional for this POST endpoint test:
-            # - 200: Success (JSON-RPC request processed)
-            # - 307: Redirect (path normalization)
-            # - 400: Bad request (JSON-RPC validation failed but endpoint works)
-            # - 404: Route configuration difference
-            # All indicate POST handling capability at the endpoint.
-            assert response.status_code in (200, 307, 400, 404)
+        assert response.status_code == 200
+        assert response.json()["result"]["protocolVersion"] == protocol
 
 
 class TestOnexAdapterToolRegistration:

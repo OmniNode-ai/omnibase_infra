@@ -49,10 +49,12 @@ from uuid import uuid4
 
 import pytest
 
+from omnibase_core.nodes.node_done_write_receipt_gate_compute.handler_done_write_receipt_gate import (
+    acceptance_criteria_items as _acceptance_criteria_items,
+)
 from omnibase_infra.nodes.node_evidence_autoclose_sweep_effect.handlers.handler_evidence_autoclose_sweep import (
     HandlerEvidenceAutocloseSweep,
     _ac_coverage_gap,
-    _acceptance_criteria_items,
     _gate_binding_probe_target,
 )
 from omnibase_infra.nodes.node_evidence_autoclose_sweep_effect.models.enum_evidence_autoclose_decision import (
@@ -282,7 +284,7 @@ def _handler(
 def _request(**overrides: object) -> ModelEvidenceAutocloseSweepRequest:
     payload: dict[str, object] = {
         "correlation_id": uuid4(),
-        "occ_repo": _OCC_REPO,
+        "evidence_repo": _OCC_REPO,
         "lookback_hours": 24,
         "apply": True,
         "backfill_lookback_hours": 0,
@@ -290,7 +292,7 @@ def _request(**overrides: object) -> ModelEvidenceAutocloseSweepRequest:
         "readback_max_attempts": 2,
     }
     payload.update(overrides)
-    return ModelEvidenceAutocloseSweepRequest(**payload)
+    return ModelEvidenceAutocloseSweepRequest(**{"demotion_window_hours": 0, **payload})
 
 
 # ---------------------------------------------------------------------------

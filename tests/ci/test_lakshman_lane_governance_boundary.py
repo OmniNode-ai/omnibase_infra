@@ -56,13 +56,18 @@ from scripts.preflight_lane_deploy_attribution import (
     GOVERNED_LANES,
     GRANT_INTERLOCK_LANES,
 )
+from tests.helpers.lane_census_fixtures import LAB_MANIFEST
 
 pytestmark = pytest.mark.ci
 
+RETIRED = frozenset({"prod", "judge"})
+
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = ROOT / "contracts" / "services" / "runtime_policy.contract.yaml"
-MANIFEST_PATH = ROOT / "deploy" / "lane-census" / "lane-manifest.yaml"
-DEPLOY_RUNTIME_PATH = ROOT / "scripts" / "deploy-runtime.sh"
+MANIFEST_PATH = LAB_MANIFEST  # OMN-20934: private config
+DEPLOY_RUNTIME_PATH = (
+    ROOT / "src" / "omnibase_infra" / "handlers" / "handler_runtime_deploy.sh"
+)
 DEPLOY_AGENT_EVENTS_PATH = (
     ROOT / "scripts" / "deploy-agent" / "deploy_agent" / "events.py"
 )
@@ -172,14 +177,21 @@ def test_compose_file_publishes_only_the_reserved_port_block() -> None:
     """
     reserved = {"58085", "58086", "45436", "46379", "55092", "55644", "53002"}
     raw = (ROOT / "docker" / "docker-compose.lakshman.yml").read_text(encoding="utf-8")
-    # Host-side of every published mapping: literal "HOST:CONTAINER" entries and
-    # `${VAR:-HOST}:CONTAINER` defaults alike.
-    published = set(re.findall(r'"(?:\$\{[A-Z_]+:[-?][^}]*\}|\d+):\d+"', raw))
+    # Host-side of every published mapping: literal "HOST:CONTAINER" entries,
+    # `${VAR:-HOST}:CONTAINER` defaults, and either shape behind a loopback bind
+    # ("127.0.0.1:HOST:CONTAINER", the redpanda admin publish since OMN-20260).
+    published = set(
+        re.findall(r'"(?:127\.0\.0\.1:)?(?:\$\{[A-Z_]+:[-?][^}]*\}|\d+):\d+"', raw)
+    )
     host_ports = {
         m.group(1)
         for entry in published
-        if (m := re.match(r'"?(?:\$\{[A-Z_]+:-)?(\d+)', entry))
+        if (m := re.match(r'"?(?:127\.0\.0\.1:)?(?:\$\{[A-Z_]+:-)?(\d+)', entry))
     }
+    assert "55644" in host_ports, (
+        "the redpanda admin publish fell out of this scrape; the reservation "
+        "check would pass without seeing it"
+    )
     # The two runtime ports come from the policy env, not a literal, so add the
     # contract's own values rather than pretending the scrape found them.
     profile = _contract().profiles[LANE]
@@ -193,7 +205,7 @@ def test_compose_file_publishes_only_the_reserved_port_block() -> None:
 
 
 def test_sanctioned_deploy_script_refuses_the_collaborator_lane() -> None:
-    """``deploy-runtime.sh`` must not learn this lane.
+    """``onex-runtime-deploy`` must not learn this lane.
 
     ``resolve_lane_overlay_filename`` fails closed on an unknown lane. That is
     the correct behaviour here and not an oversight to fix: the collaborator lane
@@ -217,6 +229,7 @@ def test_sanctioned_deploy_script_refuses_the_collaborator_lane() -> None:
     )
 
 
+@pytest.mark.lab_overlay
 def test_collaborator_lane_declares_itself_optional_in_the_census() -> None:
     """A declared-but-unbuilt optional lane must not emit census drift.
 
@@ -234,20 +247,22 @@ def test_collaborator_lane_declares_itself_optional_in_the_census() -> None:
     assert lane_spec["compose_file"] == "docker/docker-compose.lakshman.yml"
     # The governed lanes must NOT have become optional along the way.
     #
-    # OMN-18320 retired exactly one lab compose lane: `prod`. The governance
-    # constant stays wider than the manifest on purpose so unattributed prod
-    # mutations still refuse. This pins the split exactly, so a future partial
-    # erosion of stability-test or judge cannot hide behind a non-empty
-    # intersection.
+    # OMN-18320 retired the lab compose lane `prod`, and on 2026-10-21 the
+    # `judge` compose project was retired and removed from the private lane
+    # census too. The governance constant stays wider than the
+    # manifest on purpose so unattributed mutations of either still refuse.
+    # This pins the split exactly, so a future partial erosion of the
+    # remaining governed lane cannot hide behind a non-empty intersection.
     declared_governed = GOVERNED_LANES & manifest["lanes"].keys()
     retired_from_manifest = GOVERNED_LANES - manifest["lanes"].keys()
-    assert declared_governed == frozenset({"stability-test", "judge"}), (
-        "only the retired lab compose prod lane may be absent from the census "
-        f"manifest; declared governed lanes are {sorted(declared_governed)}"
+    assert len(declared_governed) == 1
+    assert declared_governed == GOVERNED_LANES - RETIRED, (
+        "only the retired lab compose prod and judge lanes may be absent from "
+        f"the census manifest; declared governed lanes are {sorted(declared_governed)}"
     )
-    assert retired_from_manifest == frozenset({"prod"}), (
-        "the only governed lane missing from the census manifest must be the "
-        f"retired lab compose prod lane; got {sorted(retired_from_manifest)}"
+    assert retired_from_manifest == RETIRED, (
+        "the only governed lanes missing from the census manifest must be the "
+        f"retired lab compose prod and judge lanes; got {sorted(retired_from_manifest)}"
     )
     for governed in declared_governed:
         assert not manifest["lanes"][governed].get("optional", False), (

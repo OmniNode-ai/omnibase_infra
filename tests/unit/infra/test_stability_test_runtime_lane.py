@@ -21,7 +21,7 @@ RUNTIME_POLICY_ENV_FILE = REPO_ROOT / "docker" / "runtime-policy.env"
 # stability-test has historically accumulated ~4x dev's topic count with no
 # retirement process, and a cap raised only via a live `rpk cluster config
 # set` does NOT survive this lane's redeploys (warm_broker_topic_provisioning()
-# in deploy-runtime.sh force-recreates the redpanda-partition-cap one-shot on
+# in onex-runtime-deploy force-recreates the redpanda-partition-cap one-shot on
 # every redeploy, re-running whatever value is hardcoded in the compose
 # override below). Both belts that declare this value in
 # docker-compose.stability-test.yml -- the `redpanda` service's `--set
@@ -30,13 +30,12 @@ RUNTIME_POLICY_ENV_FILE = REPO_ROOT / "docker" / "runtime-policy.env"
 # must agree with this constant, or the assertions below fail.
 STABILITY_TEST_TOPIC_PARTITIONS_PER_SHARD = 15000
 
-RUNTIME_SERVICES = ("omninode-runtime", "runtime-effects", "runtime-worker")
+RUNTIME_SERVICES = ("omninode-runtime", "runtime-worker")
 RUNTIME_ADDRESS_PREFIX = "runtime://omninode-pc/stability-test/"
 OUT_OF_LANE_SERVICES = {
     "agent-actions-consumer",
     "skill-lifecycle-consumer",
     "context-audit-consumer",
-    "intelligence-api",
     "omninode-contract-resolver",
     "phoenix",
     "autoheal",
@@ -53,7 +52,6 @@ PRODUCTION_CONTAINER_NAMES = {
     "omninode-agent-actions-consumer",
     "omninode-skill-lifecycle-consumer",
     "omninode-context-audit-consumer",
-    "omnibase-intelligence-api",
     "omnibase-intelligence-migration",
     "omninode-contract-resolver",
     "omnibase-infra-phoenix",
@@ -150,7 +148,11 @@ def test_stability_lane_runtime_services_do_not_reuse_production_names() -> None
         assert "stability-test" in container_name
         assert container_name not in PRODUCTION_CONTAINER_NAMES
         assert "image" not in service
-        assert "build" not in service
+        # OMN-24562: the runtime builds on omnimarket's composed image.
+        assert service["build"]["dockerfile"] == "Dockerfile.runtime"
+        assert service["build"]["additional_contexts"] == {
+            "infra-runtime": "service:composed-runtime-base-image"
+        }
         assert service["restart"] == "unless-stopped"
 
 
@@ -273,18 +275,20 @@ def test_stability_lane_runtime_ports_override_production_bindings() -> None:
     ]
     assert services["redpanda"]["ports"] == [
         "39092:19092",
-        "29644:9644",
+        "39093:19093",
+        "127.0.0.1:29644:9644",
     ]
     assert services["valkey"]["ports"] == [
         "${STABILITY_TEST_VALKEY_EXTERNAL_PORT:-26379}:6379"
     ]
     assert services["omninode-runtime"]["ports"] == [
-        "${STABILITY_TEST_RUNTIME_MAIN_PORT:?runtime policy contract must set STABILITY_TEST_RUNTIME_MAIN_PORT}:8085"
+        "${STABILITY_TEST_RUNTIME_MAIN_PORT:?runtime policy contract must set STABILITY_TEST_RUNTIME_MAIN_PORT}:8085",
+        "${STABILITY_TEST_RUNTIME_EFFECTS_PORT:?runtime policy contract must set STABILITY_TEST_RUNTIME_EFFECTS_PORT}:8085",
     ]
     assert policy_env["STABILITY_TEST_RUNTIME_MAIN_PORT"] == "18085"
-    assert services["runtime-effects"]["ports"] == [
-        "${STABILITY_TEST_RUNTIME_EFFECTS_PORT:?runtime policy contract must set STABILITY_TEST_RUNTIME_EFFECTS_PORT}:8085"
-    ]
+    # OMN-21288: main publishes the effects port; the old service stays opt-in.
+    assert services["runtime-effects"]["profiles"] == ["folded-effects"]
+    assert services["runtime-effects"]["ports"] == []
     assert policy_env["STABILITY_TEST_RUNTIME_EFFECTS_PORT"] == "18086"
 
 
@@ -300,11 +304,24 @@ def test_stability_lane_redpanda_requires_connected_network_advertise_host() -> 
     assert "192.168.86.201:39092" not in redpanda_command
     assert "localhost:19092" not in redpanda_command
 
+    # LAN listener (OMN-20637): a third Kafka listener on its own port, so the
+    # metadata a LAN client gets back names an address it can reach. The
+    # existing tailnet external listener is kept, unchanged.
+    assert (
+        "internal://0.0.0.0:9092,external://0.0.0.0:19092,lan://0.0.0.0:19093"
+        in redpanda_command
+    )
+    assert (
+        "internal://redpanda:9092,external://100.109.203.94:39092,"
+        "lan://192.168.86.201:39093" in redpanda_command
+    )
+
     contract_overlay = overlay["x-omninode-contract-overlay"]
     redpanda_contract = contract_overlay["stability-test-redpanda"]
     assert (
         redpanda_contract["advertised_kafka_addr"]
-        == "internal://redpanda:9092,external://100.109.203.94:39092"
+        == "internal://redpanda:9092,external://100.109.203.94:39092,"
+        "lan://192.168.86.201:39093"
     )
     assert (
         redpanda_contract["advertised_pandaproxy_addr"]
@@ -346,7 +363,13 @@ def test_stability_lane_sets_redpanda_partition_capacity_before_runtime() -> Non
     overlay = _load_overlay()
     services = overlay["services"]
     partition_cap_service = services["redpanda-partition-cap"]
-    command = partition_cap_service["command"][0]
+    command = yaml.safe_load(
+        (REPO_ROOT / "docker/docker-compose.broker-profile.yml").read_text()
+    )["services"]["redpanda-settings"]["command"][0]
+    command = command.replace(
+        '"$$REDPANDA_PARTITIONS_PER_SHARD"',
+        str(partition_cap_service["environment"]["REDPANDA_PARTITIONS_PER_SHARD"]),
+    )
 
     assert partition_cap_service["container_name"] == (
         "omnibase-infra-stability-test-redpanda-partition-cap"
@@ -378,16 +401,17 @@ def test_stability_lane_redpanda_startup_flag_matches_partition_cap_service() ->
     overlay = _load_overlay()
     services = overlay["services"]
     redpanda_command = services["redpanda"]["command"]
-    partition_cap_command = services["redpanda-partition-cap"]["command"][0]
+    partition_cap_value = int(
+        services["redpanda-partition-cap"]["environment"][
+            "REDPANDA_PARTITIONS_PER_SHARD"
+        ]
+    )
 
     assert (
         _extract_partition_cap_set_flag_value(redpanda_command)
         == STABILITY_TEST_TOPIC_PARTITIONS_PER_SHARD
     )
-    assert (
-        _extract_partition_cap_value(partition_cap_command)
-        == STABILITY_TEST_TOPIC_PARTITIONS_PER_SHARD
-    )
+    assert partition_cap_value == STABILITY_TEST_TOPIC_PARTITIONS_PER_SHARD
     assert (
         services["omninode-runtime"]["depends_on"]["redpanda-partition-cap"][
             "condition"
@@ -443,9 +467,14 @@ def test_stability_lane_runtime_services_preserve_image_runtime_contracts() -> N
 
     for service_name in RUNTIME_SERVICES:
         volumes = services[service_name]["volumes"]
-        assert "../contracts:/app/contracts:ro" not in volumes
-        assert all(":/app/contracts" not in volume for volume in volumes)
-        assert any(volume.endswith(":/app/skills:ro") for volume in volumes)
+        short_volumes = [volume for volume in volumes if isinstance(volume, str)]
+        mount_targets = [
+            volume["target"] for volume in volumes if isinstance(volume, dict)
+        ]
+        assert "../contracts:/app/contracts:ro" not in short_volumes
+        assert all(":/app/contracts" not in volume for volume in short_volumes)
+        assert all(not target.startswith("/app/contracts") for target in mount_targets)
+        assert any(volume.endswith(":/app/skills:ro") for volume in short_volumes)
 
 
 @pytest.mark.unit
@@ -610,3 +639,17 @@ def test_stability_lane_volumes_do_not_reuse_production_names() -> None:
         assert "stability-test" in concrete_name, volume_name
 
     assert len(concrete_names) == len(set(concrete_names))
+
+
+@pytest.mark.unit
+def test_stability_lane_main_carries_effects_environment_and_networks() -> None:
+    main = _load_overlay()["services"]["omninode-runtime"]
+    cred_home = "/home/${RUNTIME_USER_NAME:-omniinfra}"
+    assert main["environment"]["CODING_AGENT_CRED_HOME"] == cred_home
+    assert main["environment"]["ONEX_CODING_AGENT_WORKSPACE_ROOT"] == (
+        f"{cred_home}/agent-workspaces"
+    )
+    assert main["environment"]["OMNIBASE_INFRA_SAVINGS_KAFKA_BOOTSTRAP_SERVERS"] == (
+        "redpanda:9092"
+    )
+    assert set(main["networks"]) == {"omnibase-infra-network", "omnimemory-network"}

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).parent.parent.parent.parent
 COMPOSE_FILE = "docker/docker-compose.lakshman.yml"
@@ -46,10 +47,22 @@ COMPOSE_PROJECT = "omnibase-infra-lakshman"
 #: letting this module prove the lane renders. They are obvious non-secrets and
 #: are never written to disk.
 RENDER_ONLY_SECRETS = {
+    # OMN-20932: lane overlays are private; the mount refuses without this.
+    "ONEX_LANE_OVERLAY_DIR": "/nonexistent/onex-lane-overlays",
+    # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
+    "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
+    "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
     "POSTGRES_PASSWORD": "render-only-not-a-secret",
     "VALKEY_PASSWORD": "render-only-not-a-secret",
     "OMNINODE_RUNTIME_PASSWORD": "render-only-not-a-secret",
     "TENANT_PROJECTION_WRITER_PASSWORD": "render-only-not-a-secret",
+    "ROLE_OMNINODE_PASSWORD": "render-only-not-a-secret",
+    "ROLE_OMNIDASH_PASSWORD": "render-only-not-a-secret",
+    "TENANT_BOOTSTRAP_ADMIN_SECRET": "render-only-not-a-secret",
+    "ONEX_API_IMAGE": "render-only/onex-api:omn15359",
+    "ONEX_CLOUD_MIGRATE_IMAGE": "render-only/cloud-migrate:omn15359",
+    "STRIPE_API_KEY": "render-only-stripe-sentinel",
+    "STRIPE_WEBHOOK_SECRET": "render-only-stripe-sentinel",
 }
 
 #: Compose resolves a relative bind-mount source against the directory holding
@@ -70,6 +83,13 @@ EXPECTED_RENDERED_SERVICES = {
     "omninode-runtime",
     "runtime-effects",
     "projection-api",
+    "projection-delegation-writer",
+    "cloud-migration-files",
+    "cloud-migration",
+    "onex-api",
+    "projection-tenant-registry-writer",
+    # OMN-21587: build-only (scale 0), the infra half of the composed image.
+    "lakshman-infra-runtime-image",
 }
 #: Services that must never appear on this lane. ``keycloak`` and ``infisical``
 #: are the OMN-13581 cross-lane displacement risk (they carry no profile in the
@@ -99,6 +119,12 @@ EXPECTED_PUBLISHED_PORTS = {
     "omninode-runtime": {"58085"},
     "runtime-effects": {"58086"},
     "projection-api": {"53002"},
+    "projection-delegation-writer": set(),
+    "cloud-migration-files": set(),
+    "cloud-migration": set(),
+    "onex-api": set(),
+    "projection-tenant-registry-writer": set(),
+    "lakshman-infra-runtime-image": set(),
 }
 #: Ports belonging to the four lanes that predate this one. Publishing any of
 #: them here would displace a live lane on the shared .201 host (OMN-13581).
@@ -271,6 +297,8 @@ def test_lakshman_lane_render_is_isolated_from_every_other_lane() -> None:
         assert set(service.get("networks", {})) == {LAKSHMAN_NETWORK}, (
             f"service {name!r} is attached to a network other than the lane's own"
         )
+        if service.get("scale") == 0:
+            continue  # build-only, no container (OMN-21587)
         assert "lakshman" in service["container_name"], (
             f"service {name!r} renders container_name "
             f"{service['container_name']!r}, which does not name this lane and "
@@ -298,6 +326,9 @@ def test_lakshman_lane_render_carries_its_own_runtime_identity() -> None:
     assert services["projection-api"]["container_name"] == (
         "omnimarket-lakshman-projection-api"
     )
+    assert services["projection-delegation-writer"]["container_name"] == (
+        "omnimarket-lakshman-projection-delegation-writer"
+    )
 
     for service_name in ("omninode-runtime", "runtime-effects"):
         environment = services[service_name]["environment"]
@@ -324,6 +355,72 @@ def test_lakshman_lane_render_carries_its_own_runtime_identity() -> None:
     assert services["runtime-effects"]["environment"]["ONEX_GROUP_ID"] == (
         "onex-lakshman-runtime-effects"
     )
+
+
+#: OMN-21587: the services built on omnimarket's composed image. Since OMN-21279
+#: the infra image installs no omnimarket and sets no BIFROST_BASE_CONTRACT_PATH,
+#: so each of these failed to boot on it.
+COMPOSED_RUNTIME_SERVICES = frozenset(
+    {
+        "omninode-runtime",
+        "runtime-effects",
+        "projection-api",
+        "projection-delegation-writer",
+        "projection-tenant-registry-writer",
+    }
+)
+
+
+@pytest.mark.integration
+def test_lakshman_runtime_services_build_on_the_composed_market_image() -> None:
+    """The rendered build of every market workload is omnimarket's recipe on infra."""
+    services = _compose_config_json()["services"]
+    market_context = (REPO_ROOT / "workspace/sibling-repos/omnimarket").resolve()
+    for name in sorted(COMPOSED_RUNTIME_SERVICES):
+        build = services[name]["build"]
+        assert Path(build["context"]).resolve() == market_context, name
+        assert build["dockerfile"] == "Dockerfile.runtime", name
+        assert build["args"]["INFRA_RUNTIME_IMAGE"] == "infra-runtime", name
+        assert build["additional_contexts"]["infra-runtime"] == (
+            "service:lakshman-infra-runtime-image"
+        ), name
+    infra_build = services["lakshman-infra-runtime-image"]["build"]
+    assert Path(infra_build["context"]).resolve() == REPO_ROOT.resolve()
+    assert infra_build["dockerfile"] == "docker/Dockerfile.runtime"
+
+
+@pytest.mark.integration
+def test_lakshman_delegation_writer_is_lane_isolated() -> None:
+    """The AC3 writer must consume and project only inside the operator lane."""
+    writer = _compose_config_json()["services"]["projection-delegation-writer"]
+
+    assert writer["command"] == [
+        "python",
+        "-m",
+        "omnimarket.nodes.node_projection_delegation.handlers.handler_delegation",
+    ]
+    assert writer["environment"]["ONEX_ENVIRONMENT"] == "lakshman"
+    assert writer["environment"]["KAFKA_ENVIRONMENT"] == "lakshman"
+    assert writer["environment"]["KAFKA_BROKERS"] == "redpanda:9092"
+    assert writer["environment"]["KAFKA_BOOTSTRAP_SERVERS"] == "redpanda:9092"
+    assert writer["environment"]["KAFKA_CONSUMER_GROUP"] == (
+        "lakshman.omnimarket-projections.delegation-writer.consume.v1"
+    )
+    assert writer["environment"]["PROJECTION_RUNNER_HEALTH_PORT"] == "8199"
+    assert writer["environment"]["ONEX_TENANT_DB_URL"].startswith(
+        "postgresql://tenant_projection_writer:"
+    )
+    assert writer["environment"]["ONEX_TENANT_DB_URL"].endswith(
+        "@postgres:5432/omnidash_analytics"
+    )
+    assert set(writer["depends_on"]) == {"migration-gate", "postgres", "redpanda"}
+    assert writer["healthcheck"]["test"] == [
+        "CMD",
+        "curl",
+        "-sf",
+        "http://localhost:8199/ready",
+    ]
+    assert writer.get("ports", []) == []
 
 
 @pytest.mark.integration
@@ -385,6 +482,11 @@ def test_lakshman_lane_infrastructure_credentials_stay_fail_closed() -> None:
         "OMNINODE_RUNTIME_PASSWORD:?",
         "TENANT_PROJECTION_WRITER_PASSWORD:?",
         "OMNICLAUDE_SKILLS_DIR:?",
+        "ROLE_OMNINODE_PASSWORD:?",
+        "ROLE_OMNIDASH_PASSWORD:?",
+        "TENANT_BOOTSTRAP_ADMIN_SECRET:?",
+        "ONEX_API_IMAGE:?",
+        "ONEX_CLOUD_MIGRATE_IMAGE:?",
     ):
         assert required_ref in raw, (
             f"{required_ref!r} lost its fail-closed guard; the lane would boot "
@@ -428,3 +530,244 @@ def test_skills_mount_resolves_to_the_sibling_omnimarket_checkout() -> None:
         "Compose resolves a relative source against docker/, so a sibling "
         "checkout needs TWO levels up (../../omnimarket/...), not one."
     )
+
+
+@pytest.mark.integration
+def test_operator_tenant_path_blocks_false_ac3_provenance() -> None:
+    """OMN-15359 failure modes: missing cloud corpus, wrong DB principal,
+    cross-lane broker/consumer group, disabled outbox producer, or a bootstrap
+    API that starts before migration can all leave an apparently healthy lane
+    with no real tenant provenance. These assertions pin the rendered path;
+    the live AC3 receipt must still prove delivery and mapping end to end.
+    """
+    services = _compose_config_json()["services"]
+    migration = services["cloud-migration"]
+    api = services["onex-api"]
+    writer = services["projection-tenant-registry-writer"]
+
+    assert migration["environment"]["DB_USER"] == "role_omninode"
+    assert migration["environment"]["DB_NAME"] == "omninode_cloud"
+    assert migration["depends_on"]["forward-migration"]["condition"] == (
+        "service_completed_successfully"
+    )
+    assert migration["depends_on"]["cloud-migration-files"]["condition"] == (
+        "service_completed_successfully"
+    )
+    assert api["depends_on"]["cloud-migration"]["condition"] == (
+        "service_completed_successfully"
+    )
+    api_env = api["environment"]
+    assert api_env["OMNINODE_CLOUD_DB_URL"].startswith("postgresql://role_omninode:")
+    assert api_env["KAFKA_BOOTSTRAP_SERVERS"] == "redpanda:9092"
+    assert api_env["REDPANDA_ADMIN_URL"] == "http://redpanda:9644"
+    assert api_env["VALKEY_URL"].startswith("redis://:")
+    assert api_env["VALKEY_URL"].endswith("@valkey:6379")
+    assert api_env["BROKER_ACL_PROVIDER"] == "redpanda"
+    assert api_env["BROKER_QUOTA_PROVIDER"] == "deferred"
+    assert api_env["GATEWAY_P0B_PER_TENANT_CREDENTIALS"] == "disabled"
+    assert api_env["GATEWAY_BRIDGED_TENANT_SLUGS"] == ""
+    assert api_env["KEYCLOAK_ADMIN_CLIENT_SECRET"] == ""
+    assert (
+        api_env["TENANT_BOOTSTRAP_ADMIN_SECRET"]
+        == (RENDER_ONLY_SECRETS["TENANT_BOOTSTRAP_ADMIN_SECRET"])
+    )
+    assert api.get("ports", []) == []
+
+    writer_env = writer["environment"]
+    assert writer_env["KAFKA_BROKERS"] == "redpanda:9092"
+    assert writer_env["KAFKA_CONSUMER_GROUP"].startswith("lakshman.")
+    assert writer_env["OMNIMARKET_PROJECTION_RUNTIME_BINDING_OVERLAY"] == (
+        "/etc/onex/projection-runtime-binding.yaml"
+    )
+    assert writer_env["OMNINODE_INTERNAL_DB_URL"].startswith(
+        "postgresql://omninode_runtime:"
+    )
+    assert writer["depends_on"]["cloud-migration"]["condition"] == (
+        "service_completed_successfully"
+    )
+    assert writer.get("ports", []) == []
+
+
+@pytest.mark.integration
+def test_operator_registry_binding_cannot_join_the_dev_consumer_group() -> None:
+    """A duplicate group would split tenant events across two consumers."""
+    services = _compose_config_json()["services"]
+    writer = services["projection-tenant-registry-writer"]
+    mounts = writer.get("volumes", [])
+    overlay = next(
+        Path(mount["source"])
+        for mount in mounts
+        if mount["target"] == "/etc/onex/projection-runtime-binding.yaml"
+    )
+    text = overlay.read_text(encoding="utf-8")
+    assert "lakshman.omnimarket-projections.tenant-registry-writer.consume.v1" in text
+    assert "env:OMNINODE_INTERNAL_DB_URL" in text
+    assert "local.omnimarket-projections.tenant-registry-writer.consume.v1" not in text
+
+
+# OMN-20159: the /skill edge reaches node_projection_read_effect in
+# runtime-effects. That node reads through its OWN binding variable, apart from
+# the runtime binding variable, because the runtime binding also selects the
+# delegate-skill claim store and evidence store: a reader's login must never
+# become their write principal (omnimarket#3364). The failure modes below are
+# the ones the wiring can get wrong.
+_READ_BINDING_ENV = "OMNIMARKET_PROJECTION_READ_BINDING_OVERLAY"
+_READ_BINDING_TARGET = "/etc/onex/projection-read-binding.yaml"
+_RUNTIME_BINDING_ENV = "OMNIMARKET_PROJECTION_RUNTIME_BINDING_OVERLAY"
+_RUNTIME_BINDING_TARGET = "/etc/onex/projection-runtime-binding.yaml"
+
+
+def _mounts_at(service: dict[str, Any], target: str) -> list[dict[str, Any]]:
+    return [m for m in service.get("volumes", []) if m.get("target") == target]
+
+
+def _effects_read_binding_file() -> tuple[dict[str, Any], Path]:
+    effects = _compose_config_json()["services"]["runtime-effects"]
+    mounts = _mounts_at(effects, _READ_BINDING_TARGET)
+    assert len(mounts) == 1, f"expected one read-binding mount, got {mounts}"
+    return effects, Path(mounts[0]["source"])
+
+
+@pytest.mark.integration
+def test_runtime_effects_carries_the_projection_read_binding() -> None:
+    """The variable, the mount target and the file must agree, or every read is
+    refused ``projection_binding_unconfigured``. The file must name the database
+    the lane's projection API reads ``delegation_events`` from, or the two read
+    paths answer different rows for the same request.
+    """
+    effects, binding = _effects_read_binding_file()
+    assert effects["environment"][_READ_BINDING_ENV] == _READ_BINDING_TARGET
+    assert binding.name == "lakshman-runtime-read.yaml"
+    text = binding.read_text(encoding="utf-8")
+    assert "env:OMNIDASH_ANALYTICS_DB_URL" in text
+    assert "lakshman.omnimarket-projections.runtime-read.consume.v1" in text
+
+
+@pytest.mark.integration
+def test_read_binding_is_mounted_read_only() -> None:
+    effects, _ = _effects_read_binding_file()
+    (mount,) = _mounts_at(effects, _READ_BINDING_TARGET)
+    assert mount.get("type") == "bind"
+    assert mount.get("read_only") is True, (
+        "the read binding must be a read-only mount; a writable one lets a "
+        "compromised container rewrite its own database identity"
+    )
+
+
+@pytest.mark.integration
+def test_runtime_effects_has_no_runtime_binding_so_the_claim_store_stays_local() -> (
+    None
+):
+    """The runtime binding variable selects node_delegate_skill_orchestrator's
+    claim store and evidence store. Set on runtime-effects with the reader's
+    login, it moved the claim store onto a database the reader cannot write
+    (the dev lane's UndefinedTable on delegate_skill_command_claims, 2026-10-02,
+    Jonah's comment 9ae3af90 on OMN-20159). With only the read variable, both
+    stores resolve their container-local SQLite files.
+    """
+    effects = _compose_config_json()["services"]["runtime-effects"]
+    assert _RUNTIME_BINDING_ENV not in effects["environment"]
+    assert _mounts_at(effects, _RUNTIME_BINDING_TARGET) == []
+
+
+@pytest.mark.integration
+def test_only_runtime_effects_carries_the_read_binding() -> None:
+    """The main runtime and every writer keep their own shape: the read variable
+    is on runtime-effects alone, and the tenant-registry writer still carries
+    its runtime binding (its write principal)."""
+    services = _compose_config_json()["services"]
+    carriers = {
+        name
+        for name, service in services.items()
+        if _READ_BINDING_ENV in service.get("environment", {})
+        or _mounts_at(service, _READ_BINDING_TARGET)
+    }
+    assert carriers == {"runtime-effects"}
+    runtime = services["omninode-runtime"]
+    assert _RUNTIME_BINDING_ENV not in runtime.get("environment", {})
+    assert _mounts_at(runtime, _RUNTIME_BINDING_TARGET) == []
+    writer = services["projection-tenant-registry-writer"]
+    assert writer["environment"][_RUNTIME_BINDING_ENV] == _RUNTIME_BINDING_TARGET
+
+
+@pytest.mark.integration
+def test_read_binding_holds_a_secret_reference_never_a_value() -> None:
+    effects, binding = _effects_read_binding_file()
+    document = yaml.safe_load(binding.read_text(encoding="utf-8"))
+    assert document["database_url_secret_ref"] == "env:OMNIDASH_ANALYTICS_DB_URL"
+    assert "://" not in str(document["database_url_secret_ref"])
+    assert "://" not in effects["environment"][_READ_BINDING_ENV]
+
+
+@pytest.mark.integration
+def test_read_binding_consumer_group_is_unique_among_the_lane_bindings() -> None:
+    """A shared group would split one consumer's events across two services."""
+    services = _compose_config_json()["services"]
+    groups: dict[str, str] = {}
+    for name, service in services.items():
+        for target in (_READ_BINDING_TARGET, _RUNTIME_BINDING_TARGET):
+            for mount in _mounts_at(service, target):
+                group = yaml.safe_load(Path(mount["source"]).read_text("utf-8"))[
+                    "kafka_consumer_group"
+                ]
+                assert group not in groups, (
+                    f"{name} and {groups[group]} share consumer group {group}"
+                )
+                groups[group] = name
+    assert groups["lakshman.omnimarket-projections.runtime-read.consume.v1"] == (
+        "runtime-effects"
+    )
+
+
+@pytest.mark.integration
+def test_every_service_naming_the_lane_overlay_mounts_it() -> None:
+    """A service whose environment names BIFROST_LANE_OVERLAY_PATH must mount a file there.
+
+    The runtime entrypoint renders the Bifrost contract from that path before the
+    service starts, so a service that names it without mounting it exits
+    ONEX_CORE_041 "Bifrost lane overlay not found" on every boot. The delegation
+    writer did exactly that on a fresh bring-up of this lane (OMN-17427): it merges
+    the lane's runtime env and had no mount, while the two runtimes beside it did.
+    The mount must be a read-only bind of this lane's overlay file with
+    create_host_path false, so a missing file is refused instead of made a directory.
+    The rendered config omits a false create_host_path (``bind: {}``) and writes a
+    true one out, so an absent key reads as false.
+    """
+    services = _compose_config_json()["services"]
+    expected_source = (
+        f"{RENDER_ONLY_SECRETS['ONEX_LANE_OVERLAY_DIR']}/{COMPOSE_PROJECT}.bifrost.yaml"
+    )
+    carriers = {
+        name: config
+        for name, config in services.items()
+        if (config.get("environment") or {}).get("BIFROST_LANE_OVERLAY_PATH")
+    }
+    assert "projection-delegation-writer" in carriers
+    invalid_mounts: dict[str, list[dict[str, Any]]] = {}
+    for name, config in carriers.items():
+        target = config["environment"]["BIFROST_LANE_OVERLAY_PATH"]
+        mounts = _mounts_at(config, target)
+        if not (
+            len(mounts) == 1
+            and mounts[0].get("type") == "bind"
+            and mounts[0].get("source") == expected_source
+            and mounts[0].get("read_only") is True
+            and mounts[0].get("bind", {}).get("create_host_path", False) is False
+        ):
+            invalid_mounts[name] = mounts
+    assert not invalid_mounts, (
+        f"{invalid_mounts} name BIFROST_LANE_OVERLAY_PATH but lack exactly one "
+        "read-only bind of this lane's overlay file with create_host_path false; "
+        "add `- *lane-overlay-mount` to their volumes"
+    )
+
+
+# OMN-26472: the collaborator lane's cloud one-shot runs after the forward
+# migration runner finishes, so the runner must never run the tenant_api_keys
+# expiry seam there: its rendered forward-migration carries no gateway-lane
+# indicator.
+@pytest.mark.integration
+def test_lakshman_forward_migration_carries_no_gateway_lane_indicator() -> None:
+    services = _compose_config_json()["services"]
+    environment = services["forward-migration"].get("environment", {})
+    assert "ONEX_MIGRATION_GATEWAY_LANE" not in environment

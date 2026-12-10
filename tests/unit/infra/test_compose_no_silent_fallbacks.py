@@ -30,6 +30,20 @@ ALLOWED_EMPTY_DEFAULTS = {
     # The fail-closed `:?` form lives on the CONSUMER of the credential,
     # OMNINODE_INTERNAL_DB_URL in x-runtime-env.
     "OMNINODE_RUNTIME_PASSWORD",
+    # OMN-20999: the same empty-means-skip contract, on Infisical's own
+    # transactional mail. Infisical reads a blank SMTP_HOST as "email not
+    # configured" and starts normally, so an unset lane must get mail OFF rather
+    # than wedge at compose render -- `onex up core` on a developer machine has no
+    # sender and wants none. These four carry no safe real default either: a host,
+    # a username, a password and a from-address are per-deployment facts, so
+    # `${VAR:-value}` has no value to give. The fail-loud `:?` form belongs on a
+    # consumer that genuinely cannot work without mail; the Infisical service can.
+    # SMTP_PORT, SMTP_FROM_NAME and SMTP_REQUIRE_TLS are NOT here because they do
+    # have real defaults (587, OmniNode, true) and so never take the banned form.
+    "INFISICAL_SMTP_HOST",
+    "INFISICAL_SMTP_USERNAME",
+    "INFISICAL_SMTP_PASSWORD",
+    "INFISICAL_SMTP_FROM_ADDRESS",
     # OMN-15425: the TENANT-domain half of the identical split, on the identical
     # contract as OMNINODE_RUNTIME_PASSWORD directly above — same postgres
     # first-startup seam (000_create_multiple_databases.sh LOGIN_ONLY_ROLE_MAP),
@@ -48,6 +62,14 @@ ALLOWED_EMPTY_DEFAULTS = {
     # behaviour lives where the check is: an unprovisioned role makes the
     # canary report `skipped_not_configured` against link 2, which is RED.
     "CHAIN_CANARY_READER_PASSWORD",
+    # OMN-26151: the fourth LOGIN_ONLY_ROLE_MAP member, gateway_runtime. Empty-means-skip on
+    # the minting services for the reason above; the fail-closed `:?` lives on the consumer,
+    # GATEWAY_DATABASE_DSN in the dev and stability overlays.
+    "GATEWAY_RUNTIME_PASSWORD",
+    # OMN-26151: the resolver-env anchor requires every env secret ref to be passed through
+    # x-runtime-env, and the shared base cannot carry the fail-closed `:?` (every lane layers
+    # it). The fail-closed value is set by the dev and stability overlays.
+    "GATEWAY_DATABASE_DSN",
     # OMN-4316: OMNIMEMORY_* vars are intentionally opt-in (empty = disabled)
     "OMNIMEMORY_ENABLED",
     "OMNIMEMORY_MEMGRAPH_HOST",
@@ -93,6 +115,51 @@ ALLOWED_EMPTY_DEFAULTS = {
     # loudly at the effect boundary; neither substitutes a default.
     "SLACK_BOT_TOKEN",
     "SLACK_CHANNEL_ID",
+    # OMN-20089: unprovisioned lanes can render, like Slack above. The
+    # evaluator resolves these refs with required=True and refuses missing
+    # credentials at the effect boundary instead of silently disabling.
+    "DHARMA_API_KEY",
+    "DHARMA_ORG_ID",
+    # OMN-17398: the free OpenRouter rung's key. Present in the lane host's
+    # `.env` on .201 (copied from the secret store's /lab-provider-keys) and
+    # absent on lanes that do not route to OpenRouter, so a `:?` form would
+    # wedge their compose render. Empty is NOT a silent disable: the routing
+    # report shows `llm.openrouter.api_key` as unresolved and the inference
+    # effect's resolver raises on it; nothing substitutes a default.
+    "OPENROUTER_API_KEY",
+    # OMN-22650: the TypeSafe Jev typed-decision rung's key, seeded in the secret
+    # store at /shared/env/LLM_TYPESAFE_API_KEY for the dev lane only. Lanes that
+    # do not route to the rung must still render. Empty is NOT a silent disable:
+    # the provider-rung canary reads the ref as UNRESOLVED and the typed-decision
+    # effect refuses with CREDENTIAL_NOT_REGISTERED; nothing substitutes a default.
+    "LLM_TYPESAFE_API_KEY",
+    # OMN-26473: the runtime policy's dev resolver maps tenant_identity.database.dsn
+    # to this variable, and tests/ci/test_runtime_env_anchor.py requires every
+    # env-sourced mapping variable to appear in x-runtime-env. The credentialed,
+    # fail-closed `:?` value is declared once in the dev-lane overlay, on the
+    # services that provision tenants; every other lane must still render with it
+    # unset. Empty is NOT a silent disable: the ref stays unresolved and the
+    # tenant provision effect refuses at its boundary; nothing substitutes a default.
+    "TENANT_IDENTITY_DATABASE_DSN",
+    # OMN-19492 / OMN-14375: the onexbot-pr-reader App webhook's HMAC secret,
+    # on the identical contract as the OnexBot App identity above -- minted
+    # onto a specific runtime host by the operator, so every other lane must
+    # render and run without it. Empty is NOT "silently disabled": the
+    # consumer, omnimarket's node_github_webhook_ingress_effect handler, resolves it
+    # through SecretResolver.get_secret_async(required=False) and treats an
+    # absent or empty value as "no webhook secret configured", refusing
+    # (dead-lettering) every delivery rather than substituting a default. A
+    # `:?` form would wedge compose render on every lane that does not run
+    # the webhook door.
+    "GITHUB_WEBHOOK_SECRET",
+    # OMN-20173: the GLM route refs are optional. The Coding Plan entitlement
+    # covers Claude Code only, so no lane may default to it; a system caller
+    # supplies a separately entitled endpoint explicitly. Empty is NOT a silent
+    # disable: the routing report shows the GLM refs as unresolved and the
+    # inference effect's resolver raises on them; nothing substitutes a default.
+    "LLM_GLM_URL",
+    "LLM_GLM_MODEL_NAME",
+    "LLM_GLM_API_KEY",
 }
 
 

@@ -30,6 +30,11 @@ COMPOSE_PROJECT = "omnibase-infra-dogfood"
 #: These live only in the test. They exercise compose interpolation without
 #: putting an operator value in a tracked configuration example.
 RENDER_ONLY_SECRETS = {
+    # OMN-20932: lane overlays are private; the mount refuses without this.
+    "ONEX_LANE_OVERLAY_DIR": "/nonexistent/onex-lane-overlays",
+    # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
+    "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
+    "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
     "POSTGRES_PASSWORD": "render-only-not-a-secret",
     "VALKEY_PASSWORD": "render-only-not-a-secret",
     "OMNINODE_RUNTIME_PASSWORD": "render-only-not-a-secret",
@@ -56,6 +61,8 @@ EXPECTED_RENDERED_SERVICES = {
     "omninode-runtime",
     "runtime-effects",
     "projection-api",
+    "dogfood-delegation-fault-429",
+    "dogfood-delegation-fault-503",
 }
 #: Services that must never appear on this lane. ``keycloak`` and ``infisical``
 #: are the OMN-13581 cross-lane displacement risk (they carry no profile in the
@@ -85,6 +92,8 @@ EXPECTED_PUBLISHED_PORTS = {
     "omninode-runtime": {"49085"},
     "runtime-effects": {"49086"},
     "projection-api": {"49302"},
+    "dogfood-delegation-fault-429": set(),
+    "dogfood-delegation-fault-503": set(),
 }
 
 #: Ports belonging to the four lanes that predate this one. Publishing any of

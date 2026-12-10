@@ -19,7 +19,7 @@ lane's data volumes for at least eight consecutive nights. The collision was
 invisible at review time. It is not invisible to a test.
 
 NOTHING ABOUT LANE IDENTITY IS HARDCODED HERE. Every protected name is derived
-from `deploy/lane-census/lane-manifest.yaml` and the lane compose files it
+from the lab's lane manifest (private config, OMN-20934) and the lane compose files it
 names, so a lane added later is covered without editing this file -- the same
 construction `test_e2e_compose_lane_isolation.py` uses, and for the same reason.
 
@@ -38,6 +38,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.helpers.lane_census_fixtures import LAB_MANIFEST
+
 pytestmark = [pytest.mark.unit]
 
 #: `${VAR:-default}` -> `default`, and a bare `${VAR}` -> nothing (it binds an
@@ -47,7 +49,7 @@ _BARE_VAR = re.compile(r"\$\{[^}]*\}")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CI_BUS_COMPOSE = REPO_ROOT / "docker" / "docker-compose.ci-bus.yml"
-LANE_MANIFEST = REPO_ROOT / "deploy" / "lane-census" / "lane-manifest.yaml"
+LANE_MANIFEST = LAB_MANIFEST  # OMN-20934: private config
 
 #: The manifest entry this file is about. It is a lane entry for census
 #: purposes only -- it runs no runtime -- so it must be excluded from the set of
@@ -173,6 +175,7 @@ def test_ci_bus_declares_its_own_compose_project(ci_bus: dict[str, Any]) -> None
     )
 
 
+@pytest.mark.lab_overlay
 def test_ci_bus_project_is_not_any_lane_project(
     ci_bus: dict[str, Any], lane_manifest: dict[str, Any]
 ) -> None:
@@ -187,6 +190,7 @@ def test_ci_bus_project_is_not_any_lane_project(
     )
 
 
+@pytest.mark.lab_overlay
 def test_ci_bus_network_is_not_any_lane_network(
     ci_bus: dict[str, Any], lane_manifest: dict[str, Any]
 ) -> None:
@@ -210,6 +214,7 @@ def test_ci_bus_network_is_not_any_lane_network(
     )
 
 
+@pytest.mark.lab_overlay
 def test_ci_bus_volume_is_named_and_distinct(
     ci_bus: dict[str, Any], lane_manifest: dict[str, Any]
 ) -> None:
@@ -244,6 +249,7 @@ def test_ci_bus_volume_is_named_and_distinct(
     )
 
 
+@pytest.mark.lab_overlay
 def test_ci_bus_container_names_are_distinct_from_every_lane(
     ci_bus: dict[str, Any], lane_manifest: dict[str, Any]
 ) -> None:
@@ -307,6 +313,7 @@ def test_ci_bus_publishes_no_port_any_lane_publishes(ci_bus: dict[str, Any]) -> 
     )
 
 
+@pytest.mark.lab_overlay
 def test_ci_bus_is_declared_in_the_lane_census(lane_manifest: dict[str, Any]) -> None:
     """A running-but-undeclared container is the dangerous direction.
 
@@ -316,8 +323,8 @@ def test_ci_bus_is_declared_in_the_lane_census(lane_manifest: dict[str, Any]) ->
     """
     lanes = lane_manifest.get("lanes") or {}
     assert CI_BUS_LANE_KEY in lanes, (
-        "the CI-bus project must be declared in deploy/lane-census/"
-        "lane-manifest.yaml, or the census cannot see it and a container that "
+        "the CI bus project must be declared in the lab's lane manifest "
+        "(config/lab/lane-census), or the census cannot see it and a container that "
         "is running is invisible."
     )
     spec = lanes[CI_BUS_LANE_KEY]
@@ -354,6 +361,8 @@ def test_ci_bus_requires_its_advertise_host_and_credentials(
         "CI_BUS_REDPANDA_ADVERTISE_HOST:?",
         "CI_BUS_KAFKA_SASL_USERNAME:?",
         "CI_BUS_KAFKA_SASL_PASSWORD:?",
+        "CI_BUS_LABWORK_SASL_USERNAME:?",
+        "CI_BUS_LABWORK_SASL_PASSWORD:?",
     ):
         assert required in raw, (
             f"{required[:-2]} must use the `:?` required form. A `:-` default "
@@ -364,6 +373,8 @@ def test_ci_bus_requires_its_advertise_host_and_credentials(
         "CI_BUS_REDPANDA_ADVERTISE_HOST:-",
         "CI_BUS_KAFKA_SASL_USERNAME:-",
         "CI_BUS_KAFKA_SASL_PASSWORD:-",
+        "CI_BUS_LABWORK_SASL_USERNAME:-",
+        "CI_BUS_LABWORK_SASL_PASSWORD:-",
     ):
         assert forbidden not in raw, (
             f"{forbidden[:-2]} must never carry a `:-` default."
@@ -385,9 +396,14 @@ def test_ci_bus_topics_are_exactly_the_ci_bus_set(ci_bus: dict[str, Any]) -> Non
     The gate is therefore replaced rather than excused: an edit to that list is a
     red test here. The exclusion without this assertion would be a hole.
 
-    THE FIVE NAMES. Four are the topics the thin CI publishers write to; the fifth
+    THE FIVE CI NAMES. Four are the topics the thin CI publishers write to; the fifth
     is consumed by the rebuild trigger when it waits for a rebuild, so it rides the
-    same broker and is provisioned with them.
+    same broker and is provisioned with them. Eleven lab-work bus topics cover
+    lab-work units, host capacity, focused test runs and push validation (OMN-20213),
+    and two more carry merge events and each host's canonical-clone refresh receipt
+    (OMN-20496). OMN-20604 adds the lab job supervisor's submitted command topic,
+    and OMN-20682 adds the operator-host PR watcher's four topics, for eighteen
+    lab topics in total.
     """
     expected = {
         "onex.cmd.omnimarket.occ-autobind.v1",  # onex-topic-allow: OMN-18691 CI-bus provisioning set
@@ -395,10 +411,29 @@ def test_ci_bus_topics_are_exactly_the_ci_bus_set(ci_bus: dict[str, Any]) -> Non
         "onex.evt.github.pr-merged.v1",  # onex-topic-allow: OMN-18691
         "onex.cmd.omnimarket.redeploy-start.v1",  # onex-topic-allow: OMN-18691
         "onex.evt.deploy.rebuild-completed.v1",  # onex-topic-allow: OMN-18691
+        "onex.cmd.omnimarket.lab-work-unit-requested.v1",  # onex-topic-allow: OMN-20213
+        "onex.evt.omnimarket.lab-work-unit-completed.v1",  # onex-topic-allow: OMN-20213
+        "onex.evt.omnimarket.lab-work-unit-failed.v1",  # onex-topic-allow: OMN-20213
+        "onex.evt.omnimarket.lab-host-capacity-advertised.v1",  # onex-topic-allow: OMN-20213
+        "onex.cmd.omnimarket.focused-test-run-requested.v1",  # onex-topic-allow: OMN-20213
+        "onex.evt.omnimarket.focused-test-run-completed.v1",  # onex-topic-allow: OMN-20213
+        "onex.evt.omnimarket.focused-test-run-failed.v1",  # onex-topic-allow: OMN-20213
+        "onex.cmd.omnimarket.push-validation-requested.v1",  # onex-topic-allow: OMN-20213
+        "onex.evt.omnimarket.push-validation-completed.v1",  # onex-topic-allow: OMN-20213
+        "onex.evt.omnimarket.push-validation-failed.v1",  # onex-topic-allow: OMN-20213
+        "onex.dlq.omnimarket.push-validation.v1",  # onex-topic-allow: OMN-20213
+        "onex.evt.omnimarket.repo-merged.v1",  # onex-topic-allow: OMN-20496
+        "onex.evt.omnimarket.canonical-clone-refreshed.v1",  # onex-topic-allow: OMN-20496
+        "onex.cmd.omnimarket.lab-job-submitted.v1",  # onex-topic-allow: OMN-20604
+        "onex.cmd.omnibase_internal.pr-watcher-tick-requested.v1",  # onex-topic-allow: OMN-20682
+        "onex.evt.omnibase_internal.pr-watcher-tick-completed.v1",  # onex-topic-allow: OMN-20682
+        "onex.evt.omnibase_internal.pr-watcher-tick-failed.v1",  # onex-topic-allow: OMN-20682
+        "onex.evt.omnimarket.pr-state-observed.v1",  # onex-topic-allow: OMN-20682
+        "onex.evt.omnimarket.dev-merge-redeploy-receipt.v1",  # onex-topic-allow: OMN-22555
     }
 
     raw = CI_BUS_COMPOSE.read_text(encoding="utf-8")
-    found = set(re.findall(r"onex\.[a-z]+\.[a-z0-9.-]+\.v\d+", raw))
+    found = set(re.findall(r"onex\.[a-z]+\.[a-z0-9._-]+\.v\d+", raw))
     assert found == expected, (
         "the CI-bus bring-up one-shot provisions a different topic set than this "
         f"test pins: compose-only={sorted(found - expected)}, "
@@ -409,14 +444,130 @@ def test_ci_bus_topics_are_exactly_the_ci_bus_set(ci_bus: dict[str, Any]) -> Non
     )
 
     # Cross-check the one name this repo owns a canonical constant for. The other
-    # four are declared in omnimarket's topic registry, which this repo does not
-    # import -- stated rather than left as an apparent omission.
+    # twenty-two are declared in omnimarket's and omnibase_internal's topic
+    # registries, which this repo does not import -- stated rather than left as
+    # an apparent omission.
     from omnibase_infra.topics.platform_topic_suffixes import SUFFIX_GITHUB_PR_MERGED
 
     assert SUFFIX_GITHUB_PR_MERGED in expected, (
         "the canonical pr-merged topic constant no longer matches the name the "
         "CI-bus one-shot creates. The registry moved and this file did not."
     )
+
+
+def test_ci_bus_labwork_principal_is_scoped_not_superuser(
+    ci_bus: dict[str, Any],
+) -> None:
+    """OMN-20213: the second login is scoped, never the superuser.
+
+    The consent row puts superuser-on-laptops and hand-typed users out of scope.
+    A declared one-shot must grant only provisioned lab topics and prefixed
+    consumer groups after the publisher's SASL flip completes.
+    """
+    services = ci_bus.get("services") or {}
+    assert "ci-bus-labwork-user" in services
+    service = services["ci-bus-labwork-user"]
+    command = "\n".join(service["command"])
+    for wildcard in ("--topic '*'", '--topic "*"', r"--topic \*"):
+        assert wildcard not in command
+    assert "cluster config set superusers" not in command
+    assert "--resource-pattern-type prefixed" in command
+    # The CI topic is checked only by the refusal branch, never granted.
+    ci_topic = "onex.evt.github.pr-merged.v1"  # onex-topic-allow: OMN-20213
+    assert command.count(ci_topic) == 1
+    assert re.search(
+        r"if [^\n]*grep -qx onex\.evt\.github\.pr-merged\.v1; then\n"
+        r"[^\n]*\n\s*exit 1\n\s*fi",
+        command,
+    )
+    assert service["depends_on"]["ci-bus-sasl-enable"] == {
+        "condition": "service_completed_successfully"
+    }
+    lab_topics = re.search(r'LAB_TOPICS="([^"]+)"', command)
+    assert lab_topics is not None, "the lab-work ACL grant set must be explicit"
+    granted = lab_topics.group(1).split()
+    assert len(granted) == 18
+    # OMN-22555: the redeploy node's receipt topic is granted by its own variable, same loop.
+    redeploy_granted = re.search(r'REDEPLOY_TOPICS="([^"]+)"', command)
+    assert redeploy_granted is not None
+    assert (
+        redeploy_granted.group(1).split()
+        == [
+            "onex.evt.omnimarket.dev-merge-redeploy-receipt.v1"  # onex-topic-allow: OMN-22555
+        ]
+    )
+    assert "for t in $$LAB_TOPICS $$REDEPLOY_TOPICS; do" in command
+    assert '--resource-pattern-type literal --topic "$$t"' in command
+    topics_command = "\n".join(services["ci-bus-topics"]["command"])
+    declared = set(re.findall(r"onex\.[a-z]+\.[a-z0-9._-]+\.v\d+", topics_command))
+    assert set(granted) <= declared, "every lab-work grant must name a declared topic"
+    # Include any separately added literal grant, not just the LAB_TOPICS loop.
+    referenced = set(re.findall(r"onex\.[a-z]+\.[a-z0-9._-]+\.v\d+", command))
+    assert referenced <= declared, "lab-work ACLs and controls must use declared topics"
+
+
+def test_ci_bus_labwork_grants_the_pr_watcher_group_and_counts_match(
+    ci_bus: dict[str, Any],
+) -> None:
+    """OMN-20682: the PR watcher serve process subscribes with the contract group_id
+    onex.omnibase_internal.node_pr_watcher_effect, which EventBusKafka suffixes
+    with .__t.<topic>, so the lab-work login needs that prefix; the readback echoes
+    must state the real counts.
+    """
+    services = ci_bus.get("services") or {}
+    command = "\n".join(services["ci-bus-labwork-user"]["command"])
+    topics_command = "\n".join(services["ci-bus-topics"]["command"])
+    prefixes = re.search(r'GROUP_PREFIXES="([^"]+)"', command)
+    assert prefixes is not None
+    assert "onex.omnibase_internal.node_pr_watcher_effect." in prefixes.group(1).split()
+    # OMN-22555: the dev-merge redeploy node's group is derive_service_group_id(node, service="omnimarket").
+    node_prefixes = re.search(r'NODE_GROUP_PREFIXES="([^"]+)"', command)
+    assert node_prefixes is not None
+    assert node_prefixes.group(1).split() == [
+        "local.omnimarket.node_dev_merge_redeploy_trigger_effect.consume.v1"
+    ]
+    assert "for g in $$GROUP_PREFIXES $$NODE_GROUP_PREFIXES; do" in command
+
+    words = {18: "eighteen", 24: "twenty-four"}
+    lab_topics = re.search(r'LAB_TOPICS="([^"]+)"', command)
+    assert lab_topics is not None
+    granted = lab_topics.group(1).split()
+    assert f"ACL readback confirms all {words[len(granted)]} pool topics" in command
+
+    ci_topics = re.search(r'CI_TOPICS="([^"]+)"', topics_command)
+    lab = re.search(r'LAB_TOPICS="([^"]+)"', topics_command)
+    assert ci_topics is not None
+    assert lab is not None
+    redeploy = re.search(r'REDEPLOY_TOPICS="([^"]+)"', topics_command)
+    assert redeploy is not None
+    total = (
+        len(ci_topics.group(1).split())
+        + len(lab.group(1).split())
+        + len(redeploy.group(1).split())
+    )
+    assert total == 24
+    assert f"readback confirms all {words[total]} topics exist" in topics_command
+
+
+def test_ci_bus_topics_one_shot_authenticates_once_sasl_is_on(
+    ci_bus: dict[str, Any],
+) -> None:
+    """OMN-20213: re-apply must not deadlock topics behind the SASL flip.
+
+    Once enable_sasl is true, unauthenticated topic provisioning fails and the
+    dependent ci-bus-sasl-enable cannot run. Read state over the ungated admin
+    API and authenticate as the publisher before touching the Kafka listener.
+    """
+    command = "\n".join(ci_bus["services"]["ci-bus-topics"]["command"])
+    assert 'ADMIN="-X admin.hosts=redpanda:9644"' in command
+    assert "cluster config get enable_sasl $$ADMIN" in command
+    assert 'if [ "$$SASL_ENABLED" = true ]; then' in command
+    # The publisher principal reaches rpk through RPK_* in the environment, never a -X
+    # flag: argv is readable by every user on the host (OMN-17427).
+    assert 'export RPK_USER="$$CI_BUS_KAFKA_SASL_USERNAME"' in command
+    assert 'RPK_PASS="$$CI_BUS_KAFKA_SASL_PASSWORD"' in command
+    assert "RPK_SASL_MECHANISM=SCRAM-SHA-256" in command
+    assert "-X pass" not in command
 
 
 def test_ci_bus_topics_are_created_explicitly_not_auto(

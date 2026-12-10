@@ -16,8 +16,8 @@ before dispatch, this refused the lane after it.
 WHY DEFAULTED RATHER THAN REQUIRED. A new argument lands consumer-first or is
 excluded when unset. Requiring it of a caller that does not yet pass it makes
 the failure the caller's, and here the caller is a different repository on a
-different release cadence. The defaults are the contract budget, so a caller
-that does pass them is unaffected.
+different release cadence. An unset budget resolves to the task class's
+declared budget (OMN-21604), so a caller that does pass them is unaffected.
 
 THIS EXACT SHAPE HAS HAPPENED BEFORE ON THIS SIGNATURE. The OMN-18321 comment
 in the protocol records a kwarg added on one side alone, a TypeError on the
@@ -34,10 +34,7 @@ import inspect
 
 import pytest
 
-from omnibase_infra.cli.task_class_selection import DEFAULT_EXECUTION_BUDGET
 from omnibase_infra.runtime.protocols.protocol_delegation_dispatch_port import (
-    DEFAULT_EXECUTION_TIMEOUT_SECONDS,
-    DEFAULT_TERMINAL_DELIVERY_MARGIN_SECONDS,
     ProtocolDelegationDispatchPort,
 )
 from omnibase_infra.runtime.service_delegation_dispatch_port import (
@@ -108,25 +105,23 @@ class TestTheBudgetArgumentsAreOptional:
         assert bound.arguments["terminal_delivery_margin_seconds"] == 7
 
 
-class TestTheDefaultsAgreeWithTheContractDefault:
-    """One budget, two layers, no import between them.
+class TestTheDefaultsAgree:
+    """The port and its protocol declare one default, and it is "unset".
 
-    The runtime layer does not depend on the CLI layer, so these constants are
-    duplicated deliberately rather than shared. Duplicated constants drift;
-    this is the test that makes the drift loud instead of silent.
+    No number lives in either signature (OMN-21604): an unset budget resolves
+    to the task class's declared budget, contract or site overlay. What is left
+    to pin is that both signatures default to unset and cannot disagree.
     """
 
-    def test_the_timeout_matches(self) -> None:
-        assert (
-            DEFAULT_EXECUTION_BUDGET.task_class_timeout_ceiling_seconds
-            == DEFAULT_EXECUTION_TIMEOUT_SECONDS
-        )
-
-    def test_the_margin_matches(self) -> None:
-        assert (
-            DEFAULT_EXECUTION_BUDGET.terminal_delivery_margin_seconds
-            == DEFAULT_TERMINAL_DELIVERY_MARGIN_SECONDS
-        )
+    def test_both_default_to_unset(self) -> None:
+        """A numeric default would put a second budget source back in the port."""
+        for dispatch in (
+            RuntimeDelegationDispatchPort.dispatch,
+            ProtocolDelegationDispatchPort.dispatch,
+        ):
+            parameters = inspect.signature(dispatch).parameters
+            for name in _BUDGET_KWARGS:
+                assert parameters[name].default is None, name
 
     def test_the_port_and_the_protocol_agree(self) -> None:
         """A default on one and a different default on the other is worse than none."""

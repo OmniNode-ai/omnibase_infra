@@ -23,13 +23,18 @@ compose test knows nothing about the inventory.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 import yaml
 
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
+)
+from omnibase_infra.observability.runner_health.model_runner_fleet_host import (
+    ModelRunnerFleetHost,
 )
 
 REPO_ROOT = Path(__file__).parents[3]
@@ -42,14 +47,47 @@ PRIMARY_COMPOSE = REPO_ROOT / "docker" / "docker-compose.runners.yml"
 GITHUB_ARCH_LABEL = {"amd64": "x64", "arm64": "arm64"}
 
 
-def _compose_for(prefix: str) -> Path:
-    if prefix == load_runner_fleet_config(FLEET_CONFIG).runner_name_prefix:
+def _compose_for(prefix: str, *, on_primary: bool = False) -> Path:
+    # OMN-19895: a pool on the primary host lives in the primary compose file;
+    # a pool anywhere else brings its own file named for its prefix, the same
+    # rule deploy-runners.sh --host/--pool resolves.
+    if (
+        on_primary
+        or prefix == load_runner_fleet_config(FLEET_CONFIG).runner_name_prefix
+    ):
         return PRIMARY_COMPOSE
     return REPO_ROOT / "docker" / f"docker-compose.runners-{prefix}.yml"
 
 
-def _services(path: Path) -> dict[str, dict]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))["services"]
+def _declared_units() -> Iterator[tuple[ModelRunnerFleetHost, str, int, Path]]:
+    """(host, prefix, expected_count, compose) for every host row and pool."""
+    config = load_runner_fleet_config(FLEET_CONFIG)
+    for host in config.hosts:
+        on_primary = host.host == config.runner_host
+        # OMN-19998: a row may declare its compose file and service prefix.
+        compose = (
+            REPO_ROOT / "docker" / host.compose_file
+            if host.compose_file
+            else _compose_for(host.runner_name_prefix)
+        )
+        yield (
+            host,
+            host.compose_service_prefix or host.runner_name_prefix,
+            host.expected_count,
+            compose,
+        )
+        for pool in host.pools:
+            yield (
+                host,
+                pool.runner_name_prefix,
+                pool.expected_count,
+                _compose_for(pool.runner_name_prefix, on_primary=on_primary),
+            )
+
+
+def _services(path: Path) -> dict[str, dict[str, Any]]:
+    loaded = cast("dict[str, Any]", yaml.safe_load(path.read_text(encoding="utf-8")))
+    return cast("dict[str, dict[str, Any]]", loaded["services"])
 
 
 @pytest.mark.integration
@@ -57,21 +95,20 @@ def test_every_declared_host_has_a_compose_file_defining_its_services() -> None:
     config = load_runner_fleet_config(FLEET_CONFIG)
     assert config.hosts, "the inventory must declare at least the primary host"
 
-    for host in config.hosts:
-        compose = _compose_for(host.runner_name_prefix)
+    for host, prefix, expected_count, compose in _declared_units():
         assert compose.is_file(), (
-            f"host {host.host} declares prefix {host.runner_name_prefix!r} but "
+            f"host {host.host} declares prefix {prefix!r} but "
             f"{compose.relative_to(REPO_ROOT)} does not exist"
         )
         named = [
             name
             for name in _services(compose)
-            if re.fullmatch(rf"{re.escape(host.runner_name_prefix)}-\d+", name)
+            if re.fullmatch(rf"{re.escape(prefix)}-\d+", name)
         ]
-        assert len(named) >= host.expected_count, (
-            f"host {host.host} declares expected_count={host.expected_count} but "
-            f"{compose.relative_to(REPO_ROOT)} defines only {len(named)} service(s) "
-            f"matching {host.runner_name_prefix}-<N>: {sorted(named)}"
+        assert len(named) >= expected_count, (
+            f"host {host.host} declares expected_count={expected_count} for "
+            f"{prefix} but {compose.relative_to(REPO_ROOT)} defines only "
+            f"{len(named)} service(s) matching {prefix}-<N>: {sorted(named)}"
         )
 
 
@@ -83,12 +120,9 @@ def test_every_runner_registers_the_architecture_label_of_its_host() -> None:
     one: missing means a job cannot be pinned, wrong means it is pinned to the
     other architecture and the job is placed where it will not work.
     """
-    config = load_runner_fleet_config(FLEET_CONFIG)
-
-    for host in config.hosts:
-        compose = _compose_for(host.runner_name_prefix)
+    for host, prefix, _count, compose in _declared_units():
         for name, definition in _services(compose).items():
-            if not re.fullmatch(rf"{re.escape(host.runner_name_prefix)}-\d+", name):
+            if not re.fullmatch(rf"{re.escape(prefix)}-\d+", name):
                 continue
             labels = str(definition.get("environment", {}).get("RUNNER_LABELS", ""))
             if not labels:
@@ -142,28 +176,36 @@ PROOF_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "arm64-verify-runner-proo
 def test_every_arm64_verify_host_has_a_leg_in_the_proof_workflow() -> None:
     """A declared arm64 verify host must be proven individually, not as a class.
 
-    The proof job pins the class label AND a host label, one matrix leg per
-    host. Without the host label a single leg would be satisfied by whichever
-    arm64 host happened to be idle, so a second host could sit broken behind a
-    green check indefinitely -- undocumented-but-running in its other
-    direction, and the reading would be worse than no check because it names a
-    host it did not touch.
-
-    This asserts the correspondence rather than leaving it to be remembered
-    when the next host is added.
+    Since OMN-19894 the legs are data (ARM64_VERIFY_PROOF_LEGS_JSON), not a
+    literal host matrix, and the workflow's legs job holds them to the inventory
+    at run time through
+    .github/actions/resolve-arm64-proof-legs. This asserts the wiring, and that the
+    script's reading of the inventory is the compose files' own.
     """
+    import importlib.util
+
+    action = REPO_ROOT / ".github" / "actions" / "resolve-arm64-proof-legs"
+    spec = importlib.util.spec_from_file_location(
+        "resolve_arm64_proof_legs", action / "resolve_arm64_proof_legs.py"
+    )
+    assert spec is not None and spec.loader is not None
+    resolver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(resolver)
+
     config = load_runner_fleet_config(FLEET_CONFIG)
     workflow = yaml.safe_load(PROOF_WORKFLOW.read_text(encoding="utf-8"))
-    legs = set(workflow["jobs"]["arm64-verify-proof"]["strategy"]["matrix"]["host"])
+    jobs = workflow["jobs"]
+    # OMN-26942: the per-host execution job is gone (a public repository's job
+    # on the lab arm64 verify pool is refused by the public runner placement
+    # check). The legs job, on a hosted label, is what holds the legs variable to
+    # the inventory, so no job here may run on a lab runner label.
+    assert "arm64-verify-proof" not in jobs
+    assert jobs["legs"]["runs-on"] == "ubuntu-latest"
+    step = next(step for step in jobs["legs"]["steps"] if step.get("id") == "legs")
+    assert step["uses"] == "./.github/actions/resolve-arm64-proof-legs"
+    assert step["with"] == {"legs-json": "${{ vars.ARM64_VERIFY_PROOF_LEGS_JSON }}"}
 
-    declared = {
-        f"host-{host.host.split('.')[0].split('-')[-1]}"
-        for host in config.hosts
-        if host.arch.value == "arm64" and "verify" in host.classes
-    }
-    assert declared, "the inventory declares no arm64 verify host"
-
-    compose_labels = set()
+    compose_labels: set[str] = set()
     for host in config.hosts:
         if host.arch.value != "arm64" or "verify" not in host.classes:
             continue
@@ -173,15 +215,5 @@ def test_every_arm64_verify_host_has_a_leg_in_the_proof_workflow() -> None:
                 definition.get("environment", {}).get("RUNNER_LABELS", "")
             ).split(",")
             compose_labels.update(x for x in labels if x.startswith("host-"))
-
-    missing = compose_labels - legs
-    assert not missing, (
-        f"{sorted(missing)} name arm64 verify hosts whose runners register that "
-        f"label, but .github/workflows/arm64-verify-runner-proof.yml proves only "
-        f"{sorted(legs)}; add a matrix leg per host"
-    )
-    stale = legs - compose_labels
-    assert not stale, (
-        f"{sorted(stale)} are proof legs for hosts no compose file registers; "
-        "a leg for an absent host blocks on a machine that will never answer"
-    )
+    assert compose_labels, "the inventory declares no arm64 verify host"
+    assert resolver.declared_host_labels() == compose_labels

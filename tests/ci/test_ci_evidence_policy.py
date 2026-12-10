@@ -63,7 +63,26 @@ ASSERTION_SCRIPT = "assert_evidence_artifact.py"
 # artifact on a fully green run. With it, removing coverage costs a visible,
 # reviewed edit to a test file.
 EXPECTED_EVIDENCE_IDS: tuple[str, ...] = (
+    # OMN-23177: the C11 delegation-legs record (dispatch only).
+    "c11-delegation-legs",
+    # OMN-19175: the C11 negative-paths record.
+    "c11-negative-paths",
+    # OMN-19195: the C12 provider-catalogue record.
+    "c12-provider-catalogue",
+    # OMN-23176: the C16 pinned-backend record (dispatch only).
+    "c16-pinned-backends",
+    # OMN-19181: the C16 receipt-identity record.
+    "c16-receipt-identity",
+    # OMN-19812: the C28 consumer-flow record.
+    "c28-consumer-flow",
+    # OMN-18276: ephemeral kind supplies candidate smoke evidence only.
+    "candidate-boot-receipt",
     "lab-load",
+    # OMN-19233: the staging delivery gate's verdict, read by the re-run selector.
+    "lab-pass-gate-verdict",
+    # OMN-18976: the lane observed on a merge that published no rebuild, the
+    # source the re-emission job re-keys onto merges no run answered for.
+    "lab-pass-observation-compose-dev",
     "lab-pass-receipt-compose-dev",
     # OMN-18572: the same lane, keyed by the OMNINODE_INFRA commit that changed
     # its onex-api image. A third claim about a third repository's commits; the
@@ -72,9 +91,14 @@ EXPECTED_EVIDENCE_IDS: tuple[str, ...] = (
     "lab-pass-receipt-compose-dev-reemitted",
     # OMN-18268: the same lane, keyed by a SIBLING repository's merged sha.
     "lab-pass-receipt-compose-dev-sibling",
-    "lab-pass-receipt-onex-lab",
-    "lab-pass-receipt-onex-lab-k3s",
     "nonrequired-check-report",
+    # OMN-19258: the zombie detector's receipt; its `scanned` map is the only
+    # record that tells a clean detector run from a blind one.
+    "pr-ci-zombie-detector-report",
+    # OMN-16987: the provider-rung liveness canary's per-rung record.
+    "provider-rung-canary",
+    # OMN-19445: the daily R1/MD-14 front-door probe record.
+    "r1-front-door-probe",
     "saturation-record",
 )
 

@@ -337,12 +337,12 @@ def _dod_sequence_fake(*receipts: dict[str, object]):
 def _request(**overrides: object) -> ModelEvidenceAutocloseSweepRequest:
     payload: dict[str, object] = {
         "correlation_id": uuid4(),
-        "occ_repo": _OCC_REPO,
+        "evidence_repo": _OCC_REPO,
         "lookback_hours": 24,
         "apply": True,
     }
     payload.update(overrides)
-    return ModelEvidenceAutocloseSweepRequest(**payload)
+    return ModelEvidenceAutocloseSweepRequest(**{"demotion_window_hours": 0, **payload})
 
 
 def _handler(linear: FakeLinear, gh, dod) -> HandlerEvidenceAutocloseSweep:

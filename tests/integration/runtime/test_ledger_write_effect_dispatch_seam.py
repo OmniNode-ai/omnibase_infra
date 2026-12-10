@@ -67,14 +67,19 @@ import pytest
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.enums import EnumDispatchStatus
 from omnibase_infra.event_bus.topic_constants import derive_event_type_alias_for_topic
+from omnibase_infra.models.ledger.model_payload_ledger_append import (
+    ModelPayloadLedgerAppend,
+)
 from omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_append import (
     HandlerLedgerAppend,
 )
+from omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_query import (
+    HandlerLedgerQuery,
+)
 from omnibase_infra.nodes.node_ledger_write_effect.models import (
     ModelLedgerAppendResult,
-)
-from omnibase_infra.nodes.node_registration_reducer.models import (
-    ModelPayloadLedgerAppend,
+    ModelLedgerQuery,
+    ModelLedgerQueryResult,
 )
 from omnibase_infra.runtime.auto_wiring.discovery import discover_contracts
 from omnibase_infra.runtime.auto_wiring.handler_wiring import wire_from_manifest
@@ -200,6 +205,46 @@ async def test_ledger_append_dispatches_through_real_engine_to_handle() -> None:
     assert called_payload.partition == 0
     assert called_payload.kafka_offset == 42
     assert called_payload.correlation_id == correlation_id
+
+
+@pytest.mark.asyncio
+async def test_ledger_query_and_append_share_one_topic_each_reaches_only_its_handler() -> (
+    None
+):
+    """OMN-19998: both operations ride the one subscribe topic; each payload type
+    reaches only its own handler (the query handler must not see an append payload,
+    and the append handler must not see a query)."""
+    engine = MessageDispatchEngine()
+    report = await wire_from_manifest(
+        manifest=_ledger_write_effect_manifest(),
+        dispatch_engine=engine,
+        event_bus=None,
+        container=MagicMock(name="container"),
+        subscribe_immediately=False,
+    )
+    assert report.total_failed == 0
+    engine.freeze()
+
+    query = ModelLedgerQuery(limit=5)
+    envelope: ModelEventEnvelope[object] = ModelEventEnvelope(
+        payload=query,
+        correlation_id=uuid4(),
+        event_type=derive_event_type_alias_for_topic(_LEDGER_APPEND_TOPIC),
+    )
+    with (
+        patch.object(HandlerLedgerQuery, "query", new_callable=AsyncMock) as mock_query,
+        patch.object(
+            HandlerLedgerAppend, "append", new_callable=AsyncMock
+        ) as mock_append,
+    ):
+        mock_query.return_value = ModelLedgerQueryResult(
+            entries=[], total_count=0, has_more=False, query=query
+        )
+        result = await engine.dispatch(topic=_LEDGER_APPEND_TOPIC, envelope=envelope)
+
+    assert result.status == EnumDispatchStatus.SUCCESS, result.error_message
+    mock_query.assert_awaited_once()
+    mock_append.assert_not_awaited()
 
 
 @pytest.mark.asyncio

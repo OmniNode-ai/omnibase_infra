@@ -1,0 +1,45 @@
+{
+  "fixture": "malformed_unnamed_field.json",
+  "observations": {
+    "absent_key": {
+      "body": {
+        "code": "auth.credential.absent",
+        "detail": "Unauthorized"
+      },
+      "status": 401
+    },
+    "malformed": {
+      "body": {
+        "detail": "Unprocessable Entity"
+      },
+      "status": 422
+    },
+    "positive_control": {
+      "body": {
+        "ok": true,
+        "service": "onex-api",
+        "time": "2026-09-22T16:51:35.002774+00:00",
+        "version": "0.1.0"
+      },
+      "status": 200
+    },
+    "wrong_key": {
+      "body": {
+        "code": "auth.credential.invalid",
+        "detail": "Unauthorized"
+      },
+      "status": 401
+    },
+    "wrong_tenant": {
+      "body": {
+        "code": "resource.not_found",
+        "detail": "workflow not found"
+      },
+      "status": 404
+    }
+  },
+  "provenance": "Recorded on the lab dev lane 2026-09-22 (onex-api, compose project omnibase-infra, host port 8090) unless a row says otherwise. The 401 and 200 rows are verbatim response bytes. The wrong_tenant 404 row (OMN-26117) is DERIVED from the runtime gateway's handler source, not driven live -- node_workflow_gateway_effect handler_workflow_status_read returns 404 {code: resource.not_found, detail: 'workflow not found'} for another tenant's workflow, the same as an unknown id -- because driving it needs a valid credential, which exists only as a repository secret. The earlier 403 auth.tenant.forbidden came from the retired onex-api route /v1/tenants/<slug>/api-keys. The malformed row's envelope shape is verbatim from an observed 422 on the same app; only the omitted field name differs, because the observation was taken on a route reachable without a credential.",
+  "ticket": "OMN-19175",
+  "version": 1,
+  "what_this_is": "A 422 that refuses without naming the offending field -- not 'a typed refusal naming the defect'."
+}

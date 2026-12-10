@@ -75,11 +75,17 @@ class TestHandlerAutowiringCompliance:
         assert handler is not None
 
     def test_handler_onboarding_no_args(self) -> None:
+        from omnibase_core.models.container.model_onex_container import (
+            ModelONEXContainer,
+        )
         from omnibase_infra.nodes.node_onboarding_orchestrator.handlers.handler_onboarding import (
             HandlerOnboarding,
         )
 
-        handler = HandlerOnboarding()
+        # OMN-21536: the handler takes the ONEX container (the framework's one
+        # injected argument) and resolves its input adapter from it, so it no
+        # longer constructs with no arguments.
+        handler = HandlerOnboarding(ModelONEXContainer())
         assert handler is not None
 
     def test_handler_node_introspected_no_args(self) -> None:
@@ -96,30 +102,6 @@ class TestHandlerAutowiringCompliance:
         )
 
         handler = HandlerScopeCheckInitiate()
-        assert handler is not None
-
-    def test_handler_scope_extract_complete_no_args(self) -> None:
-        from omnibase_infra.nodes.node_scope_workflow_orchestrator.handlers.handler_scope_extract_complete import (
-            HandlerScopeExtractComplete,
-        )
-
-        handler = HandlerScopeExtractComplete()
-        assert handler is not None
-
-    def test_handler_scope_file_read_complete_no_args(self) -> None:
-        from omnibase_infra.nodes.node_scope_workflow_orchestrator.handlers.handler_scope_file_read_complete import (
-            HandlerScopeFileReadComplete,
-        )
-
-        handler = HandlerScopeFileReadComplete()
-        assert handler is not None
-
-    def test_handler_scope_manifest_write_complete_no_args(self) -> None:
-        from omnibase_infra.nodes.node_scope_workflow_orchestrator.handlers.handler_scope_manifest_write_complete import (
-            HandlerScopeManifestWriteComplete,
-        )
-
-        handler = HandlerScopeManifestWriteComplete()
         assert handler is not None
 
     def test_handler_runtime_tick_no_args(self) -> None:

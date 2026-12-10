@@ -330,12 +330,14 @@ def _handler(
 def _request(**overrides: Any) -> ModelEvidenceAutocloseSweepRequest:
     defaults: dict[str, Any] = {
         "correlation_id": uuid4(),
-        "occ_repo": _OCC_REPO,
+        "evidence_repo": _OCC_REPO,
         "lookback_hours": 24,
         "apply": False,
     }
     defaults.update(overrides)
-    return ModelEvidenceAutocloseSweepRequest(**defaults)
+    return ModelEvidenceAutocloseSweepRequest(
+        **{"demotion_window_hours": 0, **defaults}
+    )
 
 
 def _seed_redraw(linear: _FakeLinear, checks: list[dict[str, Any]]) -> None:

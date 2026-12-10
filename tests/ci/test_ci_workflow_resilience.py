@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -16,6 +16,10 @@ import yaml
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# Built from components so no home-directory literal sits in this file.
+RUNNER_SHARED_ENV_ROOT = str(
+    PurePosixPath("/", "home", "runner", ".cache", "omni", "ci-envs")
+)
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 DOCKER_BUILD_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "docker-build.yml"
 REJECT_SKIP_CALLER_WORKFLOW = (
@@ -25,7 +29,6 @@ FRESH_DEPLOY_FITNESS_WORKFLOW = (
     REPO_ROOT / ".github" / "workflows" / "fresh-deploy-fitness.yml"
 )
 RUNTIME_DOCKERFILE = REPO_ROOT / "docker" / "Dockerfile.runtime"
-ENV_PARITY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "env-parity.yml"
 ARTIFACT_RECONCILIATION_WEBHOOK_WORKFLOW = (
     REPO_ROOT / ".github" / "workflows" / "artifact-reconciliation-webhook.yml"
 )
@@ -55,8 +58,10 @@ CODEQL_V4_SHA = "dc73d59c2d7bd4f8194098a91219eeee6d8a1719"
 # release-sync main move -- reachable from neither dev nor main after that
 # move landed) to omniclaude dev/main's current tip. Confirmed no checkout
 # step was added between the two commits (diff-reviewed): the invariant this
-# constant pins still holds at the new sha.
-OMNICLAUDE_REJECT_SKIP_NO_CHECKOUT_SHA = "2173a846258c05b77858c454176f22ff1e41a3aa"
+# constant pins still holds at the new sha. Re-pinned again to ed4300f8a for
+# the Dependabot bump (#4948); that commit only retires the skip-receipt
+# registry (OMN-20074) and adds no checkout step.
+OMNICLAUDE_REJECT_SKIP_NO_CHECKOUT_SHA = "ed4300f8a427ead7f099daf69cedc012907cdbd3"
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -90,7 +95,11 @@ def test_migration_freeze_checkout_is_bounded_for_merge_group() -> None:
     freeze_step = next(
         step for step in steps if step.get("name") == "Check migration freeze"
     )
-    assert freeze_step["run"] == "./scripts/check_migration_freeze.sh --ci"
+    assert freeze_step["env"]["FREEZE_BASE_REF"] == "${{ github.base_ref || 'main' }}"
+    assert (
+        "uv run python -m omnibase_infra.nodes.node_migration_freeze_check_compute"
+        ".runtime_migration_freeze_check --base"
+    ) in freeze_step["run"]
 
 
 def test_prod_promotion_lineage_guard_uses_uncached_direct_setup() -> None:
@@ -185,8 +194,9 @@ def test_migration_conflict_action_is_blocking() -> None:
     validate_step = next(
         step
         for step in job["steps"]
-        if step.get("uses")
-        == "OmniNode-ai/onex_change_control/.github/actions/validate-boundaries@main"
+        if str(step.get("uses", "")).startswith(
+            "OmniNode-ai/omnibase_core/.github/actions/validate-boundaries@de3398d1"
+        )
     )
     assert "continue-on-error" not in validate_step
     assert validate_step["with"]["warn-only"] == "false"
@@ -330,10 +340,7 @@ def test_short_gates_can_disable_uv_cache_cleanup() -> None:
     action = _load_yaml(SETUP_PYTHON_UV_ACTION)
     assert action["inputs"]["cache-enabled"]["default"] == "true"
     assert action["inputs"]["shared-env-enabled"]["default"] == "auto"
-    assert (
-        action["inputs"]["shared-env-root"]["default"]
-        == "/home/runner/.cache/omni/ci-envs"
-    )
+    assert action["inputs"]["shared-env-root"]["default"] == RUNNER_SHARED_ENV_ROOT
     assert (
         action["inputs"]["shared-env-install-args"]["default"]
         == "--frozen --all-extras --all-groups --no-install-project"
@@ -381,17 +388,16 @@ def test_short_gates_can_disable_uv_cache_cleanup() -> None:
     )
 
     ci_workflow = _load_yaml(CI_WORKFLOW)
-    assert ci_workflow["env"]["OMNI_CI_ENV_ROOT"] == "/home/runner/.cache/omni/ci-envs"
+    # OMN-21538: the root is the action input's default, not a second literal here.
+    assert "OMNI_CI_ENV_ROOT" not in ci_workflow["env"]
     assert "OMNI_CI_SHARED_ENV_ENABLED" in ci_workflow["env"]
     assert (
         "head.repo.full_name != github.repository"
         in ci_workflow["env"]["OMNI_CI_SHARED_ENV_ENABLED"]
     )
     standards_workflow = _load_yaml(OMNI_STANDARDS_WORKFLOW)
-    assert (
-        standards_workflow["env"]["OMNI_CI_ENV_ROOT"]
-        == "/home/runner/.cache/omni/ci-envs"
-    )
+    # OMN-22867: like ci.yml, the root is the action input default asserted above, not a literal here.
+    assert "OMNI_CI_ENV_ROOT" not in standards_workflow["env"]
     assert "OMNI_CI_SHARED_ENV_ENABLED" in standards_workflow["env"]
 
     for job_name, job in ci_workflow["jobs"].items():
@@ -407,14 +413,6 @@ def test_short_gates_can_disable_uv_cache_cleanup() -> None:
         assert len(setup_steps) == 1
         setup_step = setup_steps[0]
         assert setup_step["with"]["cache-enabled"] == "false"
-
-    env_parity_workflow = _load_yaml(ENV_PARITY_WORKFLOW)
-    setup_step = next(
-        step
-        for step in env_parity_workflow["jobs"]["env-parity"]["steps"]
-        if step.get("uses") == "./omnibase_infra/.github/actions/setup-python-uv"
-    )
-    assert setup_step["with"]["cache-enabled"] == "false"
 
     sibling_workflow = _load_yaml(
         REPO_ROOT / ".github" / "workflows" / "check-sibling-compat.yml"
@@ -455,7 +453,9 @@ def test_shared_ci_env_scripts_are_digest_keyed_and_read_only() -> None:
     assert "install_args" in digest_source
 
     ensure_source = ensure_script.read_text(encoding="utf-8")
-    assert "/home/runner/.cache/omni/ci-envs" in ensure_source
+    assert (
+        f'env_root="${{OMNI_CI_ENV_ROOT:-{RUNNER_SHARED_ENV_ROOT}}}"' in ensure_source
+    )
     assert "flock 9" in ensure_source
     assert 'mkdir "${lock_path}"' in ensure_source
     assert 'UV_PROJECT_ENVIRONMENT="${venv_dir}"' in ensure_source
@@ -513,38 +513,6 @@ def test_ci_jobs_that_mutate_python_env_disable_shared_env() -> None:
         assert setup_step["with"]["shared-env-enabled"] == "false"
 
 
-def test_contract_compliance_uv_sync_is_bounded_and_retried() -> None:
-    workflow = _load_yaml(CI_WORKFLOW)
-    job = workflow["jobs"]["contract-compliance"]
-
-    assert job["timeout-minutes"] == 20
-    steps = job["steps"]
-    checkout_occ = next(
-        step for step in steps if step.get("name") == "Checkout onex_change_control"
-    )
-    # OMN-16373: CROSS_REPO_PAT retired in favor of a minted
-    # onexbot-occ-writer App installation token.
-    assert (
-        checkout_occ["with"]["token"]
-        == "${{ steps.app-token.outputs.token || github.token }}"
-    )
-
-    setup_uv = next(
-        step for step in steps if step.get("uses") == "astral-sh/setup-uv@v7"
-    )
-    assert setup_uv["with"]["enable-cache"] is False
-    assert "cache-dependency-glob" not in setup_uv["with"]
-
-    install_step = next(
-        step for step in steps if step.get("name") == "Install onex_change_control"
-    )
-    run_script = install_step["run"]
-    assert 'export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-600}"' in run_script
-    assert "max_attempts=3" in run_script
-    assert "until uv sync --no-cache --all-extras" in run_script
-    assert "uv sync onex_change_control failed after" in run_script
-
-
 def test_merge_group_and_docker_workflows_have_runner_pool_overrides() -> None:
     ci_workflow = _load_yaml(CI_WORKFLOW)
     for job_name, job in ci_workflow["jobs"].items():
@@ -589,22 +557,21 @@ def test_heavy_cross_repo_boundary_installs_retry_and_have_timeout_budget() -> N
     for job_name in ("schema-handshake", "kafka-boundary-compat"):
         job = ci_workflow["jobs"][job_name]
         assert job["timeout-minutes"] >= 45
-        checkout_names = {step.get("name") for step in job["steps"]}
-        assert "Checkout omnimarket (sibling)" in checkout_names
+        checkout_names = {str(step.get("name", "")) for step in job["steps"]}
+        # OMN-21279: omnimarket depends on infra, never the reverse -- these
+        # jobs neither check it out nor install it.
+        assert "Checkout omnimarket (sibling)" not in checkout_names
+        assert "Checkout omniintelligence (sibling)" in checkout_names
 
         install_step = next(
             step
             for step in job["steps"]
             if str(step.get("name", "")).startswith("Install sibling repos as editable")
         )
-        checkout_names = {str(step.get("name", "")) for step in job["steps"]}
-        assert "Checkout omnimarket (sibling)" in checkout_names
-
         run_script = install_step["run"]
         assert "max_attempts=5" in run_script
         assert "until uv pip install --no-deps" in run_script
-        assert "-e ../omnibase_compat" in run_script
-        assert "-e ../omnimarket" in run_script
+        assert "omnimarket" not in run_script
         assert "-e ../omnimemory" in run_script
         assert "-e ../omniintelligence" in run_script
         assert "sibling deps attempt" in run_script
@@ -616,7 +583,9 @@ def test_heavy_cross_repo_boundary_installs_retry_and_have_timeout_budget() -> N
             if step.get("uses")
             == "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"
         }
-        assert "omnimarket" in checkout_paths
+        assert "omnimarket" not in checkout_paths
+        assert {"omnimemory", "omniintelligence"} <= checkout_paths
+        assert "omnibase_compat" not in checkout_paths
 
 
 def test_heavy_cross_repo_jobs_use_cpu_torch_for_sibling_install() -> None:
@@ -644,7 +613,7 @@ def test_heavy_cross_repo_jobs_use_cpu_torch_for_sibling_install() -> None:
 def test_topic_enum_drift_has_install_retry_budget() -> None:
     """OMN-12432: topic enum drift must survive one uv git fetch retry."""
     ci_workflow = _load_yaml(CI_WORKFLOW)
-    job = ci_workflow["jobs"]["topic-enum-drift"]
+    job = ci_workflow["jobs"]["topic-gates"]
 
     assert job["timeout-minutes"] >= 15
     setup_step = next(
@@ -870,24 +839,19 @@ def test_omni_standards_uv_jobs_use_authenticated_composite_action() -> None:
             step.get("run") == "uv sync --no-cache --all-extras" for step in steps
         )
 
-    # The pinned onex_change_control git+https install must also authenticate.
-    occ_steps = workflow["jobs"]["handler-contract-compliance"]["steps"]
+    # The omnibase_core release install must retry (OMN-20074: it replaced the
+    # onex_change_control git+https install, so it needs no token).
+    core_steps = workflow["jobs"]["handler-contract-compliance"]["steps"]
     install_step = next(
         step
-        for step in occ_steps
-        if step.get("name") == "Install onex_change_control (pinned)"
+        for step in core_steps
+        if step.get("name") == "Install omnibase_core (pinned release)"
     )
-    # OMN-16373: CROSS_REPO_PAT retired in favor of a minted
-    # onexbot-occ-writer App installation token.
-    assert (
-        install_step["env"]["GIT_FETCH_TOKEN"]
-        == "${{ steps.app-token.outputs.token || github.token }}"
-    )
-    assert "export GIT_CONFIG_COUNT=1" in install_step["run"]
+    assert "env" not in install_step
     assert 'export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-600}"' in install_step["run"]
     assert "max_attempts=3" in install_step["run"]
-    assert "until uv pip install" in install_step["run"]
-    assert "uv pip install onex_change_control failed after" in install_step["run"]
+    assert "until uv pip install --no-config" in install_step["run"]
+    assert "uv pip install omnibase-core failed after" in install_step["run"]
 
 
 def test_webhook_workflows_use_ci_python_environment() -> None:
@@ -903,9 +867,7 @@ def test_webhook_workflows_use_ci_python_environment() -> None:
         workflow = _load_yaml(workflow_path)
         for job_name, job in workflow["jobs"].items():
             if "uses" in job:
-                assert job["uses"].endswith(
-                    "occ-preflight.yml@789d175d78a7a802f4f0f4aa2af7083bdfd312c2"
-                )
+                assert "occ-preflight.yml" not in job["uses"]
                 continue
 
             steps = job["steps"]
@@ -1393,35 +1355,23 @@ SHARED_ENV_PARITY_WORKFLOW = (
 RUNNER_ROUTING_POLICY = REPO_ROOT / "config" / "runner_routing_policy.yaml"
 
 
-def test_shared_env_parity_gate_covers_both_runner_classes() -> None:
-    """OMN-16555: the shared-env branch must be exercised on hosted AND fleet.
+def test_shared_env_parity_gate_covers_hosted_runner_class() -> None:
+    """OMN-16555: the shared-env branch must be exercised on a hosted runner.
 
-    The defect was invisible for as long as it was because shared-env mode was
-    only ever run on the self-hosted fleet. A gate that runs on one class only
-    would leave that hole open.
+    OMN-26942 removed the self-hosted fleet half: the public runner placement
+    check refuses a self-hosted label in this public repository.
     """
     workflow = _load_yaml(SHARED_ENV_PARITY_WORKFLOW)
     jobs = workflow["jobs"]
 
-    # BOTH halves pin literal runner labels rather than the var-driven
-    # OMNI_RUNNER_SELECTOR_V1 expression. A parity gate whose runner classes are
-    # decided by repo variables is not a parity gate: OMN-16682 retargeted
-    # OMNI_TRUSTED_CI_RUNS_ON_JSON to ["ubuntu-latest"] on 2026-08-26, which
-    # would have collapsed both halves onto hosted while still reading green.
+    # The hosted job pins a literal runner label rather than the var-driven
+    # OMNI_RUNNER_SELECTOR_V1 expression, and no fleet job remains.
     assert jobs["hosted"]["runs-on"] == "ubuntu-latest"
-    assert jobs["self-hosted-fleet"]["runs-on"] == ["self-hosted", "omnibase-ci"]
+    assert "self-hosted-fleet" not in jobs
 
-    # Pinning fleet labels is only safe because fork PRs never reach that job;
-    # untrusted code must never be routed onto a self-hosted runner.
-    fleet_if = jobs["self-hosted-fleet"]["if"]
-    assert "head.repo.full_name == github.repository" in fleet_if
-
-    # Both jobs must assert their own runner class before trusting the result:
+    # The job must assert its own runner class before trusting the result:
     # a green conclusion is not evidence of where the job ran.
-    for job_name, expected_class in (
-        ("hosted", "github-hosted"),
-        ("self-hosted-fleet", "self-hosted"),
-    ):
+    for job_name, expected_class in (("hosted", "github-hosted"),):
         assertion_steps = [
             step
             for step in jobs[job_name]["steps"]
@@ -1433,9 +1383,9 @@ def test_shared_env_parity_gate_covers_both_runner_classes() -> None:
             f"{expected_class!r} (OMN-16555 evidence rule)"
         )
 
-    # Both jobs must actually enter the shared-env branch, and both must prove
-    # the resulting environment is usable rather than merely exiting zero.
-    for job_name in ("hosted", "self-hosted-fleet"):
+    # The job must actually enter the shared-env branch and prove the resulting
+    # environment is usable rather than merely exiting zero.
+    for job_name in ("hosted",):
         setup_step = next(
             step
             for step in jobs[job_name]["steps"]
@@ -1482,7 +1432,7 @@ def test_shared_env_parity_hosted_job_is_routing_allowlisted() -> None:
 
 
 def test_shared_env_parity_jobs_carry_positive_controls() -> None:
-    """Each job must prove its runner class really has the shape it claims.
+    """The hosted job must prove its runner class really has the shape it claims.
 
     Without these, the hosted job could silently stop exercising the ephemeral
     bootstrap (if hosted images ever ship uv) and keep reporting green while
@@ -1493,10 +1443,3 @@ def test_shared_env_parity_jobs_carry_positive_controls() -> None:
     hosted_controls = "\n".join(step.get("run", "") for step in jobs["hosted"]["steps"])
     assert "uv is unexpectedly pre-installed" in hosted_controls
     assert "already exists on a fresh hosted VM" in hosted_controls
-
-    fleet_controls = "\n".join(
-        step.get("run", "") for step in jobs["self-hosted-fleet"]["steps"]
-    )
-    # The fleet's warm path depends on uv coming from the runner image; if it
-    # ever does not, that is corrupt runner state and must surface as such.
-    assert "uv is missing from a self-hosted runner" in fleet_controls

@@ -64,9 +64,7 @@ async def test_https_resolver_uses_only_explicit_strict_infisical_artifacts(
             return None
 
         async def initialize(self, config: dict[str, object]) -> None:
-            typed_config = gateway_forwarder.ModelInfisicalHandlerConfig.model_validate(
-                config
-            )
+            typed_config = gateway_forwarder.ModelInfisicalConfig.model_validate(config)
             initialized.append(
                 {
                     "host": typed_config.host,
@@ -542,11 +540,18 @@ def test_staging_canary_resolves_topics_from_node_contract(tmp_path: Path) -> No
         lane_credential_map_path=credential_map,
     )
 
-    assert len(loaded.forwarder.mirror_topics.inbound) == 3
+    # 4 after OMN-19593/OMN-14375's signed GitHub webhook-delivery command topic.
+    assert len(loaded.forwarder.mirror_topics.inbound) == 4
     # 8 after OMN-16204's OD-9 pair; 13 after OMN-16979's seven governed hook
-    # classes. The governance half is asserted in
-    # tests/unit/nodes/node_bus_forwarder_effect/test_egress_redaction_omn16979.py.
-    assert len(loaded.forwarder.mirror_topics.outbound) == 13
+    # classes; 15 after OMN-19439's two metadata-scrubbed delegate-skill
+    # terminals. The governance half is asserted in
+    # tests/unit/nodes/node_bus_forwarder_effect/test_egress_redaction_omn16979.py
+    # and test_delegate_skill_metadata_scrub_omn19439.py.
+    assert len(loaded.forwarder.mirror_topics.outbound) == 15
+    scrub = loaded.forwarder.egress_metadata_scrub
+    assert scrub is not None
+    assert scrub.governs("onex.evt.omnimarket.delegate-skill-completed.v1")
+    assert scrub.governs("onex.evt.omnimarket.delegate-skill-failed.v1")
     # OMN-16979 admits all seven capture classes ONLY behind the
     # egress_redaction gate, so the resolved deployment is asserted on both
     # halves: present in outbound and governed by the policy.
@@ -600,8 +605,12 @@ async def test_process_starts_both_legs_and_cleans_readiness(
             group: str,
             topics: Sequence[str],
             auto_offset_reset: str,
+            refused_topic_retry_seconds: float | None = None,
+            consume_only: bool = False,
         ) -> None:
             super().__init__(config=config, group=group, topics=topics)
+            self.refused_topic_retry_seconds = refused_topic_retry_seconds
+            assert not consume_only
             instances.append(self)
 
     class _StoreFactory(_FakeStore):
@@ -609,6 +618,16 @@ async def test_process_starts_both_legs_and_cleans_readiness(
             super().__init__(path)
             stores.append(self)
 
+    async def _no_broker_admin(
+        _bus: ModelKafkaEventBusConfig, _topics: Sequence[str]
+    ) -> None:
+        # OMN-15629: startup provisions the local topics through a real admin
+        # client; this test is about the two legs, not the broker, so it dials
+        # nothing. The provisioning itself is covered in
+        # test_gateway_forwarder_topic_provisioning_omn15629.py.
+        return None
+
+    monkeypatch.setattr(gateway_forwarder, "ensure_topics_exist", _no_broker_admin)
     monkeypatch.setattr(gateway_forwarder, "KafkaTransport", _Factory)
     monkeypatch.setattr(gateway_forwarder, "StoreIdempotencySqlite", _StoreFactory)
     shutdown_event = asyncio.Event()
@@ -632,6 +651,18 @@ async def test_process_starts_both_legs_and_cleans_readiness(
     assert len(instances) == 2
     assert all(instance.started for instance in instances)
     assert all(instance.closed for instance in instances)
+    # OMN-15629: the INBOUND (cloud) consumer peels a refused topic and retries
+    # it on the contract interval instead of dying on it; the outbound (local)
+    # consumer keeps fail-fast, because its topics are this lane's own.
+    by_group = {instance.group: instance for instance in instances}
+    config = _runtime_config()
+    slug = config.forwarder.tenant_identity.tenant_slug
+    inbound = by_group[f"tenant-{slug}-gateway-forwarder-inbound"]
+    outbound = by_group[f"tenant-{slug}-gateway-forwarder-outbound"]
+    assert inbound.refused_topic_retry_seconds == float(
+        config.forwarder.inbound_topic_retry_seconds
+    )
+    assert outbound.refused_topic_retry_seconds is None
     assert len(stores) == 1
     assert stores[0].started is True
     assert stores[0].closed is True

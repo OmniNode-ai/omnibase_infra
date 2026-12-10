@@ -8,21 +8,30 @@ import json
 import tomllib
 from pathlib import Path
 
+from packaging.version import Version
+
+from scripts.ci.check_sibling_compatible_range import violations
+
 ROOT = Path(__file__).resolve().parents[3]
 
 
 def _declared_pins() -> dict[str, str]:
-    """Return {distribution: exact version} for every ``==`` project dependency.
+    """Return {distribution: exact version} the runtime resolves.
 
-    Parsed from the dependency table rather than matched as a substring of the
+    Parsed from the dependency tables rather than matched as a substring of the
     file: ``pyproject.toml`` carries explanatory comments that quote old pins
     verbatim, so a substring assertion is satisfied by prose and keeps passing
     after the pin it names has moved (OMN-18918).
+
+    Compat retains an exact release pin. Core and SPI publish ranges (core
+    resolves solely from its dev-merge tag; its lock identity is checked
+    separately below, OMN-17427), so neither appears here (OMN-22360).
     """
 
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    overrides = data.get("tool", {}).get("uv", {}).get("override-dependencies", [])
     pins: dict[str, str] = {}
-    for spec in data["project"]["dependencies"]:
+    for spec in [*data["project"]["dependencies"], *overrides]:
         if "==" not in spec:
             continue
         name, _, version = spec.partition("==")
@@ -47,15 +56,73 @@ def test_release_backmerge_preserves_proven_runtime_core_pin() -> None:
     pins are read from the parsed dependency table -- the previous substring
     form matched a commented-out example of the retired 0.46.8 pin and so kept
     reporting green across every advance since.
+
+    OMN-18595 refresh: the dependency cascade advances the proven runtime to
+    core 0.47.22 (omnibase_infra#3997); spi stays 0.23.5.
+
+    OMN-19408 refresh: advances the proven runtime to core 0.47.23
+    (omnibase_infra#4077), the first published release carrying
+    ``ModelRuntimeLaneScope``; spi stays 0.23.5.
+
+    OMN-19655: the published core requirement becomes ``>=0.47.23,<0.48.0``;
+    the proven runtime pin, read from the override, is unchanged at 0.47.23.
+
+    OMN-19749 refresh: the proven runtime advances to core 0.47.24, the
+    release carrying the shipped ``runtime.lane`` example /
+    ``ModelRuntimeLaneDeclaration`` path; spi stays 0.23.5.
+
+    OMN-20024 refresh: the dependency cascade advances the proven runtime to
+    core 0.47.25 (omnibase_infra#4317); spi stays 0.23.5.
+
+    OMN-18595 refresh: the dependency cascade advances the proven runtime to
+    core 0.47.27 (omnibase_infra#4355); spi stays 0.23.5.
+
+    OMN-18595 refresh: the dependency cascade advances the proven runtime to
+    core 0.47.28 (omnibase_infra#4414); spi stays 0.23.5.
+
+    OMN-18595 refresh: the dependency cascade advances the proven runtime to
+    core 0.47.31 (omnibase_infra#4489); spi stays 0.23.5.
+
+    OMN-18595 refresh: the dependency cascade advances the proven runtime to
+    core 0.47.32 (omnibase_infra#4505); spi stays 0.23.5.
+
+    OMN-18595 refresh: the dependency cascade advances the proven runtime to
+    core 0.47.35 (omnibase_infra#4585); spi stays 0.23.5.
+
+    OMN-20074 refresh: contract-validation validates with core's
+    ModelTicketContract, so the proven runtime advances to core 0.47.39, the
+    first release that carries its binds_ac rules (omnibase_core#1935); spi
+    stays 0.23.5.
+
+    OMN-21146 refresh: the proven runtime advances to core 0.47.44, the floor
+    omnimarket dev declares; spi stays 0.23.5.
+    OMN-21110 refresh: spi 0.23.5 -> 0.23.7, the floor omnimarket needs for
+    ProtocolContextSource; core stays 0.47.46.
+    OMN-22359 refresh: spi 0.23.7 -> 0.23.12, the newest published release.
+    OMN-13902 refresh: the lock moves to spi 0.23.14; the check is the range floor.
     """
 
     uv_lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     pins = _declared_pins()
 
-    # The proven runtime pins the published PyPI releases (exact versions).
-    assert pins["omnibase-core"] == "0.47.20"
-    assert pins["omnibase-spi"] == "0.23.5"
+    # Core uses a dev-merge tag; SPI is a range (OMN-22360) the lock resolves
+    # to the newest published release.
+    locked = tomllib.loads(uv_lock)
+    core_packages = [p for p in locked["package"] if p["name"] == "omnibase-core"]
+    assert len(core_packages) == 1
+    core = core_packages[0]
+    assert violations(tomllib.loads(pyproject), "omnibase-core") == []
+    assert Version(core["version"]) >= Version("0.47.44")
+    assert "git" in core["source"]
+    assert "omnibase-spi" not in pins
+    spi_packages = [p for p in locked["package"] if p["name"] == "omnibase-spi"]
+    assert len(spi_packages) == 1
+    assert tuple(int(part) for part in spi_packages[0]["version"].split(".")) >= (
+        0,
+        23,
+        12,
+    )
 
     # The retired git-rev overrides must be gone from both manifest and lock:
     # the OMN-13762 core rev and the OMN-12549 seam core/spi revs.

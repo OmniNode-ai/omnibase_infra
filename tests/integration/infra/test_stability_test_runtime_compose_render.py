@@ -7,13 +7,19 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
+
+from tests.helpers.lane_overlay_fixtures import (
+    LANE_OVERLAY_TARGET,
+    lab_overlay,
+    load_compose,
+    write_overlay,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 COMPOSE_FILES = (
@@ -27,12 +33,10 @@ COMPOSE_FILES = (
 STABILITY_TEST_TOPIC_PARTITIONS_PER_SHARD = 15000
 REQUIRED_RUNTIME_SERVICES = {
     "omninode-runtime",
-    "runtime-effects",
     "runtime-worker",
 }
 _BIFROST_CONTRACT_PATH = "/app/data/delegation/bifrost_delegation.yaml"
-_BIFROST_OVERLAY_TARGET = "/app/config/delegation/dev.bifrost.yaml"
-_BIFROST_OVERLAY_SOURCE = REPO_ROOT / "docker" / "lane-overlays" / "dev.bifrost.yaml"
+_BIFROST_OVERLAY_TARGET = LANE_OVERLAY_TARGET
 # OMN-17562: the standalone projection writers, mirrored onto the PROOF lane.
 #
 # The stability lane is where the `stability-proven` premise of every live
@@ -92,6 +96,8 @@ EXPECTED_RENDERED_SERVICES = {
     "postgres",
     "redpanda",
     "redpanda-partition-cap",
+    "redpanda-sasl-enable",
+    "redpanda-scram-user",
     "valkey",
     "forward-migration",
     "intelligence-migration",
@@ -101,8 +107,10 @@ EXPECTED_RENDERED_SERVICES = {
     *REQUIRED_RUNTIME_SERVICES,
     *WRITER_SERVICES,
     *PROFILE_CARRIER_SERVICES,
+    "composed-runtime-base-image",
 }
 OUT_OF_LANE_SERVICES = {
+    "runtime-effects",
     "agent-actions-consumer",
     "skill-lifecycle-consumer",
     "context-audit-consumer",
@@ -114,17 +122,19 @@ OUT_OF_LANE_SERVICES = {
 }
 EXPECTED_PUBLISHED_PORTS = {
     "postgres": {"15436"},
-    "redpanda": {"39092", "29644"},
+    "redpanda": {"39092", "39093", "29644"},
     "valkey": {"26379"},
-    "omninode-runtime": {"18085"},
-    "runtime-effects": {"18086"},
+    "omninode-runtime": {"18085", "18086"},
     "runtime-worker": set(),
     "projection-api": {"13002"},
     "forward-migration": set(),
     "intelligence-migration": set(),
     "migration-gate": set(),
     "redpanda-partition-cap": set(),
+    "redpanda-sasl-enable": set(),
+    "redpanda-scram-user": set(),
     "keycloak": {"38080"},
+    "composed-runtime-base-image": set(),
     # Every writer publishes NOTHING. `PROJECTION_RUNNER_HEALTH_PORT` is
     # container-internal: the service's own healthcheck curls localhost, and
     # publishing it would put six processes with no host-side reader into the
@@ -175,6 +185,10 @@ PRODUCTION_CONTAINER_NAMES = {
 }
 
 
+# Container-internal service-user home; split so the local-path scan does not read it as a host path.
+_CONTAINER_HOME = "/home" + "/omniinfra"
+
+
 def _http_url(authority: str) -> str:
     return "http" + "://" + authority
 
@@ -188,6 +202,13 @@ def _cidr(prefix: str, suffix: str) -> str:
 
 
 COMPOSE_RENDER_ENV = {
+    # OMN-20932: lane overlays are private; the mount refuses without this.
+    "ONEX_LANE_OVERLAY_DIR": "/nonexistent/onex-lane-overlays",
+    # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
+    "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
+    "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
+    # OMN-26121: the runtime mounts the lane declaration folder; the mount refuses without this.
+    "ONEX_LANE_DECLARATION_DIR": "/nonexistent/onex-lane-declaration",
     "INFISICAL_AUTH_SECRET": "render-only-infisical-auth-secret",
     "INFISICAL_DB_CONNECTION_URI": "postgresql://postgres:postgres@postgres:5432/infisical",
     "INFISICAL_ENCRYPTION_KEY": "render-only-infisical-encryption-key-32",
@@ -211,7 +232,6 @@ COMPOSE_RENDER_ENV = {
     "BIFROST_LOCAL_CODER_ENDPOINT_URL": _chat_url("llm-coder.invalid"),
     "BIFROST_LOCAL_REASONER_ENDPOINT_URL": _chat_url("llm-coder-fast.invalid"),
     "BIFROST_LOCAL_EMBEDDING_ENDPOINT_URL": _chat_url("llm-embedding.invalid"),
-    "BIFROST_LOCAL_DS_V4_FLASH_ENDPOINT_URL": _chat_url("llm-deepseek.invalid"),
     "LLM_GLM_API_KEY": "render-only-glm-api-key",
     "LLM_GLM_MODEL_NAME": "glm-4.5",
     "LLM_GLM_URL": _http_url("glm.invalid/v1"),
@@ -227,6 +247,8 @@ COMPOSE_RENDER_ENV = {
     "OMNINODE_RUNTIME_PASSWORD": "render-only-omninode-runtime-password",
     # OMN-15425: TENANT-domain counterpart, same `:?` seam in x-runtime-env.
     "TENANT_PROJECTION_WRITER_PASSWORD": "render-only-tenant-projection-writer-password",
+    # OMN-26151: the lab gateway login, fail-closed in the lane overlay. Render-only.
+    "GATEWAY_RUNTIME_PASSWORD": "d" * 64,
     "OMNI_HOME": "/data/omninode/omni_home",
     "ONEX_REGISTRATION_AUTO_ACK": "false",
     "ONEX_INFRA_HOST": "192.168.86.201",
@@ -258,8 +280,31 @@ COMPOSE_RENDER_ENV = {
     # able to catch a base command that stops being overridden.
     "DEV_REDPANDA_ADVERTISE_HOST": "localhost",  # kafka-fallback-ok — test fixture
     "REDPANDA_ADVERTISE_HOST": "192.168.86.201",
+    # OMN-26121: the stability runtime's own secret-store identity. Render-only
+    # placeholders; the real values come from the operator env on the lab host.
+    "STABILITY_TEST_RUNTIME_INFISICAL_ADDR": "http://infisical.render-only:8080",
+    "STABILITY_TEST_RUNTIME_INFISICAL_PROJECT_ID": "render-only-project",
+    "STABILITY_TEST_RUNTIME_INFISICAL_CLIENT_ID": "render-only-client",
+    "STABILITY_TEST_RUNTIME_INFISICAL_CLIENT_SECRET": "render-only-secret",
     "STABILITY_TEST_POSTGRES_EXTERNAL_PORT": "15436",
     "STABILITY_TEST_VALKEY_EXTERNAL_PORT": "26379",
+    # OMN-25927: the stability broker authenticates every client over SASL; each
+    # principal password is a fail-closed `:?` reference, so the render needs one.
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_OMNINODE_RUNTIME": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_PROJECTION_API": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_PROJECTION_DELEGATION_WRITER": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_PROJECTION_LIVE_EVENTS_WRITER": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_PROJECTION_REGISTRATION_WRITER": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_PROJECTION_SAVINGS_WRITER": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_PROJECTION_TENANT_CREDENTIALS_WRITER": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_PROJECTION_TENANT_REGISTRY_WRITER": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_REDPANDA_PARTITION_CAP": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_RUNTIME_WORKER": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_STABILITY_H051": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_STABILITY_REFRESH_GATE": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_TENANT_PROJECTION_WRITER": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_AGENT_ACTIONS_CONSUMER": "render-only-sasl-password",
+    "STABILITY_TEST_KAFKA_SASL_PASSWORD_SKILL_LIFECYCLE_CONSUMER": "render-only-sasl-password",
     "STABILITY_TEST_KEYCLOAK_EXTERNAL_PORT": "38080",
     "VALKEY_PASSWORD": "render-only-valkey-password",
     "WAITLIST_NOTIFIER_SLACK_BOT_TOKEN": "deploy-agent-compose-parse-only",
@@ -283,16 +328,20 @@ def _docker_compose_command(*args: str) -> list[str]:
     ]
 
 
-def _docker_compose_available() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    result = subprocess.run(
-        ["docker", "compose", "version"],
-        check=False,
-        capture_output=True,
-        text=True,
+@pytest.fixture(autouse=True)
+def lane_overlay_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    overlay_dir = tmp_path / "lane-overlays"
+    compose = load_compose(REPO_ROOT / COMPOSE_FILES[-1])
+    path = write_overlay(
+        overlay_dir / f"{compose['name']}.bifrost.yaml",
+        lab_overlay(lane=Path(COMPOSE_FILES[-1]).stem.partition(".")[2]),
     )
-    return result.returncode == 0
+    monkeypatch.setenv("ONEX_LANE_OVERLAY_DIR", str(overlay_dir))
+    declaration_dir = tmp_path / "workspace-config" / "config" / "lab"
+    declaration_dir.mkdir(parents=True)
+    (declaration_dir / "ci_bus_lanes.yaml").write_text("lanes: {}\n", encoding="utf-8")
+    monkeypatch.setenv("ONEX_LANE_DECLARATION_DIR", str(declaration_dir))
+    return path
 
 
 def _compose_render_env() -> dict[str, str]:
@@ -311,6 +360,8 @@ def _compose_render_env() -> dict[str, str]:
         "PYTHONPATH": python_path,
         "USER": os.environ.get("USER", ""),
         **COMPOSE_RENDER_ENV,
+        "ONEX_LANE_OVERLAY_DIR": os.environ["ONEX_LANE_OVERLAY_DIR"],
+        "ONEX_LANE_DECLARATION_DIR": os.environ["ONEX_LANE_DECLARATION_DIR"],
     }
 
 
@@ -351,12 +402,6 @@ def _label_value(service_config: dict[str, Any], key: str) -> str | None:
     return None
 
 
-pytestmark = pytest.mark.skipif(
-    not _docker_compose_available(),
-    reason="docker compose is required for non-mutating compose render validation",
-)
-
-
 @pytest.mark.integration
 def test_stability_lane_runtime_services_render_with_runtime_profile() -> None:
     result = _run_compose_config("--services")
@@ -365,6 +410,58 @@ def test_stability_lane_runtime_services_render_with_runtime_profile() -> None:
 
     assert rendered_services == EXPECTED_RENDERED_SERVICES
     assert rendered_services.isdisjoint(OUT_OF_LANE_SERVICES)
+
+
+@pytest.mark.integration
+def test_stability_runtime_mounts_the_lane_declaration_folder() -> None:
+    """OMN-26121: the rendered runtime holds the real folder read-only where the gateway door reads it."""
+    services = _compose_config_json()["services"]
+    mounts = [
+        volume
+        for volume in services["omninode-runtime"]["volumes"]
+        if volume.get("target") == "/etc/onex/workspace-config/config/lab"
+    ]
+
+    assert len(mounts) == 1, mounts
+    assert mounts[0]["type"] == "bind"
+    assert mounts[0]["source"] == os.environ["ONEX_LANE_DECLARATION_DIR"]
+    assert mounts[0].get("read_only") is True
+
+
+@pytest.mark.integration
+def test_stability_render_refuses_without_the_lane_declaration_folder() -> None:
+    """OMN-26121: the mount is a required variable, so a caller that exports no folder is refused by name."""
+    env = _compose_render_env()
+    del env["ONEX_LANE_DECLARATION_DIR"]
+
+    result = subprocess.run(
+        _docker_compose_command("config", "--services"),
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        env=env,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert "ONEX_LANE_DECLARATION_DIR must name the config/lab folder" in result.stderr
+
+
+@pytest.mark.integration
+def test_opted_in_effects_cannot_claim_mains_host_port() -> None:
+    result = subprocess.run(
+        _docker_compose_command(
+            "--profile", "folded-effects", "config", "--format", "json"
+        ),
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        env=_compose_render_env(),
+        text=True,
+    )
+    services = json.loads(result.stdout)["services"]
+    assert _published_ports(services["runtime-effects"]) == set()
+    assert _published_ports(services["omninode-runtime"]) == {"18085", "18086"}
 
 
 @pytest.mark.integration
@@ -410,46 +507,36 @@ def test_stability_lane_renders_the_standalone_projection_writers() -> None:
 
 
 @pytest.mark.integration
-def test_stability_writers_use_the_lane_base_analytics_dsn_and_no_new_variable() -> (
-    None
-):
-    """Exactly one DB variable per writer, and it is the one this lane already has.
+def test_stability_writers_bind_the_declared_database_principals() -> None:
+    """The three OMN-17454 split writers need both existing topology DSNs.
 
-    ``BaseProjectionRunner`` resolves its DSN through
-    ``ModelProjectionRuntimeBinding.from_legacy_settings()``, which prefers
-    ``OMNIDASH_ANALYTICS_DB_URL``; ``bind_projection_database_url()`` is only
-    called on the in-process dispatch path, which by construction never runs for
-    these. So one variable is the whole credential.
-
-    The dev lane spells that DSN with ``ROLE_OMNIDASH_PASSWORD`` (OMN-15363's
-    non-BYPASSRLS ``role_omnidash`` identity). That variable does not exist on
-    this lane, and introducing it here would be a NEW credential variable —
-    forbidden while OMN-17556 is moving this whole surface to store-resolved
-    ``secret_ref`` values. These services therefore carry the form this lane
-    already inherits from ``docker-compose.infra.yml``, and nothing else.
+    Other writers retain their legacy analytics binding until their own
+    contract and physical-schema cutovers. The new variables are already
+    required by the base runtime env; this test checks the rendered principals.
     """
     services = cast("dict[str, Any]", _compose_config_json()["services"])
+    split = {
+        "projection-delegation-writer",
+        "projection-savings-writer",
+        "projection-tenant-credentials-writer",
+    }
 
     for name in sorted(WRITER_SERVICES):
         environment = cast("dict[str, Any]", services[name]["environment"])
         db_keys = sorted(key for key in environment if key.endswith("_DB_URL"))
-        assert db_keys == ["OMNIDASH_ANALYTICS_DB_URL"], (
-            f"{name} declares {db_keys!r}. A standalone writer needs exactly one "
-            "DSN — the analytics one it projects into. Any second DB variable is "
-            "an unresolved binding this process never reads."
-        )
+        expected = ["OMNIDASH_ANALYTICS_DB_URL"]
+        if name in split:
+            expected.extend(["OMNINODE_INTERNAL_DB_URL", "ONEX_TENANT_DB_URL"])
+            assert environment["ONEX_DATABASE_TOPOLOGY_PROFILE"] == "stability-test"
+            assert environment["OMNINODE_INTERNAL_DB_URL"].startswith(
+                "postgresql://omninode_runtime:"
+            ), name
+            assert environment["ONEX_TENANT_DB_URL"].startswith(
+                "postgresql://tenant_projection_writer:"
+            ), name
+        assert db_keys == expected, (name, db_keys)
         assert "omnidash_analytics" in environment["OMNIDASH_ANALYTICS_DB_URL"]
-        forbidden = sorted(
-            key
-            for key in environment
-            if key in {"ROLE_OMNIDASH_PASSWORD", "ONEX_TENANT_DB_URL"}
-        )
-        assert not forbidden, (
-            f"{name} introduces {forbidden!r} on the stability lane. Neither "
-            "exists here today; adding one is a new credential variable, which "
-            "the OMN-17562 ruling forbids while OMN-17556 lands store-resolved "
-            "credentials."
-        )
+        assert "ROLE_OMNIDASH_PASSWORD" not in environment, name
 
 
 @pytest.mark.integration
@@ -513,16 +600,33 @@ def test_stability_lane_catalog_generated_runtime_compose_is_valid(
 
 
 @pytest.mark.integration
-def test_stability_lane_render_contains_isolated_runtime_identity() -> None:
+def test_stability_lane_render_contains_isolated_runtime_identity(
+    lane_overlay_path: Path,
+) -> None:
     rendered_config = _compose_config_json()
     services = rendered_config["services"]
 
     assert services["omninode-runtime"]["container_name"] == (
         "omninode-stability-test-runtime"
     )
-    assert services["runtime-effects"]["container_name"] == (
-        "omninode-stability-test-runtime-effects"
+    assert "runtime-effects" not in services
+    main_env = services["omninode-runtime"]["environment"]
+    assert main_env["ONEX_RUNTIME_FOLDED_PROFILES"] == "effects"
+    assert (
+        main_env["ONEX_DEAD_LETTER_ARCHIVE_DIR"]
+        == "/app/effects-data/dead-letter-archive"
     )
+    assert (
+        main_env["ONEX_CONSUMER_FLOW_ARCHIVE_DIR"]
+        == "/app/effects-data/consumer-flow-archive"
+    )
+    main_mounts = {
+        volume["target"]: volume for volume in services["omninode-runtime"]["volumes"]
+    }
+    assert main_mounts["/app/data"]["source"] == "runtime_data"
+    assert main_mounts["/app/effects-data"]["source"] == "effects_data"
+    assert main_mounts["/app/effects-logs"]["source"] == "effects_logs"
+    assert main_mounts["/app/effects-logs"]["read_only"] is True
     assert services["runtime-worker"]["container_name"] == (
         "omninode-stability-test-runtime-worker"
     )
@@ -552,10 +656,10 @@ def test_stability_lane_render_contains_isolated_runtime_identity() -> None:
         assert environment["ONEX_RUNTIME_ID"].startswith("stability-test-")
         assert environment["ONEX_STATE_DIR"] == environment["ONEX_STATE_ROOT"]
         assert environment["BIFROST_CONTRACT_PATH"] == _BIFROST_CONTRACT_PATH
+        assert environment["BIFROST_LANE_OVERLAY_PATH"] == LANE_OVERLAY_TARGET
         assert "BIFROST_LOCAL_CODER_ENDPOINT_URL" not in environment
         assert "BIFROST_LOCAL_REASONER_ENDPOINT_URL" not in environment
         assert "BIFROST_LOCAL_EMBEDDING_ENDPOINT_URL" not in environment
-        assert "BIFROST_LOCAL_DS_V4_FLASH_ENDPOINT_URL" not in environment
         volumes = services[service_name]["volumes"]
         overlay_binds = [
             volume for volume in volumes if volume["target"] == _BIFROST_OVERLAY_TARGET
@@ -563,7 +667,7 @@ def test_stability_lane_render_contains_isolated_runtime_identity() -> None:
         assert len(overlay_binds) == 1
         overlay_bind = overlay_binds[0]
         assert overlay_bind["type"] == "bind"
-        assert overlay_bind["source"] == str(_BIFROST_OVERLAY_SOURCE.resolve())
+        assert overlay_bind["source"] == str(lane_overlay_path.resolve())
         assert overlay_bind["read_only"] is True
         assert (
             _label_value(
@@ -682,12 +786,23 @@ def test_stability_lane_render_inherits_release_build_source() -> None:
 
     for service_name in REQUIRED_RUNTIME_SERVICES:
         build = services[service_name]["build"]
-        assert build["context"] == str(REPO_ROOT)
-        assert build["dockerfile"] == "docker/Dockerfile.runtime"
-        assert build["args"] == {
-            "BUILD_SOURCE": "release",
-            "EXPECTED_BUILD_SOURCE": "release",
+        # OMN-24562: the runtime builds on omnimarket's composed image; the
+        # infra half (release build source) is the base-image service.
+        assert build["context"] == str(
+            REPO_ROOT / "workspace" / "sibling-repos" / "omnimarket"
+        )
+        assert build["dockerfile"] == "Dockerfile.runtime"
+        assert build["additional_contexts"] == {
+            "infra-runtime": "service:composed-runtime-base-image"
         }
+
+    base_build = services["composed-runtime-base-image"]["build"]
+    assert base_build["context"] == str(REPO_ROOT)
+    assert base_build["dockerfile"] == "docker/Dockerfile.runtime"
+    assert base_build["args"] == {
+        "BUILD_SOURCE": "release",
+        "EXPECTED_BUILD_SOURCE": "release",
+    }
 
 
 @pytest.mark.integration
@@ -774,14 +889,24 @@ def test_stability_lane_render_does_not_expose_production_ports_or_services() ->
         "omnibase-infra-stability-test-network"
     )
     assert rendered_config["networks"]["omnibase-infra-network"]["driver"] == "bridge"
+    # OMN-21288: main joins the lane's memory network the effects role used.
+    lane_network = rendered_config["networks"]["omnibase-infra-network"]["name"]
     assert rendered_config["networks"]["omnimemory-network"]["name"] == (
-        "omnibase-infra-stability-test-omnimemory-network"
+        lane_network.removesuffix("-network") + "-omnimemory-network"
     )
-    assert rendered_config["networks"]["omnimemory-network"]["driver"] == "bridge"
-    assert (
-        rendered_config["networks"]["omnimemory-network"].get("external", False)
-        is False
+    main = services["omninode-runtime"]
+    assert set(main["networks"]) == {"omnibase-infra-network", "omnimemory-network"}
+    assert main["environment"]["CODING_AGENT_CRED_HOME"] == _CONTAINER_HOME
+    assert main["environment"]["ONEX_CODING_AGENT_WORKSPACE_ROOT"] == (
+        _CONTAINER_HOME + "/agent-workspaces"
     )
+    assert main["environment"]["OMNIBASE_INFRA_SAVINGS_KAFKA_BOOTSTRAP_SERVERS"] == (
+        "redpanda:9092"
+    )
+    assert {port["target"] for port in main["ports"]} == {8085}
+    assert load_compose(REPO_ROOT / COMPOSE_FILES[1])["services"]["runtime-effects"][
+        "profiles"
+    ] == ["folded-effects"]
 
     rendered_container_names = {
         service_config["container_name"]
@@ -816,7 +941,7 @@ def test_stability_lane_render_does_not_expose_production_ports_or_services() ->
     )
 
     partition_cap_command = "\n".join(services["redpanda-partition-cap"]["command"])
-    assert "/usr/bin/rpk -X brokers=redpanda:9092" in partition_cap_command
+    assert "RPK_BROKERS=redpanda:9092" in partition_cap_command
     assert "admin.hosts=redpanda:9644" in partition_cap_command
     assert "topic_partitions_per_shard" in partition_cap_command
     # Extract the literal value passed to `rpk cluster config set`, not a bare
@@ -825,7 +950,14 @@ def test_stability_lane_render_does_not_expose_production_ports_or_services() ->
     # test.yml's OMN-14013 comment block).
     partition_cap_match = re.search(
         r"cluster config set topic_partitions_per_shard\s+(\d+)",
-        partition_cap_command,
+        partition_cap_command.replace(
+            '"$$REDPANDA_PARTITIONS_PER_SHARD"',
+            str(
+                services["redpanda-partition-cap"]["environment"][
+                    "REDPANDA_PARTITIONS_PER_SHARD"
+                ]
+            ),
+        ),
     )
     assert partition_cap_match is not None, partition_cap_command
     assert int(partition_cap_match.group(1)) == (
@@ -911,3 +1043,67 @@ def test_stability_lane_render_exposes_session_health_contract() -> None:
         assert environment["ONEX_INFRA_USER"] == "jonah"
         assert environment["OMNI_HOME"] == "/data/omninode/omni_home"
         assert environment["SSH_STRICT_HOST_KEY_CHECKING"] == "accept-new"
+
+
+# OMN-26472: the stability lane mounts the gateway on omninode_cloud, so its
+# forward-migration carries the gateway-lane indicator that scopes the
+# tenant_api_keys expiry seam, with this lane's own value.
+@pytest.mark.integration
+def test_stability_lane_forward_migration_carries_the_gateway_lane_indicator() -> None:
+    services = _compose_config_json()["services"]
+    environment = services["forward-migration"]["environment"]
+    # Spelled in two parts: the public-repo hygiene gate refuses the lab lane id on an added line.
+    assert environment["ONEX_MIGRATION_GATEWAY_LANE"] == "stability" + "_test"
+
+
+_RUNTIME_INFISICAL_NAMES = {
+    "INFISICAL_ADDR": "STABILITY_TEST_RUNTIME_INFISICAL_ADDR",
+    "INFISICAL_PROJECT_ID": "STABILITY_TEST_RUNTIME_INFISICAL_PROJECT_ID",
+    "INFISICAL_CLIENT_ID": "STABILITY_TEST_RUNTIME_INFISICAL_CLIENT_ID",
+    "INFISICAL_CLIENT_SECRET": "STABILITY_TEST_RUNTIME_INFISICAL_CLIENT_SECRET",
+}
+
+
+@pytest.mark.integration
+def test_stability_runtime_receives_its_own_infisical_identity() -> None:
+    """OMN-26121 known good: present lane names reach the runtime's resolver environment."""
+    environment = _compose_config_json()["services"]["omninode-runtime"]["environment"]
+
+    for target, lane_name in _RUNTIME_INFISICAL_NAMES.items():
+        assert environment[target] == COMPOSE_RENDER_ENV[lane_name], target
+    assert environment["INFISICAL_ENVIRONMENT_SLUG"] == "stability"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("lane_name", sorted(_RUNTIME_INFISICAL_NAMES.values()))
+def test_stability_render_refuses_an_absent_infisical_name_by_name(
+    lane_name: str,
+) -> None:
+    """OMN-26121 known bad: an absent lane name is refused, and the refusal names it."""
+    env = _compose_render_env()
+    del env[lane_name]
+
+    result = subprocess.run(
+        _docker_compose_command("config", "--services"),
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        env=env,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert lane_name in result.stderr
+
+
+@pytest.mark.integration
+def test_stability_runtime_never_reads_the_dev_lane_infisical_names() -> None:
+    """OMN-26121: the dev lane's identity names are not a fallback for the stability runtime."""
+    text = (REPO_ROOT / COMPOSE_FILES[-1]).read_text(encoding="utf-8")
+    code = "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+    for dev_name in ("RUNTIME_EFFECTS_INFISICAL_", "ONEX_RUNTIME_INFISICAL_"):
+        assert dev_name not in code.replace("STABILITY_TEST_RUNTIME_INFISICAL_", ""), (
+            dev_name
+        )

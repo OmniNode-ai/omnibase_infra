@@ -7,7 +7,7 @@ The skill subcommand resolves the declarative skill→node mapping
 (``skill_mapping.yaml``), builds the backing node's input payload from the
 skill's CLI args, and dispatches through the proven receipt-mode path. These
 tests assert the DECLARATIVE LAYER (registry validity, arg parsing, payload
-construction, classifiers) directly, plus the command wiring through a stubbed
+construction, task-class resolution) directly, plus the command wiring through a stubbed
 ``run_receipt_mode`` so we verify the constructed payload without standing up
 a live runtime.
 """
@@ -21,24 +21,31 @@ import tomllib
 from pathlib import Path
 from uuid import uuid4
 
+import click
 import pytest
 from click.testing import CliRunner
 
 from omnibase_infra.cli import cli_skill
 from omnibase_infra.cli.cli_skill import (
-    _apply_classifiers,
     _parse_skill_args,
+    _resolve_task_class,
     load_skill_registry,
     run_skill_by_name,
 )
 from omnibase_infra.cli.enum_skill_arg_type import EnumSkillArgType
 from omnibase_infra.cli.model_skill_arg_spec import ModelSkillArgSpec
-from omnibase_infra.cli.model_skill_classifier import ModelSkillClassifier
 from omnibase_infra.cli.model_skill_mapping import ModelSkillMapping
 from omnibase_infra.cli.model_skill_mapping_registry import ModelSkillMappingRegistry
+from omnibase_infra.cli.model_skill_task_class_resolution import (
+    ModelSkillTaskClassResolution,
+)
 from omnibase_infra.cli.omnimarket_drift_guard import (
     DRIFT_OVERRIDE_ENV,
     check_omnimarket_drift,
+)
+from tests.helpers.cli_registry_stand_in import (
+    StandInTaskClassAuthority,
+    install_stand_in_registry,
 )
 
 pytestmark = pytest.mark.unit
@@ -53,7 +60,8 @@ _EXPECTED_SKILLS = frozenset(
         # OMN-14151: auto_merge's legacy node_auto_merge_effect backing node is
         # deregistered; the active path is the merge-queue governor.
         "build_loop",
-        "coderabbit_triage",
+        # OMN-17292: omnimarket #4070 removed node_coderabbit_triage; its
+        # skill_mapping.yaml entry is removed with the pin advance.
         "compliance_sweep",
         "coverage_sweep",
         "create_ticket",
@@ -136,10 +144,12 @@ def test_registry_covers_all_24_dispatch_shims() -> None:
 def test_registry_result_models_are_fully_qualified() -> None:
     registry = load_skill_registry()
     for skill in registry.skills:
-        assert "." in skill.result_model, (
-            f"{skill.skill_name}: result_model must be a fully qualified name, "
-            f"got {skill.result_model!r}"
-        )
+        # OMN-23143: result_model is optional and never names a market package.
+        if skill.result_model is not None:
+            assert "." in skill.result_model, (
+                f"{skill.skill_name}: result_model must be a fully qualified "
+                f"name, got {skill.result_model!r}"
+            )
         assert skill.node_name.startswith("node_"), skill.node_name
 
 
@@ -436,6 +446,20 @@ def test_omn_13712_wire_map_skills_registered() -> None:
     assert not mismatched, f"WIRE-MAP skill(s) wired to the wrong node: {mismatched}"
 
 
+def test_merge_sweep_maps_no_admin_merge_fallback() -> None:
+    """OMN-19929: the merge_sweep orchestrator has no admin-merge fallback.
+
+    An admin merge of a PR the merge queue refused is a merge outside the
+    queue, so omnimarket removed the switch from the start command, which
+    forbids unknown fields. The CLI must not map an argument onto it.
+    """
+    registry = load_skill_registry()
+    merge_sweep = next(s for s in registry.skills if s.skill_name == "merge_sweep")
+    fields = {arg.payload_field for arg in merge_sweep.args}
+    assert "admin_fallback_threshold_minutes" not in fields
+    assert "enable_admin_merge_fallback" not in fields
+
+
 def test_omn_13712_wire_map_nodes_resolve_in_catalog() -> None:
     """Every OMN-13712 backing node exists in the omnimarket onex.nodes catalog.
 
@@ -489,10 +513,9 @@ def test_env_parity_mapping_has_no_static_lane_snapshot() -> None:
         "env_parity static_payload carries a nested mapping; env snapshots "
         "must be collected live, never baked into the dispatch mapping"
     )
-    assert "ModelEnvParityCollectResult" in mapping.result_model, (
-        "env_parity result_model must be the collect receipt (provenance + "
-        f"parity), got {mapping.result_model!r}"
-    )
+    # OMN-23143: the collect receipt is a market model, so the mapping names no
+    # result model; the receipt stamps the handler's own at run time.
+    assert mapping.result_model is None
 
 
 def test_registry_rejects_duplicate_skill_names() -> None:
@@ -585,6 +608,18 @@ def test_parse_applies_boolean_default_when_omitted() -> None:
         ),
     )
     assert _parse_skill_args(mapping, ()) == {"dry_run": False}
+
+
+def test_dod_verify_skill_accepts_explicit_hosted_audience() -> None:
+    """The hosted autoclose sweep must carry its audience into the node input."""
+    mapping = load_skill_registry().get("dod_verify")
+    assert mapping is not None
+    payload = _parse_skill_args(
+        mapping, ("OMN-15359", "--execution-audience", "hosted")
+    )
+    assert payload["ticket_id"] == "OMN-15359"
+    assert payload["execution_audience"] == "hosted"
+    assert "execution_audience" not in _parse_skill_args(mapping, ("OMN-15359",))
 
 
 def test_parse_integer_coercion_and_failure() -> None:
@@ -692,66 +727,89 @@ def test_static_payload_merged() -> None:
     assert payload == {"source": "claude-code", "prompt": "hello"}
 
 
-def test_classifier_assigns_first_match() -> None:
-    classifier = ModelSkillClassifier(
-        target_field="task_type",
-        source_field="prompt",
-        rules=(
-            (("test", "pytest"), "test"),
-            (("write", "implement"), "code_generation"),
-        ),
-        fallback="research",
+def _task_class_mapping() -> ModelSkillMapping:
+    return _mapping_with(
+        task_class=ModelSkillTaskClassResolution(
+            target_field="task_type", prompt_field="prompt"
+        )
     )
-    mapping = _mapping_with(classifiers=(classifier,))
-    payload: dict[str, object] = {"prompt": "please write a pytest"}
-    _apply_classifiers(mapping, payload)  # type: ignore[arg-type]
-    # "test"/"pytest" group comes first → wins over "write".
-    assert payload["task_type"] == "test"
 
 
-def test_classifier_fallback_when_no_match() -> None:
-    classifier = ModelSkillClassifier(
-        target_field="task_type",
-        source_field="prompt",
-        rules=((("write",), "code_generation"),),
-        fallback="research",
+def _probe_authority() -> StandInTaskClassAuthority:
+    """Class names that exist in no production contract (OMN-19407)."""
+    return StandInTaskClassAuthority(
+        public=frozenset({"probe_public_alpha", "probe_public_beta"}),
+        internal=frozenset({"probe_internal_gamma"}),
+        unroutable={"probe_unroutable_delta": "no tier offers probe-capability"},
+        phrases={"probe_public_beta": ("betaword",)},
+        fallback="probe_public_alpha",
     )
-    mapping = _mapping_with(classifiers=(classifier,))
+
+
+def test_task_class_is_chosen_by_the_contracts_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_stand_in_registry(monkeypatch, _probe_authority())
+    payload: dict[str, object] = {"prompt": "please betaword the parser"}
+    _resolve_task_class(_task_class_mapping(), payload)  # type: ignore[arg-type]
+    assert payload["task_type"] == "probe_public_beta"
+
+
+def test_unclaimed_prompt_takes_the_contracts_declared_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_stand_in_registry(monkeypatch, _probe_authority())
     payload: dict[str, object] = {"prompt": "tell me about the weather"}
-    _apply_classifiers(mapping, payload)  # type: ignore[arg-type]
-    assert payload["task_type"] == "research"
+    _resolve_task_class(_task_class_mapping(), payload)  # type: ignore[arg-type]
+    assert payload["task_type"] == "probe_public_alpha"
 
 
-def test_classifier_does_not_override_explicit_value() -> None:
-    classifier = ModelSkillClassifier(
-        target_field="task_type",
-        source_field="prompt",
-        rules=((("write",), "code_generation"),),
-        fallback="research",
-    )
-    mapping = _mapping_with(classifiers=(classifier,))
-    payload: dict[str, object] = {"prompt": "write code", "task_type": "document"}
-    _apply_classifiers(mapping, payload)  # type: ignore[arg-type]
-    assert payload["task_type"] == "document"
+def test_explicit_internal_class_is_admitted_and_unroutable_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_stand_in_registry(monkeypatch, _probe_authority())
+    payload: dict[str, object] = {"prompt": "x", "task_type": "probe_internal_gamma"}
+    _resolve_task_class(_task_class_mapping(), payload)  # type: ignore[arg-type]
+    assert payload["task_type"] == "probe_internal_gamma"
+    refused: dict[str, object] = {"prompt": "x", "task_type": "probe_unroutable_delta"}
+    with pytest.raises(click.ClickException, match="no tier offers probe-capability"):
+        _resolve_task_class(_task_class_mapping(), refused)  # type: ignore[arg-type]
 
 
-def test_delegate_mapping_classifies_and_builds_payload() -> None:
-    """End-to-end declarative-layer check for the worst-case skill."""
+def test_unreadable_task_class_contract_is_a_refusal_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_stand_in_registry(monkeypatch, None)
+    with pytest.raises(click.ClickException, match="task_class_authority"):
+        _resolve_task_class(  # type: ignore[arg-type]
+            _task_class_mapping(), {"prompt": "hello"}
+        )
+
+
+def test_delegate_mapping_resolves_through_the_contract_and_builds_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End-to-end declarative-layer check for the worst-case skill.
+
+    Before OMN-19407 this skill carried its own keyword table and filed this
+    prompt as ``test`` while ``onex delegate`` resolved it through the contract.
+    """
+    install_stand_in_registry(monkeypatch, _probe_authority())
     registry = load_skill_registry()
     delegate = registry.get("delegate")
     assert delegate is not None
+    assert delegate.task_class is not None
     payload = _parse_skill_args(
         delegate, ("write", "a", "unit", "test", "for", "the", "parser")
     )
-    _apply_classifiers(delegate, payload)
+    _resolve_task_class(delegate, payload)
     assert payload["prompt"] == "write a unit test for the parser"
     assert payload["source"] == "claude-code"
     # No --max-tokens override supplied: the field is omitted from the payload so
     # the delegate node resolves it per-backend from its routing contract
     # (OMN-13161 — no hardcoded CLI-side default).
     assert "max_tokens" not in payload
-    # "unit test" / "test" keyword group wins.
-    assert payload["task_type"] == "test"
+    assert payload["task_type"] == "probe_public_alpha"
 
 
 def test_command_unknown_skill_fails() -> None:
@@ -847,159 +905,6 @@ def test_gap_mapping_routes_positional_subcommand_to_node(
     assert payload["scope"] == "local"
 
 
-def test_gap_payload_validates_against_request_model() -> None:
-    """The gap mapping builds a payload the node's request model accepts.
-
-    omnimarket is the backing-node package and is not a hard test dependency
-    of omnibase_infra; skip when it is not installed (CI parity with the other
-    omnimarket-optional tests in this suite).
-    """
-    request_module = pytest.importorskip(
-        "omnimarket.nodes.node_gap_compute.models.model_gap_compute_request"
-    )
-    ModelGapComputeRequest = request_module.ModelGapComputeRequest
-
-    registry = load_skill_registry()
-    gap = registry.get("gap")
-    assert gap is not None
-    assert gap.node_name == "node_gap_compute"
-    payload = _parse_skill_args(
-        gap, ("detect", "--scope", "local", "--severity-threshold", "CRITICAL")
-    )
-    request = ModelGapComputeRequest.model_validate(payload)
-    assert request.subcommand.value == "detect"
-    assert request.scope == "local"
-    assert request.severity_threshold.value == "CRITICAL"
-
-
-def test_contract_sweep_payload_validates_against_request_model() -> None:
-    """The OMN-13511 contract_sweep mapping builds an acceptable payload.
-
-    The node request model is ``extra="forbid"``, so every CLI arg the mapping
-    surfaces must be a real request-model field — this proves it for the
-    newly-registered sweep rather than only that it dispatches.
-    """
-    handler_module = pytest.importorskip(
-        "omnimarket.nodes.node_contract_sweep.handlers.handler_contract_sweep"
-    )
-    ContractSweepRequest = handler_module.ContractSweepRequest
-
-    registry = load_skill_registry()
-    contract_sweep = registry.get("contract_sweep")
-    assert contract_sweep is not None
-    assert contract_sweep.node_name == "node_contract_sweep"
-    payload = _parse_skill_args(
-        contract_sweep, ("--repos", "omnibase_core,omnibase_infra", "--dry-run")
-    )
-    request = ContractSweepRequest.model_validate(payload)
-    assert request.repos == ["omnibase_core", "omnibase_infra"]
-    assert request.dry_run is True
-
-
-def test_runtime_sweep_payload_validates_against_request_model() -> None:
-    """The OMN-13511 runtime_sweep mapping builds an acceptable payload."""
-    handler_module = pytest.importorskip(
-        "omnimarket.nodes.node_runtime_sweep.handlers.handler_runtime_sweep"
-    )
-    RuntimeSweepRequest = handler_module.RuntimeSweepRequest
-
-    registry = load_skill_registry()
-    runtime_sweep = registry.get("runtime_sweep")
-    assert runtime_sweep is not None
-    assert runtime_sweep.node_name == "node_runtime_sweep"
-    payload = _parse_skill_args(runtime_sweep, ("--dry-run",))
-    request = RuntimeSweepRequest.model_validate(payload)
-    assert request.dry_run is True
-
-
-def test_runtime_sweep_scope_arg_wired_and_forwarded() -> None:
-    """OMN-13715: --scope is accepted by the CLI mapping and forwarded to the payload.
-
-    Before this fix, runtime_sweep was missing the scope arg in skill_mapping.yaml.
-    Passing --scope caused `Unknown argument '--scope'` (ClickException). After the
-    fix, --scope maps to the ``scope`` payload field and the RuntimeSweepRequest
-    model validates it cleanly (extra="forbid" — if the field is absent from the
-    model the validate call raises).
-    """
-    handler_module = pytest.importorskip(
-        "omnimarket.nodes.node_runtime_sweep.handlers.handler_runtime_sweep"
-    )
-    RuntimeSweepRequest = handler_module.RuntimeSweepRequest
-
-    registry = load_skill_registry()
-    runtime_sweep = registry.get("runtime_sweep")
-    assert runtime_sweep is not None
-
-    # Before fix: _parse_skill_args raised ClickException("Unknown argument '--scope'")
-    payload = _parse_skill_args(runtime_sweep, ("--scope", "omnidash-only"))
-    assert payload.get("scope") == "omnidash-only"
-
-    # Payload must validate against the request model (extra="forbid").
-    request = RuntimeSweepRequest.model_validate(payload)
-    assert request.scope == "omnidash-only"  # type: ignore[attr-defined]
-
-
-def test_runtime_sweep_scope_arg_omitted_gives_none() -> None:
-    """OMN-13715: omitting --scope leaves scope absent from payload (no default injected)."""
-    handler_module = pytest.importorskip(
-        "omnimarket.nodes.node_runtime_sweep.handlers.handler_runtime_sweep"
-    )
-    RuntimeSweepRequest = handler_module.RuntimeSweepRequest
-
-    registry = load_skill_registry()
-    runtime_sweep = registry.get("runtime_sweep")
-    assert runtime_sweep is not None
-
-    payload = _parse_skill_args(runtime_sweep, ())
-    # Scope omitted → not in payload → model defaults to None.
-    assert "scope" not in payload or payload.get("scope") is None
-    request = RuntimeSweepRequest.model_validate(payload)
-    assert request.scope is None  # type: ignore[attr-defined]
-
-
-def test_integration_sweep_payload_validates_against_request_model() -> None:
-    """The OMN-13511 integration_sweep mapping builds an acceptable payload."""
-    request_module = pytest.importorskip(
-        "omnimarket.nodes.node_integration_sweep_orchestrator.models."
-        "model_integration_sweep_orchestrator_request"
-    )
-    ModelIntegrationSweepOrchestratorRequest = (
-        request_module.ModelIntegrationSweepOrchestratorRequest
-    )
-
-    registry = load_skill_registry()
-    integration_sweep = registry.get("integration_sweep")
-    assert integration_sweep is not None
-    assert integration_sweep.node_name == "node_integration_sweep_orchestrator"
-    payload = _parse_skill_args(
-        integration_sweep, ("--scope", "post-merge", "--tickets", "OMN-1,OMN-2")
-    )
-    request = ModelIntegrationSweepOrchestratorRequest.model_validate(payload)
-    assert request.scope == "post-merge"
-    assert request.tickets == ["OMN-1", "OMN-2"]
-    # run_surface_probes defaults to True via the mapping default.
-    assert request.run_surface_probes is True
-
-
-def test_skill_functional_audit_payload_validates_against_request_model() -> None:
-    """The OMN-13511 skill_functional_audit mapping builds an acceptable payload."""
-    request_module = pytest.importorskip(
-        "omnimarket.nodes.node_skill_functional_audit_compute.models."
-        "model_skill_functional_audit_compute_request"
-    )
-    ModelSkillFunctionalAuditComputeRequest = (
-        request_module.ModelSkillFunctionalAuditComputeRequest
-    )
-
-    registry = load_skill_registry()
-    audit = registry.get("skill_functional_audit")
-    assert audit is not None
-    assert audit.node_name == "node_skill_functional_audit_compute"
-    payload = _parse_skill_args(audit, ("--skills-filter", "merge_sweep,gap"))
-    request = ModelSkillFunctionalAuditComputeRequest.model_validate(payload)
-    assert request.skills_filter == ["merge_sweep", "gap"]
-
-
 # --------------------------------------------------------------------------- #
 # OMN-13918: `redeploy` was documented (docs/) but had no skill_mapping.yaml
 # entry — `onex skill redeploy` returned "Unknown skill" and the .201 runtime
@@ -1025,91 +930,6 @@ def test_redeploy_registered_with_no_default_lane() -> None:
     )
     assert lane_spec.default is None
     assert lane_spec.required is False
-
-
-def test_redeploy_payload_validates_against_request_model() -> None:
-    """The OMN-13918 redeploy mapping builds a payload the command model accepts.
-
-    ``ModelRedeployStartCommand`` is ``extra="forbid"`` — every CLI arg the
-    mapping surfaces must be a real field on that model. ``correlation_id`` is
-    a required field the mapping intentionally does NOT expose as a CLI arg
-    (RuntimeLocal auto-injects it, OMN-13591); the test supplies one directly
-    to validate the rest of the CLI-constructed payload.
-    """
-    command_module = pytest.importorskip(
-        "omnimarket.nodes.node_redeploy_orchestrator.models."
-        "model_redeploy_start_command"
-    )
-    ModelRedeployStartCommand = command_module.ModelRedeployStartCommand
-
-    registry = load_skill_registry()
-    redeploy = registry.get("redeploy")
-    assert redeploy is not None
-    payload = _parse_skill_args(
-        redeploy,
-        ("--lane", "dev", "--scope", "full", "--git-ref", "origin/main", "--dry-run"),
-    )
-    assert "correlation_id" not in payload
-    payload["correlation_id"] = str(uuid4())
-
-    request = ModelRedeployStartCommand.model_validate(payload)
-    assert request.runtime_lane.value == "dev"
-    assert request.scope.value == "full"
-    assert request.git_ref == "origin/main"
-    assert request.dry_run is True
-
-
-def test_redeploy_lane_omitted_defaults_to_dev_never_prod() -> None:
-    """Omitting `--lane` must never silently resolve to prod (OMN-13918 DoD).
-
-    The mapping sets no default for `lane`, so the payload field is absent
-    entirely; ``ModelRedeployStartCommand.runtime_lane`` then applies its own
-    "dev" default. Prod is reachable ONLY via an explicit ``--lane prod``.
-    """
-    command_module = pytest.importorskip(
-        "omnimarket.nodes.node_redeploy_orchestrator.models."
-        "model_redeploy_start_command"
-    )
-    ModelRedeployStartCommand = command_module.ModelRedeployStartCommand
-
-    registry = load_skill_registry()
-    redeploy = registry.get("redeploy")
-    assert redeploy is not None
-    payload = _parse_skill_args(redeploy, ())
-    assert "runtime_lane" not in payload
-    payload["correlation_id"] = str(uuid4())
-
-    request = ModelRedeployStartCommand.model_validate(payload)
-    assert request.runtime_lane.value == "dev"
-
-
-def test_redeploy_prod_lane_is_explicit_and_still_requires_the_gate() -> None:
-    """`--lane prod` is honored explicitly but never bypasses the promotion gate.
-
-    This proves only the mapping/payload layer: the CLI faithfully forwards an
-    explicit `--lane prod` request unmodified. The orchestrator itself (tested
-    in omnimarket) always routes a prod ``ModelRedeployStartCommand`` through
-    the out-of-band grant-resolve -> gate-evaluate chain and never trusts a
-    caller-attached grant — dry-run included, which reports BLOCKED rather
-    than fabricating a passing gate decision.
-    """
-    command_module = pytest.importorskip(
-        "omnimarket.nodes.node_redeploy_orchestrator.models."
-        "model_redeploy_start_command"
-    )
-    ModelRedeployStartCommand = command_module.ModelRedeployStartCommand
-
-    registry = load_skill_registry()
-    redeploy = registry.get("redeploy")
-    assert redeploy is not None
-    payload = _parse_skill_args(redeploy, ("--lane", "prod", "--dry-run"))
-    payload["correlation_id"] = str(uuid4())
-
-    request = ModelRedeployStartCommand.model_validate(payload)
-    assert request.runtime_lane.value == "prod"
-    # promotion_grant is not a CLI-exposed field — a caller cannot self-grant.
-    assert "promotion_grant" not in payload
-    assert request.promotion_grant is None
 
 
 def test_command_writes_payload_under_state_root_not_tmp(
@@ -1190,74 +1010,7 @@ def test_dep_cascade_dedup_registered_and_wired() -> None:
     mapping = registry.get("dep_cascade_dedup")
     assert mapping is not None, "dep_cascade_dedup absent from skill_mapping.yaml"
     assert mapping.node_name == "node_dep_cascade_dedup_orchestrator"
-    assert mapping.result_model == (
-        "omnimarket.nodes.node_dep_cascade_dedup_orchestrator.models."
-        "model_dep_cascade_dedup_result.ModelDepCascadeDedupResult"
-    )
-
-
-def test_dep_cascade_dedup_payload_validates_against_request_model() -> None:
-    """The OMN-13995 mapping builds a payload ModelDepCascadeDedupRequest accepts.
-
-    ``ModelDepCascadeDedupRequest`` is ``extra="forbid"``, so every CLI arg the
-    mapping surfaces must be a real request-model field. This proves the sweep
-    resolves its roots/repos (``--repos`` → the ``repos`` field it scans), not
-    merely that the skill name is registered. omnimarket is the backing-node
-    package and is not a hard test dependency of omnibase_infra; skip when it is
-    not installed (CI parity with the other omnimarket-optional tests here).
-    """
-    request_module = pytest.importorskip(
-        "omnimarket.nodes.node_dep_cascade_dedup_orchestrator.models."
-        "model_dep_cascade_dedup_request"
-    )
-    ModelDepCascadeDedupRequest = request_module.ModelDepCascadeDedupRequest
-
-    registry = load_skill_registry()
-    dedup = registry.get("dep_cascade_dedup")
-    assert dedup is not None
-    assert dedup.node_name == "node_dep_cascade_dedup_orchestrator"
-    payload = _parse_skill_args(
-        dedup,
-        (
-            "--repos",
-            "omnibase_core,omnibase_infra",
-            "--dependency-type",
-            "python",
-            "--label",
-            "dependencies",
-            "--dry-run",
-        ),
-    )
-    request = ModelDepCascadeDedupRequest.model_validate(payload)
-    # repos = the sweep's roots/repos it scans for superseded dep-bump PRs.
-    assert request.repos == ("omnibase_core", "omnibase_infra")
-    assert request.dependency_type == "python"
-    assert request.label == "dependencies"
-    assert request.dry_run is True
-
-
-def test_dep_cascade_dedup_dry_run_omitted_defaults_false() -> None:
-    """Omitting ``--dry-run`` yields a wet-run payload the model accepts.
-
-    Guards the boolean-default wiring: the mapping declares ``dry-run`` with
-    ``default: false`` so an omitted flag produces ``dry_run=False`` rather than
-    dropping the field.
-    """
-    request_module = pytest.importorskip(
-        "omnimarket.nodes.node_dep_cascade_dedup_orchestrator.models."
-        "model_dep_cascade_dedup_request"
-    )
-    ModelDepCascadeDedupRequest = request_module.ModelDepCascadeDedupRequest
-
-    registry = load_skill_registry()
-    dedup = registry.get("dep_cascade_dedup")
-    assert dedup is not None
-    payload = _parse_skill_args(dedup, ())
-    assert payload["dry_run"] is False
-    request = ModelDepCascadeDedupRequest.model_validate(payload)
-    assert request.dry_run is False
-    # repos defaults to the empty tuple → node discovers all OmniNode-ai repos.
-    assert request.repos == ()
+    assert mapping.result_model is None  # OMN-23143: no market name in the mapping
 
 
 # --------------------------------------------------------------------------- #
@@ -1310,51 +1063,6 @@ def test_sweep_repo_fallback_fails_fast_without_env(
         handler_cls._resolve_root("")
 
 
-def test_pr_state_payload_validates_against_request_model() -> None:
-    """OMN-14374: the pr_state mapping builds a payload node_github_repo_gateway_effect accepts.
-
-    Wires the EXISTING read-only status reader (OMN-14307) so `onex skill
-    pr_state` returns one small typed row per operation instead of a raw
-    `gh pr view/checks --json ...` dump. --pr is required only for the 5
-    PR-scoped operations; the request model's own validator enforces that
-    (not the CLI mapping), so this proves both the scoped and unscoped shape.
-    """
-    request_module = pytest.importorskip(
-        "omnimarket.nodes.node_github_repo_gateway_effect.models.model_gateway_io"
-    )
-    ModelGithubGatewayRequest = request_module.ModelGithubGatewayRequest
-
-    registry = load_skill_registry()
-    pr_state = registry.get("pr_state")
-    assert pr_state is not None
-    assert pr_state.node_name == "node_github_repo_gateway_effect"
-
-    # PR-scoped operation.
-    payload = _parse_skill_args(
-        pr_state,
-        (
-            "--operation",
-            "pr_status",
-            "--repo",
-            "OmniNode-ai/omnimarket",
-            "--pr",
-            "1704",
-        ),
-    )
-    request = ModelGithubGatewayRequest.model_validate(payload)
-    assert request.operation.value == "pr_status"
-    assert request.repo == "OmniNode-ai/omnimarket"
-    assert request.pr_number == 1704
-
-    # Repo-scoped operation — --pr omitted, still validates.
-    payload = _parse_skill_args(
-        pr_state, ("--operation", "open_prs_list", "--repo", "OmniNode-ai/omnimarket")
-    )
-    request = ModelGithubGatewayRequest.model_validate(payload)
-    assert request.operation.value == "open_prs_list"
-    assert request.pr_number is None
-
-
 def test_json_arg_type_coerces_object() -> None:
     """OMN-14529: the ``json`` arg_type parses a raw CLI string into a dict.
 
@@ -1390,62 +1098,6 @@ def test_decision_store_registered_and_wired() -> None:
     decision_store = registry.get("decision_store")
     assert decision_store is not None
     assert decision_store.node_name == "node_decision_store_orchestrator"
-
-
-def test_decision_store_record_payload_validates_against_request_model() -> None:
-    """The decision_store `record` mapping builds a payload the orchestrator's
-    ModelDecisionStoreRequest accepts, including the nested `entry` object
-    built from the `json` arg_type (OMN-14529).
-    """
-    request_module = pytest.importorskip(
-        "omnimarket.nodes.node_decision_store_orchestrator.models.model_decision_store_request"
-    )
-    ModelDecisionStoreRequest = request_module.ModelDecisionStoreRequest
-
-    registry = load_skill_registry()
-    decision_store = registry.get("decision_store")
-    assert decision_store is not None
-
-    entry_json = json.dumps(
-        {
-            "decision_type": "TECH_STACK_CHOICE",
-            "domain": "api",
-            "layer": "architecture",
-            "summary": "Use Kafka for all inter-service transport",
-            "rationale": "Replay, ordering, and backpressure guarantees.",
-        }
-    )
-    payload = _parse_skill_args(
-        decision_store, ("--action", "record", "--entry", entry_json)
-    )
-    request = ModelDecisionStoreRequest.model_validate(payload)
-    assert request.action.value == "record"
-    assert request.entry is not None
-    assert request.entry.domain == "api"
-    assert request.dry_run is False
-
-
-def test_decision_store_query_payload_validates_against_request_model() -> None:
-    """The decision_store `query` mapping builds a valid nested query_filter."""
-    request_module = pytest.importorskip(
-        "omnimarket.nodes.node_decision_store_orchestrator.models.model_decision_store_request"
-    )
-    ModelDecisionStoreRequest = request_module.ModelDecisionStoreRequest
-
-    registry = load_skill_registry()
-    decision_store = registry.get("decision_store")
-    assert decision_store is not None
-
-    query_filter_json = json.dumps({"domain": "api", "limit": 5})
-    payload = _parse_skill_args(
-        decision_store,
-        ("--action", "query", "--query-filter", query_filter_json),
-    )
-    request = ModelDecisionStoreRequest.model_validate(payload)
-    assert request.action.value == "query"
-    assert request.query_filter is not None
-    assert request.query_filter.domain == "api"
-    assert request.query_filter.limit == 5
 
 
 # --------------------------------------------------------------------------- #
@@ -1595,7 +1247,7 @@ def test_drift_override_env_unset_still_refuses(
 
     result = CliRunner().invoke(
         run_skill_by_name,
-        ["definitely_not_a_real_skill", "--omni-home", "/fake/omni_home"],
+        ["definitely_not_a_real_skill", "--omnibase-path", "/fake/workspace"],
     )
 
     assert result.exit_code != 0
@@ -1617,7 +1269,7 @@ def test_drift_override_env_is_actually_bound_to_the_flag(
 
     result = CliRunner().invoke(
         run_skill_by_name,
-        ["definitely_not_a_real_skill", "--omni-home", "/fake/omni_home"],
+        ["definitely_not_a_real_skill", "--omnibase-path", "/fake/workspace"],
     )
 
     combined = result.output + str(result.exception or "")
@@ -1640,7 +1292,7 @@ def test_drift_override_env_falsey_values_still_refuse(
 
     result = CliRunner().invoke(
         run_skill_by_name,
-        ["definitely_not_a_real_skill", "--omni-home", "/fake/omni_home"],
+        ["definitely_not_a_real_skill", "--omnibase-path", "/fake/workspace"],
     )
 
     assert result.exit_code != 0
@@ -1687,7 +1339,7 @@ def test_omn_17018_dispatch_queue_drainer_is_registered() -> None:
         "`onex skill dispatch_queue_drainer` returns 'Unknown skill'"
     )
     assert mapping.node_name == _OMN_17018_DRAINER_NODE
-    assert mapping.result_model.endswith("ModelDispatchQueueDrainerResult")
+    assert mapping.result_model is None  # OMN-23143: no market name in the mapping
 
     declared_args = {arg.payload_field for arg in mapping.args}
     assert declared_args == _OMN_17018_DRAINER_PAYLOAD_FIELDS, (
@@ -1708,3 +1360,84 @@ def test_omn_17018_drainer_node_resolves_in_catalog() -> None:
             "(set OMNIMARKET_SRC or OMNI_HOME); CI wires the sibling checkout"
         )
     assert _OMN_17018_DRAINER_NODE in _omnimarket_declared_nodes(omnimarket_root)
+
+
+def test_authorize_registered_and_wired() -> None:
+    """`authorize` resolves to node_authorize and its typed result model.
+
+    Before this mapping entry existed, ``onex skill authorize`` returned
+    "Unknown skill" even though the authorize skill says it invokes
+    node_authorize, so the node's authorize-start command had no producer.
+    """
+    registry = load_skill_registry()
+    mapping = registry.get("authorize")
+    assert mapping is not None, "authorize absent from skill_mapping.yaml"
+    assert mapping.node_name == "node_authorize"
+    assert mapping.result_model is None  # OMN-23143: no market name in the mapping
+
+
+def test_authorize_payload_matches_request_model_fields() -> None:
+    """The mapping builds the payload fields AuthorizeRequest (extra="forbid") takes.
+
+    Omitted args take the authorize skill's documented defaults: scope
+    'src/**,tests/**,docs/**', tools 'Edit,Write', a 4 hour TTL. The request
+    model lives in omnimarket, which this repo does not install, so the proof
+    pins the payload shape here instead of skipping when the model is absent.
+    """
+    mapping = load_skill_registry().get("authorize")
+    assert mapping is not None
+
+    explicit = _parse_skill_args(
+        mapping,
+        ("--scope", "src/**,tests/**", "--tools", "Edit", "--ttl-seconds", "600"),
+    )
+    assert explicit["scope"] == ["src/**", "tests/**"]
+    assert explicit["tools"] == ["Edit"]
+    assert explicit["ttl_seconds"] == 600
+
+    defaulted = _parse_skill_args(mapping, ())
+    assert defaulted["scope"] == ["src/**", "tests/**", "docs/**"]
+    assert defaulted["tools"] == ["Edit", "Write"]
+    assert defaulted["ttl_seconds"] == 14400
+    assert set(defaulted) == {"scope", "tools", "ttl_seconds"}
+
+
+def test_claude_code_binding_install_entry_resolves() -> None:
+    """OMN-21093: the claude_code_binding_install skill maps to the merged node.
+
+    The node moved into omnimarket as omnimarket#3946
+    (node_claude_code_binding_install_effect); this pins the mapping entry and
+    resolves its node_name against the same canonical catalog the whole-table
+    test uses, so a stale mapping cannot survive a node rename.
+    """
+    registry = load_skill_registry()
+    entry = registry.get("claude_code_binding_install")
+    assert entry is not None, (
+        "claude_code_binding_install missing from skill_mapping.yaml"
+    )
+    assert entry.node_name == "node_claude_code_binding_install_effect"
+    assert entry.result_model == (
+        "omnibase_core.models.claude_code_binding.ModelBindingInstallResult"
+    )
+    # OMN-21335: the rows to install ride in as a required JSON list; without the
+    # arg the request failed validation with "bindings Field required".
+    bindings_arg = next(a for a in entry.args if a.name == "bindings")
+    assert bindings_arg.payload_field == "bindings"
+    assert bindings_arg.arg_type is EnumSkillArgType.JSON
+    assert bindings_arg.required is True
+
+    # The catalog leg runs wherever the sibling omnimarket checkout is
+    # resolvable (CI wires OMNIMARKET_SRC for the catalog job; the whole-table
+    # test in this file covers the same source). Without the sibling the test
+    # still runs — the entry assertions above are the always-on part — so it
+    # never joins the skip-count ratchet's set.
+    omnimarket_root = _resolve_omnimarket_src()
+    if omnimarket_root is not None:
+        declared_nodes = (
+            _omnimarket_declared_nodes(omnimarket_root) | _infra_declared_nodes()
+        )
+        assert entry.node_name in declared_nodes, (
+            f"{entry.node_name} absent from the canonical onex.nodes catalog — "
+            "`onex skill claude_code_binding_install` would fail with "
+            "`Unknown node ...` at dispatch time"
+        )

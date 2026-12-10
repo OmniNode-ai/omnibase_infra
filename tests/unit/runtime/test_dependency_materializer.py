@@ -9,7 +9,6 @@ Part of OMN-1976: Contract dependency materialization.
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -22,7 +21,7 @@ from omnibase_infra.enums.enum_infra_resource_type import (
     EnumInfraResourceType,
 )
 from omnibase_infra.enums.enum_kafka_acks import EnumKafkaAcks
-from omnibase_infra.errors import ProtocolConfigurationError
+from omnibase_infra.errors import InfraTimeoutError, ProtocolConfigurationError
 from omnibase_infra.runtime.dependency_materializer import DependencyMaterializer
 from omnibase_infra.runtime.models.model_http_client_config import (
     ModelHttpClientConfig,
@@ -889,8 +888,25 @@ class TestProviderKafkaProducerTimeout:
     """Tests for Kafka producer timeout and cleanup behavior."""
 
     @pytest.mark.asyncio
-    async def test_kafka_producer_timeout_cleanup(self) -> None:
-        """Kafka producer is cleaned up on start timeout."""
+    async def test_kafka_producer_timeout_cleanup(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every failed connect attempt is cleaned up, not just the last.
+
+        UPDATED by OMN-18925. This previously asserted exactly one ``stop()``
+        because ``create()`` made exactly one connect attempt. That
+        single-shot behaviour was the defect: a broker stall longer than the
+        per-attempt deadline -- measured at 17.2s against a 10s deadline on
+        2026-09-21 -- was unsurvivable by construction.
+
+        The property under test is unchanged and is the one that matters:
+        **a failed connect never leaks its producer.** It is now asserted
+        across all four attempts rather than one, which is a strictly
+        stronger claim -- a retry loop that tore down only the final attempt
+        would leak one socket per retry and would pass the old assertion.
+        """
+        monkeypatch.setenv("KAFKA_RETRY_BACKOFF_BASE", "0.001")
+
         mock_producer = AsyncMock()
         mock_producer.start = AsyncMock(side_effect=TimeoutError())
         mock_producer.stop = AsyncMock()
@@ -902,10 +918,13 @@ class TestProviderKafkaProducerTimeout:
             )
             provider = ProviderKafkaProducer(config)
 
-            with pytest.raises(asyncio.TimeoutError):
+            with pytest.raises(InfraTimeoutError) as raised:
                 await provider.create()
 
-            mock_producer.stop.assert_awaited_once()
+            assert isinstance(raised.value.__cause__, TimeoutError)
+            # 1 initial attempt + the 3 declared retries, each torn down.
+            assert mock_producer.start.await_count == 4
+            assert mock_producer.stop.await_count == 4
 
 
 # ---------------------------------------------------------------------------

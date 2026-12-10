@@ -132,7 +132,7 @@ def test_whole_suite_selection_gets_full_suite_shard_parity() -> None:
 def test_unit_root_fallback_is_sized_to_its_population() -> None:
     """AC2: the conservative `["tests/unit/"]` fallback is not one shard."""
     selection = compute_selection(
-        changed_files=["docker/catalog/services/some_new_service.yaml"],
+        changed_files=["config/some_new_service.yaml"],
         adjacency_path=ADJ,
         ref_name="pr-branch",
     )

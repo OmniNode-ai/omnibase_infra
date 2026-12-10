@@ -35,7 +35,7 @@ pure damage, and ``docker tag`` cannot recall a container already recreated on
 the new image.
 
 Same seam-level harness as ``test_deploy_runtime_rt6_one_shot_omn16729.py``: the
-real functions are extracted from ``scripts/deploy-runtime.sh`` and executed
+real functions are extracted from ``src/omnibase_infra/handlers/handler_runtime_deploy.sh`` and executed
 under bash with only ``docker`` stubbed.
 """
 
@@ -50,7 +50,9 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEPLOY_SCRIPT = REPO_ROOT / "scripts" / "deploy-runtime.sh"
+DEPLOY_SCRIPT = (
+    REPO_ROOT / "src" / "omnibase_infra" / "handlers" / "handler_runtime_deploy.sh"
+)
 COMPOSE_FILES_SH = REPO_ROOT / "scripts" / "runtime_build" / "compose_files.sh"
 
 #: The omnibase_infra ref this deploy intends -- the `intended` half of the
@@ -80,7 +82,7 @@ def _extract_function(name: str) -> str:
         re.DOTALL | re.MULTILINE,
     )
     assert match is not None, (
-        f"could not extract function {name}() from deploy-runtime.sh"
+        f"could not extract function {name}() from onex-runtime-deploy"
     )
     return match.group(0)
 
@@ -92,7 +94,7 @@ def _extract_array(name: str) -> str:
         re.DOTALL | re.MULTILINE,
     )
     assert match is not None, (
-        f"could not extract array {name}=() from deploy-runtime.sh"
+        f"could not extract array {name}=() from onex-runtime-deploy"
     )
     return match.group(0)
 
@@ -104,7 +106,7 @@ def _extract_scalar(name: str) -> str:
         rf'^readonly {re.escape(name)}="[^"]*"$', _script_text(), re.MULTILINE
     )
     assert match is not None, (
-        f"could not extract readonly {name}= from deploy-runtime.sh"
+        f"could not extract readonly {name}= from onex-runtime-deploy"
     )
     return match.group(0)
 
@@ -238,7 +240,12 @@ def _run_readback(
             _extract_function("resolve_lane_runtime_container_name"),
             _extract_array("DEV_LANE_ONLY_RUNTIME_SERVICES"),
             _extract_array("STABILITY_TEST_LANE_ONLY_RUNTIME_SERVICES"),
+            # OMN-18496: readback scope is filtered through the cloud-migration gate.
+            _extract_array("DEV_LANE_CLOUD_DB_SERVICES"),
+            "DEV_LANE_CLOUD_MIGRATIONS_READY=true",
+            _extract_function("exclude_cloud_database_services"),
             _extract_scalar("OWN_SOURCE_REPO"),
+            _extract_function("resolve_lane_folded_services"),
             _extract_function("resolve_lane_runtime_services"),
             _extract_function("service_is_one_shot"),
             _extract_function("readback_one_shot_service"),
@@ -365,6 +372,39 @@ def test_mixed_scope_reproduces_the_incident_scope(tmp_path: Path) -> None:
 
 
 # ─── AC1 bound: a foreign service is not exempt, only differently asserted ────
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("explicit_label", [True, False], ids=["explicit", "oci"])
+def test_foreign_source_labels_work_for_an_unlisted_service(
+    tmp_path: Path, *, explicit_label: bool
+) -> None:
+    """AC1: provenance labels, rather than the service name, select its repo."""
+    service = "partner-worker"
+    source_repo = "partner_runtime"
+    container = {
+        "restart": "unless-stopped",
+        "state": "running",
+        "revision": FOREIGN_SHA,
+        "source_repo": source_repo if explicit_label else "<no value>",
+        # The explicit label takes precedence over an OCI URL naming this repo.
+        "source_url": (
+            OWN_SOURCE_URL
+            if explicit_label
+            else f"https://github.com/OmniNode-ai/{source_repo}"
+        ),
+    }
+    result = _run_readback(
+        tmp_path,
+        services=[CORE, service],
+        running={CORE: "core1", service: "partner1"},
+        all_containers={CORE: "core1", service: "partner1"},
+        inspect={"core1": _own_container(), "partner1": container},
+        expected_revisions=f"{service}={FOREIGN_SHA}",
+    )
+    assert result.returncode == 0, f"stderr={result.stderr!r}"
+    assert f"{CORE} (core1) revision == {GIT_SHA}" in result.stderr
+    assert f"revision == {FOREIGN_SHA} ({source_repo}" in result.stderr
 
 
 @pytest.mark.unit
@@ -513,6 +553,34 @@ def test_no_retag_when_every_health_probe_passed(tmp_path: Path) -> None:
     )
     assert "NOT restoring :latest image tags" in result.stderr
     assert "cannot recall them" in result.stderr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("health_passed", [True, False], ids=["healthy", "unhealthy"])
+def test_readback_failure_rolls_back_tags_only_when_health_failed(
+    tmp_path: Path, *, health_passed: bool
+) -> None:
+    """AC2: the same stale foreign image preserves tags only on a healthy lane."""
+    readback = _run_readback(
+        tmp_path / "readback",
+        services=[FOREIGN],
+        running={FOREIGN: "onexapi1"},
+        all_containers={FOREIGN: "onexapi1"},
+        inspect={"onexapi1": _foreign_container(revision="0000000000000000")},
+        expected_revisions=f"{FOREIGN}={FOREIGN_SHA}",
+    )
+    assert readback.returncode != 0
+    assert "is not at the declared" in readback.stderr
+
+    restore = _run_restore(tmp_path / "restore", health_passed=health_passed)
+    assert restore.returncode == 0, f"stderr={restore.stderr!r}"
+    calls = (tmp_path / "restore" / "stubs" / "calls.log").read_text()
+    if health_passed:
+        assert calls == "", "healthy readback failures must issue no docker mutation"
+        assert "NOT restoring :latest image tags" in restore.stderr
+    else:
+        assert "tag sha256:94f6885b1b1e omnibase-infra-omninode-runtime:latest" in calls
+        assert "tag sha256:896c48c03760 omnibase-infra-runtime-effects:latest" in calls
 
 
 @pytest.mark.unit

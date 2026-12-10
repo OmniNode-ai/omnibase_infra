@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -492,3 +493,518 @@ def test_unterminated_fence_swallows_the_rest_of_the_body(tmp_path: Path) -> Non
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "dev"
+
+
+# --- OMN-19807: merge_group events read the queued PR's live body -------------
+
+_QUEUE_SHA = "65bdea8632" + "0" * 30
+_SOURCE_SHA = "95fbd51900dcd3aad9730fbeff04bcb78fc491e1"
+
+
+def _merge_group_event(tmp_path: Path, head_ref: str) -> Path:
+    event_path = tmp_path / "event.json"
+    event_path.write_text(
+        json.dumps(
+            {
+                "merge_group": {"head_ref": head_ref, "base_ref": "refs/heads/dev"},
+                "repository": {"full_name": "OmniNode-ai/omnibase_infra"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    return event_path
+
+
+def _paired_api(queued_body: str | None, queued_status: int = 200):  # type: ignore[no-untyped-def]
+    calls: list[str] = []
+
+    def api_get(url: str) -> tuple[int, dict[str, object] | None, str]:
+        calls.append(url)
+        if url.endswith("/repos/OmniNode-ai/omnibase_infra/pulls/4165"):
+            if queued_status != 200:
+                return queued_status, None, f"HTTP {queued_status}"
+            return 200, {"body": queued_body}, "HTTP 200"
+        if url.endswith("/repos/OmniNode-ai/omnimarket/pulls/2953"):
+            return (
+                200,
+                {
+                    "state": "open",
+                    "draft": False,
+                    "base": {"ref": "dev"},
+                    "head": {
+                        "ref": "jonah/omn-19716-topic-activity-projection",
+                        "sha": _SOURCE_SHA,
+                        "repo": {"full_name": "OmniNode-ai/omnimarket"},
+                    },
+                },
+                "HTTP 200",
+            )
+        raise AssertionError(f"unexpected API read {url}")
+
+    return api_get, calls
+
+
+@pytest.mark.parametrize(
+    "head_ref",
+    [
+        f"refs/heads/gh-readonly-queue/dev/pr-4165-{_QUEUE_SHA}",
+        f"gh-readonly-queue/dev/pr-4165-{_QUEUE_SHA}",
+    ],
+)
+def test_merge_group_reads_the_queued_pr_body_and_its_paired_source(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    head_ref: str,
+) -> None:
+    body = "\n".join(
+        [
+            "Node-Migration-Source-PR: omnimarket#2953",
+            f"Node-Migration-Source-SHA: {_SOURCE_SHA}",
+        ]
+    )
+    api_get, calls = _paired_api(body)
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(_merge_group_event(tmp_path, head_ref)))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out.txt"))
+    monkeypatch.setattr(resolver, "_api_get", api_get)
+
+    assert resolver.main() == 0
+    assert capsys.readouterr().out.strip() == _SOURCE_SHA
+    assert calls[0].endswith("/repos/OmniNode-ai/omnibase_infra/pulls/4165")
+
+
+def test_merge_group_reads_the_queued_pr_when_the_base_branch_name_has_slashes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = "\n".join(
+        [
+            "Node-Migration-Source-PR: omnimarket#2953",
+            f"Node-Migration-Source-SHA: {_SOURCE_SHA}",
+        ]
+    )
+    api_get, calls = _paired_api(body)
+    head_ref = f"refs/heads/gh-readonly-queue/release/1.x/pr-4165-{_QUEUE_SHA}"
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(_merge_group_event(tmp_path, head_ref)))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out.txt"))
+    monkeypatch.setattr(resolver, "_api_get", api_get)
+
+    assert resolver.main() == 0
+    assert capsys.readouterr().out.strip() == _SOURCE_SHA
+    assert calls[0].endswith("/repos/OmniNode-ai/omnibase_infra/pulls/4165")
+
+
+def test_merge_group_without_trailers_still_resolves_dev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api_get, _ = _paired_api("Refs OMN-19807")
+    monkeypatch.setenv(
+        "GITHUB_EVENT_PATH",
+        str(
+            _merge_group_event(
+                tmp_path, f"refs/heads/gh-readonly-queue/dev/pr-4165-{_QUEUE_SHA}"
+            )
+        ),
+    )
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out.txt"))
+    monkeypatch.setattr(resolver, "_api_get", api_get)
+
+    assert resolver.main() == 0
+    assert capsys.readouterr().out.strip() == "dev"
+
+
+def test_merge_group_with_unreadable_pr_body_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api_get, _ = _paired_api(None, queued_status=404)
+    monkeypatch.setenv(
+        "GITHUB_EVENT_PATH",
+        str(
+            _merge_group_event(
+                tmp_path, f"refs/heads/gh-readonly-queue/dev/pr-4165-{_QUEUE_SHA}"
+            )
+        ),
+    )
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out.txt"))
+    monkeypatch.setattr(resolver, "_api_get", api_get)
+
+    assert resolver.main() == 1
+    captured = capsys.readouterr()
+    assert captured.out.strip() == ""
+    assert "fail-closed" in captured.err
+
+
+def test_merge_group_with_a_foreign_head_ref_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api_get, calls = _paired_api("Refs OMN-19807")
+    monkeypatch.setenv(
+        "GITHUB_EVENT_PATH", str(_merge_group_event(tmp_path, "refs/heads/feature/x"))
+    )
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out.txt"))
+    monkeypatch.setattr(resolver, "_api_get", api_get)
+
+    assert resolver.main() == 1
+    assert "not a merge-queue ref" in capsys.readouterr().err
+    assert calls == []
+
+
+# --- OMN-18863: a push to dev reads the landed PR's body, as merge_group does --
+#
+# The queue's merge_group run resolved a vendoring PR's paired omnimarket source
+# from its trailers and passed; the push of the same tree to dev resolved "dev"
+# (the committed pin), whose ownership manifest does not yet carry the new
+# table's declaration, and failed "requires exactly one ownership declaration"
+# (omnibase_infra#4271 at 0669f6fc3, 2026-09-29). One tree, two verdicts. The
+# push now reads the PR that produced it, so both events judge the SQL against
+# the same declaration source.
+
+_PUSH_AFTER = "0669f6fc3" + "1" * 31
+
+
+def _push_event(
+    tmp_path: Path,
+    *,
+    ref: str = "refs/heads/dev",
+    message: str = "feat(OMN-19961): vendor the lab container memory migrations (#4165)",
+    after: str = _PUSH_AFTER,
+) -> Path:
+    event_path = tmp_path / "event.json"
+    event_path.write_text(
+        json.dumps(
+            {
+                "ref": ref,
+                "before": "17c3ca337" + "2" * 31,
+                "after": after,
+                "head_commit": {"id": after, "message": message},
+                "repository": {"full_name": "OmniNode-ai/omnibase_infra"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    return event_path
+
+
+def _landed_api(  # type: ignore[no-untyped-def]
+    body: str | None,
+    *,
+    status: int = 200,
+    merge_commit_sha: str = _PUSH_AFTER,
+    base_ref: str = "dev",
+    merged: bool = True,
+):
+    paired, calls = _paired_api(None)
+
+    def api_get(url: str) -> tuple[int, dict[str, object] | None, str]:
+        if url.endswith("/repos/OmniNode-ai/omnibase_infra/pulls/4165"):
+            calls.append(url)
+            if status != 200:
+                return status, None, f"HTTP {status}"
+            return (
+                200,
+                {
+                    "body": body,
+                    "merged_at": "2026-09-29T08:44:02Z" if merged else None,
+                    "merge_commit_sha": merge_commit_sha,
+                    "base": {"ref": base_ref},
+                },
+                "HTTP 200",
+            )
+        return paired(url)
+
+    return api_get, calls
+
+
+_PAIRED_BODY = "\n".join(
+    [
+        "Node-Migration-Source-PR: omnimarket#2953",
+        f"Node-Migration-Source-SHA: {_SOURCE_SHA}",
+    ]
+)
+
+
+def _run_push(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, api_get: object, event: Path
+) -> int:
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out.txt"))
+    monkeypatch.setattr(resolver, "_api_get", api_get)
+    return resolver.main()
+
+
+def test_push_to_dev_resolves_the_landed_pr_paired_source_like_merge_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api_get, calls = _landed_api(_PAIRED_BODY)
+
+    assert _run_push(tmp_path, monkeypatch, api_get, _push_event(tmp_path)) == 0
+    assert capsys.readouterr().out.strip() == _SOURCE_SHA
+    assert calls[0].endswith("/repos/OmniNode-ai/omnibase_infra/pulls/4165")
+
+
+def test_push_without_a_pr_number_in_the_head_commit_resolves_dev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api_get, calls = _landed_api(_PAIRED_BODY)
+    event = _push_event(tmp_path, message="chore: a direct push with no PR number")
+
+    assert _run_push(tmp_path, monkeypatch, api_get, event) == 0
+    assert capsys.readouterr().out.strip() == "dev"
+    assert calls == []
+
+
+def test_push_whose_pr_did_not_produce_this_commit_resolves_dev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A release fast-forward of main lands a commit whose message names a dev PR:
+    # that PR's base is dev, not the pushed branch, so its trailers do not apply.
+    api_get, _ = _landed_api(_PAIRED_BODY)
+    event = _push_event(tmp_path, ref="refs/heads/main")
+
+    assert _run_push(tmp_path, monkeypatch, api_get, event) == 0
+    assert capsys.readouterr().out.strip() == "dev"
+
+
+def test_push_whose_pr_merge_commit_differs_resolves_dev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api_get, _ = _landed_api(_PAIRED_BODY, merge_commit_sha="f" * 40)
+
+    assert _run_push(tmp_path, monkeypatch, api_get, _push_event(tmp_path)) == 0
+    assert capsys.readouterr().out.strip() == "dev"
+
+
+def test_push_with_an_unreadable_landed_pr_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api_get, _ = _landed_api(None, status=404)
+
+    assert _run_push(tmp_path, monkeypatch, api_get, _push_event(tmp_path)) == 1
+    captured = capsys.readouterr()
+    assert captured.out.strip() == ""
+    assert "fail-closed" in captured.err
+
+
+def test_push_of_a_landed_pr_without_trailers_still_resolves_dev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api_get, _ = _landed_api("Refs OMN-18863")
+
+    assert _run_push(tmp_path, monkeypatch, api_get, _push_event(tmp_path)) == 0
+    assert capsys.readouterr().out.strip() == "dev"
+
+
+# OMN-17427: a paired omnimarket PR that moved forward after the vendor PR
+# declared it (a dev merge) resolves to its live head when the declared SHA is
+# an ancestor of that head; a diverged or unprovable history still fails closed.
+_DECLARED = "b75a8957806d918721a63a1bf72d67a1da162782"
+_LIVE_HEAD = "1bc352165aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+
+def _paired_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    event_path = tmp_path / "event.json"
+    event_path.write_text(
+        json.dumps(
+            {
+                "pull_request": {
+                    "body": "\n".join(
+                        [
+                            "Node-Migration-Source-PR: omnimarket#3079",
+                            f"Node-Migration-Source-SHA: {_DECLARED}",
+                        ]
+                    )
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "github_output.txt"
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output_path))
+    return output_path
+
+
+_ApiResult = tuple[int | None, dict[str, object] | None, str]
+
+
+def _moved_pr_api(
+    compare: _ApiResult,
+) -> tuple[Callable[[str], _ApiResult], list[str]]:
+    seen: list[str] = []
+
+    def api_get(url: str) -> _ApiResult:
+        seen.append(url)
+        if "/compare/" in url:
+            assert url.endswith(f"/omnimarket/compare/{_DECLARED}...{_LIVE_HEAD}")
+            return compare
+        return (
+            200,
+            {
+                "state": "open",
+                "draft": False,
+                "base": {"ref": "dev"},
+                "head": {
+                    "ref": "jonah/omn-19977-metering-summary",
+                    "sha": _LIVE_HEAD,
+                    "repo": {"full_name": "OmniNode-ai/omnimarket"},
+                },
+            },
+            "HTTP 200",
+        )
+
+    return api_get, seen
+
+
+def test_paired_source_that_descends_from_the_declared_sha_resolves_to_its_live_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output_path = _paired_event(tmp_path, monkeypatch)
+    api_get, seen = _moved_pr_api((200, {"status": "ahead"}, "HTTP 200"))
+    monkeypatch.setattr(resolver, "_api_get", api_get)
+
+    assert resolver.main() == 0
+    assert capsys.readouterr().out.strip() == _LIVE_HEAD
+    assert output_path.read_text(encoding="utf-8") == f"ref={_LIVE_HEAD}\n"
+    assert any("/compare/" in u for u in seen)
+
+
+@pytest.mark.parametrize("compare_status", ["diverged", "behind", "identical"])
+def test_paired_source_whose_head_does_not_descend_from_the_declared_sha_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    compare_status: str,
+) -> None:
+    output_path = _paired_event(tmp_path, monkeypatch)
+    api_get, _ = _moved_pr_api((200, {"status": compare_status}, "HTTP 200"))
+    monkeypatch.setattr(resolver, "_api_get", api_get)
+
+    assert resolver.main() == 1
+    err = capsys.readouterr().err
+    assert "head SHA does not match" in err
+    assert compare_status in err
+    assert not output_path.exists()
+
+
+def test_paired_source_whose_ancestry_is_unreadable_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output_path = _paired_event(tmp_path, monkeypatch)
+    api_get, _ = _moved_pr_api((None, None, "timeout"))
+    monkeypatch.setattr(resolver, "_api_get", api_get)
+
+    assert resolver.main() == 1
+    assert "fail-closed" in capsys.readouterr().err
+    assert not output_path.exists()
+
+
+# OMN-19155: a paired vendor PR's source is held as a draft by the draft-first
+# proof rule, and the vendor PR cannot go green until its source ref resolves.
+# Draft is a review-workflow flag; the SHA binding, the open state, the base
+# ref and the head repo are what bind the tree, and each stays fail-closed.
+
+
+def _draft_source_api(
+    *,
+    draft: bool,
+    state: str = "open",
+    base_ref: str = "dev",
+    head_sha: str = _DECLARED,
+    head_repo: str = "OmniNode-ai/omnimarket",
+    compare: _ApiResult = (200, {"status": "diverged"}, "HTTP 200"),
+) -> Callable[[str], _ApiResult]:
+    def api_get(url: str) -> _ApiResult:
+        if "/compare/" in url:
+            return compare
+        return (
+            200,
+            {
+                "state": state,
+                "draft": draft,
+                "base": {"ref": base_ref},
+                "head": {
+                    "ref": "jonah/omn-19977-metering-summary",
+                    "sha": head_sha,
+                    "repo": {"full_name": head_repo},
+                },
+            },
+            "HTTP 200",
+        )
+
+    return api_get
+
+
+@pytest.mark.parametrize("draft", [True, False])
+def test_paired_source_resolves_its_pinned_sha_whether_draft_or_ready(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    draft: bool,
+) -> None:
+    output_path = _paired_event(tmp_path, monkeypatch)
+    monkeypatch.setattr(resolver, "_api_get", _draft_source_api(draft=draft))
+
+    assert resolver.main() == 0
+    assert capsys.readouterr().out.strip() == _DECLARED
+    assert output_path.read_text(encoding="utf-8") == f"ref={_DECLARED}\n"
+
+
+def test_draft_paired_source_that_descends_from_the_declared_sha_resolves_live_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output_path = _paired_event(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        resolver,
+        "_api_get",
+        _draft_source_api(
+            draft=True,
+            head_sha=_LIVE_HEAD,
+            compare=(200, {"status": "ahead"}, "HTTP 200"),
+        ),
+    )
+
+    assert resolver.main() == 0
+    assert output_path.read_text(encoding="utf-8") == f"ref={_LIVE_HEAD}\n"
+
+
+@pytest.mark.parametrize("draft", [True, False])
+def test_sha_binding_refuses_a_mismatched_head_whether_draft_or_ready(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    draft: bool,
+) -> None:
+    output_path = _paired_event(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        resolver,
+        "_api_get",
+        _draft_source_api(draft=draft, head_sha=_LIVE_HEAD),
+    )
+
+    assert resolver.main() == 1
+    assert "head SHA does not match" in capsys.readouterr().err
+    assert not output_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"state": "closed"}, "is not open"),
+        ({"base_ref": "main"}, "must target omnimarket/dev"),
+        ({"head_repo": "external/omnimarket"}, "head repo must be OmniNode-ai"),
+    ],
+)
+def test_draft_paired_source_is_still_refused_for_every_other_reason(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    overrides: dict[str, str],
+    message: str,
+) -> None:
+    output_path = _paired_event(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        resolver, "_api_get", _draft_source_api(draft=True, **overrides)
+    )
+
+    assert resolver.main() == 1
+    assert message in capsys.readouterr().err
+    assert not output_path.exists()

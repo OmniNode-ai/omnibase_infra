@@ -33,23 +33,100 @@ from __future__ import annotations
 
 import asyncio
 import os
-from datetime import UTC, datetime
-from unittest.mock import AsyncMock, patch
+from collections.abc import Awaitable, Coroutine
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
+from unittest.mock import AsyncMock, _Call, patch
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
 
+from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.errors import InfraUnavailableError, ProtocolConfigurationError
 from omnibase_infra.protocols import ProtocolEventBusLike
+from omnibase_infra.runtime import runtime_scheduler as runtime_scheduler_module
 from omnibase_infra.runtime.enums import EnumSchedulerStatus
 from omnibase_infra.runtime.models import (
     ModelRuntimeSchedulerConfig,
     ModelRuntimeSchedulerMetrics,
     ModelRuntimeTick,
 )
-from omnibase_infra.runtime.runtime_scheduler import RuntimeScheduler
+from omnibase_infra.runtime.runtime_scheduler import (
+    RUNTIME_TICK_EVENT_TYPE,
+    RuntimeScheduler,
+)
 from omnibase_infra.topics import SUFFIX_RUNTIME_TICK
+
+# Upper bound for waiting on the running tick loop. Ticks are expected every
+# tick_interval_ms (100 ms in these tests); the bound only has to outlast an
+# event loop starved by a busy CI runner, never the normal case (OMN-19382).
+_TICK_WAIT_TIMEOUT_SECONDS = 10.0
+
+
+async def _wait_for_ticks(
+    scheduler: RuntimeScheduler,
+    minimum: int,
+    timeout: float = _TICK_WAIT_TIMEOUT_SECONDS,
+) -> ModelRuntimeSchedulerMetrics:
+    """Wait until the scheduler's own tick loop has emitted ``minimum`` ticks.
+
+    This is a condition wait with a bounded timeout, not a fixed sleep: a fixed
+    sleep followed by a count assertion measures how much CPU the runner gave
+    the event loop, not whether the scheduler ticks (OMN-19382). Fails the test
+    if the condition is not met within ``timeout`` seconds.
+    """
+
+    async def _until_emitted() -> ModelRuntimeSchedulerMetrics:
+        while True:
+            metrics = await scheduler.get_metrics()
+            if metrics.ticks_emitted >= minimum:
+                return metrics
+            await asyncio.sleep(0.01)
+
+    try:
+        return await asyncio.wait_for(_until_emitted(), timeout=timeout)
+    except TimeoutError:
+        emitted = (await scheduler.get_metrics()).ticks_emitted
+        pytest.fail(
+            f"tick loop emitted {emitted} tick(s); expected at least {minimum} "
+            f"within {timeout}s"
+        )
+
+
+def _published_tick(call: _Call) -> ModelRuntimeTick:
+    """The tick carried by one recorded ``publish_envelope`` call (OMN-20590)."""
+    envelope = call.kwargs["envelope"]
+    assert isinstance(envelope, ModelEventEnvelope)
+    assert envelope.event_type == RUNTIME_TICK_EVENT_TYPE
+    return ModelRuntimeTick.model_validate(envelope.payload)
+
+
+class _RecordingAsyncio:
+    """Stand-in for the scheduler module's ``asyncio`` that records waits.
+
+    Every attribute delegates to the real ``asyncio`` module. ``wait_for`` also
+    records the awaited coroutine's qualified name and the timeout it was given,
+    so a test can read the interval the tick loop waited without reading the
+    wall clock.
+    """
+
+    def __init__(self) -> None:
+        self.wait_for_calls: list[tuple[str, float | None]] = []
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(asyncio, name)
+
+    def wait_for[T](
+        self, fut: Awaitable[T], timeout: float | None
+    ) -> Coroutine[object, object, T]:
+        self.wait_for_calls.append((getattr(fut, "__qualname__", ""), timeout))
+        return asyncio.wait_for(fut, timeout)
+
+    def tick_loop_waits(self) -> list[float | None]:
+        """Timeouts of the tick loop's interval waits on the shutdown event."""
+        return [t for name, t in self.wait_for_calls if name == "Event.wait"]
+
 
 # ============================================================================
 # Fixtures
@@ -64,7 +141,7 @@ def mock_event_bus() -> AsyncMock:
         AsyncMock configured to simulate EventBusKafka behavior.
     """
     bus = AsyncMock(spec=ProtocolEventBusLike)
-    bus.publish = AsyncMock(return_value=None)
+    bus.publish_envelope = AsyncMock(return_value=None)
     bus.start = AsyncMock(return_value=None)
     bus.stop = AsyncMock(return_value=None)
     return bus
@@ -627,17 +704,41 @@ class TestRuntimeSchedulerTickEmission:
         await scheduler.emit_tick()
 
         # Verify publish was called
-        mock_event_bus.publish.assert_called_once()
+        mock_event_bus.publish_envelope.assert_called_once()
 
         # Get the call arguments
-        call_args = mock_event_bus.publish.call_args
+        call_args = mock_event_bus.publish_envelope.call_args
         assert call_args.kwargs["topic"] == "test.runtime.tick.v1"
         assert call_args.kwargs["key"] == b"test-scheduler"
 
-        # Verify tick content (value is JSON bytes)
-        tick_bytes = call_args.kwargs["value"]
-        assert b"test-scheduler" in tick_bytes
-        assert b"sequence_number" in tick_bytes
+        # Verify tick content (OMN-20590: the tick travels as an envelope)
+        tick = _published_tick(call_args)
+        assert tick.scheduler_id == "test-scheduler"
+        assert tick.sequence_number == 1
+
+    async def test_tick_published_as_envelope_the_consumers_accept(
+        self, scheduler: RuntimeScheduler, mock_event_bus: AsyncMock
+    ) -> None:
+        """OMN-20590: the tick is published as an envelope, not a bare model.
+
+        ``EventBusSubcontractWiring._deserialize_to_envelope`` refuses a bare
+        tick (no ``payload`` key), the auto-wiring boundary wraps one in an
+        envelope with a minted, lineage-less id, and every subscribing contract
+        routes on ``platform.runtime-tick``. RED on the parent: ``emit_tick``
+        called ``publish`` with the bare tick's JSON bytes.
+        """
+        import json
+
+        await scheduler.emit_tick()
+
+        mock_event_bus.publish.assert_not_called()
+        call_args = mock_event_bus.publish_envelope.call_args
+        envelope = call_args.kwargs["envelope"]
+        wire = json.loads(json.dumps(envelope.model_dump(mode="json")))
+        decoded = ModelEventEnvelope[object].model_validate(wire)
+        assert decoded.event_type == RUNTIME_TICK_EVENT_TYPE
+        tick = ModelRuntimeTick.model_validate(decoded.payload)
+        assert tick.scheduler_id == "test-scheduler"
 
     async def test_emit_tick_increments_sequence(
         self, scheduler: RuntimeScheduler, mock_event_bus: AsyncMock
@@ -663,11 +764,9 @@ class TestRuntimeSchedulerTickEmission:
         await scheduler.emit_tick(now=fixed_time)
 
         # Verify the tick contains the injected time
-        call_args = mock_event_bus.publish.call_args
-        tick_bytes = call_args.kwargs["value"]
-
-        # The JSON should contain the fixed time
-        assert b"2025-06-15" in tick_bytes
+        call_args = mock_event_bus.publish_envelope.call_args
+        # The tick should carry the injected time
+        assert _published_tick(call_args).now == fixed_time
 
     async def test_tick_published_to_kafka(
         self, scheduler: RuntimeScheduler, mock_event_bus: AsyncMock
@@ -678,7 +777,7 @@ class TestRuntimeSchedulerTickEmission:
         await scheduler.emit_tick()
 
         # Verify 3 publishes occurred
-        assert mock_event_bus.publish.call_count == 3
+        assert mock_event_bus.publish_envelope.call_count == 3
 
     async def test_tick_has_unique_ids(
         self, scheduler: RuntimeScheduler, mock_event_bus: AsyncMock
@@ -688,32 +787,51 @@ class TestRuntimeSchedulerTickEmission:
         await scheduler.emit_tick()
 
         # Get both tick payloads
-        call1 = mock_event_bus.publish.call_args_list[0]
-        call2 = mock_event_bus.publish.call_args_list[1]
+        call1 = mock_event_bus.publish_envelope.call_args_list[0]
+        call2 = mock_event_bus.publish_envelope.call_args_list[1]
 
-        # Parse the JSON to extract IDs
-        import json
-
-        tick1 = json.loads(call1.kwargs["value"])
-        tick2 = json.loads(call2.kwargs["value"])
+        tick1 = _published_tick(call1)
+        tick2 = _published_tick(call2)
 
         # IDs should be unique
-        assert tick1["tick_id"] != tick2["tick_id"]
-        assert tick1["correlation_id"] != tick2["correlation_id"]
+        assert tick1.tick_id != tick2.tick_id
+        assert tick1.correlation_id != tick2.correlation_id
 
     async def test_tick_loop_emits_at_interval(
-        self, scheduler: RuntimeScheduler, mock_event_bus: AsyncMock
+        self,
+        scheduler: RuntimeScheduler,
+        scheduler_config: ModelRuntimeSchedulerConfig,
+        mock_event_bus: AsyncMock,
     ) -> None:
-        """Test that tick loop emits at configured interval."""
-        await scheduler.start()
+        """Test that tick loop emits at configured interval.
 
-        # Wait for approximately 3 intervals (100ms each = 300ms)
-        await asyncio.sleep(0.35)
+        The interval is read from the waits the loop itself requested, not from
+        the wall clock, so a starved CI runner cannot change the verdict
+        (OMN-19382).
+        """
+        recorder = _RecordingAsyncio()
+        with patch.object(runtime_scheduler_module, "asyncio", recorder):
+            await scheduler.start()
+            await _wait_for_ticks(scheduler, minimum=2)
+            await scheduler.stop()
 
-        await scheduler.stop()
+        published = mock_event_bus.publish_envelope.call_count
+        assert published >= 2
 
-        # Should have emitted at least 2-3 ticks
-        assert mock_event_bus.publish.call_count >= 2
+        # Every published tick was preceded by one wait, and every wait ran to
+        # the next slot, never past one tick interval (jitter is 0, OMN-20867).
+        loop_waits = recorder.tick_loop_waits()
+        assert len(loop_waits) >= published
+        interval_s = scheduler_config.tick_interval_ms / 1000.0
+        assert all(w is not None and 0.0 <= w <= interval_s for w in loop_waits)
+
+    async def test_wait_for_ticks_fails_within_bound_when_loop_never_emits(
+        self, scheduler: RuntimeScheduler
+    ) -> None:
+        """The bounded tick wait fails, rather than passing vacuously, when no
+        tick loop is running."""
+        with pytest.raises(pytest.fail.Exception, match="emitted 0 tick"):
+            await _wait_for_ticks(scheduler, minimum=1, timeout=0.2)
 
 
 # ============================================================================
@@ -817,12 +935,9 @@ class TestRuntimeSchedulerRestartSafety:
         assert scheduler.current_sequence_number == 20
 
         # Verify each tick has correct sequence in published data
-        import json
-
         sequences = []
-        for call in mock_event_bus.publish.call_args_list:
-            tick_data = json.loads(call.kwargs["value"])
-            sequences.append(tick_data["sequence_number"])
+        for call in mock_event_bus.publish_envelope.call_args_list:
+            sequences.append(_published_tick(call).sequence_number)
 
         # All sequences should be unique
         assert len(set(sequences)) == 20
@@ -863,7 +978,9 @@ class TestRuntimeSchedulerMetrics:
         from omnibase_infra.errors import InfraConnectionError
 
         # Configure event bus to fail
-        mock_event_bus.publish = AsyncMock(side_effect=Exception("Publish failed"))
+        mock_event_bus.publish_envelope = AsyncMock(
+            side_effect=Exception("Publish failed")
+        )
 
         scheduler = RuntimeScheduler(config=scheduler_config, event_bus=mock_event_bus)
 
@@ -943,7 +1060,9 @@ class TestRuntimeSchedulerCircuitBreaker:
     ) -> None:
         """Test that circuit breaker opens after threshold failures."""
         # Configure to fail
-        mock_event_bus.publish = AsyncMock(side_effect=Exception("Network error"))
+        mock_event_bus.publish_envelope = AsyncMock(
+            side_effect=Exception("Network error")
+        )
 
         scheduler = RuntimeScheduler(config=scheduler_config, event_bus=mock_event_bus)
 
@@ -965,7 +1084,9 @@ class TestRuntimeSchedulerCircuitBreaker:
     ) -> None:
         """Test that InfraUnavailableError is raised when circuit is open."""
         # Configure to fail
-        mock_event_bus.publish = AsyncMock(side_effect=Exception("Network error"))
+        mock_event_bus.publish_envelope = AsyncMock(
+            side_effect=Exception("Network error")
+        )
 
         scheduler = RuntimeScheduler(config=scheduler_config, event_bus=mock_event_bus)
 
@@ -1015,7 +1136,9 @@ class TestRuntimeSchedulerCircuitBreaker:
         )
 
         # Start with failures to open circuit
-        mock_event_bus.publish = AsyncMock(side_effect=Exception("Network error"))
+        mock_event_bus.publish_envelope = AsyncMock(
+            side_effect=Exception("Network error")
+        )
         scheduler = RuntimeScheduler(config=config, event_bus=mock_event_bus)
 
         # Open the circuit
@@ -1031,7 +1154,7 @@ class TestRuntimeSchedulerCircuitBreaker:
         await asyncio.sleep(1.1)
 
         # Now make publish succeed
-        mock_event_bus.publish = AsyncMock(return_value=None)
+        mock_event_bus.publish_envelope = AsyncMock(return_value=None)
 
         # Should be able to emit (circuit in half-open state)
         await scheduler.emit_tick()
@@ -1046,7 +1169,9 @@ class TestRuntimeSchedulerCircuitBreaker:
     ) -> None:
         """Test that start() raises when circuit breaker is already open."""
         # Configure to fail
-        mock_event_bus.publish = AsyncMock(side_effect=Exception("Network error"))
+        mock_event_bus.publish_envelope = AsyncMock(
+            side_effect=Exception("Network error")
+        )
 
         scheduler = RuntimeScheduler(config=scheduler_config, event_bus=mock_event_bus)
 
@@ -1152,7 +1277,7 @@ class TestRuntimeSchedulerEdgeCases:
             if fail_count <= 2:
                 raise RuntimeError("Intermittent failure")
 
-        mock_event_bus.publish = AsyncMock(side_effect=intermittent_failure)
+        mock_event_bus.publish_envelope = AsyncMock(side_effect=intermittent_failure)
 
         scheduler = RuntimeScheduler(config=scheduler_config, event_bus=mock_event_bus)
 
@@ -1164,7 +1289,7 @@ class TestRuntimeSchedulerEdgeCases:
         await scheduler.stop()
 
         # Should have attempted multiple publishes despite failures
-        assert mock_event_bus.publish.call_count >= 3
+        assert mock_event_bus.publish_envelope.call_count >= 3
 
     async def test_scheduler_handles_rapid_start_stop(
         self, scheduler: RuntimeScheduler
@@ -1246,11 +1371,11 @@ class TestRuntimeSchedulerIntegration:
         assert metrics.status == EnumSchedulerStatus.RUNNING
         assert metrics.started_at is not None
 
-        # Let it emit some ticks (100ms interval, wait for 2+ ticks)
-        await asyncio.sleep(0.35)
+        # Wait (bounded) for the running tick loop itself to emit 2+ ticks.
+        # A fixed sleep here measured runner load, not the scheduler (OMN-19382).
+        metrics = await _wait_for_ticks(scheduler, minimum=2)
 
         # Verify ticks were emitted
-        metrics = await scheduler.get_metrics()
         assert metrics.ticks_emitted >= 2
         assert metrics.current_sequence_number >= 2
 
@@ -1266,9 +1391,123 @@ class TestRuntimeSchedulerIntegration:
         """Test that tick events include correlation ID in headers."""
         await scheduler.emit_tick()
 
-        call_args = mock_event_bus.publish.call_args
-        headers = call_args.kwargs["headers"]
+        call_args = mock_event_bus.publish_envelope.call_args
+        envelope = call_args.kwargs["envelope"]
 
-        # Headers should have correlation_id
-        assert headers.correlation_id is not None
-        assert isinstance(headers.correlation_id, UUID)
+        # The envelope carries the tick's correlation_id
+        assert isinstance(envelope.correlation_id, UUID)
+        assert envelope.correlation_id == envelope.payload.correlation_id
+
+
+# ============================================================================
+# Slot Alignment Tests (OMN-20867)
+# ============================================================================
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _slot_after(when: datetime, interval_ms: int) -> datetime:
+    slot = timedelta(milliseconds=interval_ms)
+    return _EPOCH + ((when - _EPOCH) // slot + 1) * slot
+
+
+def _on_slot(when: datetime, interval_ms: int) -> bool:
+    return (when - _EPOCH) % timedelta(milliseconds=interval_ms) == timedelta(0)
+
+
+def _assert_spans_tile(ticks: list[ModelRuntimeTick], interval_ms: int) -> None:
+    """Consecutive spans ``(scheduled_at - interval, now]`` leave no slot uncovered.
+
+    Each tick is stamped with an epoch-aligned slot no later than its ``now``, and
+    the next tick's slot is the first slot after this tick's ``now``, so every slot
+    from the first tick's to the last tick's ``now`` lies in exactly one span.
+    """
+    for tick in ticks:
+        assert _on_slot(tick.scheduled_at, interval_ms), tick
+        assert tick.scheduled_at <= tick.now, tick
+    for earlier, later in pairwise(ticks):
+        assert later.scheduled_at == _slot_after(earlier.now, interval_ms), (
+            earlier,
+            later,
+        )
+
+
+def test_next_tick_slot_is_the_first_epoch_aligned_slot_after() -> None:
+    next_tick_slot = runtime_scheduler_module.next_tick_slot
+    on_slot = datetime(2026, 10, 10, 16, 50, tzinfo=UTC)
+    assert next_tick_slot(on_slot, 1000) == on_slot + timedelta(seconds=1)
+    late = datetime(2026, 10, 10, 16, 49, 59, 446634, tzinfo=UTC)
+    assert next_tick_slot(late, 1000) == on_slot
+    assert next_tick_slot(late, 100) == late.replace(microsecond=500000)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestRuntimeSchedulerSlotAlignment:
+    """A slow tick loop still stamps every slot exactly once (OMN-20867)."""
+
+    async def test_tick_loop_stamps_each_tick_with_the_slot_it_was_due_on(
+        self,
+        scheduler: RuntimeScheduler,
+        scheduler_config: ModelRuntimeSchedulerConfig,
+        mock_event_bus: AsyncMock,
+    ) -> None:
+        await scheduler.start()
+        await _wait_for_ticks(scheduler, minimum=4)
+        await scheduler.stop()
+
+        ticks = [
+            _published_tick(c) for c in mock_event_bus.publish_envelope.call_args_list
+        ]
+        assert len(ticks) >= 4
+        _assert_spans_tile(ticks, scheduler_config.tick_interval_ms)
+
+    async def test_a_publish_slower_than_the_interval_leaves_no_slot_uncovered(
+        self,
+        scheduler: RuntimeScheduler,
+        scheduler_config: ModelRuntimeSchedulerConfig,
+        mock_event_bus: AsyncMock,
+    ) -> None:
+        # The dev lane's tick period ran 1.12x its interval; here each publish
+        # alone takes 1.12 intervals, so the loop wakes past its slot every time.
+        interval_s = scheduler_config.tick_interval_ms / 1000.0
+
+        async def _slow_publish(**_kwargs: object) -> None:
+            await asyncio.sleep(interval_s * 1.12)
+
+        mock_event_bus.publish_envelope.side_effect = _slow_publish
+        await scheduler.start()
+        await _wait_for_ticks(scheduler, minimum=5)
+        await scheduler.stop()
+
+        ticks = [
+            _published_tick(c) for c in mock_event_bus.publish_envelope.call_args_list
+        ]
+        assert len(ticks) >= 5
+        _assert_spans_tile(ticks, scheduler_config.tick_interval_ms)
+        assert any(t.now - t.scheduled_at > timedelta(0) for t in ticks)
+
+    async def test_a_failed_publish_hands_its_slot_to_the_next_tick(
+        self,
+        scheduler: RuntimeScheduler,
+        scheduler_config: ModelRuntimeSchedulerConfig,
+        mock_event_bus: AsyncMock,
+    ) -> None:
+        calls: list[ModelRuntimeTick] = []
+
+        async def _fail_first(**kwargs: object) -> None:
+            envelope = kwargs["envelope"]
+            assert isinstance(envelope, ModelEventEnvelope)
+            calls.append(ModelRuntimeTick.model_validate(envelope.payload))
+            if len(calls) == 1:
+                raise ConnectionError("broker unavailable")
+
+        mock_event_bus.publish_envelope.side_effect = _fail_first
+        await scheduler.start()
+        await _wait_for_ticks(scheduler, minimum=2)
+        await scheduler.stop()
+
+        failed, carried = calls[0], calls[1]
+        assert carried.scheduled_at == failed.scheduled_at
+        assert carried.now > failed.now
+        _assert_spans_tile(calls[1:], scheduler_config.tick_interval_ms)

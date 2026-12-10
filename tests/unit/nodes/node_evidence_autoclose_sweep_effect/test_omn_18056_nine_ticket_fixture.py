@@ -10,10 +10,9 @@ regression: every one of the nine is driven through the real handler against
 its real `dod_verify` verdict and its real acceptance-criteria section, and
 every one must be HELD.
 
-Fixtures and their provenance — including the one AC text that is reconstructed
-rather than read — are documented in `tests/fixtures/omn18056/README.md`. The
-verdicts are verbatim captures; `binds_ac` is empty on all 88 checks across the
-nine because no contract in the corpus declares one.
+The acceptance criteria include one reconstructed fixture. The verdicts are
+verbatim captures; `binds_ac` is empty on all 88 checks across the nine because
+no contract in the corpus declares one.
 
 The holds are NOT all the same hold, and the table below is the point: the
 closer now has three distinct reasons to refuse this population, each naming
@@ -52,7 +51,7 @@ _DOD_VERIFY_STATE_MODEL = (
 
 _UNMET = EnumEvidenceAutocloseDecision.GAP_AC_UNBOUND
 _NO_BEHAVIOR = EnumEvidenceAutocloseDecision.GAP_NO_BEHAVIOR_PROOF
-_LIVE_NOT_RUN = EnumEvidenceAutocloseDecision.SKIPPED_LIVE_CHECK_NOT_EXECUTED
+_LIVE_NOT_RUN = EnumEvidenceAutocloseDecision.SKIPPED_DOD_VERIFY
 
 #: (ticket, expected decision, the criterion the sweep report named as unmet).
 #: The third column is documentation of WHY the ticket is not done, carried here
@@ -192,8 +191,9 @@ def _handler(ticket: str, linear: _FakeLinear) -> HandlerEvidenceAutocloseSweep:
 
 def _request() -> ModelEvidenceAutocloseSweepRequest:
     return ModelEvidenceAutocloseSweepRequest(
+        demotion_window_hours=0,
         correlation_id=uuid4(),
-        occ_repo=_OCC_REPO,
+        evidence_repo=_OCC_REPO,
         lookback_hours=24,
         apply=True,
     )

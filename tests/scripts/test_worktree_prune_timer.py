@@ -440,6 +440,7 @@ def test_a_forced_removal_records_the_exit_code_and_the_stderr(
 
     monkeypatch.setattr(timer, "_run", fake_run)
     monkeypatch.setattr(timer, "_branch_pr_is_merged", lambda *a, **k: True)
+    monkeypatch.setattr(timer, "save_before_removal", lambda wt: "/snapshots/wt")
     report = timer.ModelRunReport(started_at="t", executed=True, consent_citation="c")
 
     assert timer.force_remove_debris(worktree, canonical, "br", report) is False
@@ -464,6 +465,7 @@ def test_exactly_one_retry_is_taken_never_a_loop(
 
     monkeypatch.setattr(timer, "_run", fake_run)
     monkeypatch.setattr(timer, "_branch_pr_is_merged", lambda *a, **k: True)
+    monkeypatch.setattr(timer, "save_before_removal", lambda wt: "/snapshots/wt")
     report = timer.ModelRunReport(started_at="t", executed=True, consent_citation="c")
 
     timer.force_remove_debris(worktree, canonical, "br", report)
@@ -510,6 +512,7 @@ def test_control_a_proven_debris_tree_is_actually_forced(
 
     monkeypatch.setattr(timer, "_run", fake_run)
     monkeypatch.setattr(timer, "_branch_pr_is_merged", lambda *a, **k: True)
+    monkeypatch.setattr(timer, "save_before_removal", lambda wt: "/snapshots/wt")
     report = timer.ModelRunReport(started_at="t", executed=True, consent_citation="c")
 
     assert timer.force_remove_debris(worktree, canonical, "br", report) is True
@@ -533,12 +536,115 @@ def test_the_budget_passed_to_git_scales_with_the_file_count(
 
     monkeypatch.setattr(timer, "_run", fake_run)
     monkeypatch.setattr(timer, "_branch_pr_is_merged", lambda *a, **k: True)
+    monkeypatch.setattr(timer, "save_before_removal", lambda wt: "/snapshots/wt")
     report = timer.ModelRunReport(started_at="t", executed=True, consent_citation="c")
 
     timer.force_remove_debris(worktree, canonical, "br", report)
 
     assert seen == [timer.removal_budget_seconds(5_000)]
     assert seen[0] is not None and seen[0] > timer.BUDGET_FLOOR_SECONDS
+
+
+# ---------------------------------------------------------------------------
+# OMN-19539: nothing is force-removed unsaved
+# ---------------------------------------------------------------------------
+
+
+def test_a_failed_save_issues_no_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import worktree_prune_timer as timer
+
+    worktree, canonical = _fake_worktree(tmp_path, " D a.py\n")
+    removes: list[list[str]] = []
+
+    def fake_run(args, **kwargs):  # type: ignore[no-untyped-def]
+        if "status" in args:
+            return subprocess.CompletedProcess(args, 0, " D a.py\n D b.py\n", "")
+        removes.append(list(args))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def refuse(wt: Path) -> str:
+        raise timer.RefusedError("pre-removal snapshot helper missing")
+
+    monkeypatch.setattr(timer, "_run", fake_run)
+    monkeypatch.setattr(timer, "_branch_pr_is_merged", lambda *a, **k: True)
+    monkeypatch.setattr(timer, "save_before_removal", refuse)
+    report = timer.ModelRunReport(started_at="t", executed=True, consent_citation="c")
+
+    assert timer.force_remove_debris(worktree, canonical, "br", report) is False
+    assert removes == [], "no removal command was issued at all"
+    assert "snapshot" in str(report.removal_failures[0]["detail"])
+
+
+def test_control_the_save_comes_before_the_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import worktree_prune_timer as timer
+
+    worktree, canonical = _fake_worktree(tmp_path, " D a.py\n")
+    order: list[str] = []
+
+    def fake_run(args, **kwargs):  # type: ignore[no-untyped-def]
+        if "status" in args:
+            return subprocess.CompletedProcess(args, 0, " D a.py\n D b.py\n", "")
+        order.append("remove")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def save(wt: Path) -> str:
+        order.append("save")
+        return "/snapshots/wt"
+
+    monkeypatch.setattr(timer, "_run", fake_run)
+    monkeypatch.setattr(timer, "_branch_pr_is_merged", lambda *a, **k: True)
+    monkeypatch.setattr(timer, "save_before_removal", save)
+    report = timer.ModelRunReport(started_at="t", executed=True, consent_citation="c")
+
+    assert timer.force_remove_debris(worktree, canonical, "br", report) is True
+    assert order == ["save", "remove"]
+    assert "saved first to /snapshots/wt" in report.notes[-1]
+
+
+_FAKE_HELPER = """import json, os, sys
+if os.environ.get("FAKE_SNAPSHOT_FAIL"):
+    print(json.dumps({"ok": False})); sys.exit(3)
+d = os.path.join(os.environ["OMNI_HOME"], ".onex_state", "worktree-removal-snapshots", "x")
+os.makedirs(d)
+open(os.path.join(d, "argv.json"), "w").write(json.dumps(sys.argv[1:]))
+print(json.dumps({"ok": True, "directory": d}))
+"""
+
+
+def test_save_before_removal_runs_the_shared_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The helper's own behaviour is tested in omniclaude; this pins the call."""
+    import worktree_prune_timer as timer
+
+    registry = tmp_path / "registry"
+    helper = registry / timer.SNAPSHOT_HELPER_REL
+    helper.parent.mkdir(parents=True)
+    helper.write_text(_FAKE_HELPER, encoding="utf-8")
+    monkeypatch.setenv("OMNI_HOME", str(registry))
+    monkeypatch.delenv("FAKE_SNAPSHOT_FAIL", raising=False)
+
+    directory = Path(timer.save_before_removal(tmp_path / "wt"))
+
+    argv = json.loads((directory / "argv.json").read_text(encoding="utf-8"))
+    assert argv[0] == str(tmp_path / "wt")
+    assert "--allow-non-git" in argv
+
+    monkeypatch.setenv("FAKE_SNAPSHOT_FAIL", "1")
+    with pytest.raises(timer.RefusedError, match="exit 3"):
+        timer.save_before_removal(tmp_path / "wt")
+
+    helper.unlink()
+    with pytest.raises(timer.RefusedError, match="helper missing"):
+        timer.save_before_removal(tmp_path / "wt")
+
+    monkeypatch.delenv("OMNI_HOME")
+    with pytest.raises(timer.RefusedError, match="OMNI_HOME"):
+        timer.save_before_removal(tmp_path / "wt")
 
 
 # ---------------------------------------------------------------------------
@@ -672,3 +778,67 @@ def test_the_shipped_config_resolves_and_is_revocable() -> None:
     assert config.enabled is True
     assert config.consent_citation.startswith("docs/tracking/ROLLING_WORK_LEDGER.md:")
     assert "enabled" in TIMER_CONFIG.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("explicit_root", [False, True])
+def test_ledger_note_runs_the_canonical_packaged_appender(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    explicit_root: bool,
+) -> None:
+    import worktree_prune_timer as timer
+
+    monkeypatch.delenv("OMNIBASE_INTERNAL_HOME", raising=False)
+    calls: list[list[str]] = []
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(timer, "_run", run)
+    home = tmp_path / "registry"
+    internal = home.parent / "omnibase_internal"
+    if explicit_root:
+        internal = tmp_path / "explicit-internal"
+        monkeypatch.setenv("OMNIBASE_INTERNAL_HOME", str(internal))
+    ledger = home / "docs" / "tracking" / "ROLLING_WORK_LEDGER.md"
+    report = timer.ModelRunReport(
+        started_at="t", executed=True, consent_citation="proof:2"
+    )
+    report.worktrees_removed = 2
+    row = timer.append_ledger_note(ledger, report, home)
+    assert calls == [
+        [
+            "env",
+            "-u",
+            "PYTHONPATH",
+            "uv",
+            "run",
+            "--project",
+            str(internal),
+            "onex-ledger",
+            str(ledger),
+            "--append",
+            row,
+        ]
+    ]
+    assert "lane=worktree-prune-timer" in row
+    assert "consent=proof:2" in row and "worktrees_removed=2" in row
+    assert report.notes == []
+
+
+def test_ledger_note_preserves_append_refusal_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import worktree_prune_timer as timer
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 65, "", "row refused")
+
+    monkeypatch.setattr(timer, "_run", run)
+    report = timer.ModelRunReport(
+        started_at="t", executed=True, consent_citation="proof:2"
+    )
+    timer.append_ledger_note(tmp_path / "LEDGER.md", report, tmp_path / "registry")
+    assert report.notes == ["ledger append failed (exit 65): row refused"]

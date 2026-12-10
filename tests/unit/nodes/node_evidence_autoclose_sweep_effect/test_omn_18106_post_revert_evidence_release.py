@@ -33,9 +33,11 @@ from uuid import uuid4
 
 import pytest
 
+from omnibase_core.nodes.node_done_write_receipt_gate_compute.handler_done_write_receipt_gate import (
+    has_verified_bound_check as _has_verified_bound_check,
+)
 from omnibase_infra.nodes.node_evidence_autoclose_sweep_effect.handlers.handler_evidence_autoclose_sweep import (
     HandlerEvidenceAutocloseSweep,
-    _has_verified_bound_check,
     _parse_iso_utc,
 )
 from omnibase_infra.nodes.node_evidence_autoclose_sweep_effect.models.enum_evidence_autoclose_decision import (
@@ -243,8 +245,9 @@ def _handler(
 
 def _request() -> ModelEvidenceAutocloseSweepRequest:
     return ModelEvidenceAutocloseSweepRequest(
+        demotion_window_hours=0,
         correlation_id=uuid4(),
-        occ_repo=_OCC_REPO,
+        evidence_repo=_OCC_REPO,
         lookback_hours=24,
         apply=True,
     )

@@ -45,12 +45,12 @@ pytestmark = [pytest.mark.unit]
 from omnibase_infra.errors import RuntimeHostError
 from omnibase_infra.event_bus.models.model_event_headers import ModelEventHeaders
 from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
+from omnibase_infra.models.ledger.model_payload_ledger_append import (
+    ModelPayloadLedgerAppend,
+)
 from omnibase_infra.nodes.node_ledger_projection_compute import (
     HandlerLedgerProjection,
     NodeLedgerProjectionCompute,
-)
-from omnibase_infra.nodes.node_registration_reducer.models.model_payload_ledger_append import (
-    ModelPayloadLedgerAppend,
 )
 
 # =============================================================================
@@ -843,6 +843,12 @@ class TestContractValidation:
         # success one. A delegation has two terminals and this node is the only
         # writer of public.event_ledger, so while only the success terminal was
         # recorded a failed delegation left zero rows there.
+        # OMN-18964: 28 -- quality-gate-result.v1 and inference-response.v1,
+        # the recorded parents of a re-routed delegation's repeat routing
+        # request. Absent here, every re-routed chain replayed red on
+        # chain-canary link 5.
+        # OMN-19998: 26 -- nightly-promotion and runtime-deployment-proof were
+        # retired; no repository publishes either.
         assert len(topics) == 26, f"Expected 26 topics, got {len(topics)}: {topics}"
 
         # Verify expected topic suffixes/categories are covered

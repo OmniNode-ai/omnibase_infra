@@ -4,11 +4,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
+import omnibase_infra.runtime.dogfood_delegation_fault_routes as fault_routes
+from omnibase_core.models.delegation.wire import ModelDelegationRequest
 from omnibase_core.models.dispatch.model_dispatch_bus_command import (
     ModelDispatchBusCommand,
 )
@@ -16,14 +20,52 @@ from omnibase_core.models.dispatch.model_dispatch_bus_terminal_result import (
     ModelDispatchBusTerminalResult,
 )
 from omnibase_infra.errors import InfraUnavailableError
+from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
+from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    _normalize_result_payload,
+)
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
 from omnibase_infra.runtime.service_delegation_dispatch_port import (
     RuntimeDelegationDispatchPort,
-    _normalize_result_payload,
     _select_delegation_route,
+)
+from omnibase_infra.runtime.service_pattern_b_broker import TerminalPayload
+from tests.helpers.cli_registry_stand_in import (
+    install_stand_in_registry,
+    wiring_authority,
 )
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _declared_budgets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dispatch with no budget arguments resolves the class's declared budget (OMN-21604)."""
+    install_stand_in_registry(monkeypatch, wiring_authority())
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_normalization_does_not_invent_timeout_for_other_statuses(status: str) -> None:
+    result = _normalize_result_payload(status=status, payload={}, error_message=None)
+    assert "terminal_failure_cause" not in result
+
+
+def test_timeout_normalization_preserves_the_recorded_terminal_cause() -> None:
+    result = _normalize_result_payload(
+        status="timeout",
+        payload={"terminal_failure_cause": "quality_gate_refused"},
+        error_message=None,
+    )
+    assert result["terminal_failure_cause"] == "quality_gate_refused"
+
+
+@pytest.mark.parametrize("payload", [{}, {"terminal_failure_cause": None}])
+def test_timeout_without_recorded_cause_is_typed(payload: dict[str, object]) -> None:
+    result = _normalize_result_payload(
+        status="timeout", payload=payload, error_message=None
+    )
+    assert result["terminal_failure_cause"] == "timeout"
 
 
 def _route(
@@ -223,6 +265,10 @@ async def _dispatch_with_fake_broker(
     captured_payloads: list[dict[str, object]] = []
     captured_broker_kwargs: list[dict[str, object]] = []
 
+    class FakeRuntimeBus:
+        environment = "test"
+        bootstrap_servers = "localhost:9092"
+
     class FakeBroker:
         def __init__(self, *_args: object, **_kwargs: object) -> None:
             self.args = _args
@@ -246,8 +292,15 @@ async def _dispatch_with_fake_broker(
         "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
         FakeBroker,
     )
+    # Route admission is exercised by the bounded-route suite. These generic
+    # payload tests use an intentionally non-bounded lane so they can assert
+    # dispatch serialization without depending on a neighboring Market checkout.
+    monkeypatch.setattr(
+        "omnibase_infra.runtime.service_delegation_dispatch_port.resolve_bounded_delegation_route",
+        lambda **_kwargs: None,
+    )
     port = RuntimeDelegationDispatchPort(
-        event_bus=object(),  # type: ignore[arg-type]
+        event_bus=FakeRuntimeBus(),  # type: ignore[arg-type]
         routes={
             "omnimarket.node_delegation_orchestrator.delegation.orchestrate": route
         },
@@ -284,7 +337,32 @@ async def test_runtime_delegation_dispatch_port_respects_dispatch_timeout_contra
     assert payloads[0]["task_type"] == "document"
     assert payloads[0]["requested_timeout_seconds"] == 240
     assert "terminal_delivery_margin_seconds" not in payloads[0]
+    assert "no_escalation" not in payloads[0]
+    assert ModelDelegationRequest.model_validate(payloads[0]).no_escalation is False
     assert broker_kwargs[0]["command_topic"] == route.command_topic
+
+
+@pytest.mark.asyncio
+async def test_runtime_delegation_dispatch_port_carries_trace_id_onto_the_wire(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trace_id = uuid4()
+    _, payloads, _, _ = await _dispatch_with_fake_broker(
+        monkeypatch, trace_id=trace_id, queue_wait_ms=42
+    )
+
+    assert payloads[0]["trace_id"] == str(trace_id)
+    assert "queue_wait_ms" not in payloads[0]
+    assert ModelDelegationRequest.model_validate(payloads[0]).trace_id == trace_id
+
+
+@pytest.mark.asyncio
+async def test_runtime_delegation_dispatch_port_omits_absent_trace_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, payloads, _, _ = await _dispatch_with_fake_broker(monkeypatch)
+
+    assert "trace_id" not in payloads[0]
 
 
 @pytest.mark.asyncio
@@ -338,6 +416,46 @@ async def test_runtime_delegation_dispatch_port_accepts_absent_optional_bus_feat
 
 
 @pytest.mark.asyncio
+async def test_runtime_delegation_dispatch_port_forwards_declared_fault_pin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A validated isolated pin is carried unchanged onto the public bus wire."""
+    monkeypatch.setattr(
+        fault_routes,
+        "load_dogfood_delegation_fault_routes",
+        lambda **_kwargs: (SimpleNamespace(backend_key="dogfood-fault-429"),),
+    )
+    monkeypatch.setattr(
+        fault_routes,
+        "resolve_dogfood_delegation_fault_route",
+        lambda **_kwargs: SimpleNamespace(
+            no_escalation=True,
+            requested_timeout_seconds=240,
+        ),
+    )
+
+    _, payloads, _, _ = await _dispatch_with_fake_broker(
+        monkeypatch,
+        backend_id="dogfood-fault-429",
+        no_escalation=True,
+    )
+
+    assert payloads[0]["backend_id"] == "dogfood-fault-429"
+    assert payloads[0]["no_escalation"] is True
+    assert payloads[0]["requested_timeout_seconds"] == 240
+    assert ModelDelegationRequest.model_validate(payloads[0]).no_escalation is True
+
+
+@pytest.mark.asyncio
+async def test_runtime_delegation_dispatch_port_rejects_unpinned_no_escalation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fault-only retry policy cannot be requested without its route pin."""
+    with pytest.raises(ValueError, match="requires backend_id"):
+        await _dispatch_with_fake_broker(monkeypatch, no_escalation=True)
+
+
+@pytest.mark.asyncio
 async def test_runtime_delegation_dispatch_port_forwards_response_contract(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -356,16 +474,44 @@ async def test_runtime_delegation_dispatch_port_forwards_response_contract(
 
 
 @pytest.mark.asyncio
+async def test_runtime_delegation_dispatch_port_publishes_completion_shaping_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OMN-15482: the three wire fields ride the bus command and validate there."""
+    _, payloads, _, _ = await _dispatch_with_fake_broker(
+        monkeypatch,
+        system_prompt="Answer tersely.",
+        temperature=0.2,
+        response_format={"type": "json_object"},
+    )
+
+    assert payloads[0]["system_prompt"] == "Answer tersely."
+    assert payloads[0]["temperature"] == 0.2
+    assert payloads[0]["response_format"] == {"type": "json_object"}
+    # The consumer validates the command payload as the canonical wire request,
+    # which forbids extras: what is published must parse there.
+    wire = ModelDelegationRequest.model_validate(payloads[0])
+    assert wire.system_prompt == "Answer tersely."
+    assert wire.temperature == 0.2
+    assert wire.response_format == {"type": "json_object"}
+
+
+@pytest.mark.asyncio
+async def test_runtime_delegation_dispatch_port_publishes_zero_temperature(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A temperature of 0.0 is a value, not an absent field."""
+    _, payloads, _, _ = await _dispatch_with_fake_broker(monkeypatch, temperature=0.0)
+
+    assert payloads[0]["temperature"] == 0.0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("dispatch_kwargs", "unsupported_feature"),
     [
-        ({"backend_id": "local-coder-mlx"}, "backend_id"),
-        ({"system_prompt": "Answer tersely."}, "system_prompt"),
-        ({"temperature": 0.2}, "temperature"),
-        (
-            {"response_format": {"type": "json_object"}},
-            "response_format",
-        ),
+        ({"model": "google/gemini-2.5-flash-lite"}, "model"),
+        ({"probe_ladder": object()}, "probe_ladder"),
     ],
 )
 async def test_runtime_delegation_dispatch_port_rejects_unsupported_bus_features(
@@ -373,9 +519,32 @@ async def test_runtime_delegation_dispatch_port_rejects_unsupported_bus_features
     dispatch_kwargs: dict[str, object],
     unsupported_feature: str,
 ) -> None:
-    """Explicit bus-only feature requests fail closed instead of being dropped."""
+    """The two features the bus wire cannot carry still fail closed."""
     with pytest.raises(NotImplementedError, match=unsupported_feature):
         await _dispatch_with_fake_broker(monkeypatch, **dispatch_kwargs)
+
+
+@pytest.mark.asyncio
+async def test_runtime_delegation_dispatch_port_refusal_names_only_unwired_feature(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OMN-15482: a wired field set beside an unwired one is not blamed.
+
+    system_prompt rides the bus command now, so a request that also sets the
+    unwired ``model`` is refused for ``model`` alone, and the refusal no longer
+    promises the field is coming.
+    """
+    with pytest.raises(NotImplementedError) as refusal:
+        await _dispatch_with_fake_broker(
+            monkeypatch,
+            system_prompt="Answer tersely.",
+            model="caller-chosen-model",
+        )
+
+    message = str(refusal.value)
+    assert "model is not supported" in message
+    assert "system_prompt" not in message
+    assert "not yet supported" not in message
 
 
 def test_normalize_result_payload_flattens_delegation_event_shape() -> None:
@@ -636,3 +805,116 @@ def test_no_hardcoded_deployment_class_default_in_the_normalizer() -> None:
         "resolved fields, never defaulted to a fabricated deployment class; "
         f"found {offending}"
     )
+
+
+@pytest.mark.asyncio
+async def test_final_evidence_sink_receives_the_actual_raw_terminal_envelope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Final capture keeps the consumed envelope, not the port's normalized view."""
+
+    route = _route(
+        package_name="omnimarket",
+        terminal_events=(
+            "onex.evt.omnimarket.delegation-completed.v1",
+            "onex.evt.omnimarket.delegation-failed.v1",
+        ),
+    )
+    correlation_id = uuid4()
+    raw_terminal = (
+        b'{"event_type":"onex.evt.omnimarket.delegation-completed.v1",'
+        b'"correlation_id":"' + str(correlation_id).encode() + b'",'
+        b'"payload":{"payload":{"content":"ok"}}}'
+    )
+    observed: list[object] = []
+
+    class FakeRuntimeBus:
+        environment = "test"
+        bootstrap_servers = "localhost:9092"
+
+    class FakeBroker:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        async def dispatch_request(
+            self,
+            command: ModelDispatchBusCommand,
+            *,
+            terminal_observer: object | None = None,
+        ) -> tuple[object, ModelDispatchBusTerminalResult]:
+            terminal = TerminalPayload(
+                payload={"payload": {"content": "ok"}},
+                topic=route.terminal_events[0],
+                raw_envelope=raw_terminal,
+                partition=3,
+                offset="17",
+            )
+            if terminal_observer is not None:
+                await terminal_observer(terminal)  # type: ignore[operator]
+            return route, ModelDispatchBusTerminalResult(
+                correlation_id=command.correlation_id,
+                status="completed",
+                payload=terminal.payload,
+                completed_at=datetime.now(UTC),
+            )
+
+    async def sink(evidence: object) -> None:
+        observed.append(evidence)
+
+    monkeypatch.setattr(
+        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        FakeBroker,
+    )
+    monkeypatch.setattr(
+        "omnibase_infra.runtime.service_delegation_dispatch_port.resolve_bounded_delegation_route",
+        lambda **_kwargs: None,
+    )
+    port = RuntimeDelegationDispatchPort(
+        FakeRuntimeBus(),  # type: ignore[arg-type]
+        routes={"delegation.orchestrate": route},
+        terminal_evidence_sink=sink,
+    )
+
+    result = await port.dispatch(
+        prompt="prove the actual terminal boundary",
+        task_type="document",
+        correlation_id=correlation_id,
+        max_tokens=32,
+        source_file_path=None,
+        source_session_id=None,
+        wait=True,
+        tenant_id="tenant-k1-k6",
+    )
+
+    evidence = observed.pop()
+    assert evidence.raw_envelope == raw_terminal  # type: ignore[union-attr]
+    assert evidence.encoding == "utf-8"  # type: ignore[union-attr]
+    assert evidence.topic == route.terminal_events[0]  # type: ignore[union-attr]
+    assert evidence.partition == 3  # type: ignore[union-attr]
+    assert evidence.offset == "17"  # type: ignore[union-attr]
+    assert evidence.correlation_id == correlation_id  # type: ignore[union-attr]
+    assert evidence.tenant_id == "tenant-k1-k6"  # type: ignore[union-attr]
+    # The normal response is intentionally a separate derived view.
+    assert json.dumps(result, sort_keys=True).encode() != raw_terminal
+
+
+@pytest.mark.asyncio
+async def test_final_evidence_sink_requires_the_actual_dispatch_tenant() -> None:
+    async def sink(_evidence: object) -> None:
+        raise AssertionError("sink must not be called before tenant validation")
+
+    port = RuntimeDelegationDispatchPort(
+        object(),  # type: ignore[arg-type]
+        terminal_evidence_sink=sink,
+    )
+
+    with pytest.raises(ValueError, match="requires the actual dispatch tenant_id"):
+        await port.dispatch(
+            prompt="missing tenant",
+            task_type="document",
+            correlation_id=uuid4(),
+            max_tokens=None,
+            source_file_path=None,
+            source_session_id=None,
+            wait=True,
+        )

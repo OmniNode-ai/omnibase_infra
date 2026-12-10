@@ -14,7 +14,7 @@ implementation so Mode B is a fixture addition, not a rewrite:
 
 * **Mode A — regression pin (ACTIVE NOW).** Regenerate the live engine's selection
   in-process and assert every probe's equivalence tuple (design D2) equals the
-  committed ``baseline-selection-v2.json`` oracle. Valuable from day one; satisfies
+  committed ``selection-oracle-v2.json`` oracle. Valuable from day one; satisfies
   the S0-gate-before-S0-seam ordering.
 * **Mode B — dual-implementation parity (LIVE as of OMN-12549).** The same probe
   corpus driven through both ``MessageDispatchEngine`` and ``MixinNodeDispatch``
@@ -29,7 +29,8 @@ Equivalence tuple (design D2)::
     (status, [dispatcher_id...] IN ORDER, message_category, message_type, dlq_topic)
 
 Corpus (design D6): the fixture covers exactly the ``onex.nodes`` distributions
-inside the ``omnibase_infra`` dependency closure (core + infra + onex-change-control).
+inside the ``omnibase_infra`` dependency closure (core + infra, plus OCC while
+it remains a declared dependency).
 Sibling packages (omnimarket, omniclaude, omniintelligence, omnimemory) are OUTSIDE
 that closure and are EXPECTED-EXCLUDED — recorded, never silent. The corpus-guard
 test FAILS if a required package is missing from the CI venv.
@@ -37,7 +38,6 @@ test FAILS if a required package is missing from the CI venv.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -53,7 +53,7 @@ _FIXTURE_PATH = (
     Path(__file__).resolve().parents[2]
     / "fixtures"
     / "dispatch_parity"
-    / "baseline-selection-v2.json"
+    / "selection-oracle-v2.json"
 )
 
 
@@ -63,12 +63,9 @@ def committed_fixture() -> dict[str, Any]:
     if not _FIXTURE_PATH.exists():
         pytest.fail(
             f"Committed parity fixture missing: {_FIXTURE_PATH}. "
-            "Regenerate with: uv run python -m tests.fixtures.dispatch_parity.harness "
-            f"--out {_FIXTURE_PATH}"
+            f"Refresh with: {harness.REFRESH_COMMAND}"
         )
-    with _FIXTURE_PATH.open() as fh:
-        loaded: dict[str, Any] = json.load(fh)
-    return loaded
+    return harness.load_selection_oracle()
 
 
 @pytest.fixture(scope="module")
@@ -128,7 +125,7 @@ def test_corpus_slice_matches_committed_fixture(
     assert set(live_pkgs) == set(committed_pkgs), (
         "Corpus package set drifted from the committed fixture. "
         f"live={sorted(live_pkgs)} committed={sorted(committed_pkgs)}. "
-        "Regenerate baseline-selection-v2.json if the dependency closure changed."
+        f"Refresh the fixtures with: {harness.REFRESH_COMMAND}"
     )
 
 
@@ -183,7 +180,7 @@ def test_mode_a_selection_parity_against_committed_oracle(
     assert not missing and not added, (
         "Probe set drifted from the committed oracle. "
         f"missing_from_live={missing[:20]} added_in_live={added[:20]}. "
-        "Regenerate baseline-selection-v2.json (and review the diff) if this is "
+        "Regenerate selection-oracle-v2.json (and review the diff) if this is "
         "an intentional corpus/probe change."
     )
 
@@ -317,7 +314,10 @@ def test_p0_1_guard_tripped_orchestrators_now_route(
     p0 = committed_fixture["header"]["p0_outcomes"]["P0-1_guard_tripped_orchestrators"]
     assert p0["verdict"] == "ROUTES_REGISTERED_OMN13852"
     now_routing = p0["now_routing_orchestrators"]
-    assert len(now_routing) == 6, "Expected all six orchestrators recorded as routing"
+    # Six orchestrators were fixed under OMN-13852; OMN-20915 deleted
+    # node_merge_sweep_workflow_orchestrator, so five remain to be pinned.
+    assert "node_merge_sweep_workflow_orchestrator" not in now_routing
+    assert len(now_routing) == 5, "Expected all five orchestrators recorded as routing"
 
     regressed: list[str] = []
     for orch in now_routing:

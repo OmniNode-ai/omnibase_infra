@@ -1102,6 +1102,11 @@ _SECRET_RESOLVER_CONFIG_PATH = "/app/data/delegation/secret_resolver.yaml"
 # other compose-render fixtures. Keep every `:?`-required var in
 # docker/docker-compose.infra.yml represented here.
 COMPOSE_CONFIG_RENDER_ENV: dict[str, str] = {
+    # OMN-20932: lane overlays are private; the mount refuses without this.
+    "ONEX_LANE_OVERLAY_DIR": "/nonexistent/onex-lane-overlays",
+    # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
+    "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
+    "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
     "POSTGRES_PASSWORD": "test",
     "VALKEY_PASSWORD": "test",
     "INFISICAL_ENCRYPTION_KEY": "0" * 64,
@@ -1154,9 +1159,6 @@ COMPOSE_CONFIG_RENDER_ENV: dict[str, str] = {
     "BIFROST_LOCAL_EMBEDDING_ENDPOINT_URL": (
         "http://llm-embed.test:8100/v1/chat/completions"
     ),
-    "BIFROST_LOCAL_DS_V4_FLASH_ENDPOINT_URL": (
-        "http://llm-r1.test:8101/v1/chat/completions"
-    ),
     "LLM_GLM_URL": "http://llm-glm.test:8102",
     "LLM_GLM_MODEL_NAME": "glm-4.5",
     "LLM_GLM_API_KEY": "render-only-glm-api-key",
@@ -1190,7 +1192,11 @@ COMPOSE_CONFIG_RENDER_ENV: dict[str, str] = {
     "DEV_RUNTIME_EFFECTS_PORT": "8086",
     "DEV_RUNTIME_EFFECTS_SECRET_RESOLVER_CONFIG_JSON": _SECRET_RESOLVER_CONFIG_JSON,
     "DEV_RUNTIME_EFFECTS_SECRET_RESOLVER_CONFIG_PATH": _SECRET_RESOLVER_CONFIG_PATH,
+    "DEV_RUNTIME_MAIN_BOOT_PRIORITY_CONTRACTS": "node_delegation_orchestrator",
     "DEV_RUNTIME_MAIN_CAPABILITIES": "market.skill-proof,workflow.orchestration,runtime.main",
+    "DEV_RUNTIME_MAIN_MAX_CONCURRENT_CONTRACT_ATTACH": "4",
+    "DEV_RUNTIME_MAIN_MEMORY": "6144M",
+    "DEV_RUNTIME_MAIN_READY_BOUND_SECONDS": "600",
     "DEV_RUNTIME_MAIN_PORT": "8085",
     "DEV_RUNTIME_MAIN_PUBLISH_INTROSPECTION": "true",
     "DEV_RUNTIME_MAIN_SECRET_RESOLVER_CONFIG_JSON": _SECRET_RESOLVER_CONFIG_JSON,
@@ -1203,6 +1209,7 @@ COMPOSE_CONFIG_RENDER_ENV: dict[str, str] = {
     # satisfy the compose `:?` fail-fast, but tracking the live value avoids
     # a misleading fixture).
     "DEV_BOUNDARY_DLQ_ENABLED": "true",
+    "DEV_TRAJECTORY_EVALUATION_BACKEND": "in_memory",
     # OMN-14968: runtime-worker's deploy.replicas is `:?`-required on the
     # lane-prefixed policy value (it was a bare ${WORKER_REPLICAS:-0} that no
     # surface exported, so the dev lane silently rendered zero replicas).

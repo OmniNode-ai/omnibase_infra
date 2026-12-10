@@ -7,20 +7,19 @@ Tests the HandlerBootstrapSource functionality including:
 - Protocol compliance with ProtocolContractSource
 - Bootstrap handler discovery (db, http; mcp only when opted in)
 - ModelHandlerDescriptor validation for all bootstrap handlers
-- MCP handler opt-in gating via MCP_SERVER_ENABLED env var (OMN-7225)
+- The legacy MCP flag leaves the bootstrap handler set unchanged (OMN-15920)
 - Graceful mode behavior (API consistency)
 - Idempotency of discover_handlers() calls
 
 Related:
     - OMN-1087: HandlerBootstrapSource for hardcoded handler registration
-    - OMN-7225: MCP handler opt-in (default OFF)
     - src/omnibase_infra/runtime/handler_bootstrap_source.py
     - knowledge-base-internal:reference/omnibase-infra-handler-protocol-driven-architecture.md
 
 Expected Behavior:
     HandlerBootstrapSource implements ProtocolContractSource from omnibase_infra.
     It provides hardcoded handler descriptors for core infrastructure handlers
-    (Database, HTTP). The MCP handler is only registered when MCP_SERVER_ENABLED=true.
+    (Database and HTTP). The MCP server uses a contract-declared HTTP mount.
 
     The source_type property returns "BOOTSTRAP" as per the implementation.
     All handlers have handler_kind="effect" since they perform external I/O.
@@ -48,20 +47,11 @@ from omnibase_infra.runtime.protocol_contract_source import ProtocolContractSour
 # Constants for Test Validation
 # =============================================================================
 
-# Expected bootstrap handler IDs when MCP is OFF (default)
+# Expected bootstrap handler IDs
 EXPECTED_HANDLER_IDS_DEFAULT = frozenset(
     {
         "proto.db",
         "proto.http",
-    }
-)
-
-# Expected bootstrap handler IDs when MCP is ON (MCP_SERVER_ENABLED=true)
-EXPECTED_HANDLER_IDS_WITH_MCP = frozenset(
-    {
-        "proto.db",
-        "proto.http",
-        "proto.mcp",
     }
 )
 
@@ -71,11 +61,8 @@ EXPECTED_HANDLER_KIND = "effect"
 # Expected version for all bootstrap handlers
 EXPECTED_VERSION = "1.0.0"
 
-# Expected count of bootstrap handlers (default, without MCP)
+# Expected count of bootstrap handlers
 EXPECTED_HANDLER_COUNT = 2
-
-# Expected count when MCP is enabled
-EXPECTED_HANDLER_COUNT_WITH_MCP = 3
 
 # Performance threshold: 25ms allows for contract YAML file I/O during handler
 # discovery. Pre-OMN-1282 threshold was 10ms when no contract files were loaded.
@@ -203,7 +190,7 @@ class TestHandlerBootstrapSourceDiscovery:
         - proto.db: PostgreSQL database operations
         - proto.http: HTTP REST protocol
 
-        MCP is excluded unless MCP_SERVER_ENABLED=true (OMN-7225).
+        The MCP route is provided by a contract-declared mount.
         """
         source = HandlerBootstrapSource()
 
@@ -516,37 +503,14 @@ class TestHandlerBootstrapSourceDescriptors:
 
     @pytest.mark.asyncio
     async def test_mcp_handler_excluded_by_default(self) -> None:
-        """MCP handler should NOT be registered by default (OMN-7225)."""
+        """The default bootstrap handler set excludes the MCP listener."""
         source = HandlerBootstrapSource()
 
         result = await source.discover_handlers()
 
         mcp_descriptors = [d for d in result.descriptors if d.handler_id == "proto.mcp"]
         assert len(mcp_descriptors) == 0, (
-            "MCP handler should not be registered without MCP_SERVER_ENABLED=true"
-        )
-
-    @pytest.mark.asyncio
-    async def test_mcp_handler_descriptor_content_when_enabled(self) -> None:
-        """Verify the MCP handler descriptor has expected content when opted in."""
-        with mock.patch.dict(os.environ, {"MCP_SERVER_ENABLED": "true"}):
-            source = HandlerBootstrapSource()
-
-            result = await source.discover_handlers()
-
-        mcp_descriptors = [d for d in result.descriptors if d.handler_id == "proto.mcp"]
-
-        assert len(mcp_descriptors) == 1, "Should have exactly one MCP handler"
-
-        descriptor = mcp_descriptors[0]
-        assert descriptor.name == "MCP Handler"
-        assert descriptor.handler_kind == "effect"
-        assert (
-            descriptor.description
-            == "Model Context Protocol handler for AI agent integration"
-        )
-        assert (
-            descriptor.handler_class == "omnibase_infra.handlers.handler_mcp.HandlerMCP"
+            "The MCP listener must come from a contract-declared mount"
         )
 
 
@@ -1116,98 +1080,24 @@ class TestHandlerBootstrapSourcePerformance:
         )
 
 
-# =============================================================================
-# MCP Opt-In Tests (OMN-7225)
-# =============================================================================
-
-
-class TestHandlerBootstrapSourceMCPOptIn:
-    """Tests for MCP handler opt-in gating via MCP_SERVER_ENABLED env var.
-
-    OMN-7225: HandlerMCP spawns uvicorn on port 8090 per node instance.
-    When the handler pool creates one per node, only the first binds; the
-    rest crash with EADDRINUSE and take down the runtime. The fix gates
-    MCP handler registration on MCP_SERVER_ENABLED=true.
-    """
-
-    @pytest.mark.asyncio
-    async def test_mcp_excluded_when_env_unset(self) -> None:
-        """MCP handler should be absent when MCP_SERVER_ENABLED is not set."""
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("MCP_SERVER_ENABLED", None)
-            source = HandlerBootstrapSource()
-            result = await source.discover_handlers()
-
-        ids = {d.handler_id for d in result.descriptors}
-        assert "proto.mcp" not in ids
-
-    @pytest.mark.asyncio
-    async def test_mcp_excluded_when_env_false(self) -> None:
-        """MCP handler should be absent when MCP_SERVER_ENABLED=false."""
-        with mock.patch.dict(os.environ, {"MCP_SERVER_ENABLED": "false"}):
-            source = HandlerBootstrapSource()
-            result = await source.discover_handlers()
-
-        ids = {d.handler_id for d in result.descriptors}
-        assert "proto.mcp" not in ids
-
-    @pytest.mark.asyncio
-    async def test_mcp_excluded_when_env_empty(self) -> None:
-        """MCP handler should be absent when MCP_SERVER_ENABLED is empty string."""
-        with mock.patch.dict(os.environ, {"MCP_SERVER_ENABLED": ""}):
-            source = HandlerBootstrapSource()
-            result = await source.discover_handlers()
-
-        ids = {d.handler_id for d in result.descriptors}
-        assert "proto.mcp" not in ids
-
-    @pytest.mark.asyncio
-    async def test_mcp_included_when_enabled_true(self) -> None:
-        """MCP handler should be registered when MCP_SERVER_ENABLED=true."""
-        with mock.patch.dict(os.environ, {"MCP_SERVER_ENABLED": "true"}):
-            source = HandlerBootstrapSource()
-            result = await source.discover_handlers()
-
-        ids = {d.handler_id for d in result.descriptors}
-        assert "proto.mcp" in ids
-        assert len(result.descriptors) == EXPECTED_HANDLER_COUNT_WITH_MCP
-
-    @pytest.mark.asyncio
-    async def test_mcp_included_when_enabled_true_case_insensitive(self) -> None:
-        """MCP_SERVER_ENABLED should be case-insensitive."""
-        with mock.patch.dict(os.environ, {"MCP_SERVER_ENABLED": "True"}):
-            source = HandlerBootstrapSource()
-            result = await source.discover_handlers()
-
-        ids = {d.handler_id for d in result.descriptors}
-        assert "proto.mcp" in ids
-
-    @pytest.mark.asyncio
-    async def test_mcp_enabled_handler_ids_match_expected(self) -> None:
-        """When MCP is enabled, all three handler IDs should be present."""
-        with mock.patch.dict(os.environ, {"MCP_SERVER_ENABLED": "true"}):
-            source = HandlerBootstrapSource()
-            result = await source.discover_handlers()
-
-        ids = {d.handler_id for d in result.descriptors}
-        assert ids == EXPECTED_HANDLER_IDS_WITH_MCP
-
-    @pytest.mark.asyncio
-    async def test_default_handler_count_is_two(self) -> None:
-        """Default bootstrap should register exactly 2 handlers (db, http)."""
-        source = HandlerBootstrapSource()
-        result = await source.discover_handlers()
-        assert len(result.descriptors) == EXPECTED_HANDLER_COUNT
-
-
 __all__ = [
     "TestHandlerBootstrapSourceDescriptors",
     "TestHandlerBootstrapSourceDiscovery",
     "TestHandlerBootstrapSourceEdgeCases",
     "TestHandlerBootstrapSourceIdempotency",
-    "TestHandlerBootstrapSourceMCPOptIn",
     "TestHandlerBootstrapSourceModelImportability",
     "TestHandlerBootstrapSourcePerformance",
     "TestHandlerBootstrapSourceProtocolCompliance",
     "TestHandlerBootstrapSourceThreadSafety",
 ]
+
+
+@pytest.mark.parametrize("legacy_flag", ["", "false", "true", "True", "1", "yes", "on"])
+async def test_legacy_mcp_flag_cannot_enable_a_second_listener(
+    monkeypatch: pytest.MonkeyPatch, legacy_flag: str
+) -> None:
+    monkeypatch.setenv("MCP_SERVER_ENABLED", legacy_flag)
+    result = await HandlerBootstrapSource().discover_handlers()
+    assert {
+        descriptor.handler_id for descriptor in result.descriptors
+    } == EXPECTED_HANDLER_IDS_DEFAULT

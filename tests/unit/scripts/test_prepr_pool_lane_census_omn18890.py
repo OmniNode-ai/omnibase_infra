@@ -44,6 +44,7 @@ asserted across a repo boundary.
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -55,11 +56,14 @@ from scripts.preflight_lane_deploy_attribution import (
     GOVERNED_LANES,
     GRANT_INTERLOCK_LANES,
 )
+from tests.helpers.lane_census_fixtures import LAB_MANIFEST, LAB_SNAPSHOT
 
-pytestmark = pytest.mark.unit
+# OMN-20934: the pool lanes are declared in the lab's lane manifest, which is
+# private config, so the module runs only where the overlay is fetched.
+pytestmark = [pytest.mark.unit, pytest.mark.lab_overlay]
 
 _REPO = Path(__file__).resolve().parents[3]
-_MANIFEST_PATH = _REPO / "deploy" / "lane-census" / "lane-manifest.yaml"
+_MANIFEST_PATH = LAB_MANIFEST
 _PLAN_PATH = _REPO / "scripts" / "lane_census_plan.py"
 _GENERATOR_PATH = _REPO / "scripts" / "generate_claude_lane_block.py"
 
@@ -94,7 +98,23 @@ def _load_module(path: Path, name: str) -> Any:
 
 PLAN = _load_module(_PLAN_PATH, "lane_census_plan")
 GENERATOR = _load_module(_GENERATOR_PATH, "generate_claude_lane_block")
-MANIFEST = PLAN.load_manifest(_MANIFEST_PATH)
+MANIFEST = (
+    PLAN.load_manifest(_MANIFEST_PATH) if _MANIFEST_PATH.is_file() else {"lanes": {}}
+)
+# OMN-22152: which lanes the lab host may run is the host registry's, read from
+# the file LANE_CENSUS_REGISTRY names. Absent, the cases below fail loud on an
+# empty registry rather than read clean.
+REGISTRY = PLAN.load_registry() if os.environ.get("LANE_CENSUS_REGISTRY") else None
+
+
+def test_the_lab_registry_is_present() -> None:
+    """Without the registry every case below would fail on an empty host list."""
+    assert REGISTRY is not None, "LANE_CENSUS_REGISTRY is unset (OMN-22152)"
+
+
+def test_the_lab_manifest_is_present() -> None:
+    """Without the overlay every case below would fail on an empty manifest."""
+    assert _MANIFEST_PATH.is_file(), f"{_MANIFEST_PATH} is absent (OMN-20934)"
 
 
 def _container(name: str, *, running: bool = True) -> dict[str, str]:
@@ -125,6 +145,8 @@ def _envelope(containers: list[dict[str, str]]) -> dict[str, Any]:
     }
     return {
         "lane": None,
+        # OMN-19088: the pool is listed for the lab host.
+        "host": "omninode-pc",
         "containers": [decoy, *containers],
         "networks": ["omnibase-infra-network", "omnibase-infra_default"],
         "runtime_tag": None,
@@ -153,7 +175,7 @@ def test_pool_slot_is_declared_with_its_project_and_network(lane: str) -> None:
 @pytest.mark.parametrize("lane", POOL_LANES)
 def test_absent_pool_slot_is_named_and_reports_zero_drift(lane: str) -> None:
     """The slot is visible to the census while absent, and is not drift."""
-    plan = PLAN.build_plan(_envelope([]), MANIFEST)
+    plan = PLAN.build_plan(_envelope([]), MANIFEST, REGISTRY)
     assert lane in plan["lanes_checked"], (
         f"lane {lane!r} must appear in lanes_checked even while absent — a slot "
         f"the census cannot name is a slot it cannot police"
@@ -178,7 +200,7 @@ def test_running_pool_slot_reports_its_inventory(lane: str) -> None:
     assert len(services) >= 2, "a slot must declare more than one service"
     first, *rest = services
 
-    plan = PLAN.build_plan(_envelope([_container(first["name"])]), MANIFEST)
+    plan = PLAN.build_plan(_envelope([_container(first["name"])]), MANIFEST, REGISTRY)
     findings = _findings_for(plan, lane)
     absent = {f["container"] for f in findings if f["kind"] == "container_absent"}
     assert absent == {s["name"] for s in rest}, (
@@ -295,9 +317,7 @@ def test_pool_project_names_trip_no_governed_matcher() -> None:
 
 def test_generated_lane_block_carries_both_slots_with_their_ports() -> None:
     """The generated table states the pool truthfully, ports and boundary."""
-    snapshot = GENERATOR._load_snapshot(
-        _REPO / "deploy" / "lane-census" / "census-snapshot.json"
-    )
+    snapshot = GENERATOR._load_snapshot(LAB_SNAPSHOT)
     block = GENERATOR.generate_block(MANIFEST, snapshot)
     for lane, ports in POOL_PORTS.items():
         assert f"| {lane} (optional) |" in block, (
@@ -322,7 +342,7 @@ def test_absent_pool_slot_is_reported_skipped_not_clean(lane: str) -> None:
     ``N running (census clean)``. The pool makes that the normal case, so the
     planner reports the skip and the generator reads it.
     """
-    plan = PLAN.build_plan(_envelope([]), MANIFEST)
+    plan = PLAN.build_plan(_envelope([]), MANIFEST, REGISTRY)
     assert lane in plan["lanes_skipped_optional_down"]
     assert set(plan["lanes_skipped_optional_down"]).issubset(
         set(plan["lanes_checked"])
@@ -351,7 +371,7 @@ def test_partially_up_pool_slot_is_not_reported_skipped(lane: str) -> None:
         for s in MANIFEST["lanes"][lane]["services"]
         if s.get("kind", "service") == "service"
     )
-    plan = PLAN.build_plan(_envelope([_container(first["name"])]), MANIFEST)
+    plan = PLAN.build_plan(_envelope([_container(first["name"])]), MANIFEST, REGISTRY)
     assert lane not in plan["lanes_skipped_optional_down"]
     assert _findings_for(plan, lane), "a partially-up slot must report drift"
 

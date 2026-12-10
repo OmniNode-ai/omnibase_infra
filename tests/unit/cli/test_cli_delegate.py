@@ -5,8 +5,8 @@
 
 The acceptance probe is STRUCTURAL (no size assertions, plan Phase 2 item 1):
 
-- ``classify_task_type`` maps prompt keywords to the delegate task taxonomy
-  (first match wins, research fallback);
+- the task class is resolved by the task-class authority read through the
+  registry (a stand-in here; see ``tests/helpers/cli_registry_stand_in``);
 - ``run_delegate`` writes its scratch payload under ``<state-root>/tmp/`` with
   a run_id-suffixed name — never ``/tmp`` (``feedback_no_tmp_use_workspace``);
 - the payload validates against the delegate node's input model
@@ -54,13 +54,10 @@ from omnibase_infra.cli import cli_delegate
 from omnibase_infra.cli.cli_delegate import (
     BUS_CHOICES,
     DEFAULT_BUS,
-    DEFAULT_TASK_TYPE,
     DELEGATE_SOURCE,
-    DELEGATE_SOURCE_CHOICES,
     DelegateTimeoutExceededError,
     _write_local_run_files,
     build_backend_overrides,
-    classify_task_type,
     delegate_command,
     resolve_default_bus,
     run_delegate,
@@ -78,11 +75,24 @@ from omnibase_infra.cli.omnimarket_drift_guard import (
     DRIFT_OVERRIDE_ENV,
     check_omnimarket_drift,
 )
-from omnibase_infra.cli.task_class_selection import TaskClassContractError
+from omnibase_infra.cli.task_class_registry import TaskClassContractError
 from omnibase_infra.enums.enum_delegate_locus import EnumDelegateLocus
-from omnibase_infra.enums.enum_task_type_resolution import EnumTaskTypeResolution
 from omnibase_infra.runtime_identity import collect_runtime_identity
 from omnibase_infra.topics.platform_topic_suffixes import SUFFIX_DELEGATION_REQUEST
+from tests.helpers.cli_registry_stand_in import (
+    STAND_IN_INSTALL_TENANT,
+    install_stand_in_registry,
+    wiring_authority,
+)
+from tests.helpers.cli_registry_stand_in.node_delegate_stand_in.model_stand_in_delegate_request import (
+    ModelStandInDelegateRequest,
+)
+
+#: The adapter sources the stand-in delegate contract's input model admits.
+#: Read off the model, as ``onex delegate`` reads the real one.
+_STAND_IN_SOURCES = get_args(
+    ModelStandInDelegateRequest.model_fields["source"].annotation
+)
 
 pytestmark = pytest.mark.unit
 
@@ -237,187 +247,6 @@ _CORRELATED_NOOP_CONTRACT = (
 )
 
 
-_OMN18305_PROBE_CONTRACT = (
-    Path(__file__).resolve().parents[2]
-    / "fixtures"
-    / "delegation"
-    / "omn18305"
-    / "task_class_contracts_probe.yaml"
-)
-
-
-class TestClassifyTaskType:
-    """OMN-18305: classification is contract-declared, not keyword density.
-
-    The rules themselves (word boundaries, presence-not-frequency, shape
-    gating, priority) are pinned in ``test_task_class_selection.py`` against a
-    probe contract so they run without omnimarket. What is pinned HERE is the
-    CLI-facing behaviour and the two reproductions from the ticket.
-    """
-
-    @staticmethod
-    def _probe_classes() -> tuple[object, ...]:
-        from omnibase_infra.cli.task_class_selection import (
-            load_selectable_task_classes,
-        )
-
-        return load_selectable_task_classes(_OMN18305_PROBE_CONTRACT)
-
-    def test_the_latest_window_is_not_a_test_task(self) -> None:
-        """The four-word reproduction: 'latest' must not match 'test'."""
-        assert (
-            classify_task_type("the latest window", classes=self._probe_classes())
-            != "short_keyword"
-        )
-
-    def test_a_genuine_test_request_still_resolves_to_the_test_class(self) -> None:
-        assert (
-            classify_task_type(
-                "write a test for the handler", classes=self._probe_classes()
-            )
-            == "short_keyword"
-        )
-
-    def test_no_keyword_table_survives_in_cli_source(self) -> None:
-        """AC2: the hardcoded table is gone, not merely bypassed."""
-        source = Path(cli_delegate.__file__).read_text(encoding="utf-8")
-        assert "_CLASSIFICATION_RULES" not in source
-
-
-class TestTaskTypeVocabulary:
-    """AC4: the CLI's selectable vocabulary equals the contract's public set."""
-
-    #: The contract's ``gateway_exposure: public`` projection, as of
-    #: OMN-18305. THE OTHER HALF OF THIS ASSERTION LIVES IN OMNIMARKET:
-    #: ``tests/unit/inference/test_task_class_selection_omn18305.py`` pins the
-    #: live contract to this same list. Neither repo can see the other (repo
-    #: layering forbids importing omnimarket here, and omnimarket pins this
-    #: package from the registry), and omnibase_infra's own test suite refuses
-    #: to run at all with omnimarket installed -- the OMN-15620 venv-purity
-    #: gate treats a co-installed omnimarket as duplicate node registration.
-    #: So a live comparison is not available in either suite; two pinned
-    #: halves of one list is. Changing the contract turns omnimarket's half
-    #: red, which is the signal to update this one.
-    EXPECTED_PUBLIC_CLASSES = (
-        "code_generation",
-        "code_review",
-        "complex_reasoning",
-        "document",
-        "planning",
-        "reasoning",
-        "refactor",
-        "research",
-        "review",
-        "summarization",
-        "test",
-    )
-
-    def test_choices_mirror_matches_the_contracts_public_projection(self) -> None:
-        assert sorted(cli_delegate.TASK_TYPE_CHOICES) == sorted(
-            self.EXPECTED_PUBLIC_CLASSES
-        )
-
-    def test_stand_in_contract_carries_the_same_vocabulary(self) -> None:
-        """The test stand-in cannot drift away from the mirror it stands in for."""
-        from omnibase_infra.cli.task_class_selection import (
-            load_selectable_task_classes,
-        )
-        from tests.unit.cli.conftest import STAND_IN_TASK_CLASS_CONTRACT
-
-        stand_in = load_selectable_task_classes(STAND_IN_TASK_CLASS_CONTRACT)
-        assert sorted(entry.name for entry in stand_in) == sorted(
-            cli_delegate.TASK_TYPE_CHOICES
-        )
-
-    def test_summarization_and_planning_are_reachable(self) -> None:
-        """The two classes an engineering standup belongs to were unreachable."""
-        assert "summarization" in cli_delegate.TASK_TYPE_CHOICES
-        assert "planning" in cli_delegate.TASK_TYPE_CHOICES
-
-    def test_explicit_task_type_fails_closed_when_the_contract_is_unresolvable(
-        self,
-    ) -> None:
-        """OMN-18342 AC(a)/regression guard.
-
-        An explicit ``--task-type`` must never be decided by ``TASK_TYPE_CHOICES``
-        alone. When the contract cannot be resolved (e.g. omnimarket absent), the
-        run fails closed naming the resolution failure -- it does NOT silently
-        fall back to validating against the mirror, even for a value the mirror
-        would accept.
-        """
-        with patch.object(
-            cli_delegate,
-            "resolve_task_class_contract_path",
-            side_effect=TaskClassContractError("omnimarket absent"),
-        ):
-            with pytest.raises(TaskClassContractError, match="omnimarket absent"):
-                cli_delegate.resolve_task_class(
-                    "summarise the ledger", explicit="summarization"
-                )
-
-    def test_explicit_task_type_present_in_contract_is_accepted(self) -> None:
-        """OMN-18342 AC(b): positive control.
-
-        An explicit value that IS present in the resolved contract is accepted,
-        and the resolution is recorded as EXPLICIT provenance.
-        """
-        from tests.unit.cli.conftest import STAND_IN_TASK_CLASS_CONTRACT
-
-        with patch.object(
-            cli_delegate,
-            "resolve_task_class_contract_path",
-            return_value=STAND_IN_TASK_CLASS_CONTRACT,
-        ):
-            resolved = cli_delegate.resolve_task_class(
-                "summarise the ledger", explicit="summarization"
-            )
-
-        assert resolved.task_type == "summarization"
-        assert resolved.resolution is EnumTaskTypeResolution.EXPLICIT
-
-    def test_explicit_task_type_absent_from_contract_is_refused_naming_the_contract(
-        self, tmp_path: Path
-    ) -> None:
-        """OMN-18342 AC(a): RED test.
-
-        A value present in the ``TASK_TYPE_CHOICES`` mirror but ABSENT from the
-        resolved contract must be refused, and the error names the contract's
-        own vocabulary -- never the mirror. This is the falsifier for the
-        regression introduced by ``0181d708d``: that commit's early-return
-        validated ``explicit`` against ``TASK_TYPE_CHOICES`` without ever
-        resolving the contract, so a mirror-only class would have been wrongly
-        accepted here.
-        """
-        assert "planning" in cli_delegate.TASK_TYPE_CHOICES  # present in the mirror
-
-        truncated_contract = tmp_path / "truncated_task_class_contract.yaml"
-        truncated_contract.write_text(
-            "\n".join(
-                [
-                    "task_classes:",
-                    "  research:",
-                    "    gateway_exposure: public",
-                    "    selection:",
-                    "      priority: 1",
-                    "      phrases: []",
-                ]
-            ),
-            encoding="utf-8",
-        )
-
-        with patch.object(
-            cli_delegate,
-            "resolve_task_class_contract_path",
-            return_value=truncated_contract,
-        ):
-            with pytest.raises(
-                TaskClassContractError, match="the task-class contract exposes"
-            ):
-                cli_delegate.resolve_task_class(
-                    "plan the migration", explicit="planning"
-                )
-
-
 class TestReceiptEnvironmentIsolation:
     """Receipt-mode delegation must not load a home dotenv file."""
 
@@ -536,6 +365,7 @@ class TestPayloadScratch:
             "source": DELEGATE_SOURCE,
             "max_tokens": 4096,
             "requested_timeout_seconds": 60,
+            "tenant_id": STAND_IN_INSTALL_TENANT,
         }
 
     def test_explicit_task_type_overrides_classification(
@@ -568,11 +398,9 @@ class TestPayloadScratch:
 
 class TestSourceFlag:
     """OMN-15185: ``--source`` threads a registered adapter source into the
-    delegation payload's ``source`` field, closed to
-    :data:`DELEGATE_SOURCE_CHOICES` (mirroring the wire model's
-    ``ModelDelegateSkillRequest.source`` Literal). Omitting the flag must
-    preserve pre-OMN-15185 behavior exactly (``DELEGATE_SOURCE``,
-    ``"claude-code"``).
+    delegation payload's ``source`` field, closed to the values the delegate
+    contract's input model admits (OMN-19407: read from the model, never
+    copied). Omitting the flag stamps ``DELEGATE_SOURCE`` (``"claude-code"``).
     """
 
     def test_default_omitted_flag_uses_delegate_source_constant(
@@ -603,7 +431,7 @@ class TestSourceFlag:
         payload = json.loads(payload_path.read_text(encoding="utf-8"))
         assert payload["source"] == DELEGATE_SOURCE == "claude-code"
 
-    @pytest.mark.parametrize("source_choice", DELEGATE_SOURCE_CHOICES)
+    @pytest.mark.parametrize("source_choice", _STAND_IN_SOURCES)
     def test_each_choice_lands_in_payload(
         self,
         source_choice: str,
@@ -634,7 +462,7 @@ class TestSourceFlag:
         payload = json.loads(payload_path.read_text(encoding="utf-8"))
         assert payload["source"] == source_choice
 
-    @pytest.mark.parametrize("source_choice", DELEGATE_SOURCE_CHOICES)
+    @pytest.mark.parametrize("source_choice", _STAND_IN_SOURCES)
     def test_cli_flag_each_choice_reaches_overrides(
         self,
         source_choice: str,
@@ -732,51 +560,6 @@ class TestSourceFlag:
         assert "not-a-real-source" in result.output
 
 
-class TestSourceFlagDriftGuard:
-    """``DELEGATE_SOURCE_CHOICES`` duplicates omnimarket's wire model Literal
-    (``ModelDelegateSkillRequest.source``) because omnibase_infra does not
-    depend on omnimarket -- repo layering runs compat -> core -> spi -> infra,
-    and separately omnimarket depends on omnibase-infra, never the reverse
-    (importing omnimarket here would be circular/wrong-direction). This is
-    exactly OMN-15175's duplicate-alias failure class: a hand-rolled Literal
-    silently fell out of sync with this same wire model after it was widened.
-
-    When omnimarket IS importable in the test env, assert the tuple matches
-    the LIVE Literal args exactly. It normally is NOT importable in
-    omnibase_infra's own test env (no omnimarket dependency); in that case,
-    assert against the documented value list stated in the
-    ``DELEGATE_SOURCE_CHOICES`` docstring/comment in ``cli_delegate.py``, so a
-    silent edit that changes one without the other still fails this test.
-    """
-
-    # Mirrors the value list documented in cli_delegate.py's
-    # DELEGATE_SOURCE_CHOICES comment -- update BOTH together.
-    _DOCUMENTED_CHOICES = ("claude-code", "codex", "external-client")
-
-    def test_choices_match_wire_model_or_documented_fallback(self) -> None:
-        try:
-            from omnimarket.models.delegation.wire.model_delegate_skill_request import (
-                ModelDelegateSkillRequest,
-            )
-        except ImportError:
-            assert set(DELEGATE_SOURCE_CHOICES) == set(self._DOCUMENTED_CHOICES), (
-                "DELEGATE_SOURCE_CHOICES drifted from its own documented "
-                "value list (OMN-15175 duplicate-alias failure class) -- "
-                "omnimarket is not importable in this test env to check "
-                "against the live wire model directly, so verify by hand "
-                "against omnimarket's "
-                "model_delegate_skill_request.py:ModelDelegateSkillRequest"
-                ".source Literal."
-            )
-            return
-        source_field = ModelDelegateSkillRequest.model_fields["source"]
-        live_choices = get_args(source_field.annotation)
-        assert set(DELEGATE_SOURCE_CHOICES) == set(live_choices), (
-            f"DELEGATE_SOURCE_CHOICES {DELEGATE_SOURCE_CHOICES} drifted from "
-            f"the live ModelDelegateSkillRequest.source Literal {live_choices}"
-        )
-
-
 class TestSingleReceiptOnStdout:
     def test_stdout_is_exactly_one_validated_skill_result(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -796,6 +579,7 @@ class TestSingleReceiptOnStdout:
             delegate_command,
             [
                 "implement an HTTP server",
+                "--json",
                 "--state-root",
                 str(state_root),
                 "--emit-socket",
@@ -1263,7 +1047,7 @@ class TestHardTimeoutBackstop:
         def _swallowing_run_receipt_mode(**_kwargs: object) -> int:
             exit_code = 1  # pre-initialized, exactly like receipt_mode.py:505
             try:
-                time.sleep(10)  # stands in for the hanging runtime.run() call
+                time.sleep(30)  # stands in for the hanging runtime.run() call
                 exit_code = 0  # pragma: no cover - never reached within the bound
             except Exception:
                 # Mirrors receipt_mode.py's real shape exactly (including the
@@ -1278,26 +1062,8 @@ class TestHardTimeoutBackstop:
             "_resolve_packaged_contract",
             lambda _name: tmp_path / "contract.yaml",
         )
-        task_class_contract_path = tmp_path / "task_class_contract.yaml"
-        task_class_contract_path.write_text(
-            (
-                Path(__file__).resolve().parents[2]
-                / "fixtures"
-                / "delegation"
-                / "omn18305"
-                / "task_class_contracts_vocabulary.yaml"
-            )
-            .read_text(encoding="utf-8")
-            .replace(
-                "terminal_delivery_margin_seconds: 60",
-                "terminal_delivery_margin_seconds: 1",
-            ),
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(
-            cli_delegate,
-            "resolve_task_class_contract_path",
-            lambda: task_class_contract_path,
+        install_stand_in_registry(
+            monkeypatch, wiring_authority(terminal_delivery_margin_seconds=1)
         )
         monkeypatch.setattr(
             cli_delegate, "run_receipt_mode", _swallowing_run_receipt_mode
@@ -1319,7 +1085,10 @@ class TestHardTimeoutBackstop:
         captured = capsys.readouterr()
 
         assert exit_code == 1
-        assert elapsed < 5, f"hung call was not aborted within bound: {elapsed}s"
+        # OMN-17427: the timeout path now files its receipts with fsync, so the
+        # bound leaves room for disk latency under -n auto; the 30 s hang is
+        # still cut short by a wide margin.
+        assert elapsed < 10, f"hung call was not aborted within bound: {elapsed}s"
         # The clear-error contract must fire from run_delegate's own
         # DelegateTimeoutExceededError handler — not an accidental exit code
         # falling out of the stub's own pre-initialized `exit_code = 1` after
@@ -1361,7 +1130,9 @@ class TestResolveDefaultBus:
         # broker — the shipped tier-0 default runtime config answers.
         _probe_must_not_run(monkeypatch)
 
-        bus, reason = resolve_default_bus()
+        resolved = resolve_default_bus()
+
+        bus, reason = resolved.bus, resolved.reason
 
         assert bus == "inmemory"
         assert "config.event_bus.type=inmemory" in reason
@@ -1374,7 +1145,9 @@ class TestResolveDefaultBus:
         monkeypatch.setenv("ONEX_CONTRACTS_DIR", str(contracts_dir))
         _probe_must_not_run(monkeypatch)
 
-        bus, reason = resolve_default_bus()
+        resolved = resolve_default_bus()
+
+        bus, reason = resolved.bus, resolved.reason
 
         assert bus == "kafka"
         assert "config.event_bus.type=kafka" in reason
@@ -1394,7 +1167,9 @@ class TestResolveDefaultBus:
         monkeypatch.setenv("ONEX_CONTRACTS_DIR", str(contracts_dir))
         _probe_must_not_run(monkeypatch)
 
-        bus, reason = resolve_default_bus()
+        resolved = resolve_default_bus()
+
+        bus, reason = resolved.bus, resolved.reason
 
         assert bus == "inmemory"
         assert "config.event_bus.type=inmemory" in reason
@@ -1433,7 +1208,9 @@ class TestResolveDefaultBus:
         monkeypatch.setenv("ONEX_CONTRACTS_DIR", str(empty_dir))
         _probe_must_not_run(monkeypatch)
 
-        bus, reason = resolve_default_bus()
+        resolved = resolve_default_bus()
+
+        bus, reason = resolved.bus, resolved.reason
 
         assert bus == "inmemory"
         assert "tier-0" in reason
@@ -1451,7 +1228,8 @@ class TestResolveDefaultBus:
         with caplog.at_level(
             logging.WARNING, logger="omnibase_infra.backends.auto_configure"
         ):
-            bus, reason = resolve_default_bus()
+            resolved = resolve_default_bus()
+            bus, reason = resolved.bus, resolved.reason
 
         assert bus == "inmemory"
         assert BUS_TYPE_OVERRIDE_ENV not in reason
@@ -1477,7 +1255,9 @@ class TestResolveDefaultBus:
         monkeypatch.setenv(BUS_TYPE_OVERRIDE_ENV, "inmemory")
         _probe_must_not_run(monkeypatch)
 
-        bus, _reason = resolve_default_bus()
+        resolved = resolve_default_bus()
+
+        bus, _reason = resolved.bus, resolved.reason
 
         assert bus == "kafka"
 
@@ -1491,7 +1271,9 @@ class TestResolveDefaultBus:
         # combination at the CLI boundary — this pins the resolver seam).
         _probe_must_not_run(monkeypatch)
 
-        bus, _reason = resolve_default_bus(kafka_bootstrap="broker.example:9092")
+        resolved = resolve_default_bus(kafka_bootstrap="broker.example:9092")
+
+        bus, _reason = resolved.bus, resolved.reason
 
         assert bus == "inmemory"
 
@@ -1534,6 +1316,7 @@ class TestOfflineStandaloneGolden:
                 delegate_command,
                 [
                     "research the routing architecture",
+                    "--json",
                     "--state-root",
                     str(state_root),
                     "--emit-socket",
@@ -1643,7 +1426,7 @@ def test_drift_guard_fires_before_delegate_dispatch(
             "explain the router",
             "--state-root",
             str(tmp_path),
-            "--omni-home",
+            "--omnibase-path",
             "/fake/omni_home",
         ],
     )
@@ -1815,7 +1598,9 @@ class TestBusHelpTextTellsTheTruth:
 
     @staticmethod
     def _help_text() -> str:
-        result = CliRunner().invoke(delegate_command, ["--help"])
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): the transport and
+        # locus notes moved behind --help-all.
+        result = CliRunner().invoke(delegate_command, ["--help-all"])
         assert result.exit_code == 0, result.output
         return result.output
 
@@ -1946,6 +1731,7 @@ class TestCorrelationReachesTheReceipt:
             delegate_command,
             [
                 "research the routing architecture",
+                "--json",
                 "--state-root",
                 str(state_root),
                 "--emit-socket",
@@ -2009,7 +1795,7 @@ class TestLocalRunArtifacts:
             addressing=_ADDRESSING,
             prompt="research the route",
             task_type="research",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
 
         run_dir = tmp_path / "runs" / str(receipt.run_id)
@@ -2033,12 +1819,16 @@ class TestLocalRunArtifacts:
             "bus": "inmemory",
             "lane": None,
             "dispatch_target": None,
+            # OMN-19973: no --bus and no configured authority, so tier-0.
+            "transport_authority": None,
             "prompt": "research the route",
             "run_id": str(receipt.run_id),
             "task_type": "research",
             # OMN-18305: a customer can see that a class was chosen for them,
             # and how, without re-reading the prompt.
             "task_type_resolution": "explicit",
+            # OMN-19232: the absolute root the run dir sits under.
+            "state_root": str(tmp_path.resolve()),
         }
 
     def test_attributes_no_route_without_an_accepted_attempt(
@@ -2058,7 +1848,7 @@ class TestLocalRunArtifacts:
             addressing=_ADDRESSING,
             prompt="research the route",
             task_type="research",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
 
         run_dir = tmp_path / "runs" / str(receipt.run_id)
@@ -2080,7 +1870,7 @@ class TestLocalRunArtifacts:
             addressing=_ADDRESSING,
             prompt="proof",
             task_type="research",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
         assert not (tmp_path / "runs").exists()
 
@@ -2197,7 +1987,7 @@ class TestLocalRunArtifactsOnEscalatedRun:
             addressing=_ADDRESSING,
             prompt="Reply with exactly: OK",
             task_type="research",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
 
         run_dir = tmp_path / "runs" / str(receipt.run_id)
@@ -2239,7 +2029,7 @@ class TestLocalRunArtifactsOnEscalatedRun:
             addressing=_ADDRESSING,
             prompt="Reply with exactly: OK",
             task_type="research",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
 
         run_dir = tmp_path / "runs" / str(receipt.run_id)
@@ -2268,7 +2058,7 @@ class TestLocalRunArtifactsOnEscalatedRun:
             addressing=_ADDRESSING,
             prompt="proof",
             task_type="research",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
         assert not (tmp_path / "runs").exists()
 
@@ -2331,7 +2121,7 @@ class TestFailedDelegationIsRendered:
             addressing=_ADDRESSING,
             prompt="summarise the coordination ledger",
             task_type="complex_reasoning",
-            task_type_resolution=EnumTaskTypeResolution.CONTRACT.value,
+            task_type_resolution="contract",
         )
 
         run_dir = tmp_path / "runs" / str(receipt.run_id)
@@ -2367,7 +2157,7 @@ class TestFailedDelegationIsRendered:
             addressing=_ADDRESSING,
             prompt="summarise the coordination ledger",
             task_type="complex_reasoning",
-            task_type_resolution=EnumTaskTypeResolution.CONTRACT.value,
+            task_type_resolution="contract",
         )
 
         run_dir = tmp_path / "runs" / str(receipt.run_id)
@@ -2411,7 +2201,7 @@ class TestFailedDelegationIsRendered:
             addressing=_ADDRESSING,
             prompt="summarise the coordination ledger",
             task_type="complex_reasoning",
-            task_type_resolution=EnumTaskTypeResolution.CONTRACT.value,
+            task_type_resolution="contract",
         )
 
         run_dir = tmp_path / "runs" / str(receipt.run_id)
@@ -2449,6 +2239,7 @@ class TestFailedDelegationIsRendered:
             delegate_command,
             [
                 "summarise the coordination ledger",
+                "--json",
                 "--state-root",
                 str(tmp_path / "state"),
                 "--emit-socket",
@@ -2541,7 +2332,7 @@ class TestDispatchedDelegationWritesRunFiles:
                 "separated by commas, and nothing else."
             ),
             task_type="summarization",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
 
         run_dir = tmp_path / "runs" / str(receipt.run_id)
@@ -2559,7 +2350,7 @@ class TestDispatchedDelegationWritesRunFiles:
             addressing=_ADDRESSING,
             prompt="List the first five prime numbers",
             task_type="summarization",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
 
         run_dir = tmp_path / "runs" / str(receipt.run_id)
@@ -2589,7 +2380,7 @@ class TestDispatchedDelegationWritesRunFiles:
             addressing=_ADDRESSING,
             prompt="List the first five prime numbers",
             task_type="summarization",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
 
         announced = capsys.readouterr().err
@@ -2652,13 +2443,20 @@ class TestUnresolvableTerminalFailsLoudly:
                 addressing=_ADDRESSING,
                 prompt="List the first five prime numbers",
                 task_type="summarization",
-                task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+                task_type_resolution="explicit",
             )
 
         message = str(raised.value)
         assert "terminal_payload: absent" in message
         assert "handler_result: absent" in message
-        assert not (tmp_path / "runs").exists()
+        # OMN-17427: the refusal still raises, and the run is no longer left
+        # without a receipt -- the receipt carries the same cause.
+        written = json.loads(
+            (tmp_path / "runs" / str(receipt.run_id) / "receipt.json").read_text()
+        )
+        assert written["terminal_class"] == "failed"
+        assert written["terminal_recorded"] is False
+        assert "terminal_payload: absent" in written["failure_reason"]
 
     def test_terminal_of_an_unrecognised_shape_names_the_absent_field(
         self, tmp_path: Path
@@ -2685,7 +2483,7 @@ class TestUnresolvableTerminalFailsLoudly:
                 addressing=_ADDRESSING,
                 prompt="List the first five prime numbers",
                 task_type="summarization",
-                task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+                task_type_resolution="explicit",
             )
 
         message = str(raised.value)
@@ -2711,7 +2509,7 @@ class TestUnresolvableTerminalFailsLoudly:
             addressing=_ADDRESSING,
             prompt="proof",
             task_type="summarization",
-            task_type_resolution=EnumTaskTypeResolution.EXPLICIT.value,
+            task_type_resolution="explicit",
         )
         assert not (tmp_path / "runs").exists()
 
@@ -2746,6 +2544,10 @@ class TestUnresolvableTerminalFailsLoudly:
             delegate_command,
             [
                 "List the first five prime numbers",
+                "--json",
+                # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a failed
+                # --json run says one plain line; --verbose shows the refusal.
+                "--verbose",
                 "--state-root",
                 str(tmp_path / "state"),
                 "--emit-socket",

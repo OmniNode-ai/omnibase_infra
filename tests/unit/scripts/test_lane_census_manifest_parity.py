@@ -24,10 +24,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-pytestmark = pytest.mark.unit
+from tests.helpers.lane_census_fixtures import LAB_MANIFEST
+
+# OMN-20934: the manifest these compose files are diffed against is private
+# config, so the module runs only where the overlay is fetched (lab_overlay).
+pytestmark = [pytest.mark.unit, pytest.mark.lab_overlay]
 
 _REPO = Path(__file__).resolve().parents[3]
-_MANIFEST_PATH = _REPO / "deploy" / "lane-census" / "lane-manifest.yaml"
+_MANIFEST_PATH = LAB_MANIFEST
 
 # Lanes whose compose files have concrete container_name values we can diff.
 # dev uses generated/non-prefixed names and is intentionally optional/loose, so
@@ -45,7 +49,25 @@ _MANIFEST_PATH = _REPO / "deploy" / "lane-census" / "lane-manifest.yaml"
 # so the scrape below would still find container_name values — but there is no manifest
 # lane to diff them against, and re-adding one would re-declare a lane that does not
 # exist. This is the lab compose lane only; production is the AWS `onex-prod` namespace.
-_COMPOSE_LANES = ("stability-test", "judge", "lakshman", "dogfood")
+# OMN-19339: `sim-202` joins with its compose file. That file is an overlay on
+# the dogfood file, and it re-declares every container_name and the network name,
+# so the scrape of docker-compose.sim-202.yml alone sees the lane's full set.
+# OMN-19505: `dev-202` joins with its compose file on the same terms: an overlay
+# on the dev composition that re-declares every container_name it runs and the
+# network name. Keycloak and Infisical carry no container_name there (disabled,
+# never declared), so the scrape sees exactly the lane's set.
+# OMN-19544: `dev-105` joins on the same terms as dev-202, whose overlay it copies.
+# `judge` left on 2026-10-21 on prod's terms: its compose project was retired
+# and removed from the private lane census, so it has no manifest
+# entry to diff against, although docker/docker-compose.judge.yml is still in the tree.
+_COMPOSE_LANES = (
+    "stability-test",
+    "lakshman",
+    "dogfood",
+    "sim-202",
+    "dev-202",
+    "dev-105",
+)
 
 
 def _load_manifest() -> dict:
@@ -70,7 +92,7 @@ def test_every_compose_container_is_declared(lane: str) -> None:
     missing = compose_names - declared
     assert not missing, (
         f"lane {lane!r}: compose declares containers absent from the lane "
-        f"manifest (update deploy/lane-census/lane-manifest.yaml in the same PR): "
+        f"manifest (update the lab's lane manifest, config/lab/lane-census, with it): "
         f"{sorted(missing)}"
     )
 
@@ -184,7 +206,7 @@ def test_profile_disabled_services_are_declared_profile_gated(lane: str) -> None
     assert not wrongly_required, (
         f"lane {lane!r}: these containers are disabled by a compose profile "
         f"override yet are declared `kind: service` (a required, must-be-running "
-        f"service) in deploy/lane-census/lane-manifest.yaml. No `--profile "
+        f"service) in the lab's lane manifest. No `--profile "
         f"runtime up` can ever start them, so the census will report them as "
         f"permanent false container_absent criticals. Declare them "
         f"`kind: profile_gated`, or remove the compose profile override in this "
@@ -242,7 +264,9 @@ def test_runtime_worker_declared_in_every_runtime_lane() -> None:
         assert worker_spec.get("replicas", 1) >= 1, (
             f"lane {lane!r} runtime-worker must require at least one replica"
         )
-    assert no_worker_lanes == {"dev", "dogfood", "judge", "lakshman"}, (
+    # The compose lanes that run no runtime-worker are _COMPOSE_LANES[1:4];
+    # dev runs none either. judge left with its census entry on 2026-10-21.
+    assert no_worker_lanes == {"dev", *_COMPOSE_LANES[1:4]}, (
         "a runtime lane without a runtime-worker must be explicitly accounted "
         f"for; got {sorted(no_worker_lanes)}"
     )

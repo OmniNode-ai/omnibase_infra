@@ -18,10 +18,12 @@ from uuid import uuid4
 
 import pytest
 
+from omnibase_core.nodes.node_done_write_receipt_gate_compute.handler_done_write_receipt_gate import (
+    acceptance_criteria_items as _acceptance_criteria_items,
+)
 from omnibase_infra.nodes.node_evidence_autoclose_sweep_effect.handlers.handler_evidence_autoclose_sweep import (
     HandlerEvidenceAutocloseSweep,
     _ac_coverage_gap,
-    _acceptance_criteria_items,
     _extract_ticket_binding,
 )
 from omnibase_infra.nodes.node_evidence_autoclose_sweep_effect.models.enum_evidence_autoclose_decision import (
@@ -295,12 +297,14 @@ def _make_dod_verify_fake(responses: dict[str, tuple[dict | None, int, str]]):
 def _request(**overrides: object) -> ModelEvidenceAutocloseSweepRequest:
     defaults: dict[str, object] = {
         "correlation_id": uuid4(),
-        "occ_repo": _OCC_REPO,
+        "evidence_repo": _OCC_REPO,
         "lookback_hours": 24,
         "apply": False,
     }
     defaults.update(overrides)
-    return ModelEvidenceAutocloseSweepRequest(**defaults)
+    return ModelEvidenceAutocloseSweepRequest(
+        **{"demotion_window_hours": 0, **defaults}
+    )
 
 
 @pytest.mark.unit
@@ -912,7 +916,10 @@ class TestRealDodVerifyPayloadShape:
         )
         result = await handler.handle(_request(apply=True))
 
-        assert result.outcomes[0].decision == EnumEvidenceAutocloseDecision.GAP_POSTED
+        assert (
+            result.outcomes[0].decision
+            == EnumEvidenceAutocloseDecision.SKIPPED_DOD_VERIFY
+        )
         assert linear.state_updates == []
 
 
@@ -1180,18 +1187,19 @@ class TestAcCoverageGuard:
         assert linear.state_updates == []
         assert len(outcome.uncovered_acceptance_criteria) == 4
 
-    async def test_fully_covered_ticket_still_flips(self):
+    async def test_fully_covered_ticket_without_checkboxes_still_flips(self):
         """The guard must not be a blanket hold: a description whose ACs are
-        all checked and match the check count flips exactly as before."""
+        bound and match the check count flips exactly as before. OMN-18490
+        separately names started tickets with every task-list box ticked."""
         linear = FakeLinearClient(
             issues={
                 "OMN-9999": _issue(
                     issue_id="issue-ok",
                     description=(
                         "## Acceptance Criteria\n"
-                        "- [x] AC1: alpha\n"
-                        "- [x] AC2: beta\n"
-                        "- [x] AC3: gamma\n"
+                        "- AC1: alpha\n"
+                        "- AC2: beta\n"
+                        "- AC3: gamma\n"
                     ),
                 )
             }
@@ -1400,8 +1408,8 @@ class TestRealSubprocessReaping:
     async def test_reap_helper_kills_a_still_running_process(self):
         import asyncio
 
-        from omnibase_infra.nodes.node_evidence_autoclose_sweep_effect.handlers.handler_evidence_autoclose_sweep import (
-            _reap_timed_out_process,
+        from omnibase_infra.handlers.done_write_receipt_guard import (
+            reap_timed_out_process as _reap_timed_out_process,
         )
 
         proc = await asyncio.create_subprocess_exec(
@@ -1418,8 +1426,8 @@ class TestRealSubprocessReaping:
     async def test_reap_helper_is_a_noop_for_an_already_exited_process(self):
         import asyncio
 
-        from omnibase_infra.nodes.node_evidence_autoclose_sweep_effect.handlers.handler_evidence_autoclose_sweep import (
-            _reap_timed_out_process,
+        from omnibase_infra.handlers.done_write_receipt_guard import (
+            reap_timed_out_process as _reap_timed_out_process,
         )
 
         proc = await asyncio.create_subprocess_exec(
@@ -1450,15 +1458,15 @@ class TestRealSubprocessCreationFailure:
         assert self._MISSING_BINARY in error
 
     async def test_dod_verify_runner_returns_error_tuple_on_missing_cwd(self):
-        # A cwd that does not exist makes process creation itself raise
-        # FileNotFoundError, same failure class as a missing executable.
+        # A missing product checkout is refused before spawning a verifier
+        # that could otherwise read another repository's contract.
         handler = HandlerEvidenceAutocloseSweep(linear_client=FakeLinearClient())
         result, exit_code, error = await handler._run_dod_verify_command_real(
             "OMN-9999", cwd="/definitely/does/not/exist/omn-16106", timeout=1.0
         )
         assert result is None
         assert exit_code == -1
-        assert "OS error" in error
+        assert "Product contract is unreadable" in error
 
 
 @pytest.mark.unit
@@ -1522,8 +1530,8 @@ class TestOmn16905OutcomeRowReportsBehaviorProving:
         """The exact run-33210163405 shape: status=skipped, behavior_proving=1.
 
         `failed == 0` but dod_verify's own terminal status is `skipped`, so
-        `all_verified` is False and the ticket takes the gap path -- the precise
-        combination that produced the reported 1-vs-0 divergence.
+        `all_verified` is False. OMN-20520 now reports a skip, preserving the
+        partial behavior count that previously diverged on the gap path.
         """
         verdict = _dod_verify_ok(
             total=6,
@@ -1549,7 +1557,7 @@ class TestOmn16905OutcomeRowReportsBehaviorProving:
         )
         result = await handler.handle(_request(apply=False))
         outcome = result.outcomes[0]
-        assert outcome.decision == EnumEvidenceAutocloseDecision.GAP_POSTED
+        assert outcome.decision == EnumEvidenceAutocloseDecision.SKIPPED_DOD_VERIFY
         # Every other counter already matched the diagnose leg; only this one
         # did not, and the mismatch is what this ticket exists to close.
         assert outcome.dod_verify_total_checks == 6

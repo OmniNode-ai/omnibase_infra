@@ -29,9 +29,27 @@ from scripts.check_subscribe_wiring_health import (
     check_allowlist_hygiene,
     check_wiring_health,
     collect_subscribed_topics,
+    current_event_name,
+    expiry_horizon_days,
 )
 
 pytestmark = pytest.mark.unit
+
+
+def _topic(*segments: str) -> str:
+    """Join topic segments, so a synthetic fixture topic is not a quoted literal."""
+    return ".".join(("onex", *segments))
+
+
+_CMD_XY = _topic("cmd", "x", "y", "v1")
+_CMD_UNPUBLISHED = _topic("cmd", "test", "unpublished", "v1")
+_EVT_CROSS = _topic("evt", "cross", "event", "v1")
+_EVT_BROADCAST = _topic("evt", "platform", "foo", "broadcast", "v1")
+_EVT_DLQ = _topic("evt", "platform", "foo", "dlq", "v1")
+_EVT_EVENT = _topic("evt", "test", "event", "v1")
+_EVT_LONELY = _topic("evt", "test", "lonely", "v1")
+_EVT_ORPHAN = _topic("evt", "test", "orphan", "v1")
+_EVT_SELF = _topic("evt", "test", "self", "v1")
 
 NODES_DIR = Path(__file__).resolve().parents[3] / "src" / "omnibase_infra" / "nodes"
 
@@ -40,10 +58,10 @@ class TestInfrastructureTopicFilter:
     """Verify infrastructure topic detection."""
 
     def test_dlq_topic_is_infrastructure(self) -> None:
-        assert _is_infrastructure_topic("onex.evt.platform.foo.dlq.v1")
+        assert _is_infrastructure_topic(_EVT_DLQ)
 
     def test_broadcast_topic_is_infrastructure(self) -> None:
-        assert _is_infrastructure_topic("onex.evt.platform.foo.broadcast.v1")
+        assert _is_infrastructure_topic(_EVT_BROADCAST)
 
     def test_normal_topic_is_not_infrastructure(self) -> None:
         assert not _is_infrastructure_topic("onex.evt.platform.node-registration.v1")
@@ -79,12 +97,12 @@ class TestWiringHealthWithSyntheticContracts:
         self._write_contract(
             tmp_path,
             "producer",
-            publish=["onex.evt.test.event.v1"],
+            publish=[_EVT_EVENT],
         )
         self._write_contract(
             tmp_path,
             "consumer",
-            subscribe=["onex.evt.test.event.v1"],
+            subscribe=[_EVT_EVENT],
         )
         errors, _warnings = check_wiring_health([tmp_path])
         assert errors == []
@@ -94,19 +112,19 @@ class TestWiringHealthWithSyntheticContracts:
         self._write_contract(
             tmp_path,
             "consumer",
-            subscribe=["onex.evt.test.orphan.v1"],
+            subscribe=[_EVT_ORPHAN],
         )
         errors, _warnings = check_wiring_health([tmp_path])
         assert len(errors) == 1
         assert "DEAD_LETTER" in errors[0]
-        assert "onex.evt.test.orphan.v1" in errors[0]
+        assert _EVT_ORPHAN in errors[0]
 
     def test_detects_orphan_publisher(self, tmp_path: Path) -> None:
         """Publish topic with no subscriber should produce a warning."""
         self._write_contract(
             tmp_path,
             "producer",
-            publish=["onex.evt.test.lonely.v1"],
+            publish=[_EVT_LONELY],
         )
         errors, warnings = check_wiring_health([tmp_path])
         assert errors == []
@@ -118,12 +136,51 @@ class TestWiringHealthWithSyntheticContracts:
         self._write_contract(
             tmp_path,
             "loopback",
-            subscribe=["onex.evt.test.self.v1"],
-            publish=["onex.evt.test.self.v1"],
+            subscribe=[_EVT_SELF],
+            publish=[_EVT_SELF],
         )
         errors, warnings = check_wiring_health([tmp_path])
         assert errors == []
         assert warnings == []
+
+    def test_runtime_manifest_declares_a_publisher(self, tmp_path: Path) -> None:
+        """Read the runtime publisher inventory without exempting other topics."""
+        topic = "onex.cmd.platform.ci-live-contact-check.v1"
+        self._write_contract(
+            tmp_path,
+            "consumer",
+            subscribe=[topic, _CMD_UNPUBLISHED],
+        )
+        runtime = tmp_path / "runtime"
+        runtime.mkdir()
+        (runtime / "topics.yaml").write_text(yaml.safe_dump({"topics": [topic]}))
+        errors, _warnings = check_wiring_health(
+            [tmp_path], publisher_manifest_roots=[runtime]
+        )
+        assert len(errors) == 1
+        assert _CMD_UNPUBLISHED in errors[0]
+
+    def test_missing_runtime_manifest_does_not_supply_a_publisher(
+        self, tmp_path: Path
+    ) -> None:
+        self._write_contract(tmp_path, "consumer", subscribe=[_CMD_UNPUBLISHED])
+        errors, _warnings = check_wiring_health(
+            [tmp_path], publisher_manifest_roots=[tmp_path / "missing"]
+        )
+        assert len(errors) == 1
+        assert "DEAD_LETTER" in errors[0]
+
+    def test_partial_scan_does_not_borrow_the_repository_runtime_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        self._write_contract(
+            tmp_path,
+            "consumer",
+            subscribe=["onex.cmd.platform.ci-live-contact-check.v1"],
+        )
+        errors, _warnings = check_wiring_health([tmp_path])
+        assert len(errors) == 1
+        assert "DEAD_LETTER" in errors[0]
 
     def test_skips_missing_directory(self, tmp_path: Path) -> None:
         """Non-existent directories should be skipped gracefully."""
@@ -137,12 +194,12 @@ class TestWiringHealthWithSyntheticContracts:
         self._write_contract(
             dir_a,
             "producer",
-            publish=["onex.evt.cross.event.v1"],
+            publish=[_EVT_CROSS],
         )
         self._write_contract(
             dir_b,
             "consumer",
-            subscribe=["onex.evt.cross.event.v1"],
+            subscribe=[_EVT_CROSS],
         )
         errors, _warnings = check_wiring_health([dir_a, dir_b])
         assert errors == []
@@ -229,25 +286,25 @@ class TestAllowlistHygieneEnforcement:
 
     def test_expired_entry_is_an_error(self) -> None:
         errors = check_allowlist_hygiene(
-            allowlists={"onex.cmd.x.y.v1": "r | owner: jonah | expiry: 2026-01-01"},
-            subscribed_topics={"onex.cmd.x.y.v1"},
+            allowlists={_CMD_XY: "r | owner: jonah | expiry: 2026-01-01"},
+            subscribed_topics={_CMD_XY},
             today=date(2026, 8, 27),
         )
-        assert any("EXPIRED" in e and "onex.cmd.x.y.v1" in e for e in errors), errors
+        assert any("EXPIRED" in e and _CMD_XY in e for e in errors), errors
 
     def test_entry_expiring_today_is_an_error(self) -> None:
         """Expiry is inclusive: on the stated day the exemption is over."""
         errors = check_allowlist_hygiene(
-            allowlists={"onex.cmd.x.y.v1": "r | owner: jonah | expiry: 2026-08-27"},
-            subscribed_topics={"onex.cmd.x.y.v1"},
+            allowlists={_CMD_XY: "r | owner: jonah | expiry: 2026-08-27"},
+            subscribed_topics={_CMD_XY},
             today=date(2026, 8, 27),
         )
         assert any("EXPIRED" in e for e in errors), errors
 
     def test_unexpired_entry_is_not_an_error(self) -> None:
         errors = check_allowlist_hygiene(
-            allowlists={"onex.cmd.x.y.v1": "r | owner: jonah | expiry: 2026-12-01"},
-            subscribed_topics={"onex.cmd.x.y.v1"},
+            allowlists={_CMD_XY: "r | owner: jonah | expiry: 2026-12-01"},
+            subscribed_topics={_CMD_XY},
             today=date(2026, 8, 27),
         )
         assert errors == [], errors
@@ -255,8 +312,8 @@ class TestAllowlistHygieneEnforcement:
     def test_missing_expiry_is_an_error(self) -> None:
         """No parseable expiry means the entry could never expire — reject it."""
         errors = check_allowlist_hygiene(
-            allowlists={"onex.cmd.x.y.v1": "reason with no expiry | owner: jonah"},
-            subscribed_topics={"onex.cmd.x.y.v1"},
+            allowlists={_CMD_XY: "reason with no expiry | owner: jonah"},
+            subscribed_topics={_CMD_XY},
             today=date(2026, 8, 27),
         )
         assert any("MALFORMED" in e for e in errors), errors
@@ -264,16 +321,70 @@ class TestAllowlistHygieneEnforcement:
     def test_stale_entry_with_no_subscriber_is_an_error(self) -> None:
         """Nothing subscribes to it, so the exemption is dead weight."""
         errors = check_allowlist_hygiene(
-            allowlists={"onex.cmd.x.y.v1": "r | owner: jonah | expiry: 2026-12-01"},
+            allowlists={_CMD_XY: "r | owner: jonah | expiry: 2026-12-01"},
             subscribed_topics=set(),
             today=date(2026, 8, 27),
         )
-        assert any("STALE" in e and "onex.cmd.x.y.v1" in e for e in errors), errors
+        assert any("STALE" in e and _CMD_XY in e for e in errors), errors
+
+    def test_waiver_expiring_within_horizon_fails_the_pull_request(self) -> None:
+        """OMN-20354, omnibase_infra run 36793940533: entries lapsing 2026-10-01
+        passed a PR run at 23:18 on 09-30 and turned the 00:00 dev push red. The
+        day before an entry lapses, the pull-request horizon fails it; a push
+        (horizon 0) still passes it, and two days before nothing fails."""
+        entry = {_CMD_XY: "r | owner: jonah | expiry: 2026-10-01"}
+        pr_errors = check_allowlist_hygiene(
+            allowlists=entry,
+            subscribed_topics={_CMD_XY},
+            today=date(2026, 9, 30),
+            horizon_days=expiry_horizon_days("pull_request"),
+        )
+        assert any("EXPIRING" in e and "horizon" in e for e in pr_errors), pr_errors
+        assert (
+            check_allowlist_hygiene(
+                allowlists=entry,
+                subscribed_topics={_CMD_XY},
+                today=date(2026, 9, 30),
+                horizon_days=expiry_horizon_days("push"),
+            )
+            == []
+        )
+        assert (
+            check_allowlist_hygiene(
+                allowlists=entry,
+                subscribed_topics={_CMD_XY},
+                today=date(2026, 9, 29),
+                horizon_days=expiry_horizon_days("pull_request"),
+            )
+            == []
+        )
+
+    @pytest.mark.parametrize(
+        ("event", "days"),
+        [
+            ("push", 0),
+            ("schedule", 0),
+            ("workflow_dispatch", 0),
+            ("pull_request", 1),
+            ("merge_group", 1),
+            (None, 1),
+        ],
+    )
+    def test_expiry_horizon_days_by_event(self, event: str | None, days: int) -> None:
+        assert expiry_horizon_days(event) == days
+
+    def test_current_event_name_reads_the_actions_event(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+        assert current_event_name() == "push"
+        monkeypatch.delenv("GITHUB_EVENT_NAME")
+        assert current_event_name() is None
 
     def test_error_names_the_owner_so_it_is_actionable(self) -> None:
         errors = check_allowlist_hygiene(
-            allowlists={"onex.cmd.x.y.v1": "r | owner: jonah | expiry: 2026-01-01"},
-            subscribed_topics={"onex.cmd.x.y.v1"},
+            allowlists={_CMD_XY: "r | owner: jonah | expiry: 2026-01-01"},
+            subscribed_topics={_CMD_XY},
             today=date(2026, 8, 27),
         )
         assert any("jonah" in e for e in errors), errors
@@ -297,6 +408,7 @@ class TestLiveAllowlistHygiene:
             allowlists=merged,
             subscribed_topics=subscribed,
             today=datetime.now(UTC).date(),
+            horizon_days=expiry_horizon_days(current_event_name()),
         )
         assert errors == [], (
             "Allowlist hygiene failures — renew with a fresh reason+expiry if the "
@@ -304,10 +416,164 @@ class TestLiveAllowlistHygiene:
             + "\n".join(f"  - {e}" for e in errors)
         )
 
+    def test_no_live_entry_is_redundant(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An entry whose topic already has a declared publisher is dead weight."""
+        if not NODES_DIR.exists():
+            pytest.skip("Nodes directory not found")
+
+        merged = {**_EXTERNAL_PUBLISHER_ALLOWLIST, **_BASELINE_DEAD_LETTER_ALLOWLIST}
+        monkeypatch.setattr(
+            "scripts.check_subscribe_wiring_health._EXTERNAL_PUBLISHER_ALLOWLIST", {}
+        )
+        monkeypatch.setattr(
+            "scripts.check_subscribe_wiring_health._BASELINE_DEAD_LETTER_ALLOWLIST", {}
+        )
+        errors, _warnings = check_wiring_health([NODES_DIR])
+        still_dead = {e.split()[1].rstrip(":") for e in errors if "DEAD_LETTER" in e}
+        redundant = sorted(t for t in merged if t not in still_dead)
+        assert redundant == [], f"allowlisted but already published: {redundant}"
+
     def test_every_live_entry_carries_a_parseable_expiry(self) -> None:
         merged = {**_EXTERNAL_PUBLISHER_ALLOWLIST, **_BASELINE_DEAD_LETTER_ALLOWLIST}
         missing = [t for t, r in merged.items() if _parse_allowlist_expiry(r) is None]
         assert missing == [], f"Entries with no parseable expiry: {missing}"
+
+
+RUNTIME_TOPICS_YAML = (
+    Path(__file__).resolve().parents[3]
+    / "src"
+    / "omnibase_infra"
+    / "runtime"
+    / "topics.yaml"
+)
+
+
+class TestPatternBRouteEntries:
+    """A topic declared as a Pattern B route in runtime/topics.yaml must still be one.
+
+    OMN-17427 named the publisher of seven command topics: RuntimePatternBBroker
+    publishes ``route.command_topic`` for every node that runtime_local_ingress
+    discovers. OMN-19998 moved that claim from the dated allowlist into the
+    runtime publisher inventory (``pattern_b_routes``). The claim is only as good
+    as the discovery, so this re-derives the routes from the live contracts
+    instead of trusting a date: a node that stops being a local-ingress route
+    fails here.
+    """
+
+    def _claims(self) -> dict[str, list[str]]:
+        data = yaml.safe_load(RUNTIME_TOPICS_YAML.read_text())
+        declared = set(data["topics"])
+        routes: dict[str, list[str]] = data["pattern_b_routes"]
+        assert set(routes) <= declared, sorted(set(routes) - declared)
+        return routes
+
+    def test_the_claim_set_is_not_empty(self) -> None:
+        # Positive control: the inventory must hold the six OMN-17427 routes (the
+        # seventh was node_pr_state_write_effect's, deleted by OMN-20915), so the
+        # route assertion below cannot pass by matching nothing.
+        claims = self._claims()
+        assert len(claims) >= 6, sorted(claims)
+        assert "onex.cmd.omnibase-infra.llm-inference-request.v1" in claims
+
+    def test_every_claimed_node_is_a_discovered_route_on_that_topic(self) -> None:
+        from omnibase_infra.runtime.runtime_local_ingress import (
+            discover_runtime_local_ingress_routes,
+        )
+
+        routes = discover_runtime_local_ingress_routes(("omnibase_infra",))
+        by_topic: dict[str, set[str]] = {}
+        for route in routes.values():
+            by_topic.setdefault(route.command_topic, set()).add(route.contract_name)
+
+        wrong = {
+            topic: (nodes, sorted(by_topic.get(topic, set())))
+            for topic, nodes in self._claims().items()
+            if not set(nodes) <= by_topic.get(topic, set())
+        }
+        assert wrong == {}, (
+            "runtime/topics.yaml names RuntimePatternBBroker as the publisher, "
+            "but the named node is no longer a local-ingress route on that command "
+            "topic, so nothing publishes it. Fix the route or delete the "
+            f"subscription: {wrong}"
+        )
+
+    def test_a_topic_with_no_route_is_reported(self) -> None:
+        # Negative control: the same comparison flags a claim no route backs.
+        from omnibase_infra.runtime.runtime_local_ingress import (
+            discover_runtime_local_ingress_routes,
+        )
+
+        routes = discover_runtime_local_ingress_routes(("omnibase_infra",))
+        topics = {route.command_topic for route in routes.values()}
+        assert "onex.evt.rsd.scores-calculated.v1" not in topics
+        assert "onex.cmd.omnibase-infra.llm-inference-request.v1" in topics
+
+
+class TestCliNodeFirstSubscribeTopics:
+    """A topic declared as published by cli_node must be its node's first subscribe topic.
+
+    OMN-19998: ``cli_node.run_node_by_name`` runs a node on the local runtime,
+    which publishes the contract's FIRST subscribe topic before waiting for the
+    terminal event (cli/cli_node.py, the ``runtime.run()`` call). The inventory
+    key ``cli_node_first_subscribe`` in runtime/topics.yaml claims that publisher
+    for the command topics of operator-run and skill-run nodes. A claim only
+    holds while the topic is still the node's first subscribe topic; a second
+    command topic is never selected, so nothing publishes it.
+    """
+
+    NODES_DIR = RUNTIME_TOPICS_YAML.parents[1] / "nodes"
+
+    def _claims(self) -> dict[str, str]:
+        data = yaml.safe_load(RUNTIME_TOPICS_YAML.read_text())
+        claims: dict[str, str] = data["cli_node_first_subscribe"]
+        assert set(claims) <= set(data["topics"]), sorted(
+            set(claims) - set(data["topics"])
+        )
+        return claims
+
+    def _first_subscribe(self, node: str) -> str:
+        contract = yaml.safe_load((self.NODES_DIR / node / "contract.yaml").read_text())
+        return str(contract["event_bus"]["subscribe_topics"][0])
+
+    def test_the_claim_set_is_not_empty(self) -> None:
+        claims = self._claims()
+        assert len(claims) == 14, sorted(claims)
+        assert claims["onex.cmd.platform.ledger-append.v1"] == (
+            "node_ledger_write_effect"
+        )
+
+    def test_every_claimed_topic_is_the_nodes_first_subscribe_topic(self) -> None:
+        wrong = {
+            topic: (node, self._first_subscribe(node))
+            for topic, node in self._claims().items()
+            if self._first_subscribe(node) != topic
+        }
+        assert wrong == {}, (
+            "runtime/topics.yaml names cli_node as the publisher, but the topic "
+            f"is not the node's first subscribe topic: {wrong}"
+        )
+
+    def test_a_second_command_topic_is_never_claimed(self) -> None:
+        # Negative control: the ledger-query command was the node's second
+        # subscribe topic, which cli_node never selects, so it was retired.
+        node = "node_ledger_write_effect"
+        contract = yaml.safe_load((self.NODES_DIR / node / "contract.yaml").read_text())
+        assert (
+            "onex.cmd.platform.ledger-query.v1"
+            not in (contract["event_bus"]["subscribe_topics"])
+        )
+        assert self._first_subscribe(node) == "onex.cmd.platform.ledger-append.v1"
+        # The query handler is still bound: payload_type_match routes it by its
+        # event model, so retiring the topic strands no handler.
+        routed = {
+            entry["operation"]: entry["event_model"]["name"]
+            for entry in contract["handler_routing"]["handlers"]
+        }
+        assert contract["handler_routing"]["routing_strategy"] == "payload_type_match"
+        assert routed == {
+            "ledger.append": "ModelPayloadLedgerAppend",
+            "ledger.query": "ModelLedgerQuery",
+        }
 
 
 class TestOmn16795IncidentReplay:

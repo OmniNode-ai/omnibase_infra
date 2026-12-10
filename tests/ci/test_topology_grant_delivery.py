@@ -15,6 +15,7 @@ cannot exhibit the failure is the OMN-15547 defect.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -24,9 +25,11 @@ import pytest
 from scripts.validation.check_topology_grant_delivery import (
     _IDENTITY_COLUMN_RE,
     _SERIAL_COLUMN_RE,
+    CORPUS_RELPATH,
     MAX_UNDECLARED,
     MAX_UNDELIVERED,
     MAX_UNDELIVERED_SEQUENCES,
+    TOPOLOGY_RELPATH,
     GrantKey,
     SequenceKey,
     declared_grants,
@@ -841,17 +844,11 @@ OMN_18768_INCIDENT = GrantKey(
 # omnibase_infra and declares NO db_io block at all -- so no contract anywhere
 # declares them, the contract-driven derivation has nothing to derive from, and
 # nothing resolves a projection binding for them. Real drift, different shape.
-OMN_18768_UNDECLARED_RESIDUAL = frozenset(
-    {
-        GrantKey(
-            "omninode_runtime", "omninode_internal", "savings_correlation_finalizations"
-        ),
-        GrantKey("omninode_runtime", "omninode_internal", "savings_injection_signals"),
-        GrantKey(
-            "omninode_runtime", "omninode_internal", "savings_validator_catch_signals"
-        ),
-    }
-)
+#
+# OMN-17886 AC2 step 1 declared those three savings relations as checked-in
+# supplemental entries in table_grant_derivation.py, so the residual is now
+# empty and pinned empty: any delivered-but-undeclared pair is a new one.
+OMN_18768_UNDECLARED_RESIDUAL: frozenset[GrantKey] = frozenset()
 
 
 @pytest.mark.unit
@@ -920,18 +917,32 @@ def test_the_undeclared_residual_is_exactly_the_known_set() -> None:
 
 
 @pytest.mark.unit
-def test_checker_fails_when_the_undeclared_residual_grows() -> None:
-    """RED control for the reverse arm, against the real corpus and topology.
+def test_checker_fails_when_the_undeclared_residual_grows(tmp_path: Path) -> None:
+    """RED control for the reverse arm, against a copy of the real inputs.
 
-    Proves the arm can fail without editing either input -- the OMN-15547
-    requirement that a gate be shown to bite rather than assumed to.
+    Proves the arm can fail -- the OMN-15547 requirement that a gate be shown to
+    bite rather than assumed to. The residual is 0 since OMN-17886 AC2 step 1,
+    so a lowered bound against the real corpus would fail without naming any
+    pair. Instead the real topology instance and forward corpus are copied, one
+    migration granting a relation nothing declares is added, and the checker
+    must fail at the real bound and name that pair.
     """
+    topology = tmp_path / TOPOLOGY_RELPATH
+    topology.parent.mkdir(parents=True)
+    shutil.copyfile(REPO_ROOT / TOPOLOGY_RELPATH, topology)
+    corpus = tmp_path / CORPUS_RELPATH
+    shutil.copytree(REPO_ROOT / CORPUS_RELPATH, corpus)
+    (corpus / "999_omn17886_red_control_undeclared_grant.sql").write_text(
+        "GRANT SELECT ON omninode_internal.omn17886_red_control TO omninode_runtime;\n",
+        encoding="utf-8",
+    )
+
     completed = subprocess.run(
         [
             sys.executable,
             str(REPO_ROOT / "scripts/validation/check_topology_grant_delivery.py"),
-            "--max-undeclared",
-            str(MAX_UNDECLARED - 1),
+            "--repo-root",
+            str(tmp_path),
         ],
         cwd=REPO_ROOT,
         capture_output=True,
@@ -939,8 +950,8 @@ def test_checker_fails_when_the_undeclared_residual_grows() -> None:
         check=False,
     )
     assert completed.returncode == 1
-    assert "UNDECLARED" in completed.stdout
-    assert "grant declaration" in completed.stdout
+    assert "grant declaration: 1 delivered-but-undeclared" in completed.stdout
+    assert "omninode_internal.omn17886_red_control" in completed.stdout
 
 
 @pytest.mark.unit
@@ -955,3 +966,54 @@ def test_alter_default_privileges_is_not_read_as_a_named_delivery() -> None:
     delivered = delivered_grants(REPO_ROOT / "docker/migrations/forward")
     for key in delivered:
         assert key.table.upper() != "TABLES"
+
+
+@pytest.mark.unit
+def test_alter_default_privileges_on_sequences_is_not_read_as_a_named_delivery(
+    tmp_path: Path,
+) -> None:
+    """``... GRANT ... ON SEQUENCES TO <role>`` names no relation either [OMN-19998].
+
+    096_grant_role_omnidash_omnidash_analytics.sql carries one. Once
+    ``role_omnidash`` was a modelled principal the regex's ``SEQUENCES`` read as a
+    relation and surfaced as an undeclared ``public.SEQUENCES`` pair that no
+    declaration could ever close.
+    """
+    corpus = tmp_path / "forward"
+    corpus.mkdir()
+    (corpus / "0001_default_sequence_privileges.sql").write_text(
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA public\n"
+        "  GRANT USAGE, SELECT ON SEQUENCES TO some_role;\n"
+        "GRANT SELECT ON public.a_real_table TO some_role;\n",
+        encoding="utf-8",
+    )
+    delivered = delivered_grants(corpus)
+    # Positive control: the ordinary grant in the same file is still read.
+    assert GrantKey("some_role", "public", "a_real_table") in delivered
+    assert not [key for key in delivered if key.table.upper() == "SEQUENCES"]
+
+
+@pytest.mark.unit
+def test_one_grant_statement_naming_several_relations_delivers_each(
+    tmp_path: Path,
+) -> None:
+    """``GRANT ... ON a, b TO role`` delivers both relations (OMN-19978).
+
+    The vendored usage_by_model_day 0001 grants the tenant writer its two
+    relations in one statement. The single-relation pattern read only the
+    first, so the second (and, before the pattern anchored on ``TO``, the whole
+    statement) surfaced as an undelivered topology grant.
+    """
+    corpus = tmp_path / "forward"
+    corpus.mkdir()
+    (corpus / "0001_grant_two.sql").write_text(
+        "GRANT SELECT, INSERT, UPDATE\n"
+        "    ON public.first_rel, public.second_rel\n"
+        "    TO some_writer;\n"
+        "GRANT SELECT ON ALL TABLES IN SCHEMA public TO some_reader;\n",
+        encoding="utf-8",
+    )
+    delivered = delivered_grants(corpus)
+    assert GrantKey("some_writer", "public", "first_rel") in delivered
+    assert GrantKey("some_writer", "public", "second_rel") in delivered
+    assert not any(key.table.upper() == "ALL" for key in delivered)

@@ -231,18 +231,10 @@ def test_real_tree_extraction_is_nonempty() -> None:
 
 
 @pytest.mark.unit
-def test_occ_reusable_pins_are_dev_not_main() -> None:
-    """OMN-14941 F1 regression pin: the occ autobind + companion-effect
-    reusables exist only on omniclaude dev; an @main pin is a parse-time 404
-    on every PR (the E1 failure class)."""
+def test_occ_reusable_callers_are_absent() -> None:
+    """OMN-20074: retired OCC reusable callers must not return."""
     refs = _extract_cross_repo_uses(WORKFLOWS_DIR)
-    occ_pins = {
-        r.path: r.ref for r in refs if r.repo == "omniclaude" and "call-occ-" in r.path
-    }
-    assert occ_pins == {
-        ".github/workflows/call-occ-autobind-reusable.yml": "dev",
-        ".github/workflows/call-occ-companion-effect-reusable.yml": "dev",
-    }
+    assert not [r for r in refs if "call-occ-" in r.path]
 
 
 # ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@ The CI path (``runtime-rebuild-trigger.yml`` -> ``scripts/trigger_rebuild_on_mer
 constrains ``git_ref`` to a lowercase hex commit SHA **of omnibase_infra**. The
 deploy agent exports that verbatim as ``DEPLOY_REF``, and RT-1 (OMN-14438) then
 clean-checks-out EVERY sibling at it. An omnibase_infra SHA cannot exist in
-omnibase_core / omnibase_compat / omnimarket, so RT-1 exits 3 and the staging
+any staged sibling, so RT-1 exits 3 and the staging
 script exits 4 -- ``ERROR: omnibase_core: cannot resolve ref '<infra sha>'``.
 Job ``a5b200d5`` died this way 13 seconds after acceptance on 2026-09-09, which
 is why rule 24(a)'s automatic lab pass has never once worked through CI.
@@ -32,19 +32,23 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_core.validators.no_unguarded_git_subprocess import (
+    scrub_git_location_env,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STAGE_SCRIPT = REPO_ROOT / "scripts" / "runtime_build" / "stage_workspace.sh"
 
 # The repos RT-1 clean-checks-out (stage_workspace.sh SIBLING_REPOS) plus the
 # ones the lock-pin preflight resolves out of SIBLING_CLONE_MANIFEST.
-_STAGED_SIBLINGS = ("omnibase_core", "omnibase_compat", "omnimarket")
+_STAGED_SIBLINGS = ("omnibase_core", "omnimarket", "omniintelligence")
 _DIST_NAME = {
     "omnibase_core": "omnibase-core",
-    "omnibase_compat": "omnibase-compat",
     "onex_change_control": "onex-change-control",
     "omnimarket": "omnimarket",
     "omnibase_infra": "omnibase-infra",
     "omnibase_spi": "omnibase-spi",
+    "omniintelligence": "omninode-intelligence",
 }
 _PIN_VERSION = "9.9.9"
 
@@ -55,7 +59,7 @@ def _git(repo: Path, *args: str) -> str:
         check=True,
         capture_output=True,
         text=True,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        env={**scrub_git_location_env(), "GIT_TERMINAL_PROMPT": "0"},
     )
     return result.stdout.strip()
 
@@ -68,6 +72,12 @@ def _init_repo(path: Path, dist: str) -> None:
     (path / "pyproject.toml").write_text(
         f"[project]\nname = '{dist}'\nversion = '{_PIN_VERSION}'\n", encoding="utf-8"
     )
+    if dist == "omnimarket":
+        # OMN-21279: stage_workspace.sh copies the delegation routing ladder out
+        # of the staged omnimarket tree into the build context.
+        ladder = path / "src" / "omnimarket" / "configs"
+        ladder.mkdir(parents=True)
+        (ladder / "routing_tiers.yaml").write_text("tiers: []\n", encoding="utf-8")
     _git(path, "add", "-A")
     _git(path, "commit", "-q", "-m", "init")
 
@@ -82,7 +92,8 @@ def _advance_dev(path: Path) -> str:
 def _write_consumer_lock(omni_home: Path) -> None:
     blocks = [
         f'[[package]]\nname = "{dist}"\nversion = "{_PIN_VERSION}"\n'
-        for dist in _DIST_NAME.values()
+        for repo, dist in _DIST_NAME.items()
+        if repo != "omniintelligence"  # no lock pins it (OMN-22153)
     ]
     market = omni_home / "omnimarket"
     (market / "uv.lock").write_text("\n".join(blocks), encoding="utf-8")
@@ -115,6 +126,8 @@ def _run_stage(
         "OMNI_HOME": str(omni_home),
         "CONSUMER_LOCK": str(omni_home / "omnimarket" / "uv.lock"),
         "DEPLOY_SOURCE_REFS_OUT": str(_refs_out(build_ctx)),
+        # OMN-20263: RT-1's pinned worktrees, kept out of the real HOME.
+        "DEPLOY_SOURCE_WORKTREE_ROOT": str(build_ctx.parent / "source-trees"),
         "DEPLOY_REF": deploy_ref,
     }
     env.pop("DEPLOY_HOTPATCH", None)
@@ -154,6 +167,7 @@ def _infra_only_sha(omni_home: Path) -> str:
             capture_output=True,
             text=True,
             check=False,
+            env=scrub_git_location_env(),
         )
         assert probe.returncode != 0, f"{repo} unexpectedly resolves the infra SHA"
     return sha

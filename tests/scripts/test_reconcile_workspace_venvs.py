@@ -17,18 +17,16 @@ this script exists and the one thing no single existing tool gets right:
     one BREAKS the second.
 
 ``omnimarket`` is deliberately absent from ``omnibase_infra``'s
-``pyproject.toml`` and ``uv.lock`` (the layer graph is compat -> core -> spi ->
+``pyproject.toml`` and ``uv.lock`` (the layer graph is core -> spi ->
 infra and omnimarket sits above infra), so a bare ``uv sync --frozen``
 UNINSTALLS it and every ``onex skill`` / ``onex delegate`` dispatch then dies on
 the OMN-14060 drift guard. ``--inexact`` is what makes the two layers coexist:
 it applies every locked pin without removing what the lock does not mention.
 
 Given that, the ORDER is chosen for a second reason and is asserted directly
-here: PROVIDER FIRST, LOCK SECOND. The co-install carries a hardcoded
-``COMPAT_PIN`` that downgrades the locked ``omnibase-compat`` (OMN-16262) --
-reproduced live on 2026-08-30, where the downgrade broke the ``occ`` CLI
-extension badly enough that the ``onex`` binary would not start at all. Ending
-on the lock pass is what undoes it.
+here: PROVIDER FIRST, LOCK SECOND. In OMN-16262, a hardcoded co-install
+pin downgraded a dependency and broke the ``onex`` CLI at startup. The
+final lock pass restores governed pins.
 
 The provider co-install must pin to the LOCAL clone's ``HEAD``, never to
 ``origin/dev``: the guard compares against the local clone, so installing from
@@ -38,8 +36,12 @@ That is OMN-16366 (reversed drift), and it is asserted here directly.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
+import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -47,11 +49,16 @@ import pytest
 from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
 )
+from tests.scripts.onex_dispatch_fake import install_fake_core_cli
 
 pytestmark = pytest.mark.unit
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT = _REPO_ROOT / "scripts" / "reconcile-workspace-venvs.sh"
+_ATOMIC_TOOL = (
+    _REPO_ROOT
+    / "src/omnibase_infra/nodes/node_venv_atomic_install/runtime_venv_atomic_install.py"
+)
 
 _EXIT_OK = 0
 _EXIT_DRIFT = 1
@@ -132,6 +139,7 @@ def _make_uv_shim(
     sync_exit: int = 0,
     check_exit: int = 0,
     venv_relocatable: bool = True,
+    check_exit_after_first: int | None = None,
 ) -> Path:
     """A ``uv`` on PATH that logs argv and returns canned exit statuses.
 
@@ -229,7 +237,18 @@ def _make_uv_shim(
         'printf "env=%s %s\\n" "${UV_PROJECT_ENVIRONMENT:--}" "$*" >> "$UV_SHIM_LOG"\n'
         'printf "uv env=%s %s\\n" "${UV_PROJECT_ENVIRONMENT:--}" "$*" >> "$ORDER_LOG"\n'
         'for a in "$@"; do\n'
-        '  if [[ "$a" == "--check" ]]; then exit ' + str(check_exit) + "; fi\n"
+        '  if [[ "$a" == "--check" ]]; then\n'
+        + (
+            '    _n="$(cat "$UV_SHIM_LOG.checks" 2>/dev/null || echo 0)"\n'
+            '    printf "%s\\n" "$((_n + 1))" > "$UV_SHIM_LOG.checks"\n'
+            f'    if [[ "$_n" -ge 1 ]]; then exit {check_exit_after_first}; fi\n'
+            if check_exit_after_first is not None
+            else ""
+        )
+        + "    exit "
+        + str(check_exit)
+        + "\n"
+        "  fi\n"
         "done\n"
         "exit " + str(sync_exit) + "\n",
         encoding="utf-8",
@@ -251,6 +270,7 @@ def _make_install_shim(path: Path, *, exit_code: int = 0) -> Path:
         # layer was composed into is the whole OMN-17819 question.
         'printf "%s\\n" "$*" >> "$INSTALL_ARGV_LOG"\n'
         'printf "install %s\\n" "${OMNIMARKET_REF:-<unset>}" >> "$ORDER_LOG"\n'
+        'printf "%s\\n" "${ONEX_ATOMIC_INSTALL:-<unset>}" >> "${INSTALL_ATOMIC_LOG:-/dev/null}"\n'
         "exit " + str(exit_code) + "\n",
         encoding="utf-8",
     )
@@ -275,6 +295,12 @@ class _Workspace:
         # The GATE venv: the clone's own project environment, lock-governed
         # only. It carries no omnimarket, which after OMN-17819 is the point.
         self.gate_venv = _make_fake_venv(self.infra / ".venv", None)
+        gate_python = self.gate_venv / "bin/python"
+        gate_python.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [[ "$1" == "-m" && "$2" == "omnibase_infra.nodes.node_reconcile_workspace_venvs.runtime_reconcile_workspace_venvs" ]]; then\n'
+            f'  exec "{sys.executable}" "$@"\nfi\n' + gate_python.read_text()
+        )
         # The DISPATCH venv: outside the clone, composed, and the one the
         # installed-omnimarket probe reads.
         self.dispatch_venv = root / ".onex-dispatch-venv"
@@ -325,12 +351,14 @@ class _Workspace:
     def env(self) -> dict[str, str]:
         return {
             **os.environ,
-            "OMNI_HOME": str(self.root),
+            "OMNIBASE_PATH": str(self.root),
             "PATH": f"{self.bin_dir}:{os.environ['PATH']}",
             "UV_SHIM_LOG": str(self.uv_log),
             "INSTALL_SHIM_LOG": str(self.install_log),
             "INSTALL_ARGV_LOG": str(self.install_argv_log),
             "ORDER_LOG": str(self.order_log),
+            "INSTALL_ATOMIC_LOG": str(self.root / "install-atomic.log"),
+            "CP_LOG": str(self.root / "cp.log"),
             "ONEX_RECONCILE_INSTALL_SCRIPT": str(self.install_script),
             # Keep the hook-venv surface deterministic: the plugin-data venv is
             # host state, not workspace state, and must not leak into a test.
@@ -381,11 +409,21 @@ class _Workspace:
         return out
 
     def dispatch_syncs(self) -> list[str]:
-        """Mutating uv syncs that targeted the DISPATCH venv."""
+        """Mutating uv syncs that targeted the DISPATCH venv.
+
+        Includes the staging sibling: since OMN-19432 every writing pass is done
+        on a clone of the live venv and renamed in, so the venv "targeted" is
+        the live one by identity, not by path.
+        """
         return [
             c
             for c in self.uv_calls()
-            if "sync" in c and "--check" not in c and f"env={self.dispatch_venv} " in c
+            if "sync" in c
+            and "--check" not in c
+            and (
+                f"env={self.dispatch_venv} " in c
+                or f"env={self.dispatch_venv}.rebuilding " in c
+            )
         ]
 
     def gate_syncs(self) -> list[str]:
@@ -423,6 +461,633 @@ def ws(tmp_path: Path) -> _Workspace:
     return _Workspace(tmp_path / "omni_home")
 
 
+def _branch_hook_install(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch, *, plan: str, replace: bool
+) -> Path:
+    """An installer-selected Git ref, followed by the scheduled exact sync.
+
+    PEP 610 is the installer's on-disk intent: requested_revision names the
+    ref and commit_id records what it installed. The uv shim models a lock
+    sync replacing it even though the package version stays the same.
+    """
+    dist = ws.omniclaude / ".venv/lib/python3.12/site-packages/omniclaude-1.0.dist-info"
+    dist.mkdir(parents=True)
+    (dist / "METADATA").write_text("Name: omniclaude\nVersion: 1.0\n")
+    direct = dist / "direct_url.json"
+    direct.write_text(
+        json.dumps(
+            {
+                "url": "https://example.com/omniclaude.git",
+                "vcs_info": {
+                    "vcs": "git",
+                    "requested_revision": "omn-19998-branch-fix",
+                    "commit_id": "b" * 40,
+                },
+            }
+        )
+    )
+    monkeypatch.setenv("HOOK_PROJECT", str(ws.omniclaude))
+    monkeypatch.setenv("HOOK_DIRECT_URL", str(direct))
+    monkeypatch.setenv("HOOK_PLAN", plan)
+    monkeypatch.setenv("HOOK_REPLACE", "1" if replace else "0")
+    uv = ws.bin_dir / "uv"
+    original = uv.read_text()
+    uv.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [[ "$*" == *"--project $HOOK_PROJECT"* ]]; then\n'
+        '  if [[ " $* " == *" --dry-run "* ]]; then\n'
+        '    printf "%s\\n" "$HOOK_PLAN" >&2\n'
+        "    exit 0\n"
+        "  fi\n"
+        '  if [[ " $* " != *" --check "* && "$HOOK_REPLACE" == 1 ]]; then\n'
+        # Exact sync can replace a branch with a registry wheel: no PEP 610
+        # metadata remains. A zero exit is not a revision readback.
+        '    rm "$HOOK_DIRECT_URL"\n'
+        "  fi\n"
+        "fi\n" + original
+    )
+    return direct
+
+
+def test_hook_sync_refuses_replacing_an_installer_selected_branch(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_uv_shim(ws.bin_dir, check_exit=1)
+    direct = _branch_hook_install(
+        ws,
+        monkeypatch,
+        plan=" - omniclaude==1.0\n + omniclaude==1.0",
+        replace=True,
+    )
+    before = direct.read_bytes()
+    result = ws.run()
+    assert result.returncode == _EXIT_FAILED, result.stdout + result.stderr
+    assert "branch install" in (result.stdout + result.stderr).lower()
+    assert direct.read_bytes() == before
+    assert not any(
+        "--check" not in call and str(ws.omniclaude) in call for call in ws.uv_calls()
+    )
+
+
+def test_hook_sync_checks_revision_after_a_zero_exit(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_uv_shim(ws.bin_dir, check_exit=1)
+    _branch_hook_install(ws, monkeypatch, plan="Would make no changes", replace=True)
+    result = ws.run()
+    assert result.returncode == _EXIT_FAILED, result.stdout + result.stderr
+    assert "revision" in (result.stdout + result.stderr).lower()
+    assert "hook venv: reconciled" not in result.stdout
+
+
+def test_hook_sync_reads_revision_even_when_uv_reports_no_change(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    direct = _branch_hook_install(
+        ws, monkeypatch, plan="Would make no changes", replace=False
+    )
+    shim = ws.bin_dir / "uv"
+    shim.write_text(
+        '#!/usr/bin/env bash\nif [[ "$*" == *"--project $HOOK_PROJECT"* && '
+        '" $* " == *" --check "* ]]; then\n'
+        '  rm "$HOOK_DIRECT_URL"\nfi\n' + shim.read_text()
+    )
+    result = ws.run()
+    assert result.returncode == _EXIT_FAILED, result.stdout + result.stderr
+    assert not direct.exists()
+    assert "revision changed" in result.stderr
+    assert "hook venv: already in sync" not in result.stdout
+
+
+def test_hook_sync_preserves_branch_while_repairing_an_unrelated_pin(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_uv_shim(ws.bin_dir, check_exit=1)
+    direct = _branch_hook_install(
+        ws, monkeypatch, plan=" - packaging==24.0\n + packaging==25.0", replace=False
+    )
+    before = direct.read_bytes()
+    result = ws.run()
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    assert direct.read_bytes() == before
+    assert any(
+        "--check" not in call and str(ws.omniclaude) in call for call in ws.uv_calls()
+    )
+
+
+def test_hook_sync_allows_a_revision_that_contains_the_installed_commit(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _make_clone(ws.root, "hook-source")
+    before = _git("rev-parse", "HEAD", cwd=source)
+    after = _advance(source, "contains installed commit")
+    _make_uv_shim(ws.bin_dir, check_exit=1)
+    direct = _branch_hook_install(
+        ws,
+        monkeypatch,
+        plan=f" - omniclaude==1.0\n + omniclaude==1.0 (from git+{source.as_uri()}@{after})",
+        replace=False,
+    )
+    metadata = json.loads(direct.read_text())
+    metadata["url"] = source.as_uri()
+    metadata["vcs_info"]["commit_id"] = before
+    direct.write_text(json.dumps(metadata))
+    metadata["vcs_info"]["commit_id"] = after
+    monkeypatch.setenv("HOOK_NEXT_JSON", json.dumps(metadata))
+    shim = ws.bin_dir / "uv"
+    shim.write_text(
+        '#!/usr/bin/env bash\nif [[ "$*" == *"--project $HOOK_PROJECT"* && '
+        '" $* " != *" --check "* && " $* " != *" --dry-run "* ]]; then\n'
+        '  printf "%s" "$HOOK_NEXT_JSON" > "$HOOK_DIRECT_URL"\nfi\n' + shim.read_text()
+    )
+    result = ws.run()
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    assert json.loads(direct.read_text())["vcs_info"]["commit_id"] == after
+    assert "hook venv: reconciled" in result.stdout
+
+
+def test_hook_sync_refuses_an_unreadable_branch_plan(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_uv_shim(ws.bin_dir, check_exit=1)
+    direct = _branch_hook_install(ws, monkeypatch, plan="", replace=True)
+    before = direct.read_bytes()
+    result = ws.run()
+    assert result.returncode == _EXIT_FAILED, result.stdout + result.stderr
+    assert "unreadable branch install sync plan" in result.stderr
+    assert direct.read_bytes() == before
+
+
+def test_real_uv_hook_sync_keeps_the_installed_branch_revision(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replay same-version Git replacement through real uv, entirely offline."""
+    uv = shutil.which("uv")
+    assert uv is not None, "uv is required to run workspace reconciliation"
+    source = _make_clone(ws.root, "branch-probe")
+    (source / "pyproject.toml").write_text(
+        '[build-system]\nrequires=[]\nbuild-backend="_backend"\nbackend-path=["."]\n'
+        '[project]\nname="branch-probe"\nversion="1.0"\n'
+    )
+    # A stdlib-only build backend keeps this reproduction offline, including
+    # build isolation: it asks for no setuptools, hatchling or index packages.
+    (source / "_backend.py").write_text(
+        "from pathlib import Path\nimport zipfile\n"
+        "def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):\n"
+        '    name = "branch_probe-1.0-py3-none-any.whl"\n'
+        '    with zipfile.ZipFile(Path(wheel_directory) / name, "w") as z:\n'
+        '        z.writestr("probe.py", Path("probe.py").read_text())\n'
+        '        z.writestr("branch_probe-1.0.dist-info/METADATA", '
+        '"Metadata-Version: 2.1\\nName: branch-probe\\nVersion: 1.0\\n")\n'
+        '        z.writestr("branch_probe-1.0.dist-info/WHEEL", '
+        '"Wheel-Version: 1.0\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n")\n'
+        '        z.writestr("branch_probe-1.0.dist-info/RECORD", "")\n'
+        "    return name\n"
+    )
+    (source / "probe.py").write_text('REV = "locked"\n')
+    _git("add", ".", cwd=source)
+    _git("commit", "-qm", "locked package", cwd=source)
+    (ws.omniclaude / "pyproject.toml").write_text(
+        '[project]\nname="hook-project"\nversion="1.0"\nrequires-python=">=3.12"\n'
+        f'dependencies=["branch-probe @ git+{source.as_uri()}@dev"]\n'
+    )
+    shutil.rmtree(ws.omniclaude / ".venv")
+    (ws.omniclaude / "uv.lock").unlink()
+    env = scrub_git_location_env()
+    env.pop("UV_PROJECT_ENVIRONMENT", None)
+    env.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [
+            uv,
+            "sync",
+            "--offline",
+            "--python",
+            sys.executable,
+            "--project",
+            str(ws.omniclaude),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    _git("switch", "-c", "omn-19998-branch-fix", cwd=source)
+    (source / "probe.py").write_text('REV = "branch"\n')
+    _git("add", "probe.py", cwd=source)
+    _git("commit", "-qm", "branch package", cwd=source)
+    branch_commit = _git("rev-parse", "HEAD", cwd=source)
+    result = subprocess.run(
+        [
+            uv,
+            "pip",
+            "install",
+            "--offline",
+            "--python",
+            str(ws.omniclaude / ".venv/bin/python"),
+            f"git+{source.as_uri()}@omn-19998-branch-fix",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    direct = next(
+        (ws.omniclaude / ".venv").glob("lib/python*/site-packages/*/direct_url.json")
+    )
+    assert json.loads(direct.read_text())["vcs_info"]["commit_id"] == branch_commit
+    monkeypatch.setenv("HOOK_PROJECT", str(ws.omniclaude))
+    monkeypatch.setenv("REAL_UV", uv)
+    monkeypatch.setenv("UV_OFFLINE", "true")
+    shim = ws.bin_dir / "uv"
+    shim.write_text(
+        '#!/usr/bin/env bash\nif [[ "$*" == *"--project $HOOK_PROJECT"* ]]; then\n'
+        '  exec "$REAL_UV" "$@"\nfi\n' + shim.read_text()
+    )
+    result = ws.run()
+    assert result.returncode == _EXIT_FAILED, result.stdout + result.stderr
+    assert "conflicting branch install" in result.stdout + result.stderr
+    assert json.loads(direct.read_text())["vcs_info"]["commit_id"] == branch_commit
+
+
+def _real_uv_extra_hook_project(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch, *, lock_lists_extra: bool
+) -> None:
+    """Install an optional extra into the hook venv with real uv, offline (OMN-24524)."""
+    uv = shutil.which("uv")
+    assert uv is not None, "uv is required to run workspace reconciliation"
+    wheel = ws.root / "probe-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("probe/__init__.py", "")
+        archive.writestr(
+            "probe-1.0.dist-info/METADATA",
+            "Metadata-Version: 2.1\nName: probe\nVersion: 1.0\n",
+        )
+        archive.writestr(
+            "probe-1.0.dist-info/WHEEL",
+            "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        )
+        archive.writestr("probe-1.0.dist-info/RECORD", "")
+    shutil.rmtree(ws.omniclaude / ".venv")
+    (ws.omniclaude / "uv.lock").unlink()
+    (ws.omniclaude / "pyproject.toml").write_text(
+        '[project]\nname = "hookproj"\nversion = "0.1"\nrequires-python = ">=3.9"\n'
+        "dependencies = []\n\n[project.optional-dependencies]\n"
+        f'probeextra = ["probe @ {wheel.as_uri()}"]\n\n[tool.uv]\npackage = false\n'
+    )
+    env = scrub_git_location_env()
+    for name in ("UV_PROJECT_ENVIRONMENT", "PYTHONPATH"):
+        env.pop(name, None)
+    env["UV_OFFLINE"] = "true"
+    env["UV_LINK_MODE"] = "copy"
+    for args in (["lock"], ["sync", "--frozen", "--extra", "probeextra"]):
+        done = subprocess.run(
+            [uv, *args, "--project", str(ws.omniclaude)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+    if not lock_lists_extra:
+        lock = ws.omniclaude / "uv.lock"
+        lock.write_text(
+            "\n".join(
+                line
+                for line in lock.read_text().splitlines()
+                if "provides-extras" not in line
+            )
+            + "\n"
+        )
+    monkeypatch.setenv("HOOK_PROJECT", str(ws.omniclaude))
+    monkeypatch.setenv("REAL_UV", uv)
+    monkeypatch.setenv("UV_OFFLINE", "true")
+    monkeypatch.setenv("UV_LINK_MODE", "copy")
+    shim = ws.bin_dir / "uv"
+    shim.write_text(
+        '#!/usr/bin/env bash\nif [[ "$*" == *"--project $HOOK_PROJECT"* ]]; then\n'
+        '  exec "$REAL_UV" "$@"\nfi\n' + shim.read_text()
+    )
+
+
+def test_drift_check_keeps_a_lock_listed_extra_like_the_repair_does(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check and the repair ask uv the same question, so DRIFT can clear (OMN-24524).
+
+    Measured with real uv: a plain frozen check reads an installed extra as a
+    package to uninstall and exits 1, while the repair keeps it and says in sync.
+    """
+    _real_uv_extra_hook_project(ws, monkeypatch, lock_lists_extra=True)
+    result = ws.run("--check")
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    assert "outdated against" not in result.stdout
+
+
+def test_drift_check_still_reads_an_unlocked_extra_as_drift(
+    ws: _Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The control: an extra the lock does not list is not kept, so the check reports it."""
+    _real_uv_extra_hook_project(ws, monkeypatch, lock_lists_extra=False)
+    result = ws.run("--check")
+    assert result.returncode != _EXIT_OK, result.stdout + result.stderr
+    assert "outdated against" in result.stdout
+    assert "extras not kept (not listed in uv.lock): probeextra" in result.stderr
+
+
+def test_proven_installs_the_floor_commit_without_moving_the_clone(
+    ws: _Workspace,
+) -> None:
+    """OMN-17190: --proven installs the sha; the canonical clone stays put.
+
+    The previous restore ran ``git checkout --detach <proven>`` in the
+    canonical clone, which the OMN-17313 reference-transaction guard refuses on
+    every guarded host. The install needs only the commit object, so the clone
+    keeps its branch and its HEAD.
+    """
+    proven = ws.market_head
+    newer = _advance(ws.omnimarket, "newer")
+    ws.set_installed_commit("0" * _SHA_LEN)
+    floor = ws.root / ".onex-workspace-floor.json"
+    previous = json.dumps({"omnimarket_commit": proven}, indent=2).encode() + b"\n"
+    floor.write_bytes(previous)
+    pins = ws.infra / ".github" / "sibling-pins.yaml"
+    pins.parent.mkdir()
+    pins.write_text(f"pins:\n  omnimarket: {newer}\n", encoding="utf-8")
+
+    proc = ws.run("--proven")
+
+    assert proc.returncode == _EXIT_OK, proc.stdout + proc.stderr
+    assert _git("rev-parse", "HEAD", cwd=ws.omnimarket) == newer
+    assert _git("rev-parse", "--abbrev-ref", "HEAD", cwd=ws.omnimarket) == "dev"
+    assert ws.install_refs() == [proven]
+    assert floor.read_bytes() == previous
+
+
+_WRAPPER_SOURCE = _REPO_ROOT / "scripts" / "onex"
+_WRAPPER_EXIT_BELOW_FLOOR = 3
+_WRAPPER_RAN = 41  # the entrypoint's own status, so "it ran" cannot be a shell error
+
+
+def _evidence_command_after_install(
+    ws: _Workspace, installed_commit: str
+) -> subprocess.CompletedProcess[str]:
+    """Run the real ``scripts/onex`` wrapper against what the reconcile installed.
+
+    The install shim only logs the ref it was handed, so this writes what uv
+    would have written for it: a ``direct_url.json`` naming that commit in the
+    dispatch venv, and an entrypoint that exits ``_WRAPPER_RAN``. ``skill`` is
+    an evidence-minting subcommand, so a floor mismatch refuses it.
+    """
+    site = ws.dispatch_venv / "lib" / "python3.12" / "site-packages"
+    dist = site / "omnimarket-0.4.11.dist-info"
+    dist.mkdir(parents=True)
+    (dist / "METADATA").write_text(
+        "Name: omnimarket\nVersion: 0.4.11\n", encoding="utf-8"
+    )
+    (dist / "direct_url.json").write_text(
+        json.dumps(
+            {
+                "url": "https://github.com/OmniNode-ai/omnimarket.git",
+                "vcs_info": {"vcs": "git", "commit_id": installed_commit},
+            }
+        ),
+        encoding="utf-8",
+    )
+    install_fake_core_cli(ws.dispatch_venv, f"exit {_WRAPPER_RAN}\n")
+    wrapper = ws.infra / "scripts" / "onex"
+    wrapper.write_bytes(_WRAPPER_SOURCE.read_bytes())
+    wrapper.chmod(0o755)
+    env = {
+        "OMNIBASE_PATH": str(ws.root),
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",  # no stray `onex` to shadow
+    }
+    return subprocess.run(
+        ["bash", str(wrapper), "skill", "merge_sweep"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+
+
+def test_proven_reconcile_after_a_clone_advance_leaves_onex_runnable(
+    ws: _Workspace,
+) -> None:
+    """OMN-17305: the clone advances, the routine reconcile runs, nodes still run.
+
+    canonical-clone-sync fast-forwards the omnimarket clone past the floor. The
+    reconcile that follows (pull-all.sh runs ``--proven``) installs the floor's
+    commit, so the installed commit equals the floor and the real wrapper still
+    execs an evidence-minting command.
+    """
+    proven = ws.market_head
+    newer = _advance(ws.omnimarket, "newer")
+    ws.set_installed_commit("0" * _SHA_LEN)
+    (ws.root / ".onex-workspace-floor.json").write_text(
+        json.dumps({"omnimarket_commit": proven}, indent=2) + "\n", encoding="utf-8"
+    )
+
+    proc = ws.run("--proven")
+
+    assert proc.returncode == _EXIT_OK, proc.stdout + proc.stderr
+    assert _git("rev-parse", "HEAD", cwd=ws.omnimarket) == newer
+    assert ws.install_refs() == [proven]
+    wrapped = _evidence_command_after_install(ws, ws.install_refs()[-1])
+    assert wrapped.returncode == _WRAPPER_RAN, wrapped.stdout + wrapped.stderr
+    assert "REFUSED" not in wrapped.stderr
+
+
+def test_default_reconcile_after_a_clone_advance_cannot_leave_the_floor_behind(
+    ws: _Workspace,
+) -> None:
+    """OMN-16932 supersedes the earlier negative case.
+
+    The default repair run installs the clone HEAD into the dispatch venv. The
+    plain install shim writes no dist-info, so the floor cannot be advanced
+    with the venv and the run must fail rather than leave the floor behind.
+    """
+    proven = ws.market_head
+    newer = _advance(ws.omnimarket, "newer")
+    ws.set_installed_commit("0" * _SHA_LEN)
+    (ws.root / ".onex-workspace-floor.json").write_text(
+        json.dumps({"omnimarket_commit": proven}, indent=2) + "\n", encoding="utf-8"
+    )
+
+    proc = ws.run()
+
+    assert proc.returncode == _EXIT_FAILED, proc.stdout + proc.stderr
+    assert "floor" in proc.stdout + proc.stderr
+    assert ws.install_refs() == [newer]
+
+
+def test_proven_never_updates_head_under_a_detach_refusing_guard(
+    ws: _Workspace,
+) -> None:
+    """The restore path survives the canonical-clone guard it used to trip.
+
+    A reference-transaction hook that denies every HEAD update stands in for
+    the OMN-17313 guard. The old restore failed here with "ref updates aborted
+    by hook"; the new one installs the proven sha and never asks to move HEAD.
+    """
+    proven = ws.market_head
+    newer = _advance(ws.omnimarket, "newer")
+    ws.set_installed_commit(newer)
+    hook = ws.omnimarket / ".git" / "hooks" / "reference-transaction"
+    hook.write_text(
+        "#!/usr/bin/env bash\n"
+        '[[ "$1" == "prepared" ]] || exit 0\n'
+        "while read -r _old _new ref; do\n"
+        '  if [[ "$ref" == "HEAD" ]]; then\n'
+        '    echo "ERROR: refused detaching HEAD in canonical clone" >&2\n'
+        "    exit 1\n"
+        "  fi\n"
+        "done\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+    floor = ws.root / ".onex-workspace-floor.json"
+    floor.write_text(json.dumps({"omnimarket_commit": proven}), encoding="utf-8")
+
+    proc = ws.run("--proven")
+
+    assert proc.returncode == _EXIT_OK, proc.stdout + proc.stderr
+    assert "refused detaching HEAD" not in proc.stdout + proc.stderr
+    assert _git("rev-parse", "HEAD", cwd=ws.omnimarket) == newer
+    assert _git("rev-parse", "--abbrev-ref", "HEAD", cwd=ws.omnimarket) == "dev"
+    assert ws.install_refs() == [proven]
+
+
+@pytest.mark.parametrize("floor_commit", [None, ""])
+def test_proven_uses_the_ci_pin_without_a_floor_commit(
+    ws: _Workspace, floor_commit: str | None
+) -> None:
+    proven = ws.market_head
+    newer = _advance(ws.omnimarket, "newer")
+    ws.set_installed_commit("0" * _SHA_LEN)
+    floor = ws.root / ".onex-workspace-floor.json"
+    if floor_commit is not None:
+        floor.write_text(
+            json.dumps({"omnimarket_commit": floor_commit}), encoding="utf-8"
+        )
+    pins = ws.infra / ".github" / "sibling-pins.yaml"
+    pins.parent.mkdir()
+    pins.write_text(f"pins:\n  omnimarket: {proven}\n", encoding="utf-8")
+    previous = floor.read_bytes() if floor.exists() else None
+
+    proc = ws.run("--proven")
+
+    assert proc.returncode == _EXIT_OK, proc.stdout + proc.stderr
+    assert _git("rev-parse", "HEAD", cwd=ws.omnimarket) == newer
+    assert ws.install_refs() == [proven]
+    assert (floor.read_bytes() if floor.exists() else None) == previous
+
+
+def test_proven_installs_past_a_dirty_clone_without_touching_it(
+    ws: _Workspace,
+) -> None:
+    """Nothing in the clone is written, so local edits are no reason to refuse."""
+    newer = _advance(ws.omnimarket, "newer")
+    (ws.omnimarket / "f.txt").write_text("uncommitted", encoding="utf-8")
+    ws.set_installed_commit("0" * _SHA_LEN)
+    floor = ws.root / ".onex-workspace-floor.json"
+    floor.write_text(
+        json.dumps({"omnimarket_commit": ws.market_head}), encoding="utf-8"
+    )
+    previous = floor.read_bytes()
+
+    proc = ws.run("--proven")
+
+    assert proc.returncode == _EXIT_OK, proc.stdout + proc.stderr
+    assert _git("rev-parse", "HEAD", cwd=ws.omnimarket) == newer
+    assert (ws.omnimarket / "f.txt").read_text(encoding="utf-8") == "uncommitted"
+    assert floor.read_bytes() == previous
+    assert ws.install_refs() == [ws.market_head]
+
+
+@pytest.mark.parametrize("args", [("--proven", "--check"), ("--check", "--proven")])
+def test_proven_with_check_is_a_usage_error(
+    ws: _Workspace, args: tuple[str, str]
+) -> None:
+    proc = ws.run(*args)
+
+    assert proc.returncode == _EXIT_INDETERMINATE
+    assert "--proven cannot be used with --check" in proc.stderr
+    assert not ws.uv_calls()
+
+
+def test_proven_requires_a_readable_floor_commit_or_ci_pin(ws: _Workspace) -> None:
+    proc = ws.run("--proven")
+
+    assert proc.returncode == _EXIT_INDETERMINATE
+    assert "no proven omnimarket commit" in proc.stdout
+    assert _git("rev-parse", "HEAD", cwd=ws.omnimarket) == ws.market_head
+    assert not ws.install_refs()
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_proven_refuses_a_commit_the_clone_has_not_reached(
+    ws: _Workspace, present: bool
+) -> None:
+    """A proven sha outside the clone HEAD's history is refused, never fetched.
+
+    Installing it would leave the CLI drift guard (OMN-18814: ancestors only)
+    refusing the venv, and advancing the clone is reconcile-host.sh's job.
+    """
+    origin = _make_clone(ws.root, "market_origin")
+    remote_commit = _advance(origin, "only-at-origin")
+    _git("remote", "add", "origin", str(origin), cwd=ws.omnimarket)
+    if present:
+        # Present as an object, but on a line the clone HEAD has not reached.
+        _git("fetch", "--quiet", "origin", cwd=ws.omnimarket)
+        (ws.omnimarket / ".git" / "FETCH_HEAD").unlink()
+    proven = remote_commit if present else "f" * _SHA_LEN
+    floor = ws.root / ".onex-workspace-floor.json"
+    floor.write_text(json.dumps({"omnimarket_commit": proven}), encoding="utf-8")
+    previous = floor.read_bytes()
+
+    proc = ws.run("--proven")
+
+    assert proc.returncode == _EXIT_FAILED, proc.stdout + proc.stderr
+    assert ("not in the history" if present else "absent") in proc.stdout
+    assert "onex-host-reconcile" in proc.stdout
+    assert not (ws.omnimarket / ".git" / "FETCH_HEAD").exists()
+    assert _git("rev-parse", "HEAD", cwd=ws.omnimarket) == ws.market_head
+    assert floor.read_bytes() == previous
+    assert not ws.install_refs()
+
+
+def test_proven_at_head_leaves_a_dirty_clone_and_branch_unchanged(
+    ws: _Workspace,
+) -> None:
+    (ws.omnimarket / "f.txt").write_text("uncommitted", encoding="utf-8")
+    floor = ws.root / ".onex-workspace-floor.json"
+    floor.write_text(
+        json.dumps({"omnimarket_commit": ws.market_head}), encoding="utf-8"
+    )
+    previous = floor.read_bytes()
+
+    proc = ws.run("--proven")
+
+    assert proc.returncode == _EXIT_OK, proc.stdout + proc.stderr
+    assert _git("rev-parse", "--abbrev-ref", "HEAD", cwd=ws.omnimarket) == "dev"
+    assert (ws.omnimarket / "f.txt").read_text(encoding="utf-8") == "uncommitted"
+    assert floor.read_bytes() == previous
+    assert not ws.install_refs()
+    assert not (ws.omnimarket / ".git" / "FETCH_HEAD").exists()
+
+
+def test_help_documents_proven_restoration(ws: _Workspace) -> None:
+    proc = ws.run("--help")
+
+    assert proc.returncode == _EXIT_OK
+    assert "--proven      Restore omnimarket to the proven commit" in proc.stdout
+    assert "Never stamp the floor. Invalid with --check." in proc.stdout
+
+
 # --------------------------------------------------------------------------- #
 # The script must exist and be executable at all
 # --------------------------------------------------------------------------- #
@@ -434,11 +1099,12 @@ def test_script_exists_and_is_executable() -> None:
 # --------------------------------------------------------------------------- #
 # Fail-fast configuration (CLAUDE.md rule 8 -- no silent default)
 # --------------------------------------------------------------------------- #
-def test_unset_omni_home_is_indeterminate_and_names_the_variable(
+def test_unset_workspace_is_indeterminate_and_names_the_variable(
     ws: _Workspace,
 ) -> None:
     env = ws.env()
-    env.pop("OMNI_HOME")
+    env.pop("OMNIBASE_PATH")
+    env.pop("OMNI_HOME", None)
     result = subprocess.run(
         ["bash", str(_SCRIPT), "--check"],
         capture_output=True,
@@ -447,7 +1113,44 @@ def test_unset_omni_home_is_indeterminate_and_names_the_variable(
         check=False,
     )
     assert result.returncode == _EXIT_INDETERMINATE
-    assert "OMNI_HOME" in result.stdout + result.stderr
+    assert "OMNIBASE_PATH" in result.stdout + result.stderr
+
+
+def test_inherited_omni_home_never_selects_the_workspace(ws: _Workspace) -> None:
+    """OMN-16632: OMNI_HOME is the operator's private workspace. With
+    OMNIBASE_PATH unset and no --workspace, an inherited OMNI_HOME must not
+    stand in for it: the run is INDETERMINATE and touches nothing there."""
+    env = ws.env()
+    env.pop("OMNIBASE_PATH")
+    env["OMNI_HOME"] = str(ws.root)
+    result = subprocess.run(
+        ["bash", str(_SCRIPT), "--check"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert result.returncode == _EXIT_INDETERMINATE
+    assert "OMNIBASE_PATH" in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("flag", ["--workspace", "--omni-home"])
+def test_explicit_root_flag_wins_over_omnibase_path(
+    ws: _Workspace, tmp_path: Path, flag: str
+) -> None:
+    """``--workspace`` and ``--omni-home`` are the same argument and both beat
+    the ambient OMNIBASE_PATH."""
+    env = ws.env()
+    env["OMNIBASE_PATH"] = str(tmp_path / "elsewhere")
+    result = subprocess.run(
+        ["bash", str(_SCRIPT), "--check", flag, str(ws.root)],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert result.returncode != _EXIT_INDETERMINATE, result.stdout + result.stderr
+    assert "elsewhere" not in result.stdout + result.stderr
 
 
 # --------------------------------------------------------------------------- #
@@ -521,13 +1224,9 @@ def test_reconcile_applies_the_lock_without_removing_the_provider_layer(
 def test_provider_coinstall_runs_before_the_lock_pass(ws: _Workspace) -> None:
     """OMN-16262: the co-install downgrades a locked pin, so the lock pass ends the run.
 
-    ``install-node-skill-package.sh`` carries a hardcoded
-    ``COMPAT_PIN="omnibase-compat==0.5.5"`` and installs it ``--no-deps``,
-    silently downgrading the locked 0.5.6. Reproduced live on this Mac
-    2026-08-30 by this very reconciler: the downgrade removed
-    ``omnibase_compat.contracts.pr_occ_stamp``, the ``occ`` CLI extension failed
-    to load, and the ``onex`` binary would not start at all. Ending on the lock
-    pass repairs it structurally instead of inheriting the bug.
+    A hardcoded co-install pin used to downgrade a dependency with
+    ``--no-deps``, causing ``onex`` to fail at startup. The final lock
+    pass restores governed pins.
     """
     ws.set_installed_commit("0" * _SHA_LEN)
     assert ws.run().returncode == _EXIT_OK
@@ -537,13 +1236,102 @@ def test_provider_coinstall_runs_before_the_lock_pass(ws: _Workspace) -> None:
     lock_after = [
         i
         for i, (kind, call) in enumerate(order)
-        if kind == "uv" and "--check" not in call and f"env={ws.dispatch_venv} " in call
+        if kind == "uv"
+        and "--check" not in call
+        and (
+            f"env={ws.dispatch_venv} " in call
+            or f"env={ws.dispatch_venv}.rebuilding " in call
+        )
     ]
     assert lock_after, "no dispatch-venv lock pass ran at all"
     assert max(lock_after) > provider_at, (
         "the provider co-install ran last, so a pin it downgraded stays "
         f"downgraded. Order was: {order!r}"
     )
+
+
+def _make_install_shim_needing_the_lock(path: Path, dispatch_venv: Path) -> Path:
+    """A co-install whose readback refuses until the dispatch venv has had a lock sync.
+
+    OMN-20231. ``install-node-skill-package.sh`` ends with a readback of
+    omnimarket's packaged floors, so when omnimarket raises its
+    ``omnibase-core`` floor in the same move that ``omnibase_infra/uv.lock``
+    raises the pin, the readback refuses on the OLD core -- unless the lock
+    has already been applied to that venv. This shim refuses exactly then.
+    """
+    path.write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "%s\\n" "${OMNIMARKET_REF:-<unset>}" >> "$INSTALL_SHIM_LOG"\n'
+        'printf "%s\\n" "$*" >> "$INSTALL_ARGV_LOG"\n'
+        'printf "install %s\\n" "${OMNIMARKET_REF:-<unset>}" >> "$ORDER_LOG"\n'
+        f'if grep -E "^uv env={dispatch_venv}(\\.rebuilding)? " "$ORDER_LOG" 2>/dev/null'
+        ' | grep -v -- "--check" | grep -q " sync "; then exit 0; fi\n'
+        'echo "omnibase-core (floor from omnimarket): installed 0.47.25 != expected'
+        ' omnibase-core>=0.47.27 (MISMATCH)" >&2\n'
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+    return path
+
+
+def _dispatch_lock_syncs(ws: _Workspace) -> list[int]:
+    order = ws.ordered_calls()
+    return [
+        i
+        for i, (kind, call) in enumerate(order)
+        if kind == "uv"
+        and " sync " in f" {call} "
+        and "--check" not in call
+        and (
+            f"env={ws.dispatch_venv} " in call
+            or f"env={ws.dispatch_venv}.rebuilding " in call
+        )
+    ]
+
+
+def test_a_lock_already_behind_is_applied_before_the_provider_co_install(
+    ws: _Workspace,
+) -> None:
+    """OMN-20231: a core bump in the lock and in omnimarket's floor, together.
+
+    Measured 2026-09-30: an existing dispatch venv on omnibase-core 0.47.25,
+    the infra lock on 0.47.27 (#4355) and omnimarket requiring >=0.47.27. The
+    provider pass ran first, its readback refused on the old core, the run
+    exited, and the lock pass that would have installed 0.47.27 never ran.
+    A lock the pre-check already found behind is now applied FIRST, and the
+    post-co-install lock pass (OMN-16262) still ends the run.
+    """
+    ws.set_installed_commit("0" * _SHA_LEN)  # the provider layer is behind
+    _make_uv_shim(ws.bin_dir, check_exit=1)  # and so is the lock
+    _make_install_shim_needing_the_lock(ws.install_script, ws.dispatch_venv)
+
+    result = ws.run()
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+
+    order = ws.ordered_calls()
+    provider_at = next(i for i, (kind, _) in enumerate(order) if kind == "install")
+    locks = _dispatch_lock_syncs(ws)
+    assert any(i < provider_at for i in locks), (
+        f"no lock pass before the co-install: {order!r}"
+    )
+    assert any(i > provider_at for i in locks), (
+        f"no lock pass after the co-install: {order!r}"
+    )
+
+
+def test_a_lock_in_step_is_not_synced_before_the_provider_co_install(
+    ws: _Workspace,
+) -> None:
+    """OMN-20231 adds no work to the common tick: only a lock already behind goes first."""
+    ws.set_installed_commit("0" * _SHA_LEN)  # provider behind, lock conformant
+    assert ws.run().returncode == _EXIT_OK
+
+    order = ws.ordered_calls()
+    provider_at = next(i for i, (kind, _) in enumerate(order) if kind == "install")
+    locks = _dispatch_lock_syncs(ws)
+    assert not any(i < provider_at for i in locks), order
+    assert any(i > provider_at for i in locks), order
 
 
 def test_provider_layer_is_pinned_to_local_clone_head_not_remote_tip(
@@ -657,6 +1445,7 @@ def test_absent_hook_venv_is_skipped_not_failed(ws: _Workspace) -> None:
     import shutil
 
     shutil.rmtree(ws.omniclaude / ".venv")
+    (ws.omniclaude / "uv.lock").unlink()
     result = ws.run()
     assert result.returncode == _EXIT_OK, result.stdout + result.stderr
     assert "SKIP" in result.stdout.upper()
@@ -683,7 +1472,12 @@ def test_clone_movement_moves_the_provider_layer_and_then_reapplies_the_lock(
     order = ws.ordered_calls()
     provider_at = max(i for i, (kind, _) in enumerate(order) if kind == "install")
     assert any(
-        kind == "uv" and "--check" not in call and f"env={ws.dispatch_venv} " in call
+        kind == "uv"
+        and "--check" not in call
+        and (
+            f"env={ws.dispatch_venv} " in call
+            or f"env={ws.dispatch_venv}.rebuilding " in call
+        )
         for kind, call in order[provider_at:]
     ), (
         "the provider layer moved and no lock pass followed, so an OMN-16262 "
@@ -1038,10 +1832,12 @@ def test_the_reconciler_carries_no_machine_absolute_path_literal() -> None:
     )
 
 
-def test_unset_omni_home_is_still_fail_fast_with_no_default(tmp_path: Path) -> None:
+def test_unset_workspace_is_still_fail_fast_with_no_default(tmp_path: Path) -> None:
     """Pinned here rather than assumed: a silent default would reconcile some
     other checkout's venv and report success for a venv nobody is running."""
-    env = {k: v for k, v in os.environ.items() if k != "OMNI_HOME"}
+    env = {
+        k: v for k, v in os.environ.items() if k not in {"OMNIBASE_PATH", "OMNI_HOME"}
+    }
     result = subprocess.run(
         ["bash", str(_SCRIPT)],
         capture_output=True,
@@ -1051,7 +1847,7 @@ def test_unset_omni_home_is_still_fail_fast_with_no_default(tmp_path: Path) -> N
     )
     combined = result.stdout + result.stderr
     assert result.returncode == _EXIT_INDETERMINATE
-    assert "OMNI_HOME" in combined
+    assert "OMNIBASE_PATH" in combined
 
 
 def test_the_interpreter_requirement_is_exercised_off_macos(ws: _Workspace) -> None:
@@ -1417,13 +2213,21 @@ def test_a_staged_venv_that_is_not_relocatable_is_refused(ws: _Workspace) -> Non
     )
 
 
-def test_an_additive_pass_is_not_staged(ws: _Workspace) -> None:
-    """Control: only a REBUILD is staged.
+def test_an_additive_pass_never_writes_to_the_live_dispatch_venv(
+    ws: _Workspace,
+) -> None:
+    """A provider or lock pass is staged too, because it is NOT harmless in place.
 
-    Staging every pass would double the disk cost and the wall clock of the
-    common case -- the clone advanced, the interpreter did not -- for no gain,
-    because an additive provider or lock pass never leaves the venv unusable.
-    This proves the narrowing is real rather than incidental.
+    OMN-19432: about one `onex delegate` call in ten failed at CLI startup with
+    ``omnimarket.cli.choice_from_authority`` missing, and a retry succeeded. The
+    cause is this pass. `uv pip install --reinstall` of the omnimarket provider
+    layer into the live dispatch venv uninstalls the package and reinstalls it
+    file by file; every `onex` that imports during that window sees a package
+    with modules missing (measured against real uv 0.11.32: a poller importing
+    the module during 15 reinstalls failed on most of the window, with
+    ``No module named 'omnimarket.cli.choice_from_authority'`` and, at the
+    edge, ``No module named 'omnimarket'``). The earlier premise that an
+    additive pass "never leaves the venv unusable" was false.
     """
     ws.set_installed_commit("0" * _SHA_LEN)
 
@@ -1431,10 +2235,289 @@ def test_an_additive_pass_is_not_staged(ws: _Workspace) -> None:
 
     assert result.returncode == _EXIT_OK, result.stdout + result.stderr
     staging = Path(str(ws.dispatch_venv) + _UV_STAGING_SUFFIX)
-    assert not staging.exists()
-    assert str(ws.dispatch_venv) in _mutating_uv_targets(ws), (
-        "an additive pass stopped writing to the live venv"
+    targets = _mutating_uv_targets(ws)
+    assert str(staging) in targets, (
+        f"the additive pass did not sync into the staging sibling: {targets!r}"
     )
+    assert str(ws.dispatch_venv) not in targets, (
+        "an additive pass wrote straight to the live dispatch venv, which is "
+        f"the window `onex delegate` fails in: {targets!r}"
+    )
+    argv = ws.install_argv_log.read_text(encoding="utf-8")
+    assert str(staging / "bin" / "python") in argv, (
+        f"the provider layer was composed into the wrong interpreter: {argv!r}"
+    )
+    assert str(ws.dispatch_venv / "bin" / "python") not in argv, (
+        f"the provider co-install targeted the live venv: {argv!r}"
+    )
+    assert not staging.exists(), "the staging directory survived the swap"
+    assert (ws.dispatch_venv / "bin" / "python").exists()
     assert not any(line.startswith("venv ") for line in ws.uv_calls()), (
-        "an additive pass created a venv, so every tick now pays for a rebuild"
+        "an additive pass built a fresh venv instead of cloning the live one"
     )
+
+
+def test_an_additive_pass_is_seeded_from_the_live_venv(ws: _Workspace) -> None:
+    """The staged copy starts as the live venv, so the pass stays additive.
+
+    A fresh `uv venv` would drop every package the lock does not mention,
+    including the composed provider layer's companions, and every pass would
+    become a full rebuild. The clone carries a marker only the live venv has.
+    """
+    marker = ws.dispatch_venv / "lib" / "marker-only-in-live.txt"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("seeded", encoding="utf-8")
+    ws.set_installed_commit("0" * _SHA_LEN)
+
+    result = ws.run()
+
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    assert marker.read_text(encoding="utf-8") == "seeded", (
+        "the swapped-in venv is not a clone of the live one"
+    )
+    cfg = (ws.dispatch_venv / "pyvenv.cfg").read_text(encoding="utf-8")
+    assert "relocatable = true" in cfg, (
+        f"the swapped-in venv is not marked relocatable: {cfg!r}"
+    )
+
+
+def test_a_failed_additive_pass_leaves_the_live_dispatch_venv_serving(
+    ws: _Workspace,
+) -> None:
+    """The failure half of the property: the live venv comes through untouched."""
+    _make_uv_shim(ws.bin_dir, sync_exit=1)
+    ws.set_installed_commit("0" * _SHA_LEN)
+    before = (ws.dispatch_venv / "bin" / "python").read_text(encoding="utf-8")
+
+    result = ws.run()
+
+    assert result.returncode == _EXIT_FAILED, result.stdout + result.stderr
+    assert "UNTOUCHED" in result.stdout, result.stdout
+    after = (ws.dispatch_venv / "bin" / "python").read_text(encoding="utf-8")
+    assert after == before, "a failed additive pass damaged the live dispatch venv"
+
+
+def test_an_in_sync_dispatch_venv_is_not_staged(ws: _Workspace) -> None:
+    """Control: no drift, no clone. The common no-op tick stays free."""
+    result = ws.run()
+
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    staging = Path(str(ws.dispatch_venv) + _UV_STAGING_SUFFIX)
+    assert not staging.exists()
+    assert str(staging) not in _mutating_uv_targets(ws)
+
+
+def test_the_swap_exchanges_the_directories_in_one_syscall(tmp_path: Path) -> None:
+    """The live path names a complete venv at every instant (OMN-19432).
+
+    A two-rename swap leaves a millisecond in which the live path does not
+    exist, and an `onex` importing inside it fails like an in-place reinstall
+    does. The exchange is the function under test, lifted out of the script by
+    its own delimiters so the test reads the shipped text, not a copy.
+    """
+    text = _SCRIPT.read_text(encoding="utf-8")
+    start = text.index("exchange_dirs_atomically() {")
+    end = text.index("\n}\n", start) + 3
+    live = tmp_path / "live"
+    staging = tmp_path / "staging"
+    live.mkdir()
+    staging.mkdir()
+    (live / "which").write_text("old", encoding="utf-8")
+    (staging / "which").write_text("new", encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'_ATOMIC_TOOL="{_ATOMIC_TOOL}"\n{text[start:end]}\nexchange_dirs_atomically "$1" "$2"',
+            "_",
+            str(staging),
+            str(live),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (live / "which").read_text(encoding="utf-8") == "new"
+    assert (staging / "which").read_text(encoding="utf-8") == "old"
+
+
+def test_the_swap_falls_back_when_the_exchange_is_unavailable(tmp_path: Path) -> None:
+    """Positive control: a missing target makes the exchange refuse, not corrupt."""
+    text = _SCRIPT.read_text(encoding="utf-8")
+    start = text.index("exchange_dirs_atomically() {")
+    end = text.index("\n}\n", start) + 3
+    staging = tmp_path / "staging"
+    staging.mkdir()
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'_ATOMIC_TOOL="{_ATOMIC_TOOL}"\n{text[start:end]}\nexchange_dirs_atomically "$1" "$2"',
+            "_",
+            str(staging),
+            str(tmp_path / "absent"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert staging.is_dir()
+
+
+# --------------------------------------------------------------------------- #
+# OMN-22712: a provider-only additive pass updates the moved packages in place.
+# --------------------------------------------------------------------------- #
+#
+# The pass that runs once per omnimarket merge (about 45 a day on a lab Mac)
+# cloned the whole live dispatch venv (about 57,000 files), installed into the
+# clone, swapped it in and deleted the old tree: 57,000 creates and 57,000
+# removes, which is what grows fseventsd without bound. These tests read the
+# collaborators the script runs (`cp` for the clone, the install script for the
+# co-install), so a regression to the clone reads RED here.
+
+
+def _cp_shim(ws: _Workspace) -> None:
+    """A `cp` that logs its argv and then runs the real one."""
+    cp = ws.bin_dir / "cp"
+    cp.write_text(
+        '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$CP_LOG"\nexec /bin/cp "$@"\n',
+        encoding="utf-8",
+    )
+    cp.chmod(0o755)
+
+
+def _cp_calls(ws: _Workspace) -> list[str]:
+    log = ws.root / "cp.log"
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+def _cloned_the_dispatch_venv(ws: _Workspace) -> bool:
+    return any(str(ws.dispatch_venv) in call for call in _cp_calls(ws))
+
+
+def _make_dispatch_venv_relocatable(ws: _Workspace) -> None:
+    cfg = ws.dispatch_venv / "pyvenv.cfg"
+    cfg.write_text(
+        cfg.read_text(encoding="utf-8") + "relocatable = true\n", encoding="utf-8"
+    )
+
+
+def _atomic_flags(ws: _Workspace) -> list[str]:
+    log = ws.root / "install-atomic.log"
+    return log.read_text(encoding="utf-8").split() if log.exists() else []
+
+
+def test_a_provider_only_pass_updates_in_place_without_cloning_the_venv(
+    ws: _Workspace,
+) -> None:
+    """The common tick (omnimarket moved, the lock did not) clones nothing."""
+    _cp_shim(ws)
+    ws.set_installed_commit("0" * _SHA_LEN)
+    _make_dispatch_venv_relocatable(ws)
+
+    result = ws.run()
+
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    assert not _cloned_the_dispatch_venv(ws), (
+        f"a provider-only pass cloned the whole live venv: {_cp_calls(ws)!r}"
+    )
+    staging = Path(str(ws.dispatch_venv) + _UV_STAGING_SUFFIX)
+    assert not staging.exists()
+    assert str(staging) not in _mutating_uv_targets(ws), (
+        "a provider-only pass still synced into a staged clone"
+    )
+    argv = ws.install_argv_log.read_text(encoding="utf-8")
+    assert str(ws.dispatch_venv / "bin" / "python") in argv, (
+        f"the co-install did not target the live interpreter: {argv!r}"
+    )
+    assert _atomic_flags(ws) == ["1"], (
+        "the co-install was not asked for the atomic in-place install: "
+        f"{_atomic_flags(ws)!r}"
+    )
+    assert "additive pass in place" in result.stdout, result.stdout
+
+
+def test_a_lock_layer_pass_still_clones_the_venv(ws: _Workspace) -> None:
+    """Positive control for the test above: a pass that moves the LOCK clones.
+
+    The same fixture with a lock layer that reads behind must take the clone
+    path, so the zero clone calls above come from the new branch and not from a
+    shim that never records one.
+    """
+    _cp_shim(ws)
+    _make_uv_shim(ws.bin_dir, check_exit=1)
+    ws.set_installed_commit("0" * _SHA_LEN)
+    _make_dispatch_venv_relocatable(ws)
+
+    result = ws.run()
+
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    assert _cloned_the_dispatch_venv(ws), (
+        f"the lock-layer pass did not clone the venv: {_cp_calls(ws)!r}"
+    )
+    assert _atomic_flags(ws) == ["0"], _atomic_flags(ws)
+
+
+def test_a_venv_that_is_not_relocatable_is_not_updated_in_place(
+    ws: _Workspace,
+) -> None:
+    """Scripts staged for an in-place exchange need the self-locating form."""
+    _cp_shim(ws)
+    ws.set_installed_commit("0" * _SHA_LEN)
+
+    result = ws.run()
+
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    assert _cloned_the_dispatch_venv(ws), _cp_calls(ws)
+    assert _atomic_flags(ws) == ["0"], _atomic_flags(ws)
+
+
+def test_a_co_install_that_moved_the_lock_layer_applies_it_on_a_clone(
+    tmp_path: Path,
+) -> None:
+    """The lock pass after an in-place co-install is a read; drift clones.
+
+    The first `uv sync --check` (the pre-pass probe) reads in sync, the second
+    (after the co-install) reads behind. The lock is then applied on a staged
+    clone of the venv that now carries the new provider layer, and swapped in.
+    """
+    ws = _Workspace(tmp_path)
+    _cp_shim(ws)
+    _make_uv_shim(ws.bin_dir, check_exit_after_first=1)
+    ws.set_installed_commit("0" * _SHA_LEN)
+    _make_dispatch_venv_relocatable(ws)
+
+    result = ws.run()
+
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    assert _atomic_flags(ws) == ["1"], _atomic_flags(ws)
+    assert "moved the lock layer" in result.stdout, result.stdout
+    assert _cloned_the_dispatch_venv(ws), _cp_calls(ws)
+    staging = Path(str(ws.dispatch_venv) + _UV_STAGING_SUFFIX)
+    assert str(staging) in _mutating_uv_targets(ws)
+    assert not staging.exists(), "the staged clone survived the swap"
+
+
+def test_a_failed_in_place_co_install_refuses_and_leaves_the_venv_alone(
+    ws: _Workspace,
+) -> None:
+    """The refusal path is unchanged: the install fails, the venv is untouched."""
+    _cp_shim(ws)
+    _make_install_shim(ws.install_script, exit_code=1)
+    ws.set_installed_commit("0" * _SHA_LEN)
+    _make_dispatch_venv_relocatable(ws)
+    before = (ws.dispatch_venv / "bin" / "python").read_text(encoding="utf-8")
+
+    result = ws.run()
+
+    assert result.returncode == _EXIT_FAILED, result.stdout + result.stderr
+    assert "still serving" in result.stdout, result.stdout
+    assert not _cloned_the_dispatch_venv(ws)
+    after = (ws.dispatch_venv / "bin" / "python").read_text(encoding="utf-8")
+    assert after == before

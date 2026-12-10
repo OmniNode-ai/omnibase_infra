@@ -48,6 +48,9 @@ from pathlib import Path
 
 import pytest
 
+from scripts.reconcile_verify_movement import FLOOR_SCHEMA
+from tests.scripts.onex_dispatch_fake import install_fake_core_cli
+
 pytestmark = pytest.mark.unit
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -58,12 +61,12 @@ _SENTINEL_OK = 41  # a status no shell/bash failure mode produces by accident
 
 
 class _Workspace:
-    """A throwaway ``$OMNI_HOME`` tree holding a copy of the wrapper.
+    """A throwaway workspace tree holding a copy of the wrapper.
 
-    The wrapper derives ``OMNI_HOME`` from its own location when the variable
-    is unset, so it must be *copied* into the fake tree rather than invoked
-    from the repo -- otherwise a test that omits ``OMNI_HOME`` would resolve
-    the real workspace and mutate it.
+    The wrapper derives its workspace from its own location when
+    ``OMNIBASE_PATH`` is unset, so it must be *copied* into the fake tree rather
+    than invoked from the repo -- otherwise a test that omits ``OMNIBASE_PATH``
+    would resolve the real workspace and mutate it.
     """
 
     def __init__(self, root: Path) -> None:
@@ -82,7 +85,11 @@ class _Workspace:
         shutil.copy2(_WRAPPER_SOURCE, self.wrapper)
         self.wrapper.chmod(0o755)
 
-        self.entrypoint = self.venv_bin / "onex"
+        # OMN-25070: the wrapper runs the dispatch venv's python -m the core
+        # CLI; ``entrypoint`` is that strict fake interpreter, and
+        # ``dispatch_onex`` is where an older core's console script sits.
+        self.entrypoint = self.venv_bin / "python"
+        self.dispatch_onex = self.venv_bin / "onex"
         self.reconciler = self.scripts / "reconcile-workspace-venvs.sh"
 
         self.shim_bin = root / "shimbin"
@@ -118,7 +125,7 @@ class _Workspace:
         (self.root / ".onex-workspace-floor.json").write_text(
             json.dumps(
                 {
-                    "schema": "onex.workspace.floor.v1",
+                    "schema": FLOOR_SCHEMA,
                     "generated_at": "2026-08-31T00:00:00Z",
                     "host": "test",
                     "omni_home": str(self.root),
@@ -133,13 +140,13 @@ class _Workspace:
 
     def install_entrypoint(self) -> None:
         """The real CLI entrypoint: records its argv and exits with a sentinel."""
-        self.entrypoint.write_text(
-            "#!/usr/bin/env bash\n"
-            'printf "ENTRYPOINT %s\\n" "$*" >> "$WITNESS"\n'
-            f"exit {_SENTINEL_OK}\n",
-            encoding="utf-8",
+        self.write_entrypoint(
+            f'printf "ENTRYPOINT %s\\n" "$*" >> "$WITNESS"\nexit {_SENTINEL_OK}\n'
         )
-        self.entrypoint.chmod(0o755)
+
+    def write_entrypoint(self, body: str) -> None:
+        """The dispatch interpreter, running ``body`` with the CLI's arguments."""
+        install_fake_core_cli(self.dispatch_venv, body)
 
     def install_path_onex(self) -> None:
         """The stale ``onex`` on PATH -- the thing that must never run.
@@ -157,6 +164,18 @@ class _Workspace:
         )
         self.path_onex.chmod(0o755)
 
+    def install_path_onex_symlink_to(self, target: Path) -> None:
+        """A symlink at the PATH shim location, pointing at ``target``.
+
+        Stands in for a deliberately created ``~/.local/bin/onex`` symlink
+        (OMN-19810): PATH resolution (``command -v``) returns this literal
+        symlink path, never the resolved target, so the shadow check must
+        resolve it before comparing.
+        """
+        if self.path_onex.exists() or self.path_onex.is_symlink():
+            self.path_onex.unlink()
+        self.path_onex.symlink_to(target)
+
     def install_reconciler(
         self, *, creates_entrypoint: bool, exit_code: int = 0
     ) -> None:
@@ -165,14 +184,12 @@ class _Workspace:
             'printf "RECONCILE %s\\n" "$*" >> "$WITNESS"',
         ]
         if creates_entrypoint:
-            body += [
-                f'cat > "{self.entrypoint}" <<EOS',
-                "#!/usr/bin/env bash",
-                'printf "ENTRYPOINT %s\\n" "$*" >> "$WITNESS"',
-                f"exit {_SENTINEL_OK}",
-                "EOS",
-                f'chmod +x "{self.entrypoint}"',
-            ]
+            staged = self.root / "staged-dispatch-venv"
+            install_fake_core_cli(
+                staged,
+                f'printf "ENTRYPOINT %s\\n" "$*" >> "$WITNESS"\nexit {_SENTINEL_OK}\n',
+            )
+            body += [f'cp -R "{staged}/." "{self.dispatch_venv}/"']
         body.append(f"exit {exit_code}")
         self.reconciler.write_text("\n".join(body) + "\n", encoding="utf-8")
         self.reconciler.chmod(0o755)
@@ -181,7 +198,7 @@ class _Workspace:
     def run(
         self,
         *args: str,
-        set_omni_home: bool = True,
+        set_workspace: bool = True,
         extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         env = {
@@ -192,10 +209,14 @@ class _Workspace:
             "PATH": f"{self.shim_bin}:/usr/bin:/bin",
             **(extra_env or {}),
         }
-        if set_omni_home:
-            env["OMNI_HOME"] = str(self.root)
+        if set_workspace:
+            env["OMNIBASE_PATH"] = str(self.root)
         else:
-            env.pop("OMNI_HOME", None)
+            env.pop("OMNIBASE_PATH", None)
+        # The wrapper must not read an inherited OMNI_HOME (OMN-16632): every
+        # test starts without one unless it names one in extra_env.
+        env.pop("OMNI_HOME", None)
+        env.update(extra_env or {})
         return subprocess.run(
             [str(self.wrapper), *args],
             capture_output=True,
@@ -362,6 +383,59 @@ def test_no_warning_when_nothing_shadows_the_entrypoint(workspace: _Workspace) -
     assert "WARNING" not in result.stderr
 
 
+def test_no_warning_when_path_onex_is_a_symlink_to_the_entrypoint(
+    workspace: _Workspace,
+) -> None:
+    """OMN-19810: a symlink at the PATH shim resolving to $ENTRYPOINT is not a
+    shadow. Before the fix, ``command -v`` returned the unresolved symlink
+    path and compared unequal to $ENTRYPOINT every time, printing a false
+    WARNING on every dispatch."""
+    workspace.install_entrypoint()
+    workspace.dispatch_onex.write_text(
+        "#!/usr/bin/env bash\nexit 0\n", encoding="utf-8"
+    )
+    workspace.dispatch_onex.chmod(0o755)
+    workspace.install_path_onex_symlink_to(workspace.dispatch_onex)
+
+    result = workspace.run("node", "x")
+
+    assert result.returncode == _SENTINEL_OK
+    assert "WARNING" not in result.stderr
+
+
+def test_no_warning_when_path_onex_is_a_symlink_to_the_wrapper(
+    workspace: _Workspace,
+) -> None:
+    """Same as above, for a symlink resolving to $SCRIPT_DIR/onex (this
+    wrapper) rather than to $ENTRYPOINT."""
+    workspace.install_entrypoint()
+    workspace.install_path_onex_symlink_to(workspace.wrapper)
+
+    result = workspace.run("node", "x")
+
+    assert result.returncode == _SENTINEL_OK
+    assert "WARNING" not in result.stderr
+
+
+def test_warning_still_fires_for_a_symlink_to_somewhere_else(
+    workspace: _Workspace,
+) -> None:
+    """The fix must not become "any symlink is fine": a symlink resolving to
+    neither $ENTRYPOINT nor the wrapper still shadows and still warns."""
+    workspace.install_entrypoint()
+    other = workspace.root / "other_onex_build" / "onex"
+    other.parent.mkdir(parents=True)
+    other.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    other.chmod(0o755)
+    workspace.install_path_onex_symlink_to(other)
+
+    result = workspace.run("node", "x")
+
+    assert result.returncode == _SENTINEL_OK
+    assert "WARNING" in result.stderr
+    assert str(workspace.path_onex) in result.stderr
+
+
 # --------------------------------------------------------------------------- #
 # Invocation contract
 # --------------------------------------------------------------------------- #
@@ -370,11 +444,13 @@ def test_argv_is_passed_through_verbatim(workspace: _Workspace) -> None:
     the wrapper parses nothing and must stay transparent."""
     workspace.install_entrypoint()
 
-    result = workspace.run("delegate", "--verbose", "--omni-home", "/elsewhere", "a b")
+    result = workspace.run(
+        "delegate", "--verbose", "--omnibase-path", "/elsewhere", "a b"
+    )
 
     assert result.returncode == _SENTINEL_OK
     assert (
-        "ENTRYPOINT delegate --verbose --omni-home /elsewhere a b"
+        "ENTRYPOINT delegate --verbose --omnibase-path /elsewhere a b"
         in workspace.witness_lines()[0]
     )
 
@@ -388,13 +464,13 @@ def test_omni_home_is_derived_from_the_script_location_when_unset(
     launchd, and from any hook that does not export the variable."""
     workspace.install_entrypoint()
 
-    result = workspace.run("node", "x", set_omni_home=False)
+    result = workspace.run("node", "x", set_workspace=False)
 
     assert result.returncode == _SENTINEL_OK, result.stderr
     assert any(ln.startswith("ENTRYPOINT") for ln in workspace.witness_lines())
 
 
-def test_explicit_omni_home_wins_over_the_derived_root(tmp_path: Path) -> None:
+def test_explicit_omnibase_path_wins_over_the_derived_root(tmp_path: Path) -> None:
     """Two checkouts, one wrapper: the exported root selects which venv runs."""
     wrapper_home = _Workspace(tmp_path / "wrapper_home")
     target_home = _Workspace(tmp_path / "target_home")
@@ -402,10 +478,10 @@ def test_explicit_omni_home_wins_over_the_derived_root(tmp_path: Path) -> None:
     target_home.witness = wrapper_home.witness
 
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k != "OMNI_HOME"},
         "WITNESS": str(wrapper_home.witness),
         "PATH": "/usr/bin:/bin",
-        "OMNI_HOME": str(target_home.root),
+        "OMNIBASE_PATH": str(target_home.root),
     }
     result = subprocess.run(
         [str(wrapper_home.wrapper), "node", "x"],
@@ -417,6 +493,31 @@ def test_explicit_omni_home_wins_over_the_derived_root(tmp_path: Path) -> None:
 
     assert result.returncode == _SENTINEL_OK, result.stderr
     assert any(ln.startswith("ENTRYPOINT") for ln in wrapper_home.witness_lines())
+
+
+def test_inherited_omni_home_never_selects_the_workspace(tmp_path: Path) -> None:
+    """OMN-16632: OMNI_HOME is the operator's private workspace. A stale one in a
+    tester's shell must not point the wrapper at that tree: with OMNIBASE_PATH
+    unset the wrapper resolves the tree it lives in, runs that tree's venv, and
+    hands the CLI that tree as OMNIBASE_PATH -- never the decoy."""
+    own = _Workspace(tmp_path / "own")
+    decoy = _Workspace(tmp_path / "decoy")
+    own.write_entrypoint(
+        'printf "OWN OMNIBASE_PATH=%s OMNI_HOME=%s\\n" '
+        '"${OMNIBASE_PATH-<unset>}" "${OMNI_HOME-<unset>}" >> "$WITNESS"\n'
+        f"exit {_SENTINEL_OK}\n"
+    )
+    decoy.write_entrypoint('printf "DECOY\\n" >> "$WITNESS"\nexit 1\n')
+
+    result = own.run(
+        "node",
+        "x",
+        set_workspace=False,
+        extra_env={"OMNI_HOME": str(decoy.root)},
+    )
+
+    assert result.returncode == _SENTINEL_OK, result.stderr
+    assert own.witness_lines() == [f"OWN OMNIBASE_PATH={own.root} OMNI_HOME={own.root}"]
 
 
 def test_wrapper_is_executable_in_the_repo() -> None:
@@ -473,15 +574,10 @@ def test_dispatch_venv_location_is_overridable_and_shared_with_the_reconciler(
     """``ONEX_DISPATCH_VENV`` is read here with the same default the reconciler
     uses, so the two cannot end up pointing at different directories."""
     elsewhere = workspace.root / "somewhere-else"
-    (elsewhere / "bin").mkdir(parents=True)
-    entrypoint = elsewhere / "bin" / "onex"
-    entrypoint.write_text(
-        "#!/usr/bin/env bash\n"
-        'printf "ELSEWHERE %s\\n" "$*" >> "$WITNESS"\n'
-        f"exit {_SENTINEL_OK}\n",
-        encoding="utf-8",
+    install_fake_core_cli(
+        elsewhere,
+        f'printf "ELSEWHERE %s\\n" "$*" >> "$WITNESS"\nexit {_SENTINEL_OK}\n',
     )
-    entrypoint.chmod(0o755)
 
     result = workspace.run("--help", extra_env={"ONEX_DISPATCH_VENV": str(elsewhere)})
 
@@ -502,3 +598,55 @@ def test_the_reconciler_default_and_the_wrapper_default_are_the_same_string() ->
         "reconcile-workspace-venvs.sh resolves the dispatch venv differently "
         "from the wrapper that execs it"
     )
+
+
+# --------------------------------------------------------------------------- #
+# OMN-19193: the wrapper binds the workspace root the CLI reads
+# --------------------------------------------------------------------------- #
+def _install_root_reporting_entrypoint(workspace: _Workspace) -> None:
+    """An entrypoint that records the workspace root the CLI would see."""
+    workspace.write_entrypoint(
+        'printf "OMNIBASE_PATH=%s\\n" "${OMNIBASE_PATH-<unset>}" >> "$WITNESS"\n'
+        f"exit {_SENTINEL_OK}\n"
+    )
+
+
+def test_the_workspace_root_is_bound_for_the_cli(workspace: _Workspace) -> None:
+    """``--omnibase-path`` binds ``$OMNIBASE_PATH``. Unbound, every wrapper run on
+    the registry machine read as off-registry and could not find the lane
+    declaration or the workspace's tier-1 runtime config."""
+    _install_root_reporting_entrypoint(workspace)
+
+    env_without = {
+        k: v for k, v in os.environ.items() if k not in {"OMNIBASE_PATH", "OMNI_HOME"}
+    }
+    result = subprocess.run(
+        [str(workspace.wrapper), "delegate", "x"],
+        capture_output=True,
+        text=True,
+        env={
+            **env_without,
+            "WITNESS": str(workspace.witness),
+            "PATH": f"{workspace.shim_bin}:/usr/bin:/bin",
+        },
+        check=False,
+    )
+
+    assert result.returncode == _SENTINEL_OK, result.stderr
+    assert workspace.witness_lines() == [f"OMNIBASE_PATH={workspace.root}"]
+
+
+def test_an_explicit_omnibase_path_is_not_overwritten(tmp_path: Path) -> None:
+    """The operator's OMNIBASE_PATH is the workspace: the wrapper runs that
+    tree's venv and hands the CLI exactly that value."""
+    wrapper_home = _Workspace(tmp_path / "wrapper_home")
+    named = _Workspace(tmp_path / "named_by_the_operator")
+    _install_root_reporting_entrypoint(named)
+    named.witness = wrapper_home.witness
+
+    result = wrapper_home.run(
+        "delegate", "x", extra_env={"OMNIBASE_PATH": str(named.root)}
+    )
+
+    assert result.returncode == _SENTINEL_OK, result.stderr
+    assert wrapper_home.witness_lines() == [f"OMNIBASE_PATH={named.root}"]

@@ -30,20 +30,9 @@ from omnibase_core.enums.enum_skill_result_status import EnumSkillResultStatus
 from omnibase_core.models.dispatch.model_skill_result import ModelSkillResult
 from omnibase_infra.cli import cli_delegate
 from omnibase_infra.cli.cli_delegate import delegate_command
-
-#: The committed stand-in task-class vocabulary (OMN-18305). This repo does not
-#: depend on omnimarket by layering, so the packaged task-class contract the CLI
-#: resolves is simply absent here and every delegation would refuse before
-#: reaching the code under test. ``tests/unit/cli/conftest.py`` neutralises this
-#: the same way for the same reason; it is pointed at from this module rather
-#: than from a new integration conftest so no other test in this directory
-#: acquires the substitution as a side effect.
-STAND_IN_TASK_CLASS_CONTRACT = (
-    Path(__file__).resolve().parents[2]
-    / "fixtures"
-    / "delegation"
-    / "omn18305"
-    / "task_class_contracts_vocabulary.yaml"
+from tests.helpers.cli_registry_stand_in import (
+    use_stand_in_registry,
+    wiring_authority,
 )
 
 
@@ -57,11 +46,6 @@ def _no_ambient_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.delenv("OMNI_HOME", raising=False)
     monkeypatch.setattr(cli_delegate, "check_omnimarket_drift", lambda **_: None)
-    monkeypatch.setattr(
-        cli_delegate,
-        "resolve_task_class_contract_path",
-        lambda: STAND_IN_TASK_CLASS_CONTRACT,
-    )
 
 
 # A contract whose handler never returns inside any bound a test declares
@@ -118,18 +102,8 @@ class TestDelegateTimeoutIsTypedOnStdout:
             cli_delegate, "_resolve_packaged_contract", lambda _name: contract_path
         )
         monkeypatch.setenv("ONEX_ARTIFACT_STORE_ROOT", str(tmp_path / "artifacts"))
-        task_class_contract_path = tmp_path / "task_class_contract.yaml"
-        task_class_contract_path.write_text(
-            STAND_IN_TASK_CLASS_CONTRACT.read_text(encoding="utf-8").replace(
-                "terminal_delivery_margin_seconds: 60",
-                "terminal_delivery_margin_seconds: 1",
-            ),
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(
-            cli_delegate,
-            "resolve_task_class_contract_path",
-            lambda: task_class_contract_path,
+        use_stand_in_registry(
+            monkeypatch, wiring_authority(terminal_delivery_margin_seconds=1)
         )
         # Shrink the grace window so the bound under test is seconds, not the
         # production ten. The fixture also declares a one-second delivery
@@ -138,18 +112,20 @@ class TestDelegateTimeoutIsTypedOnStdout:
         monkeypatch.setattr(cli_delegate, "_HARD_TIMEOUT_GRACE_SECONDS", 1)
         return contract_path
 
-    def _invoke(self, tmp_path: Path) -> tuple[object, float]:
+    def _invoke(self, tmp_path: Path, *extra: str) -> tuple[object, float]:
         started = time.monotonic()
         result = CliRunner().invoke(
             delegate_command,
             [
                 "List the first five prime numbers",
+                "--json",
                 "--state-root",
                 str(tmp_path / "state"),
                 "--timeout",
                 "1",
                 "--emit-socket",
                 str(tmp_path / "no-daemon.sock"),
+                *extra,
             ],
             catch_exceptions=False,
         )
@@ -244,5 +220,35 @@ class TestDelegateTimeoutIsTypedOnStdout:
         this asserts the new receipt did not replace it.
         """
         result, _elapsed = self._invoke(tmp_path)
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+        assert "No model answered in time" in result.stderr
+        (log,) = (tmp_path / "state").glob("runs/*/diagnostics.log")
+        assert "exceeded hard timeout" in log.read_text(encoding="utf-8")
+        verbose, _elapsed = self._invoke(tmp_path, "--verbose")
+        assert "exceeded hard timeout" in verbose.stderr
 
-        assert "exceeded hard timeout" in result.stderr
+    @pytest.mark.usefixtures("blocking_contract")
+    def test_default_output_is_a_plain_failure_line_with_the_run_id(
+        self, tmp_path: Path
+    ) -> None:
+        """OMN-20124: with --human a timeout is a line for a person, not JSON."""
+        result = CliRunner().invoke(
+            delegate_command,
+            [
+                "List the first five prime numbers",
+                # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+                "--verbose",
+                "--state-root",
+                str(tmp_path / "state"),
+                "--timeout",
+                "1",
+                "--emit-socket",
+                str(tmp_path / "no-daemon.sock"),
+            ],
+            catch_exceptions=False,
+        )
+
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert "onex delegate failed: timed out" in result.stderr
+        assert "(run " in result.stderr

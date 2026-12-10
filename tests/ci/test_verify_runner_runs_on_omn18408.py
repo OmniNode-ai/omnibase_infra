@@ -28,6 +28,8 @@ comment, and every one of these files carries comments that name both labels.
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,32 @@ pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+
+PRIVATE_ROUTE = re.compile(
+    r"^\$\{\{\s*github\.event\.repository\.private\s*&&\s*\((?P<route>.*)\)"
+    r"\s*\|\|\s*fromJSON\('\[\"ubuntu-latest\"\]'\)\s*\}\}$",
+    re.DOTALL,
+)
+
+
+def private_route(runs_on: Any) -> Any:
+    """The route a private repository takes; a public one runs on ubuntu-latest (OMN-26943).
+
+    The public runner placement check refuses a lab route a public repository can
+    take, so each job keeps its lab route only behind the private-repository guard.
+    A literal route is parsed back to its label list; a computed one is returned as
+    the expression it was before the guard.
+    """
+    if not isinstance(runs_on, str):
+        return runs_on
+    match = PRIVATE_ROUTE.match(runs_on.strip())
+    assert match is not None, f"no private-repository guard in {runs_on!r}"
+    route = match.group("route").strip()
+    literal = re.fullmatch(r"fromJSON\('(\[.*\])'\)", route, re.DOTALL)
+    if literal is not None:
+        return json.loads(literal.group(1))
+    return "${{ " + route + " }}"
+
 
 # Both labels, always. `omnibase-verify` is a runner CLASS; `host-201` is the
 # HOST. A second verify-class runner (omninode-mini-runner-1, arch-arm64) came
@@ -52,15 +80,11 @@ DEPLOY_LABEL = ["self-hosted", "omnibase-deploy"]
 # acceptance criteria and in the authorising operator-consent row, plus the
 # five OMN-18602 moved when it took the follow-up decision OMN-18408 deferred.
 MOVED_JOBS = (
-    ("dev-lane-liveness.yml", "dev-lane-liveness", "dev-lane-liveness"),
-    ("dev-lane-staleness.yml", "dev-lane-staleness", "dev-lane-staleness"),
-    ("chain-canary.yml", "chain-canary", "Chain Canary (dev lane)"),
+    # Still host-pinned, knowingly (OMN-19894 residual): its AWS OIDC role trust
+    # is scoped to the dev branch, so no feature-branch run can prove it off
+    # this host, and the bastion's reachability from the other lab hosts is
+    # unmeasured. It moves when both are settled.
     ("msk-bastion-canary.yml", "bastion-canary", "MSK bastion routing canary"),
-    (
-        "runtime-rebuild-trigger.yml",
-        "verify-lab-overlay-converged",
-        "Verify the k3s onex-lab overlay applied the merged sha",
-    ),
     # --- OMN-18602 -------------------------------------------------------
     # The remainder OMN-18408 left on the deploy label. Every one of them is a
     # read-only probe: none writes to the lane, and none needs the private
@@ -84,33 +108,12 @@ MOVED_JOBS = (
         "verify-onex-api-delivered",
         "Verify the dev lane runs onex-api at this commit",
     ),
-    ("baselines-scheduler.yml", "baselines-compute", "Baselines Batch Compute"),
-    ("dlq-depth-monitor.yml", "dlq-depth-monitor", "DLQ Depth Monitor (read-only)"),
 )
 
-# Jobs that were BORN on the verify label rather than moved onto it. Kept in a
-# separate tuple on purpose: MOVED_JOBS above is the record of two specific
-# decisions (OMN-18408 and its OMN-18602 follow-up), and folding a new job into
-# it would quietly rewrite what those decisions covered.
-#
-# The bar for landing here is the same one OMN-18602 settled the label's meaning
-# on: the job READS the .201 lane and never mutates it. `refresh` collects a
-# docker inventory through the socket the runner already mounts and opens a pull
-# request; the only thing it writes is a branch in this repository.
-#
-# It needs the HOST label for the same reason all ten above do, and more sharply:
-# a census collected against the wrong daemon is not an outage, it is a WRONG
-# ANSWER committed to the repository as the documented lane topology. The
-# `omnibase-ci` pool cannot be used for it at all -- 60 of its runners carry no
-# host label (read live from the org runner census on 2026-09-17), so placement
-# there is unpinned by construction.
-NEW_VERIFY_JOBS = (
-    (
-        "lane-census-refresh.yml",
-        "refresh",
-        "Collect the lab census and open a bump PR when it has moved",
-    ),
-)
+# Jobs that were BORN on the host-pinned verify label. OMN-19894 moved every
+# one of them to the overlay (UNPINNED_JOBS below), so none is left; the tuple
+# stays so the moved-set record above keeps its meaning.
+NEW_VERIFY_JOBS: tuple[tuple[str, str, str], ...] = ()
 
 # Every job legally on the label, however it got there.
 VERIFY_JOBS = MOVED_JOBS + NEW_VERIFY_JOBS
@@ -143,12 +146,117 @@ def _jobs(workflow: str) -> dict[str, Any]:
     return jobs
 
 
+# OMN-19894 (operator rulings 2026-09-28T01:58:06Z and 01:58:17Z: a check must
+# not rely on one machine). These jobs left the host label. They run on the
+# overlay's runner pool and grade the first lane of the overlay's ordered list
+# that answers; where a job must sit beside the lane's docker daemon, the
+# runner labels are that lane's overlay entry, never a literal in the workflow.
+POOL_RUNS_ON = "${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}"
+LANE_SIDE_RUNS_ON = "${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}"
+UNPINNED_JOBS = (
+    ("chain-canary.yml", "chain-canary", POOL_RUNS_ON),
+    ("chain-canary-c11-negative-paths.yml", "c11-negative-paths", POOL_RUNS_ON),
+    ("chain-canary-c12-provider-catalogue.yml", "resolve-lane", POOL_RUNS_ON),
+    (
+        "chain-canary-c12-provider-catalogue.yml",
+        "c12-provider-catalogue",
+        LANE_SIDE_RUNS_ON,
+    ),
+    ("chain-canary-c16-receipt-identity.yml", "c16-receipt-identity", POOL_RUNS_ON),
+    ("chain-canary-c28-consumer-flow.yml", "resolve-lane", POOL_RUNS_ON),
+    ("chain-canary-c28-consumer-flow.yml", "c28-consumer-flow", LANE_SIDE_RUNS_ON),
+    ("baselines-scheduler.yml", "baselines-compute", POOL_RUNS_ON),
+    ("dlq-depth-monitor.yml", "dlq-depth-monitor", POOL_RUNS_ON),
+    ("r1-front-door-probe.yml", "r1-front-door-probe", POOL_RUNS_ON),
+    ("dev-lane-liveness.yml", "resolve-lane", POOL_RUNS_ON),
+    ("dev-lane-liveness.yml", "dev-lane-liveness", LANE_SIDE_RUNS_ON),
+    ("dev-lane-staleness.yml", "resolve-lane", POOL_RUNS_ON),
+    ("dev-lane-staleness.yml", "dev-lane-staleness", LANE_SIDE_RUNS_ON),
+    ("provider-rung-canary.yml", "resolve-lane", POOL_RUNS_ON),
+    ("provider-rung-canary.yml", "provider-rung-canary", LANE_SIDE_RUNS_ON),
+    (
+        "lane-census-refresh.yml",
+        "refresh",
+        "${{ fromJSON(vars.LANE_CENSUS_RUNS_ON_JSON) }}",
+    ),
+)
+
+
+@pytest.mark.parametrize(("workflow", "job_key", "runs_on"), UNPINNED_JOBS)
+def test_unpinned_job_runs_on_the_overlay_not_a_host(
+    workflow: str, job_key: str, runs_on: str
+) -> None:
+    actual = " ".join(str(_jobs(workflow)[job_key]["runs-on"]).split())
+    if workflow.startswith("chain-canary"):
+        # OMN-26940: the five canaries take the lab route only for a private caller.
+        inner = runs_on.removeprefix("${{ ").removesuffix(" }}")
+        runs_on = (
+            "${{ github.event.repository.private && ( "
+            + inner
+            + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
+        )
+    assert actual == runs_on
+    assert HOST_LABEL not in (WORKFLOWS / workflow).read_text(encoding="utf-8")
+
+
+#: OMN-19507 AC2: the two per-merge convergence jobs run where the deploy-agent
+#: route sends the merge. Their ``runs-on`` is this expression, fed by the
+#: trigger job's ``verify_runs_on`` output, which
+#: ``scripts/ci/deploy_lane_verify_route.py`` resolves from
+#: ``config/deploy_lane_routing.yaml``.
+ROUTED_RUNS_ON = "${{ fromJSON(needs.trigger-rebuild.outputs.verify_runs_on) }}"
+
+#: The onex-api verify job takes its private route from an overlay variable, because
+#: the public repository carries no lab host label (OMN-26943, OMN-20923). The overlay
+#: value is VERIFY_LABEL; the workflow only names the variable.
+OVERLAY_RUNS_ON = "${{ fromJSON(vars.OMNI_ONEX_API_VERIFY_RUNS_ON_JSON) }}"
+OVERLAY_JOBS = frozenset(
+    {("onex-api-lab-delivery-reusable.yml", "verify-onex-api-delivered")}
+)
+ROUTED_JOBS = frozenset(
+    {
+        ("runtime-rebuild-trigger.yml", "verify-lane-converged"),
+        ("runtime-rebuild-trigger-reusable.yml", "verify-sibling-converged"),
+    }
+)
+
+
+def _routed_labels(requester: str = "gha/omnibase_infra/pr-1") -> Any:
+    """What a routed job's ``runs-on`` resolves to for `requester` under the
+    COMMITTED table.
+
+    Every requester but omnimarket still resolves to dev-201/host-201 -- the
+    literal the two jobs carried before OMN-19507 -- so that stays the default
+    here. Task B8 (OMN-19510) landed the real omnimarket -> dev-202 route,
+    moving that one caller's own resolution to its host-scoped runner; see
+    ``test_the_reusable_verify_job_moves_with_omnimarkets_own_route`` below and
+    the full pin in tests/ci/test_deploy_lane_verify_route_omn19507.py.
+    """
+    from scripts.ci.deploy_lane_verify_route import job_outputs, load_table, resolve
+
+    return json.loads(
+        job_outputs(resolve(load_table(), runtime_lane="dev", requested_by=requester))[
+            "verify_runs_on"
+        ]
+    )
+
+
 def _runs_on(workflow: str, job_key: str) -> Any:
     jobs = _jobs(workflow)
     assert job_key in jobs, f"{workflow} has no job {job_key!r} (jobs: {sorted(jobs)})"
     job = jobs[job_key]
     assert "runs-on" in job, f"{workflow}:{job_key} declares no runs-on"
-    return job["runs-on"]
+    if (workflow, job_key) in ROUTED_JOBS:
+        assert private_route(job["runs-on"]) == ROUTED_RUNS_ON, (
+            workflow,
+            job_key,
+            job["runs-on"],
+        )
+        return _routed_labels()
+    if (workflow, job_key) in OVERLAY_JOBS:
+        assert private_route(job["runs-on"]) == OVERLAY_RUNS_ON, job["runs-on"]
+        return VERIFY_LABEL
+    return private_route(job["runs-on"])
 
 
 @pytest.mark.parametrize(("workflow", "job_key", "job_name"), VERIFY_JOBS)
@@ -157,6 +265,27 @@ def test_moved_job_runs_on_the_verify_label(
 ) -> None:
     assert _runs_on(workflow, job_key) == VERIFY_LABEL
     assert _jobs(workflow)[job_key].get("name") == job_name
+
+
+def test_the_reusable_verify_job_moves_with_omnimarkets_own_route() -> None:
+    """Omnimarket's verify runner follows the routed instance's availability."""
+    from scripts.ci.deploy_lane_verify_route import load_table
+
+    table = load_table()
+    routed = next(
+        row["instance"]
+        for row in table["routes"]
+        if row["requester_repository"] == "omnimarket"
+    )
+    available = table["instances"][routed].get("available", True)
+    expected = routed if available else table["default_instance"]
+    assert ("runtime-rebuild-trigger-reusable.yml", "verify-sibling-converged") in (
+        ROUTED_JOBS
+    )
+    assert (
+        _routed_labels("gha/omnimarket/pr-1")
+        == (table["instances"][expected]["verify"]["runner_labels"])
+    )
 
 
 @pytest.mark.parametrize(("workflow", "job_key"), STAYED_JOBS)
@@ -187,7 +316,14 @@ def test_no_other_job_in_the_repo_uses_the_verify_label() -> None:
         if not isinstance(jobs, dict):
             continue
         for job_key, job in jobs.items():
-            if isinstance(job, dict) and job.get("runs-on") == VERIFY_LABEL:
+            if not isinstance(job, dict):
+                continue
+            runs_on = job.get("runs-on")
+            if isinstance(runs_on, str) and PRIVATE_ROUTE.match(runs_on.strip()):
+                runs_on = private_route(runs_on)
+            if runs_on in (VERIFY_LABEL, OVERLAY_RUNS_ON) or (
+                runs_on == ROUTED_RUNS_ON and _routed_labels() == VERIFY_LABEL
+            ):
                 found.add((path.name, job_key))
 
     assert found == {(wf, key) for wf, key, _ in VERIFY_JOBS}
@@ -204,6 +340,13 @@ def test_every_moved_job_is_host_scoped_not_merely_class_scoped() -> None:
     cannot observe the .201 lane at all, which surfaces as a lane outage rather
     than as a routing mistake. That is the reading this test exists to prevent.
     """
+    from scripts.ci.deploy_lane_verify_route import load_table
+
+    for name, spec in load_table()["instances"].items():
+        labels = spec["verify"]["runner_labels"]
+        assert any(label.startswith("host-") for label in labels), (
+            f"routed instance {name} is scoped to the verify CLASS but not to a HOST"
+        )
     for workflow, job_key, _ in VERIFY_JOBS:
         runs_on = _runs_on(workflow, job_key)
         assert HOST_LABEL in runs_on, (

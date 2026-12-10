@@ -200,8 +200,8 @@ class TestSingleSourceRevBundle:
     ) -> None:
         """``sibling_ref`` is a different axis from the bundle revision.
 
-        It names the ref that omnibase_core / omnibase_compat / omnimarket are
-        CLONED at, so it has to be a ref those repos have. Wiring
+        It names the ref used to clone the staged siblings, so it has to
+        exist in those repositories. Wiring
         ``github.sha`` into it — the natural-looking mistake, since every other
         ref in this workflow is that commit — makes the build clone
         omnibase_core at an omnibase_infra SHA and fail outright.
@@ -289,11 +289,10 @@ class TestWorkflowHygiene:
             )
 
     def test_runs_on_the_policy_trusted_runner(self, deliver: dict[Any, Any]) -> None:
-        """config/runner_routing_policy.yaml allowlists hosted runners
-        per-file; this workflow is not on that list, so it must use the
-        trusted-runner variable."""
+        """This is a public repository: the dispatch job reaches no lab service
+        and selects the literal hosted label (OMN-26945)."""
         dispatch = deliver["jobs"]["dispatch-to-staging"]
-        assert "OMNI_TRUSTED_CI_RUNS_ON_JSON" in str(dispatch["runs-on"])
+        assert dispatch["runs-on"] == "ubuntu-latest"
 
     def test_has_no_skip_or_bypass_tokens(self, deliver_text: str) -> None:
         assert "[skip-" not in deliver_text

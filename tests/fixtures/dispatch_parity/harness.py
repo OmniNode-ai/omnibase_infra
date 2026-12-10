@@ -45,12 +45,20 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import copy
+import hashlib
 import importlib.metadata
 import json
+import subprocess
 import sys
+import tomllib
 from collections import defaultdict
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from omnibase_core.enums.enum_execution_shape import EnumMessageCategory as _CoreCat
 from omnibase_core.models.dispatch.model_dispatch_route import ModelDispatchRoute
@@ -73,19 +81,47 @@ from omnibase_infra.runtime.message_dispatch_engine import (
     MessageDispatchEngine,
     _derive_dlq_topic,
 )
+from tests.fixtures.dispatch_parity.topic_refs import (
+    SYNTHETIC_PROBE_TOPICS,
+    decode_topics,
+    encode_topics,
+)
 
 # ---------------------------------------------------------------------------
 # Fixture-header metadata: corpus completeness (design D6) and P0 outcomes (D5/D7).
 # ---------------------------------------------------------------------------
 
+
 #: Distributions that ship an ``onex.nodes`` entry-point group AND are inside the
 #: ``omnibase_infra`` dependency closure, so they MUST be present in the CI venv
 #: (``uv sync``). The parity test FAILS if any of these is missing — a missing
 #: required package silently shrinks the corpus and hides regressions (design D6).
-REQUIRED_ONEX_NODES_PACKAGES: tuple[str, ...] = (
-    "omnibase-core",
-    "omnibase-infra",
-    "onex-change-control",
+def required_onex_nodes_packages(pyproject: Path) -> tuple[str, ...]:
+    """Pin required packages from the declared closure, never the installed venv.
+
+    OCC retirement removes the development dependency under OMN-20074. While it
+    is declared it must still be installed; after retirement core and infra stay
+    mandatory. An absent wheel must never decide which oracle CI selects.
+    """
+    with pyproject.open("rb") as stream:
+        manifest = tomllib.load(stream)
+    dependencies = [
+        *manifest["project"]["dependencies"],
+        *manifest["dependency-groups"]["dev"],
+    ]
+    if any(not isinstance(dependency, str) for dependency in dependencies):
+        raise ValueError("Dispatch parity requires explicit dependency declarations")
+    declared = {
+        canonicalize_name(Requirement(dependency).name) for dependency in dependencies
+    }
+    required: tuple[str, ...] = ("omnibase-core", "omnibase-infra")
+    if "onex-change-control" in declared:
+        required += ("onex-change-control",)
+    return required
+
+
+REQUIRED_ONEX_NODES_PACKAGES = required_onex_nodes_packages(
+    Path(__file__).resolve().parents[3] / "pyproject.toml"
 )
 
 #: Distributions that ship ``onex.nodes`` entry points but are structurally OUTSIDE
@@ -100,6 +136,10 @@ EXPECTED_EXCLUDED_ONEX_NODES_PACKAGES: tuple[str, ...] = (
     "omniclaude",
     "omniintelligence",
     "omnimemory",
+) + (
+    ()
+    if "onex-change-control" in REQUIRED_ONEX_NODES_PACKAGES
+    else ("onex-change-control",)
 )
 
 #: Full set for header reporting.
@@ -124,7 +164,7 @@ P0_OUTCOMES: dict[str, Any] = {
             "multi-handler ambiguity guard (handler_wiring.py:2242-2281), returned "
             "(), and registered ZERO dispatch routes — every inbound message fell "
             "through to NO_DISPATCHER (live-proven on node_rsd_orchestrator: "
-            "synthetic publish to onex.evt.rsd.scores-calculated.v1 offset 19, "
+            "synthetic publish of an rsd scores-calculated event at offset 19, "
             "runtime log 2026-07-02T18:12:20 'No dispatcher found ... routing to DLQ "
             "topic onex.dlq.omnibase-infra.rsd.v1'). Each handler entry now declares "
             "its topic-derived event_type alias (+ message_category), so a route "
@@ -140,7 +180,6 @@ P0_OUTCOMES: dict[str, Any] = {
         "now_routing_orchestrators": [
             "node_rsd_orchestrator",
             "node_routing_orchestrator",
-            "node_merge_sweep_workflow_orchestrator",
             "node_scope_workflow_orchestrator",
             "node_chain_orchestrator",
             "node_registration_orchestrator",
@@ -148,7 +187,6 @@ P0_OUTCOMES: dict[str, Any] = {
         "declared_dlq_topics": {
             "node_rsd_orchestrator": "onex.dlq.omnibase-infra.rsd.v1",
             "node_routing_orchestrator": "onex.dlq.omnibase-infra.router.v1",
-            "node_merge_sweep_workflow_orchestrator": "onex.dlq.omnibase-infra.skill.v1",
             "node_scope_workflow_orchestrator": "onex.dlq.omnibase-infra.skill.v1",
             "node_chain_orchestrator": "onex.dlq.omnibase-infra.omnibase-infra.v1",
             "node_registration_orchestrator": "onex.dlq.omnibase-infra.platform.v1",
@@ -246,7 +284,7 @@ def _derive_message_types(contract: Any, entry: Any) -> set[str] | None:
 
 def _derive_category(contract: Any, entry: Any) -> EnumMessageCategory:
     """Reproduce ``_prepare_handler_wiring``'s ``_early_category`` derivation."""
-    category_str = "event"
+    category_str: str | None = "event"
     if entry.message_category:
         category_str = entry.message_category.strip().lower()
     elif contract.event_bus and contract.event_bus.subscribe_topics:
@@ -553,13 +591,13 @@ async def _run_probes(
     # ---- P2 explicit category edges (synthesized topics) ----
     synthetic_p2 = [
         # unparseable category -> INVALID_MESSAGE, no DLQ
-        ("onex.evt.nomatch", "P2_unparseable_category"),
+        (SYNTHETIC_PROBE_TOPICS["P2_unparseable_category"], "P2_unparseable_category"),
         # projections suffix (unmapped in _SUFFIX_TO_CATEGORY per design) 5-seg
-        ("onex.proj.omnibase-infra.some-projection.v1", "P2_projections_suffix"),
+        (SYNTHETIC_PROBE_TOPICS["P2_projections_suffix"], "P2_projections_suffix"),
         # non-5-segment ONEX-ish topic
         ("weird.events.topic", "P2_non_5_segment"),
         # case variant of an events topic (IGNORECASE parity)
-        ("onex.EVT.omnibase-infra.SOME-THING.v1", "P2_case_variant"),
+        (SYNTHETIC_PROBE_TOPICS["P2_case_variant"], "P2_case_variant"),
     ]
     for topic, family in synthetic_p2:
         alias = derive_event_type_alias_for_topic(topic)
@@ -782,6 +820,48 @@ VOLATILE_HEADER_FIELDS: tuple[str, ...] = (
 )
 
 
+def load_selection_oracle(
+    required_packages: tuple[str, ...] = REQUIRED_ONEX_NODES_PACKAGES,
+) -> dict[str, Any]:
+    """Load the committed oracle for the declared dependency closure.
+
+    The OCC-free inventory shares every dispatcher, route and probe with the
+    legacy oracle: OCC's four contracts register no executable dispatchers.
+    Only its independently captured inventory header differs. Both inventories
+    stay committed so a missing declared OCC install cannot be accepted.
+    """
+    # Imported here, not referenced as a module global: the AC11 probe in
+    # contracts/OMN-20074.yaml execs this function alone from the tracked blob.
+    from tests.fixtures.dispatch_parity.harness import load_snapshot_file
+
+    fixture_dir = Path(__file__).resolve().parent
+    snapshot = load_snapshot_file(fixture_dir / "selection-oracle-v2.json")
+    if "onex-change-control" not in required_packages:
+        with (fixture_dir / "selection-oracle-no-occ-v2.header.json").open() as stream:
+            snapshot["header"].update(json.load(stream))
+    return snapshot
+
+
+def load_snapshot_file(path: Path | str) -> dict[str, Any]:
+    """Read a snapshot written by :func:`write_snapshot`, resolving topic references.
+
+    The committed oracle carries no topic literal (OMN-22002): each topic is a
+    ``${topic:<ref>}`` token that resolves from the live contract corpus here.
+    """
+    contracts = _corpus_from_discovery()[0]
+    snapshot: dict[str, Any] = json.loads(
+        decode_topics(Path(path).read_text(encoding="utf-8"), contracts)
+    )
+    return snapshot
+
+
+def write_snapshot(snapshot: dict[str, Any], path: Path | str) -> None:
+    """Write ``snapshot`` with every topic replaced by its contract reference."""
+    contracts = _corpus_from_discovery()[0]
+    text = json.dumps(snapshot, indent=2, sort_keys=True) + "\n"
+    Path(path).write_text(encode_topics(text, contracts), encoding="utf-8")
+
+
 def strip_volatile_header_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Pop the volatile header fields from ``snapshot`` in place and return it.
 
@@ -794,6 +874,203 @@ def strip_volatile_header_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
         for field in VOLATILE_HEADER_FIELDS:
             header.pop(field, None)
     return snapshot
+
+
+# ---------------------------------------------------------------------------
+# Committed-fixture maintenance (OMN-22580): one command refreshes every file
+# that records the corpus, so a pull request that adds a node edits no count.
+# ---------------------------------------------------------------------------
+
+FIXTURE_DIR = Path(__file__).resolve().parent
+ORACLE_PATH = FIXTURE_DIR / "selection-oracle-v2.json"
+NO_OCC_HEADER_PATH = FIXTURE_DIR / "selection-oracle-no-occ-v2.header.json"
+READBACK_PATH = (
+    FIXTURE_DIR.parents[1]
+    / "ci"
+    / "fixtures"
+    / "dispatch_parity_readback_omn20074.json"
+)
+
+#: The header keys that differ between the two dependency closures; the OCC-free
+#: header file carries exactly these, the oracle carries the whole header.
+NO_OCC_HEADER_KEYS: tuple[str, ...] = (
+    "corpus",
+    "exclusions",
+    "expected_excluded_onex_nodes_packages",
+    "generated_at_utc",
+    "installed_package_versions",
+    "required_onex_nodes_packages",
+)
+
+REFRESH_COMMAND = (
+    "uv run python -m tests.fixtures.dispatch_parity.harness --refresh-fixtures"
+)
+
+_OCC_PACKAGE = "onex-change-control"
+
+
+def snapshot_digest(snapshot: dict[str, Any]) -> str:
+    """SHA-256 of ``snapshot`` without its volatile header fields.
+
+    The recorded readback pins this digest; the live-contact test recomputes it.
+    """
+    stripped = strip_volatile_header_fields(copy.deepcopy(snapshot))
+    return hashlib.sha256(json.dumps(stripped, sort_keys=True).encode()).hexdigest()
+
+
+def _closure_name(required_packages: tuple[str, ...]) -> str:
+    return "legacy" if _OCC_PACKAGE in required_packages else "retired"
+
+
+def _load_committed(
+    required_packages: tuple[str, ...],
+    oracle_path: Path,
+    no_occ_header_path: Path,
+) -> dict[str, Any]:
+    snapshot = load_snapshot_file(oracle_path)
+    if _OCC_PACKAGE not in required_packages:
+        with no_occ_header_path.open() as stream:
+            snapshot["header"].update(json.load(stream))
+    return snapshot
+
+
+def fixture_problems(
+    live: dict[str, Any],
+    *,
+    required_packages: tuple[str, ...] = REQUIRED_ONEX_NODES_PACKAGES,
+    oracle_path: Path = ORACLE_PATH,
+    no_occ_header_path: Path = NO_OCC_HEADER_PATH,
+    readback_path: Path = READBACK_PATH,
+) -> dict[str, list[str]]:
+    """Compare the committed fixtures with the live snapshot, per file group.
+
+    Keys are ``oracle`` (the oracle and its OCC-free header) and ``readback``.
+    An empty dict means every committed fixture matches the live engine, ignoring
+    only the volatile header fields.
+    """
+    problems: dict[str, list[str]] = {}
+    committed = strip_volatile_header_fields(
+        _load_committed(required_packages, oracle_path, no_occ_header_path)
+    )
+    live_stripped = strip_volatile_header_fields(copy.deepcopy(live))
+    if json.dumps(committed, sort_keys=True) != json.dumps(
+        live_stripped, sort_keys=True
+    ):
+        differing = [
+            key
+            for key in sorted(set(committed) | set(live_stripped))
+            if key != "header"
+            and json.dumps(committed.get(key), sort_keys=True)
+            != json.dumps(live_stripped.get(key), sort_keys=True)
+        ]
+        committed_header = committed.get("header", {})
+        live_header = live_stripped.get("header", {})
+        differing += [
+            f"header.{key}"
+            for key in sorted(set(committed_header) | set(live_header))
+            if json.dumps(committed_header.get(key), sort_keys=True)
+            != json.dumps(live_header.get(key), sort_keys=True)
+        ]
+        problems["oracle"] = [
+            "the committed selection oracle differs from the live engine in: "
+            + ", ".join(differing)
+        ]
+    recording = json.loads(readback_path.read_text())[_closure_name(required_packages)]
+    readback_problems: list[str] = []
+    if recording["corpus"] != live["header"]["corpus"]:
+        readback_problems.append(
+            "the recorded readback corpus differs from the live corpus"
+        )
+    if recording["snapshot_sha256"] != snapshot_digest(live):
+        readback_problems.append(
+            "the recorded readback digest differs from the live digest"
+        )
+    if readback_problems:
+        problems["readback"] = readback_problems
+    return problems
+
+
+def format_stale_report(problems: dict[str, list[str]]) -> str:
+    """The failure text of the staleness check; it names the one refresh command."""
+    lines = [
+        f"::error::[{group}] {message}"
+        for group, messages in sorted(problems.items())
+        for message in messages
+    ]
+    lines.append(
+        "::error::The committed dispatch-parity fixtures are STALE vs the live "
+        f"engine. Refresh them all together with: {REFRESH_COMMAND} "
+        "(it rewrites the oracle, the OCC-free header and the recorded readback; "
+        "never edit a count by hand, and never regenerate the oracle alone with --out)."
+    )
+    return "\n".join(lines)
+
+
+def _head_sha() -> str | None:
+    try:
+        done = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=FIXTURE_DIR,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() or None
+
+
+def refresh_fixtures(
+    live: dict[str, Any],
+    *,
+    required_packages: tuple[str, ...] = REQUIRED_ONEX_NODES_PACKAGES,
+    oracle_path: Path = ORACLE_PATH,
+    no_occ_header_path: Path = NO_OCC_HEADER_PATH,
+    readback_path: Path = READBACK_PATH,
+) -> list[Path]:
+    """Rewrite the committed fixtures that no longer match ``live``; return them.
+
+    Writes nothing when everything matches, so a refresh on an unchanged corpus
+    leaves the tree clean. Refuses outside the OCC-free closure: the committed
+    header file and the ``retired`` readback describe that closure only.
+    """
+    if _OCC_PACKAGE in required_packages:
+        raise ValueError(
+            "refresh runs in the OCC-free closure only; "
+            f"{_OCC_PACKAGE} is still a declared dependency"
+        )
+    problems = fixture_problems(
+        live,
+        required_packages=required_packages,
+        oracle_path=oracle_path,
+        no_occ_header_path=no_occ_header_path,
+        readback_path=readback_path,
+    )
+    written: list[Path] = []
+    header = live["header"]
+    if "oracle" in problems:
+        write_snapshot(live, oracle_path)
+        no_occ = {key: header[key] for key in NO_OCC_HEADER_KEYS}
+        no_occ_header_path.write_text(
+            json.dumps(no_occ, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        written += [oracle_path, no_occ_header_path]
+    if "readback" in problems:
+        readback = json.loads(readback_path.read_text())
+        readback["retired"] = {
+            "captured_utc": datetime.now(UTC).isoformat(),
+            "corpus": dict(sorted(header["corpus"].items())),
+            "snapshot_sha256": snapshot_digest(live),
+        }
+        head = _head_sha()
+        if head is not None:
+            readback["_provenance"]["retired_product_sha"] = head
+        readback_path.write_text(
+            json.dumps(readback, indent=2) + "\n", encoding="utf-8"
+        )
+        written.append(readback_path)
+    return written
 
 
 def build_snapshot() -> dict[str, Any]:
@@ -919,7 +1196,28 @@ def _write_json(obj: dict[str, Any], path: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", required=True, help="Fixture JSON output path")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--out",
+        help=(
+            "Write the raw live snapshot to this path. Does not touch the OCC-free "
+            "header or the recorded readback; use --refresh-fixtures to update the "
+            "committed fixtures."
+        ),
+    )
+    mode.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit 1 when a committed fixture is stale against the live engine.",
+    )
+    mode.add_argument(
+        "--refresh-fixtures",
+        action="store_true",
+        help=(
+            "Rewrite the oracle, the OCC-free header and the recorded readback from "
+            "the live corpus; writes nothing when they already match."
+        ),
+    )
     parser.add_argument(
         "--audit-out",
         default=None,
@@ -931,7 +1229,21 @@ def main() -> int:
     args = parser.parse_args()
 
     snapshot = build_snapshot()
-    _write_json(snapshot, args.out)
+    if args.check:
+        problems = fixture_problems(snapshot)
+        if problems:
+            print(format_stale_report(problems), file=sys.stderr)
+            return 1
+        print("Committed fixtures match live engine (ex-volatile-header-fields).")
+        return 0
+    if args.refresh_fixtures:
+        written = refresh_fixtures(snapshot)
+        for path in written:
+            print(f"wrote {path}", file=sys.stderr)
+        if not written:
+            print("committed fixtures already match the live engine", file=sys.stderr)
+        return 0
+    write_snapshot(snapshot, args.out)
     h = snapshot["header"]["corpus"]
     print(
         f"corpus: {h['contracts_discovered']} contracts, "

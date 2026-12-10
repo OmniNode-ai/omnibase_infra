@@ -1,7 +1,8 @@
 {
   "_comment": [
-    "OMN-16999. A RECORDED /v1/models readback per authorized lab endpoint.",
-    "This file is the evidence that pins _AUTHORIZED_BINDINGS to live truth.",
+    "OMN-16999. A RECORDED /v1/models readback per lab endpoint a lane binds.",
+    "This file is the evidence that pins the lab lane overlays to live truth",
+    "(OMN-17099 moved the bindings out of the product into those overlays).",
     "It exists because the .201 served id has now flipped TWICE with nothing in",
     "the repo able to notice: OMN-16419 changed it Qwen3.6-35B-A3B -> qwen3.8 on",
     "2026-08-23 after a reboot, and by 2026-09-05 the endpoint had been redeployed",
@@ -11,7 +12,7 @@
     "",
     "UPDATING THIS FILE IS THE POINT, NOT A CHORE. When an endpoint is",
     "re-deployed, re-probe it and paste the readback here in the same commit that",
-    "changes the binding table. Never edit the binding table alone: the paired",
+    "changes the lane overlay. Never edit the lane overlay alone: the paired",
     "test asserts the two agree, so an unaccompanied edit fails CI instead of",
     "shipping a rung that 404s on its first call.",
     "",
@@ -35,17 +36,49 @@
       "revalidation_note": "OMN-18626. THE THIRD FLIP, and the second one to leave the local tier dark. The operator swapped the served model on 2026-09-17 at about 15:24Z, roughly four hours after OMN-18570 recorded the readback this entry replaces. /v1/models now returns exactly one id, Qwen3.8-27B, rooted at the NVFP4 weight set that OMN-18570 found staged on disk and loaded by nothing. The flip was found by a real delegation, not by this file: run 95df150b-21cc-4b0e-afc6-9e25fbeb3735 at 19:52Z had its local rung refused with HTTP 404 'The model `Qwen3.6-35B-A3B` does not exist.' and climbed to a metered cheap_cloud rung. That is the cost of this record going stale — a recorded readback cannot notice that the thing it recorded has moved, so the binding table it pins stays confidently wrong until something calls the endpoint for real."
     },
     {
-      "endpoint": "http://192.168.86.200:8101/v1/models",
-      "probed_at": "2026-09-05T23:12:00Z",
-      "command": "curl -sS -m 10 -w '\\nhttp=%{http_code} t=%{time_total}\\n' http://192.168.86.200:8101/v1/models",
-      "http_status": 0,
-      "reachable": false,
-      "served_model_ids": [],
-      "curl_exit": 7,
-      "curl_error": "Failed to connect to 192.168.86.200 port 8101 after 11 ms: Couldn't connect to server",
-      "control": "http=000 is indistinguishable from a probe that never ran, so it carries its own controls (CLAUDE.md rule 16): ping 192.168.86.200 = 2/2 packets received, 0.0% loss, 0.189ms avg; TCP 22 OPEN while TCP 8101 and 8000 are CLOSED; `ssh jonah@192.168.86.200 hostname` returns Stickybeatz-Studio.local, i.e. .200 is the workstation itself, and `ps aux | grep -i 'ds4|llama|vllm|sglang'` returns no rows there. The host is healthy; the model server is not running. Nothing was restarted (read-only scope).",
-      "declared_served_model_id": "deepseek-v4-flash",
-      "declared_note": "Recorded from the OMN-16833 2026-08-28 readback. Retained so the rung is restored by flipping `serving`, not by reconstructing the binding. It is NOT treated as a live readback by the paired test."
+      "endpoint": "http://192.168.86.202:8000/v1/models",
+      "probed_at": "2026-10-01T04:20:12Z",
+      "command": "docker exec omninode-runtime-effects python -c \"urllib.request.urlopen('http://192.168.86.202:8000/v1/models', timeout=5)\" (run on 192.168.86.201, dev lane compose project omnibase-infra, so the reachability recorded is the runtime's own)",
+      "http_status": 200,
+      "reachable": true,
+      "served_model_ids": [
+        "Qwen3.8-27B"
+      ],
+      "owned_by": "llamacpp",
+      "max_model_len": 65536,
+      "max_model_len_source": "llama.cpp reports the per-slot context as data[].meta.n_ctx rather than max_model_len; the value is that field",
+      "control": "Negative control in the same process with the same call: http://192.168.86.202:8001/v1/models raised URLError Errno 111 Connection refused in 0.001s, so the http=200 in 0.01s on :8000 is that port answering. Keyless per RULING ledger 5474 (no Authorization header sent).",
+      "revalidation_note": "OMN-19187. omnipc2, the second RTX 4090 host, serving the same Qwen3.8-27B weights as .201 under llama.cpp. Recorded so a lab lane overlay may bind it (OMN-17099); binding it is a lane-overlay change, not a product change. OMN-20240 (2026-10-01): re-probed after the operator-consented restart of llamacpp-gpu0 with -c 65536 (ledger OPERATOR-CONSENT 2026-10-01T03:51:07Z lane=model-servers-0c2f); data[].meta.n_ctx and /props default_generation_settings.n_ctx both read 65536 with 4 slots. With --kv-unified that value is one KV pool shared by the 4 slots, as the 32768 it replaces was."
+    },
+    {
+      "endpoint": "http://192.168.86.201:8002/v1/models",
+      "probed_at": "2026-09-27T11:40:52Z",
+      "command": "curl -sS -m 10 -w '\\nhttp=%{http_code} t=%{time_total}\\n' http://192.168.86.201:8002/v1/models",
+      "http_status": 200,
+      "reachable": true,
+      "served_model_ids": [
+        "text-embedding-qwen3"
+      ],
+      "owned_by": "vllm",
+      "root": "/data/inference/hf-cache/qwen3-embedding-0.6b",
+      "max_model_len": 8192,
+      "control": "Negative control in the same session with the same curl invocation: http://192.168.86.201:8003/v1/models returns curl exit 7, http=000 in 0.069s. So the http=200 in 0.016s on :8002 is that port answering, not a proxy answering everything. Separately, http://192.168.86.201:8002/v1/chat/completions returns http=404 (this endpoint is embedding-only) while a POST to http://192.168.86.201:8002/v1/embeddings returns real 1024-dimensional vectors, which is why the dev overlay binds the /v1/embeddings path rather than /v1/chat/completions.",
+      "revalidation_note": "OMN-17099. The endpoint has been live and reachable the whole time (matches the OMN-16442 base-contract note verbatim: same owned_by, same root, same max_model_len); the gap was that no lane overlay ever bound it, so every render shipped endpoint_url: null regardless. This entry is what lets the dev lane bind it for the first time."
+    },
+    {
+      "endpoint": "http://192.168.86.200:8130/v1/models",
+      "probed_at": "2026-10-09T00:04:45Z",
+      "command": "docker exec omninode-runtime-effects curl -sS -m 10 -w '\\nhttp=%{http_code} t=%{time_total}\\n' http://192.168.86.200:8130/v1/models (run on 192.168.86.201, dev lane compose project omnibase-infra, so the reachability recorded is the runtime's own)",
+      "http_status": 200,
+      "reachable": true,
+      "served_model_ids": [
+        "Qwen3.8-27B"
+      ],
+      "owned_by": "llamacpp",
+      "max_model_len": 262144,
+      "max_model_len_source": "llama.cpp reports the context as data[].meta.n_ctx rather than max_model_len; the value is that field (n_ctx 262144, n_ctx_train 262144). The server runs --parallel 4 --kv-unified -c 262144, so the 262144 tokens are one pool shared by the four slots, not 262144 per slot.",
+      "control": "Negative control in the same container with the same curl: http://192.168.86.200:8131/v1/models returned curl exit 7, http=000 in 0.003s (could not connect), so the http=200 in 0.006s on :8130 is that port answering. Keyless (no Authorization header sent).",
+      "revalidation_note": "OMN-20422. The served model changed: the .200 Mac Studio server now serves Qwen3.8-27B (Q8_0 GGUF Qwen3.8-27B-MTP-Q8_0.gguf from Jackrong/Qwen3.8-27B-MTP-GGUF revision 422451108d80, sha256 ab48c2f5edbdc7068f9f30e886b4964324b5f716aaf07f7af3887f14a377c3f1, meta.ftype Q8_0, n_params 27320697856) under the alias Qwen3.8-27B, the id .201 and .202 serve, supervised by the user LaunchAgent ai.omninode.planner-studio, replacing Qwen3.6-35B-A3B (RULING 2026-10-08T23:48:01Z). Qwen3.6-35B-A3B replaced gpt-oss-120b on 2026-10-08 under OMN-17427. First recorded 2026-09-30T15:31:26Z for gpt-oss-120b under OMN-19432."
     }
   ]
 }

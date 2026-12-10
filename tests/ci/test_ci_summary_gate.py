@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 import yaml
@@ -23,6 +23,7 @@ import yaml
 from scripts.ci.ci_summary_gate import (
     ACTOR_CONDITIONAL_CONTEXTS,
     CANCELLED_SUPERSESSION_GRACE_S,
+    DEV_BASE_ONLY_CONTEXTS,
     DOCS_ONLY_MARKER_JOB,
     DOCS_ONLY_SKIPPABLE_GATE_JOBS,
     EXIT_FAILURE,
@@ -53,6 +54,8 @@ from scripts.ci.ci_summary_gate import (
     latest_check_run_by_name,
     latest_check_run_rows,
     resolve_check_run_event,
+    scoped_to_base,
+    strict_gates_for_event,
     validate_sweep_exclusions,
 )
 
@@ -75,8 +78,8 @@ def _sweep_waiver(name: str) -> dict[str, SweepExclusion]:
     """A well-formed, unexpired synthetic sweep exclusion for ``name``.
 
     Used by the falsification controls below to isolate ONE layer at a time.
-    Never a fixture for production behaviour: EXTERNAL_SWEEP_EXCLUSIONS ships
-    empty, and TestExternalSweepExclusions pins that.
+    Never a fixture for production behaviour: TestExternalSweepExclusions pins
+    the shipped registry separately.
     """
 
     today = datetime.now(UTC).date()
@@ -94,6 +97,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 DEPLOY_AGENT_GATE = "Deploy Agent Tests (OMN-15378) / deploy-agent-tests"
 APPLICATION_DB_GATE = "Application Database Domain Enforcement (OMN-15361)"
+CASCADE_REPORT_JOB = "CI cascade reason-graph (report-only)"
 
 # Real, unedited `commits/{sha}/check-runs` rows captured from the 16 dev PRs
 # merged 2026-07-29T23:04Z → 2026-07-30T14:54Z, filtered to merge-time state.
@@ -146,7 +150,7 @@ def _observable_job_names(workflow: dict[str, Any]) -> tuple[set[str], set[str]]
     30506617326: a plain job reports its display name (falling back to its job
     id); a reusable-workflow caller that EXECUTES reports only
     ``"<caller display name> / <inner job name>"`` rows and never a row under
-    its own job id (``occ-preflight / eligibility``, not ``occ-preflight``) — a
+    its own job id (``merge-hold-gate / evaluate``, not ``merge-hold-gate``) — a
     bare caller row appears only when the caller itself skipped (``zone-filter``,
     ``Runtime Boot Smoke (compose)``). Inner jobs of a REMOTE reusable cannot be
     resolved from this repo, so those callers are returned as prefixes.
@@ -190,6 +194,143 @@ def _all_gates(conclusion: str = "success") -> list[dict[str, object]]:
     return [_job(g, conclusion) for g in (*STRICT_GATE_JOBS, *SKIPPABLE_GATE_JOBS)]
 
 
+class TestRunningRowsHoldTheVerdictOmn20066:
+    """In-run rows without a verdict must hold CI Summary at PENDING."""
+
+    @pytest.mark.parametrize("status", ["queued", "in_progress", "waiting", "pending"])
+    def test_running_unregistered_job_cannot_conclude_success(
+        self, status: str
+    ) -> None:
+        """Every running status holds an otherwise passing snapshot."""
+        jobs = _all_gates() + [_job("Some New Job", None, status=status)]
+        code, report = evaluate(jobs, run_attempt=1)
+        assert code == EXIT_PENDING, report
+        assert (
+            "  default-deny sweep rows still running (PENDING, re-polled): Some New Job"
+            in report
+        )
+
+    @pytest.mark.parametrize("status", ["queued", "in_progress", "waiting", "pending"])
+    def test_merge_group_running_unregistered_job_holds_pending(
+        self, status: str
+    ) -> None:
+        """Merge-group gates also wait for unregistered in-run rows."""
+        strict_gates = strict_gates_for_event("merge_group")
+        jobs = [_job(g, "success") for g in (*strict_gates, *SKIPPABLE_GATE_JOBS)]
+        jobs.append(_job("Some New Job", None, status=status))
+        code, report = evaluate(jobs, run_attempt=1, strict_gates=strict_gates)
+        assert code == EXIT_PENDING, report
+        assert "Some New Job" in report
+
+    def test_running_job_then_completed_success_concludes_success(self) -> None:
+        """A successful completion clears the running row's pending verdict."""
+        jobs = _all_gates() + [_job("Some New Job", None, status="in_progress")]
+        jobs[-1] = _job("Some New Job", "success")
+        code, report = evaluate(jobs, run_attempt=1)
+        assert code == EXIT_SUCCESS, report
+        assert "default-deny sweep rows still running" not in report
+
+    def test_running_job_then_completed_failure_fails(self) -> None:
+        """A failed completion remains a default-deny sweep failure."""
+        jobs = _all_gates() + [_job("Some New Job", None, status="in_progress")]
+        jobs[-1] = _job("Some New Job", "failure")
+        code, report = evaluate(jobs, run_attempt=1)
+        assert code == EXIT_FAILURE, report
+        assert "default-deny sweep failures: Some New Job" in report
+        assert "default-deny sweep rows still running" not in report
+
+    def test_failure_wins_over_a_running_row(self) -> None:
+        """A completed failure takes precedence over an undecided row."""
+        jobs = _all_gates() + [
+            _job("Failed New Job", "failure"),
+            _job("Some New Job", None, status="in_progress"),
+        ]
+        code, report = evaluate(jobs, run_attempt=1)
+        assert code == EXIT_FAILURE, report
+        assert "default-deny sweep failures: Failed New Job" in report
+
+    @pytest.mark.parametrize(
+        "name", ["Test-Failure Ratchet Gate", "zone-filter / detect", "CI Summary"]
+    )
+    def test_allowlisted_running_rows_do_not_hold(self, name: str) -> None:
+        """Advisory rows, reusable prefixes and the poller itself stay exempt."""
+        jobs = _all_gates() + [_job(name, None, status="in_progress")]
+        code, report = evaluate(jobs, run_attempt=1)
+        assert code == EXIT_SUCCESS, report
+
+    def test_only_ci_cascade_reason_graph_needs_ci_summary(self) -> None:
+        """Every job waiting on CI Summary must be allowlisted.
+
+        The poller now waits for every non-allowlisted row, so a job that waits
+        on CI Summary without an allowlist entry would deadlock the poller
+        until its deadline.
+        """
+        workflow = _load_workflow(CI_WORKFLOW)
+        for job_id, job in workflow["jobs"].items():
+            needs = job.get("needs", [])
+            if isinstance(needs, str):
+                needs = [needs]
+            if "ci-summary" in needs:
+                display_name = job.get("name") or job_id
+                assert display_name in SOFT_ALLOWLIST, display_name
+
+
+class TestDelegationSeamGateOmn20183:
+    def test_seam_is_strict_and_success_passes(self) -> None:
+        assert "delegation-seam-gate" in STRICT_GATE_JOBS
+        assert "delegation-seam-gate" not in SOFT_ALLOWLIST
+        code, report = evaluate(_all_gates("success"))
+        assert code == EXIT_SUCCESS, report
+
+    @pytest.mark.parametrize(
+        "conclusion", ["failure", "skipped", "cancelled", "timed_out"]
+    )
+    def test_seam_non_success_fails(self, conclusion: str) -> None:
+        jobs = [j for j in _all_gates() if j["name"] != "delegation-seam-gate"]
+        code, report = evaluate(jobs + [_job("delegation-seam-gate", conclusion)])
+        assert code == EXIT_FAILURE
+        assert "delegation-seam-gate" in report
+
+    def test_absent_seam_is_pending(self) -> None:
+        jobs = [j for j in _all_gates() if j["name"] != "delegation-seam-gate"]
+        code, report = evaluate(jobs)
+        assert code == EXIT_PENDING
+        assert "delegation-seam-gate" in report
+
+    def test_seam_runs_unconditionally_in_main_ci(self) -> None:
+        workflow = _load_workflow(CI_WORKFLOW)
+        job = workflow["jobs"]["delegation-seam-gate"]
+        assert job["name"] == "delegation-seam-gate"
+        assert "if" not in job
+        assert "needs" not in job
+        assert job["runs-on"] == workflow["jobs"]["subscribe-wiring-health"]["runs-on"]
+        assert job["env"] == {
+            "ONEX_EVENT_BUS_TYPE": "inmemory",
+            "LLM_ENDPOINT_CIDR_ALLOWLIST": "10.0.0.0/8",
+        }
+        assert all("if" not in step for step in job["steps"])
+        assert any(
+            "uv run pytest tests/integration/runtime/test_s8_delegation_fsm_seam.py"
+            in step.get("run", "")
+            for step in job["steps"]
+        )
+        assert not (CI_WORKFLOW.parent / "delegation-seam-gate.yml").exists()
+        # Preserve the immediate poller; completeness is enforced by the strict tuple.
+        assert "needs" not in workflow["jobs"]["ci-summary"]
+
+    def test_stale_check_is_part_of_existing_validator_job(self) -> None:
+        job = _load_workflow(CI_WORKFLOW)["jobs"]["onex-validation"]
+        steps = [
+            step
+            for step in job["steps"]
+            if "scripts/validate.py unused_exemptions" in step.get("run", "")
+        ]
+        assert len(steps) == 1
+        assert "if" not in steps[0]
+        assert "continue-on-error" not in steps[0]
+        assert job["name"] in STRICT_GATE_JOBS
+
+
 class TestCiSummaryGate:
     def test_all_gates_success_is_success(self) -> None:
         code, _ = evaluate(_all_gates("success") + [_job("Detect Changes", "success")])
@@ -217,6 +358,32 @@ class TestCiSummaryGate:
         code, report = evaluate(jobs)
         assert code == EXIT_FAILURE
         assert STRICT_GATE_JOBS[1] in report
+
+    def test_lint_failure_alone_fails_ci_summary(self) -> None:
+        """OMN-22545: the test matrix no longer waits for Lint, so CI Summary is
+        the only thing that holds a merge when Lint is red.
+
+        Every strict and skippable gate is green, the test matrix is green, and
+        only Lint concludes ``failure``: the verdict must be FAILURE and the
+        report must name Lint. With Lint green again the same snapshot passes,
+        so the failure is Lint's and nothing else's.
+        """
+        # The snapshot below is the real outcome of a red Lint only if the test
+        # matrix does not wait for it: a matrix still behind Lint would be
+        # skipped, and a merge-base workflow shows exactly that.
+        jobs = _load_workflow(CI_WORKFLOW)["jobs"]
+        for name in ("detect-changes", "test-parallel"):
+            needs = jobs[name].get("needs", [])
+            needs = [needs] if isinstance(needs, str) else needs
+            assert "lint" not in needs, f"{name} still waits for lint: {needs!r}"
+        green = _all_gates("success") + [_job("Detect Changes", "success")]
+        code, _ = evaluate(green)
+        assert code == EXIT_SUCCESS
+        red = [_job("Lint", "failure") if j["name"] == "Lint" else j for j in green]
+        assert any(j["name"] == "Lint" and j["conclusion"] == "failure" for j in red)
+        code, report = evaluate(red)
+        assert code == EXIT_FAILURE
+        assert "Lint" in report
 
     def test_strict_gate_cancelled_is_failure(self) -> None:
         jobs = _all_gates("success")
@@ -272,6 +439,16 @@ class TestCiSummaryGate:
         code, _ = evaluate(jobs)
         assert code == EXIT_SUCCESS
 
+    def test_cascade_report_failure_does_not_change_the_verdict(self) -> None:
+        jobs = _all_gates("success") + [_job(CASCADE_REPORT_JOB, "failure")]
+        code, _ = evaluate(jobs)
+        assert code == EXIT_SUCCESS
+
+    def test_queued_cascade_report_does_not_hold_the_verdict_pending(self) -> None:
+        jobs = _all_gates("success") + [_job(CASCADE_REPORT_JOB, None, status="queued")]
+        code, _ = evaluate(jobs)
+        assert code == EXIT_SUCCESS
+
     def test_allowlisted_runtime_boot_smoke_failure_is_ignored(self) -> None:
         # runtime-boot-smoke is advisory (OMN-9120); its reusable inner jobs
         # surface prefixed and must be covered by prefix-aware allowlisting.
@@ -322,6 +499,36 @@ class TestCiSummaryGate:
         assert code == EXIT_PENDING
         assert _all_gates()[-1]["name"] in report
 
+    def test_rerun_failed_carries_earlier_attempt_success_omn26703(self) -> None:
+        # `gh run rerun --failed` writes attempt-2 rows only for the jobs it
+        # re-ran (here the summary job and the docs-only marker); every gate that
+        # passed in attempt 1 keeps its attempt-1 row. Filtering to attempt 2
+        # alone read those gates as missing, and CI Summary polled to its
+        # deadline on omnibase_infra#6351 (run 46027655660, attempt 2).
+        jobs = _all_gates("success")
+        jobs.append(_job("CI Summary", None, status="in_progress", attempt=2))
+        code, report = evaluate(jobs, run_attempt=2)
+        assert code == EXIT_SUCCESS, report
+
+    def test_rerun_failed_still_pending_on_earlier_attempt_failure_omn26703(
+        self,
+    ) -> None:
+        # Only a success carries. A gate that failed in attempt 1 and has no
+        # attempt-2 row yet is not evidence of a pass: it stays PENDING.
+        jobs = _all_gates("success")
+        jobs[0] = _job(STRICT_GATE_JOBS[0], "failure", attempt=1)
+        code, report = evaluate(jobs, run_attempt=2)
+        assert code == EXIT_PENDING
+        assert STRICT_GATE_JOBS[0] in report
+
+    def test_rerun_failed_carried_success_is_replaced_by_current_failure_omn26703(
+        self,
+    ) -> None:
+        jobs = _all_gates("success")
+        jobs.append(_job(STRICT_GATE_JOBS[0], "failure", attempt=2))
+        code, _ = evaluate(jobs, run_attempt=2)
+        assert code == EXIT_FAILURE
+
     def test_same_attempt_duplicate_job_names_keep_failure(self) -> None:
         jobs = _all_gates("success")
         jobs += [
@@ -355,24 +562,26 @@ class TestCiSummaryGate:
         assert code == EXIT_FAILURE
         assert "Effect-Assertion Gate (RT-5)" in report
 
-    def test_occ_companion_merged_gate_is_strict_and_fails_closed(self) -> None:
-        # OMN-15214: the companion-merged gate makes the 2026-07-26 hygiene-sweep
-        # trigger state (OPEN companion + MERGED product PR) unreachable via the
-        # merge path. It must be STRICT so a red/absent result fails the required
-        # "CI Summary" context — folding into the umbrella instead of adding a
-        # new top-level required context avoids the never-reports wedge.
-        gate = "OCC Companion Merged Gate (OMN-15214)"
-        assert gate in STRICT_GATE_JOBS
-        jobs = [j for j in _all_gates("success") if j["name"] != gate]
-        jobs.append(_job(gate, "failure"))
-        code, report = evaluate(jobs)
-        assert code == EXIT_FAILURE
-        assert gate in report
-        # A skip must also fail closed — the job is unconditional in ci.yml.
-        jobs = [j for j in _all_gates("success") if j["name"] != gate]
-        jobs.append(_job(gate, "skipped"))
-        code, _ = evaluate(jobs)
-        assert code == EXIT_FAILURE
+    def test_retired_occ_contexts_are_absent_from_gate_registries(self) -> None:
+        retired = {
+            "occ-preflight / eligibility",
+            "OCC Companion Merged Gate (OMN-15214)",
+            "verify / verify",
+            "occ-companion-effect / Publish occ-companion-effect command",
+            "occ-autobind / outcome",
+            "occ-autobind / mint status",
+            "occ-companion-effect / mint status",
+            "occ-autobind-manual-replay",
+            "occ-companion-effect-manual-replay",
+        }
+        for registry in (
+            STRICT_GATE_JOBS,
+            SKIPPABLE_GATE_JOBS,
+            EXPECTED_EXTERNAL_CONTEXTS,
+            MEASURED_NOT_ENFORCED_CONTEXTS,
+            EXTERNAL_SWEEP_EXCLUSIONS,
+        ):
+            assert not retired.intersection(registry)
 
     def test_deploy_agent_tests_gate_is_strict_and_fails_closed(self) -> None:
         # OMN-15378 AC3: scripts/deploy-agent/tests/ (201 tests) was wired to RUN
@@ -406,6 +615,88 @@ class TestCiSummaryGate:
         assert code == EXIT_PENDING
         assert DEPLOY_AGENT_GATE in report
 
+    @pytest.mark.parametrize(
+        ("conclusion", "expected"),
+        [
+            ("success", EXIT_SUCCESS),
+            ("failure", EXIT_FAILURE),
+            ("skipped", EXIT_FAILURE),
+            (None, EXIT_PENDING),
+        ],
+    )
+    def test_node_migration_sync_gates_ci_summary(
+        self, conclusion: str | None, expected: int
+    ) -> None:
+        gate = "node-migration-sync / node-migration-sync"
+        assert gate in STRICT_GATE_JOBS
+        jobs = [j for j in _all_gates() if j["name"] != gate]
+        if conclusion is not None:
+            jobs.append(_job(gate, conclusion))
+        code, report = evaluate(jobs)
+        assert code == expected, report
+        if conclusion != "success":
+            assert gate in report
+
+    def test_node_migration_sync_is_called_unconditionally(self) -> None:
+        job = _load_workflow(CI_WORKFLOW)["jobs"]["node-migration-sync"]
+        assert job["name"] == "node-migration-sync"
+        assert job["uses"] == "./.github/workflows/node-migration-sync.yml"
+        assert job["secrets"] == "inherit"
+        assert "if" not in job
+        assert "needs" not in job
+        assert job.get("continue-on-error", False) is False
+
+        manifest = _load_workflow(REPO_ROOT / ".github/required-checks.yaml")
+        gate = "node-migration-sync / node-migration-sync"
+        declaration = next(row for row in manifest["gates"] if row["name"] == gate)
+        assert declaration["mode"] == "REQUIRED"
+        assert declaration["skip_semantics"] == "never"
+        assert declaration["workflow"] == "ci.yml"
+        assert declaration["reusable_workflow"] == "node-migration-sync.yml"
+        assert declaration["job_path"] == ["node-migration-sync", "node-migration-sync"]
+
+        called = _load_workflow(REPO_ROOT / ".github/workflows/node-migration-sync.yml")
+        assert called.get(True, called.get("on")) == {"workflow_call": None}
+        # A called workflow sees the caller's github.workflow: inheriting its
+        # concurrency key with cancel-in-progress would cancel the parent CI.
+        assert "concurrency" not in called
+        sync = called["jobs"]["node-migration-sync"]
+        assert sync["name"] == "node-migration-sync"
+        assert "if" not in sync
+        assert "needs" not in sync
+        assert sync.get("continue-on-error", False) is False
+        assert any(
+            "bash scripts/sync-node-migrations.sh --check" in step.get("run", "")
+            and 'exit "${rc}"' in step["run"]
+            and not step.get("continue-on-error", False)
+            for step in sync["steps"]
+        )
+
+    def test_node_migration_discovery_regressions_run_unconditionally(self) -> None:
+        called = _load_workflow(REPO_ROOT / ".github/workflows/node-migration-sync.yml")
+        logic = called["jobs"]["deployed-migration-tree-sync-logic"]
+        assert "if" not in logic
+        assert "needs" not in logic
+        assert logic.get("continue-on-error", False) is False
+        regression = next(
+            step
+            for step in logic["steps"]
+            if "tests/unit/migrations/test_node_migration_discovery.py"
+            in step.get("run", "")
+        )
+        assert "if" not in regression
+        assert regression.get("continue-on-error", False) is False
+        assert regression["run"].strip() == (
+            "uv run --frozen pytest "
+            "tests/unit/migrations/test_node_migration_discovery.py "
+            "-q -p no:cacheprovider"
+        )
+
+        gate = "node-migration-sync / deployed-migration-tree-sync-logic"
+        code, report = evaluate([*_all_gates(), _job(gate, "failure")])
+        assert code == EXIT_FAILURE, report
+        assert gate in report
+
     def test_application_database_gate_is_strict_and_docs_only_gated(self) -> None:
         """OMN-15361 source and rebuilt-Docker controls must gate CI Summary.
 
@@ -436,8 +727,7 @@ class TestCiSummaryGate:
             "application-database-domain-enforcement"
         ]
         assert workflow_job["name"] == APPLICATION_DB_GATE
-        # The occ-preflight edge must survive; zone-filter is the added one.
-        assert set(workflow_job["needs"]) == {"occ-preflight", "zone-filter"}
+        assert set(workflow_job["needs"]) == {"zone-filter"}
         if_expr = str(workflow_job["if"])
         # `always()` is load-bearing: with a non-empty `needs:` the IMPLICIT
         # job-level `if:` is `success()` over needs, which would let an upstream
@@ -632,7 +922,7 @@ class TestExternalContextAssertion:
         """`skipped` is not a pass for an external context (OMN-15057 vector)."""
         payload = [dict(row) for row in _external_fixture("2567")]
         for row in payload:
-            if row["name"] == "verify / verify":
+            if row["name"] == "URL Authority Gate":
                 row["conclusion"] = "skipped"
         code, report = evaluate(
             _all_gates("success"),
@@ -640,11 +930,44 @@ class TestExternalContextAssertion:
             external_contexts=EXPECTED_EXTERNAL_CONTEXTS,
         )
         assert code == EXIT_FAILURE
-        assert "verify / verify" in report
+        assert "URL Authority Gate" in report
 
     def test_no_external_contexts_means_no_assertion(self) -> None:
         """merge_group / workflow_dispatch have no PR-scoped context set."""
         code, _ = evaluate(_all_gates("success"), check_runs=None, external_contexts=())
+        assert code == EXIT_SUCCESS
+
+    def test_ci_workflow_trigger_includes_merge_group(self) -> None:
+        """Queue entries must create the dev branch's required CI Summary."""
+        triggers = _load_workflow(CI_WORKFLOW).get(True)
+        assert isinstance(triggers, dict)
+        assert "merge_group" in triggers
+
+    def test_main_merge_group_succeeds_without_check_runs_file(
+        self, tmp_path: Path
+    ) -> None:
+        """A green queue run has no PR-scoped external check-run payload.
+
+        OMN-20147: a green queue run also carries the real-runtime boot, which
+        is strict on merge_group only.
+        """
+        from scripts.ci import ci_summary_gate
+
+        jobs = _all_gates("success") + [
+            _job(ci_summary_gate.RUNTIME_BOOT_SMOKE_COMPOSE_GATE, "success")
+        ]
+        jobs_file = tmp_path / "jobs.json"
+        jobs_file.write_text(json.dumps(jobs), encoding="utf-8")
+
+        code = ci_summary_gate.main(
+            [
+                "--event-name",
+                "merge_group",
+                "--jobs-file",
+                str(jobs_file),
+            ]
+        )
+
         assert code == EXIT_SUCCESS
 
     def test_latest_wins_resolution_matches_github(self) -> None:
@@ -685,9 +1008,8 @@ class TestExternalContextAssertion:
     def test_external_contexts_disjoint_from_in_run_gates(self) -> None:
         """No context may be asserted on both surfaces.
 
-        ``occ-preflight / eligibility`` is the one name observed both inside and
-        outside ci.yml's check suite; asserting it twice would double-count an
-        ambiguous name (OMN-15112).
+        Asserting a name twice would double-count an ambiguous producer
+        (OMN-15112).
         """
         overlap = set(EXPECTED_EXTERNAL_CONTEXTS) & {
             *STRICT_GATE_JOBS,
@@ -767,6 +1089,56 @@ class TestExternalAssertionIsWiredIntoCiYml:
         )
         run = str(poll["run"])
         assert run.count("rm -f check_runs.json") >= 2
+
+
+class TestCascadeReportIsOutsideRequiredContext:
+    """OMN-14909 telemetry must not weaken or delay the CI Summary verdict."""
+
+    def test_ci_summary_has_no_warn_only_step(self) -> None:
+        job = _load_workflow(CI_WORKFLOW)["jobs"]["ci-summary"]
+        assert all("continue-on-error" not in step for step in job["steps"])
+        assert all(
+            "reason-graph" not in str(step.get("name", "")) for step in job["steps"]
+        )
+
+    def test_cascade_report_is_a_separate_advisory_job(self) -> None:
+        jobs = _load_workflow(CI_WORKFLOW)["jobs"]
+        report = jobs["ci-cascade-reason-graph"]
+        assert report["name"] == CASCADE_REPORT_JOB
+        assert report["needs"] == ["ci-summary"]
+        assert report["if"] == "always()"
+        assert report["continue-on-error"] is True
+        assert report["runs-on"] == jobs["ci-summary"]["runs-on"]
+        assert report["timeout-minutes"] == 10
+        assert report["permissions"] == {
+            "actions": "read",
+            "checks": "read",
+            "contents": "read",
+        }
+
+        summary_checkout = next(
+            step
+            for step in jobs["ci-summary"]["steps"]
+            if step.get("name") == "Checkout (gate script)"
+        )
+        report_checkout = next(
+            step
+            for step in report["steps"]
+            if step.get("name") == "Checkout (gate script)"
+        )
+        assert report_checkout == summary_checkout
+        assert CASCADE_REPORT_JOB in SOFT_ALLOWLIST
+
+    def test_advisory_marker_is_directly_above_continue_on_error(self) -> None:
+        lines = CI_WORKFLOW.read_text(encoding="utf-8").splitlines()
+        job_start = lines.index("  ci-cascade-reason-graph:")
+        next_job = next(
+            index
+            for index in range(job_start + 1, len(lines))
+            if re.fullmatch(r"  [a-z0-9][a-z0-9-]*:", lines[index])
+        )
+        continue_line = lines.index("    continue-on-error: true", job_start, next_job)
+        assert re.search(r"#\s*advisory-ok:\s*OMN-\d+\s+\S", lines[continue_line - 1])
 
 
 # --------------------------------------------------------------------------
@@ -1530,9 +1902,7 @@ class TestDocsOnlySkipTierOmn16661:
             needs = defn.get("needs")
             needs_list = [needs] if isinstance(needs, str) else list(needs or [])
             assert "zone-filter" in needs_list, f"{key} needs: {needs_list}"
-            assert "occ-preflight" in needs_list, (
-                f"{key} must keep its occ-preflight edge: {needs_list}"
-            )
+            assert "occ-preflight" not in needs_list, needs_list
 
     def test_ci_summary_still_has_no_needs(self) -> None:
         """OMN-14127's load-bearing property must survive this change.
@@ -1553,9 +1923,6 @@ class TestDocsOnlySkipTierOmn16661:
             "Lint",
             "ONEX Validators",
             "Contract Compliance",
-            "Contract Compliance Check",
-            "OCC Companion Merged Gate (OMN-15214)",
-            "occ-preflight / eligibility",
             "merge-hold-gate / evaluate",
             "Lockfile Registry Allowlist (OMN-16516)",
             "Lockfile CVE Scan (OMN-16228)",
@@ -1759,6 +2126,79 @@ class TestSupersededSkipIsPartitionedByHeadSha:
         assert [r["conclusion"] for r in drop_superseded_non_verdicts(rows)] == [
             "success"
         ]
+
+
+class TestSkippedCallerRowSupersededByReusableRow:
+    """OMN-20275 — a skipped reusable-workflow caller writes a BARE name.
+
+    Live shape (omnibase_infra#4417, head 9e219e32): opened as a draft against
+    dev, ``deploy-gate.yml``'s caller job was skipped and wrote ``deploy-gate``
+    = skipped. ready_for_review re-ran it and the reusable wrote
+    ``deploy-gate / deploy-gate`` = success. The names differ, so the bare skip
+    stayed on the head and the layer-5 sweep failed CI Summary closed on it.
+    The two rows below are that head's real rows.
+    """
+
+    HEAD = "9e219e32ade5ae1d258b529579799c31aaa98878"
+    SKIPPED_CALLER: dict[str, object] = {
+        "id": 110344935824,
+        "name": "deploy-gate",
+        "head_sha": HEAD,
+        "status": "completed",
+        "conclusion": "skipped",
+        "started_at": "2026-10-01T11:21:51Z",
+        "details_url": "https://github.com/OmniNode-ai/omnibase_infra/actions/runs/36854892989/job/110344935824",
+    }
+    REUSABLE: dict[str, object] = {
+        "id": 110348422625,
+        "name": "deploy-gate / deploy-gate",
+        "head_sha": HEAD,
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-10-01T11:32:12Z",
+        "details_url": "https://github.com/OmniNode-ai/omnibase_infra/actions/runs/36855974944/job/110348422625",
+    }
+
+    def _sweep(self, rows: list[dict[str, object]]) -> list[str]:
+        failures, _in_flight, _swept, _excluded, _prov = evaluate_external_sweep(
+            rows,
+            expected=EXPECTED_EXTERNAL_CONTEXTS,
+            in_run_names=frozenset(),
+            self_name="CI Summary",
+            exclusions={},
+            events={},
+            now=NOW,
+        )
+        return failures
+
+    def test_reusable_verdict_drops_the_bare_caller_skip(self) -> None:
+        """RED CONTROL: the #4417 pair no longer fails the sweep."""
+        rows = [dict(self.SKIPPED_CALLER), dict(self.REUSABLE)]
+        assert drop_superseded_non_verdicts(rows) == [self.REUSABLE]
+        assert self._sweep(rows) == []
+
+    def test_lone_bare_caller_skip_still_fails(self) -> None:
+        """POSITIVE CONTROL: with no reusable row the skip still fails closed."""
+        failures = self._sweep([dict(self.SKIPPED_CALLER)])
+        assert failures == ["deploy-gate (skipped)"]
+
+    def test_reusable_row_on_another_head_does_not_clear_the_skip(self) -> None:
+        """POSITIVE CONTROL: supersession stays partitioned by head SHA."""
+        rows = [dict(self.SKIPPED_CALLER), {**self.REUSABLE, "head_sha": "b" * 40}]
+        assert len(drop_superseded_non_verdicts(rows)) == 2
+
+    def test_bare_verdict_does_not_clear_a_reusable_skip(self) -> None:
+        """POSITIVE CONTROL: one direction only."""
+        rows = [
+            {**self.SKIPPED_CALLER, "conclusion": "success"},
+            {**self.REUSABLE, "conclusion": "skipped"},
+        ]
+        assert len(drop_superseded_non_verdicts(rows)) == 2
+
+    def test_bare_caller_failure_is_never_dropped(self) -> None:
+        """POSITIVE CONTROL: only non-verdict rows are dropped."""
+        rows = [{**self.SKIPPED_CALLER, "conclusion": "failure"}, dict(self.REUSABLE)]
+        assert len(drop_superseded_non_verdicts(rows)) == 2
 
 
 class TestCancellationGraceFailsClosedOmn18355:
@@ -2164,36 +2604,200 @@ class TestExternalDefaultDenySweep:
         assert "external default-deny sweep: 2 unregistered context(s) judged" in report
 
 
+class TestSweepExclusionRegistryFileOmn22478:
+    """The registry is the JSON file beside the gate; a malformed file fails closed."""
+
+    def test_the_shipped_registry_is_the_json_file_beside_the_gate(self) -> None:
+        from scripts.ci import ci_summary_gate as gate_module
+
+        assert (
+            gate_module.SWEEP_EXCLUSIONS_FILE.name == "ci_summary_sweep_exclusions.json"
+        )
+        assert gate_module.SWEEP_EXCLUSIONS_FILE.is_file()
+        assert gate_module.load_sweep_exclusions(
+            gate_module.SWEEP_EXCLUSIONS_FILE
+        ) == dict(EXTERNAL_SWEEP_EXCLUSIONS)
+
+    def test_control_a_malformed_registry_raises_instead_of_admitting_everything(
+        self, tmp_path: Path
+    ) -> None:
+        from scripts.ci import ci_summary_gate as gate_module
+
+        bad = tmp_path / "bad.json"
+        bad.write_text('{"Tessl Reviewer": {"reason": "x"}}', encoding="utf-8")
+        with pytest.raises(TypeError):
+            gate_module.load_sweep_exclusions(bad)
+        bad.write_text("not json", encoding="utf-8")
+        with pytest.raises(ValueError):
+            gate_module.load_sweep_exclusions(bad)
+
+
+DELEGATION_HEALTH_CONTEXT = "delegation-health-check / Delegation Health Check"
+
+
+def _run_gate_cli(
+    tmp_path: Path, event_name: str, check_runs: list[dict[str, Any]]
+) -> tuple[int, str]:
+    """Run the gate the way the CI Summary poller does: main() over files."""
+    import contextlib
+    import io
+
+    from scripts.ci import ci_summary_gate
+
+    jobs = [
+        _job(g, "success")
+        for g in (*strict_gates_for_event(event_name), *SKIPPABLE_GATE_JOBS)
+    ]
+    (tmp_path / "jobs.json").write_text(json.dumps(jobs), encoding="utf-8")
+    (tmp_path / "check_runs.json").write_text(
+        json.dumps({"check_runs": check_runs}), encoding="utf-8"
+    )
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            return cls(2026, 11, 18, 12, 0, tzinfo=UTC)
+
+    out = io.StringIO()
+    with pytest.MonkeyPatch.context() as mp, contextlib.redirect_stdout(out):
+        mp.setattr(ci_summary_gate, "datetime", _Clock)
+        code = ci_summary_gate.main(
+            [
+                "--jobs-file",
+                str(tmp_path / "jobs.json"),
+                "--check-runs-file",
+                str(tmp_path / "check_runs.json"),
+                "--event-name",
+                event_name,
+                "--base-ref",
+                "dev",
+            ]
+        )
+    return code, out.getvalue()
+
+
+class TestDelegationHealthCheckLeavesRequiredListsOmn25514:
+    """OMN-25514 (plan step S1): no PR head waits on the delegation signal."""
+
+    @staticmethod
+    def _required_rows() -> list[dict[str, Any]]:
+        return [
+            _row(c, completed_at="2026-11-18T11:00:00Z")
+            for c in EXPECTED_EXTERNAL_CONTEXTS
+            if c != DELEGATION_HEALTH_CONTEXT
+        ]
+
+    def test_a_pull_request_head_without_the_row_reads_green(
+        self, tmp_path: Path
+    ) -> None:
+        code, report = _run_gate_cli(tmp_path, "pull_request", self._required_rows())
+        assert code == EXIT_SUCCESS, report
+        assert DELEGATION_HEALTH_CONTEXT not in report
+
+    def test_a_merge_group_head_without_the_row_reads_green(
+        self, tmp_path: Path
+    ) -> None:
+        code, report = _run_gate_cli(tmp_path, "merge_group", self._required_rows())
+        assert code == EXIT_SUCCESS, report
+        assert DELEGATION_HEALTH_CONTEXT not in report
+
+    def test_a_pull_request_head_with_a_red_row_reads_green_and_excluded(
+        self, tmp_path: Path
+    ) -> None:
+        rows = [
+            *self._required_rows(),
+            _row(
+                DELEGATION_HEALTH_CONTEXT,
+                "failure",
+                completed_at="2026-11-18T11:00:00Z",
+            ),
+        ]
+        code, report = _run_gate_cli(tmp_path, "pull_request", rows)
+        assert code == EXIT_SUCCESS, report
+        assert "external sweep exclusions applied:" in report
+        assert DELEGATION_HEALTH_CONTEXT in report
+
+    def test_a_merge_group_head_with_a_red_row_reads_green_and_excluded(
+        self, tmp_path: Path
+    ) -> None:
+        rows = [
+            *self._required_rows(),
+            _row(
+                DELEGATION_HEALTH_CONTEXT,
+                "failure",
+                completed_at="2026-11-18T11:00:00Z",
+            ),
+        ]
+        code, report = _run_gate_cli(tmp_path, "merge_group", rows)
+        assert code == EXIT_SUCCESS, report
+        assert "external sweep exclusions applied:" in report
+
+    def test_control_another_red_external_row_still_fails(self, tmp_path: Path) -> None:
+        """Positive control: the exclusion admits exactly its own name."""
+        rows = [
+            *self._required_rows(),
+            _row("Some Other Check", "failure", completed_at="2026-11-18T11:00:00Z"),
+        ]
+        code, report = _run_gate_cli(tmp_path, "pull_request", rows)
+        assert code == EXIT_FAILURE, report
+        assert "Some Other Check" in report
+
+
 class TestExternalSweepExclusions:
     """AC-2 — the exclusion registry is closed-ended or it is an allowlist."""
 
-    def test_the_registry_holds_exactly_the_ten_measured_names(self) -> None:
+    def test_the_registry_holds_exactly_the_measured_names(self) -> None:
         """Under the strict bar, every by-design non-green name needs an entry.
 
         OMN-18960 shipped this empty beside a weaker conclusion set, which the
-        2026-09-21 ruling identified as a hidden allowlist. These ten are every
-        name the measurement found non-green on any head, and naming them is
-        what makes the tolerance reviewable.
+        2026-09-21 ruling identified as a hidden allowlist. Retired OCC names
+        have been removed; the remaining measured names and the path-filtered
+        OMN-19218 entry still carry a reviewed tolerance.
         """
         assert set(EXTERNAL_SWEEP_EXCLUSIONS) == {
             "verify",
-            "occ-autobind / outcome",
-            "occ-autobind / mint status",
-            "occ-companion-effect / mint status",
-            "occ-autobind-manual-replay",
-            "occ-companion-effect-manual-replay",
             "Docker Integration Tests",
             "Security Scan (Trivy)",
             "Image Size Analysis",
             "Hostile Reviewer (adversarial gate)",
+            "Hostile Review Gate",
+            "Hostile Review Thread Gate",
+            "Hostile Review Judge",
+            "Enforce clean + promoted build source",
+            DELEGATION_HEALTH_CONTEXT,
         }
 
     def test_every_entry_carries_a_reason_an_owner_and_both_dates(self) -> None:
+        added_late = {"Enforce clean + promoted build source": "2026-09-22"}
+        # OMN-22478, operator RULING 2026-11-05T20:27:56Z: the automated review.
+        review = {n for n in EXTERNAL_SWEEP_EXCLUSIONS if "Hostile Review" in n}
         for name, entry in EXTERNAL_SWEEP_EXCLUSIONS.items():
+            if name in review:
+                assert entry.ticket == "OMN-22478", name
+                assert (entry.added, entry.expires) == ("2026-11-05", "2027-02-03")
+                continue
+            if name == DELEGATION_HEALTH_CONTEXT:
+                assert entry.reason.strip(), name
+                assert (entry.ticket, entry.added, entry.expires) == (
+                    "OMN-25514",
+                    "2026-11-17",
+                    "2026-12-17",
+                )
+                continue
             assert entry.reason.strip(), name
             assert entry.ticket.startswith("OMN-"), name
-            assert entry.added == "2026-09-21", name
+            assert entry.added == added_late.get(name, "2026-09-21"), name
             assert entry.expires == "2026-12-20", name
+
+    def test_the_delegation_health_check_is_excluded_not_registered(self) -> None:
+        """OMN-25514: the context left every required list for a dated exclusion.
+
+        It read lab and stability verdicts, so a broken lab froze dev merges.
+        Layer 4 no longer asserts it; layer 5 admits the row a head that ran
+        the old pull_request caller still carries, until the entry expires.
+        """
+        assert DELEGATION_HEALTH_CONTEXT not in EXPECTED_EXTERNAL_CONTEXTS
+        assert DELEGATION_HEALTH_CONTEXT in EXTERNAL_SWEEP_EXCLUSIONS
 
     def test_no_entry_overlaps_the_registered_tuple(self) -> None:
         """A name in both would be judged by layer 4 and never reach layer 5."""
@@ -2207,9 +2811,8 @@ class TestExternalSweepExclusions:
 
         An expiry reaches a person through THIS red test rather than through a
         wedged pull request, because `active_sweep_exclusions` drops an expired
-        entry silently and re-arms the gate. Vacuous while the registry is
-        empty, and it is the assertion that stops the registry becoming
-        open-ended the day it is not.
+        entry silently and re-arms the gate. This assertion stops the registry
+        becoming open-ended.
         """
         _active, expired = active_sweep_exclusions(
             EXTERNAL_SWEEP_EXCLUSIONS, now=datetime.now(UTC)
@@ -2306,11 +2909,44 @@ class TestExternalSweepExclusions:
         )
         assert "exclusions applied: Some Unregistered Gate" in report
 
+    def test_every_applied_exclusion_is_named_not_just_the_first(self) -> None:
+        """OMN-18960 AC-4, the 'every excluded name' half.
+
+        Three excluded rows are on the head, so a report that named only the
+        first (or only one of several) fails this. Two more rows are judged and
+        green, so the population line must read 2 and must not count the
+        excluded rows. A registry entry whose name is absent from the head is
+        not an applied exclusion and must not be named.
+        """
+        excluded_names = ("Zeta Excluded Gate", "Alpha Excluded Gate", "Mid Excluded")
+        rows = [_row(c) for c in HISTORICAL_EXTERNAL_CONTEXTS]
+        rows += [_row("Judged One"), _row("Judged Two")]
+        rows += [_row(n, "failure") for n in excluded_names]
+        waivers: dict[str, SweepExclusion] = {}
+        for n in (*excluded_names, "Not On This Head"):
+            waivers.update(_sweep_waiver(n))
+        code, report = evaluate(
+            _all_gates("success"),
+            check_runs=rows,
+            external_contexts=HISTORICAL_EXTERNAL_CONTEXTS,
+            sweep_exclusions=waivers,
+            now=NOW,
+        )
+        assert code == EXIT_SUCCESS, report
+        assert (
+            "external sweep exclusions applied: "
+            "Alpha Excluded Gate, Mid Excluded, Zeta Excluded Gate"
+        ) in report
+        assert "Not On This Head" not in report
+        assert "external default-deny sweep: 2 unregistered context(s) judged" in report
+
 
 class TestExternalSweepAgainstRealHeads:
     """AC-5 — proven on the real pre-change tree, with the counts recorded."""
 
     PRS = ("3894", "3893", "3892")
+    # Judge terminal refusals after the captured rows' supersession grace.
+    OBSERVED_AT = NOW + timedelta(days=1)
 
     def test_the_fixture_is_the_real_unfiltered_head_state(self) -> None:
         """Positive control for the fixture itself before anything is read off it."""
@@ -2324,13 +2960,14 @@ class TestExternalSweepAgainstRealHeads:
             assert len(head["head_sha"]) == 40
 
     @pytest.mark.parametrize("pr", PRS)
-    def test_merge_time_state_is_clean_and_the_sweep_really_looked(
+    def test_merge_time_state_sweeps_retired_occ_rows_and_really_looked(
         self, pr: str
     ) -> None:
-        """Zero failures AND a non-zero population — rule 16's two halves.
+        """Recorded OCC non-verdicts now fail without their retired exclusions.
 
-        A zero-failure sweep over a zero-row population would be vacuous, so
-        the count is asserted beside the verdict.
+        Keep the capture unchanged and observe it after the supersession grace,
+        while the live exclusions remain unexpired. Assert the stricter verdict
+        alongside the population count. No other recorded row should fail.
         """
         head = _sweep_head(pr)
         failures, _in_flight, swept, _excluded, _prov = evaluate_external_sweep(
@@ -2340,18 +2977,28 @@ class TestExternalSweepAgainstRealHeads:
             self_name="CI Summary",
             exclusions=EXTERNAL_SWEEP_EXCLUSIONS,
             events=check_run_event_index(head["workflow_runs"]),
-            now=NOW,
+            now=self.OBSERVED_AT,
         )
-        assert failures == [], failures
+        expected_failures = [
+            f"{name} ({row['conclusion']})"
+            for name, row in sorted(latest_check_run_rows(_at_merge(head)).items())
+            if name.startswith(("occ-autobind", "occ-companion-effect"))
+            and row["conclusion"] != "success"
+            and resolve_check_run_event(
+                row, check_run_event_index(head["workflow_runs"])
+            )
+            not in SWEEP_NON_PR_EVENTS
+        ]
+        assert expected_failures
+        assert failures == expected_failures, failures
         assert len(swept) >= 30, (pr, len(swept))
 
     @pytest.mark.parametrize("pr", PRS)
-    def test_the_registry_is_load_bearing_on_every_real_head(self, pr: str) -> None:
-        """The falsification control for the zero above.
+    def test_registry_excludes_live_rows_on_every_real_head(self, pr: str) -> None:
+        """Removing the live exclusions adds their rows to the swept population.
 
-        Strip the registry and the same real head must fail. Without this, a
-        clean result could mean the sweep found nothing rather than that the
-        entries did their work.
+        Historical OCC rows fail either way. The remaining registry still acts
+        on live subjects, even where the captured excluded row was successful.
         """
         head = _sweep_head(pr)
         failures, _in_flight, _swept, _excluded, _prov = evaluate_external_sweep(
@@ -2361,15 +3008,26 @@ class TestExternalSweepAgainstRealHeads:
             self_name="CI Summary",
             exclusions={},
             events=check_run_event_index(head["workflow_runs"]),
-            now=NOW,
+            now=self.OBSERVED_AT,
         )
-        assert failures, "stripping the registry changed nothing, so it is inert"
+        with_registry, _, with_swept, excluded, _ = evaluate_external_sweep(
+            _at_merge(head),
+            expected=EXPECTED_EXTERNAL_CONTEXTS,
+            in_run_names=frozenset(head["in_run_job_names"]),
+            self_name="CI Summary",
+            exclusions=EXTERNAL_SWEEP_EXCLUSIONS,
+            events=check_run_event_index(head["workflow_runs"]),
+            now=self.OBSERVED_AT,
+        )
+        assert excluded
+        assert set(_swept) - set(with_swept) == set(excluded)
+        assert set(failures) >= set(with_registry)
 
     @pytest.mark.parametrize("pr", PRS)
     def test_post_merge_state_carries_reds_the_merge_time_state_does_not(
         self, pr: str
     ) -> None:
-        """THE positive control for the zero above (rule 16).
+        """Post-merge rows add real refusals beyond the historical OCC rows.
 
         The full post-merge row set for these same heads carries genuinely red
         rows from `runtime-rebuild-trigger.yml` jobs gated on
@@ -2386,15 +3044,51 @@ class TestExternalSweepAgainstRealHeads:
             self_name="CI Summary",
             exclusions=EXTERNAL_SWEEP_EXCLUSIONS,
             events=check_run_event_index(head["workflow_runs"]),
-            now=NOW,
+            now=self.OBSERVED_AT,
         )
         assert failures, "the positive control found no red — the sweep is vacuous"
         assert any("Verify dev lane applied the redeploy" in f for f in failures), (
             failures
         )
 
+    def test_the_lineage_enforce_job_skipped_on_a_pull_request_is_not_red(
+        self,
+    ) -> None:
+        """OMN-19218 AC1, on a real clean head plus the one row it lacked.
+
+        `prod-promotion-lineage.yml` runs on pull_request for paths that include
+        the deploy-agent executor, and its `Enforce clean + promoted build
+        source` job is gated on `workflow_call`, so on such a PR it is always
+        `skipped`. None of the measured heads touched those paths. The row is
+        cloned from a real pull-request row on the same head so its event
+        attribution is the real one; only the name, id and conclusion change.
+        """
+        head = _sweep_head("3894")
+        rows = _at_merge(head)
+        name = "Enforce clean + promoted build source"
+        assert all(r["name"] != name for r in rows)
+        template = next(r for r in rows if r["name"] == "Handler Contract Compliance")
+        skipped = {**template, "name": name, "id": -19218, "conclusion": "skipped"}
+
+        def _run(exclusions: dict[str, SweepExclusion]) -> list[str]:
+            failures, _f, _s, _e, _p = evaluate_external_sweep(
+                [*rows, skipped],
+                expected=EXPECTED_EXTERNAL_CONTEXTS,
+                in_run_names=frozenset(head["in_run_job_names"]),
+                self_name="CI Summary",
+                exclusions=exclusions,
+                events=check_run_event_index(head["workflow_runs"]),
+                now=self.OBSERVED_AT,
+            )
+            return failures
+
+        pre_fix = {k: v for k, v in EXTERNAL_SWEEP_EXCLUSIONS.items() if k != name}
+        with_registry = _run(EXTERNAL_SWEEP_EXCLUSIONS)
+        assert f"{name} (skipped)" not in with_registry
+        assert _run(pre_fix) == sorted([*with_registry, f"{name} (skipped)"])
+
     def test_flipping_one_real_row_flips_the_verdict(self) -> None:
-        """A synthetic red on an otherwise-clean REAL payload, and back again."""
+        """Flipping one real row adds exactly its refusal, then restores it."""
         head = _sweep_head("3894")
         rows = _at_merge(head)
         target = "Handler Contract Compliance"
@@ -2408,16 +3102,17 @@ class TestExternalSweepAgainstRealHeads:
                 self_name="CI Summary",
                 exclusions=EXTERNAL_SWEEP_EXCLUSIONS,
                 events=check_run_event_index(head["workflow_runs"]),
-                now=NOW,
+                now=self.OBSERVED_AT,
             )
             return failures
 
-        assert _run(rows) == []
+        original_failures = _run(rows)
+        assert not any(f.startswith(f"{target} (") for f in original_failures)
         flipped = [
             {**r, "conclusion": "failure"} if r["name"] == target else r for r in rows
         ]
-        assert _run(flipped) == [f"{target} (failure)"]
-        assert _run(rows) == []
+        assert _run(flipped) == sorted([*original_failures, f"{target} (failure)"])
+        assert _run(rows) == original_failures
 
     def test_the_real_head_exercises_every_attribution_branch(self) -> None:
         """The event index is not decoration: real heads hit all three arms."""
@@ -2476,6 +3171,8 @@ class TestTheSweepIsWiredIntoTheProductionPoller:
             ]
         )
         assert captured["workflow_runs"] == [{"id": 7, "event": "push"}]
+        assert "pr_context" not in captured
+        assert "conditional_sweep_exclusions" not in captured
 
     def test_an_unreadable_workflow_runs_file_sweeps_rather_than_exempts(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -2515,6 +3212,14 @@ class TestTheSweepIsWiredIntoTheProductionPoller:
             "a stale workflow_runs.json from an earlier poll would attribute "
             "rows against the wrong index"
         )
+        for flag in ("--pr-title", "--pr-head-ref", "--event-actor"):
+            assert flag not in step
+        poll_step = next(
+            step
+            for step in _load_workflow(CI_WORKFLOW)["jobs"]["ci-summary"]["steps"]
+            if "ci_summary_gate.py" in str(step.get("run", ""))
+        )
+        assert not {"PR_TITLE", "PR_HEAD_REF", "EVENT_ACTOR"} & set(poll_step["env"])
 
 
 class TestSupersededCancellationOrdering:
@@ -2751,3 +3456,449 @@ class TestLoneCancellationOnBothSidesOfTheGrace:
         )
         assert code == EXIT_SUCCESS, report
         assert "cancelled_without_replacement" not in report
+
+
+# ---------------------------------------------------------------------------
+# OMN-19928: the bus ACL boundary job is a strict gate
+# ---------------------------------------------------------------------------
+BUS_ACL_BOUNDARY_GATE = "Bus ACL Boundary (OMN-19928)"
+
+
+class TestBusAclBoundaryGateOmn19928:
+    """Absent, skipped, cancelled and timed out each fail ``CI Summary``.
+
+    ``CI Summary`` counts ``skipped`` as passed for a job it does not register,
+    so a boundary job that is skipped, or deleted from ci.yml, would read green
+    unless it is a strict gate. Each row goes through the real evaluator.
+    """
+
+    def _without_gate(self) -> list[dict[str, object]]:
+        return [j for j in _all_gates("success") if j["name"] != BUS_ACL_BOUNDARY_GATE]
+
+    def test_registered_as_strict(self) -> None:
+        assert BUS_ACL_BOUNDARY_GATE in STRICT_GATE_JOBS
+
+    def test_success_passes(self) -> None:
+        code, _ = evaluate(_all_gates("success"))
+        assert code == EXIT_SUCCESS
+
+    @pytest.mark.parametrize(
+        "conclusion", ["skipped", "cancelled", "timed_out", "failure"]
+    )
+    def test_non_success_conclusion_fails(self, conclusion: str) -> None:
+        jobs = self._without_gate() + [_job(BUS_ACL_BOUNDARY_GATE, conclusion)]
+        code, report = evaluate(jobs)
+        assert code == EXIT_FAILURE, (conclusion, report)
+        assert BUS_ACL_BOUNDARY_GATE in report
+
+    def test_absent_is_never_success(self) -> None:
+        # Absent is PENDING, which the poller converts to FAILURE at its
+        # deadline; what it must never be is a vacuous SUCCESS.
+        code, report = evaluate(self._without_gate())
+        assert code == EXIT_PENDING
+        assert BUS_ACL_BOUNDARY_GATE in report
+
+    def test_job_is_unconditional_and_runs_the_boundary_suite(self) -> None:
+        job = _load_workflow(CI_WORKFLOW)["jobs"]["bus-acl-boundary"]
+        assert job["name"] == BUS_ACL_BOUNDARY_GATE
+        assert "if" not in job
+        assert "needs" not in job
+        run_steps = " ".join(str(step.get("run", "")) for step in job["steps"])
+        assert "tests/integration/bus_acl_boundary/" in run_steps
+        env = next(
+            step["env"]
+            for step in job["steps"]
+            if "bus_acl_boundary" in str(step.get("run", ""))
+        )
+        assert env["OMN18012_REQUIRE_HARNESS"] == "1"
+        # It must never adopt a declared broker: no OMN18012_BROKER_* is passed.
+        assert not any(key.startswith("OMN18012_BROKER_") for key in env)
+
+
+# OMN-20077 -- the exact shape of the check-run that CI Summary let through on
+# omnibase_infra#4274 (head 4d61341048f70a3a890c3bac6e7087f253cf5936, merged
+# 2026-09-29T07:47:45Z). GitHub reported status in_progress AND conclusion
+# failure on the same row; the gate read the status and never the conclusion.
+INTEGRATION_TEST_COVERAGE_4274: dict[str, Any] = {
+    "id": 109295007859,
+    "name": "Integration Test Coverage",
+    "status": "in_progress",
+    "conclusion": "failure",
+    "started_at": "2026-09-29T07:03:18Z",
+    "completed_at": "2026-09-29T07:03:27Z",
+    "head_sha": "4d61341048f70a3a890c3bac6e7087f253cf5936",
+    "app": {"slug": "github-actions"},
+}
+# The poll that concluded SUCCESS on that head, 22 minutes after the row's
+# completed_at, which is past the 1200 s failure grace.
+NOW_4274 = datetime(2026, 9, 29, 7, 25, 58, tzinfo=UTC)
+RUNNING_FAILURE_CONCLUSIONS = (
+    "failure",
+    "timed_out",
+    "action_required",
+    "startup_failure",
+    "stale",
+)
+
+
+class TestRunningRowWithFailureConclusionOmn20077:
+    """A row carrying a failure conclusion is red whatever its status says."""
+
+    @staticmethod
+    def _green_rows() -> list[dict[str, Any]]:
+        return [_row(c) for c in HISTORICAL_EXTERNAL_CONTEXTS]
+
+    def test_running_failure_row_from_4274_reds_the_layer5_sweep(self) -> None:
+        """The defect itself: SUCCESS on origin/dev, FAILURE after the fix."""
+        rows = [*self._green_rows(), INTEGRATION_TEST_COVERAGE_4274]
+        code, report = evaluate(
+            _all_gates("success"),
+            check_runs=rows,
+            external_contexts=HISTORICAL_EXTERNAL_CONTEXTS,
+            now=NOW_4274,
+        )
+        assert code == EXIT_FAILURE, report
+        assert "Integration Test Coverage (failure" in report
+
+    @pytest.mark.parametrize("conclusion", RUNNING_FAILURE_CONCLUSIONS)
+    def test_running_failure_row_every_failure_class_conclusion_reds(
+        self, conclusion: str
+    ) -> None:
+        rows = [
+            *self._green_rows(),
+            _row("Some Unregistered Gate", conclusion, status="in_progress"),
+        ]
+        code, report = evaluate(
+            _all_gates("success"),
+            check_runs=rows,
+            external_contexts=HISTORICAL_EXTERNAL_CONTEXTS,
+            now=NOW,
+        )
+        assert code == EXIT_FAILURE, (conclusion, report)
+
+    def test_running_failure_row_with_no_conclusion_stays_in_flight(self) -> None:
+        """Unchanged: a running row with no verdict is reported, not waited on."""
+        rows = [
+            *self._green_rows(),
+            _row("Some Unregistered Gate", None, status="in_progress"),
+        ]
+        code, report = evaluate(
+            _all_gates("success"),
+            check_runs=rows,
+            external_contexts=HISTORICAL_EXTERNAL_CONTEXTS,
+            now=NOW,
+        )
+        assert code == EXIT_SUCCESS, report
+        assert "still running" in report
+
+    @pytest.mark.parametrize("conclusion", ["success", "skipped", "neutral"])
+    def test_running_failure_row_a_running_good_conclusion_never_passes_or_reds(
+        self, conclusion: str
+    ) -> None:
+        """A running row with a non-failure conclusion is not a verdict either way."""
+        rows = [
+            *self._green_rows(),
+            _row("Some Unregistered Gate", conclusion, status="in_progress"),
+        ]
+        code, report = evaluate(
+            _all_gates("success"),
+            check_runs=rows,
+            external_contexts=HISTORICAL_EXTERNAL_CONTEXTS,
+            now=NOW,
+        )
+        assert code == EXIT_SUCCESS, (conclusion, report)
+        assert "Some Unregistered Gate" in report
+        assert "still running" in report
+
+    def test_running_failure_row_inside_the_failure_grace_is_pending(self) -> None:
+        """The OMN-17864 grace applies to a running failure row exactly as to a completed one."""
+        fresh = (NOW - timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = [
+            *self._green_rows(),
+            _row("Some Unregistered Gate", "failure", status="in_progress")
+            | {"completed_at": fresh},
+        ]
+        code, report = evaluate(
+            _all_gates("success"),
+            check_runs=rows,
+            external_contexts=HISTORICAL_EXTERNAL_CONTEXTS,
+            now=NOW,
+        )
+        assert code == EXIT_PENDING, report
+
+    def test_running_failure_row_completed_failure_inside_the_grace_is_unchanged(
+        self,
+    ) -> None:
+        fresh = (NOW - timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = [
+            *self._green_rows(),
+            _row("Some Unregistered Gate", "failure") | {"completed_at": fresh},
+        ]
+        code, report = evaluate(
+            _all_gates("success"),
+            check_runs=rows,
+            external_contexts=HISTORICAL_EXTERNAL_CONTEXTS,
+            now=NOW,
+        )
+        assert code == EXIT_PENDING, report
+
+    def test_running_failure_row_cancelled_inside_the_cancellation_grace_is_pending(
+        self,
+    ) -> None:
+        fresh = (NOW - timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = [
+            *self._green_rows(),
+            _row("Some Unregistered Gate", "cancelled", status="in_progress")
+            | {"completed_at": fresh},
+        ]
+        code, report = evaluate(
+            _all_gates("success"),
+            check_runs=rows,
+            external_contexts=HISTORICAL_EXTERNAL_CONTEXTS,
+            now=NOW,
+        )
+        assert code == EXIT_PENDING, report
+
+    def test_running_failure_row_expected_external_context_reds_instead_of_waiting(
+        self,
+    ) -> None:
+        """Layer 4: an asserted context with a running failure row is a failure."""
+        context = HISTORICAL_EXTERNAL_CONTEXTS[0]
+        failures, unresolved = evaluate_external_contexts(
+            [_row(context, "failure", status="in_progress")],
+            (context,),
+            now=NOW,
+        )
+        assert failures == [context]
+        assert unresolved == []
+
+    def test_running_failure_row_expected_context_running_stays_unresolved(
+        self,
+    ) -> None:
+        context = HISTORICAL_EXTERNAL_CONTEXTS[0]
+        for conclusion in (None, "success"):
+            failures, unresolved = evaluate_external_contexts(
+                [_row(context, conclusion, status="in_progress")],
+                (context,),
+                now=NOW,
+            )
+            assert failures == [], conclusion
+            assert unresolved == [context], conclusion
+
+    def test_running_failure_row_in_run_job_outside_the_gates_reds(self) -> None:
+        """Layer 3: a non-gate job of this run with a running failure row."""
+        jobs = [
+            *_all_gates("success"),
+            _job("Some Other Job", "failure", status="in_progress"),
+        ]
+        code, report = evaluate(jobs)
+        assert code == EXIT_FAILURE, report
+        assert "Some Other Job" in report
+
+    def test_running_failure_row_in_run_strict_gate_reds_instead_of_pending(
+        self,
+    ) -> None:
+        """Layer 1: a strict gate that reports failure is red, not pending."""
+        gate = STRICT_GATE_JOBS[0]
+        jobs = [
+            _job(g, "success")
+            for g in (*STRICT_GATE_JOBS, *SKIPPABLE_GATE_JOBS)
+            if g != gate
+        ]
+        jobs.append(_job(gate, "failure", status="in_progress"))
+        code, report = evaluate(jobs)
+        assert code == EXIT_FAILURE, report
+
+    def test_running_failure_row_duplicate_job_name_keeps_the_failure(self) -> None:
+        """A running failure row outranks a same-attempt running duplicate."""
+        jobs = [
+            *_all_gates("success"),
+            _job("Some Other Job", "failure", status="in_progress"),
+            _job("Some Other Job", None, status="in_progress"),
+        ]
+        code, report = evaluate(jobs)
+        assert code == EXIT_FAILURE, report
+
+    def test_running_failure_row_a_running_job_with_no_conclusion_is_not_a_verdict(
+        self,
+    ) -> None:
+        """Layer 3 waits for an undecided row to carry a verdict (OMN-20066)."""
+        jobs = [
+            *_all_gates("success"),
+            _job("Some Other Job", None, status="in_progress"),
+        ]
+        code, report = evaluate(jobs)
+        assert code == EXIT_PENDING, report
+
+
+class TestDraftReadySupersessionOmn19379:
+    """Replay the #4039 shape and preserve refusals without a replacement."""
+
+    def _fixture(self) -> dict[str, Any]:
+        return json.loads(
+            (
+                REPO_ROOT / "tests/ci/fixtures/omn19379_draft_ready_replay.json"
+            ).read_text()
+        )
+
+    def _evaluate(self, fixture: dict[str, Any]) -> tuple[int, str]:
+        return evaluate(
+            _all_gates(),
+            check_runs=fixture["check_runs"],
+            workflow_runs=fixture["workflow_runs"],
+            pr_timeline=fixture["timeline"],
+            head_sha=fixture["head_sha"],
+            now=datetime(2026, 9, 24, 6, 12, tzinfo=UTC),
+        )
+
+    def test_4039_ready_green_clears_cancelled_draft_matrix(self) -> None:
+        code, report = self._evaluate(self._fixture())
+        assert code == EXIT_SUCCESS, report
+
+    def test_unmatched_draft_failure_names_row_and_run(self) -> None:
+        fixture = self._fixture()
+        fixture["check_runs"][0]["name"] = "Unmatched draft gate"
+        fixture["check_runs"][0]["conclusion"] = "failure"
+        code, report = self._evaluate(fixture)
+        assert code == EXIT_FAILURE, report
+        assert (
+            "draft_era_without_ready_counterpart: Unmatched draft gate run_id=35900000001"
+            in report
+        )
+
+    def test_ready_failure_fails_on_first_poll(self) -> None:
+        fixture = self._fixture()
+        fixture["check_runs"][3]["conclusion"] = "failure"
+        code, report = self._evaluate(fixture)
+        assert code == EXIT_FAILURE, report
+        assert "Tests (3.12, unit)" in report
+
+    @pytest.mark.parametrize(
+        "change",
+        ["head", "workflow", "missing_timeline", "back_to_draft", "missing_run"],
+    )
+    def test_unproven_replacement_never_clears_cancelled_row(self, change: str) -> None:
+        fixture = self._fixture()
+        if change == "head":
+            fixture["workflow_runs"][1]["head_sha"] = "other-head"
+        elif change == "workflow":
+            fixture["workflow_runs"][1]["workflow_id"] = 8
+        elif change == "missing_timeline":
+            fixture["timeline"] = []
+        elif change == "back_to_draft":
+            fixture["timeline"].append(
+                {"event": "converted_to_draft", "created_at": "2026-09-24T05:00:00Z"}
+            )
+        else:
+            fixture["workflow_runs"] = fixture["workflow_runs"][:1]
+        code, report = self._evaluate(fixture)
+        assert code != EXIT_SUCCESS, report
+
+    def test_draft_rerun_timestamp_cannot_replace_ready_failure(self) -> None:
+        fixture = self._fixture()
+        draft = dict(fixture["check_runs"][3])
+        draft.update(
+            id=99,
+            conclusion="success",
+            started_at="2026-09-24T06:00:00Z",
+            details_url="https://github.com/OmniNode-ai/omnibase_infra/actions/runs/35900000001/job/99",
+        )
+        fixture["check_runs"].append(draft)
+        fixture["check_runs"][3]["conclusion"] = "failure"
+        code, report = self._evaluate(fixture)
+        assert code == EXIT_FAILURE, report
+
+    def test_live_poller_fetches_timeline_and_passes_exact_head(self) -> None:
+        poll = _load_workflow(CI_WORKFLOW)["jobs"]["ci-summary"]["steps"][1]
+        assert "PR_NUMBER" in poll["env"]
+        assert "issues/${PR_NUMBER}/timeline" in poll["run"]
+        assert "--pr-timeline-file pr_timeline.json" in poll["run"]
+        assert '--head-sha "${HEAD_SHA}"' in poll["run"]
+
+    @pytest.mark.parametrize("event", ["pull_request", "push", "pull_request_target"])
+    def test_draft_creation_era_includes_push_runs(self, event: str) -> None:
+        fixture = self._fixture()
+        fixture["workflow_runs"][0]["event"] = event
+        code, report = self._evaluate(fixture)
+        assert code == EXIT_SUCCESS, report
+
+    def test_ready_matrix_pending_cannot_be_hidden(self) -> None:
+        fixture = self._fixture()
+        fixture["check_runs"][3].update(status="in_progress", conclusion=None)
+        code, report = self._evaluate(fixture)
+        assert code == EXIT_PENDING, report
+        assert "draft_era_ready_counterpart_pending" in report
+
+    def test_earlier_ready_cycle_is_not_draft_era(self) -> None:
+        fixture = self._fixture()
+        fixture["timeline"] = [
+            {"event": "ready_for_review", "created_at": "2026-09-24T02:00:00Z"},
+            {"event": "converted_to_draft", "created_at": "2026-09-24T03:10:00Z"},
+            {"event": "ready_for_review", "created_at": "2026-09-24T03:30:00Z"},
+        ]
+        code, report = self._evaluate(fixture)
+        assert code != EXIT_SUCCESS, report
+
+    def test_ready_failure_is_immediate_even_with_readable_completion(self) -> None:
+        fixture = self._fixture()
+        fixture["check_runs"][3].update(
+            conclusion="failure", completed_at="2026-09-24T06:11:59Z"
+        )
+        code, report = self._evaluate(fixture)
+        assert code == EXIT_FAILURE, report
+
+    def test_summary_never_waits_for_its_own_ready_row(self) -> None:
+        fixture = self._fixture()
+        for i, run_id in [(100, 35900000001), (101, 35900000002)]:
+            fixture["check_runs"].append(
+                {
+                    "id": i,
+                    "name": "CI Summary",
+                    "head_sha": fixture["head_sha"],
+                    "status": "completed" if i == 100 else "in_progress",
+                    "conclusion": "cancelled" if i == 100 else None,
+                    "details_url": f"https://github.com/OmniNode-ai/omnibase_infra/actions/runs/{run_id}/job/{i}",
+                }
+            )
+        code, report = self._evaluate(fixture)
+        assert code == EXIT_SUCCESS, report
+
+    def test_passed_draft_row_without_ready_counterpart_is_not_refused(self) -> None:
+        fixture = self._fixture()
+        fixture["check_runs"][0]["name"] = "Draft only gate"
+        fixture["check_runs"][0]["conclusion"] = "success"
+        code, report = self._evaluate(fixture)
+        assert code == EXIT_SUCCESS, report
+        assert "draft_era_without_ready_counterpart" not in report
+
+    def test_cancelled_draft_row_waits_while_ready_run_is_in_flight(self) -> None:
+        fixture = self._fixture()
+        fixture["check_runs"][0]["name"] = "Not yet created gate"
+        fixture["workflow_runs"][1]["status"] = "in_progress"
+        code, report = self._evaluate(fixture)
+        assert code == EXIT_PENDING, report
+        assert "draft_era_without_ready_counterpart" not in report
+
+
+class TestDevBaseExternalContextsOmn17427:
+    """The base-scoped mechanism outlives its one member.
+
+    OMN-22478, operator RULING 2026-11-05T20:27:56Z, took the Hostile Review
+    Thread Gate out of what holds a merge, so the set is empty and every base
+    asserts the same tuple. The mechanism is kept for the gate's return.
+    """
+
+    def test_the_set_is_empty_and_scoping_changes_nothing(self) -> None:
+        assert frozenset() == DEV_BASE_ONLY_CONTEXTS
+        for base in ("dev", "main", ""):
+            assert scoped_to_base(EXPECTED_EXTERNAL_CONTEXTS, base) == (
+                EXPECTED_EXTERNAL_CONTEXTS
+            )
+        assert scoped_to_base((), "dev") == ()
+
+    def test_the_ci_workflow_passes_the_base_ref(self) -> None:
+        text = (
+            Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
+        ).read_text()
+        assert "BASE_REF: ${{ github.base_ref }}" in text
+        assert '--base-ref "${BASE_REF}"' in text

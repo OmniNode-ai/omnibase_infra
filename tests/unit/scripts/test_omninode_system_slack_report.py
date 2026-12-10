@@ -5,9 +5,9 @@
 WHAT IS UNDER TEST
     ``deploy/maintenance/omninode-system-slack-report.sh`` -- the real bash
     artifact that root runs on ``.201`` via
-    ``/etc/cron.d/omninode-system-slack-report``. Every test here drives that
-    file itself, not a Python re-implementation of it: a surrogate would prove
-    nothing about the thing that actually alarms (memory
+    the ``omninode-system-slack-report-{alert,digest}.service`` units. Every test
+    here drives that file itself, not a Python re-implementation of it: a
+    surrogate would prove nothing about the thing that actually alarms (memory
     ``feedback_test_the_artifact_that_runs``).
 
 THE RED-BEFORE IS REAL, NOT ASSERTED
@@ -58,9 +58,7 @@ AS_DEPLOYED_SCRIPT = (
 # The `.captured` suffix keeps the SPDX-header hook off the file for the same
 # reason -- a stamped header would no longer be the artifact that ran.
 AS_DEPLOYED_SHA256 = "5fe6e5a61d6074922142006f5fc905e146bc4a1dcc18dbe4e0da99ddaec209da"
-CRON_UNIT = (
-    REPO_ROOT / "deploy" / "maintenance" / "cron.d" / "omninode-system-slack-report"
-)
+SYSTEMD_DIR = REPO_ROOT / "deploy" / "maintenance" / "systemd"
 RUNTIME_POLICY_ENV = REPO_ROOT / "docker" / "runtime-policy.env"
 
 # Lane -> the runtime-policy.env key that carries its MAIN runtime port.
@@ -401,6 +399,7 @@ def _run(
             # tests/scripts/test_postgres_backup_freshness_row_omn18944.py, which
             # drives the check through its fetch seam against recorded payloads.
             "OMNINODE_BACKUP_GATE_CHECK_ENABLED": "0",
+            "OMNINODE_ALERT_DEV_BROKER_CHECK_ENABLED": "0",
         }
     )
     if extra_env:
@@ -780,10 +779,13 @@ def test_lane_specs_carry_no_hardcoded_fallback_ports() -> None:
             assert not re.fullmatch(r"\d+", fields[1]), entry
 
 
-def test_cron_unit_points_at_the_versioned_script_name() -> None:
-    unit = CRON_UNIT.read_text()
-    assert "omninode-system-slack-report.sh" in unit
-    assert "--mode alert" in unit and "--mode digest" in unit
+@pytest.mark.parametrize("mode", ["alert", "digest"])
+def test_service_unit_points_at_the_versioned_script_name(mode: str) -> None:
+    unit = (SYSTEMD_DIR / f"omninode-system-slack-report-{mode}.service").read_text()
+    commands = re.findall(r"^\s*ExecStart\s*=(.*)$", unit, re.MULTILINE)
+    assert commands == [
+        f"/data/maintenance/bin/omninode-system-slack-report.sh --mode {mode}"
+    ]
 
 
 # --------------------------------------------------------------------------
@@ -1866,6 +1868,7 @@ def _run_alert(
             # tests/scripts/test_postgres_backup_freshness_row_omn18944.py, which
             # drives the check through its fetch seam against recorded payloads.
             "OMNINODE_BACKUP_GATE_CHECK_ENABLED": "0",
+            "OMNINODE_ALERT_DEV_BROKER_CHECK_ENABLED": "0",
         }
     )
     if extra_env:
@@ -1980,6 +1983,7 @@ class _AlertTicker:
                 # tests/scripts/test_postgres_backup_freshness_row_omn18944.py, which
                 # drives the check through its fetch seam against recorded payloads.
                 "OMNINODE_BACKUP_GATE_CHECK_ENABLED": "0",
+                "OMNINODE_ALERT_DEV_BROKER_CHECK_ENABLED": "0",
             }
         )
         env.update(self.extra_env)
@@ -2005,6 +2009,57 @@ class _AlertTicker:
                 self._seen.add(payload)
                 fresh.append(json.loads(payload.read_text()).get("text", ""))
         return log_text, fresh
+
+
+@pytest.mark.parametrize("restarts", [0, 12])
+def test_dev_broker_restart_reaches_slack_after_confirmation(
+    tmp_path: Path, lane_ports: dict[str, str], restarts: int
+) -> None:
+    """A broker restart alone pages on tick two; a fresh recreate stays quiet."""
+    bin_dir = _make_stub_bin(
+        tmp_path,
+        http=_all_green_http(lane_ports),
+        docker_state={"containers": [], "dangling": []},
+    )
+    inspect = tmp_path / "broker-inspect.txt"
+    inspect.write_text(
+        f'{restarts}|2026-10-23T08:06:32.496581573Z|running|["redpanda", "--memory 12G"]\n'
+    )
+    ticker = _AlertTicker(
+        FIXED_SCRIPT,
+        tmp_path,
+        bin_dir,
+        extra_env={
+            "OMNINODE_ALERT_DEV_BROKER_CHECK_ENABLED": "1",
+            "OMNINODE_DEV_BROKER_INSPECT_CMD": f"cat {inspect}",
+            "OMNINODE_ALERT_DEV_BROKER_NOW_EPOCH": str(
+                int(datetime(2026, 10, 23, 8, 20, tzinfo=UTC).timestamp())
+            ),
+        },
+    )
+    _, posts = ticker.tick()
+    assert posts == []
+    ticker.extra_env["OMNINODE_ALERT_DEV_BROKER_NOW_EPOCH"] = str(
+        int(datetime(2026, 10, 23, 8, 35, tzinfo=UTC).timestamp())
+    )
+    _, posts = ticker.tick()
+    if restarts:
+        assert len(posts) == 1
+        assert "Issues: *1 critical*, *0 warning*" in posts[0]
+        broker, issues = (
+            posts[0].split("*Dev broker*\n", 1)[1].split("*Active issues*\n", 1)
+        )
+        assert "`dev-broker-restart`" in broker
+        assert "RestartCount=12" in broker
+        assert "CRITICAL `dev-broker-restart`" in issues
+        assert "broker|dev-broker-restart\tCRITICAL\t2\t0\t1\t" in _alert_state(
+            tmp_path
+        )
+    else:
+        assert posts == []
+        assert _alert_state(tmp_path).strip() == ""
+    _, posts = ticker.tick()
+    assert posts == []
 
 
 def test_alert_mode_pages_when_a_runtime_lane_is_down(
@@ -2718,3 +2773,62 @@ def test_an_unparseable_verdict_is_a_warning_not_a_green(
     )
     assert "(WARNING)" in rows[0]
     assert "unparseable" in rows[0]
+
+
+# --------------------------------------------------------------------------
+# OMN-19852: GitHub reads on the read-only App token, visibly.
+# --------------------------------------------------------------------------
+
+
+def test_reader_token_file_moves_github_reads_and_says_so(
+    tmp_path: Path, lane_ports: dict[str, str]
+) -> None:
+    bin_dir = _make_stub_bin(
+        tmp_path, http=_outage_http(lane_ports), docker_state=_outage_docker()
+    )
+    token_file = tmp_path / "reader-token"
+    token_file.write_text("ghs_fixture-not-a-token\n")
+    report = _run(
+        FIXED_SCRIPT,
+        tmp_path,
+        bin_dir,
+        extra_env={"OMNINODE_GH_READ_TOKEN_FILE": str(token_file)},
+    )
+    # A usable token is an OK row, never an issue line.
+    assert "`read-identity`" not in report, report
+
+
+def test_stale_reader_token_file_is_a_warning_not_silence(
+    tmp_path: Path, lane_ports: dict[str, str]
+) -> None:
+    bin_dir = _make_stub_bin(
+        tmp_path, http=_outage_http(lane_ports), docker_state=_outage_docker()
+    )
+    token_file = tmp_path / "reader-token"
+    token_file.write_text("ghs_fixture-not-a-token\n")
+    old = time.time() - 7200
+    os.utime(token_file, (old, old))
+    report = _run(
+        FIXED_SCRIPT,
+        tmp_path,
+        bin_dir,
+        extra_env={"OMNINODE_GH_READ_TOKEN_FILE": str(token_file)},
+    )
+    assert "WARNING `read-identity`" in report, report
+    assert "fell back to GH_PAT" in report, report
+
+
+def test_missing_reader_token_file_is_a_warning(
+    tmp_path: Path, lane_ports: dict[str, str]
+) -> None:
+    bin_dir = _make_stub_bin(
+        tmp_path, http=_outage_http(lane_ports), docker_state=_outage_docker()
+    )
+    report = _run(
+        FIXED_SCRIPT,
+        tmp_path,
+        bin_dir,
+        extra_env={"OMNINODE_GH_READ_TOKEN_FILE": str(tmp_path / "absent")},
+    )
+    assert "WARNING `read-identity`" in report, report
+    assert "missing, unreadable or empty" in report, report

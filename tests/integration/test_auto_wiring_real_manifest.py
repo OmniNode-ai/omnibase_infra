@@ -26,11 +26,24 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
+import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from omnibase_core.models.container.model_onex_container import ModelONEXContainer
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
-from omnibase_infra.runtime.auto_wiring.discovery import discover_contracts
+from omnibase_infra.models.runtime.model_runtime_node_selection import (
+    ENV_RUNTIME_NODE_EXCLUSION,
+    ENV_RUNTIME_NODE_SELECTION,
+)
+from omnibase_infra.runtime.auto_wiring import (
+    filter_manifest_for_runtime_profile,
+    gate_manifest_on_required_secrets,
+    required_secret_names,
+)
+from omnibase_infra.runtime.auto_wiring.discovery import (
+    discover_contracts,
+    discover_contracts_cache_clear,
+)
 from omnibase_infra.runtime.auto_wiring.handler_wiring import wire_from_manifest
 from omnibase_infra.runtime.auto_wiring.models import (
     ModelAutoWiringManifest,
@@ -157,6 +170,16 @@ def _actionable_manifest_errors(
 
 
 @pytest.mark.integration
+def test_real_manifest_keeps_contracts_when_all_required_secrets_present() -> None:
+    """A runtime holding every required secret loses no contracts (OMN-21423)."""
+    discover_contracts_cache_clear()
+    manifest = discover_contracts()
+    gated = gate_manifest_on_required_secrets(manifest, required_secret_names(manifest))
+    assert [c.name for c in gated.contracts] == [c.name for c in manifest.contracts]
+    assert gated is manifest
+
+
+@pytest.mark.integration
 def test_real_manifest_discovery_has_no_errors() -> None:
     """discover_contracts() against the installed onex.nodes entry points must produce zero errors.
 
@@ -183,7 +206,10 @@ def test_real_manifest_discovery_has_no_errors() -> None:
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_real_manifest_wiring_has_no_failures() -> None:
+@pytest.mark.parametrize("portable", [False, True])
+async def test_real_manifest_wiring_has_no_failures(
+    portable: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """wire_from_manifest() against the real onex.nodes manifest must produce zero failures.
 
     This is the non-strict wiring-phase gate: every handler module must be
@@ -201,6 +227,10 @@ async def test_real_manifest_wiring_has_no_failures() -> None:
     A real dispatch engine and container avoid mock auto-attribute resolution;
     event_bus=None skips topic subscriptions so the test runs fully offline.
     """
+    # OMN-18843: both safe parsers must wire the real contracts and handlers.
+    if portable:
+        monkeypatch.delattr(yaml, "CSafeLoader")
+    discover_contracts_cache_clear()
     manifest = discover_contracts()
 
     # Mirror the kernel derivation: every contract that declares an intent routing
@@ -251,6 +281,66 @@ async def test_real_manifest_wiring_has_no_failures() -> None:
     assert not error_results, "ModelOnexError found in wiring results:\n" + "\n".join(
         f"  {r.contract_name}: {r.reason}" for r in error_results
     )
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handoff", [False, True])
+async def test_real_manifest_node_selection_wires_only_selected_contracts(
+    handoff: bool,
+) -> None:
+    """A deployment node selection attaches only the named real contracts (OMN-17427).
+
+    The kernel filters the discovered manifest through the ownership filter
+    before wiring. With ``ONEX_RUNTIME_NODE_SELECTION`` naming a few real
+    contracts the main profile owns, the filtered manifest holds exactly those,
+    the selection adds no discovery error, and wire_from_manifest() wires them
+    with zero failures.
+    """
+    discover_contracts_cache_clear()
+    manifest = discover_contracts()
+    owned = filter_manifest_for_runtime_profile(manifest, "main", environ={})
+    derived_appliers = {
+        contract.name: _StubResultApplier()
+        for contract in owned.manifest.contracts
+        if load_intent_routing_table(Path(contract.contract_path))
+    }
+    unwired = _KNOWN_UNWIRED_RAW_PROJECTIONS | set(derived_appliers)
+    selected = sorted(
+        contract.name
+        for contract in owned.manifest.contracts
+        if contract.name not in unwired and contract.runtime_lanes is None
+    )[:3]
+    assert selected, "the real manifest offers no main-profile contract to select"
+
+    handed_off = selected[:1] if handoff else []
+    result = filter_manifest_for_runtime_profile(
+        manifest,
+        "main",
+        environ={
+            ENV_RUNTIME_NODE_SELECTION: ",".join(selected),
+            ENV_RUNTIME_NODE_EXCLUSION: ",".join(handed_off),
+        },
+    )
+
+    attached = [name for name in selected if name not in handed_off]
+    assert attached, "the real manifest offers no contract remaining after handoff"
+    assert sorted(c.name for c in result.manifest.contracts) == attached
+    assert len(result.manifest.errors) == len(manifest.errors)
+    assert len(result.node_selection_excluded_contracts) == (
+        manifest.total_discovered - len(attached) - len(result.skipped_contracts)
+    )
+
+    report = await wire_from_manifest(
+        manifest=result.manifest,
+        dispatch_engine=MessageDispatchEngine(),
+        event_bus=None,
+        container=ModelONEXContainer(),
+        subscribe_immediately=False,
+    )
+    assert {r.contract_name for r in report.results} == set(attached)
+    failed = [r for r in report.results if str(r.outcome).endswith("FAILED")]
+    assert not failed, "\n".join(f"  {r.contract_name}: {r.reason}" for r in failed)
 
 
 @pytest.mark.integration

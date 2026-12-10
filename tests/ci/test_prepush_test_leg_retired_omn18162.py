@@ -57,10 +57,16 @@ PRE_PUSH_STAGE = "pre-push"
 
 # The pre-push stage after OMN-18162, by hook id, in file order. The plan's AC1a
 # records the post-change count for this repo as 3.
+# OMN-17427 moved the two whole-repo scans that ci.yml and direct-model-call.yml
+# already run on every PR (node-boundary imports, direct model call) from every
+# commit to every push; neither runs a test runner.
 EXPECTED_PRE_PUSH_HOOK_IDS: tuple[str, ...] = (
+    "check-node-boundary-imports",
+    "check-direct-model-call",
     "mypy-type-check",
     "onex-validate-architecture-layers",
     "prepush-deploy-scope-dod",
+    "main-target-guard",
 )
 
 # Tokens that mean "this hook runs a test runner". Matched against a hook's
@@ -396,12 +402,12 @@ def test_deselected_tests_keep_an_execution_path() -> None:
         "marker, so it would run without covering what it exists to cover."
     )
 
-    # Pinned, not routed. These assert wall-clock thresholds and the trusted-CI
-    # seam currently resolves to a hosted runner; a seam flip must not silently
-    # move them.
-    assert perf.get("runs-on") == ["self-hosted", "omnibase-ci"], (
-        "The nightly performance job must stay pinned to the lab fleet. It "
-        f"reads {perf.get('runs-on')!r}. Reading the routing seam here means a "
+    # Pinned, not routed: a seam flip must not silently move timing-sensitive
+    # benchmarks. The pin is GitHub-hosted because this repository is public
+    # (RULING 2026-10-16T07:07:09Z, OMN-19998).
+    assert perf.get("runs-on") == "ubuntu-latest", (
+        "The nightly performance job must stay pinned to a GitHub-hosted label. "
+        f"It reads {perf.get('runs-on')!r}. Reading the routing seam here means a "
         "flip elsewhere relocates timing-sensitive benchmarks without review."
     )
 

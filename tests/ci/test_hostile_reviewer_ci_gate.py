@@ -6,8 +6,8 @@
 Proves ``hostile-reviewer.yml`` exists, is wired to run on every PR into
 ``dev``/``main``, and that its terminal ``hostile-review-gate`` job fails
 closed (non-zero exit) whenever the adversarial review job reports a
-blocking (``failure``) result or the OCC preflight predecessor did not
-succeed. This is the static-config half of the DoD; the runtime half
+blocking (``failure``) result. This is the static-config half of the DoD;
+the runtime half
 (the merge actually being blocked) is proven by registering
 "Hostile Review Gate" as a required status check in live branch
 protection -- see PR body for the ``gh api`` readback.
@@ -43,35 +43,37 @@ def test_hostile_reviewer_workflow_exists() -> None:
     )
 
 
-def test_hostile_reviewer_triggers_on_dev_and_main_prs() -> None:
+def test_hostile_reviewer_starts_no_run_on_a_pull_request() -> None:
+    """OMN-22478, operator RULING 2026-11-05T20:27:56Z: the trigger names no real branch."""
     workflow = _load_yaml(HOSTILE_REVIEWER_WORKFLOW)
     # PyYAML parses the bare `on:` key as boolean True.
     on_block = workflow.get("on") or workflow.get(True)
     assert on_block is not None, "workflow has no trigger block"
     pr_trigger = on_block["pull_request"]
-    assert "dev" in pr_trigger["branches"]
-    assert "main" in pr_trigger["branches"]
+    assert pr_trigger["branches"] == ["review-stopped-omn-22478"]
     assert "opened" in pr_trigger["types"]
     assert "synchronize" in pr_trigger["types"]
 
 
-def test_hostile_reviewer_gate_job_requires_both_predecessors() -> None:
-    """The terminal gate job must depend on occ-preflight AND hostile-review.
+def test_hostile_reviewer_gate_job_requires_review() -> None:
+    """The terminal gate job must depend on hostile-review.
 
-    A PR that never runs (or fails) either predecessor must not be able to
+    A PR that never runs (or fails) the review predecessor must not be able to
     report a PASSED "Hostile Review Gate" -- this is the mechanism the
     required-status-check registration in branch protection relies on.
     """
     workflow = _load_yaml(HOSTILE_REVIEWER_WORKFLOW)
     jobs = workflow["jobs"]
-    assert "occ-preflight" in jobs
+    assert "occ-preflight" not in jobs
     assert "hostile-review" in jobs
     assert "hostile-review-gate" in jobs
 
     gate_job = jobs["hostile-review-gate"]
     assert gate_job["name"] == "Hostile Review Gate"
     needs = gate_job["needs"]
-    assert set(needs) == {"occ-preflight", "hostile-review"}
+    if isinstance(needs, str):
+        needs = [needs]
+    assert set(needs) == {"hostile-review"}
     # The property this pins: a FAILED or SKIPPED predecessor must still
     # evaluate the gate, because a *skipped* check does not block merge the
     # way a *failed* one does.
@@ -91,9 +93,9 @@ def test_hostile_reviewer_gate_job_requires_both_predecessors() -> None:
     assert "always()" not in condition
 
 
-def test_hostile_reviewer_gate_blocks_on_failed_review_or_missing_preflight() -> None:
+def test_hostile_reviewer_gate_blocks_on_failed_review() -> None:
     """RED-to-GREEN target: the gate's own evaluation step must exit non-zero
-    when hostile-review reported 'failure' or occ-preflight did not succeed.
+    when hostile-review reported 'failure'.
 
     Before this PR, no hostile-reviewer.yml existed in this repo at all, so
     this assertion was unreachable (RED: FileNotFoundError via the fixture
@@ -106,27 +108,25 @@ def test_hostile_reviewer_gate_blocks_on_failed_review_or_missing_preflight() ->
     evaluate_step = next(s for s in steps if s.get("name") == "Evaluate gate")
     script = evaluate_step["run"]
 
-    assert 'PREFLIGHT="${{ needs.occ-preflight.result }}"' in script
+    assert "needs.occ-preflight.result" not in script
     assert 'RESULT="${{ needs.hostile-review.result }}"' in script
-    # Preflight not succeeding is a hard fail.
-    assert '[ "$PREFLIGHT" != "success" ]' in script
     # A blocked (failure) adversarial review is a hard fail.
     assert '[ "$RESULT" = "failure" ]' in script
-    # Both failure branches must actually exit non-zero.
-    assert script.count("exit 1") >= 2
+    # The failure branch must actually exit non-zero.
+    assert "exit 1" in script
 
 
-def test_hostile_review_job_uses_live_local_models() -> None:
-    """deepseek-r1 no longer serves on the local fleet (OMN-14176); the gate
-    must target the currently-live qwen3-review / qwen3-review-b pair so it
-    can actually reach >=1 model instead of permanently degrading."""
+def test_hostile_review_job_reads_its_voters_from_the_overlay() -> None:
+    """The gate's voters come from the review voters overlay (OMN-20910), not
+    from --model flags in this workflow; the full rules are in
+    test_hostile_reviewer_voters_overlay_omn20910.py."""
     workflow = _load_yaml(HOSTILE_REVIEWER_WORKFLOW)
     review_job = workflow["jobs"]["hostile-review"]
     steps = review_job["steps"]
     review_step = next(s for s in steps if s.get("name") == "Run adversarial review")
     script = review_step["run"]
-    assert "--model qwen3-review" in script
-    assert "--model qwen3-review-b" in script
+    assert '--voters-overlay "$REVIEW_VOTERS_OVERLAY"' in script
+    assert "--model" not in script
 
 
 def test_hostile_review_wires_shared_secret_from_ci_secrets() -> None:

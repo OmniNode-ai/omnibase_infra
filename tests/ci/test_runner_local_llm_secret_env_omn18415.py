@@ -12,7 +12,7 @@ defect (OMN-18409) then laundered that hard failure into a non-blocking
 ``degraded`` verdict, so the gate reported reviews it had never performed.
 
 Coverage:
-- Every one of the 60 ``omninode-runner-N`` fleet services -- config-resolved
+- Every one of the 26 fleet services in both pool files -- config-resolved
   through the real YAML merge keys, never regexed -- carries the key.
 - The interpolation is FAIL-CLOSED (``:?``), not a soft default. An empty
   value still satisfies the transport's "is it set" check and yields a wrong
@@ -55,7 +55,16 @@ SECRET_ENV_VAR = "LOCAL_LLM_SHARED_SECRET"
 CIDR_ENV_VAR = "LLM_ENDPOINT_CIDR_ALLOWLIST"
 REQUIRED_REVIEWER_ENV_VARS = (SECRET_ENV_VAR, CIDR_ENV_VAR)
 # OMN-18411: fleet capped 88 -> 60.
-FLEET_SERVICE_COUNT = 60
+# OMN-19077: the primary host's pool cut 44 -> 10, so the fleet is 10 + 16.
+# OMN-22898 cut the primary host's pool 10 -> 0, so the fleet is the 16 of the second host.
+FLEET_SERVICE_COUNT = 16
+# OMN-19895: the 60 are spread across two hosts -- 44 in the primary file and
+# 16 in .202's pool file -- and every one of them carries the same wiring, so
+# both files are read as one fleet here.
+POOL_COMPOSE_FILE = (
+    REPO_ROOT / "docker" / "docker-compose.runners-omnipc2-ci-runner.yml"
+)
+FLEET_PREFIXES = ("omninode-runner-", "omnipc2-ci-runner-")
 OUT_OF_SCOPE_SERVICES = (
     "omninode-deploy-runner",
     "omninode-customer-plane-runner-1",
@@ -70,6 +79,12 @@ ABSENT_CONTROL_ENV_VAR = "LLM_DEEPSEEK_R1_URL"
 def _load_compose() -> dict[str, Any]:
     loaded = yaml.safe_load(COMPOSE_FILE.read_text(encoding="utf-8"))
     assert isinstance(loaded, dict)
+    pool = yaml.safe_load(POOL_COMPOSE_FILE.read_text(encoding="utf-8"))
+    assert isinstance(pool, dict)
+    overlap = set(loaded["services"]) & set(pool["services"])
+    assert not overlap, f"service names defined in both files: {sorted(overlap)}"
+    loaded["services"] = {**loaded["services"], **pool["services"]}
+    loaded["volumes"] = {**loaded.get("volumes", {}), **pool.get("volumes", {})}
     return loaded
 
 
@@ -77,10 +92,10 @@ def _fleet_services(compose: dict[str, Any]) -> dict[str, dict[str, Any]]:
     fleet = {
         name: svc
         for name, svc in compose["services"].items()
-        if name.startswith("omninode-runner-")
+        if name.startswith(FLEET_PREFIXES)
     }
     assert len(fleet) == FLEET_SERVICE_COUNT, (
-        f"expected {FLEET_SERVICE_COUNT} omninode-runner-N services, found "
+        f"expected {FLEET_SERVICE_COUNT} fleet services, found "
         f"{len(fleet)}: {sorted(fleet)}"
     )
     return fleet

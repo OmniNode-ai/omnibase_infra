@@ -9,10 +9,13 @@ parsed workflow, never by matching prose.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from tests.ci.test_verify_runner_runs_on_omn18408 import private_route
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger-reusable.yml"
@@ -157,9 +160,12 @@ def test_the_receipt_is_keyed_by_the_sibling_sha() -> None:
         for s in steps
         if str(s.get("uses", "")).startswith("actions/upload-artifact@")
     )
-    assert (
-        upload["with"]["name"]
-        == "lab-pass-receipt-compose-dev-${{ needs.trigger-rebuild.outputs.sibling_sha }}"
+    # OMN-19507 AC2: the lane half of the name is the routed instance's
+    # receipt lane (compose-dev for dev-201, which the committed table routes
+    # every merge to), and the sha half is still the sibling's.
+    assert upload["with"]["name"] == (
+        "lab-pass-receipt-${{ needs.trigger-rebuild.outputs.receipt_lane }}"
+        "-${{ needs.trigger-rebuild.outputs.sibling_sha }}"
     )
 
 
@@ -199,11 +205,30 @@ def test_the_convergence_job_runs_on_the_lane_host_fleet() -> None:
     hosts that cannot see this lane.
     """
     workflow = _load()
-    assert workflow["jobs"]["verify-sibling-converged"]["runs-on"] == [
-        "self-hosted",
-        "omnibase-verify",
-        "host-201",
-    ]
+    # OMN-19507 AC2: the runner is the routed instance's. When unavailable,
+    # verification follows the default instance (OMN-21402). The job must
+    # read that instance's runner from its output.
+    from scripts.ci.deploy_lane_verify_route import job_outputs, load_table, resolve
+
+    assert private_route(workflow["jobs"]["verify-sibling-converged"]["runs-on"]) == (
+        "${{ fromJSON(needs.trigger-rebuild.outputs.verify_runs_on) }}"
+    )
+    table = load_table()
+    routed = next(
+        row["instance"]
+        for row in table["routes"]
+        if row["requester_repository"] == "omnimarket"
+    )
+    available = table["instances"][routed].get("available", True)
+    expected = routed if available else table["default_instance"]
+    outputs = job_outputs(
+        resolve(table, runtime_lane="dev", requested_by="gha/omnimarket/pr-1")
+    )
+    assert outputs["routed_instance"] == expected
+    assert (
+        json.loads(outputs["verify_runs_on"])
+        == (table["instances"][expected]["verify"]["runner_labels"])
+    )
 
 
 def test_the_convergence_job_only_runs_for_a_published_dev_command() -> None:

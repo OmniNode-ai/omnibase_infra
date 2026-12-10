@@ -76,7 +76,7 @@ Why a GitHub Actions ``services:`` container is NOT the hosted-runner path:
 ``ENABLE_DEFAULT_LISTENERS``/``RP_BOOTSTRAP_USER`` shape listeners and seed a
 superuser but cannot turn SASL on -- ``--set redpanda.enable_sasl=true`` is
 command-line only (verified 2026-09-07 by reading ``/entrypoint.sh`` out of
-``redpandadata/redpanda:v24.2.7``). A service container would therefore be a
+``docker.redpanda.com/redpandadata/redpanda:v24.2.7``). A service container would therefore be a
 NO-AUTH broker, i.e. exactly the hole this gate exists to close.
 
 Every credential in this module is a synthetic test constant. No real
@@ -97,11 +97,11 @@ from dataclasses import dataclass, field
 
 # Pinned by digest, not by a floating tag: the same job on two runners must
 # resolve the same image. This is the multi-arch manifest-list digest of
-# redpandadata/redpanda:v24.2.7 -- `.github/workflows/ci.yml` pre-pulls this
+# docker.redpanda.com/redpandadata/redpanda:v24.2.7 -- `.github/workflows/ci.yml` pre-pulls this
 # exact reference and tests/unit/docker/test_omn18012_harness_runner_topology.py
 # asserts the two never drift apart.
 REDPANDA_IMAGE = (
-    "redpandadata/redpanda:v24.2.7@sha256:"
+    "docker.redpanda.com/redpandadata/redpanda:v24.2.7@sha256:"
     "82a69763bef8d8b55ea5a520fa1b38f993908ef68946819ca1aed43541824c48"
 )
 
@@ -110,6 +110,11 @@ REDPANDA_IMAGE = (
 # would make every topic/produce call depend on NAT hairpinning. This port is
 # never published and lives only in the broker's own namespace.
 INTERNAL_PORT = 9092
+
+# Ports the broker binds inside its own container: the internal Kafka listener,
+# RPC, admin API, schema registry and HTTP proxy. The published external port
+# is bound in that same namespace, so it must never be one of these.
+_BROKER_OWN_PORTS = frozenset({INTERNAL_PORT, 33145, 9644, 8081, 8082})
 
 # Applied to every container this harness starts. Concurrent CI jobs share one
 # Docker host; a leaked container has to be attributable.
@@ -155,15 +160,39 @@ SASL_PASSWORD = "omn18012-synthetic-not-a-real-secret"
 SASL_MECHANISM = "SCRAM-SHA-256"
 SECURITY_PROTOCOL = "SASL_PLAINTEXT"
 
+# The one-shot shell a credentialed ``rpk`` runs under: the password is read from the first
+# stdin line, exported for ``rpk`` to read natively, and never appears in any argv.
+_RPK_PASSWORD_FROM_STDIN = 'IFS= read -r RPK_PASS; export RPK_PASS; exec rpk "$@"'
+
 
 class HarnessError(RuntimeError):
     """The harness could not be brought up. Never swallowed into a skip."""
 
 
+@dataclass(frozen=True)
+class RuntimePrincipal:
+    """A SCRAM user the process under test connects as (OMN-19928).
+
+    Never a superuser. Its credentials are synthetic test constants, created in
+    a throwaway broker that is destroyed with the test.
+    """
+
+    username: str
+    password: str
+
+
 def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+    # Free on the host is not enough: the external listener binds the same
+    # number INSIDE the broker container, where Redpanda already holds its own
+    # listeners. 33145 (internal RPC) sits in the kernel's ephemeral range, and
+    # drawing it made the broker exit with "Address already in use" after a
+    # successful `docker run` -- a collision the retry above never sees.
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = int(sock.getsockname()[1])
+        if port not in _BROKER_OWN_PORTS:
+            return port
 
 
 def _read_cgroup() -> str:
@@ -308,29 +337,53 @@ class RedpandaSasl:
         return f"{self.host}:{self.port}"
 
     # -- rpk -------------------------------------------------------------
+    def _authenticated_rpk(
+        self,
+        username: str,
+        password: str,
+        args: tuple[str, ...],
+        *,
+        body: str = "",
+        timeout: float,
+    ) -> subprocess.CompletedProcess[str]:
+        """Run ``rpk`` in the broker container as ``username``, password on stdin.
+
+        The password is the first stdin line: the one-shot shell reads it into
+        ``RPK_PASS`` and execs ``rpk``, so it is in no argv on the host and none inside
+        the container (OMN-17427, OMN-19513). User and mechanism are not secrets and ride
+        ``-e``. ``body`` is whatever ``rpk`` itself reads from stdin after that line.
+        """
+        return subprocess.run(
+            [
+                "docker",
+                "exec",
+                "-i",
+                "-e",
+                f"RPK_USER={username}",
+                "-e",
+                f"RPK_SASL_MECHANISM={self.mechanism}",
+                self.container,
+                "sh",
+                "-c",
+                _RPK_PASSWORD_FROM_STDIN,
+                "rpk",
+                *args,
+                # In-container: the internal listener, which never leaves this
+                # container's namespace. Never self.bootstrap -- that is the
+                # runner-side address.
+                "-X",
+                f"brokers={self.internal_bootstrap}",
+            ],
+            input=f"{password}\n{body}",
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+
     def rpk(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         """Run authenticated ``rpk`` inside the broker container."""
-        cmd = [
-            "docker",
-            "exec",
-            self.container,
-            "rpk",
-            *args,
-            # In-container: the internal listener, which never leaves this
-            # container's namespace. Never self.bootstrap -- that is the
-            # runner-side address.
-            "-X",
-            f"brokers={self.internal_bootstrap}",
-            "-X",
-            f"user={self.username}",
-            "-X",
-            f"pass={self.password}",
-            "-X",
-            f"sasl.mechanism={self.mechanism}",
-        ]
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=120, check=False
-        )
+        proc = self._authenticated_rpk(self.username, self.password, args, timeout=120)
         if check and proc.returncode != 0:
             raise HarnessError(
                 f"rpk {' '.join(args)} failed rc={proc.returncode}: "
@@ -366,30 +419,12 @@ class RedpandaSasl:
     def produce(self, topic: str, payloads: list[str]) -> None:
         """Produce one record per payload (newline-delimited)."""
         body = "".join(f"{p}\n" for p in payloads)
-        proc = subprocess.run(
-            [
-                "docker",
-                "exec",
-                "-i",
-                self.container,
-                "rpk",
-                "topic",
-                "produce",
-                topic,
-                "-X",
-                f"brokers={self.internal_bootstrap}",
-                "-X",
-                f"user={self.username}",
-                "-X",
-                f"pass={self.password}",
-                "-X",
-                f"sasl.mechanism={self.mechanism}",
-            ],
-            input=body,
-            capture_output=True,
-            text=True,
+        proc = self._authenticated_rpk(
+            self.username,
+            self.password,
+            ("topic", "produce", topic),
+            body=body,
             timeout=180,
-            check=False,
         )
         if proc.returncode != 0:
             raise HarnessError(
@@ -432,6 +467,87 @@ class RedpandaSasl:
                 f"trim-prefix did not take on {topic}/{partition}: "
                 f"log start is {log_start}, expected >= {offset}"
             )
+
+    # -- non-superuser principals (OMN-19928) ------------------------------
+    # The harness's own user is a SUPERUSER (see ``_docker_run``), and a
+    # superuser skips every topic and group grant. A test that connects as it
+    # therefore proves authentication and nothing about authorization: the
+    # 2026-09-28 regression (omnibase_infra#4227, a topic the forwarder was not
+    # admitted to) passed every broker in CI for exactly that reason. These
+    # helpers keep the superuser for bootstrap and hand the process under test
+    # a principal that holds only the grants the test gives it.
+    def create_principal(self, principal: RuntimePrincipal) -> None:
+        """Create one SCRAM user that is NOT a superuser."""
+        self.rpk(
+            "security",
+            "user",
+            "create",
+            principal.username,
+            "-p",
+            principal.password,
+            "--mechanism",
+            self.mechanism,
+        )
+
+    def grant(
+        self,
+        principal: RuntimePrincipal,
+        *,
+        operations: tuple[str, ...],
+        topics: tuple[str, ...] = (),
+        groups: tuple[str, ...] = (),
+        cluster: bool = False,
+    ) -> None:
+        """Allow ``operations`` to ``principal`` on the named resources only."""
+        if not (topics or groups or cluster):
+            raise HarnessError("a grant must name at least one resource")
+        args = [
+            "security",
+            "acl",
+            "create",
+            "--allow-principal",
+            f"User:{principal.username}",
+            "--operation",
+            ",".join(operations),
+        ]
+        for topic in topics:
+            args += ["--topic", topic]
+        for group in groups:
+            args += ["--group", group]
+        if cluster:
+            args.append("--cluster")
+        self.rpk(*args)
+
+    def superusers(self) -> tuple[str, ...]:
+        """The broker's configured superuser list, read back from the broker."""
+        proc = self.rpk("cluster", "config", "get", "superusers")
+        names = re.findall(r"^\s*-\s*(\S+)\s*$", proc.stdout, flags=re.MULTILINE)
+        return tuple(name.strip("'\"") for name in names)
+
+    def acl_listing(self) -> str:
+        """``rpk security acl list`` output, for assertions and failure messages."""
+        return self.rpk("security", "acl", "list").stdout
+
+    def container_id(self) -> str:
+        """The full id of the broker container, read from the Docker daemon."""
+        proc = subprocess.run(
+            ["docker", "inspect", "--format", "{{.Id}}", self.container],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise HarnessError(f"docker inspect {self.container} failed: {proc.stderr}")
+        return proc.stdout.strip()
+
+    def rpk_as(
+        self, principal: RuntimePrincipal, *args: str
+    ) -> subprocess.CompletedProcess[str]:
+        """Run ``rpk`` inside the broker as ``principal`` (never raises)."""
+        return self._authenticated_rpk(
+            principal.username, principal.password, args, timeout=120
+        )
 
     # -- env ---------------------------------------------------------------
     def env(self) -> dict[str, str]:

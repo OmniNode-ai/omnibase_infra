@@ -12,6 +12,9 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+RUNTIME_DEPLOY_SCRIPT = (
+    REPO_ROOT / "src" / "omnibase_infra" / "handlers" / "handler_runtime_deploy.sh"
+)
 JUDGE_COMPOSE_FILE = REPO_ROOT / "docker" / "docker-compose.judge.yml"
 JUDGE_ENV_EXAMPLE = REPO_ROOT / "docker" / "judge.env.example"
 RUNTIME_POLICY_ENV_FILE = REPO_ROOT / "docker" / "runtime-policy.env"
@@ -35,6 +38,19 @@ RUNTIME_SERVICES = ("omninode-runtime", "runtime-effects")
 DISABLED_STUB_SERVICES = {
     "keycloak",
     "infisical",
+}
+# OMN-19925: the infra services the judge overlay re-profiles. onex-runtime-deploy
+# renders the lane with ONE profile (its COMPOSE_PROFILE default), so each of
+# these must be active under that profile or the app services that depend_on
+# them are rendered against an undefined service.
+JUDGE_INFRA_SERVICES = {
+    "postgres",
+    "redpanda",
+    "redpanda-partition-cap",
+    "valkey",
+    "forward-migration",
+    "migration-gate",
+    "intelligence-migration",
 }
 OUT_OF_SCOPE_SERVICES = {
     "keycloak",
@@ -114,7 +130,40 @@ def test_judge_compose_is_standalone_minimal_stack() -> None:
         if name in DISABLED_STUB_SERVICES:
             assert service["profiles"] == ["judge-disabled"], name
         else:
-            assert service["profiles"] == ["judge"], name
+            assert "judge" in service["profiles"], name
+
+
+def _deploy_script_default_profile() -> str:
+    match = re.search(
+        r'^COMPOSE_PROFILE="(?P<profile>[A-Za-z0-9_-]+)"$',
+        RUNTIME_DEPLOY_SCRIPT.read_text(encoding="utf-8"),
+        flags=re.MULTILINE,
+    )
+    assert match is not None, "handler_runtime_deploy.sh no longer pins COMPOSE_PROFILE"
+    return match.group("profile")
+
+
+@pytest.mark.unit
+def test_judge_compose_profile_infra_services_active_under_deploy_default() -> None:
+    """OMN-19925: judge infra services must be rendered by the deploy script's profile.
+
+    handler_runtime_deploy.sh passes only ``--profile ${COMPOSE_PROFILE}``
+    (default ``runtime``). An infra service whose profile set excludes it drops
+    out of the filtered project while projection-api et al. still depend_on it:
+    ``service "projection-api" depends on undefined service "redpanda"``.
+    """
+    default_profile = _deploy_script_default_profile()
+    services = _load_compose()["services"]
+
+    assert set(services) >= JUDGE_INFRA_SERVICES
+    inactive = {
+        name: services[name]["profiles"]
+        for name in sorted(JUDGE_INFRA_SERVICES)
+        if default_profile not in services[name]["profiles"]
+    }
+    assert not inactive, (
+        f"judge infra services not active under --profile {default_profile}: {inactive}"
+    )
 
 
 @pytest.mark.unit
@@ -145,7 +194,7 @@ def test_judge_profile_omits_keycloak_and_infisical_dependencies() -> None:
 def test_judge_overlay_networks_and_ports_carry_override_tag() -> None:
     """Every service-level `networks:` / `ports:` key must be `!override`-tagged.
 
-    deploy-runtime.sh layers this file on docker-compose.infra.yml (OMN-13581
+    onex-runtime-deploy layers this file on docker-compose.infra.yml (OMN-13581
     resolve_compose_file_args). A plain list SEQUENCE-MERGES (union) with the
     base file, attaching every judge service to BOTH the judge and dev networks
     and double-publishing dev+judge host ports (OMN-13772: valkey collided on
@@ -164,7 +213,7 @@ def test_judge_overlay_networks_and_ports_carry_override_tag() -> None:
     assert not violations, (
         "docker-compose.judge.yml has plain-list networks:/ports: keys that "
         "will union-merge with docker-compose.infra.yml when layered by "
-        f"deploy-runtime.sh — tag them `!override` (OMN-13772): {violations}"
+        f"onex-runtime-deploy — tag them `!override` (OMN-13772): {violations}"
     )
 
 
@@ -234,7 +283,6 @@ def test_judge_bifrost_defaults_are_chat_completion_urls() -> None:
         "BIFROST_LOCAL_CODER_ENDPOINT_URL",
         "BIFROST_LOCAL_REASONER_ENDPOINT_URL",
         "BIFROST_LOCAL_EMBEDDING_ENDPOINT_URL",
-        "BIFROST_LOCAL_DS_V4_FLASH_ENDPOINT_URL",
     ):
         assert "/chat/completions" in environment[key]
     assert (
@@ -250,7 +298,7 @@ def test_judge_redpanda_can_host_full_contract_topic_catalog() -> None:
 
     assert redpanda["ulimits"]["nofile"] == {"soft": 65535, "hard": 65535}
     assert "--overprovisioned" in command
-    assert command[command.index("--memory") + 1] == "${REDPANDA_MEMORY:-8G}"
+    assert command[command.index("--memory") + 1] == "${JUDGE_REDPANDA_MEMORY:-2G}"
     assert "--reserve-memory" in command
     assert command[command.index("--reserve-memory") + 1] == "0M"
     assert "--check=false" in command
@@ -280,7 +328,7 @@ def test_judge_profile_names_and_ports_do_not_reuse_dev_or_prod() -> None:
     assert services["postgres"]["ports"] == [
         "${JUDGE_POSTGRES_EXTERNAL_PORT:-35436}:5432"
     ]
-    assert services["redpanda"]["ports"] == ["49092:19092", "49644:9644"]
+    assert services["redpanda"]["ports"] == ["59092:19092", "127.0.0.1:59644:9644"]
     assert services["valkey"]["ports"] == ["${JUDGE_VALKEY_EXTERNAL_PORT:-56379}:6379"]
     assert services["omninode-runtime"]["ports"] == [
         "${JUDGE_RUNTIME_MAIN_PORT:?runtime policy contract must set JUDGE_RUNTIME_MAIN_PORT}:8085"
@@ -309,3 +357,19 @@ def test_judge_runtime_services_mount_contracts_from_clone() -> None:
             "${OMNICLAUDE_SKILLS_DIR:?OMNICLAUDE_SKILLS_DIR must point to the host skills directory}:/app/skills:ro"
             in volumes
         )
+
+
+@pytest.mark.unit
+def test_judge_redpanda_matches_the_running_broker_contract() -> None:
+    """OMN-20260: port 59092, a reachable advertised host, own memory dial, loopback admin."""
+    redpanda = _load_compose()["services"]["redpanda"]
+    command = redpanda["command"]
+    advertised = command[command.index("--advertise-kafka-addr") + 1]
+    memory = command[command.index("--memory") + 1]
+
+    assert redpanda["ports"] == ["59092:19092", "127.0.0.1:59644:9644"]
+    assert advertised.endswith(":59092")
+    assert "${JUDGE_REDPANDA_ADVERTISE_HOST:?" in advertised
+    assert "localhost" not in advertised.split("external://")[1].split("${")[0]
+    assert memory == "${JUDGE_REDPANDA_MEMORY:-2G}"
+    assert "REDPANDA_MEMORY" not in memory.replace("JUDGE_REDPANDA_MEMORY", "")

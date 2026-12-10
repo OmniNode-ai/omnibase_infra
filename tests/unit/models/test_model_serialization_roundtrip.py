@@ -40,6 +40,10 @@ from omnibase_infra.enums import (
     EnumDispatchStatus,
     EnumInfraTransportType,
 )
+from omnibase_infra.enums.generated.enum_platform_topic import EnumPlatformTopic
+from omnibase_infra.event_bus.models.config.model_kafka_connect_retry_policy import (
+    ModelKafkaConnectRetryPolicy,
+)
 from omnibase_infra.event_bus.models.model_dlq_event import ModelDlqEvent
 from omnibase_infra.event_bus.models.model_dlq_metrics import ModelDlqMetrics
 from omnibase_infra.event_bus.models.model_durability_confirmation import (
@@ -54,8 +58,12 @@ from omnibase_infra.event_bus.models.model_publish_receipt import (
     ModelPublishReceipt,
 )
 from omnibase_infra.models.dispatch.model_dispatch_result import ModelDispatchResult
+from omnibase_infra.models.model_runtime_fold_policy import ModelRuntimeFoldPolicy
 from omnibase_infra.runtime.enums.enum_contract_attach_gate_phase import (
     EnumContractAttachGatePhase,
+)
+from omnibase_infra.runtime.models.enum_bifrost_lane_credential_kind import (
+    EnumBifrostLaneCredentialKind,
 )
 
 # -- Runtime models --
@@ -66,8 +74,13 @@ from omnibase_infra.runtime.models.model_batch_publisher_metrics import (
     ModelBatchPublisherMetrics,
 )
 from omnibase_infra.runtime.models.model_bifrost_lane_backend_binding import (
-    _AUTHORIZED_BINDINGS,
     ModelBifrostLaneBackendBinding,
+)
+from omnibase_infra.runtime.models.model_bifrost_lane_backend_credential import (
+    ModelBifrostLaneBackendCredential,
+)
+from omnibase_infra.runtime.models.model_bifrost_lane_backend_placement import (
+    ModelBifrostLaneBackendPlacement,
 )
 from omnibase_infra.runtime.models.model_component_health import ModelComponentHealth
 from omnibase_infra.runtime.models.model_contract_attach_gate_status import (
@@ -235,6 +248,8 @@ UNCOVERED_MODELS: dict[str, str] = {
     # OMN-12864: Bifrost lane overlay model — round-trip covered by
     # tests/unit/runtime/models/test_model_bifrost_lane_overlay.py
     "ModelBifrostLaneOverlay": "Typed deployment binding for Bifrost local endpoints; covered by test_model_bifrost_lane_overlay.py",
+    # OMN-19455: Probe-failure record covered by the boot served model-check integration test.
+    "ModelBifrostEndpointProbeFailure": "Frozen typed probe-failure record produced by the boot renderer; covered by test_bifrost_boot_served_model_check_omn19455.py",
     # OMN-17852: acceptance overlay is validated through its explicit loader
     # and fail-closed plugin fixture, not the generic round-trip factory set.
     "ModelRsdPostgresAcceptanceOverlay": "Typed operator overlay covered by test_rsd_postgres_acceptance_overlay.py",
@@ -247,6 +262,11 @@ UNCOVERED_MODELS: dict[str, str] = {
     "ModelRsdLiveDelegationAuthorityEnvelope": "Explicit canonical roundtrip coverage in test_rsd_live_delegation_overlay.py",
     "ModelRsdLiveDelegationPreflightResult": "Explicit canonical roundtrip coverage in test_rsd_live_delegation_overlay.py",
     "ModelRsdLiveDelegationResultAnchor": "Explicit canonical roundtrip coverage in test_rsd_live_delegation_overlay.py",
+    # OMN-18933: the K6 bounded delegation route models, strict JSON roundtrips
+    # beside the pre-dispatch validator's own coverage.
+    "ModelBoundedDelegationRoute": "Explicit JSON roundtrip coverage in test_bounded_delegation_routes.py",
+    "ModelBoundedDelegationRouteDeclaration": "Explicit JSON roundtrip coverage in test_bounded_delegation_routes.py",
+    "ModelBoundedLaneBrokerTopology": "Explicit JSON roundtrip coverage in test_bounded_delegation_routes.py",
 }
 
 
@@ -272,7 +292,7 @@ def _make_publish_receipt() -> ModelPublishReceipt:
     between repos -- exactly the class of boundary this suite exists to pin.
     """
     return ModelPublishReceipt(
-        topic="onex.evt.roundtrip.v1",
+        topic=EnumPlatformTopic.EVT_NODE_HEARTBEAT_V1.value,
         partition=2,
         offset=17,
         cluster="redpanda:9092",
@@ -295,6 +315,27 @@ def _make_durability_confirmation() -> ModelDurabilityConfirmation:
         receipt=_make_publish_receipt(),
         checked_at=datetime.now(UTC),
         detail="record was not observed within the readback deadline",
+    )
+
+
+def _make_kafka_connect_retry_policy() -> ModelKafkaConnectRetryPolicy:
+    """The Kafka connect retry policy (OMN-19043).
+
+    Covered by a real factory rather than dispositioned alongside the two
+    Kafka config models above, and the difference is not arbitrary: those
+    carry broker validation and nested dependencies, while this one is three
+    validated scalars with no dependency of its own, so the reason the
+    disposition list exists does not apply to it.
+
+    Built with a non-default ``max_retry_attempts`` on purpose. Its two
+    derived surfaces, the backoff schedule and the total bound, are computed
+    from that field, so a policy built at the default would roundtrip
+    identically even if the field were dropped on the wire.
+    """
+    return ModelKafkaConnectRetryPolicy(
+        max_retry_attempts=4,
+        retry_backoff_base=0.5,
+        attempt_timeout_seconds=10.0,
     )
 
 
@@ -513,31 +554,43 @@ def _make_pattern_b_broker_config() -> ModelPatternBBrokerConfig:
     )
 
 
-def _make_bifrost_lane_backend_binding() -> ModelBifrostLaneBackendBinding:
-    """Build the fixture FROM the authorized table, never from restated literals.
+def _make_bifrost_lane_backend_credential() -> ModelBifrostLaneBackendCredential:
+    return ModelBifrostLaneBackendCredential(
+        kind=EnumBifrostLaneCredentialKind.SECRET_REF,
+        secret_ref="llm.example.api_key",
+    )
 
-    OMN-16999: this factory previously spelled served_model_id/context_window by
-    hand. Every one of those literals is validated against
-    ``_AUTHORIZED_BINDINGS``, so the correction of a drifted served id broke a
-    serialization round-trip test that has nothing to do with model identity —
-    and it broke it on the pre-push full-suite escalation, several repos away
-    from the change. Deriving the values means a future re-probe touches the
-    table and the fixture follows; a round-trip test should exercise
-    serialization, not re-assert routing facts.
+
+def _make_bifrost_lane_backend_placement() -> ModelBifrostLaneBackendPlacement:
+    return ModelBifrostLaneBackendPlacement(
+        tier="cheap_cloud",
+        fallback_for=("cloud-primary",),
+        max_context_tokens=16_384,
+    )
+
+
+def _make_bifrost_lane_backend_binding() -> ModelBifrostLaneBackendBinding:
+    """A lane-ADDED backend, so the round trip covers every optional field.
+
+    OMN-17099: the binding is validated for shape and completeness, not against a
+    table of lab hosts, so the fixture uses a documentation-range host and
+    exercises the added-backend declaration (provider, tier, credential,
+    capabilities), which a base-backend binding leaves unset.
     """
-    backend_key = "local-coder"
-    authorized = _AUTHORIZED_BINDINGS[backend_key]
     return ModelBifrostLaneBackendBinding(
-        backend_id=backend_key,
-        endpoint_url=(
-            f"http://{authorized.host}:{authorized.port}/v1/chat/completions"  # onex-allow-internal-ip OMN-16999 reason="derived from the authorized lab binding table"
-        ),
-        served_model_id=authorized.served_model_id,
-        parameter_count=authorized.parameter_count,
-        context_window=authorized.context_window,
+        backend_id="cloud-example",
+        endpoint_url="https://inference.example.test/v1/chat/completions",
+        served_model_id="example-model",
+        parameter_count="7B",
+        context_window=32_768,
         max_tokens=8_192,
         timeout_ms=30_000,
-        serving=authorized.serving,
+        serving=True,
+        provider="openrouter",
+        tier="cheap_cloud",
+        credential=_make_bifrost_lane_backend_credential(),
+        capabilities=("code_generation",),
+        placement=_make_bifrost_lane_backend_placement(),
     )
 
 
@@ -558,6 +611,10 @@ def _make_contract_attach_gate_status() -> ModelContractAttachGateStatus:
 
 
 MODEL_FACTORIES: dict[type[BaseModel], Any] = {
+    ModelRuntimeFoldPolicy: lambda: ModelRuntimeFoldPolicy(
+        folded_profiles=("projection-writer-savings",),
+        foldable_services={"projection-writer-savings": "projection-savings-writer"},
+    ),
     # Event bus models (5/6 covered)
     ModelEventHeaders: _make_event_headers,
     ModelDlqEvent: _make_dlq_event,
@@ -566,10 +623,13 @@ MODEL_FACTORIES: dict[type[BaseModel], Any] = {
     ModelEventMessage: _make_event_message,
     ModelPublishReceipt: _make_publish_receipt,
     ModelDurabilityConfirmation: _make_durability_confirmation,
+    ModelKafkaConnectRetryPolicy: _make_kafka_connect_retry_policy,
     # Runtime models (13/59 covered)
     ModelBatchPublisherConfig: _make_batch_publisher_config,
     ModelBatchPublisherMetrics: _make_batch_publisher_metrics,
     ModelBifrostLaneBackendBinding: _make_bifrost_lane_backend_binding,
+    ModelBifrostLaneBackendCredential: _make_bifrost_lane_backend_credential,
+    ModelBifrostLaneBackendPlacement: _make_bifrost_lane_backend_placement,
     ModelComponentHealth: _make_component_health,
     ModelContractAttachGateStatus: _make_contract_attach_gate_status,
     ModelDetailedHealthResponse: _make_detailed_health_response,

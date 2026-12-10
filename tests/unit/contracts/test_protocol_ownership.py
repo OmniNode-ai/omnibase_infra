@@ -49,7 +49,22 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     # contracts for the infra runtime. They bridge SPI protocols to infra internals.
     "ProtocolCapabilityProjection": "protocols/protocol_capability_projection.py",
     "ProtocolCapabilityQuery": "protocols/protocol_capability_query.py",
+    "ProtocolCostEstimatorBuildIO": "protocols/protocol_cost_estimator_build_io.py",  # [DI] OMN-21487 host I/O (command execution, workspace, image build) the provisioning effect injects into estimator build policy. Infra-local: bound to this repo's setup-local provisioning effect and cost-estimator build handler, not a cross-repo contract
+    "CompletedProcessLike": "handlers/build_repository_ref/agent_entry.py",  # [DI] OMN-26724 the one attribute (returncode) the deploy agent entry reads from the runner it is handed, so the check takes the agent's own subprocess runner without importing subprocess into a non-EFFECT package. Infra-local, not spi: it narrows this handler's agent seam
+    "ProtocolClock": "protocols/protocol_clock.py",  # [DI] OMN-21698 the clock a non-EFFECT node package reads time through (wall now() and a monotonic() duration reading), injected by dispatcher constructor and on the typed handler request so the registration orchestrator never calls datetime.now or time.perf_counter itself. Infra-local, not spi: core's ProtocolTimeService (omnibase_core.protocols.replay) carries now()/utc_now() only and has no monotonic reading the handlers' processing_time_ms needs
     "ProtocolContainerAware": "protocols/protocol_container_aware.py",
+    "ProtocolDevMergeBuildSender": "protocols/protocol_dev_merge_build_sender.py",  # [DI] OMN-26316 the two sends an overdue dev merge makes (the overdue event and the signed build request), injected into the publish handler so tests use a fake sender instead of opening a bus connection. Infra-local, not spi: it narrows this repo's deploy agent send path and is not a cross-repo contract.
+    "ProtocolDevPreflightRunner": "protocols/protocol_dev_preflight_runner.py",  # [DI] OMN-24048 what the dev roll's preflight step needs of the deploy executor, so the failure announcement wraps the call without importing the agent. Infra-local, not spi: it narrows this repo's deploy executor
+    "ProtocolDevRollEvents": "protocols/protocol_dev_roll_events.py",  # [DI] OMN-24013 the events seam the dev boot guard and the branch-install reapply announce a roll through (manifest, started, incident); tests inject a fake publisher. Infra-local, not spi: it narrows this repo's dev roll events publisher and is not a cross-repo contract
+    "ProtocolQueuedCommand": "protocols/protocol_queued_command.py",  # [DI] OMN-26718 the fields of a queued deploy command the operator request priority reads, so the node does not import the deploy agent's command model. Infra-local, not spi: it narrows this repo's deploy agent command and is not a cross-repo contract
+    "ProtocolQueuedDeploy": "protocols/protocol_queued_deploy.py",  # [DI] OMN-26718 the fields of a queued deploy the operator request priority reads. Infra-local, not spi: it narrows this repo's deploy agent queue entry and is not a cross-repo contract
+    "ProtocolQueuedAtOffset": "protocols/protocol_queued_at_offset.py",  # [DI] OMN-26369 a queued command read at a stream offset. Infra-local, not spi: it narrows this repo's deploy agent queue types and is not a cross-repo contract
+    "ProtocolQueuedConsumer": "protocols/protocol_queued_consumer.py",  # [DI] OMN-26369 the deploy agent queued command consumer fields the supersession record reads. Infra-local, not spi: it narrows this repo's deploy agent queue types and is not a cross-repo contract
+    "ProtocolQueuedJobStore": "protocols/protocol_queued_job_store.py",  # [DI] OMN-26369 the job store call that records a superseded command. Infra-local, not spi: it narrows this repo's deploy agent queue types and is not a cross-repo contract
+    "ProtocolQueuedPlan": "protocols/protocol_queued_plan.py",  # [DI] OMN-26369 the superseded entries of a queued request priority plan. Infra-local, not spi: it narrows this repo's deploy agent queue types and is not a cross-repo contract
+    "ProtocolQueuedSupersession": "protocols/protocol_queued_supersession.py",  # [DI] OMN-26369 one superseded queued command with its superseding sha. Infra-local, not spi: it narrows this repo's deploy agent queue types and is not a cross-repo contract
+    "ProtocolValued": "protocols/protocol_valued.py",  # [DI] OMN-26718 an enum-like value carrier (a .value attribute) the queued-deploy protocols read lane, scope and build source through. Infra-local, not spi: it exists only to type those protocols
+    "ProtocolRecreateGate": "nodes/node_dev_roll_events_effect/runtime_dev_roll_events.py",  # [NODE] OMN-25912 what the dev recreate window gate offers its callers (allow); node-internal seam so the roll events runtime and its tests inject a fake gate. Infra-local, not spi: it narrows this repo's recreate window handler
     # ProtocolDispatchEngine relocated to omnibase_spi.protocols.runtime (OMN-12549).
     "ProtocolEventBusLike": "protocols/protocol_event_bus_like.py",
     "ProtocolIntrospectionEventBus": "protocols/protocol_introspection_event_bus.py",  # [RUNTIME] OMN-16979 consumer-owned Pattern B publish/subscribe contract plus envelope publishing, kept infra-local because it uses infra event-header and receipt models.
@@ -58,8 +73,17 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolInmemoryHistorySource": "event_bus/confirmation/readback_source_inmemory.py",  # [RUNTIME] OMN-15861 one-method narrowing of the in-memory bus so the zero-infra readback source does not depend on the whole bus surface
     "ProtocolSeekableConsumer": "event_bus/confirmation/readback_source_kafka.py",  # [RUNTIME] OMN-15861 five-call narrowing of AIOKafkaConsumer (assign/seek/end_offsets/getone) so the coordinate readback loop is testable without a broker
     "ProtocolEventProjector": "protocols/protocol_event_projector.py",
+    "ProtocolDeclaredStateLease": "protocols/protocol_declared_state_lease.py",  # [NODE] OMN-19944 per-surface lease port HandlerDeclaredStateApply acquires before it changes a surface, so two applies never interleave on one surface. Infra-local, not spi: bound to node_declared_state_apply_effect and its overlay-bound adapters
+    "ProtocolDeclaredStateObserver": "protocols/protocol_declared_state_observer.py",  # [NODE] OMN-19944 observe port HandlerDeclaredStateReconcile reads one surface through, returning a snapshot with one row per item. Infra-local, not spi: bound to node_declared_state_reconcile_orchestrator
+    "ProtocolDeclaredStateSurface": "protocols/protocol_declared_state_surface.py",  # [NODE] OMN-19944 per-surface-kind port (read_generation/apply_operation) bound per lane by overlay; the seam that lets the apply handler run against an in-memory fake. Infra-local, not spi: bound to node_declared_state_apply_effect
+    "ProtocolDoneWriteReceiptGate": "protocols/protocol_done_write_receipt_gate.py",  # [DI] OMN-17427 typed view of the public module surface of core's node_done_write_receipt_gate_compute that done_write_receipt_guard binds from the node's packaged contract (decide plus the exported helper functions). Infra-local, not spi: it describes one module of omnibase_core that infra loads by contract, and the guard checks every member against that module's __all__ at resolution time
+    "ProtocolDoneWriteReceiptQueries": "protocols/protocol_done_write_receipt_queries.py",  # [DI] OMN-17427 the verdict-reading helper functions half of ProtocolDoneWriteReceiptGate, split out so the closer's helpers can type against the read-only functions without the decide method. Infra-local for the same reason as ProtocolDoneWriteReceiptGate
     "ProtocolCloudLedgerTransport": "gateway/client/cloud_ledger_reader.py",  # [DI] OMN-17205 two-method seam (OAuth2 client_credentials POST + one GET) for the operator cloud-ledger read. Declared beside its only consumer rather than added to ProtocolGatewayTransport: that protocol is runtime_checkable and is satisfied structurally by every existing in-memory fake, so widening it would silently un-satisfy all of them. Infra-local, not cross-repo: it is bound to this repo's ~/.onex credential store and httpx adapter. Same precedent as the ProtocolInmemoryHistorySource / ProtocolSeekableConsumer entries below, which also live beside their consumer
     "ProtocolWhoamiTransport": "gateway/client/gateway_identity_verifier.py",  # [DI] OMN-17028 one-method seam (a single authenticated GET) for the credential-identity check `onex auth status` runs. Declared beside its only consumer for the same reason as ProtocolCloudLedgerTransport above -- ProtocolGatewayTransport is runtime_checkable and structurally satisfied by every existing in-memory fake, so widening it would silently un-satisfy all of them. Infra-local, not cross-repo: bound to this repo's ~/.onex credential store and httpx adapter
+    "ProtocolHookVenvReconcileHost": "protocols/protocol_hook_venv_reconcile_host.py",  # [DI] OMN-19998 host effect boundary (installed/carries/uv) HandlerReconcileWorkspaceVenvs resolves from the container so the reconcile logic runs against an in-memory fake. Infra-local, not spi: bound to the hook venv reconcile handler and its request model
+    "ProtocolConsumerGroupLister": "protocols/protocol_consumer_group_lister.py",  # [DI] OMN-19998 one-method seam (list_consumer_groups) the contract-subscribe preflight asks a stateful bus for predecessor group ids so a consumer-group version bump can seed the successor group. Infra-local, not spi: bound to the version handover in this repo and satisfied structurally by the Kafka bus
+    "ProtocolLazyStartBus": "protocols/protocol_lazy_start_bus.py",  # [DI] OMN-21592 the runtime bus surface (subscribe/publish/get_consumer_groups) a lazy start attaches through. Infra-local, not spi: it narrows this repo's event bus for the lazy-start front door
+    "ProtocolLazyStartTransaction": "protocols/protocol_lazy_start_transaction.py",  # [DI] OMN-21592 one runtime's start steps (build/attach/rollback/deliver) for a dormant contract, injected into the lazy-start front door. Infra-local, not spi: bound to this repo's kernel wiring
     "ProtocolIdempotencyStore": "protocols/protocol_idempotency_store.py",
     "ProtocolLedgerSink": "protocols/protocol_ledger_sink.py",
     "ProtocolMessageDispatcher": "protocols/protocol_message_dispatcher.py",
@@ -74,17 +98,29 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolSnapshotStore": "protocols/protocol_snapshot_store.py",
     "ProtocolAutoWiringManifestLike": "protocols/protocol_auto_wiring_manifest_like.py",  # [RUNTIME] OMN-8623 manifest shape for health monitor DI
     "ProtocolDispatchResultApplier": "protocols/protocol_dispatch_result_applier.py",  # [RUNTIME] OMN-9550 auto-wired handler output application boundary
+    "ProtocolRuntimeLogProducer": "protocols/protocol_runtime_log_producer.py",  # [RUNTIME] OMN-19992 producer seam (send/stop) RuntimeLogEventBridge publishes through; satisfied by AIOKafkaProducer and the in-memory runtime-log publisher. Infra-local: bound to this repo's runtime log bridge
     "ProtocolKafkaAdminLike": "protocols/protocol_kafka_admin_like.py",  # [RUNTIME] OMN-8623 Kafka admin client boundary for health monitor DI
     "ProtocolRejoinableConsumer": "protocols/protocol_rejoinable_consumer.py",  # [RUNTIME] OMN-18640 the consumer surface the coordinator-loss rejoin supervisor measures and rebuilds
     "ProtocolConsumerSyncSource": "protocols/protocol_consumer_sync_source.py",  # [RUNTIME] OMN-18640 the event-bus surface the consumer_sync readiness dimension reads. Infra-local, not spi: the health monitor is handed a ProtocolEventBusLike and must ask a transport whether it can answer at all, rather than isinstance-ing one concrete Kafka class
+    "ProtocolProjectionDriverCursor": "protocols/protocol_projection_driver_cursor.py",  # [RUNTIME] OMN-21015 the two DB-API cursor calls (execute/fetchall) the derived-write cursor wrapper binds. Infra-local, not spi: bound to this repo's psycopg2 projection adapter
+    "ProtocolProjectionWriteConnection": "protocols/protocol_projection_write_connection.py",  # [RUNTIME] OMN-21015 cursor capability of an already attested projection connection, so the derived write runs inside the caller-owned transaction. Infra-local: bound to the projection topology operation
+    "ProtocolProjectionWriteCursor": "protocols/protocol_projection_write_cursor.py",  # [RUNTIME] OMN-21015 typed statement boundary the derived-write SQL plumbing executes through. Infra-local: bound to the projection topology operation
+    "ProtocolDispatchDeadlineSource": "protocols/protocol_dispatch_deadline_source.py",  # [RUNTIME] OMN-19355 the event-bus surface the dispatch_deadline health dimension reads (abandoned consume-loop dispatches). Infra-local, not spi, for the same reason as ProtocolConsumerSyncSource: the monitor asks a transport whether it can answer rather than isinstance-ing one Kafka class
+    "ProtocolPlacedNode": "handlers/placement/handler_placement_runtime.py",  # [RUNTIME] OMN-21421 the placement runtime's hooks into one loaded node's consumer (rebuild, start/stop consuming). Infra-local: bound to the placement runtime, not a cross-repo contract
+    "ProtocolPlacementSession": "protocols/protocol_placement_session.py",  # [DI] OMN-22132 session port (lease, open, keepalive, drop, close) HandlerPlacementRuntime takes by constructor. Infra-local: bound to the placement runtime, not a cross-repo contract
+    "ProtocolPlacementElection": "protocols/protocol_placement_election.py",  # [DI] OMN-22132 per-node election port (epoch, acting, campaign_once, verify_holder, step_down) HandlerPlacementRuntime takes by constructor. Infra-local: bound to the placement runtime
+    "ProtocolPlacementServingReader": "protocols/protocol_placement_serving_reader.py",  # [DI] OMN-22132 serving-count read port HandlerPlacementRuntime takes by constructor. Infra-local: bound to the placement runtime
     "ProtocolConsumeConcurrencyDeclarer": "protocols/protocol_consume_concurrency_declarer.py",  # [RUNTIME] OMN-18852 structural bound-declaration seam a bus exposes before subscribe starts its consume loop. Infra-local: widening ProtocolEventBusSubscriber (omnibase_core) for a transport-local concurrency bound would be a third-repo change, and the distinctive method name keeps isinstance a genuine capability test rather than matching every bus
+    "ProtocolConsumerGroupOffsetHandover": "protocols/protocol_consumer_group_offset_handover.py",  # [RUNTIME] OMN-21753 structural seam for a bus that seeds a new consumer group from a retired group's committed offsets before subscribe joins it. Infra-local for the reason ProtocolConsumeConcurrencyDeclarer is: widening ProtocolEventBusSubscriber (omnibase_core) for a transport-local offset handover would be a third-repo change; the subscribe preflight serves EventBusKafka and EventBusInmemory itself and asks only another bus that implements this
     "ProtocolDlqAdminTransport": "protocols/protocol_dlq_admin_transport.py",  # [NODE] OMN-16769 read-only DLQ offset surface for the quarantine-sink monitor. Five methods, ALL reads (list_topics/partitions_for_topic/beginning_offsets/end_offsets/offsets_for_times) — the narrowness IS the safety property: no produce/commit/topic-mutation path exists on it, so the scheduled probe is read-only by construction rather than by discipline. Infra-local, not spi: it is a node-internal test seam bound to this monitor, not a cross-repo contract. Same prior art as ProtocolSeekableConsumer above — narrow the client so the logic is testable without a broker
     "ProtocolClusterMetadata": "protocols/protocol_cluster_metadata.py",  # [NODE] OMN-16769 the two ClusterMetadata methods (topics/partitions_for_topic) the DLQ offset reader calls. Declared structurally so the metadata snapshot is not typed as Any (the repo's Any-type gate) — aiokafka ships no stubs for this class
     "ProtocolTopicPartition": "protocols/protocol_topic_partition.py",  # [NODE] OMN-16769 canonical infra-local topic/partition shape used by read-only Kafka surfaces that avoid importing concrete aiokafka classes at module import time.
     "ProtocolTopicRegistry": "protocols/protocol_topic_registry.py",  # [DI] OMN-5839
+    "ProtocolTransactionalProducer": "protocols/protocol_transactional_producer.py",  # [DI] OMN-21228 fenced transactional batch publisher; the in-memory fake and the Kafka producer implement it
     "ProtocolValidationLedgerRepository": "protocols/protocol_validation_ledger_repository.py",
     "ProtocolPatternBBrokerTransport": "protocols/protocol_pattern_b_broker_transport.py",  # [RUNTIME] OMN-10204 Pattern B broker transport boundary
     "ProtocolTopicProvisioner": "protocols/protocol_topic_provisioner.py",  # [RUNTIME] OMN-13237 per-contract boot interleave provisioner boundary (provision+readiness); fake-swappable for the no-global-gather regression test
+    "ProtocolTopicDemandSource": "protocols/protocol_topic_demand_source.py",  # [RUNTIME] OMN-24497 boot-time topic demand source boundary; fake-swappable for deferred-wiring tests
     "DispatchTarget": "runtime/intent_effects/intent_effect_dispatch_bridge.py",  # [RUNTIME] OMN-14516 local bridge target for contract-derived projection intent dispatch
     "CoreTransport": "runtime/core_runtime/composition.py",  # [DI] OMN-14758 S6 combined consumer+producer transport face injected into the ONE core RuntimeDispatch
     "DefBTarget": "runtime/core_runtime/routing_map_builder.py",  # [DI] OMN-14758 S6 def-B handler target (handle(request)->response) returned by the injected handler resolver
@@ -103,6 +139,15 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "RowLookup": "services/cost_api/handlers.py",  # [DI] OMN-10334 narrow row adapter for asyncpg.Record/test rows
     # [DI] Publisher callable boundary for HandlerBaselinesBatchCompute (OMN-3039)
     "ProtocolPublisher": "nodes/node_baselines_batch_compute/handlers/handler_baselines_batch_compute.py",
+    # [NODE] OMN-19085 one-method read seam (undrained count per topic) the DLQ
+    # replay handler asks before it starts a topic's consumer, so a trigger with
+    # nothing to drain never joins the replay group. Declared beside its only
+    # consumer; DlqGroupBacklogProbe in engine_dlq_replay is the one runtime
+    # implementation and unit tests supply a fake. Infra-local, not spi: bound to
+    # this node's onex-dlq-replay group, not a cross-repo contract. Same prior art
+    # as ProtocolDlqAdminTransport above: narrow the client so the logic is
+    # testable without a broker.
+    "ProtocolDlqBacklogProbe": "nodes/node_dlq_replay_effect/handlers/handler_dlq_replay.py",
     # [DI] OMN-7404 narrow duck-typed classifier interface injected into RoutingGate
     # (predict_proba(features) -> float); no ML-library dependency, no Task 7
     # RoutingClassifier artifact required to exist.
@@ -121,8 +166,18 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolPartialRetryRequest": "nodes/node_registry_effect/handlers/handler_partial_retry.py",
     "ProtocolRegistrationPersistence": "nodes/node_registration_storage_effect/protocols/protocol_registration_persistence.py",
     "ProtocolDiscoveryOperations": "nodes/node_service_discovery_effect/protocols/protocol_discovery_operations.py",
+    # [NODE] OMN-19927 the read port of node_merge_provenance_observe_effect:
+    # merge-group runs for a sha and the jobs of a run's latest attempt.
+    # HandlerMergeGroupRunReadGithub is the one runtime binding and unit tests
+    # supply a fake. Infra-local, not spi: it reads THIS repository's Actions
+    # runs for its own CI test selection, not a cross-repo contract.
+    "ProtocolMergeGroupRunReader": "nodes/node_merge_provenance_observe_effect/protocols/protocol_merge_group_run_reader.py",
     "ProtocolLedgerPersistence": "nodes/node_ledger_write_effect/protocols/protocol_ledger_persistence.py",
     "ProtocolGatewaySessionStore": "nodes/node_gateway_attach_effect/services/protocol_gateway_session_store.py",  # [NODE] OMN-15750 DI seam so the attach session-store backend (in-process for this slice, Valkey follow-on) is swappable without touching handlers
+    "ProtocolHttpMountPrefixResolver": "protocols/protocol_http_mount_prefix_resolver.py",  # [NODE] OMN-15920 injected settings boundary for the runtime HTTP mount prefix; infra-internal, bound by the owning node contract
+    "ProtocolHttpIngressIdentity": "protocols/protocol_http_ingress_identity.py",  # [DI] OMN-21288 tenant-id resolver the runtime HTTP ingress resolves lazily from request headers. Infra-local, not spi: it narrows this repo's ingress seam and is not a cross-repo contract
+    "ProtocolHttpIngressLifespan": "protocols/protocol_http_ingress_lifespan.py",  # [DI] OMN-21288 optional startup/shutdown hooks the runtime HTTP ingress calls on handlers that own pools or publishers. Infra-local, not spi: bound to this repo's ingress lifespan
+    "ProtocolHttpIngressSecrets": "protocols/protocol_http_ingress_secrets.py",  # [DI] OMN-21288 logical-secret resolver the runtime HTTP ingress resolves lazily on first use. Infra-local, not spi: bound to this repo's ingress seam
     "ProtocolGatewayTransport": "protocols/protocol_gateway_transport.py",  # [NODE] OMN-15922 POST seam for the onex-auth gateway client; infra-internal (not a cross-repo contract, so not spi) and load-bearing as a seam because it is what lets the whole grant -> attach -> re-attach cycle run against an in-memory fake with no socket. Deliberately separate from ProtocolHttpClient: that one is runtime_checkable and already satisfied structurally by adapters implementing exactly get(), so adding a method would silently un-satisfy every one of them
     "ProtocolSeedSecretStore": "nodes/node_secret_seed_effect/handlers/handler_secret_seed.py",  # [NODE] OMN-16897 the slice of spi's ProtocolSecretStore the headless seeding handler may use. Deliberately NARROWER than the spi protocol, and the narrowness IS the safety property: get_secret is ABSENT, so a handler whose whole design constraint is "never read or emit a secret value" cannot call it even by mistake — the guarantee is enforced by the type rather than promised in a docstring. Same shape and rationale as ProtocolDlqAdminTransport above. Infra-local, not spi: it is a node-internal capability restriction on an EXISTING cross-repo contract (InfisicalSecretStore satisfies both structurally), not a new contract of its own — widening spi with a read-less variant would push a node's internal safety rail into a shared surface
     # [NODE] DI boundaries for NodeSetupOrchestrator — narrow effect interfaces injected via constructor
@@ -188,6 +243,11 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     # left dev red for every open pull request; recorded here rather than
     # routed around (OMN-18833 lane).
     "ProtocolDriftGuardVerdict": "cli/protocol_drift_guard_verdict.py",
+    "ProtocolExecutionBudget": "cli/protocol_execution_budget.py",  # [DI] OMN-19407 reads a task class's execution ceiling and delivery margin.
+    "ProtocolStabilityIntegrationHost": "protocols/protocol_stability_integration_host.py",  # [DI] OMN-26715 git/docker/http host operations the stability integration refresh handler injects. Infra-local: bound to this repo's stability host refresh node, not a cross-repo contract
+    "ProtocolSelectionFallback": "cli/protocol_selection_fallback.py",  # [DI] OMN-19407 reads the fallback class for an unclaimed prompt.
+    "ProtocolTaskClassAuthority": "cli/protocol_task_class_authority.py",  # [DI] OMN-19407 reads the task-class authority contract.
+    "ProtocolTaskTypeResolution": "cli/protocol_task_type_resolution.py",  # [DI] OMN-19407 reads a resolved task type and decision rationale.
     # === [NODE] Bifrost shadow policy protocol ===
     # [NODE] DI boundary for shadow comparison policy — pluggable shadow policy interface (OMN-5570)
     "ProtocolShadowPolicy": "nodes/node_llm_inference_effect/handlers/bifrost/handler_bifrost_gateway.py",
@@ -219,19 +279,40 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     # [NODE] OMN-14819 narrow correlation_id envelope view; keeps the def-B replay
     # handler core free of ModelEventEnvelope (canonical handler-shape C-core).
     "ProtocolReplayEnvelope": "nodes/node_kafka_replay_compute/protocols/protocol_replay_envelope.py",
+    # [RUNTIME] OMN-26429 narrow views of the deploy agent's command, job store and
+    # lane flags that the post-failure converge rule reads; the rule imports nothing
+    # from deploy_agent, so the agent hands itself in through these.
+    "ProtocolCommand": "protocols/protocol_command.py",
+    "ProtocolJobStore": "protocols/protocol_job_store.py",
+    "ProtocolLaneFlags": "protocols/protocol_lane_flags.py",
+    "ProtocolPostFailureHost": "protocols/protocol_post_failure_host.py",
+    # [RUNTIME] OMN-25942 narrow view of one dev-merge tag (its sha) that the untagged-head
+    # idle build rule reads from the agent's tag reader; the rule imports nothing from
+    # deploy_agent, so the agent's own tag model satisfies this structurally.
+    "ProtocolDevTag": "protocols/protocol_dev_tag.py",
     # [RUNTIME] OMN-12632 narrows the AIOKafkaConsumer.end_offsets surface so
     # AdapterKafkaAdminLag can serve log-end offsets the pinned aiokafka 0.13.0
     # admin omits, without a hard aiokafka import at parse time.
     "ProtocolKafkaLagConsumer": "migration/protocols/protocol_kafka_lag_consumer.py",
-    # [NODE] OMN-11573 narrows the GitHubHttpClient surface used by the PR
-    # poller so handler tests can inject a deterministic triage adapter.
-    "ProtocolGitHubTriageClient": "nodes/node_github_pr_poller_effect/handlers/handler_github_api_poll.py",
     # [DI] OMN-11142 callable surface for OmniGate validator adapters — narrows the
     # entry-point-registered validator function shape so the registry can inject and
     # unit-test validators without binding to a concrete implementation.
     "OmniGateValidatorCallable": "gate/validator_registry.py",
     # [NODE] OMN-11207 structural protocol for evidence bundles accepted by the writer
     "ProtocolEvidenceBundle": "utils/util_evidence_bundle_writer.py",
+    "ProtocolConsumerFlowTarget": "nodes/node_board_probe_effect/protocols/protocol_consumer_flow_target.py",  # [NODE] OMN-19931 A1: node-local target seam pending omnibase_spi and omnibase_core releases.
+    "ProtocolForwarderStateReader": "nodes/node_board_probe_effect/protocols/protocol_forwarder_state_reader.py",  # [NODE] OMN-19930 one-method read seam (observe) the board_probe forwarder_refused_topic check grades through; the Docker CLI reader implements it and tests inject a fake. Infra-local, not spi: a node-internal test seam bound to this probe, not a cross-repo contract.
+    "ProtocolLinearGraphQLTransport": "protocols/protocol_linear_graphql_transport.py",  # [DI] OMN-17678 one-attempt Linear GraphQL POST seam returning the raw httpx.Response so existing sweeps keep their own Retry-After, retry and fail-closed policies; tests inject a fake instead of opening a socket. Infra-local, not spi: it is bound to this repo's Linear credential and httpx adapter and is not a cross-repo contract.
+    "ProtocolModelsTransport": "doctor/protocol_models_transport.py",  # [DI] OMN-19453 the single OpenAI-compatible models GET the delegation doctor local-model probe issues; tests inject a fake instead of opening a socket. Infra-local, not spi: it narrows the omnibase_core HTTP client surface to one method for this CLI probe and is not a cross-repo contract.
+    # [DI] OMN-20822 broker principal effect: the seams its three handlers call, so the
+    # unit tests inject fakes instead of a broker. Infra-local, not spi: they describe
+    # the Redpanda Admin API's SCRAM user calls and a confluent admin client's ACL and
+    # metadata calls as this effect uses them, and no other repository implements them.
+    "ProtocolBrokerPrincipalAdmin": "protocols/protocol_broker_principal_admin.py",
+    "ProtocolBrokerPrincipalAcls": "protocols/protocol_broker_principal_acls.py",
+    "ProtocolBrokerPrincipalSession": "protocols/protocol_broker_principal_session.py",
+    "ProtocolBrokerPrincipalKafkaAdmin": "protocols/protocol_broker_principal_kafka_admin.py",
+    "ProtocolBrokerPrincipalTopicLister": "protocols/protocol_broker_principal_topic_lister.py",
 }
 
 # Duplicate protocol names that appear in multiple files (node-internal

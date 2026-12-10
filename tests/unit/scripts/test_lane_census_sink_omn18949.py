@@ -30,10 +30,18 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers.lane_census_fixtures import (
+    NEUTRAL_MANIFEST,
+    generator_consistent_manifest,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "deploy" / "maintenance" / "omninode-system-slack-report.sh"
 CHECKER = REPO_ROOT / "scripts" / "check_lane_census_drift.py"
-MANIFEST = REPO_ROOT / "deploy" / "lane-census" / "lane-manifest.yaml"
+# OMN-20934: the lab's manifest is private config; the probe reads the neutral
+# one, with a stub for every lane the table generator maps so the checker's
+# generator-map rules agree with it (see generator_consistent_manifest).
+MANIFEST = NEUTRAL_MANIFEST
 
 pytestmark = pytest.mark.unit
 
@@ -134,7 +142,9 @@ def _run(tmp_path: Path, **extra: str) -> str:
             "OMNINODE_FLEET_PROBE_ENABLED": "0",
             # The census probe is the subject, so it is ON.
             "OMNINODE_CENSUS_PROBE_ENABLED": "1",
-            "OMNINODE_CENSUS_MANIFEST": str(MANIFEST),
+            "OMNINODE_CENSUS_MANIFEST": str(
+                generator_consistent_manifest(tmp_path / "lane-manifest.yaml")
+            ),
             "OMNINODE_CENSUS_CHECKER": str(CHECKER),
             # The checker parses YAML, so it needs an interpreter with PyYAML.
             # The host's bare python3 may not have one, which is exactly why the
@@ -215,6 +225,30 @@ def test_live_drift_is_reported_and_reaches_the_active_issues_list(
     assert "declare it in the lane manifest" in section
     issues = report.split("*Active issues*", 1)[1]
     assert "census" in issues and "CRITICAL" in issues
+
+
+@pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch", ""])
+def test_live_report_keeps_drift_critical_in_any_actions_context(
+    tmp_path: Path, event: str
+) -> None:
+    snap = _snapshot(
+        tmp_path,
+        emitted=_fresh(),
+        findings=[
+            {
+                "lane": "dev",
+                "kind": "unexpected_container",
+                "container": "some-undeclared-container",
+            }
+        ],
+    )
+    report = _run(
+        tmp_path, OMNINODE_CENSUS_LIVE_SNAPSHOT=str(snap), GITHUB_EVENT_NAME=event
+    )
+    section = _census_section(report)
+    assert "CRITICAL" in section
+    assert "declare it in the lane manifest" in section
+    assert "census" in report.split("*Active issues*", 1)[1]
 
 
 def test_live_drift_and_a_manifest_contradiction_are_different_rows(

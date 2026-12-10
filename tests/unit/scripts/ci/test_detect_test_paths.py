@@ -9,7 +9,9 @@ from pydantic import ValidationError
 from scripts.ci.detect_test_paths import (
     CI_CONTRACT_TEST_ROOT,
     COLLOCATED_TEST_ROOTS,
+    PRE_COMMIT_CONFIG_PATH,
     TEST_FILE_PATTERNS,
+    _is_compose_recipe,
     compute_selection,
     is_collectable_test_file_name,
     resolve_test_paths,
@@ -102,6 +104,14 @@ def test_workflow_only_change_selects_ci_tests_alone() -> None:
     assert paths == ["tests/ci/"]
 
 
+def test_precommit_config_change_resolves_to_ci_and_unit_tests() -> None:
+    paths = resolve_test_paths(
+        [PRE_COMMIT_CONFIG_PATH],
+        adjacency_path=ADJ,
+    )
+    assert paths == ["tests/ci/", "tests/unit/"]
+
+
 def test_ci_test_change_selects_ci_tests() -> None:
     paths = resolve_test_paths(
         ["tests/ci/test_ci_summary_gate.py"],
@@ -176,6 +186,73 @@ def test_test_infrastructure_change_escalates_to_full_suite() -> None:
     assert selection.full_suite_reason == EnumFullSuiteReason.TEST_INFRASTRUCTURE
 
 
+@pytest.mark.parametrize(
+    "changed_file",
+    [
+        "src/omnibase_infra/topology/instances/local.yaml",
+        "src/omnibase_infra/topology/instances/new-lane.yaml",
+        "docker/catalog/database-topology/local.yaml",
+        "docker/catalog/database-topology/new-lane.yaml",
+    ],
+)
+def test_data_file_dependency_forces_full_suite(changed_file: str) -> None:
+    # OMN-18266: tests open these inputs by path, outside import adjacency.
+    # A data-only PR must run integration tests as well as unit tests.
+    selection = compute_selection(
+        changed_files=[changed_file],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+        feature_flag_enabled=True,
+    )
+    assert selection.is_full_suite is True
+    assert selection.full_suite_reason == EnumFullSuiteReason.TEST_INFRASTRUCTURE
+    assert selection.selected_paths == ["tests/"]
+    assert selection.split_count == 15
+    assert selection.matrix == list(range(1, 16))
+
+
+def test_data_only_replay_of_pr_3459_forces_full_suite() -> None:
+    # Exact YAML portion of merge ce70bd1eb's diff, read from git show.
+    # No Python or test change may accidentally supply the missing coverage.
+    changed_files = [
+        "docker/catalog/database-topology/judge.yaml",
+        "docker/catalog/database-topology/lakshman.yaml",
+        "docker/catalog/database-topology/local.yaml",
+        "docker/catalog/database-topology/onex-dev.yaml",
+        "docker/catalog/database-topology/onex-prod.yaml",
+        "docker/catalog/database-topology/prod.yaml",
+        "docker/catalog/database-topology/stability-test.yaml",
+        "docker/catalog/database-topology/test.yaml",
+        "src/omnibase_infra/topology/instances/local.yaml",
+        "src/omnibase_infra/topology/instances/onex-dev.yaml",
+        "src/omnibase_infra/topology/instances/onex-prod.yaml",
+    ]
+    selection = compute_selection(
+        changed_files=changed_files,
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+        feature_flag_enabled=True,
+    )
+    assert selection.is_full_suite is True
+    assert selection.selected_paths == ["tests/"]
+    assert selection.full_suite_reason == EnumFullSuiteReason.TEST_INFRASTRUCTURE
+
+
+@pytest.mark.parametrize(
+    "changed_file",
+    [
+        "src/omnibase_infra/topology-notes/local.yaml",
+        "docker/catalog/database-topology-notes/local.yaml",
+    ],
+)
+def test_data_file_escalation_respects_directory_boundaries(changed_file: str) -> None:
+    selection = compute_selection(
+        changed_files=[changed_file], adjacency_path=ADJ, ref_name="pr-branch"
+    )
+    assert selection.is_full_suite is False
+    assert selection.full_suite_reason is None
+
+
 def test_pyproject_toml_escalates_to_full_suite() -> None:
     selection = compute_selection(
         changed_files=["pyproject.toml"],
@@ -228,14 +305,45 @@ def test_small_change_returns_smart_selection_no_reason() -> None:
     assert selection.matrix == list(range(1, selection.split_count + 1))
 
 
+def test_precommit_config_change_selects_ci_and_unit_tests() -> None:
+    selection = compute_selection(
+        changed_files=[PRE_COMMIT_CONFIG_PATH],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+        event_name="pull_request",
+        feature_flag_enabled=True,
+    )
+    assert selection.is_full_suite is False
+    assert CI_CONTRACT_TEST_ROOT in selection.selected_paths
+    assert "tests/unit/" in selection.selected_paths
+
+
+def test_precommit_config_plus_source_keeps_both_test_mappings() -> None:
+    selection = compute_selection(
+        changed_files=[
+            PRE_COMMIT_CONFIG_PATH,
+            "src/omnibase_infra/cli/foo.py",
+        ],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+        event_name="pull_request",
+        feature_flag_enabled=True,
+    )
+    assert selection.is_full_suite is False
+    assert CI_CONTRACT_TEST_ROOT in selection.selected_paths
+    assert "tests/unit/" in selection.selected_paths
+    assert "tests/unit/cli/" in selection.selected_paths
+
+
 def test_no_matching_non_doc_files_falls_back_to_unit_root() -> None:
     # An unclassified, non-doc change (no src/, tests/, scripts/, CI-process,
     # or docs mapping) has no test mapping → conservative fallback.
     # NOTE (OMN-15245): this used to be probed with a scripts/*.sh path, which
     # is no longer unclassified — scripts/ now maps to the tests that actually
-    # exercise it. Probed here with a docker catalog manifest instead.
+    # exercise it. Probed here with a config file instead (OMN-26884: every docker/ path now
+    # maps to its reader roots, so docker/ is no longer unclassified).
     selection = compute_selection(
-        changed_files=["docker/catalog/services/some_new_service.yaml"],
+        changed_files=["config/some_new_service.yaml"],
         adjacency_path=ADJ,
         ref_name="pr-branch",
     )
@@ -317,7 +425,7 @@ def test_docs_plus_unclassified_code_change_falls_back_not_exempt() -> None:
     selection = compute_selection(
         changed_files=[
             "docs/runbooks/foo.md",
-            "docker/catalog/services/some_new_service.yaml",
+            "config/some_new_service.yaml",
         ],
         adjacency_path=ADJ,
         ref_name="pr-branch",
@@ -408,7 +516,7 @@ def test_full_suite_split_count_is_15() -> None:
 # Recorded diff, OMN-15218 / omnibase_infra#2493.
 OMN_15218_DIFF = [
     "scripts/preflight_lane_deploy_attribution.py",
-    "scripts/deploy-runtime.sh",
+    "src/omnibase_infra/handlers/handler_runtime_deploy.sh",
     "scripts/runtime_build/refresh_stability_lane.sh",
     "tests/scripts/test_preflight_lane_deploy_attribution.py",
     "tests/scripts/test_deploy_runtime_lane_attribution.py",
@@ -576,7 +684,7 @@ def test_scripts_change_selects_the_tests_that_exercise_scripts() -> None:
     # scripts/ change mapped to neither (it fell through to the blanket
     # tests/unit/ fallback, which exercises none of them).
     selection = compute_selection(
-        changed_files=["scripts/deploy-runtime.sh"],
+        changed_files=["src/omnibase_infra/handlers/handler_runtime_deploy.sh"],
         adjacency_path=ADJ,
         ref_name="pr-branch",
     )
@@ -643,6 +751,144 @@ def test_ordinary_migration_change_selects_both_ratchet_and_unit_fallback() -> N
     assert selection.is_full_suite is False
     assert "tests/scripts/" in selection.selected_paths
     assert "tests/unit/" in selection.selected_paths
+
+
+def test_compose_recipe_change_beside_a_ci_test_keeps_the_unit_fallback() -> None:
+    # omnibase_infra#5437 changed docker/docker-compose.infra.yml and
+    # tests/ci/test_bifrost_lane_overlay.py. The tests/ci/ mapping made the
+    # selection non-empty, which suppressed the tests/unit/ fallback the compose
+    # file had when changed alone, so tests/unit/docker/
+    # test_lane_overlay_dir_resolution.py -- which failed on that tree in the
+    # merge-group full suite -- never ran on the pull request.
+    changed = [
+        "docker/docker-compose.infra.yml",
+        "tests/ci/test_bifrost_lane_overlay.py",
+    ]
+    selection = compute_selection(
+        changed_files=changed, adjacency_path=ADJ, ref_name="pr-branch"
+    )
+    assert selection.is_full_suite is False
+    assert CI_CONTRACT_TEST_ROOT in selection.selected_paths
+    assert "tests/unit/" in selection.selected_paths
+
+
+def test_compose_recipe_alone_still_selects_the_unit_tree() -> None:
+    selection = compute_selection(
+        changed_files=["docker/docker-compose.dev-lane.yml"],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+    )
+    # OMN-26884: the recipe keeps tests/unit/ and also gains the docker/ readers.
+    assert selection.selected_paths == [
+        "tests/ci/",
+        "tests/unit/",
+        "tests/unit/docker/",
+        "tests/unit/infra/",
+    ]
+
+
+@pytest.mark.parametrize(
+    "compose_path",
+    [
+        "docker/domain-adapter-proof/compose.yml",
+        "docker/docker-compose.infra.override.yaml",
+    ],
+)
+def test_each_nested_or_override_compose_path_alone_keeps_the_unit_fallback(
+    compose_path: str,
+) -> None:
+    # One compose path per case beside the tests/ci/ module: a regression in
+    # nested-directory or .yaml-suffix matching fails its own case instead of
+    # hiding behind the other path.
+    selection = compute_selection(
+        changed_files=[compose_path, "tests/ci/test_bifrost_lane_overlay.py"],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+    )
+    assert CI_CONTRACT_TEST_ROOT in selection.selected_paths
+    assert "tests/unit/" in selection.selected_paths
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("docker/docker-compose.infra.yml", True),
+        ("docker/docker-compose.infra.override.yaml", True),
+        ("docker/compose.yml", True),
+        ("docker/domain-adapter-proof/compose.yaml", True),
+        ("docker/foo.yml", False),
+        ("docker/compose-notes.yml", False),
+        ("compose.yml", False),
+        ("docker-compose.yml", False),
+        ("docker/docker-compose.infra.md", False),
+    ],
+)
+def test_is_compose_recipe_matches_only_compose_yaml_under_docker(
+    path: str, expected: bool
+) -> None:
+    assert _is_compose_recipe(path) is expected
+
+
+DOCKER_TREE_READER_ROOTS = ["tests/ci/", "tests/unit/docker/", "tests/unit/infra/"]
+
+
+@pytest.mark.parametrize(
+    "docker_path",
+    [
+        "docker/Dockerfile.runtime",
+        "docker/entrypoint-runtime.sh",
+        "docker/foo.yml",
+        "docker/migrations/forward/001_example.sql",
+    ],
+)
+def test_any_docker_tree_path_alone_selects_its_reader_roots(
+    docker_path: str,
+) -> None:
+    # OMN-26884: a lone docker/Dockerfile.runtime change selected nothing that
+    # reads it at the PR head and was ejected by the merge-group full suite.
+    # Every path under docker/ selects the three roots whose tests read it.
+    selection = compute_selection(
+        changed_files=[docker_path], adjacency_path=ADJ, ref_name="pr-branch"
+    )
+    assert selection.is_full_suite is False
+    for root in DOCKER_TREE_READER_ROOTS:
+        assert root in selection.selected_paths
+
+
+def test_docker_tree_path_is_additive_beside_another_mapping() -> None:
+    selection = compute_selection(
+        changed_files=["docker/Dockerfile.runtime", "scripts/ci/detect_test_paths.py"],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+    )
+    for root in DOCKER_TREE_READER_ROOTS:
+        assert root in selection.selected_paths
+    assert "scripts/ci/tests/" in selection.selected_paths
+
+
+def test_path_outside_docker_tree_does_not_select_docker_unit_roots() -> None:
+    selection = compute_selection(
+        changed_files=["dockerfile-notes.md", "tests/ci/test_bifrost_lane_overlay.py"],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+    )
+    assert "tests/unit/docker/" not in selection.selected_paths
+    assert "tests/unit/infra/" not in selection.selected_paths
+
+
+@pytest.mark.parametrize("other_path", ["docker/foo.yml", "compose.yml"])
+def test_non_compose_yaml_beside_a_ci_test_does_not_add_the_unit_tree(
+    other_path: str,
+) -> None:
+    # Over-selection guard: a YAML under docker/ that is not a compose recipe,
+    # and a compose-named file outside docker/, must not pull tests/unit/ in.
+    selection = compute_selection(
+        changed_files=[other_path, "tests/ci/test_bifrost_lane_overlay.py"],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+    )
+    assert CI_CONTRACT_TEST_ROOT in selection.selected_paths
+    assert "tests/unit/" not in selection.selected_paths
 
 
 def test_scripts_ci_change_still_selects_ci_process_tests() -> None:

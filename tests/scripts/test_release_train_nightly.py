@@ -26,12 +26,16 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _MODULE = _REPO_ROOT / "scripts" / "ci" / "release_train.py"
@@ -95,6 +99,9 @@ def _policy(**overrides: Any) -> Any:
         "lab_evidence_note": "the compose dev lane on the lab host",
         "mode": rt.EnumTrainMode.CUT,
         "mode_note": "",
+        "dependency_refresh": rt.EnumDependencyRefresh.LOCKED,
+        "dependency_refresh_note": "",
+        "first_party_lock_prefixes": ("omni", "onex"),
     }
     fields.update(overrides)
     return rt.ModelRepoReleasePolicy(**fields)
@@ -249,10 +256,22 @@ class TestLiveState:
                 "entry is the only durable record a later reader has"
             )
         assert "deliberate minor release" in note, (
-            "the surviving blocker -- the unreleased-commit backlog that makes "
-            "a patch cut the wrong shape -- must stay stated, because it is "
-            "what still holds this repo at report_only"
+            "the backlog blocker -- the unreleased-commit backlog that made a "
+            "patch cut the wrong shape -- must stay on record with the minor "
+            "release that cleared it (OMN-21164)"
         )
+
+    def test_infra_counts_docker_migrations_as_release_relevant(self) -> None:
+        """Migration-only merges are unreleased work for omnibase_infra.
+
+        The vendored SQL under docker/migrations/ is applied from the repo at
+        deploy time, so a migration-only merge changes what downstream repos
+        pin against. v0.38.66 -> dev carried three such merges and the train
+        decided SKIP no_unreleased_release_relevant_work.
+        """
+        paths = rt.load_policy(_POLICY)["omnibase_infra"].release_relevant_paths
+        assert "docker/migrations" in paths
+        assert {"src", "pyproject.toml"} <= set(paths)
 
     def test_the_shipped_policy_file_parses_and_covers_the_seven_repos(self) -> None:
         policies = rt.load_policy(_POLICY)
@@ -269,7 +288,7 @@ class TestLiveState:
             "omnibase_compat is excluded by operator ruling and must not appear"
         )
 
-    def test_exactly_the_three_reviewed_repos_are_armed_to_cut(self) -> None:
+    def test_exactly_the_six_reviewed_repos_are_armed_to_cut(self) -> None:
         """Arming a repo is one field, and this test is what keeps it a
         deliberate, visible act rather than a side effect of another change.
 
@@ -286,6 +305,15 @@ class TestLiveState:
         sharing a name, then a fetch that projected away the timestamps the fix
         ordered on. Both are corrected and pinned by their own tests, and every
         required context on that repo's gating commit reports success.
+
+        omnimarket was armed by operator ruling 2026-10-08T03:53:23Z
+        (OMN-20715) after release-on-merge.yml was retired (omnimarket#3037,
+        2026-09-28), leaving nothing releasing it. Its premise is a lab receipt,
+        not green CI alone.
+
+        omniintelligence was armed (OMN-21164) once the deliberate minor
+        release its entry asked for had shipped: 0.25.0, tagged by
+        auto-tag-on-merge and published by a push-event release.yml run.
         """
         policies = rt.load_policy(_POLICY)
         armed = sorted(
@@ -295,6 +323,8 @@ class TestLiveState:
             "omnibase_core",
             "omnibase_infra",
             "omnibase_spi",
+            "omniintelligence",
+            "omnimarket",
             "omnimemory",
         ]
 
@@ -418,6 +448,199 @@ class TestCutPath:
             is rt.EnumTrainReason.UNRELEASED_WORK_NO_LAB_SURFACE_DECLARED
         )
         assert "no lab lane" in decision.detail
+
+
+# --------------------------------------------------------------------------- #
+# omnimarket is armed on the lab premise its shipped row already declares.     #
+# --------------------------------------------------------------------------- #
+class TestOmnimarketIsArmedOnItsLabPremise:
+    def test_the_shipped_row_is_cut_on_its_existing_lab_premise(self) -> None:
+        policy = rt.load_policy(_POLICY)["omnimarket"]
+        assert policy.mode is rt.EnumTrainMode.CUT
+        assert policy.lab_evidence is rt.EnumLabEvidence.DEV_REQUIRED_GREEN
+        assert policy.release_relevant_paths == ("src", "pyproject.toml")
+
+    def test_the_note_no_longer_claims_release_on_merge_races_the_train(
+        self,
+    ) -> None:
+        """A retired cutter cannot remain the reason this reader holds a repo.
+
+        The pre-fix text is the positive control: an absence is only evidence
+        when the same markers find the claim this test was written against.
+        """
+        markers = (
+            "release-on-merge.yml already releases this repo on every "
+            "source-touching merge to dev (OMN-18010)",
+            "A second cutter would race it",
+        )
+        pre_fix_note = (
+            "release-on-merge.yml already releases this repo on every "
+            "source-touching merge to dev (OMN-18010). "
+            "A second cutter would race it"
+        )
+        for marker in markers:
+            assert marker in pre_fix_note, (
+                f"positive control failed: {marker!r} is not in the pre-fix note"
+            )
+
+        note = rt.load_policy(_POLICY)["omnimarket"].mode_note
+        for marker in markers:
+            assert marker not in note, (
+                f"omnimarket's mode_note still carries {marker!r}; the cutter "
+                "it describes was retired on 2026-09-28"
+            )
+        assert "omnimarket#3037" in note
+        assert "workflow_dispatch" in note
+        assert "chore: release" in note
+
+    def test_unreleased_source_work_with_a_pass_premise_opens_a_release_pr_decision(
+        self,
+    ) -> None:
+        """A dev version level with the tag needs the next patch, and a bump."""
+        decision = rt.decide(
+            policy=replace(
+                rt.load_policy(_POLICY)["omnimarket"],
+                lab_evidence=rt.EnumLabEvidence.COMPOSE_DEV_OR_INSTANCE,
+            ),
+            facts=_facts(
+                repo="omnimarket",
+                latest_tag="v0.4.302",
+                dev_version="0.4.302",
+                unreleased_count=17,
+                dev_head_sha=_RECEIPTED_SHA,
+            ),
+            **_lab_seam(
+                artifacts=[{"id": 1, "created_at": "2026-10-07T23:00:00Z"}],
+                receipt=_receipt(
+                    _RECEIPTED_SHA, rt.lab_pass_receipt.EnumLabPassResult.PASS
+                ),
+            ),
+        )
+        assert decision.verdict is rt.EnumTrainVerdict.CUT
+        assert decision.reason is rt.EnumTrainReason.UNRELEASED_WORK_LAB_PROVEN
+        assert decision.candidate_version == "0.4.303"
+        assert decision.needs_bump is True
+        assert decision.candidate_sha == _RECEIPTED_SHA
+        assert decision.to_dict()["base_branch"] == "dev"
+
+    def test_the_same_inputs_without_unreleased_source_work_do_not_cut(self) -> None:
+        """One input flipped. The shipped cut mode does not invent work."""
+        decision = rt.decide(
+            policy=replace(
+                rt.load_policy(_POLICY)["omnimarket"],
+                lab_evidence=rt.EnumLabEvidence.COMPOSE_DEV_OR_INSTANCE,
+            ),
+            facts=_facts(
+                repo="omnimarket",
+                latest_tag="v0.4.302",
+                dev_version="0.4.302",
+                unreleased_count=0,
+                dev_head_sha=_RECEIPTED_SHA,
+            ),
+            **_lab_seam(
+                artifacts=[{"id": 1, "created_at": "2026-10-07T23:00:00Z"}],
+                receipt=_receipt(
+                    _RECEIPTED_SHA, rt.lab_pass_receipt.EnumLabPassResult.PASS
+                ),
+            ),
+        )
+        assert decision.verdict is rt.EnumTrainVerdict.SKIP
+        assert decision.reason is rt.EnumTrainReason.NO_UNRELEASED_RELEASE_RELEVANT_WORK
+
+    def test_the_same_inputs_with_a_failing_receipt_do_not_cut(self) -> None:
+        decision = rt.decide(
+            policy=replace(
+                rt.load_policy(_POLICY)["omnimarket"],
+                lab_evidence=rt.EnumLabEvidence.COMPOSE_DEV_OR_INSTANCE,
+            ),
+            facts=_facts(
+                repo="omnimarket",
+                latest_tag="v0.4.302",
+                dev_version="0.4.302",
+                unreleased_count=17,
+                dev_head_sha=_RECEIPTED_SHA,
+            ),
+            **_lab_seam(
+                artifacts=[{"id": 1, "created_at": "2026-10-07T23:00:00Z"}],
+                receipt=_receipt(
+                    _RECEIPTED_SHA, rt.lab_pass_receipt.EnumLabPassResult.FAIL
+                ),
+            ),
+        )
+        assert decision.verdict is rt.EnumTrainVerdict.SKIP
+        assert decision.reason is rt.EnumTrainReason.LAB_RECEIPT_FAIL
+
+    def test_the_same_inputs_without_receipt_artifacts_do_not_cut(self) -> None:
+        """Green CI alone does not satisfy the shipped row's lab premise."""
+        decision = rt.decide(
+            policy=replace(
+                rt.load_policy(_POLICY)["omnimarket"],
+                lab_evidence=rt.EnumLabEvidence.COMPOSE_DEV_OR_INSTANCE,
+            ),
+            facts=_facts(
+                repo="omnimarket",
+                latest_tag="v0.4.302",
+                dev_version="0.4.302",
+                unreleased_count=17,
+                dev_head_sha=_RECEIPTED_SHA,
+            ),
+            **_lab_seam(
+                artifacts=[],
+                receipt=_receipt(
+                    _RECEIPTED_SHA, rt.lab_pass_receipt.EnumLabPassResult.PASS
+                ),
+            ),
+        )
+        assert decision.verdict is rt.EnumTrainVerdict.SKIP
+        assert decision.reason is rt.EnumTrainReason.LAB_RECEIPT_ABSENT
+
+    def test_the_same_inputs_with_report_only_mode_do_not_cut(self) -> None:
+        """The mode field arms the repo; a PASS does not arm it by itself."""
+        policy = rt.load_policy(_POLICY)["omnimarket"]
+        decision = rt.decide(
+            policy=replace(policy, mode=rt.EnumTrainMode.REPORT_ONLY),
+            facts=_facts(
+                repo="omnimarket",
+                latest_tag="v0.4.302",
+                dev_version="0.4.302",
+                unreleased_count=17,
+                dev_head_sha=_RECEIPTED_SHA,
+            ),
+            **_lab_seam(
+                artifacts=[{"id": 1, "created_at": "2026-10-07T23:00:00Z"}],
+                receipt=_receipt(
+                    _RECEIPTED_SHA, rt.lab_pass_receipt.EnumLabPassResult.PASS
+                ),
+            ),
+        )
+        assert decision.verdict is rt.EnumTrainVerdict.SKIP
+        assert decision.reason is rt.EnumTrainReason.MODE_REPORT_ONLY
+
+    def test_the_report_for_the_shipped_omnimarket_row_is_a_cut(self) -> None:
+        decision = rt.decide(
+            policy=replace(
+                rt.load_policy(_POLICY)["omnimarket"],
+                lab_evidence=rt.EnumLabEvidence.COMPOSE_DEV_OR_INSTANCE,
+            ),
+            facts=_facts(
+                repo="omnimarket",
+                latest_tag="v0.4.302",
+                dev_version="0.4.302",
+                unreleased_count=17,
+                dev_head_sha=_RECEIPTED_SHA,
+            ),
+            **_lab_seam(
+                artifacts=[{"id": 1, "created_at": "2026-10-07T23:00:00Z"}],
+                receipt=_receipt(
+                    _RECEIPTED_SHA, rt.lab_pass_receipt.EnumLabPassResult.PASS
+                ),
+            ),
+        )
+        payload = json.loads(rt.render_report_json([decision]))
+        assert any(
+            row["repo"] == "omnimarket" and row["verdict"] == "CUT"
+            for row in payload["decisions"]
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -549,10 +772,12 @@ class TestConfigurationErrorsRefuse:
     ) -> None:
         policy_file = tmp_path / "policy.yaml"
         policy_file.write_text(
+            "dependency_refresh_first_party_prefixes: [omni, onex]\n"
             "repos:\n"
             "  omnibase_infra:\n"
             "    package: omnibase-infra\n"
             "    default_branch: dev\n"
+            "    dependency_refresh: locked\n"
             "    release_relevant_paths: [src, pyproject.toml]\n"
             "    lab_evidence: compose-dev\n"
             "    lab_evidence_note: the compose dev lane\n"
@@ -569,10 +794,12 @@ class TestConfigurationErrorsRefuse:
     ) -> None:
         policy_file = tmp_path / "policy.yaml"
         policy_file.write_text(
+            "dependency_refresh_first_party_prefixes: [omni, onex]\n"
             "repos:\n"
             "  omnimemory:\n"
             "    package: omnimemory\n"
             "    default_branch: dev\n"
+            "    dependency_refresh: locked\n"
             "    release_relevant_paths: [src]\n"
             "    lab_evidence: none\n"
             "    lab_evidence_note: ''\n"
@@ -588,10 +815,12 @@ class TestConfigurationErrorsRefuse:
     ) -> None:
         policy_file = tmp_path / "policy.yaml"
         policy_file.write_text(
+            "dependency_refresh_first_party_prefixes: [omni, onex]\n"
             "repos:\n"
             "  omnimemory:\n"
             "    package: omnimemory\n"
             "    default_branch: dev\n"
+            "    dependency_refresh: locked\n"
             "    release_relevant_paths: [src]\n"
             "    lab_evidence: compose-dev\n"
             "    lab_evidence_note: the compose dev lane\n"
@@ -1081,6 +1310,208 @@ class TestTheGreenCIPremiseGuardsEveryCutPath:
         assert branches == [("omnibase_infra", "trunk")]
 
 
+class TestDevRequiredGreenSignsOffOnGreenRequiredChecks:
+    """OMN-25646, decision 2 of the 2026-11-18T16:26:04Z ruling.
+
+    Under ``dev-required-green`` the premise is ``classify_ci_green`` alone, which
+    ``decide`` applies before any lab arm. The lab-pass receipt is read and printed
+    as a signal and never refuses. Each "cuts" assertion has a sibling that flips
+    the one input that matters, so a green default cannot be masking the premise.
+    """
+
+    def test_dev_required_green_cuts_without_a_receipt_and_compose_dev_refuses(
+        self,
+    ) -> None:
+        green = rt.decide(
+            policy=_policy(lab_evidence=rt.EnumLabEvidence.DEV_REQUIRED_GREEN),
+            facts=_facts(),
+            **_lab_seam(),
+            **_ci_seam(),
+        )
+        assert green.verdict is rt.EnumTrainVerdict.CUT
+        assert green.reason is rt.EnumTrainReason.UNRELEASED_WORK_DEV_REQUIRED_GREEN
+        assert "lab-pass receipt signal: absent" in green.detail
+
+        gated = rt.decide(
+            policy=_policy(lab_evidence=rt.EnumLabEvidence.COMPOSE_DEV),
+            facts=_facts(),
+            **_lab_seam(),
+            **_ci_seam(),
+        )
+        assert gated.verdict is rt.EnumTrainVerdict.SKIP
+        assert gated.reason is rt.EnumTrainReason.LAB_RECEIPT_ABSENT
+
+    @pytest.mark.parametrize(
+        ("result", "signal"),
+        [
+            (rt.lab_pass_receipt.EnumLabPassResult.PASS, "found"),
+            (rt.lab_pass_receipt.EnumLabPassResult.FAIL, "failed"),
+        ],
+    )
+    def test_dev_required_green_prints_a_receipt_as_a_signal_and_still_cuts(
+        self, result: Any, signal: str
+    ) -> None:
+        decision = rt.decide(
+            policy=_policy(lab_evidence=rt.EnumLabEvidence.DEV_REQUIRED_GREEN),
+            facts=_facts(),
+            **_lab_seam(
+                artifacts=[{"id": 1, "created_at": "2026-11-18T14:00:00Z"}],
+                receipt=_receipt(_INFRA_SHA, result),
+            ),
+            **_ci_seam(),
+        )
+        assert decision.verdict is rt.EnumTrainVerdict.CUT
+        assert f"lab-pass receipt signal: {signal}" in decision.detail
+
+    def test_dev_required_green_refuses_a_head_whose_required_context_is_not_success(
+        self,
+    ) -> None:
+        decision = rt.decide(
+            policy=_policy(lab_evidence=rt.EnumLabEvidence.DEV_REQUIRED_GREEN),
+            facts=_facts(),
+            **_lab_seam(),
+            **_ci_seam(
+                runs=[
+                    {
+                        "name": "CI Summary",
+                        "status": "completed",
+                        "conclusion": "failure",
+                    }
+                ]
+            ),
+        )
+        assert decision.verdict is rt.EnumTrainVerdict.SKIP
+        assert decision.reason is rt.EnumTrainReason.CI_NOT_GREEN
+        assert "'CI Summary'" in decision.detail
+
+    @pytest.mark.parametrize("repo", ["omnibase_infra", "omnimarket"])
+    def test_policy_prints_the_receipt_and_never_requires_it_for_both_repos(
+        self, repo: str
+    ) -> None:
+        """The committed rows, not a hand-built policy: absent, found, failed."""
+        policy = rt.load_policy(_POLICY)[repo]
+        assert policy.lab_evidence is rt.EnumLabEvidence.DEV_REQUIRED_GREEN
+        facts = _facts(repo=repo, dev_head_sha=_RECEIPTED_SHA)
+        PASS = rt.lab_pass_receipt.EnumLabPassResult.PASS
+        FAIL = rt.lab_pass_receipt.EnumLabPassResult.FAIL
+        for result, signal in ((None, "absent"), (PASS, "found"), (FAIL, "failed")):
+            seam = (
+                _lab_seam()
+                if result is None
+                else _lab_seam(
+                    artifacts=[{"id": 1, "created_at": "2026-11-18T14:00:00Z"}],
+                    receipt=_receipt(_RECEIPTED_SHA, result),
+                )
+            )
+            decision = rt.decide(policy=policy, facts=facts, **seam, **_ci_seam())
+            assert decision.verdict is rt.EnumTrainVerdict.CUT, (repo, signal)
+            assert f"lab-pass receipt signal: {signal}" in decision.detail
+        # Positive control: the same absent receipt DOES refuse where it is required.
+        required = replace(policy, lab_evidence=rt.EnumLabEvidence.COMPOSE_DEV)
+        gated = rt.decide(policy=required, facts=facts, **_lab_seam(), **_ci_seam())
+        assert gated.verdict is rt.EnumTrainVerdict.SKIP
+
+    def test_policy_declares_dev_required_green_for_both_repos_with_the_decision(
+        self,
+    ) -> None:
+        policies = rt.load_policy(_POLICY)
+        for name in ("omnibase_infra", "omnimarket"):
+            policy = policies[name]
+            assert policy.lab_evidence is rt.EnumLabEvidence.DEV_REQUIRED_GREEN
+            assert policy.mode is rt.EnumTrainMode.CUT
+            assert "decision 2" in policy.lab_evidence_note
+            assert "2026-11-18T16:26:04Z" in policy.lab_evidence_note
+        assert "PASS receipt" not in policies["omnimarket"].mode_note
+        for other in set(policies) - {"omnibase_infra", "omnimarket"}:
+            assert (
+                policies[other].lab_evidence
+                is not rt.EnumLabEvidence.DEV_REQUIRED_GREEN
+            )
+
+
+class TestLabEvidenceBehaviourIsReadFromOneTable:
+    """Each value's behaviour is a row of ``lab_evidence_modes``, not a branch."""
+
+    def test_policy_table_has_a_row_for_every_enum_value(self) -> None:
+        fields = {
+            "read_compose_dev",
+            "read_instance_lanes",
+            "receipt_required",
+            "note_required",
+            "instance_proof_required",
+            "cut_reason",
+        }
+        for evidence in rt.EnumLabEvidence:
+            row = rt.lab_evidence_row(evidence)
+            assert set(row) == fields, evidence
+            assert rt.EnumTrainReason(row["cut_reason"]), evidence
+
+    def test_policy_table_rows_state_what_each_value_requires(self) -> None:
+        row, evidence = rt.lab_evidence_row, rt.EnumLabEvidence
+        compose = row(evidence.COMPOSE_DEV)
+        assert compose["receipt_required"] and compose["read_compose_dev"]
+        assert not compose["read_instance_lanes"]
+        either = row(evidence.COMPOSE_DEV_OR_INSTANCE)
+        assert either["instance_proof_required"] and either["read_instance_lanes"]
+        assert either["receipt_required"]
+        none = row(evidence.NONE)
+        assert none["note_required"]
+        assert not (none["receipt_required"] or none["read_compose_dev"])
+        green = row(evidence.DEV_REQUIRED_GREEN)
+        assert green["note_required"] and green["read_compose_dev"]
+        assert not green["receipt_required"]
+
+    def test_policy_table_refuses_a_missing_row_and_an_unknown_row(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        raw = yaml.safe_load(_POLICY.read_text(encoding="utf-8"))
+        modes = raw["lab_evidence_modes"]
+        broken = tmp_path / "policy.yaml"
+        monkeypatch.setattr(rt, "DEFAULT_POLICY_PATH", broken)
+        try:
+            for table, named in (
+                ({k: v for k, v in modes.items() if k != "NONE"}, "NONE"),
+                ({**modes, "made-up": modes["NONE"]}, "made-up"),
+            ):
+                broken.write_text(
+                    yaml.safe_dump({**raw, "lab_evidence_modes": table}),
+                    encoding="utf-8",
+                )
+                rt.lab_evidence_row.cache_clear()
+                with pytest.raises(rt.ReleaseTrainConfigError, match=named):
+                    rt.lab_evidence_row(rt.EnumLabEvidence.NONE)
+            # Positive control: the committed table is accepted.
+            broken.write_text(yaml.safe_dump(raw), encoding="utf-8")
+            rt.lab_evidence_row.cache_clear()
+            assert rt.lab_evidence_row(rt.EnumLabEvidence.NONE)["note_required"]
+        finally:
+            rt.lab_evidence_row.cache_clear()
+
+    def test_policy_loader_refuses_an_unknown_lab_evidence_value(
+        self, tmp_path: Path
+    ) -> None:
+        raw = yaml.safe_load(_POLICY.read_text(encoding="utf-8"))
+        raw["repos"]["omnibase_infra"]["lab_evidence"] = "dev-whenever"
+        bad = tmp_path / "policy.yaml"
+        bad.write_text(yaml.safe_dump(raw), encoding="utf-8")
+        with pytest.raises(rt.ReleaseTrainConfigError, match="dev-whenever"):
+            rt.load_policy(bad)
+        # Positive control: the same copy with the value restored loads.
+        raw["repos"]["omnibase_infra"]["lab_evidence"] = "dev-required-green"
+        bad.write_text(yaml.safe_dump(raw), encoding="utf-8")
+        assert "omnibase_infra" in rt.load_policy(bad)
+
+    def test_policy_loader_refuses_a_note_required_value_with_no_note(
+        self, tmp_path: Path
+    ) -> None:
+        raw = yaml.safe_load(_POLICY.read_text(encoding="utf-8"))
+        raw["repos"]["omnibase_infra"]["lab_evidence_note"] = ""
+        bad = tmp_path / "policy.yaml"
+        bad.write_text(yaml.safe_dump(raw), encoding="utf-8")
+        with pytest.raises(rt.ReleaseTrainConfigError, match="lab_evidence_note"):
+            rt.load_policy(bad)
+
+
 class TestThereIsNoWayToAssertTheCIFact:
     def test_no_entrypoint_declares_an_option_that_asserts_ci(self) -> None:
         """Same shape the health fact has on the k3s prod gate.
@@ -1329,6 +1760,105 @@ class TestADuplicatedContextResolvesToItsLatestRun:
         assert reason is rt.EnumTrainReason.CI_REQUIRED_CONTEXT_PENDING
 
 
+class TestOnlyTheNewestCopyPerWorkflowAndContextIsJudged:
+    """omnibase_core#2369, 2026-11-27 (OMN-26706).
+
+    The train skipped omnibase_core with ``ci_not_green`` on required context
+    'CI Summary' while the watcher read the head green: the failing copies were
+    a run cancelled at 04:18:39Z and a copy that failed at 07:00:08Z, both
+    older than the green copy that superseded them. A red copy counts only when
+    it is the newest of its (workflow, context) or overlaps the newest, as
+    ``cut_facts.sh`` and ``ci_premise.py`` judge it.
+    """
+
+    CONTEXT = "CI Summary"
+    WORKFLOW = ".github/workflows/ci.yml"
+
+    def _copy(
+        self,
+        conclusion: str | None,
+        started: str,
+        completed: str | None,
+        *,
+        workflow: str = WORKFLOW,
+        status: str = "completed",
+    ) -> dict[str, object]:
+        return {
+            "name": self.CONTEXT,
+            "status": status,
+            "conclusion": conclusion,
+            "started_at": started,
+            "completed_at": completed,
+            "workflow": workflow,
+        }
+
+    def _classify(self, runs: list[dict[str, object]]) -> object:
+        reason, _ = rt.classify_ci_green(
+            "omnibase_core",
+            "s" * 40,
+            "dev",
+            required_contexts=lambda repo, branch: [self.CONTEXT],
+            check_runs=lambda repo, sha: list(runs),
+            gating_sha=lambda repo, sha: "g" * 40,
+        )
+        return reason
+
+    def test_an_older_failed_copy_and_a_newer_green_one_cut(self) -> None:
+        runs = [
+            self._copy("failure", "2026-11-27T06:58:00Z", "2026-11-27T07:00:08Z"),
+            self._copy("success", "2026-11-27T07:05:00Z", "2026-11-27T07:09:00Z"),
+        ]
+        assert self._classify(runs) is None
+        assert self._classify(list(reversed(runs))) is None
+
+    def test_an_older_cancelled_copy_with_no_completed_at_does_not_outrank_a_newer_green_one(
+        self,
+    ) -> None:
+        """The defect: an absent completed_at sorted as 'newest of all'."""
+        runs = [
+            self._copy("cancelled", "2026-11-27T04:10:00Z", None),
+            self._copy("success", "2026-11-27T07:05:00Z", "2026-11-27T07:09:00Z"),
+        ]
+        assert self._classify(runs) is None
+        assert self._classify(list(reversed(runs))) is None
+
+    def test_a_newest_red_copy_skips(self) -> None:
+        runs = [
+            self._copy("success", "2026-11-27T06:58:00Z", "2026-11-27T07:00:00Z"),
+            self._copy("failure", "2026-11-27T07:05:00Z", "2026-11-27T07:09:00Z"),
+        ]
+        assert self._classify(runs) is rt.EnumTrainReason.CI_NOT_GREEN
+        assert self._classify(list(reversed(runs))) is rt.EnumTrainReason.CI_NOT_GREEN
+
+    def test_a_red_copy_overlapping_the_newest_green_one_skips(self) -> None:
+        runs = [
+            self._copy("failure", "2026-11-27T07:00:00Z", "2026-11-27T07:08:00Z"),
+            self._copy("success", "2026-11-27T07:05:00Z", "2026-11-27T07:09:00Z"),
+        ]
+        assert self._classify(runs) is rt.EnumTrainReason.CI_NOT_GREEN
+
+    def test_a_green_copy_of_another_workflow_does_not_hide_a_newest_red_one(
+        self,
+    ) -> None:
+        runs = [
+            self._copy("success", "2026-11-27T07:05:00Z", "2026-11-27T07:09:00Z"),
+            self._copy(
+                "failure",
+                "2026-11-27T07:00:00Z",
+                "2026-11-27T07:01:00Z",
+                workflow=".github/workflows/hygiene.yml",
+            ),
+        ]
+        assert self._classify(runs) is rt.EnumTrainReason.CI_NOT_GREEN
+
+    def test_an_unfinished_newer_copy_still_reads_pending(self) -> None:
+        runs = [
+            self._copy("success", "2026-11-27T07:05:00Z", "2026-11-27T07:09:00Z"),
+            self._copy(None, "2026-11-27T07:20:00Z", None, status="in_progress"),
+        ]
+        assert self._classify(runs) is rt.EnumTrainReason.CI_REQUIRED_CONTEXT_PENDING
+
+
 class TestTheCheckRunProjectionKeepsWhatTheResolverSortsOn:
     """The second half of the same bug, and the better-hidden half.
 
@@ -1507,3 +2037,402 @@ class TestTheDecideJobCanReadWhatThePremiseNeeds:
                 "rewrite the gates it is checking is the one thing this premise "
                 "must not hold. Writes belong in the cut job"
             )
+
+
+# --------------------------------------------------------------------------- #
+# The decision surface is enforced where a merge is decided (OMN-20715).        #
+# --------------------------------------------------------------------------- #
+
+
+class TestTheNightlyTestsAreEnforcedInCIAndPrecommit:
+    """The nightly tests run in the PR gate and in a hook, by name.
+
+    ``tests/scripts/`` is not picked by the change-aware selector for a
+    ``scripts/`` or ``config/`` change, so a policy row edit (omnimarket's row
+    moving to ``mode: cut`` was one) merged with no job running the tests that
+    pin it. The path is named in a ``test-parallel`` step, whose result feeds the
+    required ``CI Summary`` context through ``CI Tests Gate``, and in a
+    pre-commit hook that fires when the policy, the train or the workflow moves.
+    """
+
+    TEST_PATH = "tests/scripts/test_release_train_nightly.py"
+    CI = _REPO_ROOT / ".github" / "workflows" / "ci.yml"
+    PRECOMMIT = _REPO_ROOT / ".pre-commit-config.yaml"
+    TRIGGERS = (
+        "config/release_train_policy.yaml",
+        "scripts/ci/release_train.py",
+        ".github/workflows/release-train-nightly.yml",
+        TEST_PATH,
+    )
+
+    def _hooks(self) -> list[dict[str, Any]]:
+        import yaml as _yaml
+
+        parsed = _yaml.safe_load(self.PRECOMMIT.read_text(encoding="utf-8"))
+        return [hook for repo in parsed["repos"] for hook in repo.get("hooks", [])]
+
+    def test_a_required_ci_job_runs_the_file_by_name(self) -> None:
+        import yaml as _yaml
+
+        parsed = _yaml.safe_load(self.CI.read_text(encoding="utf-8"))
+        steps = parsed["jobs"]["test-parallel"]["steps"]
+        running = [s for s in steps if self.TEST_PATH in str(s.get("run", ""))]
+        assert running, (
+            f"no step of the ci.yml test-parallel job runs {self.TEST_PATH}; the "
+            "change-aware selector does not pick tests/scripts/ for a policy edit"
+        )
+        for step in running:
+            assert not step.get("continue-on-error"), (
+                f"step {step.get('name')!r} must fail the job, not continue past it"
+            )
+            assert "|| true" not in str(step["run"])
+
+    def test_a_precommit_hook_runs_the_file_by_name(self) -> None:
+        hooks = [h for h in self._hooks() if self.TEST_PATH in h.get("entry", "")]
+        assert len(hooks) == 1, f"expected one hook running {self.TEST_PATH}"
+        hook = hooks[0]
+        assert hook.get("language") == "system"
+        assert hook.get("pass_filenames") is False
+
+    def test_the_hook_fires_on_every_file_the_tests_pin(self) -> None:
+        import re
+
+        (hook,) = [h for h in self._hooks() if self.TEST_PATH in h.get("entry", "")]
+        pattern = re.compile(hook["files"])
+        missed = [path for path in self.TRIGGERS if not pattern.search(path)]
+        assert not missed, f"the hook does not fire when {missed} change"
+        assert not pattern.search("src/omnibase_infra/unrelated.py")
+
+
+# --------------------------------------------------------------------------- #
+# Paths a downstream repo reads from a tag clone are release-relevant (OMN-20298). #
+# --------------------------------------------------------------------------- #
+_CONSUMER_CITATION = (
+    r"^[A-Za-z0-9_.-]+:\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml:[0-9]+$"
+)
+
+
+class TestPathsDownstreamReposCloneByTagAreReleaseRelevant:
+    """omnibase_core#1963 fixed the canonical handler-shape ratchet and sat on
+    dev behind v0.47.42, because it touched only ``scripts/ci`` and the train
+    counted only ``src`` and ``pyproject.toml``. Registry repositories clone
+    core's tag and run that script from the clone, so a wheel never carries it
+    and only a new tag delivers it.
+
+    The consumed paths are declared per repo in the train's own policy, each
+    with the downstream workflow line that consumes it, and these tests run the
+    REAL policy against REAL git history.
+    """
+
+    @staticmethod
+    def _history(tmp_path: Path, *, touched: str) -> Path:
+        """A repo tagged v1.0.0 with one later commit touching only ``touched``."""
+        from omnibase_core.validators.no_unguarded_git_subprocess import (
+            scrub_git_location_env,
+        )
+
+        root = tmp_path / "repo"
+        root.mkdir()
+
+        def git(*args: str) -> None:
+            subprocess.run(
+                ["git", *args],
+                cwd=root,
+                check=True,
+                capture_output=True,
+                env=scrub_git_location_env(os.environ),
+            )
+
+        git("init", "--initial-branch", "dev")
+        git("config", "user.email", "t@example.invalid")
+        git("config", "user.name", "t")
+        (root / "pyproject.toml").write_text(
+            '[project]\nversion = "1.0.0"\n', encoding="utf-8"
+        )
+        git("add", "pyproject.toml")
+        git("commit", "-m", "init")
+        git("tag", "-a", "v1.0.0", "-m", "v1.0.0")
+        target = root / touched
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("changed\n", encoding="utf-8")
+        git("add", touched)
+        git("commit", "-m", f"change {touched}")
+        git("update-ref", "refs/remotes/origin/dev", "HEAD")
+        return root
+
+    @staticmethod
+    def _unreleased(root: Path, repo: str) -> int:
+        policy = rt.policy_for(rt.load_policy(_POLICY), repo)
+        return int(rt.collect_repo_facts(policy, root).unreleased_count)
+
+    def test_a_scripts_ci_only_commit_is_release_relevant_for_core(
+        self, tmp_path: Path
+    ) -> None:
+        """The reproduction: omnibase_core db47fe8a4 touched scripts/ci and tests."""
+        root = self._history(tmp_path, touched="scripts/ci/canonical_handler_shape.py")
+        assert self._unreleased(root, "omnibase_core") == 1
+
+    def test_a_tests_only_commit_is_still_not_release_relevant(
+        self, tmp_path: Path
+    ) -> None:
+        root = self._history(tmp_path, touched="tests/unit/test_something.py")
+        assert self._unreleased(root, "omnibase_core") == 0
+
+    def test_a_scripts_path_nobody_clones_by_tag_is_still_not_release_relevant(
+        self, tmp_path: Path
+    ) -> None:
+        """Discrimination: the declaration names consumed paths, not all of scripts/."""
+        root = self._history(tmp_path, touched="scripts/not_consumed_by_anyone.py")
+        assert self._unreleased(root, "omnibase_core") == 0
+
+    def test_a_consumed_single_file_path_is_release_relevant(
+        self, tmp_path: Path
+    ) -> None:
+        root = self._history(
+            tmp_path, touched="scripts/validation/check_stub_implementations.py"
+        )
+        assert self._unreleased(root, "omnibase_core") == 1
+
+    def test_the_skip_detail_names_the_consumed_paths_it_looked_at(self) -> None:
+        policy = rt.policy_for(rt.load_policy(_POLICY), "omnibase_core")
+        decision = rt.decide(
+            policy=policy,
+            facts=_facts(repo="omnibase_core", unreleased_count=0),
+        )
+        assert decision.reason is rt.EnumTrainReason.NO_UNRELEASED_RELEASE_RELEVANT_WORK
+        assert "scripts/ci" in decision.detail
+
+    def test_every_declared_consumed_path_cites_a_downstream_workflow_line(
+        self,
+    ) -> None:
+        import re
+
+        policies = rt.load_policy(_POLICY)
+        declared = [
+            (repo, entry)
+            for repo, policy in policies.items()
+            for entry in policy.consumed_paths
+        ]
+        assert declared, "no repo declares a consumed path; the reproduction is gone"
+        for repo, entry in declared:
+            assert entry.consumers, f"{repo}:{entry.path} cites no consumer"
+            for citation in entry.consumers:
+                assert re.match(_CONSUMER_CITATION, citation), (repo, citation)
+                assert not citation.startswith(f"{repo}:"), (
+                    f"{repo}:{entry.path} cites its own workflow; a consumed path "
+                    "is read by a DOWNSTREAM repo"
+                )
+
+    @staticmethod
+    def _write(tmp_path: Path, consumed: str) -> Path:
+        policy_file = tmp_path / "policy.yaml"
+        policy_file.write_text(
+            "dependency_refresh_first_party_prefixes: [omni, onex]\n"
+            "repos:\n"
+            "  omnibase_core:\n"
+            "    package: omnibase-core\n"
+            "    default_branch: dev\n"
+            "    dependency_refresh: locked\n"
+            "    release_relevant_paths: [src, pyproject.toml]\n"
+            "    lab_evidence: none\n"
+            "    lab_evidence_note: no lab lane\n"
+            "    mode: cut\n" + consumed,
+            encoding="utf-8",
+        )
+        return policy_file
+
+    def test_a_consumed_path_with_no_consumer_refuses_at_load(
+        self, tmp_path: Path
+    ) -> None:
+        policy_file = self._write(
+            tmp_path,
+            "    tag_clone_consumed_paths:\n      - path: scripts/ci\n        consumers: []\n",
+        )
+        with pytest.raises(rt.ReleaseTrainConfigError, match="scripts/ci"):
+            rt.load_policy(policy_file)
+
+    def test_a_consumer_that_is_not_a_workflow_line_citation_refuses_at_load(
+        self, tmp_path: Path
+    ) -> None:
+        policy_file = self._write(
+            tmp_path,
+            "    tag_clone_consumed_paths:\n"
+            "      - path: scripts/ci\n"
+            "        consumers: [omnimarket ci.yml]\n",
+        )
+        with pytest.raises(rt.ReleaseTrainConfigError, match=r"omnimarket ci\.yml"):
+            rt.load_policy(policy_file)
+
+    def test_a_consumed_path_already_under_a_release_path_refuses_at_load(
+        self, tmp_path: Path
+    ) -> None:
+        """Dead configuration: src is already release-relevant, so declaring it
+        again records a consumer that changes nothing and hides the real ones."""
+        policy_file = self._write(
+            tmp_path,
+            "    tag_clone_consumed_paths:\n"
+            "      - path: src/omnibase_core\n"
+            "        consumers: ['omnimarket:.github/workflows/ci.yml:102']\n",
+        )
+        with pytest.raises(rt.ReleaseTrainConfigError, match="src/omnibase_core"):
+            rt.load_policy(policy_file)
+
+    @pytest.mark.parametrize("bad", ["../escape", "/abs/path", "scripts/ci/"])
+    def test_a_consumed_path_that_is_not_a_clean_relative_path_refuses_at_load(
+        self, tmp_path: Path, bad: str
+    ) -> None:
+        policy_file = self._write(
+            tmp_path,
+            "    tag_clone_consumed_paths:\n"
+            f"      - path: {bad}\n"
+            "        consumers: ['omnimarket:.github/workflows/ci.yml:719']\n",
+        )
+        with pytest.raises(rt.ReleaseTrainConfigError):
+            rt.load_policy(policy_file)
+
+    def test_a_policy_with_no_consumed_paths_loads_as_before(
+        self, tmp_path: Path
+    ) -> None:
+        policy = rt.load_policy(self._write(tmp_path, ""))["omnibase_core"]
+        assert policy.consumed_paths == ()
+
+
+# --------------------------------------------------------------------------- #
+# The version bump moves the lockfile with the manifest.                        #
+# --------------------------------------------------------------------------- #
+_LOCK_BEFORE = """\
+version = 1
+revision = 3
+requires-python = ">=3.12"
+
+[[package]]
+name = "aiokafka"
+version = "0.4.313"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "omnimarket"
+version = "0.4.313"
+source = { editable = "." }
+dependencies = [
+    { name = "aiokafka" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "aiokafka", specifier = ">=0.4.313" }]
+"""
+
+_PYPROJECT_BEFORE = """\
+[project]
+name = "omnimarket"
+version = "0.4.313"
+
+[tool.example]
+version = "0.4.313"
+"""
+
+
+class TestTheVersionBumpMovesTheLockfileWithTheManifest:
+    """omnimarket#3888, 0.4.314: the release PR was red on every ``--locked`` check.
+
+    The recovery case (dev not ahead of the latest tag) moved only
+    ``[project].version`` in ``pyproject.toml``. The repo's own ``uv.lock`` records
+    its root package's version, so ``uv sync --locked`` refused the checkout
+    ("The lockfile at `uv.lock` needs to be updated, but `--locked` was provided")
+    and Aislop Sweep, Compliance Sweep, Contract Compliance Check, Contract Sweep
+    Gate and the CI Summary that waits on them all failed at that step, before any
+    check of the release's content ran. ``release-cut.yml`` has always run
+    ``uv lock`` after its dev bump; the train's bump did not.
+    """
+
+    WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "release-train-nightly.yml"
+
+    @staticmethod
+    def _clone(tmp_path: Path, *, lock: str | None = _LOCK_BEFORE) -> Path:
+        root = tmp_path / "clone"
+        root.mkdir()
+        (root / "pyproject.toml").write_text(_PYPROJECT_BEFORE, encoding="utf-8")
+        if lock is not None:
+            (root / "uv.lock").write_text(lock, encoding="utf-8")
+        return root
+
+    def test_the_bump_writes_the_manifest_and_the_lockfile_together(
+        self, tmp_path: Path
+    ) -> None:
+        root = self._clone(tmp_path)
+        written = rt.bump_declared_version(root, "0.4.314")
+        assert written == ["pyproject.toml", "uv.lock"]
+        assert 'name = "omnimarket"\nversion = "0.4.314"' in (
+            root / "pyproject.toml"
+        ).read_text(encoding="utf-8")
+        assert 'name = "omnimarket"\nversion = "0.4.314"\nsource' in (
+            root / "uv.lock"
+        ).read_text(encoding="utf-8")
+
+    def test_the_bump_touches_only_the_roots_own_entry(self, tmp_path: Path) -> None:
+        """Discrimination: a dependency at the same version string stays put."""
+        root = self._clone(tmp_path)
+        rt.bump_declared_version(root, "0.4.314")
+        lock = (root / "uv.lock").read_text(encoding="utf-8")
+        assert 'name = "aiokafka"\nversion = "0.4.313"' in lock
+        assert 'specifier = ">=0.4.313"' in lock
+        assert lock.count("0.4.314") == 1
+        assert '[tool.example]\nversion = "0.4.313"' in (
+            root / "pyproject.toml"
+        ).read_text(encoding="utf-8")
+
+    def test_a_repo_without_a_lockfile_bumps_the_manifest_alone(
+        self, tmp_path: Path
+    ) -> None:
+        root = self._clone(tmp_path, lock=None)
+        assert rt.bump_declared_version(root, "0.4.314") == ["pyproject.toml"]
+        assert not (root / "uv.lock").exists()
+
+    def test_a_lockfile_with_no_entry_for_the_root_refuses_rather_than_going_stale(
+        self, tmp_path: Path
+    ) -> None:
+        stale = _LOCK_BEFORE.replace('name = "omnimarket"', 'name = "someone-else"')
+        root = self._clone(tmp_path, lock=stale)
+        with pytest.raises(rt.ReleaseTrainConfigError, match=r"uv\.lock"):
+            rt.bump_declared_version(root, "0.4.314")
+        assert 'version = "0.4.313"' in (root / "pyproject.toml").read_text(
+            encoding="utf-8"
+        ), "a refused bump must not leave the manifest half-moved"
+
+    def test_the_project_name_is_matched_the_way_uv_normalises_it(
+        self, tmp_path: Path
+    ) -> None:
+        root = self._clone(tmp_path)
+        (root / "pyproject.toml").write_text(
+            _PYPROJECT_BEFORE.replace("omnimarket", "Omni_Market"), encoding="utf-8"
+        )
+        (root / "uv.lock").write_text(
+            _LOCK_BEFORE.replace("omnimarket", "omni-market"), encoding="utf-8"
+        )
+        assert rt.bump_declared_version(root, "0.4.314") == [
+            "pyproject.toml",
+            "uv.lock",
+        ]
+
+    def test_the_subcommand_prints_what_it_wrote_one_path_per_line(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        root = self._clone(tmp_path)
+        code = rt.main(["bump-version", "--clone", str(root), "--version", "0.4.314"])
+        assert code == 0
+        assert capsys.readouterr().out.split() == ["pyproject.toml", "uv.lock"]
+
+    def test_the_workflow_bumps_through_the_subcommand_and_commits_what_it_wrote(
+        self,
+    ) -> None:
+        """The inline regex moved only the manifest; the workflow must not carry one."""
+        body = self.WORKFLOW.read_text(encoding="utf-8")
+        assert "release_train.py" in body
+        assert "bump-version" in body
+        assert "re.subn" not in body, (
+            "an inline manifest rewrite in the workflow is the second loader "
+            "again, and it is the one that skipped uv.lock"
+        )
+        assert "git add CHANGELOG.md pyproject.toml\n" not in body, (
+            "the release commit stages the manifest without its lockfile"
+        )

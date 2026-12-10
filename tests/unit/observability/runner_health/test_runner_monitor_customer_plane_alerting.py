@@ -406,6 +406,10 @@ def _run_monitor(
         "PATH": f"{bindir}:{os.environ.get('PATH', '')}",
         "HOME": str(tmp_path),
         "RUNNER_FLEET_CONFIG_PATH": str(fleet_config),
+        # OMN-19958: this harness stages no cgroup tree, so the OOM-kill
+        # counter scan is off here; test_runner_monitor_oom_kill_delta.py
+        # drives it against a fixture tree.
+        "RUNNER_MONITOR_OOM_KILL_SCAN": "false",
         "SLACK_BOT_TOKEN": "xoxb-test",  # pragma: allowlist secret
         "SLACK_CHANNEL_ID": "C-test",
         "RUNNER_GITHUB_TOKEN": "ghp-test",  # pragma: allowlist secret
@@ -416,6 +420,14 @@ def _run_monitor(
         "AUTO_BOUNCE_VERIFY_RETRY_SLEEP_SECONDS": "0",
         "AUTO_BOUNCE_PER_CONTAINER_BUDGET_SECONDS": "5",
         "AUTO_BOUNCE_HARD_LIMIT_SECONDS": "5",
+        # OMN-19169 added an announcement dwell: a changed actionable count
+        # must be observed on N consecutive cycles before it is posted to
+        # Slack. This module drives the script ONCE per case and asserts on
+        # the rendered message, so it pins the dwell to 1 -- it is about
+        # WHETHER a customer-plane / verify-runner outage pages, never about
+        # how many cycles that takes. The dwell's own behaviour is owned by
+        # test_runner_monitor_alert_dwell_omn19169.py.
+        "RUNNER_MONITOR_ALERT_DWELL_CYCLES": "1",
     }
     if auto_bounce:
         env["MONITOR_AUTO_BOUNCE"] = "1"

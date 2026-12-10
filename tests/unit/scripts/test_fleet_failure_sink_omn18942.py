@@ -164,6 +164,7 @@ def _run_reporter(
         "OMNINODE_CENSUS_PROBE_ENABLED": "0",
         "OMNINODE_RUNNER_TREE_CHECK_ENABLED": "0",
         "OMNINODE_BACKUP_GATE_CHECK_ENABLED": "0",
+        "OMNINODE_ALERT_DEV_BROKER_CHECK_ENABLED": "0",
         "SLACK_BOT_TOKEN": "x",
         "SLACK_CHANNEL_ID": "C-TEST",
     }
@@ -490,6 +491,125 @@ def _evaluator(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _load_evaluator() -> Any:
+    """Import the evaluator by path: its directory is not a package."""
+    spec = importlib.util.spec_from_file_location(
+        "nonrequired_check_failure_rate", EVALUATOR
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+evaluator_module = _load_evaluator()
+
+
+# ---------------------------------------------------------------------------
+# The destination must exist, or the job must say so in its exit code.
+#
+# Measured 2026-09-21, live: no chat secret of any name exists at OmniNode-ai
+# organisation scope or in omnibase_infra / omninode_infra repository scope.
+# This job reaches post_slack_alert ONLY when it has findings to deliver, and
+# with no credential it printed a line and returned, leaving the run green. A
+# finding that reaches nobody while the job reports success is the exact defect
+# class this ticket was filed about, reproduced by its own fix.
+#
+# The asymmetry that stays: raising an alert is still not this job failing.
+# What fails is having an alert and no destination for it.
+# ---------------------------------------------------------------------------
+
+
+class _Alertish:
+    def __init__(self, detail: str) -> None:
+        self.detail = detail
+
+
+def test_findings_with_no_destination_credential_refuse(monkeypatch) -> None:
+    """RED test. An undeliverable finding may not exit zero."""
+    monkeypatch.delenv("SLACK_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("SLACK_CHANNEL_ID", raising=False)
+    with pytest.raises(evaluator_module.AlertDestinationMissingError) as excinfo:
+        evaluator_module.post_slack_alert([_Alertish("omnibase_infra never green")])
+    assert "SLACK_BOT_TOKEN" in str(excinfo.value)
+
+
+def test_an_empty_destination_credential_is_treated_as_absent(monkeypatch) -> None:
+    """A secret that resolves to the empty string is the same hole as no secret."""
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "")
+    monkeypatch.setenv("SLACK_CHANNEL_ID", "C123")
+    with pytest.raises(evaluator_module.AlertDestinationMissingError):
+        evaluator_module.post_slack_alert([_Alertish("x")])
+
+
+def test_a_missing_channel_refuses_as_loudly_as_a_missing_token(monkeypatch) -> None:
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-not-a-real-token")
+    monkeypatch.delenv("SLACK_CHANNEL_ID", raising=False)
+    with pytest.raises(evaluator_module.AlertDestinationMissingError) as excinfo:
+        evaluator_module.post_slack_alert([_Alertish("x")])
+    assert "SLACK_CHANNEL_ID" in str(excinfo.value)
+
+
+def test_the_refusal_reason_is_one_line(monkeypatch) -> None:
+    """A multi-line reason in an ::error:: annotation is truncated to noise."""
+    monkeypatch.delenv("SLACK_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("SLACK_CHANNEL_ID", raising=False)
+    with pytest.raises(evaluator_module.AlertDestinationMissingError) as excinfo:
+        evaluator_module.post_slack_alert([_Alertish("x")])
+    assert "\n" not in str(excinfo.value)
+
+
+def test_the_refusal_names_no_credential_value(monkeypatch) -> None:
+    """NEGATIVE CONTROL: the reason names the reference, never the secret."""
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-a-real-looking-value")
+    monkeypatch.delenv("SLACK_CHANNEL_ID", raising=False)
+    with pytest.raises(evaluator_module.AlertDestinationMissingError) as excinfo:
+        evaluator_module.post_slack_alert([_Alertish("x")])
+    assert "xoxb-a-real-looking-value" not in str(excinfo.value)
+
+
+def test_a_present_credential_is_unchanged(monkeypatch) -> None:
+    """POSITIVE CONTROL: with a destination, the post path runs as before.
+
+    The refusal must be reachable ONLY through the absent-credential branch;
+    if it fired with both values present, the change would have converted a
+    silent success into a permanent red.
+    """
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-not-a-real-token")
+    monkeypatch.setenv("SLACK_CHANNEL_ID", "C123")
+    posted: list[Any] = []
+    monkeypatch.setattr(
+        evaluator_module.urllib.request,
+        "urlopen",
+        lambda request, timeout=10: posted.append(request) or _NullResponse(),
+    )
+    evaluator_module.post_slack_alert([_Alertish("x")])
+    assert len(posted) == 1
+
+
+class _NullResponse:
+    def __enter__(self) -> _NullResponse:
+        return self
+
+    def __exit__(self, *_: Any) -> bool:
+        return False
+
+    def read(self) -> bytes:
+        return b"{}"
+
+
+def test_no_findings_means_no_destination_is_required() -> None:
+    """The call site only delivers when there is something to deliver.
+
+    A clean sweep with no chat secret is not a silent failure -- nothing
+    failed to reach anybody -- so the guard must sit on the delivery path and
+    not on the evaluation path.
+    """
+    source = EVALUATOR.read_text()
+    assert "if combined_alerts and not args.dry_run:" in source
+
+
 def test_selecting_no_repositories_is_an_error_not_an_empty_sweep() -> None:
     """An empty repo list would exit 0 having looked at nothing."""
     result = _evaluator("--policy", str(POLICY), "--report", "/dev/null")
@@ -540,10 +660,12 @@ def test_the_reporter_calls_the_fleet_probe_from_collect() -> None:
 
 def test_the_scheduled_sweep_has_exactly_one_caller() -> None:
     """Two surfaces evaluating the same runs into different destinations is the
-    divergence a shared evaluator exists to prevent."""
+    divergence a shared evaluator exists to prevent. Since the registry
+    repository moved to the Actions job (scheduled_actions_repos), "one caller"
+    is per repository; test_fleet_scheduled_share_omn18942 pins the partition."""
     assert "--no-scheduled" in ZOMBIE_WORKFLOW.read_text(), (
-        "the GitHub Actions job evaluates scheduled runs again; it has no "
-        "destination for them and the .201 reporter already owns that sweep"
+        "the GitHub Actions job evaluates its --repo list's scheduled runs "
+        "again; the .201 reporter already owns those repositories' sweep"
     )
 
 
@@ -659,6 +781,14 @@ if [[ "$*" == *"/omni_home/"* ]]; then
   echo "gh: Not Found (HTTP 404)" >&2
   exit 1
 fi
+if [[ "$*" == *"/actions/workflows/runner-routing-audit.yml"* ]]; then
+  echo '{"id": 12, "path": ".github/workflows/runner-routing-audit.yml", "state": "active"}'
+  exit 0
+fi
+if [[ "$*" == *"/actions/workflows/12/runs"* ]]; then
+  echo '{"workflow_runs": []}'
+  exit 0
+fi
 echo '{"workflows": []}'
 """,
     )
@@ -667,6 +797,8 @@ echo '{"workflows": []}'
         "omni_home",
         "omnibase_infra",
     ]
+    # Both repositories in the host's share, so the host selection reads both.
+    policy_doc["route"]["nonrequired_check_alert"]["scheduled_actions_repos"] = []
     policy = tmp_path / "policy.yaml"
     policy.write_text(yaml.safe_dump(policy_doc))
     report = tmp_path / "report.json"
@@ -701,3 +833,53 @@ echo '{"workflows": []}'
     payload = json.loads(report.read_text())
     assert "error" in payload["repos"]["OmniNode-ai/omni_home"]
     assert "error" not in payload["repos"]["OmniNode-ai/omnibase_infra"]
+
+
+# ---------------------------------------------------------------------------
+# The detached refresh must outlive a systemd oneshot service (OMN-17427)
+# ---------------------------------------------------------------------------
+#
+# OMN-20805 moved the reporter from /etc/cron.d to a oneshot service on
+# 2026-10-10. A oneshot service stops with KillMode=control-group, so
+# `start_new_session=True` no longer keeps the detached sweep alive: the whole
+# cgroup is killed when the tick's main process exits. The cache was last
+# written 2026-10-10T05:31Z and every refresh since died with an empty log,
+# which the reporter printed as "[cached 9314m ago]" on every finding.
+
+_SYSTEMD_DIR = REPO_ROOT / "deploy" / "maintenance" / "systemd"
+
+
+@pytest.mark.parametrize("mode", ["alert", "digest"])
+def test_every_unit_that_runs_the_reporter_leaves_a_detached_sweep_alive(
+    mode: str,
+) -> None:
+    unit = _SYSTEMD_DIR / f"omninode-system-slack-report-{mode}.service"
+    lines = unit.read_text().splitlines()
+    assert any(
+        line.startswith("ExecStart=") and "omninode-system-slack-report.sh" in line
+        for line in lines
+    ), f"{unit.name} no longer runs the reporter; update this test"
+    directives = [
+        line.strip()
+        for line in lines
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert "KillMode=process" in directives, (
+        f"{unit.name} stops with the default KillMode=control-group, which kills "
+        "the fleet probe's detached sweep when the tick exits"
+    )
+
+
+def test_an_empty_refresh_log_names_the_likely_cause(tmp_path: Path) -> None:
+    import os
+
+    cache = tmp_path / "fleet-scheduled-sweep.json"
+    marker = cache.with_suffix(".refreshing")
+    marker.write_text("{}")
+    cache.with_suffix(".refresh.log").write_text("")
+    old = marker.stat().st_mtime - (probe_module.SWEEP_TIMEOUT_SECONDS + 60)
+    os.utime(marker, (old, old))
+    error = probe_module._harvest_refresh(cache, 5)
+    assert error is not None
+    assert "empty" in error, error
+    assert "killed" in error, error
