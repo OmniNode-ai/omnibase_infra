@@ -1,0 +1,35 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27081
+title: "The shared red Test-Failure Ratchet Gate on omnibase_infra PRs 6593, 6609 and 6611 is fixed at its one cause"
+summary: >-
+  The ratchet gate blocked omnibase_infra#6284 and #6621 on one new failure, the OMN-26405 compose-declaration test, because docker/docker-compose.dev-delegation-member.yml declared a literal ONEX_ACTIVE_RUNTIME_PACKAGES list. The member file now interpolates the runtime policy variable like its sibling member files. The ratchet and its baseline are unchanged.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27081-delegation-member-takes-policy-packages
+    statement: "The dev delegation member compose file takes its active package set from the runtime policy variable, so the build-stamped set and the compose set cannot differ."
+    acceptance:
+      - id: AC1
+        statement: |-
+          AC1: a red-first test built from the recorded job log fails on the broken code and passes on the fix -- falsifier: uv run pytest on the new test in omnibase_infra fails before the fix and exits 0 after
+evidence_requirements:
+  - kind: tests
+    description: "The delegation member compose file interpolates the policy variable and the OMN-26405 every-compose-file test passes."
+    command: |-
+      uv run pytest tests/unit/runtime/test_delegation_member_active_packages_omn27081.py tests/unit/runtime/test_prebuilt_manifest_boot_omn26405.py -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27081-ac1-delegation-member-policy-packages
+    description: >-
+      The delegation member compose file interpolates ONEX_ACTIVE_RUNTIME_PACKAGES, and the every-compose-file test that the ratchet reported as a new failure passes.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_delegation_member_active_packages_omn27081.py tests/unit/runtime/test_prebuilt_manifest_boot_omn26405.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
