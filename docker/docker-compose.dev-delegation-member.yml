@@ -93,7 +93,7 @@ services:
       KAFKA_MAX_POLL_INTERVAL_MS: "1800000"
       ONEX_DATABASE_TOPOLOGY_PROFILE: local
       OMNINODE_INTERNAL_DB_URL: ${OMNINODE_INTERNAL_DB_URL:?OMNINODE_INTERNAL_DB_URL comes from the settings store render}
-      ONEX_ACTIVE_RUNTIME_PACKAGES: omnibase_infra,omnimarket
+      ONEX_ACTIVE_RUNTIME_PACKAGES: ${ONEX_ACTIVE_RUNTIME_PACKAGES:?runtime policy contract must set ONEX_ACTIVE_RUNTIME_PACKAGES}
       # The dev runtime's tenant, so the terminal event stamps the same tenant
       # whichever host served the run.
       ONEX_TENANT_ID: 820272f9-4aaf-5add-a2df-0af942852ab2
