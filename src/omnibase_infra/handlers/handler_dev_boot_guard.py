@@ -775,19 +775,27 @@ def preflight_dev_images(
         if result.returncode != 0:
             # Only our own setting diagnoses are safe to forward. Other Python
             # or compose failures still refuse the image without dumping env.
+            lines = result.stderr.splitlines()
             diagnoses = [
                 line
-                for line in result.stderr.splitlines()
+                for line in lines
                 if line.startswith(
-                    (
-                        "BIFROST_BASE_CONTRACT_PATH",
-                        "ONEX_ACTIVE_RUNTIME_PACKAGES",
-                        "HTTP_ROUTE_CONTRACT",
-                    )
+                    ("BIFROST_BASE_CONTRACT_PATH", "ONEX_ACTIVE_RUNTIME_PACKAGES")
                 )
             ]
+            # A route diagnosis carries only a contract path, field names and pydantic
+            # messages, never a contract value. It skips the secret scrubber on purpose:
+            # the scrubber redacts any text naming ``authorization``, the very field of
+            # the dialect this check refuses, which would erase the contract path.
+            routes = [
+                " ".join(line.replace("|", " ").split())[:600]
+                for line in lines
+                if line.startswith("HTTP_ROUTE_CONTRACT")
+            ]
             reason = (
-                _safe("; ".join(diagnoses))
+                "; ".join(
+                    part for part in (_safe("; ".join(diagnoses)), *routes) if part
+                )
                 or f"candidate check exited {result.returncode}"
             )
             raise DevBootFailedError(f"{service}: {reason}")

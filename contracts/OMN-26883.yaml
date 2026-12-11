@@ -41,3 +41,21 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_candidate_route_preflight_omn26883.py -q --no-cov -n 0 -p no:randomly -k "valid_routes or in_repo"
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26883-ac1-roll-refused-with-path
+    description: 'AC1: preflight_dev_images, run end to end, refuses a roll onto an old-dialect candidate and its reason names the contract path (the secret scrubber used to redact the line, because it names the authorization field; fails at the pull request base commit, passes at the head).'
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_candidate_route_preflight_refuses_roll_omn26883.py -q --no-cov -n 0 -p no:randomly
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26883-deploy-preflight-route-check-live
+    description: >-
+      Post-deploy probe: the rebuilt deploy agent's guard carries the candidate route preflight script. It reads the live container, which carries the change only after the deploy agent has rebuilt it, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: docker exec omninode-runtime grep -q CANDIDATE_ROUTE_PREFLIGHT_SCRIPT /app/src/omnibase_infra/handlers/handler_dev_boot_guard.py
