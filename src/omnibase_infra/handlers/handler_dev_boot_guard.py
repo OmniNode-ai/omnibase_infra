@@ -1093,7 +1093,7 @@ def read_lane_presence(
 IMAGE_ID: Final = re.compile(r"sha256:[0-9a-f]{64}")
 
 
-class _LaneRuntimeContainers(Protocol):
+class LaneRuntimeContainers(Protocol):
     """The lane fields ``read_last_ran_images`` reads."""
 
     @property
@@ -1103,7 +1103,7 @@ class _LaneRuntimeContainers(Protocol):
     def disabled_services(self) -> frozenset[str]: ...
 
 
-class _PinnedRestoreCommand(Protocol):
+class PinnedRestoreCommand(Protocol):
     """The command fields ``restore_pinned_images`` reads."""
 
     @property
@@ -1114,7 +1114,7 @@ class _PinnedRestoreCommand(Protocol):
 
 
 def read_last_ran_images(
-    lane: _LaneRuntimeContainers,
+    lane: LaneRuntimeContainers,
     *,
     run: Callable[..., ModelSubprocessOutcome] | None = None,
 ) -> dict[str, str]:
@@ -1200,7 +1200,7 @@ def lab_overlay_sha(
 
 
 def restore_pinned_images(
-    cmd: _PinnedRestoreCommand,
+    cmd: PinnedRestoreCommand,
     compose_up: Callable[..., None],
     phase_and_scope: tuple[object, object],
     on_phase_update: Callable[..., None],
