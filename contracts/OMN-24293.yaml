@@ -1,0 +1,50 @@
+schema_version: 1.0.0
+ticket_id: OMN-24293
+title: The workflow submit, status and receipt routes are served by the runtime
+summary: >-
+  The runtime's HTTP ingress read every node's http_routes block and tried to bind each route itself, although every such route in a loaded contract sits under a contract-declared http_mount whose middleware runs first and serves it. A node that serves its routes through its own mount lists them in http_routes as that mount's route table, with the auth and constructor arguments the mount supplies, so the ingress logged "skipping" for the workflow submit, contracts, status and receipt routes, the delegations route and the inference-credentials routes. The ingress now leaves a route a mount covers to that mount and binds only routes no mount covers.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn24293-ingress-defers-to-mount
+    statement: A route under a contract-declared http_mount is served by that mount, and the ingress neither binds it nor logs a skip for it.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the runtime serves POST /v1/workflows, GET /v1/workflows/contracts, GET /v1/workflows/{id}/status and GET /v1/workflows/{id}/receipt through one contract-declared mount, and a submission is acknowledged only after its command was published -- falsifier: uv run --frozen pytest tests/nodes/node_workflow_gateway_effect -q --no-cov fails if any route or the publish-before-acknowledge order is removed"
+evidence_requirements:
+  - kind: tests
+    description: The ingress leaves mount-covered routes to their mount, over fixture contracts and the verbatim omnimarket route shapes, and still serves an uncovered route.
+    command: uv run --frozen pytest tests/unit/handlers/http_ingress/test_http_ingress_mount_covered_omn24293.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn24293-defers-to-mount
+    description: Through the runtime server's attach path, a mount's routes are served by the mount with no ingress skip, the verbatim omnimarket route shapes yield no ingress route and no skip, and an uncovered route is still bound.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/http_ingress/test_http_ingress_mount_covered_omn24293.py -q --no-cov
+        cwd: .
+  - id: dod-omn24293-suite-unchanged
+    description: The existing ingress and mount suites still pass with the mount-coverage read in place.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/http_ingress/test_http_ingress_omn21288.py tests/unit/handlers/http_mount/test_asgi_mounts_omn21288.py -q --no-cov
+        cwd: .
+  - id: dod-omn24293-deploy-mount
+    description: In the dev runtime container, over the installed contracts, the ingress takes no route under /v1/workflows once the declared mounts are read; a runtime built before this change has no declared_with_paths and the probe exits non-zero.
+    source: manual
+    binds_ac: []
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          docker exec omninode-runtime python -c 'import sys; from omnibase_infra.handlers.http_ingress import HttpIngress; from omnibase_infra.handlers.http_mount import AsgiMounts; from omnibase_infra.runtime.auto_wiring import discover_contracts; c = discover_contracts().contracts; r = HttpIngress.declared(c, mounts=AsgiMounts.declared_with_paths(c)); sys.exit(1 if any(x.path.startswith("/v1/workflows") for x in r) else 0)'
+        cwd: .

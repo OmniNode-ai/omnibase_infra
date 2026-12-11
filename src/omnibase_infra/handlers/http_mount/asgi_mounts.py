@@ -253,6 +253,17 @@ class AsgiMounts:
         return tuple(block for _, block in AsgiMounts._declarations(contracts))
 
     @staticmethod
+    def declared_with_paths(
+        contracts: Iterable[ModelDiscoveredContract],
+    ) -> tuple[tuple[Path, ModelHttpMount], ...]:
+        """Each declared ``http_mount`` with the path of the contract declaring it.
+
+        Raises:
+            ValueError: A contract declares a malformed ``http_mount`` block.
+        """
+        return tuple(AsgiMounts._declarations(contracts))
+
+    @staticmethod
     def _declarations(
         contracts: Iterable[ModelDiscoveredContract],
     ) -> Iterable[tuple[Path, ModelHttpMount]]:
@@ -419,11 +430,15 @@ class AsgiMounts:
         if self._attached:
             return None
         contracts = tuple(contracts)
-        if self.ingress.build(self.ingress.declared(contracts)):
+        dormant = StoreLazyStartDormant.contracts()
+        try:
+            mounts = self.declared_with_paths((*contracts, *dormant.values()))
+        except ValueError:
+            mounts = ()  # `prepare` refuses the malformed block below
+        if self.ingress.build(self.ingress.declared(contracts, mounts=mounts)):
             self._ingress_task = asyncio.get_running_loop().create_task(
                 self.ingress.start(), name="http-ingress-start"
             )
-        dormant = StoreLazyStartDormant.contracts()
         needs_resolution = any(
             "path_prefix_dependency" in c.contract_path.read_text(encoding="utf-8")
             for c in (*contracts, *dormant.values())
