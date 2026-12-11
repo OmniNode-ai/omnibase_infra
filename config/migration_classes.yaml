@@ -222,6 +222,7 @@ migrations:
   forward/nodes/node_projection_consumer_flow/0005_add_node_id_ingest_index.sql: expand-only
   forward/nodes/node_projection_consumer_flow/0006_grant_role_omnidash_consumer_flow_windows_retention.sql: expand-only
   forward/nodes/node_projection_consumer_flow/0007_autovacuum_consumer_flow_windows.sql: forward-only # ALTER TABLE SET storage parameters (autovacuum thresholds)
+  forward/nodes/node_projection_consumer_flow/0008_grant_dashboard_reader_consumer_flow_windows_omn27246.sql: forward-only # DO block with EXECUTE: the grantee is resolved, never named
   forward/nodes/node_projection_context_audit/0000_add_context_audit_event_key.sql: forward-only # CREATE UNIQUE INDEX ux_context_audit_events_event_key on an existing table (UNIQUE INDEX class)
   forward/nodes/node_projection_context_audit/0001_grant_tenant_projection_writer_context_audit_events.sql: expand-only
   forward/nodes/node_projection_context_roi/001_create_context_roi_scores.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CONTEXT_ROI_SCORES_PKEY; ALTER TABLE ADD CONSTRAINT CONTEXT_ROI_SCORES_RUN
@@ -347,6 +348,7 @@ migrations:
   forward/nodes/node_projection_lab_job/0000_create_lab_job.sql: forward-only # UNIQUE INDEX on an existing table (omninode_internal.lab_job_state)
   forward/nodes/node_projection_lab_job/0001_grant_omninode_runtime_lab_job.sql: expand-only # additive
   forward/nodes/node_projection_lab_job/0002_grant_role_omnidash_lab_job_state_select.sql: expand-only
+  forward/nodes/node_projection_lab_job/0003_grant_dashboard_reader_lab_job_state_omn27246.sql: forward-only # DO block with EXECUTE: the grantee is resolved, never named
   forward/nodes/node_projection_lab_lane_health/0000_create_lab_lane_health.sql: forward-only # ALTER TABLE ALTER COLUMN
   forward/nodes/node_projection_lab_lane_health/0001_grant_omninode_runtime_lab_lane_health.sql: expand-only
   forward/nodes/node_projection_lab_proof_receipts/0000_create_lab_proof_receipts.sql: forward-only # UNIQUE INDEX on an existing table (omninode_internal.lab_proof_receipts)
@@ -376,6 +378,7 @@ migrations:
   forward/nodes/node_projection_pr_state/0000_create_pr_state.sql: expand-only # additive
   forward/nodes/node_projection_pr_state/0001_grant_omninode_runtime_pr_state.sql: expand-only # additive
   forward/nodes/node_projection_pr_state/0002_grant_role_omnidash_pr_state_select.sql: expand-only
+  forward/nodes/node_projection_pr_state/0003_grant_dashboard_reader_pr_state_omn27246.sql: forward-only # DO block with EXECUTE: the grantee is resolved, never named
   forward/nodes/node_projection_prod_promotion_gate/0000_create_prod_promotion_gate_decisions.sql: forward-only # UNIQUE INDEX on an existing table
   forward/nodes/node_projection_prod_promotion_gate/0001_grant_omninode_runtime_prod_promotion_gate_decisions.sql: expand-only
   forward/nodes/node_projection_provider_quota/0000_create_provider_quota_state.sql: forward-only # ALTER TABLE public.provider_quota_state ENABLE ROW LEVEL (ROW LEVEL SECURITY); DROP
@@ -393,6 +396,7 @@ migrations:
   forward/nodes/node_projection_registration/0006_grant_omninode_runtime_node_service_registry.sql: expand-only
   forward/nodes/node_projection_registration/0007_node_service_registry_drop_tenant_posture.sql: forward-only # DROP; ALTER TABLE DISABLE ROW LEVEL; ALTER TABLE DROP COLUMN
   forward/nodes/node_projection_registration/0008_grant_role_omnidash_projection_watermarks.sql: expand-only
+  forward/nodes/node_projection_registration/0009_grant_dashboard_reader_projection_watermarks_omn27246.sql: forward-only # DO block with EXECUTE: the grantee is resolved, never named
   forward/nodes/node_projection_routing_decision/0021_create_agent_routing_decisions.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT AGENT_ROUTING_DECISIONS_PKEY
   forward/nodes/node_projection_routing_decision/0022_agent_routing_decisions_tenant_id_and_rls.sql: forward-only # ALTER TABLE ENABLE ROW LEVEL; ALTER TABLE FORCE ROW LEVEL; DROP
   forward/nodes/node_projection_routing_decision/0023_grant_tenant_projection_writer_agent_routing_decisions.sql: expand-only
@@ -518,6 +522,7 @@ migrations:
   forward/nodes/node_projection_work_ledger/0011_work_ledger_latest.sql: forward-only # CREATE TABLE IF NOT EXISTS omninode_internal.work_ledger_latest, CREATE INDEX IF NOT EXISTS, and an INSERT ... SELECT backfill from work_ledger_rows guarded by ON CONFLICT, declared forward-only per the checker's rule
   forward/nodes/node_projection_work_ledger/0012_grant_omninode_runtime_work_ledger_latest.sql: expand-only # additive GRANT
   forward/nodes/node_projection_work_ledger/0013_work_ledger_seq_provisional.sql: expand-only # ALTER TABLE ADD COLUMN IF NOT EXISTS with a constant default
+  forward/nodes/node_projection_work_ledger/0014_grant_dashboard_reader_work_ledger_rows_omn27246.sql: forward-only # DO block with EXECUTE: the grantee is resolved, never named
   forward/nodes/node_projection_overlay_store/0000_create_overlay_store.sql: forward-only # CREATE TABLE IF NOT EXISTS and CREATE INDEX IF NOT EXISTS for the overlay store table
   forward/nodes/node_projection_overlay_store/0001_grant_omninode_runtime_overlay_store.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the overlay store table
   forward/nodes/node_projection_overlay_store/0002_add_operator_paths.sql: expand-only # ALTER TABLE ADD COLUMN IF NOT EXISTS operator_paths JSON NOT NULL DEFAULT, additive and defaulted
