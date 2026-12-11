@@ -4,6 +4,7 @@ title: The abandoned-dispatch readout names the consumer group that holds the di
 summary: >-
   On the dev runtime on 2026-11-16 one runtime-tick dispatch was abandoned at its deadline and the readings could not say which subscriber held it, because the orphan line carried only a per-process random subscription id and the abandon log line had rotated out. The orphan line now also carries the consumer group, which auto-wiring derives from the subscribing node's contract name, so a runtime-tick subscriber's group names its node.
 is_seam_ticket: false
+delivers: [AC1, AC2]
 # The orphan line is free text in the /health dispatch_deadline detail, not an event, topic, protocol, envelope or public API surface (the interface surfaces a ticket contract tracks). No reader parses it positionally or by exact match.
 interface_change: false
 interfaces_touched: []
