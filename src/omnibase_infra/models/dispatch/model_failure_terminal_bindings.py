@@ -28,6 +28,17 @@ def _customer_reason(refusal: ModelNoDispatcherRefusal) -> str:
     return detail or "command payload failed validation"
 
 
+def _is_malformed_command_terminal(payload: object) -> bool:
+    """Is the refused payload itself a typed malformed-command terminal?"""
+    if not isinstance(payload, dict):
+        return False
+    return (
+        payload.get("failure_class") == "publisher_malformed"
+        and "origin_topic" in payload
+        and "correlation_id" in payload
+    )
+
+
 class ModelFailureTerminalBindings:
     """Injected command topic -> declared failure topic map (OMN-26026).
 
@@ -79,6 +90,10 @@ class ModelFailureTerminalBindings:
             failure_topic is None
             or refusal.failure_class is not EnumDlqFailureClass.PUBLISHER_MALFORMED
         ):
+            return []
+        if _is_malformed_command_terminal(payload):
+            # A terminal answers nobody: re-answering one is the cascade of
+            # OMN-27442, one refused command walking the failure topic for ever.
             return []
         raw = (
             payload.get("workflow_id")
