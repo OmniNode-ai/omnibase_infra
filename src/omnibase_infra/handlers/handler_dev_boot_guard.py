@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 from uuid import NAMESPACE_URL, uuid5
 
 import yaml
@@ -1093,8 +1093,30 @@ def read_lane_presence(
 IMAGE_ID: Final = re.compile(r"sha256:[0-9a-f]{64}")
 
 
+class _LaneRuntimeContainers(Protocol):
+    """The lane fields ``read_last_ran_images`` reads."""
+
+    @property
+    def runtime_health_targets(self) -> Sequence[tuple[str, int]]: ...
+
+    @property
+    def disabled_services(self) -> frozenset[str]: ...
+
+
+class _PinnedRestoreCommand(Protocol):
+    """The command fields ``restore_pinned_images`` reads."""
+
+    @property
+    def pinned_images(self) -> Mapping[str, str]: ...
+
+    @property
+    def runtime_lane(self) -> object: ...
+
+
 def read_last_ran_images(
-    lane: Any, *, run: Callable[..., ModelSubprocessOutcome] | None = None
+    lane: _LaneRuntimeContainers,
+    *,
+    run: Callable[..., ModelSubprocessOutcome] | None = None,
 ) -> dict[str, str]:
     """``service -> sha256 image id`` each lane runtime container last ran (OMN-27318).
 
@@ -1122,9 +1144,15 @@ def read_last_ran_images(
     return images
 
 
-def _docker_run(argv: list[str], timeout: int) -> Any:
-    return subprocess.run(
+def _docker_run(argv: list[str], timeout: int) -> ModelSubprocessOutcome:
+    done = subprocess.run(
         argv, capture_output=True, text=True, timeout=timeout, check=False
+    )
+    return ModelSubprocessOutcome(
+        returncode=done.returncode,
+        stdout=done.stdout,
+        stderr=done.stderr,
+        timed_out=False,
     )
 
 
@@ -1172,9 +1200,9 @@ def lab_overlay_sha(
 
 
 def restore_pinned_images(
-    cmd: Any,
+    cmd: _PinnedRestoreCommand,
     compose_up: Callable[..., None],
-    phase_and_scope: tuple[Any, Any],
+    phase_and_scope: tuple[object, object],
     on_phase_update: Callable[..., None],
     *,
     run: Callable[..., ModelSubprocessOutcome] | None = None,
