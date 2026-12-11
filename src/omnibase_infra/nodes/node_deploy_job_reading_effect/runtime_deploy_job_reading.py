@@ -233,6 +233,7 @@ def check_pin(*, force: bool = False) -> BaseModel | None:
     check_routed_commands(force=force)
     check_overdue_dev_merges(force=force)
     check_dev_container(force=force)
+    recover_broker_pending()
     try:
         tick = time.monotonic()
         interval = (
@@ -483,6 +484,46 @@ def check_dev_container(*, force: bool = False) -> None:
             "dev container observation could not run "
             "friction_type=dev_event_publish_failed"
         )
+
+
+def recover_broker_pending() -> BaseModel | None:
+    """Run the dev broker recovery a trigger file in the agent's state directory asks for (OMN-27398).
+
+    Called from the idle tick (through ``check_pin``). No bus is read or written: the trigger
+    is a file, and the record of what was done is a file beside it. The only cost of a tick
+    with no trigger is one ``stat``. Never raises.
+    """
+    try:
+        recover = _load(
+            "nodes/node_deploy_job_reading_effect/runtime_broker_recover.py"
+        )
+        state_dir = Path(_agent().STATE_DIR)
+        if not (state_dir / recover.BROKER_RECOVER_TRIGGER).exists():
+            return None
+        executor = importlib.import_module("deploy_agent.executor")
+        postgres = executor.lane_config_for(
+            executor.EnumRuntimeLane.DEV
+        ).postgres_container
+        settings = _contract_settings(_PACKAGE_ROOT.parents[1] / NODE / "contract.yaml")
+        result: BaseModel | None = recover.run_pending_recover(
+            state_dir,
+            dev_container=postgres.removesuffix("postgres") + "redpanda",
+            settings=recover.ModelBrokerRecoverSettings(
+                health_timeout_seconds=settings[
+                    "broker_recover_health_timeout_seconds"
+                ],
+                health_poll_seconds=settings["broker_recover_health_poll_seconds"],
+                docker_timeout_seconds=settings[
+                    "broker_recover_docker_timeout_seconds"
+                ],
+            ),
+            now=datetime.now(UTC),
+        )
+        logger.info("broker recover: %s", result)
+        return result
+    except Exception:
+        logger.exception("broker recover could not run")
+        return None
 
 
 def check_routed_commands(*, force: bool = False) -> BaseModel | None:

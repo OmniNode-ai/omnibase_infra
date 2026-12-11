@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# User-scope one-shot unit: ask the dev deploy agent to recover its saturated dev broker (OMN-27398).
+#
+# Run (the declared control path; it needs no bus publish):
+#   systemctl --user start deploy-agent-dev-broker-recover.service
+#
+# It writes the trigger file the agent reads on its own idle tick (deploy_agent.broker_recover).
+# The agent restarts omnibase-infra-redpanda, waits for its docker health and writes a record under
+# <state dir>/broker-recover/. A trigger that names a prod or stability lane is refused.
+# The state directory matches DEPLOY_AGENT_STATE_DIR in deploy-agent-dev.service.
+
+[Unit]
+Description=Ask the dev deploy agent to recover the dev broker (OMN-27398)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/touch /data/omninode/deploy-agent/state/jobs-dev/broker-recover.trigger

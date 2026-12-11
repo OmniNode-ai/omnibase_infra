@@ -1,0 +1,41 @@
+schema_version: '1.0.0'
+ticket_id: OMN-27398
+title: 'A saturated dev broker is recovered through a declared deploy agent action that does not need the bus to publish'
+summary: 'The dev deploy agent reads a local trigger file on its idle tick, restarts the dev broker and waits for its docker health, and refuses a prod or stability broker with a typed error. AC3 (the live recovery) is a lab reading and is not bound here.'
+is_seam_ticket: false
+delivers: [AC1, AC2]
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27398-broker-recover-local-trigger
+    statement: A saturated dev broker is recovered by a local trigger the deploy agent reads on its own tick, with no bus publish.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a unit test fails today because the deploy agent has no broker-recover action that is triggered without a bus publish (a local trigger the agent reads on its own tick), and passes once it restarts the dev broker and waits for its health -- falsifier: uv run pytest tests/unit/deploy_agent -k broker_recover"
+      - id: AC2
+        statement: "AC2: the action refuses a prod or stability broker with a typed error -- falsifier: uv run pytest tests/unit/deploy_agent -k broker_recover_refuses_non_dev"
+evidence_requirements:
+  - kind: tests
+    description: The broker-recover action, its trigger and its refusals.
+    command: uv run --frozen pytest tests/unit/deploy_agent -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27398-broker-recover-local-trigger
+    description: The agent's idle tick consumes a trigger file, restarts the dev broker container and waits for docker health healthy, with no bus publish. Fails at the merge base where deploy_agent.broker_recover is absent.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/deploy_agent -q --no-cov -n 0 -p no:cacheprovider -k broker_recover
+        cwd: .
+  - id: dod-omn27398-broker-recover-refuses-non-dev
+    description: A prod or stability lane is refused with BrokerRecoverRefusedError before any docker call.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/deploy_agent -q --no-cov -n 0 -p no:cacheprovider -k broker_recover_refuses_non_dev
+        cwd: .

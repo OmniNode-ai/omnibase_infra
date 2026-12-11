@@ -87,6 +87,10 @@ settings:
     alarm_routed_commands_without_job_record: check_routed_commands
     request_overdue_dev_merge_build: check_overdue_dev_merges
     publish_overdue_dev_merge_build: check_overdue_dev_merges
+  # OMN-27398: the broker recovery the idle tick runs when its trigger file is present (no bus publish).
+  broker_recover_health_timeout_seconds: 300
+  broker_recover_health_poll_seconds: 5
+  broker_recover_docker_timeout_seconds: 120
   routing_check_interval_seconds: 300
   routing_health_timeout_seconds: 3
   # The health URL of each peer instance's agent, by instance name, read by the key check.
