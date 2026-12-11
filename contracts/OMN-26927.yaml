@@ -3,6 +3,7 @@ ticket_id: OMN-26927
 title: "A refused Done write names its verdict file and verifier revision"
 summary: >-
   A refused Done write kept a 300-character reason, so no lane could read the runtime verifier's failing output or the revision of the tree it ran in. The Done-write guard now writes the whole verdict, each failing item's last 2000 characters and the verifier cwd revision to one file under the runtime state directory, and the reason names that file and the revision ahead of the failing check id, inside the unchanged 300-character cap.
+delivers: [AC1]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
