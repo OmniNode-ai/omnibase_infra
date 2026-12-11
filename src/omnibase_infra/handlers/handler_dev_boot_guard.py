@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Final, Protocol, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import NAMESPACE_URL, uuid5
 
 import yaml
@@ -53,6 +53,12 @@ if TYPE_CHECKING:
         ProtocolDevPreflightRunner,
     )
     from omnibase_infra.protocols.protocol_dev_roll_events import ProtocolDevRollEvents
+    from omnibase_infra.protocols.protocol_lane_runtime_containers import (
+        ProtocolLaneRuntimeContainers,
+    )
+    from omnibase_infra.protocols.protocol_pinned_restore_command import (
+        ProtocolPinnedRestoreCommand,
+    )
 
 logger = logging.getLogger(__name__)
 DEV_BOOT_SERVICES = ("omninode-runtime", "runtime-effects", "runtime-worker")
@@ -1093,28 +1099,8 @@ def read_lane_presence(
 IMAGE_ID: Final = re.compile(r"sha256:[0-9a-f]{64}")
 
 
-class LaneRuntimeContainers(Protocol):
-    """The lane fields ``read_last_ran_images`` reads."""
-
-    @property
-    def runtime_health_targets(self) -> Sequence[tuple[str, int]]: ...
-
-    @property
-    def disabled_services(self) -> frozenset[str]: ...
-
-
-class PinnedRestoreCommand(Protocol):
-    """The command fields ``restore_pinned_images`` reads."""
-
-    @property
-    def pinned_images(self) -> Mapping[str, str]: ...
-
-    @property
-    def runtime_lane(self) -> object: ...
-
-
 def read_last_ran_images(
-    lane: LaneRuntimeContainers,
+    lane: ProtocolLaneRuntimeContainers,
     *,
     run: Callable[..., ModelSubprocessOutcome] | None = None,
 ) -> dict[str, str]:
@@ -1200,7 +1186,7 @@ def lab_overlay_sha(
 
 
 def restore_pinned_images(
-    cmd: PinnedRestoreCommand,
+    cmd: ProtocolPinnedRestoreCommand,
     compose_up: Callable[..., None],
     phase_and_scope: tuple[object, object],
     on_phase_update: Callable[..., None],
