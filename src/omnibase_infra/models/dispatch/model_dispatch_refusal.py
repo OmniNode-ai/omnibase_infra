@@ -39,6 +39,13 @@ __all__ = [
 
 _VALIDATION_DETAIL_MAX_LENGTH = 500
 
+
+def _is_command_topic(topic: str) -> bool:
+    """True for command topics: the second segment is ``cmd``."""
+    segments = topic.split(".")
+    return len(segments) > 1 and segments[1] == "cmd"
+
+
 # A refused command's terminal and a sibling handler's output are published even
 # though the aggregate status is not SUCCESS (OMN-12416, OMN-26026).
 PARTIAL_STATUSES = frozenset(
@@ -113,6 +120,11 @@ def bind_contract_failure_terminal(
     With two or more declared failure terminals there is no basis to choose, so
     the contract keeps the DLQ-only behavior. A frozen or absent registry (a
     dynamic materialization, a non-engine dispatcher) is left alone.
+
+    Only command topics are bound (OMN-27442). A command has a caller holding a
+    correlation open for the answer; an event notification has none, and a
+    terminal answered on its behalf lands on a topic other contracts consume as
+    an event, where their event model refuses it and answers again.
     """
     bindings = getattr(dispatch_engine, "failure_terminals", None)
     if not isinstance(bindings, ModelFailureTerminalBindings) or bindings.is_frozen:
@@ -120,4 +132,6 @@ def bind_contract_failure_terminal(
     if len(failure_topics) != 1 or contract.event_bus is None:
         return
     for command_topic in contract.event_bus.subscribe_topics:
+        if not _is_command_topic(command_topic):
+            continue
         bindings.bind(command_topic=command_topic, failure_topic=failure_topics[0])
