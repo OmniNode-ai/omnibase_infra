@@ -58,3 +58,18 @@ dod_evidence:
       - check_type: command
         check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-27238 --kind test -- uv run --frozen pytest tests/scripts/test_trigger_redeploy_start.py tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py -q -n 0 --no-cov
         cwd: .
+  - id: dod-omn27238-first-pin-unverified
+    description: The committed first pin records the dev lane running digests with verified false, and the schema refuses the same record flipped to verified because no build holds a receipt or a distinct rollback target.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py tests/integration/models/lab_stable/test_lab_stable_pin_yaml_omn27238.py -q --no-cov -k "committed_first_pin or verified or unreceipted"
+        cwd: .
+  - id: dod-omn27238-lab-evidence-integration-lane
+    description: The release train policy declares the integration lane as the lab evidence of omnibase_infra and omnimarket, reads no dev lane receipt for them, and still refuses a head whose required context is not success.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_release_train_nightly.py tests/scripts/test_release_train_lab_evidence_compose_dev_202_omn19508.py -q --no-cov -p no:randomly
+        cwd: .

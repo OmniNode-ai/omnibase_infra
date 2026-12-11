@@ -274,8 +274,10 @@ class EnumLabEvidence(StrEnum):
     #: a way around the bar -- the reason is printed on every decision it makes.
     NONE = "none"
     #: The premise is ``classify_ci_green`` alone (OMN-25646, decision 2 of the
-    #: 2026-11-18T16:26:04Z ruling). The receipt is read and printed, never gated on.
-    DEV_REQUIRED_GREEN = "dev-required-green"
+    #: 2026-11-18T16:26:04Z ruling). OMN-27238: the merges of the repo rebuild the
+    #: integration lane and the dev lane is pinned by digest, so no receipt is
+    #: read, printed or gated on.
+    INTEGRATION_LANE_REQUIRED_GREEN = "integration-lane-required-green"
 
 
 @functools.cache
@@ -352,7 +354,7 @@ class EnumTrainReason(StrEnum):
 
     UNRELEASED_WORK_LAB_PROVEN = "unreleased_work_lab_proven"
     UNRELEASED_WORK_NO_LAB_SURFACE_DECLARED = "unreleased_work_no_lab_surface_declared"
-    UNRELEASED_WORK_DEV_REQUIRED_GREEN = "unreleased_work_dev_required_green"
+    UNRELEASED_WORK_INTEGRATION_GREEN = "unreleased_work_integration_green"
     NO_UNRELEASED_RELEASE_RELEVANT_WORK = "no_unreleased_release_relevant_work"
     MODE_REPORT_ONLY = "mode_report_only"
     LAB_RECEIPT_ABSENT = "lab_receipt_absent"
@@ -1668,7 +1670,7 @@ def decide(
     row = lab_evidence_row(policy.lab_evidence)
     lanes = lab_evidence_lanes(policy.lab_evidence, policy.repo)
     reason = None
-    detail = f"{ci_detail}; this repo declares no lab-evidence surface: {policy.lab_evidence_note}"
+    detail = f"{ci_detail}; no lab-pass receipt gates this repo's cut: {policy.lab_evidence_note}"
 
     # WHICH sha the receipt is asked for (OMN-18664). The head when the head is
     # runtime-affecting; otherwise the newest runtime-affecting commit below it,
