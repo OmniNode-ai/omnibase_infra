@@ -30,3 +30,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_pool_stable_refusal_omn27241.py -q --no-cov -n 0
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/models/prepr_pool/test_prepr_pool_stable_refusal_omn27241.py -q --no-cov -n 0
+        cwd: .
