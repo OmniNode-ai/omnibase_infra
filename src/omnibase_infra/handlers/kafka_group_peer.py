@@ -21,14 +21,17 @@ import contextlib
 import logging
 import struct
 from collections.abc import Awaitable, Callable
+from functools import partial
 
 from aiokafka.admin import AIOKafkaAdminClient
 from aiokafka.coordinator.protocol import ConsumerProtocolMemberAssignment
 from aiokafka.errors import KafkaError
-from aiokafka.structs import TopicPartition
 
 from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
+from omnibase_infra.models.health.model_consumer_group_progress import (
+    ConsumerGroupProgress,
+)
 from omnibase_infra.protocols.protocol_rejoinable_consumer import (
     ProtocolRejoinableConsumer,
 )
@@ -70,6 +73,7 @@ async def measure_group_backlog(
     topic: str,
     timeout_seconds: float,
     peer_probe: Callable[[], Awaitable[bool]] | None,
+    progress: ConsumerGroupProgress | None = None,
 ) -> tuple[int, bool]:
     """The GROUP's backlog over the whole topic, and whether it was measured.
 
@@ -84,17 +88,16 @@ async def measure_group_backlog(
     OMN-26460. A backlog with a live peer holding the partitions is the peer's to
     drain, so it reports zero measured: this member is the standby Kafka intended.
     An unanswered peer probe is no peer.
+
+    OMN-27361. ``progress`` is the tracker of the group's committed total: the
+    reading goes through it so the supervisor learns whether a sibling's commits
+    are moving between probes.
     """
-    backlog = 0
-    measured = False
+    tracker = progress if progress is not None else ConsumerGroupProgress()
+    backlog, measured = tracker.reset()
     with contextlib.suppress(Exception):
         async with asyncio.timeout(timeout_seconds):
-            partitions = consumer.partitions_for_topic(topic)
-            tps = [TopicPartition(topic, p) for p in sorted(partitions or ())]
-            ends = await consumer.end_offsets(tps)
-            committed = {tp: await consumer.committed(tp) for tp in tps}
-        backlog = sum(max(0, int(ends[tp]) - int(committed.get(tp) or 0)) for tp in tps)
-        measured = partitions is not None
+            backlog, measured = await tracker.read(consumer, topic)
     if backlog and peer_probe is not None:
         try:
             async with asyncio.timeout(timeout_seconds):
@@ -105,4 +108,37 @@ async def measure_group_backlog(
     return backlog, measured
 
 
-__all__ = ["group_peer_holds_partition", "measure_group_backlog"]
+class GroupBacklogProbe:
+    """One supervised group's backlog reading, peer probe and commit tracker."""
+
+    def __init__(
+        self,
+        topic: str,
+        group_id: str,
+        timeout_seconds: float,
+        peer_holds_assignment: Callable[[str, str], Awaitable[bool]] | None,
+    ) -> None:
+        self._topic = topic
+        self._timeout_seconds = timeout_seconds
+        self._peer_probe = peer_holds_assignment and partial(
+            peer_holds_assignment, topic, group_id
+        )
+        self._progress = ConsumerGroupProgress()
+
+    @property
+    def advanced(self) -> bool:
+        """Whether the group's committed total rose since the previous reading."""
+        return self._progress.advanced
+
+    async def measure(self, consumer: ProtocolRejoinableConsumer) -> tuple[int, bool]:
+        """Return ``(backlog, measured)`` as :func:`measure_group_backlog` does."""
+        return await measure_group_backlog(
+            consumer,
+            self._topic,
+            self._timeout_seconds,
+            self._peer_probe,
+            self._progress,
+        )
+
+
+__all__ = ["GroupBacklogProbe", "group_peer_holds_partition", "measure_group_backlog"]
