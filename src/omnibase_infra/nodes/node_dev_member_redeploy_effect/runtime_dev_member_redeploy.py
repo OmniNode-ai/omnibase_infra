@@ -150,7 +150,7 @@ def _run(
     )
 
 
-class HandlerDevMemberRedeploy:
+class DevMemberRedeployEntry:
     """Contract-bound entry of the node: one request, one redeploy."""
 
     def __init__(self, container: ModelONEXContainer) -> None:
