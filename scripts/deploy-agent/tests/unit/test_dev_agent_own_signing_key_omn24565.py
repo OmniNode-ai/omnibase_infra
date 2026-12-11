@@ -4,25 +4,14 @@
 
 The operator env store carries one ``DEPLOY_AGENT_HMAC_SECRET``, and the live deploy
 agent reads the same name from the same file. The dev agent
-(``deploy-agent-dev.service``) must never hold that value: its unit reads the
-dev-only key from a second ``EnvironmentFile=`` that holds that one key, and lists
-the name in ``DEPLOY_AGENT_ENV_PROTECTED`` so neither the launcher's store source
-nor ``deploy_agent.executor.operator_store_overlay`` puts the shared value back.
-``auth.py`` and the compose files do not change.
-
-The key file is required-to-exist (no leading ``-``), but that is not
-required-to-parse (OMN-24611): an empty-valued line sets the name to the EMPTY
-string, a wrong-named line sets only the wrong name, and an unparseable line
-sets nothing -- ``DEPLOY_AGENT_HMAC_SECRET`` stays unset or empty, and the
-launcher would then keep the empty value or source the store and silently run the
-dev agent on the SHARED key. The launcher is not changed; the unit itself refuses
-with an ``ExecStartPre`` -- a ``/bin/sh -c`` check that exits 2 and prints only the
-NAME -- ordered before the port preflight, so it runs before the launcher sources
-the store. The check reads the KEY FILE, not the assembled environment: a user
-manager that already carries the (protected) name would otherwise let a broken file
-through. These tests derive that argv from the unit file, execute it against
-broken key files placed in a temporary home, and run the failing controls through
-the unchanged launcher to prove the silent fallback.
+(``deploy-agent-dev.service``) must never hold that value: since OMN-27053 its unit
+declares no ``EnvironmentFile=`` and starts the launcher through the host store
+reader, which reads the store's ``DEPLOY_AGENT_DEV_HMAC_SECRET`` into that name; the
+unit lists the name in ``DEPLOY_AGENT_ENV_PROTECTED`` so neither the launcher's store
+source nor ``deploy_agent.executor.operator_store_overlay`` puts the shared value
+back. ``auth.py`` and the compose files do not change. The reader starting nothing
+when the store key is unanswered is pinned in
+``tests/unit/nodes/test_host_store_env_exec_omn24239.py``.
 
 Every value below is a synthetic throwaway, and assertion messages carry variable
 NAMES only, never values.
@@ -52,14 +41,13 @@ _LAUNCHER = _DEPLOY_DIR / "deploy-agent-launch.sh"
 _CODE_NAME = "DEPLOY_AGENT_HMAC_SECRET"
 _DEV_STORE_NAME = "DEPLOY_AGENT_DEV_HMAC_SECRET"
 _PROTECTED_NAME = "DEPLOY_AGENT_ENV_PROTECTED"
-#: The dev agent's own key file: the one key and nothing else, in the unit user's home.
-_KEY_FILE = "%h/.omnibase/deploy-agent-dev-signing-key.env"
+#: The program the reader starts, as the unit names it.
+_LAUNCHER_PATH_IN_UNIT = (
+    "/data/omninode/omnibase_infra/scripts/deploy-agent/deploy/deploy-agent-launch.sh"
+)
 
 _SHARED_SYNTHETIC = "shared-synthetic"
 _DEV_SYNTHETIC = "dev-synthetic"
-_INHERITED_SYNTHETIC = "inherited-synthetic"
-#: The template placeholder form (``docker/catalog`` refuses the same prefix).
-_PLACEHOLDER = "__REPLACE_WITH_DEV_KEY__"
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
@@ -89,47 +77,36 @@ def _dev_protected() -> list[str]:
 # --------------------------------------------------------------------------
 
 
-def test_dev_unit_reads_its_own_signing_key_file() -> None:
+def test_dev_unit_declares_no_environment_file_and_reads_its_key_from_the_store() -> (
+    None
+):
+    """OMN-27053: no EnvironmentFile= (required or optional); the key is a store key.
+
+    The unit starts its program through the host store reader, which reads the
+    store's dev-only entry into the name the agent reads. Adding any
+    ``EnvironmentFile=`` line, or ``-EnvironmentFile=``, fails this test.
+    """
     files = [
         line
         for line in _directive_lines(_DEV_UNIT)
-        if line.startswith("EnvironmentFile=")
+        if line.lstrip("-").startswith("EnvironmentFile=")
+        or line.startswith("-EnvironmentFile=")
     ]
-    # Exactly one, required (no leading `-`: an absent key fails the start loudly),
-    # and never the operator store (OMN-18073: systemd mangles its quoting).
-    assert files == [f"EnvironmentFile={_KEY_FILE}"], "EnvironmentFile="
-    assert ".omnibase/.env" not in files[0], "EnvironmentFile="
+    assert files == [], "EnvironmentFile="
+    (exec_start,) = [
+        line for line in _directive_lines(_DEV_UNIT) if line.startswith("ExecStart=")
+    ]
+    words = shlex.split(exec_start.removeprefix("ExecStart="))
+    assert words[1].endswith("/runtime_host_store_env.py"), "ExecStart="
+    assert f"{_CODE_NAME}={_DEV_STORE_NAME}" in words[: words.index("--")], (
+        _DEV_STORE_NAME
+    )
+    assert words[words.index("--") + 1 :] == [str(_LAUNCHER_PATH_IN_UNIT)], "ExecStart="
 
 
 def test_dev_unit_protects_the_signing_key_name_from_the_store() -> None:
     """Without the entry the launcher's store source puts the shared value back."""
     assert _CODE_NAME in _dev_protected(), _PROTECTED_NAME
-
-
-def test_dev_unit_declares_the_signing_key_start_check() -> None:
-    """OMN-24611: a broken key file must refuse the start, not run on the shared key.
-
-    The launcher is not changed, so the guard lives in the dev unit itself: an
-    ``ExecStartPre`` that runs ``/bin/sh -c`` on the key FILE -- anything but one
-    valid ``DEPLOY_AGENT_HMAC_SECRET=<key>`` line refuses with exit 2 and prints
-    only the NAME -- ordered before the port preflight, therefore before the
-    launcher sources the store.
-    """
-    argv = _start_check_argv()
-    script = argv[argv.index("-c") + 1]
-
-    assert argv[:2] == ["/bin/sh", "-c"], argv
-    assert "exit 2" in script, _CODE_NAME
-    # It reads the file the unit declares, by the same ``%h`` path.
-    assert _KEY_FILE in script, _KEY_FILE
-    # The accepted line is exactly the name and letters, digits, `-` and `_`.
-    assert f'"{_CODE_NAME}=[A-Za-z0-9_-]+"' in script, _CODE_NAME
-    # The test is on the file, never on the assembled environment.
-    assert f'test -n "${{{_CODE_NAME}' not in script, _CODE_NAME
-    assert f"${_CODE_NAME}" not in script, _CODE_NAME
-    # No value of any kind is baked into the unit -- the NAME only.
-    assert _DEV_SYNTHETIC not in script, _CODE_NAME
-    assert _SHARED_SYNTHETIC not in script, _CODE_NAME
 
 
 def test_no_other_unit_reads_the_dev_signing_key_file() -> None:
@@ -148,109 +125,6 @@ def test_no_other_unit_reads_the_dev_signing_key_file() -> None:
     for text in texts:
         assert "deploy-agent-dev-signing-key" not in text, "EnvironmentFile="
         assert _DEV_STORE_NAME not in text, _DEV_STORE_NAME
-
-
-#: The contract of this pull request's own ticket: its summary carries the rollout order.
-_CONTRACT = _REPO_ROOT / "contracts" / "OMN-24611.yaml"
-_HEADER_ORDER = "put the key file on the host FIRST, then install this unit"
-_SUMMARY_ORDER = "Rollout order is the key file on h201 first and then the unit"
-
-
-def _flat(comment_lines: list[str]) -> str:
-    """Comment text with the ``#`` markers and line breaks collapsed to single spaces."""
-    return " ".join(line.lstrip("#").strip() for line in comment_lines if line.strip())
-
-
-def _unit_header_states_the_rollout_order(unit_text: str) -> bool:
-    """The comment block above ``[Unit]`` names the order: key file first, unit second."""
-    header = unit_text.split("\n[Unit]", 1)[0].splitlines()
-    return "ROLLOUT ORDER" in _flat(header) and _HEADER_ORDER in _flat(header)
-
-
-def _contract_summary_states_the_rollout_order(summary: str) -> bool:
-    return _SUMMARY_ORDER in " ".join(summary.split())
-
-
-_COUNT_CLAIM = re.compile(r"fails (\d+) of its (\d+) tests")
-
-
-def _collected_test_count() -> int:
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "--collect-only",
-            "-q",
-            "-n",
-            "0",
-            "-p",
-            "no:cacheprovider",
-            str(Path(__file__)),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout[-500:]
-    return sum(1 for line in result.stdout.splitlines() if "::" in line)
-
-
-def test_the_contract_counts_the_tests_of_this_file() -> None:
-    """The count in the contract is the measured count: both places state the same total.
-
-    The failing count (how many of them fail against the dev unit on origin/dev) is
-    measured on the lab and named in the pull request comment; the total is checked
-    here so a stale ``of its N tests`` cannot survive a new test.
-    """
-    total = _collected_test_count()
-    document = yaml.safe_load(_CONTRACT.read_text(encoding="utf-8"))
-    statements = [
-        criterion["statement"]
-        for requirement in document["requirements"]
-        for criterion in requirement["acceptance"]
-        if criterion["id"] == "AC1"
-    ] + [
-        item["description"]
-        for item in document["dod_evidence"]
-        if item["id"] == "dod-omn24611-ac1-unit"
-    ]
-    assert len(statements) == 2, statements
-    for statement in statements:
-        # The newest claim: the one about the dev unit on origin/dev at this head.
-        claims = _COUNT_CLAIM.findall(statement)
-        failing, of_total = (int(n) for n in claims[0])
-        assert of_total == total, (of_total, total)
-        assert 0 < failing < total, (failing, total)
-
-
-def test_control_a_stale_count_is_found() -> None:
-    assert _COUNT_CLAIM.findall("fails 28 of its 41 tests")[0] == ("28", "41")
-
-
-def test_rollout_order_is_stated_in_the_unit_header() -> None:
-    """The unit installed before its key file fails every start: the header says so."""
-    assert _unit_header_states_the_rollout_order(_DEV_UNIT.read_text())
-
-
-def test_rollout_order_is_stated_in_the_contract_summary() -> None:
-    document = yaml.safe_load(_CONTRACT.read_text(encoding="utf-8"))
-    assert _contract_summary_states_the_rollout_order(document["summary"])
-
-
-def test_rollout_order_control_removing_the_statement_is_found() -> None:
-    """The failing control: the checks above are red when the order is not stated."""
-    text = _DEV_UNIT.read_text()
-    assert not _unit_header_states_the_rollout_order(
-        text.replace("ROLLOUT ORDER", "ORDER")
-    )
-    assert not _unit_header_states_the_rollout_order(
-        text.replace("put the key file on the host FIRST", "install this unit FIRST")
-    )
-    summary = yaml.safe_load(_CONTRACT.read_text(encoding="utf-8"))["summary"]
-    assert not _contract_summary_states_the_rollout_order(
-        summary.replace("key file on h201 first", "unit first")
-    )
 
 
 # --------------------------------------------------------------------------
@@ -381,333 +255,6 @@ def test_control_without_the_protected_entry_the_shared_value_wins(
 # unit's ExecStartPre must refuse the start rather than let the launcher fall
 # back to the store's shared key.
 # --------------------------------------------------------------------------
-
-
-#: The check this unit carried at the first reviewed head 08f64f57f7ca: a test on the
-#: environment, copied from its ExecStartPre line.
-_OLD_ENVIRONMENT_CHECK = (
-    '/bin/sh -c \'test -n "$${DEPLOY_AGENT_HMAC_SECRET:-}" || '
-    '{ echo "deploy-agent-dev: DEPLOY_AGENT_HMAC_SECRET is unset or empty in the key '
-    "file, refusing to start (OMN-24611)\" >&2; exit 2; }'"
-)
-
-#: The check this unit carried at the second reviewed head 835b8e9671e5: a test on the
-#: key FILE, one line check plus a count of lines starting with the name (the line
-#: check the review of OMN-25201 names as AC1's falsifier). Copied from that head's
-#: ExecStartPre line.
-_OLD_LINE_CHECK = (
-    '/bin/sh -c \'f="%h/.omnibase/deploy-agent-dev-signing-key.env"; grep -Eqx "DEPLOY_AGENT_HMAC_SECRET=[A-Za-z0-9_-]+" "$$f"'
-    ' && ! grep -Eqx "DEPLOY_AGENT_HMAC_SECRET=__REPLACE_WITH_.*" "$$f" && test "$$(grep -c "^DEPLOY_AGENT_HMAC_SECRET" "$$f")" = 1'
-    ' || { echo "deploy-agent-dev: the key file does not hold exactly one valid DEPLOY_AGENT_HMAC_SECRET line, refusing to start (OMN-24611)" >&2; exit 2; }\''
-)
-
-
-def _start_check_argv(home: Path | None = None) -> list[str]:
-    """The dev unit's signing-key ExecStartPre, as the argv systemd runs.
-
-    systemd turns ``$$`` into a literal ``$`` and ``%h`` into the unit user's home
-    before the shell sees the line, so the ``-c`` script word is expanded the same
-    way here (``home`` stands in for ``%h``). Exactly one such ExecStartPre may
-    exist, and it must be ordered BEFORE the port preflight's, so a broken key
-    refuses the start before anything else is probed.
-    """
-    check: tuple[int, str] | None = None
-    preflight: int | None = None
-    for index, line in enumerate(_directive_lines(_DEV_UNIT)):
-        if not line.startswith("ExecStartPre="):
-            continue
-        if _CODE_NAME in line:
-            assert check is None, _CODE_NAME
-            check = (index, line)
-        elif "preflight_port_free.sh" in line:
-            assert preflight is None, "preflight_port_free.sh"
-            preflight = index
-    assert check is not None, _CODE_NAME
-    assert preflight is not None, "preflight_port_free.sh"
-    assert check[0] < preflight, _CODE_NAME
-
-    return _argv_of(check[1][len("ExecStartPre=") :], home)
-
-
-def _argv_of(exec_line: str, home: Path | None = None) -> list[str]:
-    argv = shlex.split(exec_line)
-    script_index = argv.index("-c") + 1
-    script = argv[script_index].replace("$$", "$")
-    if home is not None:
-        script = script.replace("%h", str(home))
-    argv[script_index] = script
-    return argv
-
-
-def _run_start_check(
-    tmp_path: Path,
-    key_file_text: str | None,
-    *,
-    environment: dict[str, str] | None = None,
-    argv: list[str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run the start check with ``tmp_path`` as the unit user's home.
-
-    ``key_file_text`` is the key file's bytes (``None`` leaves no file at all).
-    ``environment`` is what the user manager already carries -- the check must not
-    take it for the file's content. systemd applies the file's assignments over it
-    (``_systemd_environment``), so the process sees both, exactly as ExecStartPre does.
-    """
-    key_dir = tmp_path / ".omnibase"
-    key_dir.mkdir(exist_ok=True)
-    key_file = key_dir / Path(_KEY_FILE).name
-    process_env = dict(environment or {})
-    if key_file_text is not None:
-        key_file.write_text(key_file_text)
-        process_env.update(_systemd_environment(key_file_text))
-    return subprocess.run(
-        argv if argv is not None else _start_check_argv(tmp_path),
-        capture_output=True,
-        text=True,
-        check=False,
-        env={"PATH": os.environ.get("PATH", ""), **process_env},
-    )
-
-
-_BAD_KEY_FILES = [
-    # systemd accepts the line and sets the variable to the EMPTY string.
-    pytest.param("DEPLOY_AGENT_HMAC_SECRET=\n", id="empty-valued-line"),
-    # A typo'd NAME is silently dropped; the real name is never set at all.
-    pytest.param("DEPLOY_AGENT_HMAC=dev-synthetic\n", id="wrong-named-line"),
-    # Not an assignment at all: silently ignored by systemd's parser.
-    pytest.param("this is not an assignment\n", id="garbage-line"),
-    # Zero bytes: the file exists (so the required EnvironmentFile= is satisfied).
-    pytest.param("", id="zero-byte-file"),
-    # Nothing but blanks: no assignment at all.
-    pytest.param("   \n\t\n", id="whitespace-only-file"),
-    # systemd strips the blanks and sets the name to the empty string.
-    pytest.param("DEPLOY_AGENT_HMAC_SECRET=   \n", id="whitespace-only-value"),
-    # The template placeholder has only letters, digits and `_`, so the character
-    # set alone would let it through.
-    pytest.param(f"DEPLOY_AGENT_HMAC_SECRET={_PLACEHOLDER}\n", id="placeholder"),
-    # systemd takes the LAST assignment: a good line then an empty one is empty.
-    pytest.param(
-        f"DEPLOY_AGENT_HMAC_SECRET={_DEV_SYNTHETIC}\nDEPLOY_AGENT_HMAC_SECRET=\n",
-        id="good-line-then-empty-line",
-    ),
-    # A value outside letters, digits, `-` and `_` (the generator never writes one).
-    pytest.param(f'DEPLOY_AGENT_HMAC_SECRET="{_DEV_SYNTHETIC}"\n', id="quoted-value"),
-    # OMN-24611 review: systemd skips leading blanks and takes the LAST assignment, so
-    # a good line followed by an INDENTED one (here the placeholder) sets the name to
-    # the placeholder; a line-anchored count of the name sees one line.
-    pytest.param(
-        f"DEPLOY_AGENT_HMAC_SECRET={_DEV_SYNTHETIC}\n"
-        f"  DEPLOY_AGENT_HMAC_SECRET={_PLACEHOLDER}\n",
-        id="good-line-then-indented-placeholder",
-    ),
-    # A comment line ending in a backslash continues onto the next line, so it
-    # swallows the key line: the name is never set and the shared key wins.
-    pytest.param(
-        f"# delivered by the host installer \\\nDEPLOY_AGENT_HMAC_SECRET={_DEV_SYNTHETIC}\n",
-        id="backslash-comment-before-the-key-line",
-    ),
-    # Any other name overrides the unit's own Environment= (an EnvironmentFile=
-    # setting beats it): here the protected list is cut down to `PATH`, so the
-    # launcher's store source puts the shared key back.
-    pytest.param(
-        f"DEPLOY_AGENT_HMAC_SECRET={_DEV_SYNTHETIC}\nDEPLOY_AGENT_ENV_PROTECTED=PATH\n",
-        id="extra-name-overriding-the-units-environment",
-    ),
-]
-
-
-@pytest.mark.parametrize("key_file_text", _BAD_KEY_FILES)
-def test_the_units_start_check_refuses_a_broken_key_file(
-    tmp_path: Path, key_file_text: str
-) -> None:
-    """Exit 2, before the launcher -- and the store it sources -- ever run."""
-    result = _run_start_check(tmp_path, key_file_text)
-
-    assert result.returncode == 2, (result.returncode, result.stdout)
-    assert _CODE_NAME in result.stderr, _CODE_NAME
-    assert _DEV_SYNTHETIC not in result.stderr, _CODE_NAME
-    assert _SHARED_SYNTHETIC not in result.stderr, _CODE_NAME
-    assert _PLACEHOLDER not in result.stderr, _CODE_NAME
-
-
-@pytest.mark.parametrize("key_file_text", _BAD_KEY_FILES)
-def test_the_units_start_check_refuses_a_broken_file_when_the_name_is_inherited(
-    tmp_path: Path, key_file_text: str
-) -> None:
-    """OMN-24611 review: the user manager may already carry the (protected) name.
-
-    ``environment.d`` or ``systemctl --user import-environment`` puts
-    ``DEPLOY_AGENT_HMAC_SECRET`` in the environment before the unit's own file is
-    read; the launcher keeps a protected name, so a check on the environment would
-    pass a broken file. The check is on the file: still exit 2.
-    """
-    result = _run_start_check(
-        tmp_path,
-        key_file_text,
-        environment={_CODE_NAME: _INHERITED_SYNTHETIC},
-    )
-
-    assert result.returncode == 2, (result.returncode, result.stdout)
-    assert _CODE_NAME in result.stderr, _CODE_NAME
-    assert _INHERITED_SYNTHETIC not in result.stderr, _CODE_NAME
-
-
-#: Files the OLD environment check lets by with the name inherited from the user
-#: manager (or set by the file itself): garbage, plus the three shapes the line-based
-#: check of the reviewed head let by.
-_OLD_CHECK_PASSES = [
-    pytest.param("this is not an assignment\n", id="garbage-line"),
-    *[
-        pytest.param(case.values[0], id=str(case.id))
-        for case in _BAD_KEY_FILES
-        if case.id
-        in {
-            "good-line-then-indented-placeholder",
-            "backslash-comment-before-the-key-line",
-            "extra-name-overriding-the-units-environment",
-        }
-    ],
-]
-
-
-@pytest.mark.parametrize("key_file_text", _OLD_CHECK_PASSES)
-def test_control_an_environment_check_passes_a_broken_file_with_an_inherited_name(
-    tmp_path: Path, key_file_text: str
-) -> None:
-    """The error chain: the old check (on the environment) lets the broken file by."""
-    old_argv = _argv_of(_OLD_ENVIRONMENT_CHECK)
-    result = _run_start_check(
-        tmp_path,
-        key_file_text,
-        environment={_CODE_NAME: _INHERITED_SYNTHETIC},
-        argv=old_argv,
-    )
-
-    assert result.returncode == 0, (result.returncode, result.stderr)
-
-
-_LINE_CHECK_PASSES = [
-    case
-    for case in _OLD_CHECK_PASSES
-    if case.id != "garbage-line"  # the line check refuses it: that is its job
-]
-
-
-@pytest.mark.parametrize("key_file_text", _LINE_CHECK_PASSES)
-def test_control_the_line_check_of_the_reviewed_head_passes_a_broken_file(
-    tmp_path: Path, key_file_text: str
-) -> None:
-    """The error chain of OMN-25201: the line check lets the three shapes by (exit 0)."""
-    old_argv = _argv_of(_OLD_LINE_CHECK, tmp_path)
-    result = _run_start_check(tmp_path, key_file_text, argv=old_argv)
-
-    assert result.returncode == 0, (result.returncode, result.stderr)
-
-
-def test_control_the_line_check_of_the_reviewed_head_refuses_garbage(
-    tmp_path: Path,
-) -> None:
-    """Positive control for the line-check control: it is a real check, not `true`."""
-    old_argv = _argv_of(_OLD_LINE_CHECK, tmp_path)
-    result = _run_start_check(tmp_path, "this is not an assignment\n", argv=old_argv)
-
-    assert result.returncode == 2, (result.returncode, result.stderr)
-
-
-def test_the_units_start_check_refuses_a_missing_key_file(tmp_path: Path) -> None:
-    """No file at all (``key_file_text=None``): the check refuses, naming only the name."""
-    result = _run_start_check(tmp_path, None)
-
-    assert result.returncode == 2, (result.returncode, result.stdout)
-    assert _CODE_NAME in result.stderr, _CODE_NAME
-
-
-def test_the_units_start_check_passes_a_good_key_file(tmp_path: Path) -> None:
-    """The guard must not disturb the good path: a real dev key exits 0."""
-    result = _run_start_check(tmp_path, f"{_CODE_NAME}={_DEV_SYNTHETIC}\n")
-
-    assert result.returncode == 0, (result.returncode, result.stderr)
-    assert _CODE_NAME not in result.stderr, _CODE_NAME
-
-
-def test_the_units_start_check_passes_a_key_with_dash_and_underscore(
-    tmp_path: Path,
-) -> None:
-    """Positive control for the line check: the one line, a key with `-` and `_`."""
-    result = _run_start_check(tmp_path, f"{_CODE_NAME}=Ab-9_zY\n")
-
-    assert result.returncode == 0, (result.returncode, result.stderr)
-
-
-@pytest.mark.parametrize(
-    ("key_file_text", "expected_env"),
-    [
-        # The name is set EMPTY: the protected snapshot restores the empty value
-        # over the store, so the agent starts signing with an empty key.
-        pytest.param("DEPLOY_AGENT_HMAC_SECRET=\n", "", id="empty-valued-line"),
-        pytest.param("DEPLOY_AGENT_HMAC_SECRET=   \n", "", id="whitespace-only-value"),
-        # The name is absent from the process environment, so the store's shared
-        # value survives the source.
-        pytest.param(
-            "DEPLOY_AGENT_HMAC=dev-synthetic\n",
-            _SHARED_SYNTHETIC,
-            id="wrong-named-line",
-        ),
-        pytest.param(
-            "this is not an assignment\n",
-            _SHARED_SYNTHETIC,
-            id="garbage-line",
-        ),
-        pytest.param("", _SHARED_SYNTHETIC, id="zero-byte-file"),
-        pytest.param("   \n\t\n", _SHARED_SYNTHETIC, id="whitespace-only-file"),
-        # The placeholder is a well-formed assignment: the agent would sign with it.
-        pytest.param(
-            f"DEPLOY_AGENT_HMAC_SECRET={_PLACEHOLDER}\n",
-            _PLACEHOLDER,
-            id="placeholder",
-        ),
-        # The last (indented) assignment wins: the agent signs with the placeholder.
-        pytest.param(
-            f"DEPLOY_AGENT_HMAC_SECRET={_DEV_SYNTHETIC}\n"
-            f"  DEPLOY_AGENT_HMAC_SECRET={_PLACEHOLDER}\n",
-            _PLACEHOLDER,
-            id="good-line-then-indented-placeholder",
-        ),
-        # The comment swallows the key line: the name is never set, the store wins.
-        pytest.param(
-            f"# delivered by the host installer \\\n{_CODE_NAME}={_DEV_SYNTHETIC}\n",
-            _SHARED_SYNTHETIC,
-            id="backslash-comment-before-the-key-line",
-        ),
-        # The protected list is cut down by the file, so the store's value wins.
-        pytest.param(
-            f"{_CODE_NAME}={_DEV_SYNTHETIC}\n{_PROTECTED_NAME}=PATH\n",
-            _SHARED_SYNTHETIC,
-            id="extra-name-overriding-the-units-environment",
-        ),
-    ],
-)
-def test_control_without_the_start_check_a_broken_key_file_starts_silently(
-    tmp_path: Path, key_file_text: str, expected_env: str
-) -> None:
-    """The error chain: no ExecStartPre and the agent starts anyway.
-
-    With the same broken key files, the same launcher, and the same store, the
-    dev agent runs WITHOUT its own key -- on the shared value when the name is
-    dropped entirely, on the empty or placeholder value when systemd set that.
-    None of them is the dev key; this silent fallback is what the start check
-    refuses.
-    """
-    env = _launch(
-        tmp_path,
-        " ".join(_dev_protected()),
-        systemd_env=_systemd_environment(key_file_text),
-    )
-
-    assert env[_CODE_NAME] == expected_env, _CODE_NAME
-    # The store really was sourced, so the run above is a real start on the
-    # shared environment and not a vacuous no-op.
-    assert env["STORE_ONLY_NAME"] == "from-store", "STORE_ONLY_NAME"
 
 
 # --------------------------------------------------------------------------
@@ -1390,6 +937,11 @@ def test_the_dev_runtime_compose_file_interpolates_the_signing_key_name() -> Non
 )
 def test_control_the_interpolation_pin_rejects_anything_else(line: str) -> None:
     assert _COMPOSE_INTERPOLATES_THE_NAME.findall(line) == []
+
+
+def _flat(comment_lines: list[str]) -> str:
+    """Comment text with the ``#`` markers and line breaks collapsed to single spaces."""
+    return " ".join(line.lstrip("#").strip() for line in comment_lines if line.strip())
 
 
 def test_the_unit_header_narrows_the_env_file_claim_to_what_is_scanned() -> None:

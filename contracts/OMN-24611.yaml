@@ -151,5 +151,5 @@ dod_evidence:
           b=g('ac4_live_unit_digest_before'); a=g('ac4_live_unit_digest_after')
           ok=g('ac4_noop_result') == 'accepted' and bool(re.fullmatch(r'[0-9a-f]{64}', b)) and b == a
           ok=ok and g('ac4_read_host') == 'h201' and bool(g('ac4_read_command')) and when('ac4_read_time')
-          sys.exit(0 if ok else 1)" && grep -q 'deploy-agent-dev-signing-key.env' scripts/deploy-agent/deploy/deploy-agent-dev.service
+          sys.exit(0 if ok else 1)" && grep -q 'DEPLOY_AGENT_HMAC_SECRET=DEPLOY_AGENT_DEV_HMAC_SECRET' scripts/deploy-agent/deploy/deploy-agent-dev.service
         cwd: ${OMNI_HOME}/omnibase_infra
