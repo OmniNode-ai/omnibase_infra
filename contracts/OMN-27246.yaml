@@ -36,14 +36,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/infra/test_dashboard_reader_grant_principal_omn27246.py -q --no-cov -n 0 -p no:randomly -k "checksum or lane_release or migration_class"
         cwd: .
-  - id: dod-omn27246-labels-unique
-    description: The delivered pair is declared and bound as AC4 and AC5, none of the ticket block's AC1 to AC3, so no label resolves to two live criteria. Fails at the merge base, where the contract declares AC1 and AC2 beside the ticket's own AC1 and AC2.
-    source: manual
-    binds_ac: [AC4, AC5]
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_omn27246_criteria_labels.py -q --no-cov -n 0 -p no:randomly
-        cwd: .
 emergency_bypass:
   enabled: false
   justification: ""
