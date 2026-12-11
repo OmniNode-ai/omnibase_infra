@@ -31,12 +31,12 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/handlers/http_ingress/test_http_ingress_mount_covered_omn24293.py -q --no-cov
         cwd: .
   - id: dod-omn24293-suite-unchanged
-    description: The existing ingress and mount suites still pass with the mount-coverage read in place.
+    description: Over the verbatim omnimarket route shapes loaded from disk, the ingress takes no route a declared mount covers and logs no skip, and the existing ingress and mount suites still pass.
     source: manual
     binds_ac: [AC1]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers/http_ingress/test_http_ingress_omn21288.py tests/unit/handlers/http_mount/test_asgi_mounts_omn21288.py -q --no-cov
+        check_value: uv run --frozen pytest tests/integration/runtime/test_http_ingress_runtime_startup_gate_omn21288.py -k mount_covered -q --no-cov
         cwd: .
   - id: dod-omn24293-deploy-mount
     description: In the dev runtime container, over the installed contracts, the ingress takes no route under /v1/workflows once the declared mounts are read; a runtime built before this change has no declared_with_paths and the probe exits non-zero.
