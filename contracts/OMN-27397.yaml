@@ -1,0 +1,57 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27397
+title: "The dev runtime member on each lab host is redeployed from a dev build through the deploy agent, like the main dev runtime"
+summary: >-
+  A deploy-agent rebuild command may name a dev runtime member (member, a host key of config/dev_member_hosts.yaml). The agent rebuilds the member's image from the dev build it stages, recreates the member from that image with no build and no pull, and reads the running image back; a command for any lane but dev, an undeclared member, or a member of another host is refused with a typed error before any build.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27397-member-redeploy
+    statement: "The deploy agent redeploys a named dev runtime member from the current dev build, on the dev lane only."
+    acceptance:
+      - id: AC1
+        statement: "AC1: a unit test of the deploy agent's member-redeploy action fails today because no such action exists, and passes once the action rebuilds a named dev runtime member from the current dev build and recreates it -- falsifier: uv run pytest tests/unit/deploy_agent -k member_redeploy"
+      - id: AC2
+        statement: "AC2: the action is dev-only and refuses a prod or stability target with a typed error -- falsifier: uv run pytest tests/unit/deploy_agent -k member_redeploy_refuses_non_dev"
+evidence_requirements:
+  - kind: tests
+    description: "The member-redeploy tests pass at the pushed head."
+    command: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27397-ac1-member-redeploy-action
+    description: "The member-redeploy tests fail before the action exists and pass with it: the action builds the member image, recreates the named member with no build and no pull, and reads the running image back."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k member_redeploy
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
+  - id: dod-omn27397-ac2-member-redeploy-dev-only
+    description: "A command for any lane but dev is refused with MemberRedeployRefusedError before any build, and the command model refuses a member off the dev lane."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k member_redeploy_refuses_non_dev
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC2]
+  - id: dod-omn27397-integration-proof-member-compose
+    description: The redeploy against the shipped member table and compose file gives every declared member each variable the action owns, and the contract routes to a class the node module defines. The probe renders the shipped member compose file with the variables the action and the agent supply, so a variable the file requires that nothing supplies fails it.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: env DEV_PROJECTION_MEMBER_RUNTIME_IMAGE=sha256:probe DEV_PROJECTION_MEMBER_HOSTNAME=0-probe-dev-member DEV_PROJECTION_MEMBER_NODE_SELECTION=projection_savings ONEX_RUNTIME_LANE=dev KAFKA_BOOTSTRAP_SERVERS=probe:9092 KAFKA_BROKER_ALLOWLIST=probe DEV_KAFKA_SASL_USERNAME=probe DEV_KAFKA_SASL_PASSWORD=probe OMNINODE_INTERNAL_DB_URL=postgresql://probe ONEX_ACTIVE_RUNTIME_PACKAGES=omnibase_infra docker compose -p landing-l60534-config -f docker/docker-compose.dev-projection-member.yml config --quiet
+        cwd: .
+  - id: dod-omn27397-integration-proof-member-redeploy
+    description: Local Done gate, the integration test of the member redeploy against the shipped member table, compose file and contract runs through lab placement. It needs a lab host, so only the local Done gate runs it and it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-27397 --kind test -- uv run --frozen pytest tests/integration/nodes/test_dev_member_redeploy_omn27397.py -q -n 0 --no-cov
+        cwd: .
