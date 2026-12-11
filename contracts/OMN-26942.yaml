@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-26942
+title: Runner placement migration, part 3 - the runner route, parity and arm64 proof workflows pass the public runner placement check
+summary: The four workflows select the literal ubuntu-latest in every remaining job; the self-hosted fleet job and the arm64 lab legs are removed.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26942-placement
+    statement: The four named workflows pass the public runner placement check.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: validator_public_runner_placement at the newest omnibase_core dev-merge tag reports zero errors for these files -- falsifier: python -m omnibase_core.validation.validator_public_runner_placement over these files prints an error line'
+evidence_requirements:
+  - kind: tests
+    description: Placement shape test and the routing audit.
+    command: uv run --frozen pytest tests/ci/test_public_runner_placement_omn26942.py tests/ci/test_runner_routing_audit.py -q -o addopts=''
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26942-ac1-placement
+    description: Every job of the four workflows selects ubuntu-latest and the routing audit stays green.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_public_runner_placement_omn26942.py tests/ci/test_runner_routing_audit.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26942-ac1-proof-workflow-wiring
+    description: The fleet multihost contract test reads the arm64 proof workflow as it now stands (legs job on the hosted label, no per-host proof job).
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/observability/test_runner_fleet_multihost_contract.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra

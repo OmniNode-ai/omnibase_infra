@@ -15,15 +15,18 @@ import importlib
 import importlib.util
 import json
 import logging
+import operator
 import os
+import re
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
-from types import ModuleType
-from typing import TYPE_CHECKING, Protocol
+from types import ModuleType, SimpleNamespace
+from typing import TYPE_CHECKING, Any, Protocol
 
 import yaml
 from pydantic import BaseModel, JsonValue
@@ -289,7 +292,11 @@ def recreate_gate_at(
         ]
         return handler.DevRecreateWindowGate(
             window.ModelDevRecreatePolicy.from_env(policy_env_at(repo_root)),
-            announce or build_events_at(repo_root, state_dir).recreate_announced,
+            announce
+            or partial(
+                build_events_at(repo_root, state_dir).publish_observed,
+                "dev_recreate_announced",
+            ),
             clock=clock or (lambda: datetime.now(UTC)),
             last_recreate_at=last_recreate_at,
             announced_for=announced_for,
@@ -328,8 +335,9 @@ IDLE_RESTORE_REQUESTER = "agent/idle-restore"
 #: ``contracts/services/runtime_policy.contract.yaml``, so the window admits it off the hour.
 MERGE_RESTORE_REQUESTER = "agent/merge-restore"
 
-#: The clone's own upstream: the branch the deploy agent's checkout tracks.
-UPSTREAM_REF = "@{upstream}"
+#: OMN-26703: the dev head as the clone holds it. The build worktree is detached, so
+#: ``@{upstream}`` names nothing there; ``origin/dev`` is a ref of the same clone.
+DEV_HEAD_REF = "origin/dev"
 
 #: OMN-26369: what ``docker/Dockerfile.runtime`` copies from this repository into the runtime
 #: image, plus the lane state a compose up applies. A commit that touches none of these
@@ -342,7 +350,7 @@ RUNTIME_IMAGE_PATHS: tuple[str, ...] = (
     "uv.lock",
     "src/**",
     "contracts/**",
-    "config/runner_fleet.yaml",
+    "config/image/runner_fleet.yaml",
     "docker/Dockerfile.runtime",
     "docker/entrypoint-runtime.sh",
     "docker/catalog/**",
@@ -437,18 +445,83 @@ def read_runtime_merge(
 def _runtime_merge_waiting(state_dir: Path) -> datetime | None:
     """The newest runtime-image commit on the clone's tracked dev head that no dev job has built.
 
-    The tracked head is the clone's own upstream: the deploy agent's checkout follows the
-    branch ``DEPLOY_AGENT_TRACKING_REF`` declares, so no branch name is spelled here.
+    The head is ``origin/dev`` (``DEV_HEAD_REF``): the build worktree is detached and has no upstream.
     """
     newest_job = newest_dev_job_accepted(state_dir)
     if newest_job is None:
         return None
     return read_runtime_merge(
-        Path(__file__).resolve().parents[4], UPSTREAM_REF, newest_job
+        Path(__file__).resolve().parents[4], DEV_HEAD_REF, newest_job
     )
 
 
+def window_deferral(agent: object, requested_by: str) -> tuple[datetime, str] | None:
+    """When and why the recreate window holds ``requested_by``, ``None`` when it admits (OMN-25912)."""
+    if window_admits(agent, requested_by):
+        return None
+    decision = getattr(agent.__dict__.get("_recreate_gate"), "last_decision", None)
+    if decision is None:
+        return datetime.now(UTC) + timedelta(
+            seconds=60
+        ), "the window gate holds no decision"
+    return decision.next_recreate_at, (
+        f"{decision.reason.value}, next recreate at {decision.next_recreate_at.isoformat()}"
+    )
+
+
+def _probe_release_at(
+    repo_root: Path,
+) -> Callable[[datetime], datetime | None] | None:
+    """The guarded-probe release of a dev recreate window, read from the agent's schedule.
+
+    OMN-19998: the agent's own probe rule (``deploy_agent.idle_converge.probe_blocking`` over
+    ``config/lab_probe_windows.yaml``) decides what a probe excludes; the window opens when
+    that exclusion ends. ``None`` where the agent package is absent or the schedule unreadable:
+    the agent refuses on an unreadable schedule itself, so the window stays as it was.
+    """
+    try:
+        idle = importlib.import_module("deploy_agent.idle_converge")
+        windows = idle.load_probe_windows(repo_root)
+        handler = sys.modules[
+            "omnibase_infra.handlers.dev_recreate_window.handler_dev_recreate_window"
+        ]
+        seconds = gate_window_seconds(repo_root)
+    except (ImportError, OSError, ValueError, KeyError, RuntimeError):
+        return None
+    return lambda start: handler.probe_release(
+        start, lambda t: idle.probe_blocking(t, windows) is not None, seconds
+    )
+
+
+def gate_window_seconds(repo_root: Path) -> int:
+    """The declared window length, from the checkout's rendered policy."""
+    return int(policy_env_at(repo_root)["DEV_RECREATE_WINDOW_SECONDS"])
+
+
+#: The agent state file holding when the window's newest hold ends; the deploy job reading reads it by this name.
+HOLD_FILE = "dev_recreate_hold_until.txt"
+
+
 def window_admits(agent: object, requested_by: str) -> bool:
+    """Whether the dev recreate window admits ``requested_by`` now; records when a hold ends (OMN-26703)."""
+    admitted = _window_admits(agent, requested_by)
+    store = getattr(agent, "job_store", None)
+    if store is None:
+        return admitted
+    held = getattr(agent.__dict__.get("_recreate_gate"), "last_decision", None)
+    until = None if admitted else getattr(held, "next_recreate_at", None)
+    path = Path(store.state_dir) / HOLD_FILE
+    try:
+        if until is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(until.isoformat(), encoding="utf-8")
+    except OSError:
+        logger.exception("dev recreate hold time not recorded")
+    return admitted
+
+
+def _window_admits(agent: object, requested_by: str) -> bool:
     """Whether the dev recreate window admits ``requested_by`` now (OMN-25912).
 
     The agent holds one gate, built on first use from the checkout's rendered policy;
@@ -471,6 +544,14 @@ def window_admits(agent: object, requested_by: str) -> bool:
             state_dir=Path(store.state_dir) if store else None,
         )
     gate = agent.__dict__["_recreate_gate"]
+    if gate is not None and hasattr(gate, "window_release"):
+        # OMN-19998: the agent's guarded-probe schedule moves a held window's opening.
+        root = Path(__file__).resolve().parents[4]
+        gate.window_release = (
+            agent.__dict__["_recreate_window_release"]
+            if "_recreate_window_release" in agent.__dict__
+            else _probe_release_at(root)
+        )
     observed = newest_dev_recreate(Path(store.state_dir)) if store else None
     if gate is None or bool(gate.allow(requested_by, observed)):
         return True
@@ -487,6 +568,99 @@ def window_admits(agent: object, requested_by: str) -> bool:
             merged.isoformat(),
         )
     return admitted
+
+
+_DEV_TAG_REF = re.compile(r"(?:refs/tags/)?dev-[0-9]{14}-[0-9a-f]{7,40}")
+
+#: The deploy scopes that recreate the dev runtime container; ``core`` leaves it running.
+_RECREATING_SCOPES = frozenset({"full", "runtime"})
+
+
+def is_lane_build(cmd: object) -> bool:
+    """A dev build a lane asked for under a rollback declaration (OMN-25912).
+
+    The declaration is how a lane gets past the lineage fence, so a lane's build of its
+    branch carries one. A real rollback goes to a pinned good build, a dev tag or an
+    image, and only the first kind recreates the runtime on a lane's own say-so.
+    """
+    return bool(
+        str(getattr(getattr(cmd, "runtime_lane", None), "value", "")) == "dev"
+        and getattr(cmd, "rollback", None) is not None
+        and not getattr(cmd, "image_ref", None)
+        and not getattr(cmd, "image_digest", None)
+        and not _DEV_TAG_REF.fullmatch(str(getattr(cmd, "git_ref", "")))
+    )
+
+
+def is_ci_merge_build(cmd: object) -> bool:
+    """A dev build a CI requester (``gha/<repo>/...``) asked for that recreates the runtime (OMN-25912).
+
+    A post-merge build carries no rollback declaration, so ``is_lane_build`` never held it,
+    and one recreated dev at 20:17:00Z on h201 inside an hour that already held a recreate.
+    A build of a pinned good dev tag or image never asks the window, as a real rollback does.
+    """
+    routing = importlib.import_module("deploy_agent.routing")
+    return bool(
+        str(getattr(getattr(cmd, "runtime_lane", None), "value", "")) == "dev"
+        and routing.requester_repository(str(getattr(cmd, "requested_by", "")))
+        is not None
+        and str(getattr(getattr(cmd, "scope", None), "value", "")) in _RECREATING_SCOPES
+        and not getattr(cmd, "image_ref", None)
+        and not getattr(cmd, "image_digest", None)
+        and not _DEV_TAG_REF.fullmatch(str(getattr(cmd, "git_ref", "")))
+    )
+
+
+def lane_build_gate(agent: object) -> LaneBuildWindowGate:
+    """The consumer's gate for ``agent``: its load gate, if any, with the window folded in."""
+    return LaneBuildWindowGate(agent, getattr(agent, "_load_gate", None))
+
+
+class LaneBuildWindowGate:
+    """The consumer's load gate with the dev recreate window folded in (OMN-25912).
+
+    The consumer defers a command while ``check`` reads DEFER and resumes its partition
+    once a ``check`` with no command reads OPEN. This gate answers the host's own load
+    gate first, then asks the window for a lane's build request, which recreates the
+    runtime as the idle paths do. A real rollback never asks. A held request is named,
+    with the time of the next window, until that time passes.
+    """
+
+    def __init__(self, agent: object, inner: object | None) -> None:
+        self._agent = agent
+        self._inner = inner
+        self._until: datetime | None = None
+        self.is_lane_build = is_lane_build
+
+    def recheck_due(self) -> bool:
+        return (
+            True
+            if self._inner is None
+            else bool(operator.attrgetter("recheck_due")(self._inner)())
+        )
+
+    def check(self, cmd: object | None = None) -> object:
+        verdicts = importlib.import_module("deploy_agent.load_gate").EnumLoadGateVerdict
+        decision = (
+            operator.attrgetter("check")(self._inner)()
+            if self._inner is not None
+            else None
+        )
+        if getattr(decision, "verdict", None) is verdicts.DEFER:
+            return decision
+        held: tuple[datetime, str] | None = None
+        if cmd is None:
+            if self._until is not None and datetime.now(UTC) < self._until:
+                held = (self._until, "the recreate window has not opened")
+        elif is_lane_build(cmd) or is_ci_merge_build(cmd):
+            held = window_deferral(self._agent, str(getattr(cmd, "requested_by", "")))
+        self._until = held[0] if held else None
+        if held is None:
+            return decision or SimpleNamespace(
+                verdict=verdicts.OPEN, describe=lambda: "open"
+            )
+        text = f"deferred to the recreate window at {held[0].isoformat()}: {held[1]}"
+        return SimpleNamespace(verdict=verdicts.DEFER, describe=lambda: text)
 
 
 def announce_preflight_failure(
@@ -531,6 +705,9 @@ _OBSERVER_MODULES = (
     "models/model_dev_recreate_audit_request.py",
     "protocols/protocol_dev_roll_events.py",
     "handlers/dev_container_recreate/handler_dev_container_recreate.py",
+    "models/model_dev_build_health.py",
+    "models/model_dev_build_health_request.py",
+    "handlers/dev_build_health/handler_dev_build_health.py",
 )
 _WINDOW_MODULES = (
     "enums/enum_dev_recreate_verdict.py",
@@ -578,6 +755,112 @@ def _setting_str(settings: Mapping[str, JsonValue], name: str) -> str:
     return value
 
 
+#: The image label that names the omnibase_infra commit an image was built from.
+_REVISION_LABEL = "org.opencontainers.image.revision"
+
+
+def _image_revision(
+    image: str, run: Callable[..., subprocess.CompletedProcess[str]]
+) -> str:
+    """The image's revision label, or empty when docker cannot say (OMN-26703)."""
+    try:
+        answer = run(
+            [
+                "docker",
+                "image",
+                "inspect",
+                "--format",
+                '{{index .Config.Labels "' + _REVISION_LABEL + '"}}',
+                image,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return ""
+    text = str(answer.stdout).strip()
+    return (
+        text if answer.returncode == 0 and re.fullmatch(r"[0-9a-f]{7,40}", text) else ""
+    )
+
+
+#: Docker keeps only the last five health check results of a container.
+_DOCKER_HEALTH_LOG_LIMIT = 5
+
+
+def _health_reading(state: Mapping[str, object]) -> dict[str, object]:
+    """Docker's health status and the end of the first passing check in its log (OMN-26703).
+
+    Docker retains the last five results only. When the log is full and its oldest result
+    passes, the first passing check may already have been dropped, so no first passing check
+    is read: a late reading is unread, never a wrong health time.
+    """
+    health = state.get("Health")
+    if not isinstance(health, dict):
+        return {}
+    sentinel = datetime(1, 1, 1, tzinfo=UTC)
+    first: datetime | None = None
+    log = health.get("Log") or []
+    for position, entry in enumerate(log):
+        if isinstance(entry, dict) and entry.get("ExitCode") == 0:
+            if position == 0 and len(log) >= _DOCKER_HEALTH_LOG_LIMIT:
+                break
+            stamp = docker_started_at(entry.get("End"), fallback=sentinel)
+            if stamp.year >= _DOCKER_NEVER_STARTED_YEAR:
+                first = stamp
+                break
+    return {"health_status": str(health.get("Status", "")), "first_healthy_at": first}
+
+
+def revision_order(
+    repo_root: Path,
+    previous: str,
+    current: str,
+    timeout: float,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> str:
+    """How ``current`` stands against ``previous`` in the checkout's history (OMN-26703).
+
+    ``first`` with no previous revision, ``same``, ``forward`` (previous is an ancestor),
+    ``back`` (current is an ancestor of previous), ``unrelated`` (neither) and ``unread``
+    when a revision is unknown to the checkout or git fails: never a guess.
+    """
+    if not previous:
+        return "first"
+    if not current:
+        return "unread"
+    if previous == current:
+        return "same"
+
+    def ancestor(older: str, newer: str) -> bool | None:
+        try:
+            answer = run(
+                [
+                    "git",
+                    "-C",
+                    str(repo_root),
+                    "merge-base",
+                    "--is-ancestor",
+                    older,
+                    newer,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=timeout,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return {0: True, 1: False}.get(answer.returncode)
+
+    forward = ancestor(previous, current)
+    back = ancestor(current, previous)
+    if forward is None or back is None:
+        return "unread"
+    return "forward" if forward else "back" if back else "unrelated"
+
+
 def read_container(
     compose_project: str,
     service: str,
@@ -599,6 +882,10 @@ def read_container(
                 f"label=com.docker.compose.project={compose_project}",
                 "--filter",
                 f"label=com.docker.compose.service={service}",
+                # A hand-made container that copies the project and service labels (the
+                # 2026-11-27 q-tkt26709-cloud-health probe) is not the compose service's own.
+                "--filter",
+                "label=com.docker.compose.oneoff=False",
             ],
             capture_output=True,
             text=True,
@@ -627,11 +914,14 @@ def read_container(
         return reading.ModelDevContainerReading(
             container=str(raw["Name"]).lstrip("/"),
             container_digest=str(raw["Id"]),
+            created_at=docker_started_at(raw.get("Created"), fallback=started),
             started_at=started,
             restart_count=int(raw.get("RestartCount", 0)),
             exit_code=exit_code if isinstance(exit_code, int) else None,
             image_digest=str(raw.get("Image", "")),
             image_ref=str(raw.get("Config", {}).get("Image", "")),
+            image_revision=_image_revision(str(raw.get("Image", "")), run),
+            **_health_reading(state),
         )
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         logger.exception(
@@ -695,17 +985,78 @@ class NewViolationsOnly:
         self.settled: set[str] = set()
         self.refused = 0
 
-    def recreate_violation(self, violation: BaseModel) -> bool:
+    def publish_observed(self, kind: str, violation: BaseModel) -> bool:
         event_id = str(violation.model_dump(mode="json")["event_id"])
         if event_id in self._seen:
             self.settled.add(event_id)
             return True
-        accepted = bool(self._publisher.recreate_violation(violation))
+        accepted = bool(self._publisher.publish_observed(kind, violation))
         if accepted:
             self.settled.add(event_id)
         else:
             self.refused += 1
         return accepted
+
+
+_BUILD_HEALTH = "handlers/dev_build_health/handler_dev_build_health.py"
+
+
+def _publish_build_health(
+    reading: ModelDevContainerReading,
+    state: dict[str, object],
+    publisher: ProtocolDevRollEvents,
+    settings: Mapping[str, JsonValue],
+    order_of: Callable[[str, str], str],
+) -> None:
+    """Publish the container start's health clock and revision order once its health settles (OMN-26703).
+
+    The judged start, the revision it ran and the start of the no-rollback clock are kept in
+    ``state["build_health"]``; a start the bus did not accept is not marked, so it is retried.
+    ``order_of(previous, current)`` reads how the two revisions stand in the checkout's history.
+    """
+    recorded = state.get("build_health")
+    judged = recorded if isinstance(recorded, dict) else {}
+    key = f"{reading.container_digest}:{reading.started_at.isoformat()}"
+    if judged.get("judged") == key:
+        return
+    previous_revision = str(judged.get("image_revision", ""))
+    since = judged.get("no_rollback_since")
+    request_module = _module("models/model_dev_build_health_request.py")
+    health_handler = _module(_BUILD_HEALTH).HandlerDevBuildHealth()
+    event = health_handler.handle(
+        request_module.ModelDevBuildHealthRequest(
+            reading=reading,
+            previous_image_revision=previous_revision,
+            revision_order=order_of(previous_revision, reading.image_revision),
+            previous_no_rollback_since=datetime.fromisoformat(since) if since else None,
+            limit_seconds=_setting_int(settings, "build_health_limit_seconds"),
+        )
+    )
+    if event is None:
+        return
+    if not publisher.publish_observed("dev_build_health", event):
+        logger.error(
+            "dev build health %s was not accepted by the bus %s",
+            event.event_id,
+            events.FRICTION,
+        )
+        return
+    state["build_health"] = {
+        "judged": key,
+        "image_revision": reading.image_revision or previous_revision,
+        "no_rollback_since": event.no_rollback_since.isoformat(),
+    }
+
+
+def _with_created_at(saved: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A saved reading as the current model reads it (OMN-24562).
+
+    The file an agent wrote before the reading carried ``created_at`` has none; that start
+    is the only moment it names, so it stands in. The next save writes the field.
+    """
+    if "created_at" in saved:
+        return saved
+    return {**saved, "created_at": saved.get("started_at")}
 
 
 def observe_dev_container(
@@ -756,7 +1107,9 @@ def observe_dev_container(
         compose_project, _setting_str(settings, "observed_service"), run=run
     )
     previous = (
-        reading_module.ModelDevContainerReading.model_validate(state["reading"])
+        reading_module.ModelDevContainerReading.model_validate(
+            _with_created_at(state["reading"])
+        )
         if "reading" in state
         else None
     )
@@ -782,7 +1135,9 @@ def observe_dev_container(
         )
         # A start the bus did not accept is retried: the reading that would hide it is
         # not saved until the event is out.
-        if result.event is None or publisher.container_recreated(result.event):
+        if result.event is None or publisher.publish_observed(
+            "dev_container_recreated", result.event
+        ):
             state["reading"] = reading.model_dump(mode="json")
         else:
             logger.error(
@@ -790,6 +1145,18 @@ def observe_dev_container(
                 result.event.event_id,
                 events.FRICTION,
             )
+
+    if reading is not None:
+        git_timeout = float(_setting_int(settings, "build_health_git_timeout_seconds"))
+        _publish_build_health(
+            reading,
+            state,
+            publisher,
+            settings,
+            lambda previous, current: revision_order(
+                repo_root, previous, current, git_timeout, run
+            ),
+        )
 
     journal_size = _journal_size(journal_dir)
     audited: object | None = None

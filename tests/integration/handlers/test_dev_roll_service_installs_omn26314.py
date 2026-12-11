@@ -18,7 +18,7 @@ import pytest
 
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
     DevLaneBranchInstallRefusedError,
-    DevLaneBranchInstallStore,
+    StoreDevLaneBranchInstall,
 )
 from omnibase_infra.models.model_dev_lane_branch_install_receipt import (
     ModelDevLaneBranchInstallReceipt,
@@ -60,7 +60,7 @@ def test_only_the_rolled_services_install_goes_in_and_a_second_apply_is_quiet(
     tmp_path: Path,
 ) -> None:
     state = tmp_path / "state"
-    store = DevLaneBranchInstallStore(state)
+    store = StoreDevLaneBranchInstall(state)
     _declare(tmp_path, store)
     lane = _Lane({WRITER: DEV_COPY})
     status_before = store.status_path.exists()
@@ -84,7 +84,7 @@ def test_only_the_rolled_services_install_goes_in_and_a_second_apply_is_quiet(
 
 def test_an_install_for_another_service_is_not_applied(tmp_path: Path) -> None:
     state = tmp_path / "state"
-    store = DevLaneBranchInstallStore(state)
+    store = StoreDevLaneBranchInstall(state)
     _declare(tmp_path, store)
     lane = _Lane({WRITER: DEV_COPY})
 
@@ -103,7 +103,7 @@ def test_a_project_that_is_not_the_dev_lane_is_refused(
     tmp_path: Path, project: str
 ) -> None:
     state = tmp_path / "state"
-    store = DevLaneBranchInstallStore(state)
+    store = StoreDevLaneBranchInstall(state)
     _declare(tmp_path, store)
     lane = _Lane({WRITER: DEV_COPY})
 

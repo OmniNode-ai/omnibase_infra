@@ -172,10 +172,16 @@ def test_topic_constant_is_redeploy_start_not_rebuild_requested(
 
 
 @pytest.mark.unit
-def test_lane_for_base_branch_maps_dev_and_main(trigger_module: Any) -> None:
-    """dev merges deploy the dev lane; main (promotion) merges the stability lane."""
-    assert trigger_module.lane_for_base_branch("dev") == "dev"
-    assert trigger_module.lane_for_base_branch("main") == "stability-test"
+def test_lane_for_base_branch_never_names_the_dev_lane(trigger_module: Any) -> None:
+    """OMN-27238 AC1: a merge rebuilds the integration lane only.
+
+    The dev lane is lab stable, pinned by digest and mutated by promotion alone,
+    so no merge event may dispatch a rebuild of it.
+    """
+    integration = trigger_module.lane_for_base_branch("main")
+    assert integration != "dev"
+    assert trigger_module.lane_for_base_branch("dev") == integration
+    assert "dev" not in set(trigger_module._BASE_BRANCH_LANES.values())
 
 
 @pytest.mark.unit
@@ -304,7 +310,8 @@ def test_cli_dry_run_reports_lane_and_ref(
     )
 
     assert result.exit_code == 0, result.output
-    assert "runtime_lane=dev" in result.output
+    assert "runtime_lane=dev" not in result.output
+    assert "runtime_lane=" in result.output
     assert "source_sha=cafe" in result.output
 
 
@@ -506,7 +513,8 @@ def test_decision_line_does_not_claim_delivery(
     assert result.exit_code == 0, result.output
     assert "Redeploy triggered" not in result.output
     assert "delivery NOT yet confirmed" in result.output
-    assert "runtime_lane=dev" in result.output
+    assert "runtime_lane=dev" not in result.output
+    assert "runtime_lane=" in result.output
 
 
 @pytest.mark.unit

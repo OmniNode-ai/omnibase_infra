@@ -47,5 +47,19 @@ lanes:
     # OMN-26249 adds the runtime-loop-reading-recorded event topic (1 more spec).
     # OMN-21592 adds the node-start-requested command and node-start-answered
     # event topics (2 more specs).
-    repo_specs: 232
-    repo_specs_measured_at: "ab8f59fcffdb362788112a4c7ea4cbc5e376e20e"
+    # OMN-26316 adds the dev-merge-build-overdue event topic (1 more spec).
+    # OMN-26724 adds the build-repository-ref-check command and -checked
+    # terminal topics (2 more specs).
+    # OMN-19998 lowers it by 4: the retired ledger-query command topic, the
+    # retired occ nightly-promotion and runtime-deployment-proof topics, and the
+    # platform contract-deregistered topic no longer reach the boot list.
+    # OMN-26463 adds the runtime-canary-receipt event topic (1 more
+    # spec).
+    # OMN-26963 adds the c16-receipt-identity-check command and -checked
+    # terminal topics (2 more specs).
+    # OMN-26963 adds the c11-negative-paths and c12-provider-catalogue check
+    # command and -checked terminal topics (4 more specs).
+    # OMN-26963 adds the c28-consumer-flow and chain-canary check command and
+    # -checked terminal topics (4 more specs).
+    repo_specs: 242
+    repo_specs_measured_at: "67b238a971c9d518405199332f9007b034019575"

@@ -66,12 +66,23 @@ def _containers(*, healthy: bool = True) -> list[dict]:
     ]
 
 
+def without_env_unset(argv: list[str]) -> list[str]:
+    """``argv`` without the ``env -u NAME ...`` prefix the guard runs its commands under (OMN-26316)."""
+    if argv[:1] != ["env"]:
+        return argv
+    rest = argv[1:]
+    while rest[:1] == ["-u"] or (rest and "=" in rest[0] and rest[0][0].isupper()):
+        rest = rest[2:] if rest[0] == "-u" else rest[1:]
+    return rest
+
+
 @pytest.fixture
 def docker(monkeypatch: pytest.MonkeyPatch) -> dict:
     state = {
         "containers": _containers(),
         "logs": "",
         "commands": [],
+        "raw_commands": [],
         "ledger": '{"status": "ok", "rows": []}',
         "ledger_exit": 0,
         "ledger_raises": None,
@@ -96,6 +107,8 @@ def docker(monkeypatch: pytest.MonkeyPatch) -> dict:
     }
 
     def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        state["raw_commands"].append(list(argv))
+        argv = without_env_unset(argv)
         state["commands"].append(argv)
         output = ""
         if argv[:2] == ["docker", "ps"]:
@@ -106,8 +119,12 @@ def docker(monkeypatch: pytest.MonkeyPatch) -> dict:
             output = state["logs"]
         elif argv[0].endswith("/scripts/onex"):
             # OMN-25942: the post-roll work-ledger proof.
-            if state["ledger_raises"] is not None:
-                raise state["ledger_raises"]
+            raises = state["ledger_raises"]
+            if isinstance(raises, list):
+                # One entry per call; None means the call answers.
+                raises = raises.pop(0) if raises else None
+            if raises is not None:
+                raise raises
             return subprocess.CompletedProcess(
                 argv, state["ledger_exit"], state["ledger"], ""
             )
@@ -617,6 +634,7 @@ def test_reporting_outage_keeps_status_and_exception_pending_for_retry(
     run = Mock(return_value=subprocess.CompletedProcess([], 75, "", "bus unavailable"))
 
     def routed(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        argv = without_env_unset(argv)
         if argv[0] != "bash":
             return run(argv, **kwargs)
         return subprocess.run(

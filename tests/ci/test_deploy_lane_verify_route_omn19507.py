@@ -49,6 +49,7 @@ from scripts.ci.lane_settle_budget import (
     assert_declaration_within_bounds,
     load_declaration,
 )
+from tests.ci.test_verify_runner_runs_on_omn18408 import private_route
 
 pytestmark = pytest.mark.unit
 
@@ -505,7 +506,9 @@ class TestTheWorkflowsReadTheRoute:
         self, path: Path, verify_job: str, requester: str
     ) -> None:
         job = _jobs(path)[verify_job]
-        assert job["runs-on"] == (
+        # A public repository runs hosted; the routed lane is the private route
+        # behind the repository guard (OMN-26943).
+        assert private_route(job["runs-on"]) == (
             "${{ fromJSON(needs.trigger-rebuild.outputs.verify_runs_on) }}"
         )
 

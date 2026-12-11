@@ -19,6 +19,8 @@ host composition root (the handler imports no other handler); it declares no top
 * ``result=queued | job=<job id>``
 * ``result=deferred | reason=<gate> | earliest_start=<UTC stamp or unknown>``
 * ``result=refused | reason=<verdict>``
+* ``result=queued_behind | position=<commands ahead> | earliest_start=<UTC stamp or unknown>``
+  for a command the agent has received and left waiting behind others (OMN-26369)
 * ``result=refused | job=<failed job> | reason=failed_head | verdict_class=<class>`` for an
   idle build of a head whose last dev job failed (OMN-26493)
 * ``result=refused | reason=untagged_head`` for an idle build of a head that no dev tag on
@@ -81,6 +83,7 @@ def decision_key(request: ModelDevMergeBuildDecisionRequest) -> str:
             request.trigger_sha,
             request.result or request.runtime_class,
             _token(request.reason) if request.reason else "",
+            "late" if request.late else "",
         )
     )
 
@@ -125,6 +128,12 @@ class HandlerDevMergeBuildDecision:
                 cells.append(f"reason={_token(request.reason)}")
             if request.verdict_class:
                 cells.append(f"verdict_class={_token(request.verdict_class)}")
+            if request.result == "queued_behind":
+                if request.position is not None:
+                    cells.append(f"position={request.position}")
+                cells.append(
+                    f"earliest_start={_stamp(request.earliest_start) if request.earliest_start else _UNKNOWN}"
+                )
             if request.result == "deferred":
                 earliest = (
                     _stamp(request.earliest_start)
@@ -132,6 +141,17 @@ class HandlerDevMergeBuildDecision:
                     else _UNKNOWN
                 )
                 cells.append(f"earliest_start={earliest}")
+                if request.oldest_unbuilt_merge_age_s is not None:
+                    cells.append(
+                        f"oldest_unbuilt_merge_age_s={request.oldest_unbuilt_merge_age_s}"
+                    )
+                    cells.append(
+                        f"verdict={'NOT_WORKING' if request.late else 'WORKING'}"
+                    )
+                    if request.late:
+                        cells.append(
+                            f"cause={_token(request.reason)}-held-until-{earliest}"
+                        )
         if request.correlation:
             cells.append(f"correlation={_token(request.correlation)}")
         cells.append(f"decided_at={_stamp(request.decided_at)}")

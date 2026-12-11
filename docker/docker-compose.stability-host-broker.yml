@@ -39,7 +39,7 @@ services:
       - --smp
       - "1"
       - --memory
-      - ${STABILITY_TEST_REDPANDA_MEMORY:-12G}
+      - ${STABILITY_TEST_REDPANDA_MEMORY:-4G}
       - --reserve-memory
       - "0M"
       - --node-id

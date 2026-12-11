@@ -274,9 +274,13 @@ EXPECTED_RUNNERS="$(config_field expected_count)"
 BURST_RUNNERS="$(config_field burst_count 2>/dev/null || echo "${EXPECTED_RUNNERS}")"
 RUNNER_HOST="$(config_field runner_host)"
 
-# Slack config — passed via environment (cron sources ~/.omnibase/.env)
-: "${SLACK_BOT_TOKEN:?SLACK_BOT_TOKEN must be set}"
-: "${SLACK_CHANNEL_ID:?SLACK_CHANNEL_ID must be set}"
+# OMN-24239: the Slack credential and the fleet's LLM signing key come from the settings
+# store at start, signed in with the host's bootstrap identity file (the store address and
+# machine identity are all a host keeps); a name the environment already sets is kept.
+# The recreate below interpolates LOCAL_LLM_SHARED_SECRET from this process, so docker/.env
+# needs no line for it. deploy-runners.sh syncs the reader to the path below.
+RUNNER_MONITOR_STORE_READER="${RUNNER_MONITOR_STORE_READER:-$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py}"; eval "$(python3 "${RUNNER_MONITOR_STORE_READER}" --folder /shared/env --timeout-seconds 10 --only-unset "${RUNNER_MONITOR_IDENTITY_FILE:-$HOME/.omnibase/.env}" SLACK_BOT_TOKEN SLACK_CHANNEL_ID LOCAL_LLM_SHARED_SECRET)"
+: "${SLACK_BOT_TOKEN:?SLACK_BOT_TOKEN must be set (environment or settings store)}" "${SLACK_CHANNEL_ID:?SLACK_CHANNEL_ID must be set}"
 : "${RUNNER_GITHUB_TOKEN:?RUNNER_GITHUB_TOKEN must be set}"
 
 # ---------------------------------------------------------------------------
@@ -456,6 +460,10 @@ oldest_queued_job_age_seconds() {
 # crash-looping: RestartCount exceeds threshold OR recent logs show repeated
 # re-registration markers (config.sh re-run loop). Echoes a human reason on the
 # first matched signal.
+# container_is_ephemeral NAME -- true when the container's compose declaration labels
+# it a throwaway runner (onex.runner.ephemeral=true, OMN-22111).
+container_is_ephemeral() { [[ "$(docker inspect --format '{{ index .Config.Labels "onex.runner.ephemeral" }}' "$1" 2>/dev/null || true)" == "true" ]]; }
+
 container_is_crashlooping() {
     local name="${1}"
     local restart_count marker_count
@@ -601,6 +609,9 @@ github_degraded_list=()
 # NONE of crashloop/wedge, so collect_remediation_targets() never re-selected
 # them: a straggler that survived one bounce attempt was orphaned forever.
 stuck_created_list=()
+# OMN-22111: ephemeral runner containers that exited 0 after their one job. Routine
+# turnover, not a fault: they are replaced through auto_bounce and never page.
+ephemeral_finished_list=()
 missing_container_list=()
 github_api_failed=false
 now_epoch=$(date -u +%s)
@@ -664,13 +675,18 @@ for i in $(seq 1 "$EXPECTED_RUNNERS"); do
         continue
     fi
 
+    # OMN-22111: a throwaway runner that finished its one job exits 0. Replace it with a
+    # fresh container (clean work folder); a non-zero exit stays an ordinary fault.
+    if [[ "${docker_state}" == "Exited (0)"* ]] && container_is_ephemeral "${name}"; then
+        ephemeral_finished_list+=("${name}: EPHEMERAL finished one job - replace with a fresh container")
+        continue
+    fi
+
     # OMN-13947: a container stuck at "Created" (never started) is the direct
     # fingerprint of a force-recreate batch that got SIGTERM'd mid-flight.
     # Flag it as a remediation target in its own right — it will never match
     # crashloop (no RestartCount, no logs) or wedge (fleet-wide only).
-    if [[ "${docker_state}" == Created* ]]; then
-        stuck_created_list+=("${name}: Docker Created but never started — orphaned mid-recreate")
-    fi
+    [[ "${docker_state}" == Created* ]] && stuck_created_list+=("${name}: Docker Created but never started — orphaned mid-recreate")
 
     if [[ "${docker_state}" == Up* ]] && [[ "${docker_state}" != *"(healthy)"* ]] && runner_has_local_listener_evidence "${name}"; then
         github_degraded_list+=("${name}: Docker health ${docker_state} ignored; local listener evidence present")
@@ -729,9 +745,7 @@ for i in $(seq 1 "$EXPECTED_RUNNERS"); do
     fi
 
     online_count=$((online_count + 1))
-    if [[ "${github_busy[$name]:-false}" == "true" ]]; then
-        busy_count=$((busy_count + 1))
-    fi
+    [[ "${github_busy[$name]:-false}" == "true" ]] && busy_count=$((busy_count + 1))
     healthy=$((healthy + 1))
     healthy_names["${name}"]=1
 done
@@ -910,24 +924,16 @@ if [[ $healthy -gt 0 ]]; then
 fi
 
 for name in "${!current_status[@]}"; do
-    if [[ ! "${name}" =~ ^${RUNNER_NAME_PREFIX}-[0-9]+$ ]]; then
-        continue
-    fi
+    [[ ! "${name}" =~ ^${RUNNER_NAME_PREFIX}-[0-9]+$ ]] && continue
     index="${name##*-}"
-    if [[ "${index}" -gt "${BURST_RUNNERS}" ]]; then
-        unhealthy_list+=("${name}: EXTRA Docker container beyond configured burst count ${BURST_RUNNERS}")
-    fi
+    [[ "${index}" -gt "${BURST_RUNNERS}" ]] && unhealthy_list+=("${name}: EXTRA Docker container beyond configured burst count ${BURST_RUNNERS}")
 done
 
 if [[ "${github_api_failed}" != true ]]; then
     for name in "${!github_status[@]}"; do
-        if [[ ! "${name}" =~ ^${RUNNER_NAME_PREFIX}-[0-9]+$ ]]; then
-            continue
-        fi
+        [[ ! "${name}" =~ ^${RUNNER_NAME_PREFIX}-[0-9]+$ ]] && continue
         index="${name##*-}"
-        if [[ "${index}" -gt "${BURST_RUNNERS}" ]]; then
-            unhealthy_list+=("${name}: EXTRA GitHub registration beyond configured burst count ${BURST_RUNNERS}")
-        fi
+        [[ "${index}" -gt "${BURST_RUNNERS}" ]] && unhealthy_list+=("${name}: EXTRA GitHub registration beyond configured burst count ${BURST_RUNNERS}")
     done
 fi
 
@@ -1268,21 +1274,14 @@ collect_remediation_targets() {
     local targets=()
     local entry svc
     local -a evidence_lists=()
-    if [[ "${#missing_container_list[@]}" -gt 0 ]]; then
-        evidence_lists+=("${missing_container_list[@]}")
-    fi
-    if [[ "${#offline_idle_recreate_list[@]}" -gt 0 ]]; then
-        evidence_lists+=("${offline_idle_recreate_list[@]}")
-    fi
-    if [[ "${#crashloop_list[@]}" -gt 0 ]]; then
-        evidence_lists+=("${crashloop_list[@]}")
-    fi
+    [[ "${#missing_container_list[@]}" -gt 0 ]] && evidence_lists+=("${missing_container_list[@]}")
+    [[ "${#offline_idle_recreate_list[@]}" -gt 0 ]] && evidence_lists+=("${offline_idle_recreate_list[@]}")
+    [[ "${#crashloop_list[@]}" -gt 0 ]] && evidence_lists+=("${crashloop_list[@]}")
     # OMN-13947: re-target stragglers left at Status=created by a prior bounce
     # that never completed. Without this, a container that survives one
     # auto_bounce verify-retry cycle is permanently invisible to remediation.
-    if [[ "${#stuck_created_list[@]}" -gt 0 ]]; then
-        evidence_lists+=("${stuck_created_list[@]}")
-    fi
+    [[ "${#stuck_created_list[@]}" -gt 0 ]] && evidence_lists+=("${stuck_created_list[@]}")
+    [[ "${#ephemeral_finished_list[@]}" -gt 0 ]] && evidence_lists+=("${ephemeral_finished_list[@]}")
 
     if [[ "${#evidence_lists[@]}" -gt 0 ]]; then
         for entry in "${evidence_lists[@]}"; do
@@ -1549,6 +1548,28 @@ if [[ -n "${offline_first_seen_lines}" ]]; then
     ')
 fi
 
+# OMN-22111: bound the shared caches of the ephemeral pool. Dropping them would make every job
+# slow, so they stay; when their total passes the cap, the largest one is emptied (its mount point
+# stays). Never while an ephemeral job is running: a job reads these caches.
+enforce_ephemeral_cache_cap() {
+    local root="${RUNNER_EPHEMERAL_CACHE_ROOT:-}"
+    local cap_kb="${RUNNER_EPHEMERAL_CACHE_CAP_KB:-}"
+    [[ -n "${root}" && -n "${cap_kb}" && -d "${root}" ]] || return 0
+    local total_kb
+    total_kb="$(du -sk "${root}" | cut -f1)"
+    [[ "${total_kb}" -gt "${cap_kb}" ]] || return 0
+    if [[ -n "$(docker ps --filter label=onex.runner.ephemeral=true --filter status=running -q 2>/dev/null || true)" ]]; then
+        log "EPHEMERAL CACHE over cap (${total_kb} KB > ${cap_kb} KB) but a job is running; trimming deferred."
+        return 0
+    fi
+    local largest
+    largest="$(du -sk "${root}"/*/ 2>/dev/null | sort -rn | head -n 1 | cut -f2-)"
+    [[ -n "${largest}" && -d "${largest}" ]] || return 0
+    log "EPHEMERAL CACHE over cap (${total_kb} KB > ${cap_kb} KB): emptying ${largest}"
+    find "${largest}" -mindepth 1 -delete
+}
+enforce_ephemeral_cache_cap
+
 remediation_targets="$(collect_remediation_targets)"
 remediation_target_count=0
 if [[ -n "${remediation_targets// /}" ]]; then
@@ -1559,15 +1580,11 @@ fi
 # finding into "88 actionable" against a fleet that was 88/88 healthy. A wedge
 # is one finding; so is a broken monitor env; so is fleet-count drift.
 current_alert_count="${remediation_target_count}"
-if [[ "${wedge_count}" -gt 0 ]]; then
-    current_alert_count=$((current_alert_count + wedge_count))
-fi
-if [[ "${COMPOSE_INTERPOLATION_OK}" != true ]]; then
-    current_alert_count=$((current_alert_count + 1))
-fi
-if [[ "${FLEET_COUNT_DRIFT}" == true ]]; then
-    current_alert_count=$((current_alert_count + 1))
-fi
+# OMN-22111: replacing a finished ephemeral runner is routine turnover, not a finding.
+current_alert_count=$((current_alert_count - ${#ephemeral_finished_list[@]}))
+[[ "${wedge_count}" -gt 0 ]] && current_alert_count=$((current_alert_count + wedge_count))
+[[ "${COMPOSE_INTERPOLATION_OK}" != true ]] && current_alert_count=$((current_alert_count + 1))
+[[ "${FLEET_COUNT_DRIFT}" == true ]] && current_alert_count=$((current_alert_count + 1))
 if [[ "${github_api_failed}" == true ]]; then
     current_alert_count=$((current_alert_count + 1))
 fi

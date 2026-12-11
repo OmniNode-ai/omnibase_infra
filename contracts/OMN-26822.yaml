@@ -1,0 +1,60 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26822
+title: "Short validator jobs run as steps of one job each, with the declared required checks changed together"
+summary: >-
+  The topic enum drift check and the topic naming lint, two short validator jobs in ci.yml, run as steps of one job named Topic Gates. Every step carries if: ${{ !cancelled() }}. required-checks.yaml, the strict gate list of CI Summary and the runner routing policy name the new job and neither removed one. This change binds AC1 and AC2 for omnibase_infra; AC3 is stated in the pull request body.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26822-fold
+    statement: "Short validator jobs of omnibase_infra run as steps of one guarded job."
+    acceptance:
+      - id: "AC1"
+        statement: >-
+          AC1: the short validator jobs of the first repository are steps of one job each, every step guarded by if: ${{ !cancelled() }}, so one red step does not hide the others -- falsifier: a workflow test that fails when a step lacks the guard (uv run pytest on the workflow-shape test)
+      - id: "AC2"
+        statement: >-
+          AC2: required-checks.yaml and core's validator-requirements.yaml name the new job names and no removed name -- falsifier: the repository's required-checks drift validator run in pre-commit
+      - id: "AC3"
+        statement: >-
+          AC3: the PR body states what branch protection must change and runner minutes in jobs under 2 minutes before and after -- falsifier: gh api run history query for the 20 runs before and 20 after the merge
+evidence_requirements:
+  - kind: tests
+    description: "The folded job guards every step and the declared names agree"
+    command: "uv run --frozen pytest tests/ci/test_topic_gates_fold_omn26822.py -q -n 0 --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26822-guarded-steps
+    description: >-
+      Every step of the Topic Gates job carries the not-cancelled guard, and the test fails on a step without it.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_topic_gates_fold_omn26822.py -q -n 0 --no-cov -k guarded"
+        cwd: "."
+  - id: dod-omn26822-declared-names
+    description: >-
+      required-checks.yaml, the CI Summary strict list, the routing policy and validator-requirements.yaml name Topic Gates and neither removed job.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_topic_gates_fold_omn26822.py -q -n 0 --no-cov -k declared"
+        cwd: "."
+  - id: dod-omn26822-runner-minutes-basis
+    description: >-
+      The before-fold runner minutes in jobs under 2 minutes are pinned from the recorded run; the 20-before and 20-after run-history query is not yet run, because the merge has not happened.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_topic_gates_fold_omn26822.py -q -n 0 --no-cov -k recorded_before"
+        cwd: "."

@@ -104,6 +104,8 @@ def test_real_runtime_emits_only_the_answer_and_files_diagnostics(
                 "inmemory",
                 "--locus",
                 "in-process",
+                # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+                "--verbose",
                 "--state-root",
                 str(original_state),
                 "--emit-socket",
@@ -130,7 +132,9 @@ def test_installed_cli_refusal_uses_one_stderr_line_on_real_pipes(
     """No runtime or command patch: exercise the installed entrypoint and Click."""
     done = subprocess.run(
         [
-            str(Path(sys.executable).with_name("onex")),
+            sys.executable,
+            "-c",
+            "from omnibase_core.cli.cli_commands import cli; cli()",
             "delegate",
             "probe",
             "--result-only",

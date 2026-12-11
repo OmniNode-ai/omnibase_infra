@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
 import pytest
+import yaml
 from deploy_agent import agent as agent_mod
 from deploy_agent.events import Phase, PhaseStatus
 from deploy_agent.job_state import JobStore
@@ -348,3 +351,72 @@ def test_recreate_window_install_path_branch_install_reapply_waits(
         window=lambda *a, **k: False,
     )
     assert calls == ["ran"]
+
+
+CONTRACT = REPO_ROOT / "contracts" / "OMN-25912.yaml"
+JOBS_DIR = "/data/omninode/deploy-agent/state/jobs-dev"
+
+
+def _ac5_read_program() -> str:
+    """The python program of the AC5 recreates-only read, as the contract declares it."""
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    (item,) = (
+        i
+        for i in contract["dod_evidence"]
+        if i["id"] == "dod-omn25912-ac5-recreates-only"
+    )
+    match = re.search(r"python3 -c '(.*)' \"\$\(date", item["checks"][0]["check_value"])
+    assert match is not None, "the read declares a python3 -c program"
+    return match.group(1)
+
+
+def _job_record(jobs: Path, name: str, accepted_at: str, runtime: str) -> None:
+    (jobs / f"{name}.json").write_text(
+        json.dumps(
+            {
+                "accepted_at": accepted_at,
+                "command": {"runtime_lane": "dev"},
+                "phase_results": {"runtime": runtime},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _run_read(program: str, jobs: Path) -> int:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            program.replace(JOBS_DIR, str(jobs)),
+            "2026-11-28T16:45:00",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    ).returncode
+
+
+def test_recreate_window_ac5_read_counts_only_recreating_jobs(tmp_path: Path) -> None:
+    """A job whose runtime phase failed recreated nothing and spends no hour.
+
+    The 2026-11-28T18:13Z pr-6315 job ended runtime_image_build_errored; the
+    18:00Z recreate is the hour's one.
+    """
+    _job_record(tmp_path, "a", "2026-11-28T17:00:01Z", "success")
+    _job_record(tmp_path, "b", "2026-11-28T18:00:01Z", "success")
+    _job_record(tmp_path, "c", "2026-11-28T18:13:00Z", "failed")
+    _job_record(tmp_path, "d", "2026-11-28T19:00:13Z", "success")
+    program = _ac5_read_program()
+    assert _run_read(program, tmp_path) == 0
+    counting_failed = program.replace('=="success"', ' in ("success","failed")')
+    assert counting_failed != program
+    assert _run_read(counting_failed, tmp_path) == 1
+
+
+def test_recreate_window_ac5_read_fails_on_two_recreates_in_one_hour(
+    tmp_path: Path,
+) -> None:
+    _job_record(tmp_path, "a", "2026-11-28T18:00:01Z", "success")
+    _job_record(tmp_path, "b", "2026-11-28T18:13:00Z", "success")
+    assert _run_read(_ac5_read_program(), tmp_path) == 1

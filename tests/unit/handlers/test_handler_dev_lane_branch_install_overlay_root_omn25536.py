@@ -22,8 +22,8 @@ import pytest
 
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
     DevLaneBranchInstallRefusedError,
-    DevLaneBranchInstallStore,
     HandlerDevLaneBranchInstall,
+    StoreDevLaneBranchInstall,
     register,
 )
 
@@ -97,7 +97,7 @@ class _Lane:
         raise AssertionError(f"unexpected command {argv}")
 
 
-def _declare(tmp_path: Path, store: DevLaneBranchInstallStore, path: str) -> None:
+def _declare(tmp_path: Path, store: StoreDevLaneBranchInstall, path: str) -> None:
     source = tmp_path / "branch" / "overlay.yaml"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(BRANCH_COPY)
@@ -122,7 +122,7 @@ def _declare(tmp_path: Path, store: DevLaneBranchInstallStore, path: str) -> Non
 def test_a_destination_under_the_declared_overlay_root_is_accepted(
     tmp_path: Path,
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store, OVERLAY_FILE)
     (install,) = store.load().installs
     assert [f.path for f in install.files] == [OVERLAY_FILE]
@@ -147,7 +147,7 @@ def test_a_destination_under_the_declared_overlay_root_is_accepted(
 def test_any_other_path_outside_the_app_tree_is_still_refused(
     tmp_path: Path, path: str
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     with pytest.raises(DevLaneBranchInstallRefusedError):
         _declare(tmp_path, store, path)
     assert store.load().installs == ()
@@ -156,7 +156,7 @@ def test_any_other_path_outside_the_app_tree_is_still_refused(
 def test_apply_creates_the_root_directory_then_reads_the_file_back(
     tmp_path: Path,
 ) -> None:
-    store = DevLaneBranchInstallStore(tmp_path / "state")
+    store = StoreDevLaneBranchInstall(tmp_path / "state")
     _declare(tmp_path, store, OVERLAY_FILE)
     lane = _Lane()
     handler = HandlerDevLaneBranchInstall(

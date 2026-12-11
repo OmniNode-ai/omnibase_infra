@@ -78,7 +78,11 @@ def test_runs_on_the_overlay_pool_not_one_host(
     canary_job: dict[str, object],
 ) -> None:
     """OMN-19894: any runner of the overlay's pool, never a host label."""
-    assert canary_job["runs-on"] == "${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}"
+    runs_on = " ".join(str(canary_job["runs-on"]).split())
+    assert (
+        runs_on
+        == "${{ github.event.repository.private && ( fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) ) || fromJSON('[\"ubuntu-latest\"]') }}"
+    )
 
 
 @pytest.mark.unit

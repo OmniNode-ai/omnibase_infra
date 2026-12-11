@@ -20,8 +20,8 @@ from omnibase_infra.enums.enum_dev_lane_branch_install_state import (
     EnumDevLaneBranchInstallState,
 )
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
-    DevLaneBranchInstallStore,
     HandlerDevLaneBranchInstall,
+    StoreDevLaneBranchInstall,
     register,
 )
 
@@ -90,7 +90,7 @@ def test_a_registered_install_is_reapplied_by_a_fresh_store_after_the_refresh(
     source.write_bytes(BRANCH_COPY)
     state = tmp_path / "state"
     register(
-        DevLaneBranchInstallStore(state),
+        StoreDevLaneBranchInstall(state),
         lane="dev",
         install_id="replay-omn17427",
         repo="omnimarket",
@@ -112,7 +112,7 @@ def test_a_registered_install_is_reapplied_by_a_fresh_store_after_the_refresh(
     assert docker.files[TARGET] == DEV_COPY
 
     handler = HandlerDevLaneBranchInstall(
-        DevLaneBranchInstallStore(state),
+        StoreDevLaneBranchInstall(state),
         PROJECT,
         run=docker,
         clock=lambda: NOW,

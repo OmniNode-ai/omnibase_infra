@@ -65,6 +65,7 @@ from deploy_agent.executor import (
     DevLaneMigrationPreflightError,
     EnumInstancePhase,
     VerificationFailedError,
+    _compose_file_args,
     active_deploy_lane,
     active_dev_instance,
     assert_prod_request_has_stability_digest,
@@ -96,17 +97,13 @@ from deploy_agent.idle_converge import (
     EnumIdleConvergeVerdict,
     EnumIdleRestoreVerdict,
     EnumRuntimePresence,
-    EnumStabilityFollowVerdict,
     ModelDevTag,
     ModelIdleConvergeDecision,
     ModelIdleConvergeInputs,
     ModelIdleRestoreInputs,
-    ModelStabilityFollowDecision,
-    ModelStabilityFollowInputs,
     contains_commit,
     converge_command,
     decide_restore,
-    decide_stability_follow,
     dev_lane_drift,
     dev_tag_behind_since,
     dev_tag_heartbeat,
@@ -119,8 +116,6 @@ from deploy_agent.idle_converge import (
     read_running_image,
     read_running_ref,
     restore_command,
-    select_dev_ran_tag,
-    stability_follow_command,
 )
 from deploy_agent.idle_converge import (
     FOLLOWED_REPOSITORIES as IDLE_CONVERGE_REPOSITORIES,
@@ -151,7 +146,6 @@ from deploy_agent.lane_lock_client import (
 from deploy_agent.lane_policy import (
     MERGED_REF_LANES,
     SUPERSEDING_LANES,
-    follows_stability,
     is_lab_dev_fence,
     load_allowed_lanes_from_env,
 )
@@ -191,11 +185,8 @@ logger = logging.getLogger(__name__)
 def _unit_drift_report() -> dict[str, object]:
     """Expose stale installed units, or the reason observation failed (OMN-20037)."""
     try:
-        repo_root = (
-            Path(os.environ.get("DEPLOY_AGENT_DIR", DEPLOY_AGENT_DIR))
-            .resolve()
-            .parents[1]
-        )
+        agent_dir = Path(os.environ.get("DEPLOY_AGENT_DIR", DEPLOY_AGENT_DIR))
+        repo_root = agent_dir.resolve().parents[1]
         hostname = socket.gethostname()
         results = check_units(
             load_manifest(repo_root / "deploy" / "unit-drift-manifest.yaml"),
@@ -290,6 +281,21 @@ def _read_dev_head(repository: str) -> str | None:
         if tags:
             return tags[-1].sha
     return read_dev_head(clone)
+
+
+#: OMN-19998: the lag and idle clocks. Not ``*.json``: the job store globs that suffix.
+CLOCKS_FILENAME = "agent-clocks.state"
+
+
+def _read_clocks() -> tuple[dict[str, datetime], datetime | None]:
+    # A missing or malformed record is an empty one: the clocks start as they did before.
+    try:
+        raw = json.loads((STATE_DIR / CLOCKS_FILENAME).read_text())
+        idle = raw["idle_since"]
+        behind = {k: datetime.fromisoformat(v) for k, v in raw["behind_since"].items()}
+        return behind, datetime.fromisoformat(idle) if idle else None
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return {}, None
 
 
 STATE_DIR = Path(
@@ -488,8 +494,8 @@ DEV_LANE_DRIFT_REPUBLISH_AFTER = timedelta(minutes=15)
 
 class DeployAgent:
     def __init__(self, *, skip_self_update: bool = False):
-        self.job_store = JobStore(state_dir=STATE_DIR)
         self.executor = DeployExecutor(migration_record_dir=STATE_DIR)
+        self.job_store = JobStore(STATE_DIR, lambda: self.executor.sibling_source_refs)
         self._state = "idle"
         self._shutdown = False
         self._current_git_sha = ""
@@ -534,7 +540,9 @@ class DeployAgent:
             set_lane_overlay_clone(LAB_OVERLAY_SOURCE_DIR)
         # OMN-19509. The idle converge's state and its reads, each a seam a test
         # replaces. See _maybe_idle_converge.
-        self._idle_converge_started_at = datetime.now(UTC)
+        # OMN-19998: a re-exec keeps the idle and lag clocks it had.
+        _behind, _idle = _read_clocks()
+        self._idle_converge_started_at = _idle or datetime.now(UTC)
         self._idle_converge_last_check: float | None = None
         self._idle_converge_attempted: set[str] = set()
         reading = load_dev_boot_guard(JOB_READING)
@@ -555,14 +563,6 @@ class DeployAgent:
         ] = lambda argv, timeout, env: run_command(argv, timeout, env=env)
         self._idle_read_running_ref: Callable[[str], str | None] = _read_running_ref
         self._idle_read_head_ref: Callable[[str], str | None] = _read_dev_head
-        # OMN-19998: the stability lane follows the omnimarket tag dev runs, on
-        # a lab dev agent whose fence admits it; its seams and its last verdict.
-        self._stability_follow_attempted: set[str] = set()
-        self._stability_follow_last_verdict: EnumStabilityFollowVerdict | None = None
-        self._stability_read_running_ref = load_dev_boot_guard().healthy_ref_reader(
-            lambda: _runtime_container_for_lane(EnumRuntimeLane.STABILITY_TEST),
-            read_running_ref,
-        )
         # OMN-20864: the restore of a lane with no running runtime, and its seams.
         self._idle_restore_last_attempt: datetime | None = None
         self._idle_restore_last_verdict: EnumIdleRestoreVerdict | None = None
@@ -574,7 +574,7 @@ class DeployAgent:
         )
         # OMN-21146: how long the lane has run behind each followed repository's
         # dev head, its latest drift, and when that was last published.
-        self._dev_lag_behind_since: dict[str, datetime] = {}
+        self._dev_lag_behind_since: dict[str, datetime] = _behind
         self._dev_lane_drift: dict[str, ModelDevLaneDrift] = {}
         self._dev_lane_drift_published_at: dict[str, datetime] = {}
         # OMN-19998: the heartbeat against each tag-followed repository's
@@ -902,6 +902,9 @@ class DeployAgent:
             ancestry_resolver=GitAncestryResolver(REPO_DIR),
             on_superseded=self._publish_superseded,
             on_rejected=self._publish_rejection_notice,
+            on_queued_behind=functools.partial(
+                self._job_reading, "record_queued_behind"
+            ),
             # OMN-19270. The lineage fence compares each command with the
             # provenance the lane's runtime image was built from, and with the
             # job that built it. Infra ancestry asks the resolver above, so it
@@ -919,7 +922,7 @@ class DeployAgent:
             host_slot=self._host_slot,
             host_slot_owner=self._host_slot_owner,
             # OMN-19507: defer, without refusing, while the host is loaded.
-            load_gate=self._load_gate,
+            load_gate=load_dev_boot_guard(DEV_ROLL_EVENTS).lane_build_gate(self),
             # Lane flags: refuse, as frozen, all but a promotion.
             lane_flags=self._lane_flags,
         )
@@ -1007,21 +1010,21 @@ class DeployAgent:
             logger.info("Deploy agent stopped")
 
     async def _refresh_lag_forever(self, refresher: LagRefresher) -> None:
-        """Sample the control-topic lag on a timer, off the polling client.
-
-        Runs on ``_lag_pool``, this class's own thread, and NOT on the job
-        pool: the job pool has one worker by design and it is occupied by the
-        rebuild for the whole window this refresh exists to measure
-        (OMN-19018). It stays off the event loop for the same reason every
-        other blocking call here does -- the listening socket must keep being
-        accepted while a deploy runs.
-
-        Never lets a failed observation end the task. A refresher that stopped
-        on its first transient error would leave the sampler ageing silently,
-        which is the shape of the defect rather than a repair of it -- and the
-        staleness bound one layer down is what turns that into an unreadable
-        answer instead of a stale number.
-        """
+        # Sample the control-topic lag on a timer, off the polling client.
+        #
+        # Runs on ``_lag_pool``, this class's own thread, and NOT on the job
+        # pool: the job pool has one worker by design and it is occupied by the
+        # rebuild for the whole window this refresh exists to measure
+        # (OMN-19018). It stays off the event loop for the same reason every
+        # other blocking call here does -- the listening socket must keep being
+        # accepted while a deploy runs.
+        #
+        # Never lets a failed observation end the task. A refresher that stopped
+        # on its first transient error would leave the sampler ageing silently,
+        # which is the shape of the defect rather than a repair of it -- and the
+        # staleness bound one layer down is what turns that into an unreadable
+        # answer instead of a stale number.
+        #
         loop = asyncio.get_running_loop()
         while not self._shutdown:
             try:
@@ -1156,19 +1159,19 @@ class DeployAgent:
         self._self_update_guarded(EnumSelfUpdateBoundary.POST_TERMINAL, "post-terminal")
 
     def _maybe_self_update_idle(self) -> None:
-        """Self-update boundary on the poll loop's idle branch (OMN-18200).
-
-        The third boundary, and the only one that is not job-driven. Both
-        OMN-16442 boundaries fire inside the handling of a command, so an agent
-        with no traffic can never pick up a fix -- including, and especially, a
-        fix to itself (2026-09-14: the only merge that would have published a
-        rebuild command was the change to this process).
-
-        Two guards, both asserted: an accepted or in-progress job means a deploy is running and
-        a re-exec would abort it (OMN-16442); a result awaiting its terminal publish is durable
-        but would be delayed by a restart for no reason. The interval is stamped whether or not
-        a guard lets the check through, so a guarded agent re-checks one interval later.
-        """
+        # Self-update boundary on the poll loop's idle branch (OMN-18200).
+        #
+        # The third boundary, and the only one that is not job-driven. Both
+        # OMN-16442 boundaries fire inside the handling of a command, so an agent
+        # with no traffic can never pick up a fix -- including, and especially, a
+        # fix to itself (2026-09-14: the only merge that would have published a
+        # rebuild command was the change to this process).
+        #
+        # Two guards, both asserted: an accepted or in-progress job means a deploy is running and
+        # a re-exec would abort it (OMN-16442); a result awaiting its terminal publish is durable
+        # but would be delayed by a restart for no reason. The interval is stamped whether or not
+        # a guard lets the check through, so a guarded agent re-checks one interval later.
+        #
         now = time.monotonic()
         if (
             self._last_idle_self_update is not None
@@ -1200,13 +1203,12 @@ class DeployAgent:
             sys.executable,
             BRANCH_INSTALL_ENTRY,
             command,
-            "--state-dir",
-            str(STATE_DIR),
+            f"--state-dir={STATE_DIR}",
             "--compose-project",
             lane_config_for(EnumRuntimeLane.DEV).compose_project,
+            *_compose_file_args(EnumRuntimeLane.DEV),
+            *(["--in-job"] if in_job else []),
         ]
-        if in_job:
-            argv.append("--in-job")
         if command in ("apply", "release-due"):
             for repository in _declared_branch_install_repos():
                 clone = (
@@ -1378,13 +1380,11 @@ class DeployAgent:
         assert decision is not None  # FOLLOWED_REPOSITORIES is never empty
         self._idle_converge_last_verdict = decision.verdict
         if decision.verdict is not EnumIdleConvergeVerdict.CONVERGE:
-            # OMN-19998: dev needs nothing, so the stability lane may take dev's tag.
-            self._maybe_stability_follow(now)
             return
         assert decision.head_ref is not None  # CONVERGE always names the head
         # OMN-19507: a converge waits for the load gate like any deploy; its head is
         # not marked attempted, so it runs once the gate opens (OMN-26431: row either way).
-        cmd = converge_command()
+        cmd = converge_command(released=decision.released)
         if self._idle_build_gate.refuses(cmd):
             return  # OMN-26493: that head's last dev job failed; one ledger row per head
         if not self._idle_converge_gate_open(cmd.requested_by):
@@ -1402,88 +1402,6 @@ class DeployAgent:
         id_, by = cmd.correlation_id, cmd.requested_by
         logger.log(level, "%s: running %s as %s: %s", label, id_, by, detail)
         self.job_store.accept(id_, cmd.model_dump(mode="json"))
-
-    def _maybe_stability_follow(
-        self, now: datetime
-    ) -> ModelStabilityFollowDecision | None:
-        # Rebuild the stability lane onto the dev tag the dev lane ran with a
-        # passing deploy record (OMN-19998, OMN-21485). Only on a lab dev agent
-        # whose fence admits the stability lane (``lane_policy.follows_stability``);
-        # see ``idle_converge.decide_stability_follow`` for the rule. The rebuild
-        # is an ordinary job through ``_execute_command``, under the same
-        # single-flight, lane lock and load gate, with its own job record and
-        # terminal event named ``agent/stability-follow-tag``: the stability
-        # lane's own receipt.
-        if not follows_stability(self._allowed_lanes):
-            return None
-        decisions: list[ModelStabilityFollowDecision] = []
-        for repository in DEV_TAG_FOLLOWED_REPOSITORIES:
-            tags = self._idle_read_dev_tags(repository)
-            # OMN-21485: dev's own deploy record and the tag dev ran decide; the
-            # partial binds the repository so containment reads the same seam
-            # the heartbeat uses.
-            dev_tag = select_dev_ran_tag(
-                tags or [],
-                self._idle_read_running_ref(repository),
-                functools.partial(self._idle_running_contains, repository),
-            )
-            stability_ref = self._stability_read_running_ref(repository)
-            decision = decide_stability_follow(
-                ModelStabilityFollowInputs(
-                    tags=tuple(tags) if tags is not None else None,
-                    dev_ran_tag_sha=dev_tag.sha if dev_tag else None,
-                    dev_receipt=self.job_store.latest_terminal_status(
-                        EnumRuntimeLane.DEV.value
-                    ),
-                    stability_running_ref=stability_ref,
-                    stability_contains_tag=self._contains_newest(
-                        repository, dev_tag, stability_ref
-                    ),
-                    job_active=self.job_store.has_active_job(),
-                    frozen_reason=getattr(
-                        self, "_lane_flags", ModelLaneFlags()
-                    ).frozen_reason(now),
-                    attempted=frozenset(self._stability_follow_attempted),
-                )
-            )
-            decisions.append(decision)
-            if decision.verdict is EnumStabilityFollowVerdict.FOLLOW:
-                break
-        decision = decisions[-1]
-        if decision.verdict is not self._stability_follow_last_verdict:
-            if decision.verdict is not EnumStabilityFollowVerdict.FOLLOW:
-                logger.info(
-                    "stability follow: %s (%s)", decision.verdict.value, decision.detail
-                )
-            self._stability_follow_last_verdict = decision.verdict
-        if decision.verdict is not EnumStabilityFollowVerdict.FOLLOW:
-            return decision
-        assert decision.followed_tag is not None  # FOLLOW names the tag
-        assert decision.followed_tag_sha is not None
-        cmd = stability_follow_command(decision.followed_tag, repository)
-        if not self._idle_converge_gate_open(cmd.requested_by):
-            return decision
-        self._stability_follow_attempted.add(decision.followed_tag_sha)
-        logger.info(
-            "stability follow: running %s as %s: %s",
-            cmd.correlation_id,
-            cmd.requested_by,
-            decision.detail,
-        )
-        self.job_store.accept(cmd.correlation_id, cmd.model_dump(mode="json"))
-        self._execute_command(cmd)
-        return decision
-
-    def _contains_newest(
-        self, repository: str, newest: ModelDevTag | None, running_ref: str | None
-    ) -> bool:
-        """Whether ``running_ref`` is a commit past ``newest`` that contains it."""
-        return (
-            newest is not None
-            and running_ref is not None
-            and running_ref != newest.sha
-            and self._idle_running_contains(repository, newest.sha, running_ref)
-        )
 
     def _maybe_idle_restore(self, now: datetime) -> bool:
         """Restore the lane when its main runtime is not running (OMN-20864).
@@ -1558,10 +1476,10 @@ class DeployAgent:
         behind_since = next_behind_since(
             self._dev_lag_behind_since.get(repository), running_ref, head_ref, now
         )
-        if behind_since is None:
-            self._dev_lag_behind_since.pop(repository, None)
-        else:
+        self._dev_lag_behind_since.pop(repository, None)
+        if behind_since is not None:
             self._dev_lag_behind_since[repository] = behind_since
+        self._save_clocks()
         if not web:  # the drift record names the runtime container and image
             self._record_dev_lane_drift(
                 repository, running_ref, head_ref, behind_since, lane_flags, now
@@ -1583,10 +1501,26 @@ class DeployAgent:
             frozen_reason=lane_flags.frozen_reason(now),
             behind_since=behind_since,
             max_lag=lane_flags.max_dev_lag(),
+            max_probe_deferral=lane_flags.max_probe_deferral(),
         )
         decision = decide_idle_converge(inputs)
         self._job_reading("record_idle", self._idle_read_head_ref, inputs, decision)
         return decision
+
+    def _save_clocks(self) -> None:
+        # OMN-19998: the lag and idle clocks outlive a self-update re-exec.
+        started = self._idle_converge_started_at
+        idle = max(self.job_store.last_completed_at() or started, started)
+        record = {
+            "behind_since": {
+                k: v.isoformat() for k, v in self._dev_lag_behind_since.items()
+            },
+            "idle_since": idle.isoformat(),
+        }
+        try:
+            (STATE_DIR / CLOCKS_FILENAME).write_text(json.dumps(record))
+        except OSError as exc:
+            logger.warning("agent clocks not saved: %s", exc)
 
     def _record_dev_lane_drift(
         self,
@@ -1810,7 +1744,7 @@ class DeployAgent:
                 exc,
             )
 
-    def _idle_converge_gate_open(self, who: str) -> bool:
+    def _idle_converge_gate_open(self, who: str, dev: bool = True) -> bool:
         """Whether the load gate (OMN-19507) and recreate window (OMN-25912) admit it."""
         if (gate := getattr(self, "_load_gate", None)) is not None:
             decision = gate.check()
@@ -1822,7 +1756,9 @@ class DeployAgent:
             self._load_gate_last_verdict = decision.verdict
             if deferred:
                 return False
-        return bool(load_dev_boot_guard(DEV_ROLL_EVENTS).window_admits(self, who))
+        # OMN-19998: dev=False is a job that never recreates dev (the stability
+        # follow); asking the dev window would spend it for the dev merge build.
+        return not dev or load_dev_boot_guard(DEV_ROLL_EVENTS).window_admits(self, who)
 
     def _execute_command(self, cmd: ModelRebuildRequested) -> None:
         """Run one accepted command to its terminal state. BLOCKING, by design.
@@ -1968,11 +1904,11 @@ class DeployAgent:
                 ):
                     # OMN-24216: mount the command's overlays revision, or clear it; a
                     # refusal ends the job before any build.
-                    load_dev_boot_guard(
+                    # OMN-26725: WORKSPACE_ROOT lives in the executor module, not here.
+                    exec_mod = sys.modules["deploy_agent.executor"]
+                    exec_mod.load_dev_boot_guard(
                         "nodes.node_setup_local_provision_effect.runtime_overlay_revision"
-                    ).apply(
-                        sys.modules[__name__], STATE_DIR, os.environ, cmd.overlay_ref
-                    )
+                    ).apply(exec_mod, STATE_DIR, os.environ, cmd.overlay_ref)
                     dev_guard = DevBootGuard(self.executor, STATE_DIR)
                     dev_guard.prepare(cmd.model_dump(mode="json"))
 
@@ -1981,10 +1917,10 @@ class DeployAgent:
                 # deploy-source clone is shared with that script, and this agent
                 # took nothing until now.
                 self._current_git_sha = self.executor.git_pull(
-                    cmd.git_ref,
-                    lane=cmd.runtime_lane,
-                    on_phase_update=on_phase_update,
+                    cmd.git_ref, lane=cmd.runtime_lane, on_phase_update=on_phase_update
                 )
+                # OMN-26678: a replayed completion event reads the sha from the record.
+                self.job_store.record_git_sha(cid, self._current_git_sha)
 
                 # Regenerate compose from catalog (non-fatal — logs warning on failure)
                 self.executor.compose_gen(
@@ -2465,19 +2401,19 @@ class DeployAgent:
         stamp: str,
         capture: ModelLabOverlayCapture,
     ) -> str | None:
-        """Build the onex-api image the pin delivery advances to (OMN-23521).
-
-        Runs on the settle worker after the dev lane lock is released: the
-        overlay source is archived, then ``node_onex_api_image_build_effect`` runs one
-        host ``docker build`` against the runtime image ``capture`` took under
-        the lock. No cluster apply runs any more: that step is retired.
-
-        Returns the overlay source commit the image is keyed by, or ``None``
-        when the source could not be archived, which the delivery records as a
-        named non-attempt. A refused or failed build still returns its commit,
-        so the delivery refuses for THAT lineage instead of saying nothing.
-        Swallows, because the terminal publish after the settle must always run.
-        """
+        # Build the onex-api image the pin delivery advances to (OMN-23521).
+        #
+        # Runs on the settle worker after the dev lane lock is released: the
+        # overlay source is archived, then ``node_onex_api_image_build_effect`` runs one
+        # host ``docker build`` against the runtime image ``capture`` took under
+        # the lock. No cluster apply runs any more: that step is retired.
+        #
+        # Returns the overlay source commit the image is keyed by, or ``None``
+        # when the source could not be archived, which the delivery records as a
+        # named non-attempt. A refused or failed build still returns its commit,
+        # so the delivery refuses for THAT lineage instead of saying nothing.
+        # Swallows, because the terminal publish after the settle must always run.
+        #
         try:
             applier = self._lab_overlay_applier()
             tree = applier.state_dir / "lab-overlay" / "work" / "overlay-source"
@@ -3005,7 +2941,7 @@ class DeployAgent:
                     )
                 continue
 
-            payload = build_completion_payload(job, "")
+            payload = build_completion_payload(job, job.git_sha)
             if publish_result(payload, self._kafka_config):
                 self.job_store.mark_published(job.correlation_id)
                 self._publish_cb.record_success(cid_str)

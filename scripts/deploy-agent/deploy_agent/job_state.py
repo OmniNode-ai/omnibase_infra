@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -90,6 +90,13 @@ class JobState(BaseModel):
     #: OMN-18124: why no phase ran; ``None`` also loads older-agent records.
     not_started: EnumJobNotStarted | None = None
     result_publish_pending: bool = False
+    #: OMN-26678. The commit ``git_pull`` resolved for this job, empty until it did.
+    #:
+    #: Durable on the record because the publish retry rebuilds the completion event
+    #: from the record alone: the agent's own per-job sha is reset by the next job, and
+    #: a replayed event with an empty ``git_sha`` is refused by the delegation checks
+    #: node. Defaults to empty so a record written by an older agent still loads.
+    git_sha: str = ""
     completed_at: datetime | None = None
     #: OMN-18636 AC5. Post-terminal work still executing for this job, or
     #: ``None`` when there is none.
@@ -146,6 +153,11 @@ class JobState(BaseModel):
     #: the runtime services, each with its exit code. Empty on a job that
     #: re-ran none and on a record written by an older agent.
     oneshot_reruns: list[ModelOneShotRerun] = Field(default_factory=list)
+    #: OMN-26493. The sibling commits (repository -> sha) this job's build staged, as the
+    #: store's ``sibling_refs`` reader gave them when the job went terminal. The failed-head
+    #: rule judges a failed head by the infra head plus the omnimarket tip the build staged;
+    #: empty on a record written by an older agent, which reads as the same sibling head.
+    sibling_refs: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _supersession_fields_are_paired(self) -> JobState:
@@ -232,24 +244,11 @@ def describe_interruption(job: JobState) -> str:
     2026-09-17T22:10:00Z). ``recover_crashed_jobs`` read ``job.current_phase``,
     and that field does not mean what the error string claimed it did.
 
-    ``update_phase`` writes ``current_phase`` on EVERY update, including the
-    ``SUCCESS`` one at the end of a phase. So between two phases — after
-    ``git`` succeeds and before ``compose_gen`` starts — ``current_phase`` still
-    reads ``git``, and a process killed in that gap recorded "interrupted during
-    phase git" about a phase that had COMPLETED. That sends the reader at the
-    wrong step: the evidence says the git pull was the thing that died, when in
-    fact nothing was running and the next phase had not begun.
-
-    ``phase_results`` already carries the fact the string needs, because exactly
-    one phase is ``IN_PROGRESS`` at a time and none is between phases. Three
-    distinct answers, kept distinct because they take three different next
-    steps:
-
-    * a phase IS in progress — that phase was running, and it is where to look;
-    * no phase is in progress but some have succeeded — the job died in the gap
-      BETWEEN phases, and the last completed one bounds how far it got;
-    * nothing has succeeded either — the job was accepted and died before its
-      first phase started, which points at startup rather than at any phase.
+    ``update_phase`` writes ``current_phase`` on EVERY update, the ``SUCCESS`` one too, so a
+    process killed between phases recorded the phase that had COMPLETED. ``phase_results``
+    carries the fact: exactly one phase is ``IN_PROGRESS``, and none is between phases.
+    Three answers: a phase is in progress (look there); none, but some succeeded (died
+    between phases); nothing succeeded (died at startup).
 
     Call this BEFORE ``reconcile_terminal_phase_results``, which settles every
     ``IN_PROGRESS`` phase to ``FAILED`` and so erases the distinction this reads.
@@ -278,11 +277,13 @@ class JobStore:
     def __init__(
         self,
         state_dir: Path,
+        sibling_refs: Callable[[], dict[str, str]] = dict,
         max_completed_age_days: int = 7,
         max_failed_age_days: int = 30,
     ):
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.sibling_refs = sibling_refs
         self.max_completed_age_days = max_completed_age_days
         self.max_failed_age_days = max_failed_age_days
 
@@ -297,9 +298,7 @@ class JobStore:
             Path(tmp).replace(path)
         except Exception:
             os.close(fd) if not os.get_inheritable(fd) else None
-            tmp_path = Path(tmp)
-            if tmp_path.exists():
-                tmp_path.unlink()
+            Path(tmp).unlink(missing_ok=True)
             raise
 
     def _save(self, job: JobState) -> None:
@@ -315,14 +314,13 @@ class JobStore:
         superseded_correlation_ids: list[UUID] | None = None,
         lineage: ModelLineageDecision | None = None,
     ) -> JobState:
-        """Write the accepted record, naming any commands it replaced.
-
-        ``superseded_correlation_ids`` is part of THIS write rather than a
-        second one after it, for the reason ``complete`` gives about
-        ``settling_stage``: a window in which the running record does not yet
-        say what it replaced is a window in which a reader sees a plain deploy
-        and the superseded records point at a job that disclaims them.
-        """
+        # Write the accepted record, naming any commands it replaced.
+        #
+        # ``superseded_correlation_ids`` is part of THIS write rather than a
+        # second one after it, for the reason ``complete`` gives about
+        # ``settling_stage``: a window in which the running record does not yet
+        # say what it replaced is a window in which a reader sees a plain deploy
+        # and the superseded records point at a job that disclaims them.
         ids = list(superseded_correlation_ids or [])
         job = JobState(
             correlation_id=correlation_id,
@@ -341,12 +339,9 @@ class JobStore:
         *,
         lineage: ModelLineageDecision,
     ) -> JobState:
-        """Write the terminal record of a command the running build already carries.
+        """Write, in one atomic write, the terminal record of a command the running build carries (OMN-19270).
 
-        OMN-19270. Born terminal in one atomic write, for the reason
-        ``record_superseded`` gives. The event owed for it is published by the
-        consumer's rejection hook at once, and ``result_publish_pending`` keeps
-        the agent's retry loop paying that debt if the broker was away.
+        ``result_publish_pending`` keeps the retry loop paying the owed event.
         """
         if lineage.running_ref is None:
             msg = "a supersession by the running build must name the running ref"
@@ -379,6 +374,7 @@ class JobStore:
         superseded_by_sha: str,
         superseded_by_correlation_id: UUID,
         by_containment: bool = True,
+        reason: str = "",
     ) -> JobState:
         # Write a command's terminal record without ever running it (OMN-18143).
         #
@@ -393,18 +389,6 @@ class JobStore:
         # ``result_publish_pending`` is set: the terminal event owed to the bus
         # for this command is the one AC6 asks for, and the agent's existing
         # retry loop is what makes it survive a broker that is briefly away.
-        # OMN-26637. Exactly one reason, and it is true: containment is claimed
-        # only when ancestry proved it.
-        reason = (
-            f"superseded by {superseded_by_correlation_id} at "
-            f"{superseded_by_sha}, which contains this command's ref and "
-            "was already queued when the agent reached this one"
-            if by_containment
-            else f"superseded by {superseded_by_correlation_id} at "
-            f"{superseded_by_sha}, a newer request for this lane that was "
-            "accepted while this one was queued; the lane cancels every older "
-            "queued request whatever its git ancestry"
-        )
         now = datetime.now(UTC)
         job = JobState(
             correlation_id=correlation_id,
@@ -439,23 +423,30 @@ class JobStore:
         return any(job.status in ("accepted", "in_progress") for job in self._jobs())
 
     def last_completed_at(self) -> datetime | None:
-        """When the most recent job ended, or ``None`` when none has (OMN-19509)."""
+        # When the most recent job that RAN ended, or None when none has
+        # (OMN-19509). A superseded record is born terminal and built nothing,
+        # so it never restarts the idle clock (OMN-19998).
         return max(
-            (j.completed_at for j in self._jobs() if j.completed_at), default=None
+            (
+                j.completed_at
+                for j in self._jobs()
+                if j.completed_at and j.status != "superseded"
+            ),
+            default=None,
         )
 
-    def latest_terminal_status(self, lane: str) -> str | None:
-        # OMN-21485: the lane's deploy receipt: the verdict of its newest terminal
-        # job (superseded and still-running records say nothing about whether the
-        # last deploy that RAN passed); None when the lane has none.
+    def newest_successful_build_ref(self, lane: str) -> str | None:
+        """The ref the lane's newest successful job built, or ``None`` (OMN-26316)."""
         done = [
-            (j.completed_at, j.status)
+            j
             for j in self._jobs()
             if j.command.get("runtime_lane") == lane
-            and j.status in ("success", "failed")
+            and j.status == "success"
             and j.completed_at
         ]
-        return max(done)[1] if done else None
+        newest = max(done, key=lambda j: j.completed_at or j.accepted_at, default=None)
+        built = newest.lineage.build_ref if newest and newest.lineage else None
+        return built or (newest.command.get("git_ref") if newest else None)
 
     def load(self, correlation_id: UUID) -> JobState | None:
         path = self._job_path(correlation_id)
@@ -468,15 +459,10 @@ class JobStore:
         return next((job for job in self._jobs() if job.status in active), None)
 
     def job_covering(self, moment: datetime) -> JobState | None:
-        """The one job that was running at ``moment``, or ``None``.
+        """The one job running at ``moment`` (OMN-19270), or ``None`` when zero or several match.
 
-        OMN-19270. The lineage fence passes the running image's ``build_time``
-        here, to find the job that produced that image: the one whose
-        accept-to-complete window contains the moment the image was built.
-        Jobs run one at a time, so a match is unique. Zero matches (an image
-        built outside this agent) or several (a record this scan cannot trust)
-        are ``None``, and the fence then treats the running build's origin as
-        unknown. A superseded record never ran, so it never matches.
+        The lineage fence finds the job that produced an image by its ``build_time``.
+        A superseded record never ran, so it never matches.
         """
         matches: list[JobState] = []
         for path in self.state_dir.glob("*.json"):
@@ -536,14 +522,25 @@ class JobStore:
         job.completed_at = datetime.now(UTC)
         job.phase_results = reconcile_terminal_phase_results(job.phase_results)
         job.settling_stage = settling_stage
-        if verify_recreate:
-            job.verify_recreate = list(verify_recreate)
-        if oneshot_reruns:
-            job.oneshot_reruns = list(oneshot_reruns)
-        if errors:
-            job.errors.extend(errors)
+        job.verify_recreate = list(verify_recreate or job.verify_recreate)
+        job.oneshot_reruns = list(oneshot_reruns or job.oneshot_reruns)
+        job.sibling_refs = dict(self.sibling_refs())
+        job.errors.extend(errors or [])
         self._save(job)
         return job
+
+    def _set_field(self, correlation_id: UUID, **fields: Any) -> JobState | None:
+        """Write one field of a record; ``None`` for an unknown job, never a raise."""
+        job = self.load(correlation_id)
+        if job is None:
+            return None
+        job = job.model_copy(update=fields)
+        self._save(job)
+        return job
+
+    def record_git_sha(self, correlation_id: UUID, git_sha: str) -> JobState | None:
+        """Keep the commit this job resolved, for an event replayed after the job."""
+        return self._set_field(correlation_id, git_sha=git_sha)
 
     def set_settling(
         self, correlation_id: UUID, stage: EnumJobSettlingStage
@@ -556,12 +553,7 @@ class JobStore:
         skip the terminal publish that follows. Losing the settling field is a
         degraded record; losing the publish is a lost result.
         """
-        job = self.load(correlation_id)
-        if job is None:
-            return None
-        job.settling_stage = stage
-        self._save(job)
-        return job
+        return self._set_field(correlation_id, settling_stage=stage)
 
     def record_onex_api_delivery(
         self, correlation_id: UUID, delivery: ModelOnexApiDelivery
@@ -573,12 +565,7 @@ class JobStore:
         where an exception would cost the terminal publish, and a degraded
         record is cheaper than a lost result.
         """
-        job = self.load(correlation_id)
-        if job is None:
-            return None
-        job.onex_api_delivery = delivery
-        self._save(job)
-        return job
+        return self._set_field(correlation_id, onex_api_delivery=delivery)
 
     def clear_settling(self, correlation_id: UUID) -> JobState | None:
         """Declare the job fully settled: nothing further runs for it.
@@ -586,12 +573,7 @@ class JobStore:
         A field that is only ever set turns every finished job into a
         permanently-settling one, which distinguishes nothing.
         """
-        job = self.load(correlation_id)
-        if job is None:
-            return None
-        job.settling_stage = None
-        self._save(job)
-        return job
+        return self._set_field(correlation_id, settling_stage=None)
 
     def recover_crashed_jobs(self) -> list[JobState]:
         recovered = []

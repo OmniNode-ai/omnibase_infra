@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import posixpath
+import re
 import subprocess
 from pathlib import Path
 from types import ModuleType
@@ -71,6 +72,9 @@ def _agent(root: Path) -> ModuleType:
     agent = ModuleType("deploy_agent_stand_in")
     agent.__file__ = str(AGENT_SOURCE)
     vars(agent)["REPO_DIR"] = str(root / "omnibase_infra")
+    # OMN-26725: the registry root the agent sets as ONEX_PRODUCT_CLONE_ROOT; REPO_DIR's parent is
+    # not it when the agent builds in a worktree.
+    vars(agent)["WORKSPACE_ROOT"] = str(root)
     return agent
 
 
@@ -111,11 +115,13 @@ def test_written_pin_file_is_the_file_the_compose_service_reads(
         for v in volumes
         if str(v).endswith(":ro") and ":/etc/onex/product-clone-pin:" in str(v)
     )
-    host_dir, container_dir, _mode = mount.split(":")
+    host_dir, container_dir, _mode = mount.rsplit(":", 2)
     assert posixpath.dirname(container_file) == container_dir
-    # ``docker/`` of the agent's compose clone is where the relative host path starts.
-    compose_dir = tmp_path / "omnibase_infra" / "docker"
-    assert (compose_dir / host_dir).resolve() == written.parent.resolve()
+    # The host path starts at ONEX_PRODUCT_CLONE_ROOT, which the agent sets to its workspace root.
+    host_dir = re.sub(
+        r"^\$\{ONEX_PRODUCT_CLONE_ROOT:\?[^}]*\}", str(tmp_path), host_dir
+    )
+    assert Path(host_dir).resolve() == written.parent.resolve()
     assert written.name == posixpath.basename(container_file)
 
 

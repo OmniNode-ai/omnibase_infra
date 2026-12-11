@@ -1,0 +1,99 @@
+schema_version: 1.0.0
+ticket_id: OMN-26566
+delivers: [AC3]
+title: The C16 workflow reads the per-check stability gateway key name
+summary: >-
+  omnimarket#6803 declares the stability gateway key of check C16 under its own secret store name, STABILITY_TEST_C16_GATEWAY_API_KEY (node_secret_store_effect/contract.yaml, stability_gateway_api_key_c16), so a C16 provision never touches the name C11 reads. The C16 workflow fetches its gateway credential from the stability Infisical under that name; C11 and C15 are unchanged.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26566-c16-reads-own-key-name
+    statement: The C16 receipt-identity workflow fetches CHAIN_CANARY_GATEWAY_API_KEY from the stability Infisical under the name omnimarket#6803 declares for check C16, and the C11 workflow keeps the default name.
+    acceptance:
+      - id: AC2
+        statement: "AC2: the C16 workflow's fetch step maps CHAIN_CANARY_GATEWAY_API_KEY to STABILITY_TEST_C16_GATEWAY_API_KEY, C11 still maps it to STABILITY_TEST_CHAIN_CANARY_GATEWAY_API_KEY, and the fetch action fails naming the variable, the store name and the path when the key is absent -- falsifier: `uv run --frozen pytest tests/ci/test_stability_probes_read_infisical_omn26121.py -q --no-cov` exits non-zero on the base"
+  - id: req-omn26566-c16-records-healthy-failure-cause
+    statement: A C16 healthy run that ends failed records its receipt's typed failure class and code, so the red names why the healthy run failed.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the probe record's R-DELEG-11 and R-DELEG-12 evidence carries healthy.terminal_failure_class and terminal_failure_code for a failed healthy receipt -- falsifier: `uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k failed_healthy_run_records -q --no-cov` exits non-zero on the base"
+  - id: req-omn26566-c16-reread-status-row
+    statement: The C16 probe is re-read after the dev runtime answers workflow POSTs and status GETs under a burst of failing gateway reads, and one STATUS row records the re-run's verdict.
+    acceptance:
+      - id: AC3
+        statement: "AC3: one STATUS row `crit=C16 probe=c16-receipt-identity verdict=<green|red> read_at=<UTC>` with the failing step of the re-run probe is on the ledger after this ticket's creation -- falsifier: a ledger grep for `crit=C16 probe=c16-receipt-identity` finds no STATUS row dated after this ticket's creation"
+evidence_requirements:
+  - kind: tests
+    description: The three stability workflows' fetch wiring and the fetch action against a loopback store.
+    command: uv run --frozen pytest tests/ci/test_stability_probes_read_infisical_omn26121.py tests/ci/test_chain_canary_workflow.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26566-c16-key-name
+    description: The C16 workflow reads the per-check key name and C11 keeps the default; the test fails on the base, where C16 reads the default name.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_stability_probes_read_infisical_omn26121.py -k "c16_reads_its_own or fetch_precedes" -q --no-cov
+        cwd: .
+  - id: dod-omn26566-stability-tenant-credentials
+    description: The stability runtime declares the tenant_inference_credentials namespace and the Infisical project id reference like the dev lane, and the dev render is unchanged; the test fails on the base, where the stability resolver config has no namespace and no project id.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_stability_tenant_credentials_omn26566.py -q --no-cov
+        cwd: .
+  - id: dod-omn26566-stability-runtime-resolves-tenant-ref
+    description: The rendered stability runtime service carries a resolver config with the tenant_inference_credentials namespace and an INFISICAL_PROJECT_ID entry; the compose render of the base lacks the namespace and the check exits non-zero there.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: command
+        check_value: |-
+          bash -c 'export POSTGRES_PASSWORD=x LINEAR_API_KEY=x; A=(--env-file docker/runtime-policy.env --profile runtime -f docker/docker-compose.infra.yml -f docker/docker-compose.stability-t*.yml); for i in $(seq 150); do o=$(docker compose "${A[@]}" config --format json 2>&1 >/dev/null | grep -o "variable [A-Z0-9_]* is missing" | cut -d" " -f2); [ -z "$o" ] && break; for v in $o; do export "$v=/tmp/x"; done; done; docker compose "${A[@]}" config --format json | jq -e --arg s omninode-runtime --arg n tenant_inference_credentials ".services[\$s].environment | (.ONEX_SECRET_RESOLVER_CONFIG_JSON | fromjson | .namespaces | map(.namespace) | index(\$n) != null) and (.INFISICAL_PROJECT_ID != null)" > /dev/null'
+        cwd: .
+  - id: dod-omn26566-c16-healthy-failure-cause-recorded
+    description: A failed healthy C16 receipt's typed failure class and code reach the probe record; the test fails on the base, where the healthy arm records only the status.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k failed_healthy_run_records -q --no-cov
+        cwd: .
+  - id: dod-omn26566-gateway-read-bound-acceptor-burst
+    description: A failed gateway read dead letter is quarantined, never replayed, and a burst of 96 workflow POSTs is answered while the loop is held; both tests fail on the base.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_dlq_replay_effect/test_omn26566_gateway_read_not_replayed.py tests/unit/handlers/http_mount/test_health_acceptor_burst_omn26566.py -q --no-cov
+        cwd: .
+  - id: dod-omn26566-ac3-status-row-hosted-proxy
+    description: AC3's STATUS row is written by the lane to the rolling work ledger after the re-run probe, and hosted CI cannot read the ledger. The hosted check holds the precondition the re-run depends on, a burst of 96 workflow POSTs answered while the loop is held and a failed gateway read dead letter quarantined; both tests fail on the base.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_dlq_replay_effect/test_omn26566_gateway_read_not_replayed.py tests/unit/handlers/http_mount/test_health_acceptor_burst_omn26566.py -q --no-cov
+        cwd: .
+  - id: dod-omn26566-gateway-read-quarantine-integration
+    description: The real replay drain loop over an in-memory scratch bus republishes one of four dead-letter copies of a gateway read and quarantines the other three naming OMN-26566, while a dead letter on another topic is still replayed; the test fails on the base, where the contract declares no read topic.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/dlq/test_dlq_gateway_read_quarantine_omn26566.py -q --no-cov
+        cwd: .
+  - id: dod-omn26566-terminal-read-under-wire-correlation
+    description: A healthy run whose gateway receipt reports a correlation id other than the submitted number has its terminal scanned under the reported id (the gateway scopes the number by tenant before the runtime sees it; stability dispatch 48422820701 found no terminal under the submitted number while the terminal sat at partition 2 offset 193 of delegate-skill-completed.v1); the test fails on the base, where the probe scanned for the submitted number.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k gateway_reports -q --no-cov
+        cwd: .

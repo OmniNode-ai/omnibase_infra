@@ -1,0 +1,1 @@
+Live-contact exception: this change restores one workflow job to its original runner selection and edits three tests to assert the literal ubuntu-latest label on jobs that reach no lab service; it adds no contact, and the tests read the workflow files from the checked-out tree.

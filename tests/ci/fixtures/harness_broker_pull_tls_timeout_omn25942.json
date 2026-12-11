@@ -1,0 +1,11 @@
+{
+  "_provenance": {
+    "source": "omnibase_infra Actions job 143405397130 (Bus ACL Boundary) log, step 'Pre-pull the harness broker image', docker pull stderr",
+    "captured_utc": "2026-12-02T10:52:12Z",
+    "source_sha256": "0dbd4858fedae7cd97a12c7fa1d588e3bab40d4a04bf79fb4fb42998a2cc5455"
+  },
+  "first_pull": {
+    "exit_code": 1,
+    "stderr": "Error response from daemon: failed to resolve reference \"docker.redpanda.com/redpandadata/redpanda@sha256:82a69763bef8d8b55ea5a520fa1b38f993908ef68946819ca1aed43541824c48\": failed to do request: Head \"https://registry-1.docker.io/v2/redpandadata/redpanda/manifests/sha256:82a69763bef8d8b55ea5a520fa1b38f993908ef68946819ca1aed43541824c48\": failed to authorize redirect: failed to fetch anonymous token: Get \"https://auth.docker.io/token?scope=repository%3Aredpandadata%2Fredpanda%3Apull&service=registry.docker.io\": net/http: TLS handshake timeout"
+  }
+}

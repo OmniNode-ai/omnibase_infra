@@ -207,7 +207,7 @@ def test_run_json_and_artifacts_line_carry_the_absolute_root(
     monkeypatch.setenv("ONEX_STATE_DIR", str(env_root))
     monkeypatch.chdir(cwd)
 
-    result = _invoke(cwd)
+    result = _invoke(cwd, "--verbose")  # OMN-26620 AC50: artifacts line
 
     assert result.exit_code == 0, result.output
     run_id = str(written_receipts[0].run_id)

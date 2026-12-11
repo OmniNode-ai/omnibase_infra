@@ -5,6 +5,23 @@ summary: "A contract version bump names a new consumer group that starts at the 
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn23907-ac1-accepted-20261201t2145z:
+      - label: AC1
+        criterion_hash: a01a9b71b0d48dccf4b2b159b52c1abdcf9c7681e3aa0b6791603362773066c7
+        proposed_by: lane=dod-closeout-bind-2026-12-01T2145Z-c1
+        accepted_by: lane=dod-closeout-accept-2026-12-01T2145Z-c1
+    dod-omn23907-ac2-accepted-20261201t2145z:
+      - label: AC2
+        criterion_hash: 509ed882f6c39f6ef4be221d046bfd4c922843fda5a9d00d223fca76c2e9fddd
+        proposed_by: lane=dod-closeout-bind-2026-12-01T2145Z-c1
+        accepted_by: lane=dod-closeout-accept-2026-12-01T2145Z-c1
+    dod-omn23907-ac3-accepted-20261201t2145z:
+      - label: AC3
+        criterion_hash: 37f36b92ec771d4b2b5bf3a77b11d1becd2e01ea0cb348390625f3ee73c7582e
+        proposed_by: lane=dod-closeout-bind-2026-12-01T2145Z-c1
+        accepted_by: lane=dod-closeout-accept-2026-12-01T2145Z-c1
 requirements:
   - id: "req-version-bump-handover"
     statement: "A contract version bump loses no row published between the old version stopping and the new one joining, on the in-process substrate and on a real broker."
@@ -33,7 +50,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -k test_version_bump_loses_nothing -q"
+        check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -k test_version_bump_loses_nothing -q"
         cwd: "."
     binds_ac: ["AC1"]
   - id: "dod-omn23907-ac2-control"
@@ -41,7 +58,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -k test_without_version_handover_the_gap_is_lost -q"
+        check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -k test_without_version_handover_the_gap_is_lost -q"
         cwd: "."
     binds_ac: ["AC2"]
   - id: "dod-omn23907-ac3-error-chain"
@@ -49,7 +66,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -k 'unreadable_policy or with_members' -q"
+        check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -k 'unreadable_policy or with_members' -q"
         cwd: "."
     binds_ac: ["AC3"]
   - id: "dod-omn23907-hosted-proxy-ac4"
@@ -57,7 +74,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -q"
+        check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -q"
         cwd: "."
     binds_ac: ["AC4"]
   - id: "dod-omn23907-hosted-proxy-ac5"
@@ -65,6 +82,33 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -q"
+        check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py -q"
         cwd: "."
     binds_ac: ["AC5"]
+  - id: dod-omn23907-ac1-accepted-20261201t2145z
+    description: 'AC1 accepted binding: on the in-memory group substrate the new version projects the gap rows and what follows, each once. The module is absent at the parent of the merged fix (f3c34e95e).'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: 'uv run pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py::test_version_bump_loses_nothing -q --no-cov'
+        cwd: '.'
+    binds_ac:
+      - AC1
+  - id: dod-omn23907-ac2-accepted-20261201t2145z
+    description: 'AC2 accepted binding: with the handover policy switched off the same scenario projects only the row after the bump.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: 'uv run pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py::test_without_version_handover_the_gap_is_lost -q --no-cov'
+        cwd: '.'
+    binds_ac:
+      - AC2
+  - id: dod-omn23907-ac3-accepted-20261201t2145z
+    description: 'AC3 accepted binding: an unreadable policy refuses the wiring (three unreadable forms) and a predecessor that still has members is skipped with a warning, not raised.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: 'uv run pytest tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py::test_an_unreadable_policy_refuses_the_wiring tests/unit/runtime/auto_wiring/test_consumer_group_version_bump_handover.py::test_a_predecessor_with_members_is_skipped_not_fatal -q --no-cov'
+        cwd: '.'
+    binds_ac:
+      - AC3

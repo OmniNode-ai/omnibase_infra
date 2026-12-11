@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# OMN-21288 (one-runtime plan T23): application containers per lab lane and per cloud namespace.
+#
+# Read by tests/unit/docker/test_lane_runtime_counts_omn21288.py. An application container is
+# one that runs the runtime, a projection writer, a consumer, an effects process or a web/API
+# service; a database, broker, cache, identity service, tracing service or one-shot migration
+# is a backing service and is not counted. Each lab lane records the number of application
+# containers a `docker ps` read named at `read_at`. Lanes are identified by
+# `sha256:<SHA256 of the lane name>` so no lab lane name enters this public file; the name table
+# is in the lane report. `application_count` is what the read found, `application_budget` is
+# what the lane may run (it only shrinks: a value above the merge base's fails, and a count
+# above the budget fails), and `target` is the end state, one runtime. Lower the count and the
+# budget in the same change that retires a container; a budget above the count is stale.
+#
+# Live per-lane enforcement is omnimarket's node_lane_container_budget_compute; this file is the
+# checked-in count it and the stack-shape baseline are read against.
+schema_version: "1.0.0"
+lab_lanes:
+  - lane: sha256:ef260e9aa3c673af240d17a2660480361a8e081d1ffeca2a5ed0e3219fc18567
+    read_at: "2026-12-02T16:34Z"
+    target: 1
+    application_budget: 3
+    application_count: 3
+  - lane: sha256:bc507473c52490ad82b68a929fbf18c615b277e6377de6e2fdf164869150365c
+    read_at: "2026-12-02T16:34Z"
+    target: 1
+    application_budget: 14
+    application_count: 14
+  - lane: sha256:5cd0f301533dd89c724ac8429b72a678ad280689fcb9874a9c696523ccdbd662
+    read_at: "2026-12-02T16:34Z"
+    target: 1
+    application_budget: 6
+    application_count: 6
+  - lane: sha256:22c98d8b5add55f9cde4666dcf6389edf688dbbd7784a3053e5a8271914377a8
+    read_at: "2026-12-02T16:34Z"
+    target: 1
+    application_budget: 9
+    application_count: 9
+  - lane: sha256:e14f354f6502a3702f3d4f67d2e43389d95be982c38a5ac9c1861ac0810009ea
+    read_at: "2026-12-02T16:34Z"
+    target: 1
+    application_budget: 1
+    application_count: 1
+cloud_namespaces:
+  # The cloud reading is taken from the 16:20Z reading in the one-runtime report. That report
+  # was not on the lab host that ran this lane, and a lane cannot read the cloud clusters, so
+  # no count is recorded rather than a guessed one. A later change replaces the reason with
+  # `read_at`, `application_budget` and `target`.
+  - namespace: sha256:80f8365e57866aeeb6df9092b54867b58d65690f4c181c2930a86c7e1a0f814a
+    unread_reason: the 16:20Z reading is not on this host and cloud reads are not available to lanes

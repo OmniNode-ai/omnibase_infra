@@ -1,0 +1,216 @@
+schema_version: 1.0.0
+ticket_id: OMN-26703
+title: The dev deploy agent builds every runtime merge within an hour, because the guarded probe windows cannot defer a merge past a declared cap
+summary: >-
+  The idle converge refused probe_window for the whole length of the chained C15 and C16 exclusions even for a lane past its lag bound, so omnimarket 8a5a95e5 (merged 11:49Z on 2026-11-26) waited until 13:00Z. A routing-table flag, max_probe_deferral_minutes (45 on both dev instances), is the age past which a lane behind the dev head converges between the windows. Every other refusal still holds, and an instance with no flag is unchanged.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26703-probe-deferral-cap
+    statement: A runtime merge is never deferred by the probe windows for longer than a declared cap, read from the routing table.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a runtime merge older than the declared maximum deferral age (a setting, default 45 minutes) is built between probe windows instead of deferred again -- falsifier: a unit test replays the 2026-11-26 decision rows (8a5a95e5 deferred:probe_window at 11:49:56Z with chained windows) and asserts a build decision before 12:49Z"
+      - id: AC2
+        statement: "AC2: the cap is read from settings, never hard-coded -- falsifier: grep for a literal 45 or 2700 in the deploy agent decision code prints nothing"
+      - id: AC3
+        statement: "AC3: one dev merge after the change reaches a running dev build within 60 minutes -- falsifier: the deploy agent job record and the running image revision show the merge built within 60 minutes of its merge time"
+evidence_requirements:
+  - kind: tests
+    description: The replay of the 2026-11-26 deferral and the existing idle converge suites.
+    command: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_probe_deferral_cap_omn26703.py scripts/deploy-agent/tests/unit/test_dev_lane_lag_bound_omn21146.py scripts/deploy-agent/tests/unit/test_idle_converge_omn19509.py -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26703-ac1-replay
+    description: >-
+      The replay of omnimarket 8a5a95e5 seen behind at 11:49:56Z against the committed probe schedule: with the cap read from the routing table the first converge is before 12:49Z, inside the cap the window still refuses, a job in flight still refuses past it, and an instance with no cap is unchanged.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_probe_deferral_cap_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac2-no-literal
+    description: The decision code and the flag model hold no literal 45 or 2700; the value is in config/deploy_lane_routing.yaml.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_probe_deferral_cap_omn26703.py -k cap_is_read_from_settings -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-routing-flag
+    description: The default instance declares the cap in the committed routing table.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: command
+        check_value: grep -c max_probe_deferral_minutes config/deploy_lane_routing.yaml
+        cwd: .
+  - id: dod-omn26703-ac3-sibling-build-ref
+    description: >-
+      The overdue build request for a sibling-repository merge (omnimarket) carries a commit of the agent's own omnibase_infra clone as git_ref, never the sibling's sha, so the agent's git reset no longer fails with "Could not parse object" (jobs 7b4c04d5, 865206bc, 8b502715 on 2026-11-26).
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_merge_build_every_runtime_repo_omn26316.py -k one_build_request -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-sibling-build-ref-real-git
+    description: The sibling build request's git_ref resolves in the agent's own real git clone.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_merge_build_sibling_build_ref_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-build-health-event
+    description: >-
+      Each dev container start publishes one dev_build_health event once its health settles: seconds from container start to first passing health check, whether that is within the declared 300 second limit, whether the running image revision went back to an older build than the previous one (read from git), and the start of the 24 hour no-rollback clock. A known good (14 s, forward) passes and a known bad (6 min, and a build on an ancestor of the previous one) fails, driven through the agent tick with a fake docker.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_health_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ci-summary-rerun-carry
+    description: >-
+      CI Summary on a rerun-failed attempt counts a gate that passed in an earlier attempt as present, so a merge is not held by a gate poll that waits for rows the rerun never wrote (omnibase_infra#6351, run 46027655660 attempt 2). A known good (earlier-attempt successes plus the in-progress summary row) reaches SUCCESS; a known bad (an earlier-attempt failure with no replacement) stays PENDING and a current-attempt failure reaches FAILURE.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ci_summary_gate.py -k omn26703 -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-deploy-build-health-on-dev
+    description: 'Deploy probe: the dev branch of omnibase_infra carries the handler that builds the dev_build_health event; read from GitHub at ref dev, so it exits non-zero until the change has merged and zero after. Scoped to the local Done gate with no criterion bound: the hosted gate runs this at a pull request head, where dev cannot yet carry the change, and the deploy gate reads the probe from the contract regardless of scope.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: |-
+          gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/dev_build_health/handler_dev_build_health.py?ref=dev" --jq .content | base64 -d | grep -q 'class HandlerDevBuildHealth'
+        cwd: .
+  - id: dod-omn26703-ac1-window-not-spent
+    description: >-
+      A request the dedup or the lineage fence refuses or supersedes no longer asks the dev recreate window, which the first admitted ask spends. Known good: a duplicate then a real build request in one window, the real build is accepted. Known bad (the base consumer): the duplicate spends the window and the real build reads window_spent and is deferred an hour, as the 14:00Z and 15:00Z windows on 2026-11-27 were.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_window_not_spent_by_fenced_command_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-health-reader-stray
+    description: >-
+      The dev container reader lists only the compose-managed container of the service (label oneoff=False), so an exited probe container that copies the project and service labels (q-tkt26709-cloud-health on the dev host) no longer makes the reader return no reading and publish no dev_build_health event. Known good: the stray plus the real container read as the real one, healthy. Known bad: two compose-managed containers of one service still read as none. A full five-result Docker health log whose oldest result passes names no first pass (health time unread, never a late wrong one); a young log and a full log that opens with a failure still name it.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_container_reading_stray_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-health-reader-integration-proof
+    description: The dev container reader, run through the real subprocess path against a docker executable on PATH that applies label filters, reads the compose-managed container and ignores the stray one. Only the local Done gate runs it, so it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_container_reader_real_subprocess_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-merged-pin-released
+    description: >-
+      A code-ref pin whose pull request has landed on the tracking ref is released at the next self-update, so the dev deploy agent returns to dev head instead of staying on the merged branch until the pin expires (pin of omnibase_infra#6393 held the omni-201 agent off the merged observer fix of #6406). Known good: a pin whose pull request landed as a squash subject ending (#PR), or whose head is contained in the tracking ref, is released and the clone returns to dev. Known bad: a pin whose pull request has not landed stays and the clone stays on the pinned branch.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_omn23039.py -k Merged -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac1-overdue-net-builds-now
+    description: >-
+      The overdue net fires for omnibase_infra merges and its build is not held to the hourly window. The deploy agent builds from a detached worktree where @{upstream} names nothing, so the dev head read as unread and omnimarket#6896 (merged 01:26Z 2026-12-02) was deferred; the reads now use origin/dev. The overdue requester is a pinned-fix prefix of the dev recreate policy. Known good: a detached worktree reads its head and merge, and the declared policy admits agent/overdue-dev-merge-build at 02:34Z. Known bad: the base policy holds the same ask window_missed.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_overdue_net_reads_origin_dev_on_detached_worktree_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac1-detached-integration-proof
+    description: The overdue net's dev head and merge reads, run through real git subprocesses against a clone whose worktree is detached, read origin/dev.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_detached_worktree_dev_head_real_git_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac1-coalesce-needs-a-carrying-build
+    description: >-
+      A build pinned to an older sha no longer holds a later merge's request for the coalesce window. The dev deploy agent on the dev lab host logged waiting=3 requests=0 at 05:58Z and 06:03Z for omnibase_infra f63e12f35 (merged 04:44:38Z, due 05:44:38Z) because its own 05:05:11Z build, pinned to 39805f8a6 which does not contain f63e12f35, read as the hourly build and answered WAIT coalesced until 06:05:11Z. Known good (replayed from the recorded job rows): at 05:58:27Z and 06:03:31Z the decision is REQUEST overdue_no_build; a build pinned to a descendant still satisfies the merge and a dev-head build of unread lineage still coalesces. Known bad (the base handler): the same rows read WAIT coalesced.
+    source: manual
+    binds_ac:
+      - AC1
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_merge_build_coalesce_pinned_older_omn26703.py tests/unit/handlers/test_dev_merge_build_coalesce_omn26316.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac1-coalesce-real-git-lineage
+    description: >-
+      On a real git clone, the reader's carrying-sha read gives no carrying sha for a build pinned before the merge and the descendant for a later build, and the handler then answers REQUEST overdue_no_build for the older build and SATISFIED built_by_job for the descendant.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_merge_build_coalesce_real_git_lineage_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-released-build-recreate-policy
+    description: >-
+      An overdue or cap-released dev build asks the dev recreate window as a released requester and builds now, at most one recreate per window length. The deploy agent decided deferred:probe_window for omnimarket a58276b7 at 02:51:40Z on 2026-12-03 and moved its earliest start from 02:56Z to 04:34Z. Known good: at 02:34Z the declared policy recreates agent/idle-converge-released and agent/overdue-dev-merge-build, holds them window_spent for 20 minutes after a recreate, and recreates them once a full window has passed. Known bad (the base policy): the same asks are held window_missed to the next hour.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_released_build_recreate_policy_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_probe_deferral_cap_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_released_build_declared_policy_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac1-early-recreate-gap
+    description: >-
+      A released dev build (overdue net, lag-bound or probe-cap converge) is held the declared released gap after the last recreate, 1800 seconds from runtime_policy.contract.yaml (operator RULING 2026-11-17T23:39:55Z: one batched dev restart per 30 minutes), not a whole 3600 second window. Replayed from the recorded rows (merge 02:13Z, queued 04:00:45Z on 2026-12-07): with the last recreate at 02:05Z the ask at 02:35Z recreates before the merge is 45 minutes old, the ask at 02:34Z is held until 02:35Z, a two-hour minute-by-minute run admits two recreates an hour, the ordinary converge is still held to the hour, and the audit of the one-recreate rule accepts a released second start 30 minutes after the first and names one inside the gap or by another requester.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_early_recreate_released_gap_omn26703.py tests/unit/handlers/test_released_build_recreate_policy_omn26703.py tests/unit/handlers/test_recreate_audit_omn25912.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-deferral-row-names-time
+    description: >-
+      A dev build the recreate window or load gate defers writes a build-decision row whose earliest_start is the recreate decision's next_recreate_at (unknown for a load-gate hold), plus oldest_unbuilt_merge_age_s read from git, verdict=NOT_WORKING with cause=deploy_gate-held-until-<time> once the oldest merge the running build lacks is older than build_decision_max_unbuilt_merge_age_seconds (3600) and WORKING under it; crossing the hour writes a second row. A known good (37 minutes, WORKING) passes and a known bad (merge 02:13Z, row at 04:00:45Z, 6465 seconds, NOT_WORKING) fails.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_deferral_row_names_time_omn26703.py scripts/deploy-agent/tests/unit/test_dev_merge_build_decision_trigger_row_omn26431.py -q -n 0 -p no:cacheprovider
+        cwd: .

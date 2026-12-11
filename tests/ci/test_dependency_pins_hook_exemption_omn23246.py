@@ -22,9 +22,9 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 HELD_BACK_REV_PREFIX = "1c9566e2c249"
-EXEMPTION_TAG = "dev-20261118030813-4f0a188ab62c"
-# Cut time of omnibase_core#2333 (dev-20261118030813-4f0a188ab62c): the exemption to 2026-11-24.
-EXTENDED_EXEMPTION_CUT_UTC = "20261118030813"
+EXEMPTION_TAG = "dev-20261205044737-0b3968d9b784"
+# Cut time of omnibase_core#2423 (dev-20261205044737-0b3968d9b784): the exemption to 2026-12-15.
+EXTENDED_EXEMPTION_CUT_UTC = "20261205044737"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -83,3 +83,25 @@ def test_held_back_hook_rev_is_the_ruled_one_and_alone() -> None:
     assert rev.startswith(HELD_BACK_REV_PREFIX)
     assert FULL_SHA.fullmatch(rev)
     assert hooks == ["check-public-runner-placement"]
+
+
+def test_every_other_core_hook_rev_names_the_core_tag_the_package_pin_names() -> None:
+    """Only the held-back hook is off the pinned tag; the rest follow uv.lock's core pin."""
+    config = yaml.safe_load(
+        (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    )
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(
+        r'omnibase-core = \{ git = "[^"]+", tag = "([^"]+)" \}', pyproject
+    )
+    assert match is not None
+    core_tag = match.group(1)
+    revs = {
+        str(entry["rev"])
+        for entry in config["repos"]
+        if str(entry["repo"]).endswith("/omnibase_core")
+        and not any(
+            hook["id"] == "check-public-runner-placement" for hook in entry["hooks"]
+        )
+    }
+    assert revs == {core_tag}

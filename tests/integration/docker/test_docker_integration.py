@@ -1104,6 +1104,9 @@ _SECRET_RESOLVER_CONFIG_PATH = "/app/data/delegation/secret_resolver.yaml"
 COMPOSE_CONFIG_RENDER_ENV: dict[str, str] = {
     # OMN-20932: lane overlays are private; the mount refuses without this.
     "ONEX_LANE_OVERLAY_DIR": "/nonexistent/onex-lane-overlays",
+    # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
+    "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
+    "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
     "POSTGRES_PASSWORD": "test",
     "VALKEY_PASSWORD": "test",
     "INFISICAL_ENCRYPTION_KEY": "0" * 64,
@@ -1192,7 +1195,7 @@ COMPOSE_CONFIG_RENDER_ENV: dict[str, str] = {
     "DEV_RUNTIME_MAIN_BOOT_PRIORITY_CONTRACTS": "node_delegation_orchestrator",
     "DEV_RUNTIME_MAIN_CAPABILITIES": "market.skill-proof,workflow.orchestration,runtime.main",
     "DEV_RUNTIME_MAIN_MAX_CONCURRENT_CONTRACT_ATTACH": "4",
-    "DEV_RUNTIME_MAIN_MEMORY": "3072M",
+    "DEV_RUNTIME_MAIN_MEMORY": "6144M",
     "DEV_RUNTIME_MAIN_READY_BOUND_SECONDS": "600",
     "DEV_RUNTIME_MAIN_PORT": "8085",
     "DEV_RUNTIME_MAIN_PUBLISH_INTROSPECTION": "true",

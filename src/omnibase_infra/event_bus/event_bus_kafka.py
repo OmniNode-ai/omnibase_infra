@@ -314,6 +314,9 @@ from omnibase_infra.models.event_bus.model_kafka_ungrouped_reader import (
 from omnibase_infra.models.event_bus.model_live_dispatch_settler import (
     ModelLiveDispatchSettler,
 )
+from omnibase_infra.models.event_bus.model_orphan_group_departure import (
+    ModelOrphanGroupDeparture,
+)
 from omnibase_infra.models.event_bus.model_orphaned_dispatch import (
     ModelOrphanedDispatch,
 )
@@ -643,6 +646,7 @@ class EventBusKafka(
             asyncio.Future[None], ModelOrphanedDispatch
         ] = OrderedDict()
         self._dispatch_deadline_expiries = 0
+        self._group_departure = ModelOrphanGroupDeparture()
 
         # Subscriber registry: topic -> list of (group_id, subscription_id, callback) tuples
         self._subscribers: dict[
@@ -2129,7 +2133,7 @@ class EventBusKafka(
         # the lock) guards against duplicate starts across concurrent callers.
         if need_consumer_start:
             try:
-                await self._start_consumer_for_topic_unlocked(
+                await self._start_consumer_with_retry(
                     topic,
                     effective_group_id,
                     auto_offset_reset_override=auto_offset_reset,
@@ -3114,16 +3118,16 @@ class EventBusKafka(
 
         The callback's own exception, if it raises in time, propagates
         unchanged into the caller's existing arms. If it has not returned by
-        ``effective_dispatch_deadline_seconds`` it is ABANDONED, not cancelled,
+        ``effective_dispatch_deadline_seconds`` its task is CANCELLED (OMN-27109)
         and :class:`DispatchDeadlineExceededError` is raised in its place.
 
-        Why not cancel. Projection handlers run their blocking work through
-        ``asyncio.to_thread``. Cancelling the awaiting task frees the task and
-        leaves the thread running, and it also releases the projection gate
-        slot the thread still occupies, so the process would lose count of
-        exactly the resource that is leaking. Leaving the task running keeps
-        it observable: it is counted in ``dispatch_deadline_status`` until the
-        handler really returns.
+        A task that is still suspended after the cancel (it swallowed the
+        ``CancelledError``) is counted in ``dispatch_deadline_status`` until it
+        really returns. When those reach ``consumer_dispatch_orphan_limit`` the
+        bus stops its consumers (``_leave_consumer_groups``), so the group
+        rebalances to a healthy member instead of this one holding the
+        partition. A to_thread worker cannot be killed by the cancel; it ends
+        when its function returns.
 
         ``on_slow_dispatch`` is called once, if the dispatch is still running
         after ``consumer_dispatch_withhold_after_seconds``. The serial loop
@@ -3175,6 +3179,7 @@ class EventBusKafka(
             dispatch.result()
             return
 
+        dispatch.cancel()
         self._adopt_orphaned_dispatch(
             dispatch,
             ModelOrphanedDispatch(
@@ -3209,15 +3214,7 @@ class EventBusKafka(
         dispatch.add_done_callback(self._on_orphaned_dispatch_settled)
 
         now = asyncio.get_running_loop().time()
-        suspended_at = "unknown"
-        if isinstance(dispatch, asyncio.Task):
-            frames = dispatch.get_stack()
-            if frames:
-                innermost = frames[-1]
-                suspended_at = (
-                    f"{innermost.f_code.co_filename}:{innermost.f_lineno} "
-                    f"in {innermost.f_code.co_name}"
-                )
+        suspended_at = ModelOrphanedDispatch.suspended_at(dispatch)
         orphaned = len(self._orphaned_dispatches)
         limit = self._config.consumer_dispatch_orphan_limit
         logger.error(
@@ -3245,6 +3242,9 @@ class EventBusKafka(
                 "orphan_limit": limit,
                 "suspended_at": suspended_at,
             },
+        )
+        self._group_departure.start(
+            self._group_consumers, self._stop_consumer_for_topic, orphaned, limit
         )
 
     def _on_orphaned_dispatch_settled(self, dispatch: asyncio.Future[None]) -> None:
@@ -5040,6 +5040,25 @@ class EventBusKafka(
         if DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS > 0:
             await asyncio.sleep(DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS)
 
+    async def _start_consumer_with_retry(
+        self, topic: str, group_id: str, **kw: str | None
+    ) -> None:
+        """Start one consumer, retrying a transient failure; raise the last (OMN-24562)."""
+        retries = self._config.consumer_start_max_retries
+        for attempt in range(retries + 1):
+            if attempt:  # every failure path discards the pending reservation
+                self._pending_consumer_keys.add((topic, group_id))
+            try:
+                await self._start_consumer_for_topic_unlocked(topic, group_id, **kw)
+                return
+            except (
+                InfraConnectionError,
+                InfraTimeoutError,
+                InfraUnavailableError,
+            ):
+                if attempt >= retries:
+                    raise
+
     async def start_consuming(self) -> None:
         """Start the consumer loop.
 
@@ -5080,42 +5099,19 @@ class EventBusKafka(
         # consumer_start_max_retries times before letting it fail the boot.
         if topics_to_start:
             semaphore = asyncio.Semaphore(self._config.consumer_start_concurrency)
-            max_retries = self._config.consumer_start_max_retries
 
-            async def _start_bounded(topic: str, group_id: str) -> Exception | None:
+            async def _start_bounded(topic: str, group_id: str) -> None:
                 async with semaphore:
-                    last_error: Exception | None = None
-                    for attempt in range(max_retries + 1):
-                        try:
-                            await self._start_consumer_for_topic_unlocked(
-                                topic, group_id
-                            )
-                            return None
-                        except (
-                            InfraConnectionError,
-                            InfraTimeoutError,
-                            InfraUnavailableError,
-                        ) as exc:
-                            last_error = exc
-                            if attempt >= max_retries:
-                                break
-                            # Every failure path discards the pending-key
-                            # reservation; re-reserve it before retrying so the
-                            # next attempt is not treated as a duplicate.
-                            self._pending_consumer_keys.add((topic, group_id))
-                            # Yield so other in-flight starts make progress and
-                            # the coordinator settles before we retry.
-                            await asyncio.sleep(0)
-                    return last_error
+                    await self._start_consumer_with_retry(topic, group_id)
 
             results = await asyncio.gather(
                 *[
                     _start_bounded(topic, group_id)
                     for topic, group_id in topics_to_start
-                ]
+                ],
+                return_exceptions=True,
             )
-            errors = [r for r in results if isinstance(r, Exception)]
-            if errors:
+            if errors := [r for r in results if isinstance(r, BaseException)]:
                 raise errors[0]
 
         # Block until shutdown

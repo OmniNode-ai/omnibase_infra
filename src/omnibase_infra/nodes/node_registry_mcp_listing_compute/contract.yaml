@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: "node_registry_mcp_listing_compute"
+contract_name: "node_registry_mcp_listing_compute"
+node_name: "node_registry_mcp_listing_compute"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_type: "COMPUTE_GENERIC"
+runtime_profiles: [main]
+descriptor:
+  node_archetype: compute
+description: >
+  Decides whether one registry row is listed as an MCP tool source. A row is listed only when it is ACTIVE, not withdrawn, mcp-enabled, stamped with its announcer's committed generation and a member of that generation's sealed roster; a row with no generation stamp is listed only while its announcer has no committed generation (OMN-26842).
+
+input_model:
+  name: "ModelRegistryMcpListingRequest"
+  module: "omnibase_infra.models.registration.model_registry_mcp_listing_request"
+  description: "One row view and its announcer's committed generation and sealed roster."
+output_model:
+  name: "ModelRegistryMcpListingResult"
+  module: "omnibase_infra.models.registration.model_registry_mcp_listing_result"
+  description: "Whether the row is listed and the clause that decided it."
+capabilities:
+  - name: "registry.mcp.listing.decide"
+    description: "Apply the committed-generation listing predicate to one registry row"
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - operation: "registry.mcp.listing.decide"
+      handler:
+        name: "HandlerRegistryMcpListing"
+        module: "omnibase_infra.handlers.registry_mcp_listing.handler_registry_mcp_listing"
+      description: "Decide whether one row is listed"
+      supported_operations:
+        - "registry.mcp.listing.decide"
+      input_model:
+        name: "ModelRegistryMcpListingRequest"
+        module: "omnibase_infra.models.registration.model_registry_mcp_listing_request"
+        description: "Row view and announcer record."
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+  error_types:
+    - name: "ValueError"
+      description: "the request does not validate"
+      recoverable: false
+health_check:
+  enabled: true
+  endpoint: "/health"
+  interval_seconds: 60
+  checks:
+    - name: "registry_mcp_listing_handler_loaded"
+      type: "handler"
+      critical: true
+metadata:
+  description: "Committed-generation listing predicate for registry MCP rows (OMN-26842)"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-12-04"
+  tags:
+    - compute
+    - registry
+    - mcp
+  related_tickets:
+    - "OMN-26842"

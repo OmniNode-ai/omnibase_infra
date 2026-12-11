@@ -1,0 +1,156 @@
+# OMN-26896 (parent OMN-25496): the dev-ledger member, a standalone runtime on the
+# dev host that answers every work-ledger read and keeps the ledger tables while
+# the dev runtime rolls, fails to boot or is down.
+#
+# WHY. Every ledger read in the lab (the push guard's ruling re-read, lane briefs,
+# lab-fill placement, landing holds, the PR watcher's handoff reads) is a request
+# on onex.cmd.omnimarket.work-ledger-query-requested.v1, and until this file the
+# only answerer was work_ledger_query_effect inside the dev runtime container.
+# On 2026-12-04 a dev roll that failed to boot refused 29 lab pushes (reader exit
+# 69), and a roll that succeeded refused five more while the runtime rejoined its
+# groups. Operator ruling 2026-11-17T19:41:10Z: nobody depends on dev.
+#
+# WHAT THIS IS. The ONEX runtime kernel booted under the main role over a manifest
+# of exactly two contracts (`ONEX_RUNTIME_NODE_SELECTION`), the mechanism the
+# claude hook-events carrier and the dev-member standby already use:
+#
+#   work_ledger_query_effect  command onex.cmd.omnimarket.work-ledger-query-requested.v1
+#                             (every ledger read, answered from omninode_internal)
+#   projection_work_ledger    the 22 typed ledger row topics into work_ledger_rows,
+#                             work_ledger_state and work_ledger_latest
+#
+# PINNED, NOT ROLLED. The image is a required value with no default, read from
+# docker/dev-ledger-member.pin.env. It names a runtime image that already booted
+# healthy on dev (a dev boot guard `onex-boot-good-...` tag, so the omnimarket
+# release and omnibase_infra revision inside it are recorded in the image labels
+# and /app/build-provenance.json). The contracts are the ones baked into that
+# image: no source tree and no contracts directory is mounted, so nothing the
+# dev deploy agent pulls or builds reaches this process. The deploy agent's roll
+# recreates only the services of its own compose project (`omnibase-infra`);
+# this file is its own project (`dev-ledger-member`). The image changes only by a
+# promotion: a pull request that edits the pin file, moving the old value to
+# LEDGER_MEMBER_ROLLBACK_IMAGE, then the bring-up command below run from that
+# merged ref.
+#
+# SAME CONSUMER GROUPS, SO A MEMBER, NOT A SECOND OWNER. `KAFKA_INSTANCE_ID` is
+# `runtime-main`, the dev runtime's value, so both nodes join the dev runtime's
+# groups (`local.omnimarket.<contract>.consume.<version>.__i.runtime-main.__t.<topic>`)
+# and keep their committed offsets. The dev runtime keeps both contracts in its
+# boot set, so it stays the second member of every group and answers whenever
+# this member is down. Every group here is on a one-partition topic, so one member
+# answers at a time; the projection's writes are keyed on the row's content hash
+# and guarded on (at, row_id), so a hand-over replays nothing twice.
+#
+# WHO HOLDS THE PARTITION. The groups use the roundrobin assignor, which hands
+# partition 0 to the member whose member id sorts first. A member id begins with
+# the static group instance id, `<group>.<hostname>`. The dev runtime's hostname
+# is its container id (twelve hex characters, new on every roll); this member's
+# hostname starts with `0-`, and `-` sorts before every hex digit, so whenever
+# both are present this member holds the partition and a dev roll moves nothing.
+# Read it with `rpk group describe <group>`: the INSTANCE-ID column ends in this
+# member's hostname.
+#
+# NO OVERLAY ROOT, SO NO HOT-LOAD LISTENER. Neither contract has a node overlay,
+# and a lane's runtime_contract_hotload row (read from ONEX_SKILL_OVERLAY_ROOTS)
+# would start the node-registration listener and materialise other contracts in
+# this process. The file names no overlay root and mounts no overlay.
+#
+# NOT THE DEV LANE. The member joins no compose network of the dev lane and has
+# no depends_on edge into it. It reaches the dev broker on its external listener
+# and the application database on its published port, both from the dev host's
+# env file. It publishes its health port on the loopback address only. The
+# scheduler is off: neither contract is a scheduled tick here.
+#
+# CREDENTIALS. This file carries no secret value and no host address. They come
+# from the dev host's own env file (`~/.omnibase/.env`, mode 600), the file the
+# dev lane already reads: DEV_KAFKA_SASL_USERNAME and DEV_KAFKA_SASL_PASSWORD (the
+# dev lane's broker principal, which holds the two nodes' topic and group ACLs),
+# OMNINODE_RUNTIME_PASSWORD (the non-BYPASSRLS omninode_runtime database
+# principal, OMN-16843), POSTGRES_HOST and POSTGRES_PORT (the application
+# database's published address), KAFKA_BOOTSTRAP_SERVERS and
+# KAFKA_BROKER_ALLOWLIST (the dev broker's external listener).
+#
+# BRING-UP, PROMOTION (the dev host, from a checkout of the ref that carries the
+# pin to run). A later env file wins: the runtime policy file comes after the
+# host env file so its ONEX_ACTIVE_RUNTIME_PACKAGES is the one the dev runtime
+# runs with, and the pin file comes last:
+#
+#   ONEX_RUNTIME_LANE=<the lane docker/docker-compose.dev-lane.yml declares> \
+#   docker compose -p dev-ledger-member \
+#     --env-file ~/.omnibase/.env \
+#     --env-file docker/runtime-policy.env \
+#     --env-file docker/dev-ledger-member.pin.env \
+#     -f docker/docker-compose.dev-ledger-member.yml up -d
+#
+# ROLLBACK. Either run the same command with the rollback image on the command
+# line, which compose prefers over every env file:
+#
+#   LEDGER_MEMBER_RUNTIME_IMAGE=<LEDGER_MEMBER_ROLLBACK_IMAGE from the pin file> \
+#   ONEX_RUNTIME_LANE=... docker compose -p dev-ledger-member ... up -d
+#
+# or stop the member (`docker compose -p dev-ledger-member ... down`): the dev
+# runtime is still a member of every group and takes the partitions back once
+# the broker's session timeout (45 s) expires.
+name: dev-ledger-member
+services:
+  omninode-runtime:
+    image: ${LEDGER_MEMBER_RUNTIME_IMAGE:?set LEDGER_MEMBER_RUNTIME_IMAGE from docker/dev-ledger-member.pin.env}
+    pull_policy: never
+    container_name: omninode-dev-ledger-member-runtime
+    # Sorts before every container-id hostname; see WHO HOLDS THE PARTITION.
+    hostname: 0-dev-ledger-member
+    restart: unless-stopped
+    stop_grace_period: 90s
+    ports:
+      - "127.0.0.1:${LEDGER_MEMBER_HEALTH_PORT:-48087}:8085"
+    environment:
+      RUNTIME_PROFILE: main
+      ONEX_RUNTIME_NODE_SELECTION: work_ledger_query_effect,projection_work_ledger
+      ONEX_RUNTIME_CAPABILITIES: work-ledger.query,projection.writer
+      ONEX_RUNTIME_LANE: ${ONEX_RUNTIME_LANE:?set ONEX_RUNTIME_LANE to the lane the dev runtime declares}
+      ONEX_RUNTIME_LANE_HEALTH_SPEAKER: "false"
+      ONEX_RUNTIME_SCHEDULER_ENABLED: "false"
+      OTEL_SERVICE_NAME: omninode-dev-ledger-member-runtime
+      # The dev runtime's instance discriminator: the two nodes' groups are shared.
+      KAFKA_INSTANCE_ID: runtime-main
+      # The kernel's own consumers stay off the dev runtime's groups.
+      ONEX_GROUP_ID: onex-runtime-dev-ledger-member
+      BUS_ID: local
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:?set KAFKA_BOOTSTRAP_SERVERS to the dev broker external listener}
+      KAFKA_BROKER_ALLOWLIST: ${KAFKA_BROKER_ALLOWLIST:?set KAFKA_BROKER_ALLOWLIST to the listener host prefix}
+      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SASL_MECHANISM: SCRAM-SHA-256
+      KAFKA_SASL_USERNAME: ${DEV_KAFKA_SASL_USERNAME:?DEV_KAFKA_SASL_USERNAME comes from the dev host env file}
+      KAFKA_SASL_PASSWORD: ${DEV_KAFKA_SASL_PASSWORD:?DEV_KAFKA_SASL_PASSWORD comes from the dev host env file}
+      KAFKA_MAX_POLL_INTERVAL_MS: "1800000"
+      # The binding both nodes resolve (database topology profile local,
+      # binding omninode_runtime_service).
+      ONEX_DATABASE_TOPOLOGY_PROFILE: local
+      OMNINODE_INTERNAL_DB_URL: "postgresql://omninode_runtime:${OMNINODE_RUNTIME_PASSWORD:?OMNINODE_RUNTIME_PASSWORD comes from the dev host env file}@${POSTGRES_HOST:?POSTGRES_HOST comes from the dev host env file}:${POSTGRES_PORT:?POSTGRES_PORT comes from the dev host env file}/omnidash_analytics"
+      ONEX_ACTIVE_RUNTIME_PACKAGES: ${ONEX_ACTIVE_RUNTIME_PACKAGES:?runtime policy contract must set ONEX_ACTIVE_RUNTIME_PACKAGES}
+      ONEX_CONTRACTS_DIR: /app/contracts
+      ONEX_RUNTIME_CONTRACTS_DIR: /app/contracts/runtime
+      ONEX_STATE_ROOT: /app/data/.onex_state
+      ONEX_STATE_DIR: /app/data/.onex_state
+      ONEX_WIRING_STRICT_MODE: "1"
+      ONEX_ENVIRONMENT: local
+      USE_EVENT_ROUTING: "true"
+    volumes:
+      - dev_ledger_member_runtime_data:/app/data
+      - dev_ledger_member_runtime_logs:/app/logs
+    tmpfs:
+      - /run/onex-runtime:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8085/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 600s
+    labels:
+      - "com.omninode.service=dev-ledger-member-runtime"
+      - "com.omninode.layer=runtime"
+      - "com.omninode.ticket=OMN-26896"
+      - "com.omninode.lane=dev-ledger-member"
+volumes:
+  dev_ledger_member_runtime_data:
+  dev_ledger_member_runtime_logs:

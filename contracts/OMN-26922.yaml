@@ -1,0 +1,76 @@
+schema_version: 1.0.0
+ticket_id: OMN-26922
+title: The dev lane's lab-pass receipt reads PASS again after each dev build
+summary: >-
+  The newest lab-pass receipt for the dev lane (run 47391845683, merge 8dc8cb919ab1, 2026-12-04T18:24:01Z) failed deployed_revision and lane_sync. deployed_revision was INDETERMINATE because the deploy agent had no job for the run's correlation id for 27 minutes (HTTP 404, the command not yet handed over), so the lane's budget never started. lane_sync failed on four findings that all named a neighbour lane that its own build was recreating, because the census ran with no --lane and read every lane on the daemon. This change scopes lane_sync to the receipt lane's own census lane, so a neighbour lane's refresh no longer fails the dev receipt and a deployed_revision INDETERMINATE alone stays a binding-only failure that a later converged run may answer for.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26922-cause-named
+    statement: The cause of the FAIL on deployed_revision and lane_sync is named from the failing run's own log.
+    acceptance:
+      - id: AC1
+        statement: >-
+          AC1: the cause of the FAIL on deployed_revision and lane_sync is named from evidence (a deploy-window race, a stale emitter, a wrong comparison) -- falsifier: the report names a cause no reading supports
+  - id: req-omn26922-healthy-build-passes
+    statement: A healthy dev build reads PASS on lane_sync whatever a neighbour lane is doing.
+    acceptance:
+      - id: AC2
+        statement: >-
+          AC2: after the fix, the lab-pass receipt for the dev lane reads PASS within one emitter period of a healthy dev build -- falsifier: a healthy dev build is followed by no PASS receipt within that period
+  - id: req-omn26922-real-failure-fails
+    statement: A real failure still produces FAIL.
+    acceptance:
+      - id: AC3
+        statement: >-
+          AC3: a real failure (dev running a revision that is not the newest build) still produces FAIL -- falsifier: a mismatched revision reads PASS
+evidence_requirements:
+  - kind: manual
+    description: The emitter wires the dev-scoped lane_sync reader.
+    command: grep -qF 'read_lane_sync=lane_sync_reader_for(args.lane)' scripts/ci/lab_pass_receipt.py
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26922-lane-sync-scoped
+    description: The focused regression replays run 47391845683's census shape. A neighbour lane's findings do not fail the dev receipt, the same census read daemon-wide still names them, and a finding on the dev lane still fails.
+    source: manual
+    binds_ac: [AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_lane_sync_scope_omn26922.py -q
+        cwd: .
+  - id: dod-omn26922-emitter-wired
+    description: The probe-lane command passes the receipt lane to the lane_sync reader and the wiring test asserts the census lane is dev.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_receipt_integration_probes_omn18866.py -q -k wiring
+        cwd: .
+  - id: dod-omn26922-mismatch-still-fails
+    description: A lane running a revision that does not contain the newest build still fails with lane_sync scoped, and the receipt is never answerable by a later run.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_scoped_receipt_omn26922.py -q -k mismatched_revision
+        cwd: .
+  - id: dod-omn26922-cause-named
+    description: The regression replays the failing run's four findings. The daemon-wide census names all four neighbour findings and the scoped census none. The run's own log shows deployed_revision INDETERMINATE with a deploy agent HTTP 404 for 27 minutes, and four lane_sync findings that all named a neighbour lane.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_scoped_receipt_omn26922.py -q -k four_neighbour
+        cwd: .
+  - id: dod-omn26922-deploy-window-retry
+    description: With lane_sync scoped, a deploy-window HTTP 404 INDETERMINATE alone is a binding-only failure that a later converged run may answer for; with the daemon-wide lane_sync it was poisoned by the neighbour's findings.
+    source: manual
+    binds_ac: [AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_scoped_receipt_omn26922.py -q -k 404_window_alone
+        cwd: .

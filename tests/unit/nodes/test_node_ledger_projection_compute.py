@@ -807,7 +807,7 @@ class TestContractValidation:
         with open(CONTRACT_PATH) as f:
             return yaml.safe_load(f)
 
-    def test_contract_has_all_28_dispatchable_topics(self, contract_data: dict) -> None:
+    def test_contract_has_all_26_dispatchable_topics(self, contract_data: dict) -> None:
         """Verify contract subscribes to every topic the runtime can deliver.
 
         7 platform topic suffixes + 12 of the business command/completion/DLQ
@@ -847,7 +847,9 @@ class TestContractValidation:
         # the recorded parents of a re-routed delegation's repeat routing
         # request. Absent here, every re-routed chain replayed red on
         # chain-canary link 5.
-        assert len(topics) == 28, f"Expected 28 topics, got {len(topics)}: {topics}"
+        # OMN-19998: 26 -- nightly-promotion and runtime-deployment-proof were
+        # retired; no repository publishes either.
+        assert len(topics) == 26, f"Expected 26 topics, got {len(topics)}: {topics}"
 
         # Verify expected topic suffixes/categories are covered
         expected_suffixes = [

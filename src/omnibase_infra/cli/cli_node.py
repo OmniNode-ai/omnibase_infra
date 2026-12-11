@@ -193,7 +193,7 @@ def run_node_by_name(
     omnibase_path: Path | None,
     allow_omnimarket_drift: bool,
 ) -> None:
-    """Run a packaged ONEX node on the local runtime, resolved by NAME.
+    """Run a packaged onex node on the local runtime, resolved by NAME.
 
     By default the packaged contract.yaml that ships with the node is used —
     no flags required for the common case. Use --contract to override.

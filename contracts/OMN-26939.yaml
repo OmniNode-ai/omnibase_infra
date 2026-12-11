@@ -1,0 +1,46 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26939"
+title: "Move the omnibase_infra dependency-pins job to the omnibase_core tag that carries the hook-rev exemption to 2026-12-15"
+summary: "The required check dependency-pins / Dependency Pins reads red on every omnibase_infra pull request because the exemption for omnibase_core hook rev 1c9566e2c249 expired after 2026-12-04. omnibase_core#2423 extended it to 2026-12-15 (OPERATOR-CONSENT 2026-12-05T03:48:00Z). The policy is read from the checkout named by the omnibase-core-ref input of the dependency-pins job in ci.yml. This change moves that one input to dev-20261205044737-0b3968d9b784, the dev-merge tag of omnibase_core#2423, and the test constants with it. No check, bound or required-check list changes."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn26939-infra-reads-extended-policy"
+    statement: "The dependency-pins job in ci.yml reads the omnibase_core policy from the dev-merge tag of omnibase_core#2423, and no check is widened or bypassed."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: the omnibase_core policy entry for rev 1c9566e2c249 expires 2026-12-15 and the omnibase_infra dependency-pins job reads that policy -- falsifier: the dependency-pins job on an omnibase_infra pull request still prints the expired-exemption failure"
+evidence_requirements:
+  - kind: "tests"
+    description: "The input names the tag of omnibase_core#2423 at the head; on the merge base it names the older one."
+    command: "grep -q 'omnibase-core-ref: dev-20261205044737-0b3968d9b784' .github/workflows/ci.yml"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn26939-ac1-ref-moved"
+    description: "AC1 hosted probe. The dependency-pins job names the tag of omnibase_core#2423; the command fails on the merge base, where the input names dev-20261125040409-050022962f2e."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "grep -q 'omnibase-core-ref: dev-20261205044737-0b3968d9b784' .github/workflows/ci.yml"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn26939-core-pin-within-release-bound"
+    description: "AC1 probe. The omnibase-core pin, lock, hook revs and the dependency-pins caller tag name dev-20261205212528-40f3db553682 (0.47.89.dev6), inside the policy's release bound; on the merge base the pin is 0.47.85, four releases behind 0.47.89, and the focused tests fail."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py tests/ci/test_dependency_pins_wired_omn22360.py tests/ci/test_dependency_pins_hook_exemption_omn23246.py -q"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn26939-runner-compose-image-rebound"
+    description: "AC1 deploy-scope probe. The runner compose file at the pushed head names the runner image identity v16-a3501920f0706141f671f333673c2505 regenerated for the new core pin; the command fails on the merge base, where it names v16-0dfe5962e1525d622f0eae1cc1f6061c."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c 'omninode-runner-hp051-omnibase-ci-runner:v16-a3501920f0706141f671f333673c2505'"
+        cwd: "."
+    binds_ac: ["AC1"]

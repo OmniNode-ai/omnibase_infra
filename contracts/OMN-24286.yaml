@@ -1,0 +1,41 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-24286"
+title: "omnibase_infra vendors the experiment arm results ENABLE ROW LEVEL SECURITY migration"
+summary: "omnibase_infra vendors omnimarket's node_projection_experiment_result 0003_enable_rls_experiment_arm_results.sql byte-identical, with its ledger row and migration class, so omnimarket's Sibling Release Compatibility Gate can pass after the pin bump. This change holds the infra vendoring half of the ticket only."
+delivers: ["AC2428601", "AC2428602"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-experiment-0003-vendored"
+    statement: "The 0003 ENABLE ROW LEVEL SECURITY migration of the experiment arm results node is vendored byte-identical, declared in the application migration ledger and classified."
+    acceptance:
+      - id: "AC2428601"
+        statement: "AC2428601: docker/migrations/forward/nodes/node_projection_experiment_result holds 0003_enable_rls_experiment_arm_results.sql with the ENABLE ROW LEVEL SECURITY statement and its own tenant_isolation policy -- falsifier: the focused tests in tests/integration/topology/test_experiment_results_grants_omn24323.py fail on dev, where the file is absent"
+      - id: "AC2428602"
+        statement: "AC2428602: the application migration manifest validator prints PASS with the 0003 ledger row -- falsifier: the validator reports an undeclared artifact when the ledger row is removed"
+evidence_requirements:
+  - kind: "tests"
+    description: "The vendored-migration tests pass at the head; on the merge base the 0003 file is absent."
+    command: "uv run --frozen pytest tests/integration/topology/test_experiment_results_grants_omn24323.py -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn24286-infra-ac1"
+    description: "Hosted probe. The four experiment result migrations are vendored and 0003 enables RLS with its own policy; the cases fail at the merge base."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/topology/test_experiment_results_grants_omn24323.py -k 'vendored or 0003' -q"
+        cwd: "."
+    binds_ac: ["AC2428601"]
+  - id: "dod-omn24286-infra-ac2"
+    description: "Hosted probe. The 0003 file has its ledger row with a matching sha256 and a migration class; absent at the merge base."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/topology/test_experiment_results_grants_omn24323.py -k ledger_and_classified -q"
+        cwd: "."
+    binds_ac: ["AC2428602"]

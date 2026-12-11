@@ -1,0 +1,35 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26890
+title: "omnibase_infra lock meets omnimarket's boto3 and cryptography floors so the hourly host reconcile passes"
+summary: >-
+  uv.lock held boto3 1.42.50 and cryptography 50.0.0, below omnimarket's floors boto3>=1.43.0 and cryptography>=50.0.1, so every host's dispatch venv sat below them and the hourly host reconcile exited 2 on h051 and h202. The lock now resolves boto3 and botocore 1.44.18, s3transfer 0.19.3 and cryptography 50.0.2, and a test fails when the lock carries a version below a floor.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26890-lock-floors
+    statement: >-
+      The lock never resolves boto3 or cryptography below the floors omnimarket declares.
+    acceptance:
+      - id: AC1
+        statement: >-
+          AC1: omnibase_infra's uv.lock resolves boto3 and cryptography at or above omnimarket's floors -- falsifier: a test that reads both lock files and compares the resolved versions with omnimarket's declared floors
+evidence_requirements:
+  - kind: tests
+    description: >-
+      The lock-floor test passes on the refreshed lock and fails on the lock at boto3 1.42.50.
+    command: uv run --frozen pytest tests/ci/test_lockfile_omnimarket_floors_omn26890.py -q -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26890-ac1-lock-floors
+    description: >-
+      The test reads uv.lock and compares boto3 and cryptography with omnimarket's floors; at the merge base, where the lock holds boto3 1.42.50 and cryptography 50.0.0, it fails.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lockfile_omnimarket_floors_omn26890.py -q -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]

@@ -1,0 +1,124 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# The lab stable pin record (OMN-27238), validated by ModelLabStablePin.
+#
+# FIRST PIN, verified: false. It records the image digests the dev lane host
+# (compose project omnibase-infra) was running at 2026-12-11T03:00Z, read with
+# docker inspect. No released digest set with a passing receipt existed, so
+# every build carries the receipt value `unreceipted` and rolls back to itself;
+# the schema refuses either on a verified pin. A governed bootstrap restore
+# replaces this record with a verified one before the dev lane is recreated.
+schema_version: "1.0.0"
+promoted_at: "2026-12-11T03:00:00Z"
+bootstrap: in-progress
+verified: false
+images:
+  - name: omninode-runtime
+    current:
+      digest: sha256:9857561b7517f057b63ee5b2824896788f19581fb593d6ef87ab12e85ca7cfa9
+      release: "633f3a32b0d097b09e3260d363bd16dbd140c197"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:9857561b7517f057b63ee5b2824896788f19581fb593d6ef87ab12e85ca7cfa9
+      release: "633f3a32b0d097b09e3260d363bd16dbd140c197"
+      receipt: unreceipted
+  - name: omnibase-infra-migration-gate
+    current:
+      digest: sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+      release: "postgres:16-alpine"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+      release: "postgres:16-alpine"
+      receipt: unreceipted
+  - name: omninode-cost-estimator-web
+    current:
+      digest: sha256:b839378fb7e98fa3e05b77f7324419bb580bd57eb3ac933680167dce1a69e1b4
+      release: "50cb2cc87c1f6c3423fc817d561624e79763264b"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:b839378fb7e98fa3e05b77f7324419bb580bd57eb3ac933680167dce1a69e1b4
+      release: "50cb2cc87c1f6c3423fc817d561624e79763264b"
+      receipt: unreceipted
+  - name: omnibase-infra-postgres
+    current:
+      digest: sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+      release: "postgres:16-alpine"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+      release: "postgres:16-alpine"
+      receipt: unreceipted
+  - name: omnibase-infra-redpanda
+    current:
+      digest: sha256:b53a3a981be7536c2b5240efa13d7284e760ed01911627f3533e628117e427e2
+      release: "redpandadata/redpanda:v25.2.14"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:b53a3a981be7536c2b5240efa13d7284e760ed01911627f3533e628117e427e2
+      release: "redpandadata/redpanda:v25.2.14"
+      receipt: unreceipted
+  - name: omnibase-infra-keycloak
+    current:
+      digest: sha256:6a7217a100bd3e5de4063a27a538ef999a3c5a88c4b4ec0ffc0a642aee7b2597
+      release: "quay.io/keycloak/keycloak:26.3.3"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:6a7217a100bd3e5de4063a27a538ef999a3c5a88c4b4ec0ffc0a642aee7b2597
+      release: "quay.io/keycloak/keycloak:26.3.3"
+      receipt: unreceipted
+  - name: omnibase-infra-settings-store-valkey
+    current:
+      digest: sha256:86d8804cfd5a637f120c950eb0069862ece5d9d00a80e30bb00a11adc9ebd2cd
+      release: "valkey/valkey:8.0-alpine"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:86d8804cfd5a637f120c950eb0069862ece5d9d00a80e30bb00a11adc9ebd2cd
+      release: "valkey/valkey:8.0-alpine"
+      receipt: unreceipted
+  - name: omnibase-infra-memgraph
+    current:
+      digest: sha256:95610db2ee250d814fc4d05c19f5325d7a2cd2a1f9ef4144682351aca3b3af28
+      release: "memgraph/memgraph:2.18.1"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:95610db2ee250d814fc4d05c19f5325d7a2cd2a1f9ef4144682351aca3b3af28
+      release: "memgraph/memgraph:2.18.1"
+      receipt: unreceipted
+  - name: omnibase-infra-valkey
+    current:
+      digest: sha256:86d8804cfd5a637f120c950eb0069862ece5d9d00a80e30bb00a11adc9ebd2cd
+      release: "valkey/valkey:8.0-alpine"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:86d8804cfd5a637f120c950eb0069862ece5d9d00a80e30bb00a11adc9ebd2cd
+      release: "valkey/valkey:8.0-alpine"
+      receipt: unreceipted
+  - name: omnibase-infra-autoheal
+    current:
+      digest: sha256:31f580ef0279eaced5b38d631b08c474d70d8403c1c2fdd6ddcf2e879d5f3f7c
+      release: "willfarrell/autoheal:1.2.0"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:31f580ef0279eaced5b38d631b08c474d70d8403c1c2fdd6ddcf2e879d5f3f7c
+      release: "willfarrell/autoheal:1.2.0"
+      receipt: unreceipted
+  - name: omnibase-infra-infisical
+    current:
+      digest: sha256:1cb068126b9c9ae4229825edfa737024bef089e6620c3f5ef4e429bf812f8ff0
+      release: "infisical/infisical:v0.146.0-postgres"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:1cb068126b9c9ae4229825edfa737024bef089e6620c3f5ef4e429bf812f8ff0
+      release: "infisical/infisical:v0.146.0-postgres"
+      receipt: unreceipted
+  - name: omnibase-infra-phoenix
+    current:
+      digest: sha256:159fae2b5020d1873929de16d42ed6af11c4176abb6c1876eac947bf5f6f8649
+      release: "arizephoenix/phoenix:13.11.0"
+      receipt: unreceipted
+    rollback_target:
+      digest: sha256:159fae2b5020d1873929de16d42ed6af11c4176abb6c1876eac947bf5f6f8649
+      release: "arizephoenix/phoenix:13.11.0"
+      receipt: unreceipted

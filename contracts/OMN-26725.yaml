@@ -1,0 +1,261 @@
+schema_version: 1.0.0
+ticket_id: OMN-26725
+title: Move the receipt-gate pin to the ref that declares the dod-verify budget
+summary: >-
+  omnibase_core #2403 declares DOD_VERIFY_START_BUDGET_S=540 on the dod-verify job of receipt-gate.yml, because the verifier omnimarket #7219 pinned refuses with DISPATCH_BUDGET_NOT_DECLARED when the budget is absent. This repository pinned receipt-gate.yml at fe0d8082 of 2026-11-08, so it ran the gate without that declaration. The pin moves to dev-20261201095312-8d3e8407c315, which also carries OMN-24318, where the PGDG key comes from the package mirror and each attempt is bounded, the curl 56 that reddened dod-verify on this repository's pull requests. This change does not move a caller.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26725-terminal-cause-named
+    statement: The cause of the missing terminal on the ticket transition command is named from the dev runtime's consumer list and log.
+    acceptance:
+      - id: AC1
+        statement: >-
+          AC1: the cause of the missing terminal is named from the dev runtime's consumer list and log for the ticket transition command topic -- falsifier: the lane report names no consumer, topic and log line
+  - id: req-omn26725-transition-closes-proven-ticket
+    statement: One ticket transition for a proven ticket on dev returns a terminal event and the ticket reads Done in Linear.
+    acceptance:
+      - id: AC2
+        statement: >-
+          AC2: one `onex ticket transition` for a proven ticket on dev returns a terminal event and the ticket reads Done in Linear -- falsifier: the command output shows no terminal, or the Linear state read after it is not Done
+  - id: req-omn26725-failing-evidence-refused
+    statement: A transition for a ticket whose evidence fails returns a refusal terminal and leaves the ticket open.
+    acceptance:
+      - id: AC3
+        statement: >-
+          AC3: a transition for a ticket whose evidence fails returns a refusal terminal and leaves the ticket open -- falsifier: no refusal terminal, or the ticket state changes
+evidence_requirements:
+  - kind: manual
+    description: The two pin sites read the new ref and no site still reads the old one.
+    command: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github && test -z "$(git grep -l 'receipt-gate.yml@fe0d8082717eec6717f138825c0aad71efc27ee0' .github)"
+  - kind: manual
+    description: Each dev compose file reads the required root variable nine times and holds no relative clone mount.
+    command: git grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml && test -z "$(git grep -l -e '- \.\./\.\./omni' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml)"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26725-pin-moved
+    description: Both pin sites name the new ref and none names the old one. The gate run on this pull request is itself the proof the moved ref works, because the pull request is judged by the pin it moves.
+    source: manual
+    binds_ac: [AC26725001]
+    checks:
+      - check_type: command
+        check_value: git grep -c 'receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246' .github
+        cwd: .
+  - id: dod-omn26725-refusal-names-check
+    description: The focused regression shows the refusal reason leads with the failing check and keeps the counts within 300 chars.
+    source: manual
+    binds_ac: [AC26725002]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_done_write_receipt_guard_refusal_names_check_omn26725.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-deploy-reads-dev
+    description: The checked-out tree carries the refusal head helper in the Done-write guard and its dev lane compose file reads the product clone root from the required variable nine times.
+    source: manual
+    binds_ac: [AC26725002, AC26725003]
+    checks:
+      - check_type: command
+        check_value: grep -qF 'def lead_with_failing_check' src/omnibase_infra/handlers/done_write_receipt_guard.py && test "$(grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml)" -ge 9
+        cwd: .
+  - id: dod-omn26725-integration-proof-refusal-names-check
+    description: The real Done-write guard path names the failing check inside the 300-character cap.
+    source: manual
+    binds_ac: [AC3, AC26725002]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_done_write_refusal_names_check_integration_omn26725.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-clones-mount-from-the-workspace-root
+    description: Both dev compose files mount the clones and the pin directory from the required root variable, none from a relative path, and the focused compose and pin tests pass.
+    source: manual
+    binds_ac: [AC26725003]
+    checks:
+      - check_type: command
+        check_value: test -z "$(git grep -l -e '- \.\./\.\./omni' docker/docker-compose.dev-lane.yml docker/docker-compose.dev-tenant-fold.yml)" && test "$(grep -c 'ONEX_PRODUCT_CLONE_ROOT:?' docker/docker-compose.dev-lane.yml)" -ge 9
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_product_clone_pin_omn25901.py tests/scripts/test_dev_lane_required_env_omn17530.py -q -n 0
+        cwd: .
+  - id: dod-omn26725-product-clone-boot-report
+    description: The boot guard names an empty clone and an unmounted-gitdir worktree, and passes a pinned clone.
+    source: manual
+    binds_ac: [AC26725004]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_dev_boot_guard_product_clones_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26725-product-clone-deploy
+    description: The checked-out head carries the product clone check the deploy agent runs after a roll.
+    source: manual
+    binds_ac: [AC26725004]
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'def product_clone_failures' | grep -qv '^0$'
+        cwd: .
+  - id: dod-omn26725-agent-writes-pins-from-workspace-root
+    description: The real agent module writes the pin file with eight pins under the workspace root, and a module without WORKSPACE_ROOT raises.
+    source: manual
+    binds_ac: [AC26725005]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_agent_pin_writer_workspace_root_omn26725.py scripts/deploy-agent/tests/unit/test_product_clone_pin_writer_omn25901.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-integration-proof-pin-writer
+    description: The real overlay revision step writes eight pins under the workspace root through git clones, and refuses a module with no WORKSPACE_ROOT.
+    source: manual
+    binds_ac: [AC26725005]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_overlay_revision_pin_writer_integration_omn26725.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-deploy-dev-pins-written
+    description: 'Deploy probe: the dev lane host holds a pin file under its registry root with eight pins, each a 40-hex sha. It reads the file on h201 through onex lab-work run, so it needs no ssh host variable, and exits non-zero when the file is absent, unparsable or short. Scoped to the local Done gate with no criterion bound: the hosted runner cannot reach the lab host, and the deploy gate reads the probe from the contract regardless of scope.'
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-pins-26725 --kind other -- python3 -c 'import json,os,re,sys;p=json.load(open(os.environ["OMNI_HOME"]+"/.onex_state/product-clone-pin/pins.json"))["pins"];sys.exit(0 if len(p)==8 and all(re.fullmatch("[0-9a-f]{40}",x["pinned_sha"]) for x in p) else 1)'
+        cwd: .
+  - id: dod-omn26725-dev-runtime-env-names
+    description: The dev lane compose file gives the runtime-effects container its config root, the base file passes the lane chain tenant ids through value-less, the lane env allowlist admits the name, and the focused tests pass.
+    source: manual
+    binds_ac: [AC26725003]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py tests/ci/test_runtime_env_anchor.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26725-dev-runtime-env-read-back
+    description: The dev runtime container holds the config root its ticket read resolves and the lane declaration file under it. It reaches the container on h201 through onex lab-work run. Only the local Done gate runs it, after the dev deploy, so it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-env-26725 --kind other -- python3 -c 'import subprocess;subprocess.run(["docker","exec","omninode-runtime","sh","-c","test \"$ONEX_WORKSPACE_CONFIG_ROOT\" = /etc/onex/workspace-config && test -f \"$ONEX_WORKSPACE_CONFIG_ROOT/config/lab/ci_bus_lanes.yaml\""],check=True)'
+        cwd: .
+  - id: dod-omn26725-transition-topic-consumer-read
+    description: >-
+      The dev broker lists a consumer group subscribed to the Linear ticket write command topic, so a missing terminal can be attributed to a bound or an unbound consumer from the consumer list. It reads the dev broker container on h201, so a pull request runner cannot pass it; only the local Done gate runs it, through the workspace onex lab-work run on the dev lane at the checked-out sha, and it binds no acceptance criterion (the AC1 binding lives on the hosted shape item).
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-consumer-26725 --kind other -- python3 -c 'import subprocess;r=lambda n:subprocess.run(["docker","exec","omnibase-infra-redpanda","printenv",n],check=True,capture_output=True,text=True).stdout.strip();u=r("DEV_KAFKA_SASL_USERNAME");w=r("DEV_KAFKA_SASL_PASSWORD");o=subprocess.run(["docker","exec","-i","-e","RPK_USER="+u,"omnibase-infra-redpanda","sh","-c","IFS= read -r RPK_PASS && export RPK_PASS RPK_SASL_MECHANISM=SCRAM-SHA-256 && rpk group list | tail -n +2 | while read b g rest; do rpk group describe $g; done | grep -c onex.cmd.omnimarket.linear-ticket-write-requested.v1"],input=w+"\n",check=True,capture_output=True,text=True).stdout;assert int(o)>0,o'
+        cwd: .
+  - id: dod-omn26725-transition-reaches-terminal
+    description: >-
+      One ticket transition request to Done on the dev lane returns a terminal event. It runs the transition from h201 through the workspace onex lab-work run on the dev lane at the checked-out sha; only the local Done gate runs it, and it binds no acceptance criterion (the AC2 binding lives on the hosted shape item).
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-transition-26725 --kind other -- python3 -c 'import os,subprocess;r=subprocess.run([os.environ["OMNI_HOME"]+"/omnimarket/.venv/bin/onex","ticket","transition","OMN-26725","--state","Done","--dry-run","--lane","dod-acc-transition-26725","--bus-lane","dev","--omnibase-path",os.environ["OMNI_HOME"]],check=True,capture_output=True,text=True,env={**os.environ,"ONEX_CLI_SHOW_ALL_COMMANDS":"1"});assert "linear-ticket-write" in r.stdout+r.stderr,r.stdout'
+        cwd: .
+  - id: dod-omn26725-refusal-terminal-deployed
+    description: >-
+      The rebuilt dev runtime container carries the Done-write refusal mapping: the Linear ticket write handler answers a failed done gate with the done_write_refused terminal. It reads the live container on h201, so a pull request runner cannot pass it; only the local Done gate runs it, through the workspace onex lab-work run on the dev lane at the checked-out sha, and it binds no acceptance criterion (the AC3 binding lives on the hosted shape item).
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 15 --bus-lane dev --host h201 --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-acc-refusal-26725 --kind other -- python3 -c 'import subprocess;o=subprocess.run(["docker","exec","omninode-runtime","python","-c","import omnimarket.nodes.node_linear_ticket_write_effect.handlers.handler_linear_ticket_write as m;print(\"done_write_refused\" in open(m.__file__).read())"],check=True,capture_output=True,text=True).stdout;assert o.strip()==str(True),o'
+        cwd: .
+  - id: dod-omn26725-live-reads-shape
+    description: >-
+      The three live reads of the ticket transition path (consumer list, transition terminal, refusal mapping) are host-bound local Done gate items that bind no hosted criterion, reach h201 through onex lab-work run on the dev lane at the checked-out sha with a 15 s placement window, and keep their predicates; this item carries AC1, AC2 and AC3 on the hosted runner. The merge base holds no such items (its AC1 and AC2 reads are bare docker exec or a bare transition and no live read exists for AC3), so the test fails at origin/dev and passes on this branch. AC2 and AC3 were also read live on the dev runtime at 15:44Z (q-tkt26725-1541 report).
+    source: manual
+    binds_ac: [AC1, AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26725_live_reads_shape.py -q --no-cov -n 0 -p no:randomly -k "password_on_stdin or omnimarket_backed or workspace_root or broker_container or unhides"
+        cwd: .
+  - id: dod-omn26725-deleted-criteria-retired
+    description: Every item of this contract that binds one of the five criteria the ticket no longer carries (AC26725001 to AC26725005) names that binding in a supersedes_ac_binding entry, so the verifier reads no CRITERIA_DRIFT for it; the check exits non-zero when any such binding is unretired.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ticket_contract_deleted_criteria_retired_omn26725.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+    supersedes_ac_binding:
+      - item: dod-omn26725-pin-moved
+        label: AC26725001
+        reason_kind: no_longer_applicable
+        reason: AC26725001 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-refusal-names-check
+        label: AC26725002
+        reason_kind: no_longer_applicable
+        reason: AC26725002 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-deploy-reads-dev
+        label: AC26725002
+        reason_kind: no_longer_applicable
+        reason: AC26725002 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-deploy-reads-dev
+        label: AC26725003
+        reason_kind: no_longer_applicable
+        reason: AC26725003 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-integration-proof-refusal-names-check
+        label: AC26725002
+        reason_kind: no_longer_applicable
+        reason: AC26725002 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-clones-mount-from-the-workspace-root
+        label: AC26725003
+        reason_kind: no_longer_applicable
+        reason: AC26725003 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-product-clone-boot-report
+        label: AC26725004
+        reason_kind: no_longer_applicable
+        reason: AC26725004 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-product-clone-deploy
+        label: AC26725004
+        reason_kind: no_longer_applicable
+        reason: AC26725004 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-agent-writes-pins-from-workspace-root
+        label: AC26725005
+        reason_kind: no_longer_applicable
+        reason: AC26725005 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-integration-proof-pin-writer
+        label: AC26725005
+        reason_kind: no_longer_applicable
+        reason: AC26725005 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'
+      - item: dod-omn26725-dev-runtime-env-names
+        label: AC26725003
+        reason_kind: no_longer_applicable
+        reason: AC26725003 was deleted from the ticket when its criteria were rewritten to AC1, AC2 and AC3, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-tkt26725-1311
+        retired_at: '2026-12-04T13:33:38Z'

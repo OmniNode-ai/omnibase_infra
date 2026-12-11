@@ -42,9 +42,10 @@ from tests.ci._compose_render_omn21099 import (
 pytestmark = [pytest.mark.unit]
 
 CONFIG_ROOT_PREFIX = "env ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config"
+CLI_SURFACE_PREFIX = "env ONEX_CLI_SHOW_ALL_COMMANDS=1 ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config"
 LEDGER_ENV = {
     "ONEX_LEDGER_BUS_READ_COMMAND": (
-        f"{CONFIG_ROOT_PREFIX} OMNIBASE_PATH=/app python -m omnibase_core.cli.cli_commands ledger query --bus-lane dev --stdin"
+        f"{CLI_SURFACE_PREFIX} OMNIBASE_PATH=/app python -m omnibase_core.cli.cli_commands ledger query --bus-lane dev --stdin"
     ),
     "ONEX_LEDGER_BUS_APPEND_COMMAND": (
         f"{CONFIG_ROOT_PREFIX} python -m omnimarket.work_ledger_bus.cli append "
@@ -115,15 +116,20 @@ def test_runtime_effects_mounts_lane_declaration_read_only() -> None:
     assert mounts[0].endswith(f":{LEDGER_MOUNT_TARGET}:ro")
 
 
-def test_the_config_root_is_not_a_container_wide_variable() -> None:
-    # The root rides inside the two commands; no other reader in the container sees it.
-    for filename, name in (
-        (DEV_LANE_OVERLAY, "runtime-effects"),
-        ("docker-compose.dev-tenant-fold.yml", "omninode-runtime"),
-    ):
-        env = _environment_of(_services(filename)[name])
-        assert "ONEX_WORKSPACE_CONFIG_ROOT" not in env
-        assert "OMNIBASE_PATH" not in env
+def test_the_config_root_is_a_container_wide_variable_only_where_the_mount_binds_it() -> (
+    None
+):
+    # OMN-26725: the closer's ticket read resolves config/lab under the root, so the dev
+    # runtime-effects container declares the fixed path its lane mount binds. OMN-25856:
+    # the folded main service declares the same path, since primary dev folds effects away.
+    effects = _environment_of(_services(DEV_LANE_OVERLAY)["runtime-effects"])
+    assert effects["ONEX_WORKSPACE_CONFIG_ROOT"] == "/etc/onex/workspace-config"
+    assert "OMNIBASE_PATH" not in effects
+    folded = _environment_of(
+        _services("docker-compose.dev-tenant-fold.yml")["omninode-runtime"]
+    )
+    assert folded["ONEX_WORKSPACE_CONFIG_ROOT"] == "/etc/onex/workspace-config"
+    assert "OMNIBASE_PATH" not in folded
 
 
 def test_no_other_dev_lane_service_gains_the_ledger_variables() -> None:
@@ -188,6 +194,7 @@ def _rendered_declaration_mount(stack: tuple[str, ...], name: str) -> dict[str, 
         {
             "ONEX_LANE_OVERLAY_DIR": "/srv/state/rendered-lane-overlays",
             "ONEX_LANE_DECLARATION_DIR": "/srv/workspace/config/lab",
+            "ONEX_PRODUCT_CLONE_ROOT": "/srv/workspace",
         },
     )
     volumes = services[name]["volumes"]

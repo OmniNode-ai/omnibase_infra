@@ -6,6 +6,18 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn23841-ac1-accepted-20261201t2145z:
+      - label: AC1
+        criterion_hash: 0a8eb487d757a9cc7c183bcf9e9ea0a6f2b147ef711302a89aa326082ae39c2e
+        proposed_by: lane=dod-closeout-bind-2026-12-01T2145Z-c1
+        accepted_by: lane=dod-closeout-accept-2026-12-01T2145Z-c1
+    dod-omn23841-ac3-accepted-20261201t2145z:
+      - label: AC3
+        criterion_hash: 241c2046828785923a999ca7c4a95874180075cf68f5264b5973f64d0bbba746
+        proposed_by: lane=dod-closeout-bind-2026-12-01T2145Z-c1
+        accepted_by: lane=dod-closeout-accept-2026-12-01T2145Z-c1
 requirements:
   - id: req-omn23841-core-cut-no-version-line
     statement: The core release cut computes its version from the newest release tag and writes no version line to the core project file.
@@ -57,5 +69,26 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/scripts/test_release_train_version_from_git_omn23841.py -q -n 0 -k "candidate_follows_the_newest_tag"
         cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC3
+  - id: dod-omn23841-ac1-accepted-20261201t2145z
+    description: 'AC1 accepted binding: the version-from-git module, seven tests; four fail with the merged fix (8c866eb20) reverted, where a dynamic-version tree is refused as version_unreadable.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: 'uv run pytest tests/scripts/test_release_train_version_from_git_omn23841.py -q --no-cov'
+        cwd: '${OMNI_HOME}/omnibase_infra'
+    binds_ac:
+      - AC1
+  - id: dod-omn23841-ac3-accepted-20261201t2145z
+    description: 'AC3 accepted binding: the newest omnibase-core version PyPI serves (0.47.83, cut 2026-12-01 from a core tree that declares its version dynamic since 2026-11-12) carries a release heading with that version in its published README, and the cut candidate follows the newest release tag.'
+    source: manual
+    checks:
+      - check_type: command
+        check_value: 'uv run python -c "import json, urllib.request; info = json.load(urllib.request.urlopen(''https://pypi.org/pypi/omnibase-core/json''))[''info'']; version = info[''version'']; assert f''## v{version} ('' in info[''description''], version"'
+        cwd: '${OMNI_HOME}/omnibase_infra'
+      - check_type: test_passes
+        check_value: 'uv run pytest tests/scripts/test_release_train_version_from_git_omn23841.py::test_dynamic_version_candidate_follows_the_newest_tag_not_any_file -q --no-cov'
+        cwd: '${OMNI_HOME}/omnibase_infra'
     binds_ac:
       - AC3

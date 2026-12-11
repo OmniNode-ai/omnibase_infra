@@ -25,9 +25,27 @@ from omnibase_infra.cli.model_delegate_queue_depth import ModelDelegateQueueDept
 from omnibase_infra.enums.enum_delegate_incomplete_class import (
     EnumDelegateIncompleteClass,
 )
-from omnibase_infra.utils.util_error_sanitization import sanitize_error_string
 
 __all__ = ["ModelDelegateIncompleteTerminal"]
+
+
+def _refusal_text(text: str) -> str:
+    """Take credentials out of a refusal and keep its reason (OMN-26220).
+
+    ``sanitize_error_string`` withholds a whole message that holds a word such as
+    ``token`` or ``credential``, which left every harness refusal unreadable. The
+    CLI's own refusals already go through ``redact_refusal_text``; the receipt of
+    a run that ended with no terminal takes the same path. Imported here, not at
+    module level, because ``cli_delegate`` imports this model. Imported from its
+    real home, the human-output handler, not from the ``cli_delegate`` alias
+    (OMN-26620 Amendment 23, CI fix: mypy refuses an attribute the module does
+    not export).
+    """
+    from omnibase_infra.handlers.handler_delegate_human_output import (
+        redact_refusal_text,
+    )
+
+    return redact_refusal_text(text)
 
 
 class ModelDelegateIncompleteTerminal(BaseModel):
@@ -55,7 +73,7 @@ class ModelDelegateIncompleteTerminal(BaseModel):
         if depth is None or depth == 0:
             return cls(
                 terminal_class=EnumDelegateIncompleteClass.TIMEOUT,
-                failure_reason=sanitize_error_string(error),
+                failure_reason=_refusal_text(error),
             )
         return cls(
             terminal_class=EnumDelegateIncompleteClass.QUEUED_NOT_STARTED,
@@ -90,22 +108,21 @@ class ModelDelegateIncompleteTerminal(BaseModel):
         known: dict[str, object] = {
             "workflow_result": workflow_result or None,
             "runtime_error_type": str(summary.get("runtime_error_type") or "") or None,
-            "runtime_error": sanitize_error_string(str(summary.get("error") or ""))
-            or None,
+            "runtime_error": _refusal_text(str(summary.get("error") or "")) or None,
             "terminal_payload": summary.get("terminal_payload"),
             "wire_correlation_id": summary.get("wire_correlation_id") or None,
-            "resolution_error": sanitize_error_string(reason),
+            "resolution_error": _refusal_text(reason),
         }
         if workflow_result != "timeout":
             return cls(
                 terminal_class=EnumDelegateIncompleteClass.FAILED,
-                failure_reason=sanitize_error_string(reason),
+                failure_reason=_refusal_text(reason),
                 known=known,
             )
         if queue_depth_observer is None:
             return cls(
                 terminal_class=EnumDelegateIncompleteClass.TIMEOUT,
-                failure_reason=sanitize_error_string(reason),
+                failure_reason=_refusal_text(reason),
                 known=known,
             )
         queue_depth = queue_depth_observer()

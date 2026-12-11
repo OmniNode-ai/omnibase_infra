@@ -72,10 +72,15 @@ contract_version:
 node_version: "0.6.1"
 # Node type - COMPUTE for event projection logic
 node_type: "COMPUTE_GENERIC"
+# The archetype the omnibase_core check-no-io-outside-effects hook reads: it
+# matches node_type or descriptor.node_archetype against compute|effect|reducer|
+# orchestrator, so COMPUTE_GENERIC alone names no recognised archetype.
+descriptor:
+  node_archetype: compute
 runtime_profiles: [main]
 # Description
 description: >
-  COMPUTE node that subscribes to 28 topics (7 platform-lifecycle + 12 business command/completion/DLQ topics remaining from OMN-15006 after OMN-18013 deleted six category-less DLQ subscriptions + 1 external steel_onslaught terminal-event topic, OMN-15168 + 5 delegation-chain topics, OMN-18398 and OMN-18419 + the second delegation terminal, OMN-18937 + the two delegation re-route parents, OMN-18964) for event ledger persistence. Projects events from the platform event bus into the audit ledger, enabling complete traceability and debugging support. Uses consumer_purpose="audit" to indicate non-processing read-only consumption and auto_offset_reset="earliest" to capture all historical events. Contract 1.6.0 (OMN-18964) adds quality-gate-result.v1 and inference-response.v1, the recorded parents of a re-routed delegation's repeat routing request, without which every re-routed chain replayed red; contract 1.5.0 (OMN-18937) adds the delegation FAILURE terminal, without which a delegation that failed left no trace in event_ledger at all and the chain writer's read was empty by construction; contract 1.4.0 (OMN-18419) adds the fifth delegation-chain hop, delegation-request.v1, without which the routing request's recorded causal parent resolved to nothing; contract 1.3.0 (OMN-18398) adds the four delegation-chain topics the chain-canary link-5 writer reads back out of public.event_ledger; contract 1.2.0 (OMN-15168) adds the steel_onslaught terminal-match topic as a paired subscribe_topics+handler_routing diff; contract 1.1.0 (OMN-15006) widened the truth surface to build_loop + OCC governance + DLQ topics whose silent loss OMN-15002 documented; contract patch 2 (1.0.2) recorded the OMN-14823 canonical def-B handler entrypoint flip.
+  COMPUTE node that subscribes to 26 topics (7 platform-lifecycle + 10 business command/completion/DLQ topics remaining from OMN-15006 after OMN-18013 deleted six category-less DLQ subscriptions + 1 external steel_onslaught terminal-event topic, OMN-15168 + 5 delegation-chain topics, OMN-18398 and OMN-18419 + the second delegation terminal, OMN-18937 + the two delegation re-route parents, OMN-18964) for event ledger persistence. Projects events from the platform event bus into the audit ledger, enabling complete traceability and debugging support. Uses consumer_purpose="audit" to indicate non-processing read-only consumption and auto_offset_reset="earliest" to capture all historical events. Contract 1.6.0 (OMN-18964) adds quality-gate-result.v1 and inference-response.v1, the recorded parents of a re-routed delegation's repeat routing request, without which every re-routed chain replayed red; contract 1.5.0 (OMN-18937) adds the delegation FAILURE terminal, without which a delegation that failed left no trace in event_ledger at all and the chain writer's read was empty by construction; contract 1.4.0 (OMN-18419) adds the fifth delegation-chain hop, delegation-request.v1, without which the routing request's recorded causal parent resolved to nothing; contract 1.3.0 (OMN-18398) adds the four delegation-chain topics the chain-canary link-5 writer reads back out of public.event_ledger; contract 1.2.0 (OMN-15168) adds the steel_onslaught terminal-match topic as a paired subscribe_topics+handler_routing diff; contract 1.1.0 (OMN-15006) widened the truth surface to build_loop + OCC governance + DLQ topics whose silent loss OMN-15002 documented; contract patch 2 (1.0.2) recorded the OMN-14823 canonical def-B handler entrypoint flip.
 
 # Event bus configuration
 event_bus:
@@ -112,14 +117,12 @@ event_bus:
     - "onex.cmd.omnibase-infra.build-loop-append.v1"
     - "onex.evt.omnibase-infra.build-loop-appended.v1"
     - "onex.evt.omnimarket.build-loop-orchestrator-completed.v1"
-    # OCC governance (6) — onex_change_control.kafka.topics.GovernanceTopic;
+    # OCC governance (3) — onex_change_control.kafka.topics.GovernanceTopic;
     # literals here because infra cannot import onex_change_control's enum.
-    - "onex.evt.occ.nightly-promotion.v1"
     - "onex.evt.onex-change-control.governance-check-completed.v1"
     - "onex.evt.onex-change-control.contract-drift-detected.v1"
     - "onex.evt.onex-change-control.cosmetic-compliance-scored.v1"
     - "onex.cmd.omnimarket.redeploy-start.v1"
-    - "onex.evt.omnimarket.runtime-deployment-proof.v1"
     # DLQ (9) — EnumOmnibaseInfraTopic.DLQ_*_V1. No evt/cmd/intent segment;
     # message_category is "event" per the source-derived fallback documented
     # on each handler_routing entry below.
@@ -367,18 +370,6 @@ handler_routing:
         module: "omnibase_infra.nodes.node_ledger_projection_compute.handlers.handler_ledger_projection"
       supported_operations:
         - "ledger.project"
-    - topic: "onex.evt.occ.nightly-promotion.v1"
-      operation: ledger.project
-      message_category: "event"
-      handler_type: "ledger_projection"
-      event_model:
-        name: "ModelEventMessage"
-        module: "omnibase_infra.event_bus.models.model_event_message"
-      handler:
-        name: "HandlerLedgerProjection"
-        module: "omnibase_infra.nodes.node_ledger_projection_compute.handlers.handler_ledger_projection"
-      supported_operations:
-        - "ledger.project"
     - topic: "onex.evt.onex-change-control.governance-check-completed.v1"
       operation: ledger.project
       message_category: "event"
@@ -418,18 +409,6 @@ handler_routing:
     - topic: "onex.cmd.omnimarket.redeploy-start.v1"
       operation: ledger.project
       message_category: "command"
-      handler_type: "ledger_projection"
-      event_model:
-        name: "ModelEventMessage"
-        module: "omnibase_infra.event_bus.models.model_event_message"
-      handler:
-        name: "HandlerLedgerProjection"
-        module: "omnibase_infra.nodes.node_ledger_projection_compute.handlers.handler_ledger_projection"
-      supported_operations:
-        - "ledger.project"
-    - topic: "onex.evt.omnimarket.runtime-deployment-proof.v1"
-      operation: ledger.project
-      message_category: "event"
       handler_type: "ledger_projection"
       event_model:
         name: "ModelEventMessage"

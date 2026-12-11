@@ -164,7 +164,11 @@ def _declare(state: Path, tmp_path: Path) -> None:
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, "PYTHONPATH": str(REPO_SRC)},
+        env={
+            **os.environ,
+            "PYTHONPATH": str(REPO_SRC),
+            "DEPLOY_AGENT_STATE_DIR": str(state),
+        },
     )
     assert done.returncode == 0, done.stdout + done.stderr
 
@@ -212,12 +216,17 @@ def test_a_dev_job_applies_the_record_after_the_recreate_and_before_the_verify(
     assert timeline == ["recreate", "handler apply", "verify"]
     argv, timeout, env = runner.calls[0]
     assert argv[:3] == [sys.executable, BRANCH_INSTALL_ENTRY, "apply"]
-    assert argv[argv.index("--state-dir") + 1] == str(tmp_path / "state")
+    assert f"--state-dir={tmp_path / 'state'}" in argv
     assert argv[argv.index("--compose-project") + 1] == (
         agent_mod.lane_config_for(EnumRuntimeLane.DEV).compose_project
     )
     assert env["PYTHONPATH"].split(":")[0] == f"{agent_mod.REPO_DIR}/src"
     assert timeout == agent_mod.BRANCH_INSTALL_APPLY_TIMEOUT_SECONDS
+    lane_files = list(agent_mod.lane_config_for(EnumRuntimeLane.DEV).compose_files)
+    given = [argv[i + 1] for i, a in enumerate(argv) if a == "-f"]
+    assert given == lane_files, (
+        "a service record is applied over the lane's own files (OMN-19998)"
+    )
 
 
 def test_the_apply_is_given_each_declared_repositorys_clone_and_running_ref(

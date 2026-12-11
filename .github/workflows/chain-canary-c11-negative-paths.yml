@@ -140,7 +140,16 @@ permissions:
 jobs:
   c11-negative-paths:
     name: C11 negative paths (dev lane)
-    runs-on: ${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}
+    # OMN-26940: moved to the private repository, where the same probe runs on the lab pool; this copy never runs.
+    if: ${{ false }}
+    # OMN-26940: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     # OMN-19811: 10 -> 50. The added 40 minutes is the deploy_wait_seconds
     # default of 2400 s (the chain canary's budget), spent only while the deploy
     # agent reports a deploy around the lane. config/lab_probe_windows.yaml

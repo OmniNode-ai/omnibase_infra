@@ -127,8 +127,17 @@ env:
 jobs:
   c16-receipt-identity:
     name: C16 receipt identity (stability lane)
+    # OMN-26940: moved to the private repository, where the same probe runs on the lab pool; this copy never runs.
+    if: ${{ false }}
     environment: stability
-    runs-on: ${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}
+    # OMN-26940: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     # OMN-19811: 15 -> 55. The added 40 minutes is the deploy_wait_seconds
     # default of 2400 s (the chain canary's budget), spent only while the deploy
     # agent reports a deploy around the lane. config/lab_probe_windows.yaml
@@ -223,14 +232,16 @@ jobs:
       # runner's own machine identity, never from repository or environment
       # secrets. Each value is masked and exported to the job environment; a
       # missing one fails here naming the variable, the Infisical name and the
-      # store path. See .github/actions/fetch-stability-secrets.
+      # store path. OMN-26566: the gateway key is C16's own (the name the
+      # omnimarket secret store declares for node_stability_gateway_key_provision_effect
+      # --check c16), so provisioning it never touches the name C11 reads. See .github/actions/fetch-stability-secrets.
       - name: Fetch the stability probe credentials from the stability Infisical
         uses: ./.github/actions/fetch-stability-secrets
         with:
           secrets: |
             KAFKA_SASL_USERNAME=STABILITY_TEST_KAFKA_SASL_USERNAME_STABILITY_CHAIN_CANARY
             KAFKA_SASL_PASSWORD=STABILITY_TEST_KAFKA_SASL_PASSWORD_STABILITY_CHAIN_CANARY
-            CHAIN_CANARY_GATEWAY_API_KEY=STABILITY_TEST_CHAIN_CANARY_GATEWAY_API_KEY
+            CHAIN_CANARY_GATEWAY_API_KEY=STABILITY_TEST_C16_GATEWAY_API_KEY
 
       - name: Drive the healthy and the dying delegation and grade C16
         env:

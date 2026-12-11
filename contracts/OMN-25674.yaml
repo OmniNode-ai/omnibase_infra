@@ -22,6 +22,18 @@ requirements:
       - id: AC3
         statement: >-
           AC3: h051's slice unit is the aggregate for its pools, with MemoryHigh 128G and MemoryMax 144G, the same in both pools' files, and the h051 high limit holds the measured 50.1 GB peak plus sixteen runners at a 3 GiB budget -- falsifier: the slice test in tests/ci/test_ci_pools_hp_hosts_omn25674.py and the updated pool tests fail when either file keeps the old limits
+  - id: req-omn25674-hosted-seams
+    statement: The committed routing policy declares both private-repository routing seams on the hosted label, with the retired fleet pair still reported as drift.
+    acceptance:
+      - id: AC4
+        statement: >-
+          AC4: config/runner_routing_policy.yaml declares OMNI_TRUSTED_CI_RUNS_ON_JSON and OMNI_INFRA_FLEET_RUNS_ON_JSON hosted for the private repository, and a live fleet-pair value is reported as drift -- falsifier: the two tests added in tests/ci/test_check_probe_placement_drift.py fail on the unchanged policy
+  - id: req-omn25674-admission-reset
+    statement: The runner job-started hook resets the runner's own workspace and measures again before it refuses a job on its own _work mount, and never resets for the shared /data filesystem.
+    acceptance:
+      - id: AC5
+        statement: >-
+          AC5: with the runner's own _work mount reading 4.8 GB, the hook resets the workspace and admits the job when the re-measure reads 7 GB, refuses when the re-measure reads 4.8 GB, and leaves the workspace untouched when the short filesystem is not the _work mount -- falsifier: uv run --frozen pytest tests/scripts/test_runner_job_started_disk_admission.py -k "work_mount or shared_data" fails on the unchanged hook
 evidence_requirements:
   - kind: "tests"
     description: "The shipped deploy path against a modeled host: the pause bind source goes from uid 0 mode 755 to uid 1001 mode 755, one install for it, no install for other binds, a VERIFY refusal before registration."
@@ -85,6 +97,30 @@ dod_evidence:
     checks:
       - check_type: "command"
         check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/config/runner_fleet.yaml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F -- \"runner_name_prefix: hp051-omnibase-ci-runner\" > /dev/null'"
+        cwd: "."
+  - id: dod-omn25674-ac4-hosted-seams
+    description: "AC4: both private-repository seams are declared hosted in the real policy and a fleet-pair live value is still drift; red on the unchanged policy"
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_check_probe_placement_drift.py -q --no-cov -k hosted"
+        cwd: "."
+  - id: dod-omn25674-ac5-admission-reset
+    description: "AC5: the hook resets the own _work workspace and re-measures before refusing; 4.8 then 7 GB admits, 4.8 then 4.8 GB refuses, a short shared filesystem is never reset; red on the unchanged hook"
+    source: "manual"
+    binds_ac: ["AC5"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "env -u TMPDIR uv run --frozen pytest tests/scripts/test_runner_job_started_disk_admission.py -q -n 0 --no-cov"
+        cwd: "."
+  - id: dod-omn25674-ac5-hook-declares-remeasure
+    description: "AC5 deploy scope: the hook at the pushed head carries the reset-then-measure-again step"
+    source: "manual"
+    binds_ac: ["AC5"]
+    checks:
+      - check_type: "command"
+        check_value: "grep -F -- 'measuring again before refusing' docker/runners/runner-job-started.sh"
         cwd: "."
 emergency_bypass:
   enabled: false

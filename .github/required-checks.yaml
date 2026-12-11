@@ -72,7 +72,7 @@ gates:
     producer_kind: cross_repo
     caller_workflow: call-repo-evidence-gate.yml
     caller_job: repo-evidence
-    cross_repo_ref: "OmniNode-ai/omnibase_core/.github/workflows/receipt-gate.yml@fe0d8082717eec6717f138825c0aad71efc27ee0" # dev-20261108023315-fe0d8082717e
+    cross_repo_ref: "OmniNode-ai/omnibase_core/.github/workflows/receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246" # dev-20261201095312-8d3e8407c315
     skip_semantics: never
     rationale: "OMN-20074: CI Summary requires the repo-owned evidence verdict through EXPECTED_EXTERNAL_CONTEXTS on pull_request runs. An absent, red or skipped verdict blocks CI Summary. The caller runs on pull_request with no job-level condition or path filter."
   - name: "Hostile Review Thread Gate"
@@ -119,20 +119,13 @@ gates:
     # regardless of draft/ci:ready state).
     skip_semantics: neutral_ok
     rationale: "OMN-16216: draft-state CI admission gate (dual-accept with ci:ready during the OMN-15731 transition window). Runtime-change PRs must still cite a ticket with deploy evidence (OMN-8912/DGM-Phase6) once the PR is out of draft; a draft PR is not exempted -- it is PENDING/FAILURE via the EXPECTED_EXTERNAL_CONTEXTS absent-context path in CI Summary, never green-by-skip. See comment above for the full chain."
-  - name: "Topic Enum Drift Check"
+  - name: "Topic Gates"
     mode: REQUIRED
     producer_kind: local
     workflow: ci.yml
-    job_path: ["topic-enum-drift"]
+    job_path: ["topic-gates"]
     skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter."
-  - name: "Topic Naming Lint"
-    mode: REQUIRED
-    producer_kind: local
-    workflow: ci.yml
-    job_path: ["topic-naming-lint"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter."
+    rationale: "OMN-26822: the topic enum drift check and the topic naming lint run as steps of one job, each step guarded by `if: ${{ !cancelled() }}`. Job-level `if: always()` only, no path filter."
   - name: "Topic Drift Check"
     mode: REQUIRED
     producer_kind: local

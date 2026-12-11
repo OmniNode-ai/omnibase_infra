@@ -9,6 +9,7 @@ from typing_extensions import TypedDict
 from omnibase_infra.models.model_dev_boot_container_config import (
     ModelDevBootContainerConfig,
 )
+from omnibase_infra.models.model_dev_boot_mount import ModelDevBootMount
 from omnibase_infra.models.model_dev_boot_state import ModelDevBootState
 
 
@@ -18,3 +19,4 @@ class ModelDevBootContainer(TypedDict):
     Config: ModelDevBootContainerConfig
     State: NotRequired[ModelDevBootState]
     RestartCount: NotRequired[int]
+    Mounts: NotRequired[list[ModelDevBootMount]]

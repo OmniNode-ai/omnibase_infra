@@ -212,10 +212,15 @@ class TestLaneOverlays:
     def test_overlay_flag_is_set_by_the_opted_in_lanes_alone(self) -> None:
         # Every other lane changes only by an explicit overlay edit; this test
         # names the lanes that opted in so the next one is a reviewed diff.
+        # A lane that sets the flag to "false" (the dev-ledger member, OMN-26896)
+        # states a refusal, not an opt-in: only a "true" value counts.
         opted_in = sorted(
             path.name
             for path in _DOCKER_DIR.glob("docker-compose*.yml")
-            if _FLAG in path.read_text(encoding="utf-8")
+            if any(
+                _service_env(_load_compose(path.name), service).get(_FLAG) == "true"
+                for service in (_load_compose(path.name).get("services") or {})
+            )
         )
         assert opted_in == sorted(_OPTED_IN_OVERLAYS)
 

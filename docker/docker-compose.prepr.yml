@@ -142,6 +142,18 @@ x-prepr-slot-marker-env: &prepr_slot_marker_env
   # which a container copied or renamed by hand would no longer carry.
   ONEX_PREPR_SLOT: "${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}"
   ONEX_DB_SLOT: "${ONEX_DB_SLOT:?ONEX_DB_SLOT must be set}"
+# OMN-26715: omnimarket's /mcp mount (node_mcp_server_effect) refuses to start
+# with either allow-list unset, and the runtime then answers /health 503 for
+# the life of the slot, so every pool proof with omnimarket in it failed its
+# health probe. A slot is reached only on loopback from the host and by its own
+# runtime container name, which is derived from the slot number the same way
+# container_name is below. OMN-24239 (operator rulings 2026-12-08: settings
+# live in the settings store, never in a file): both lists are the store's
+# /shared/env values, which prepr_verify_lane.sh exports before compose runs,
+# and the hosts list adds this slot's own runtime container name.
+x-prepr-slot-mcp-env: &prepr_slot_mcp_env
+  ONEX_MCP_ALLOWED_HOSTS: "${ONEX_MCP_ALLOWED_HOSTS:?ONEX_MCP_ALLOWED_HOSTS comes from the settings store, exported by prepr_verify_lane.sh},omninode-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-runtime:*"
+  ONEX_MCP_ALLOWED_ORIGINS: "${ONEX_MCP_ALLOWED_ORIGINS:?ONEX_MCP_ALLOWED_ORIGINS comes from the settings store, exported by prepr_verify_lane.sh}"
 # The fence. A service carrying this profile is excluded from every `up` the
 # entrypoint issues, because the entrypoint enables `prepr` and never this.
 # Spelled as an anchor so the fence cannot be applied inconsistently, and so a
@@ -184,6 +196,7 @@ services:
   keycloak: *prepr_fenced
   infisical: *prepr_fenced
   omnibase-infra-memgraph: *prepr_fenced
+  settings-store-valkey: *prepr_fenced
   phoenix: *prepr_fenced
   # autoheal restarts containers carrying `autoheal=true` across the WHOLE
   # Docker daemon, not within a project. A second copy on a slot would race the
@@ -287,7 +300,7 @@ services:
       # (the house tenant) as this runtime's ONEX_TENANT_ID. This lane is not
       # that lane, so it keeps none: blank is unset to omnimarket.
       ONEX_TENANT_ID: ""
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       # OMN-19494 (LO4): the slot's own lane id, `prepr-1` or `prepr-2`. This
       # file layers over docker-compose.dev-lane.yml, which declares
       # `compose-dev` on this very service, and an environment key survives a
@@ -334,7 +347,7 @@ services:
       ONEX_TENANT_ID: ""
       # OMN-19812: effects names its lane too (lane-scoped effects contracts, OMN-19408).
       ONEX_RUNTIME_LANE: "prepr-${ONEX_PREPR_SLOT}"
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       ONEX_GROUP_ID: "prepr-${ONEX_PREPR_SLOT}-runtime-effects"
       # OMN-20533: docker-compose.dev-lane.yml binds runtime-effects to the .201
       # dev lane's tenant-credential READ config and its own Infisical identity.
@@ -376,7 +389,7 @@ services:
     container_name: "omninode-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-runtime-worker"
     depends_on: !override []
     environment:
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       ONEX_GROUP_ID: "prepr-${ONEX_PREPR_SLOT}-runtime-worker"
     volumes: !override
       - prepr_worker_logs:/app/logs
@@ -395,7 +408,7 @@ services:
     ports: !override
       - "${PREPR_PROJECTION_API_PORT:?PREPR_PROJECTION_API_PORT must be set}:3002"
     environment:
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
     labels: !override
       - "com.omninode.lane=prepr-${ONEX_PREPR_SLOT}"
       - "com.omninode.service=projection-api"
@@ -406,7 +419,7 @@ services:
     container_name: "omnimarket-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-tenant-projection-writer"
     depends_on: !override []
     environment:
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       ONEX_GROUP_ID: "prepr-${ONEX_PREPR_SLOT}-tenant-projection"
     volumes: !override
       - prepr_tenant_projection_logs:/app/logs
@@ -441,7 +454,7 @@ services:
     container_name: "omnimarket-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-projection-tenant-registry-writer"
     depends_on: !override []
     environment:
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       KAFKA_CONSUMER_GROUP: "prepr${ONEX_PREPR_SLOT}.omnimarket-projections.tenant-registry-writer.consume.v1"
     labels: !override
       - "com.omninode.lane=prepr-${ONEX_PREPR_SLOT}"
@@ -453,7 +466,7 @@ services:
     container_name: "omnimarket-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-projection-delegation-writer"
     depends_on: !override []
     environment:
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       KAFKA_CONSUMER_GROUP: "prepr${ONEX_PREPR_SLOT}.omnimarket-projections.delegation-writer.consume.v1"
     labels: !override
       - "com.omninode.lane=prepr-${ONEX_PREPR_SLOT}"
@@ -465,7 +478,7 @@ services:
     container_name: "omnimarket-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-projection-registration-writer"
     depends_on: !override []
     environment:
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       KAFKA_CONSUMER_GROUP: "prepr${ONEX_PREPR_SLOT}.omnimarket-projections.registration-writer.consume.v1"
     labels: !override
       - "com.omninode.lane=prepr-${ONEX_PREPR_SLOT}"
@@ -477,7 +490,7 @@ services:
     container_name: "omnimarket-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-projection-savings-writer"
     depends_on: !override []
     environment:
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       KAFKA_CONSUMER_GROUP: "prepr${ONEX_PREPR_SLOT}.omnimarket-projections.savings-writer.consume.v1"
     labels: !override
       - "com.omninode.lane=prepr-${ONEX_PREPR_SLOT}"
@@ -489,7 +502,7 @@ services:
     container_name: "omnimarket-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-projection-tenant-credentials-writer"
     depends_on: !override []
     environment:
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       KAFKA_CONSUMER_GROUP: "prepr${ONEX_PREPR_SLOT}.omnimarket-projections.tenant-credentials-writer.consume.v1"
     labels: !override
       - "com.omninode.lane=prepr-${ONEX_PREPR_SLOT}"
@@ -501,7 +514,7 @@ services:
     container_name: "omnimarket-prepr-${ONEX_PREPR_SLOT:?ONEX_PREPR_SLOT must be set}-projection-live-events-writer"
     depends_on: !override []
     environment:
-      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env]
+      !!merge <<: [*prepr_slot_db_env, *prepr_slot_bus_env, *prepr_slot_marker_env, *prepr_slot_mcp_env]
       KAFKA_CONSUMER_GROUP: "prepr${ONEX_PREPR_SLOT}.omnimarket-projections.live-events-writer.consume.v1"
     labels: !override
       - "com.omninode.lane=prepr-${ONEX_PREPR_SLOT}"

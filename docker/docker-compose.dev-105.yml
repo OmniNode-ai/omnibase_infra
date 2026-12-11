@@ -172,6 +172,10 @@ services:
   # interface on a host whose overlay publishes loopback only), so it is fenced.
   omnibase-infra-memgraph:
     profiles: !override ["graph-store-fenced"]
+  # OMN-26774: docker-compose.dev-lane.yml declares the dev settings store's own
+  # Valkey with no profile. This lane has no settings store, so it is fenced.
+  settings-store-valkey:
+    profiles: !override ["settings-store-fenced"]
   forward-migration:
     container_name: omnibase-infra-dev-105-forward-migration
     labels:

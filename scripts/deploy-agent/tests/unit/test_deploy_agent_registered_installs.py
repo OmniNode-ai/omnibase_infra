@@ -133,7 +133,11 @@ def _register(
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, "PYTHONPATH": str(REPO_SRC)},
+        env={
+            **os.environ,
+            "PYTHONPATH": str(REPO_SRC),
+            "DEPLOY_AGENT_STATE_DIR": str(state),
+        },
     )
     assert done.returncode == 0, done.stdout + done.stderr
 
@@ -190,7 +194,7 @@ def test_single_store_an_install_in_the_old_location_is_read_and_the_location_re
     agent._maybe_reapply_branch_installs()
     assert runner.commands() == ["release-due", "check", "apply"]
     argv = runner.calls[0][0]
-    assert argv[argv.index("--state-dir") + 1] == str(tmp_path / "state")
+    assert f"--state-dir={tmp_path / 'state'}" in argv
     assert agent_mod._registered_installs().declared_repos() == ["omnimarket"]
 
 

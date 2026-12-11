@@ -1,0 +1,207 @@
+schema_version: 1.0.0
+ticket_id: OMN-25856
+title: "node_dlq_replay_effect never replays a command its publisher malformed"
+summary: >-
+  should_replay now refuses a dead letter whose failure_class is publisher_malformed, read from the envelope's own failure_class key (a new typed field on the parsed DLQ message) or from the failure_class marker in the reason text. The handler counts the record as quarantined and the quarantine producer keeps it on the quarantine topic with the refusal reason; a transient failure is still replayed. Measured on the dev lane over 24 h to 2026-11-24T17:28Z, 935 of 935 delegate-skill dead letters were this class and 640 extra delegate-skill-failed events came from replaying them; the same read found no billed-twice or answered-twice delegation.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn25856-publisher-malformed-not-replayed
+    statement: A dead letter classified publisher_malformed is never published back to its original topic; it is counted as quarantined and kept on the quarantine topic with its reason, and a transient failure is still replayed.
+    acceptance:
+      - id: AC25856001
+        statement: "AC25856001: should_replay refuses a publisher_malformed dead letter on its first attempt, the handler counts it quarantined with its reason and replays nothing, and a transient failure is still replayed -- falsifier: uv run pytest tests/unit/nodes/node_dlq_replay_effect/test_omn25856_publisher_malformed_not_replayed.py fails at origin/dev and passes on the PR branch"
+      - id: AC25856002
+        statement: "AC25856002: both dev compose files set DOD_VERIFY_START_BUDGET_S to 540 in the host service that carries DOD_VERIFY_PRODUCT_CLONE_PIN_FILE, above 0 and below the 600 s dispatch deadline -- falsifier: uv run pytest tests/ci/test_dev_runtime_dod_verify_start_budget_omn25856.py fails at origin/dev and passes on the PR branch"
+      - id: AC25856003
+        statement: "AC25856003: the folded dev runtime and the dev-lane runtime-effects bind INFISICAL_TENANT_CREDENTIAL_WRITER_CLIENT_ID and _CLIENT_SECRET from operator env names, as interpolations only -- falsifier: uv run pytest tests/unit/docker/test_byok_writer_identity_binding_omn25856.py fails at origin/dev and passes on the PR branch"
+  - id: req-omn25856-gate-required-boot-set
+    statement: The runtime joins at boot only the contracts the readiness gate requires plus the priority contracts, and every other contract starts from earliest on its first record.
+    acceptance:
+      - id: AC25856004
+        statement: "AC25856004: with boot_subscriptions policy gate_required, a contract on a retained non-command topic is not joined at boot and a priority contract, a command contract in use and a contract on an unreadable topic are -- falsifier: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_gate_required_boot_set.py fails at origin/dev (no gate_required policy) and passes on the PR branch"
+      - id: AC25856005
+        statement: "AC25856005: a deferred contract joins from earliest when the first record reaches one of its topics, so that record is not lost -- falsifier: the test_a_deferred_contract_starts_from_earliest_on_its_first_record case fails at origin/dev and passes on the PR branch"
+  - id: req-omn25856-shipped-runtime-config-loads
+    statement: The shipped contracts/runtime/runtime_config.yaml loads through the kernel's own loader, so a boot policy the runtime model refuses fails in CI with the message the boot printed.
+    acceptance:
+      - id: AC25856006
+        statement: "AC25856006: load_runtime_config on the shipped contracts directory returns the policy the yaml declares, and a policy the model refuses raises naming boot_subscriptions.policy -- falsifier: with the pre-gate_required model_boot_subscriptions_config.py (origin/dev at 0f84c5c8d) the shipped-file case fails with Input should be 'all' or 'in_use'"
+  - id: req-omn25856-folded-runtime-closer-config-root
+    statement: The folded dev runtime (container omninode-runtime on primary dev) names the config root its ticket read resolves, the folder its lane declaration mount binds config/lab into.
+    acceptance:
+      - id: AC25856008
+        statement: "AC25856008: every service of docker-compose.dev-lane.yml and docker-compose.dev-tenant-fold.yml that mounts the lane declaration sets ONEX_WORKSPACE_CONFIG_ROOT to /etc/onex/workspace-config -- falsifier: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py fails at origin/dev (omninode-runtime of the fold file has no value) and passes on the PR branch"
+  - id: req-omn25856-contracts-revision-match
+    statement: A runtime container refuses to boot when the contracts it sees under its runtime contracts directory are not the revision the image was built from, with the named error CONTRACTS_REVISION_MISMATCH.
+    acceptance:
+      - id: AC25856007
+        statement: "AC25856007: the boot guard refuses a mounted runtime contracts tree whose files differ from the image's build-time sha256 manifest (the older image with the newer runtime_config.yaml) and passes a matching one -- falsifier: uv run --frozen pytest tests/unit/runtime/test_contracts_revision_guard_omn25856.py fails at origin/dev and passes on the PR branch"
+  - id: req-omn25856-editable-omnimarket-drift-guard
+    statement: The omnimarket drift guard resolves the installed commit of an editable or directory install from its source work tree's HEAD, so a per-check venv built by uv sync from a local checkout is not refused as not installed from git.
+    acceptance:
+      - id: AC25856009
+        statement: "AC25856009: installed_omnimarket_commit returns the source work tree HEAD for a real uv sync editable install of a throwaway git project and None for a file URL outside a git tree -- falsifier: uv run --frozen pytest tests/unit/cli/test_omnimarket_drift_guard.py -k editable fails at origin/dev and passes on the PR branch"
+evidence_requirements:
+  - kind: tests
+    description: The publisher-malformed refusal, the handler's quarantine count and the transient-failure control.
+    command: uv run --frozen pytest tests/unit/nodes/node_dlq_replay_effect tests/unit/runtime/auto_wiring/test_omn21324_delegate_skill_undecodable_body.py -q --no-cov -n 0 -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn25856-shipped-runtime-config-loads
+    description: The shipped runtime_config.yaml loads through load_runtime_config and a refused boot policy raises naming boot_subscriptions.policy; the same file fails against the model at 0f84c5c8d with Input should be 'all' or 'in_use'.
+    source: manual
+    binds_ac: [AC25856006]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_omn25856_shipped_runtime_config_loads.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-malformed-not-replayed
+    description: A publisher_malformed dead letter is refused by should_replay and counted quarantined by the handler with no replay publish; transient failure classes are still replayed.
+    source: manual
+    binds_ac: [AC25856001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_dlq_replay_effect/test_omn25856_publisher_malformed_not_replayed.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-deploy-engine-clause
+    description: 'Deploy scope: the replay engine at the checked-out commit, read from GitHub at that commit, carries the publisher_malformed refusal that the OMN-25856 clause adds to should_replay.'
+    source: manual
+    binds_ac: [AC25856001]
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_dlq_replay_effect/engine_dlq_replay.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F "Publisher-malformed command: failure_class=" >/dev/null'
+        cwd: .
+  - id: dod-omn25856-integration-coverage
+    description: The real consumer, replay producer, quarantine producer and handler quarantine a publisher_malformed dead letter and still replay a transient one.
+    source: manual
+    binds_ac: [AC25856001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/dlq/test_dlq_replay_publisher_malformed_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-ac2-start-budget-declared
+    description: 'AC25856002: the dev-lane and tenant-fold compose files declare DOD_VERIFY_START_BUDGET_S=540 inside the 600 s dispatch deadline; at the merge base neither does'
+    source: manual
+    binds_ac: [AC25856002]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_dod_verify_start_budget_omn25856.py -q --no-cov -p no:randomly
+        cwd: .
+  - id: dod-omn25856-ac2-runtime-environment
+    description: 'Integrated reading: the running dev runtime carries DOD_VERIFY_START_BUDGET_S=540. It binds no hosted criterion; the local Done gate and the lane STATUS row carry it.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: docker exec omninode-runtime printenv DOD_VERIFY_START_BUDGET_S
+        cwd: .
+  - id: dod-omn25856-inkling-priced-local
+    description: Inkling-2-Mini carries a zero marginal api cost row in the bundled pricing manifest, and an unlisted Inkling id is refused (known-bad control).
+    source: manual
+    binds_ac: [AC25856001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/pricing/test_inkling_priced_local_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-ac3-byok-writer-binding
+    description: 'AC25856003: both dev runtime compose services bind the two BYOK writer identity variables as operator-env interpolations; at the merge base neither does'
+    source: manual
+    binds_ac: [AC25856003]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_byok_writer_identity_binding_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-gate-required-boot-set
+    description: A retained projection is deferred under gate_required and joined under in_use; command, priority and unreadable-topic contracts join at boot.
+    source: manual
+    binds_ac: [AC25856004]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_gate_required_boot_set.py -k "gate_required or in_use or literal" -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-first-record-earliest
+    description: The first record on a deferred contract's topic joins its group from earliest.
+    source: manual
+    binds_ac: [AC25856005]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_gate_required_boot_set.py -k earliest -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-contracts-revision-match
+    description: The boot guard refuses newer mounted contracts on an older image with CONTRACTS_REVISION_MISMATCH before the boot preflight, and passes matching contracts.
+    source: manual
+    binds_ac: [AC25856007]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_contracts_revision_guard_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-contracts-revision-integration
+    description: The guard refuses this checkout's real runtime contracts changed from the revision stamped by the Dockerfile's own sha256sum command, and passes the unchanged tree.
+    source: manual
+    binds_ac: [AC25856007]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/docker/test_contracts_revision_guard_real_contracts_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-contracts-stamp-before-core-overlay
+    description: The Dockerfile stamps the checkout's runtime contracts before the packaged runtime_data replaces them, so the checkout's own mounted contracts match the stamp; the stamp taken after that replacement fails this test.
+    source: manual
+    binds_ac: [AC25856007]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_contracts_revision_guard_omn25856.py -k before_core_overlays -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-contracts-stamp-final-tree
+    description: An image run with no contracts mount boots on the files core's overlay left, because the stamp lists the final tree beside the clone's; a name stamped twice passes with either digest and a third digest is refused.
+    source: manual
+    binds_ac: [AC25856007]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_contracts_revision_guard_omn25856.py -k "stamped_twice or final_tree" -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-plan-assign-writer-grants
+    description: 'The tenant identity writer seam grants SELECT on plan_entitlements and UPDATE (is_active, ended_at) on tenant_plans, the exact set the plan-assign node needs; the readback literals equal the declared list and a dropped or widened grant is seen.'
+    source: manual
+    binds_ac: [AC25856003]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-folded-runtime-closer-config-root
+    description: The folded dev runtime sets ONEX_WORKSPACE_CONFIG_ROOT to the folder its lane declaration mount binds config/lab into, and no service without the mount carries it.
+    source: manual
+    binds_ac: [AC25856008]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_workspace_config_root_omn26725.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-lab-work-bus-lane-dev
+    description: The OMN-25912 integration-proof item names --bus-lane dev on onex lab-work run, so it publishes on the dev lane; the checker rejects a lab-work run command without the flag.
+    source: manual
+    binds_ac: [AC25856001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn25912_lab_work_bus_lane_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-editable-install-work-tree-head
+    description: installed_omnimarket_commit returns the source work tree HEAD for a real uv sync editable install of a throwaway git project (the shape of the Temporal closer's per-check venv) and None for a file URL outside any git tree; at origin/dev the editable case returns None.
+    source: manual
+    binds_ac: [AC25856009]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_omnimarket_drift_guard.py -k "editable or outside_git" -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-editable-install-integration
+    description: A fresh interpreter with GIT_DIR exported for another repository resolves an editable-shape direct_url.json to the named source work tree's HEAD, and a file URL outside a git tree to None; the unit editable check pins uv sync to the throwaway project so it also runs under the hosted verifier's exported venv.
+    source: manual
+    binds_ac: [AC25856009]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/cli/test_omnimarket_drift_guard_editable_install_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

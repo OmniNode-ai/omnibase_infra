@@ -20,6 +20,13 @@ class ModelLaneEntryPointCensusResult(BaseModel):
     error_message: str = Field(default="")
     censuses: tuple[ModelLaneEntryPointCensus, ...] = Field(default=())
     table_markdown: str = Field(default="")
+    shape_matches: bool = Field(
+        default=True,
+        description="False when any lane's runtime count differs from the declared shape.",
+    )
+    shape_differences: tuple[str, ...] = Field(
+        default=(), description="One line per lane whose runtime count differs."
+    )
 
 
 __all__: list[str] = ["ModelLaneEntryPointCensusResult"]

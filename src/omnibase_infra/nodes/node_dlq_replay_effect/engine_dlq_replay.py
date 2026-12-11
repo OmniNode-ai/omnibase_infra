@@ -31,7 +31,7 @@ from aiokafka.admin import AIOKafkaAdminClient
 from aiokafka.errors import KafkaConnectionError, KafkaError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from omnibase_infra.enums import EnumNonRetryableErrorCategory
+from omnibase_infra.enums import EnumDlqFailureClass, EnumNonRetryableErrorCategory
 from omnibase_infra.errors import DlqTopicFixedPointError
 from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs_from_env
 from omnibase_infra.event_bus.mixin_kafka_dlq import DLQ_UNREADABLE_VALUE_MARKER
@@ -239,6 +239,24 @@ class ModelDlqReplayEngineConfig(BaseModel):
         default_factory=lambda: load_replay_policy().target_replay_bound
     )
 
+    # OMN-26316: how many times the dead letters of one dispatch-deadline
+    # expiry may be replayed together (defaults from the contract's
+    # replay_policy block, never from code).
+    deadline_exceeded_max_replays: int = Field(
+        default_factory=lambda: load_replay_policy().deadline_exceeded_max_replays,
+        ge=0,
+    )
+
+    # OMN-26566: read-request topics whose dead letters are never replayed
+    # (defaults from the contract's replay_policy block, never from code).
+    read_request_topics: tuple[str, ...] = Field(
+        default_factory=lambda: load_replay_policy().read_request_topics
+    )
+    read_request_max_replays: int = Field(
+        default_factory=lambda: load_replay_policy().read_request_max_replays,
+        ge=0,
+    )
+
     @field_validator("bootstrap_servers")
     @classmethod
     def _bootstrap_non_empty(cls, value: str) -> str:
@@ -367,6 +385,17 @@ def unwrap_nested_dlq_record(
     )
 
 
+_DEADLINE_CLASS = EnumDlqFailureClass.DISPATCH_DEADLINE_EXCEEDED.value
+
+
+def is_deadline_exceeded(message: ModelDlqMessage) -> bool:
+    """Whether the dead letter ends a dispatch that outlived its deadline (OMN-26316)."""
+    return (
+        message.failure_class == _DEADLINE_CLASS
+        or f"failure_class={_DEADLINE_CLASS}" in message.failure_reason
+    )
+
+
 def should_replay(
     message: ModelDlqMessage, config: ModelDlqReplayEngineConfig
 ) -> tuple[bool, str]:
@@ -489,6 +518,79 @@ def should_replay(
         return (
             False,
             f"Non-retryable error type in failure reason: {message.error_type}",
+        )
+
+    if _is_boundary_failure_terminal(message.original_value):
+        return (
+            False,
+            "Boundary failure terminal: the record is an answer, not a request — "
+            "replaying it is deterministically undispatchable and amplifies once "
+            "per rejecting consumer (OMN-17895)",
+        )
+
+    if message.retry_count >= config.max_replay_count:
+        return (
+            False,
+            f"Exceeded max replay count: {message.retry_count} >= {config.max_replay_count}",
+        )
+
+    if message.error_type in NON_RETRYABLE_ERRORS:
+        return (False, f"Non-retryable error type: {message.error_type}")
+
+    # OMN-21324: the consume boundary DLQs under the wrapper's class name, so
+    # the cause is only in the message. Without this clause a refused command
+    # was replayed five times and terminalized six times.
+    if EnumNonRetryableErrorCategory.is_non_retryable_text(message.failure_reason):
+        return (
+            False,
+            f"Non-retryable error type in failure reason: {message.error_type}",
+        )
+
+    if (
+        message.original_topic in config.read_request_topics
+        and message.retry_count >= config.read_request_max_replays
+    ):
+        return (
+            False,
+            f"Read request: {message.original_topic} is declared in the replay "
+            "policy as an idempotent read its requester retries; a replay of a "
+            "failed read is another slow read on the runtime loop that writes a "
+            f"fresh dead letter. {message.retry_count} replays seen, at most "
+            f"{config.read_request_max_replays} allowed for the lineage "
+            "(OMN-26566)",
+        )
+
+    # OMN-25856: a command its publisher malformed fails ``model_validate`` on
+    # every replay, so replay only multiplies the failed terminal. Measured on
+    # the dev lane (24 h to 2026-11-24T17:28Z): 935 of 935 delegate-skill dead
+    # letters were this class and 640 extra failed events came from replaying
+    # them to ``max_replay_count``. The class is read from the envelope's own
+    # ``failure_class`` key, and from the reason text for a record that carries
+    # only the marker. Quarantined with this reason, never replayed.
+    publisher_malformed = EnumDlqFailureClass.PUBLISHER_MALFORMED.value
+    if (
+        message.failure_class == publisher_malformed
+        or f"failure_class={publisher_malformed}" in message.failure_reason
+    ):
+        return (
+            False,
+            f"Publisher-malformed command: failure_class={publisher_malformed}, "
+            "the payload fails model_validate for every type-scoped candidate, "
+            "so a replay meets the same validator and ends in another failed "
+            "terminal; the publisher must re-issue it (OMN-25856)",
+        )
+
+    if is_deadline_exceeded(message) and (
+        message.retry_count >= config.deadline_exceeded_max_replays
+    ):
+        return (
+            False,
+            f"Dispatch deadline exceeded: failure_class={_DEADLINE_CLASS}, the "
+            "handler that outlived its deadline is still running abandoned, so "
+            "a replay adds another orphan dispatch instead of retrying; "
+            f"{message.retry_count} replays seen, at most "
+            f"{config.deadline_exceeded_max_replays} allowed for the lineage "
+            "(OMN-26316)",
         )
 
     if config.filter_start_time or config.filter_end_time:

@@ -201,6 +201,7 @@ LANE_ENV_FRAGMENT_SCHEMA_KEYS: Final[dict[str, frozenset[str]]] = {
             "ONEX_PROVENANCE_HOST",
             "ONEX_PROVENANCE_INSTALL_SOURCE",
             "ONEX_PROVENANCE_REVISION",
+            "ONEX_LANE_CHAIN_TENANT_IDS",
             "COST_ESTIMATOR_WEB_SOURCE_REPOSITORY",
             "COST_ESTIMATOR_WEB_SOURCE_URL",
             "ESTIMATOR_GATE_OPEN_SOURCES",
@@ -279,9 +280,8 @@ def parse_lane_env_fragment(text: str, *, lane_id: str, source: str) -> dict[str
             f"it may set only {', '.join(sorted(allowed))}"
         )
     for key, value in fragment.env.items():
-        if (
-            not value.strip() and key != "ONEX_RUNTIME_NODE_EXCLUSION"
-        ):  # blank excludes nothing
+        # A blank node exclusion excludes nothing.
+        if not value.strip() and key != "ONEX_RUNTIME_NODE_EXCLUSION":
             raise LaneEnvFragmentError(
                 f"{source}: {key} is empty; leave a key out to keep its default, "
                 "an empty value is refused where it is read"

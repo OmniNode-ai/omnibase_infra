@@ -145,7 +145,11 @@ def test_default_redirected_stdout_is_answer_then_artifacts(tmp_path: Path) -> N
     """
     state_root = tmp_path / "state"
     result, _work = _invoke(
-        tmp_path, "--state-root", str(state_root), json_output=False
+        tmp_path,
+        "--state-root",
+        str(state_root),
+        "--verbose",  # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+        json_output=False,
     )
 
     assert result.exit_code == 0, result.stderr

@@ -3220,10 +3220,8 @@ stamp_node_inventory() {
 
     local image_ref
     image_ref="$(resolve_built_runtime_image _sni_compose_args _sni_build_scope "${compose_project}")"
-    if [[ -z "${image_ref}" ]]; then
-        log_error "Could not resolve the built image for service '${_sni_build_scope[0]}'; cannot stamp the node inventory."
-        return 1
-    fi
+    [[ -n "${image_ref}" ]] \
+        || { log_error "Could not resolve the built image for service '${_sni_build_scope[0]}'; cannot stamp the node inventory."; return 1; }
     log_info "Reading the node inventory from ${image_ref}..."
 
     local inventory
@@ -3237,18 +3235,26 @@ stamp_node_inventory() {
     # OMN-19998: the inventory is longer than one argument or environment value can be
     # (128 KiB), so it goes to the build as a file: the named build context node_inventory
     # (the Dockerfile guard reads it from a bind mount) and the label in a compose override.
+    # Only services that declare a build in the resolved compose config are stamped.
+    # A tag-referenced service (cost-estimator-web: its image is built in another repo)
+    # has no build: block, and an override adding build.additional_contexts to it turns
+    # it into a build with no Dockerfile ("failed to read dockerfile"). Those stay
+    # recreate-only: in the scope for the restart, not for the stamp.
+
     local stamp_dir part rc=0
-    local -a stamp_cmd=()
+    local -a stamp_cmd=() stamp_scope
+    mapfile -t stamp_scope < <(docker compose -p "${compose_project}" "${_sni_compose_args[@]}" --profile "${COMPOSE_PROFILE}" config --format json | jq -r '. as $c | $ARGS.positional[] | select($c.services[.].build)' --args "${_sni_build_scope[@]}")
+    ((${#stamp_scope[@]})) || { log_error "No service in the build scope declares a build, or the compose config could not be read; nothing to stamp."; return 1; }
     stamp_dir="$(mktemp -d)" && mkdir "${stamp_dir}/context" || return 1
     printf '%s\n' "${inventory}" > "${stamp_dir}/context/node_inventory.json"
     jq -n --rawfile inventory "${stamp_dir}/context/node_inventory.json" --arg dir "${stamp_dir}/context" \
         '{services: ($ARGS.positional | map({key: ., value: {build: {additional_contexts: {node_inventory: $dir}, labels: {"com.omninode.node_inventory": ($inventory | rtrimstr("\n"))}}}}) | from_entries)}' \
-        --args "${_sni_build_scope[@]}" > "${stamp_dir}/override.json" || rc=1
+        --args "${stamp_scope[@]}" > "${stamp_dir}/override.json" || rc=1
     for part in "${_sni_cmd[@]}"; do
         [[ "${part}" == build ]] && stamp_cmd+=(-f "${stamp_dir}/override.json")
         stamp_cmd+=("${part}")
     done
-    ((rc == 0)) && { timeout "${build_timeout}" "${stamp_cmd[@]}" "${_sni_build_scope[@]}" || rc=$?; }
+    ((rc == 0)) && { timeout "${build_timeout}" "${stamp_cmd[@]}" "${stamp_scope[@]}" || rc=$?; }
     rm -rf "${stamp_dir}"
     if [[ ${rc} -ne 0 ]]; then
         log_error "Node inventory stamping pass failed (exit ${rc}; 124 is the ${build_timeout}s timeout). The in-image verify guard refuses a stamped value that disagrees with the image's own discovery pass."

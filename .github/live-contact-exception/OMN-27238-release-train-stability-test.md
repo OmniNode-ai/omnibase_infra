@@ -1,0 +1,1 @@
+Live-contact exception: the change adds one lab_evidence value to the release train decision table and rewords one detail line for it; the train reads no receipt for that value and calls no service, and every other value decides as before (OMN-27238).

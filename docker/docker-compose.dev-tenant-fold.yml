@@ -29,6 +29,13 @@ services:
       INFISICAL_PROJECT_ID: ${RUNTIME_EFFECTS_INFISICAL_PROJECT_ID:-}
       INFISICAL_CLIENT_ID: ${RUNTIME_EFFECTS_INFISICAL_CLIENT_ID:-}
       INFISICAL_CLIENT_SECRET: ${RUNTIME_EFFECTS_INFISICAL_CLIENT_SECRET:-}
+      # OMN-25856: the BYOK intake writes a customer's provider key with its own
+      # machine identity, because the identity above is read-only on
+      # /tenant-inference-credentials and a create with it answers 403. Both
+      # blank keeps the process identity; one blank is a configuration error the
+      # intake names. Values come from the operator env file, never from here.
+      INFISICAL_TENANT_CREDENTIAL_WRITER_CLIENT_ID: ${RUNTIME_EFFECTS_INFISICAL_TENANT_CREDENTIAL_WRITER_CLIENT_ID:-}
+      INFISICAL_TENANT_CREDENTIAL_WRITER_CLIENT_SECRET: ${RUNTIME_EFFECTS_INFISICAL_TENANT_CREDENTIAL_WRITER_CLIENT_SECRET:-}
       INFISICAL_ENVIRONMENT_SLUG: "dev"
       # Coding-agent nodes, savings consumer and the projection read binding.
       CODING_AGENT_CRED_HOME: /home/${RUNTIME_USER_NAME:-omniinfra}
@@ -47,7 +54,7 @@ services:
       # docker cp cannot write there. The installer's declared roots name it
       # (src/omnibase_infra/models/dev_lane_branch_install_roots.yaml); a recreate removes
       # it, and a reader skips a root that holds no <node>/overlay.yaml.
-      ONEX_SKILL_OVERLAY_ROOTS: /etc/onex/skill-overlays-branch:/etc/onex/skill-overlays-store:/etc/onex/skill-overlays
+      ONEX_SKILL_OVERLAY_ROOTS: /etc/onex/skill-overlays-branch:/etc/onex/skill-overlays-settings:/etc/onex/skill-overlays-store:/etc/onex/skill-overlays
       ONEX_CONTEXT_SOURCE_TENANT_ID: ${DEV_LANE_CONTEXT_SOURCE_TENANT_ID:-lab}
       ONEX_TICKET_GUARD_PATH: /etc/onex/ticket-guard/plugins/onex/hooks/lib/ticket_creation_guard.py
       #
@@ -63,9 +70,15 @@ services:
       # other reader in the container sees a config root it never had. The root
       # holds only config/lab, mounted read-only below, where the lane declaration
       # the broker address is resolved from lives.
-      ONEX_LEDGER_BUS_READ_COMMAND: env ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config OMNIBASE_PATH=/app python -m omnibase_core.cli.cli_commands ledger query --bus-lane dev --stdin
+      ONEX_LEDGER_BUS_READ_COMMAND: env ONEX_CLI_SHOW_ALL_COMMANDS=1 ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config OMNIBASE_PATH=/app python -m omnibase_core.cli.cli_commands ledger query --bus-lane dev --stdin
       ONEX_LEDGER_BUS_APPEND_COMMAND: env ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config python -m omnimarket.work_ledger_bus.cli append --bus-lane dev --omnibase-path /app
       ONEX_LEDGER_HOST_NAME: ${DEV_LANE_LEDGER_HOST_NAME:-dev-runtime}
+      # OMN-25856: the closer's ticket read resolves config/lab/ci_bus_lanes.yaml under
+      # ONEX_WORKSPACE_CONFIG_ROOT and read candidates_read=false, examined 0 with it unset in
+      # this folded main runtime (container omninode-runtime on primary dev). OMN-26725 set it only
+      # on the dev-lane runtime-effects service, which primary dev folds away. The root is the
+      # folder the lane declaration mount below binds config/lab into: a fixed container path.
+      ONEX_WORKSPACE_CONFIG_ROOT: /etc/onex/workspace-config
       # OMN-25901: the product clones below are read-only, so the verifier cannot fetch
       # into them to measure freshness. It reads each clone's boot revision from this
       # pin file instead, which the deploy agent writes from the clones' own HEAD at the
@@ -73,6 +86,31 @@ services:
       # longer contains its pin, a check run in the clone stays refused
       # PRODUCT_CLONE_NOT_FRESH.
       DOD_VERIFY_PRODUCT_CLONE_PIN_FILE: /etc/onex/product-clone-pin/pins.json
+      # OMN-26723: the clones are bind mounts owned by the host's operator account, a uid other than
+      # the container's, so git refuses them ("detected dubious ownership") and the freshness
+      # measure cannot read a clone's HEAD. Each mounted clone is declared a safe directory through
+      # git's environment configuration; the mounts are read-only, so git reads and never writes.
+      GIT_CONFIG_COUNT: "8"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /app/omnibase_core
+      GIT_CONFIG_KEY_1: safe.directory
+      GIT_CONFIG_VALUE_1: /app/omnibase_infra
+      GIT_CONFIG_KEY_2: safe.directory
+      GIT_CONFIG_VALUE_2: /app/omnibase_spi
+      GIT_CONFIG_KEY_3: safe.directory
+      GIT_CONFIG_VALUE_3: /app/omniclaude
+      GIT_CONFIG_KEY_4: safe.directory
+      GIT_CONFIG_VALUE_4: /app/omnidash
+      GIT_CONFIG_KEY_5: safe.directory
+      GIT_CONFIG_VALUE_5: /app/omniintelligence
+      GIT_CONFIG_KEY_6: safe.directory
+      GIT_CONFIG_VALUE_6: /app/omnimarket
+      GIT_CONFIG_KEY_7: safe.directory
+      GIT_CONFIG_VALUE_7: /app/omnimemory
+      # OMN-25856: total time limit, in seconds, for one hosted dod-verify-start command. omnimarket
+      # has no code default and refuses to start a hosted run without it. Above 0 and below the 600 s
+      # dispatch deadline, so the verdict is written and published inside it.
+      DOD_VERIFY_START_BUDGET_S: "540"
       # OMN-26258: the scheduled ticket closer reads the PR watcher's state at
       # $OMNI_HOME/.claude_scratch/pr-watcher/state.json unless this names another
       # file, and with OMNI_HOME=/app nothing writes that path: the closer's bound
@@ -109,6 +147,13 @@ services:
       # beside the omnibase_infra checkout, the clone the canonical-clone sync keeps
       # current; DEV_LANE_OVERLAY_STORE_ROOTS_DIR overrides it.
       - ${DEV_LANE_OVERLAY_STORE_ROOTS_DIR:-../../overlays/overlays}:/etc/onex/skill-overlays-store:ro
+      # The settings-store snapshot the host keeps (node_overlay_store_read_effect's
+      # snapshot_root) comes right after the branch root: the rows that live only in the
+      # settings store (delegation_check_responders, delegation_check_gateway) are read
+      # here, as node_overlay_roots_resolve_effect orders the store root first (OMN-26117).
+      # The source is the store-read node's own home fallback, under the HOME the
+      # operator env injects (no nested expansion: tests/ci/test_compose_no_nested_expansion.py).
+      - ${HOME}/.local/state/onex/overlay-store:/etc/onex/skill-overlays-settings:ro
       - ${OMNICLAUDE_SKILLS_DIR:-./skills}/../../..:/etc/onex/ticket-guard:ro
       # The lane declaration folder (OMN-24218): the deploy agent sets
       # ONEX_LANE_DECLARATION_DIR to the real config/lab folder, because it points
@@ -120,22 +165,23 @@ services:
       # Product clones (OMN-25709): the Done guard's dod_verify finds a ticket's contract only through
       # a canonical clone at $OMNI_HOME/<name> (OMNI_HOME=/app in the runtime image) and returned
       # CONTRACT_MISSING with product_clones=[] for every ticket while /app held none. Each product
-      # clone is mounted read-only from the registry-root layout the canonical-clone sync keeps current
-      # (the same layout the overlays store root above is derived from), so the lane host needs no new
-      # operator variable and no credential. onex_change_control is the governance repository the
+      # clone is mounted read-only from ONEX_PRODUCT_CLONE_ROOT, the registry root the canonical-clone sync
+      # keeps current (OMN-26725: the deploy agent sets it from its workspace root; a path relative to
+      # this file resolves inside the build worktree and mounted empty folders). Required, never a
+      # nested default. onex_change_control is the governance repository the
       # verifier never reads as a product clone and is not mounted.
-      - ../../omnibase_core:/app/omnibase_core:ro
-      - ../../omnibase_infra:/app/omnibase_infra:ro
-      - ../../omnibase_spi:/app/omnibase_spi:ro
-      - ../../omniclaude:/app/omniclaude:ro
-      - ../../omnidash:/app/omnidash:ro
-      - ../../omniintelligence:/app/omniintelligence:ro
-      - ../../omnimarket:/app/omnimarket:ro
-      - ../../omnimemory:/app/omnimemory:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnibase_core:/app/omnibase_core:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnibase_infra:/app/omnibase_infra:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnibase_spi:/app/omnibase_spi:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omniclaude:/app/omniclaude:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnidash:/app/omnidash:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omniintelligence:/app/omniintelligence:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnimarket:/app/omnimarket:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnimemory:/app/omnimemory:ro
       # OMN-25901: the pin file's directory, read-only, so a replaced file shows in a
-      # running container. Relative to docker/ like the clones above: the registry root's
+      # running container. Under the same root as the clones above: the registry root's
       # .onex_state, where the deploy agent writes it.
-      - ../../.onex_state/product-clone-pin:/etc/onex/product-clone-pin:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/.onex_state/product-clone-pin:/etc/onex/product-clone-pin:ro
       # OMN-26258: the read-only PR watcher's state directory on this host, read-only.
       # The directory, not the file: the watcher replaces state.json atomically, so a
       # file mount would keep the replaced inode. ${HOME} is the deploy agent user's

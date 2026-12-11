@@ -281,6 +281,20 @@ def test_canary_lane_resolution_health_reads_a_real_answer(health_server: str) -
 # --- the five canaries ------------------------------------------------------
 
 
+def _private_gated(expr: str) -> str:
+    """OMN-26940: the lab route applies only to a private caller."""
+    inner = expr.removeprefix("${{ ").removesuffix(" }}")
+    return (
+        "${{ github.event.repository.private && ( "
+        + inner
+        + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
+    )
+
+
+def _runs_on(job: dict[str, Any]) -> str:
+    return " ".join(str(job["runs-on"]).split())
+
+
 def _job(workflow: str, job: str) -> dict[str, Any]:
     loaded = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))
     return loaded["jobs"][job]
@@ -291,7 +305,7 @@ def test_canary_lane_resolution_wired_into_each_canary(
     workflow: str, job: str, runs_on: str
 ) -> None:
     text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
-    assert _job(workflow, job)["runs-on"] == runs_on
+    assert _runs_on(_job(workflow, job)) == _private_gated(runs_on)
     assert "./.github/actions/resolve-lab-lane" in text
     # OMN-21485: the C15, C16 and C28 proofs walk the stability overlay; the
     # other canaries still walk the lab overlay.
@@ -302,7 +316,7 @@ def test_canary_lane_resolution_wired_into_each_canary(
     )
     assert overlay in text
     if runs_on == LANE_SIDE_RUNS_ON:
-        assert _job(workflow, "resolve-lane")["runs-on"] == POOL_RUNS_ON
+        assert _runs_on(_job(workflow, "resolve-lane")) == _private_gated(POOL_RUNS_ON)
 
 
 @pytest.mark.parametrize(("workflow", "job", "runs_on"), CANARIES)

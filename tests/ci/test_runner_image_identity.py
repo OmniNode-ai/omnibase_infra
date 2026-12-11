@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -227,3 +228,92 @@ def test_release_workflow_verifies_or_bumps_runner_image_identity() -> None:
     assert "runner_image_identity.py" in blob, (
         "release must verify/bump the bound runner image identity"
     )
+
+
+def test_generate_rewrites_the_ephemeral_pool_image_tag_from_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """generate moves the ephemeral compose's image tag with the lock (OMN-13912).
+
+    A post-release bump re-locks uv.lock, which changes the identity digest; the
+    ephemeral pool pins the tag the persistent pool's image roll builds, so the
+    same generate run must rewrite it rather than leave it on the old digest.
+    """
+    module = _load_identity_module()
+    compose = tmp_path / "compose.yml"
+    compose.write_text(
+        re.sub(
+            r"(image: omninode-runner-\S+?:v)\d+-[0-9a-f]+",
+            r"\g<1>1-" + "0" * 32,
+            (REPO_ROOT / module.COMPOSE).read_text(encoding="utf-8"),
+        ),
+        encoding="utf-8",
+    )
+    lock = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+    lock["identity_digest"] = "deadbeef" * 4
+    lock_path = tmp_path / "runner-image.lock.json"
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+
+    # An absolute COMPOSE makes ``repo_root / COMPOSE`` the scratch copy.
+    monkeypatch.setattr(module, "COMPOSE", compose)
+
+    assert module.generate_lock(REPO_ROOT, lock_path) == 0
+
+    regenerated = json.loads(lock_path.read_text(encoding="utf-8"))
+    expected = (
+        f"image: {'omninode-runner-' + module.POOL}:"
+        f"v{regenerated['image_version']}-{regenerated['identity_digest']}\n"
+    )
+    assert expected in compose.read_text(encoding="utf-8")
+
+
+@pytest.mark.live_contact(
+    "tests/ci/fixtures/ci_live_contact/runner_image_ephemeral_tag_omn13912.json"
+)
+def test_recorded_ephemeral_image_block_moves_only_its_tag(
+    recorded_response, tmp_path: Path
+) -> None:
+    """Replay the real ephemeral compose block through generate (OMN-13912).
+
+    The recording is the comment-and-image block exactly as the file carried it
+    when the post-release bump left the tag on the previous identity. Its comment
+    quotes the tag template, which generate must leave alone.
+    """
+    module = _load_identity_module()
+    block = recorded_response["response"]["image_block"]
+    for manifest in ("pyproject.toml", "uv.lock"):
+        (tmp_path / manifest).write_bytes((REPO_ROOT / manifest).read_bytes())
+    compose = tmp_path / module.COMPOSE
+    compose.parent.mkdir(parents=True)
+    compose.write_text(block, encoding="utf-8")
+    lock_path = tmp_path / "runner-image.lock.json"
+    lock_path.write_text(LOCK_FILE.read_text(encoding="utf-8"), encoding="utf-8")
+
+    assert module.generate_lock(tmp_path, lock_path) == 0
+
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    moved = compose.read_text(encoding="utf-8").splitlines()
+    assert moved[:3] == block.splitlines()[:3]
+    assert moved[3] == (
+        f"  image: omninode-runner-{module.POOL}:"
+        f"v{lock['image_version']}-{lock['identity_digest']}"
+    )
+
+
+@pytest.mark.live_contact(
+    "tests/ci/fixtures/ci_live_contact/runner_image_ephemeral_tag_omn13912.json"
+)
+def test_generate_skips_the_ephemeral_tag_when_the_overlay_has_no_compose(
+    recorded_response, tmp_path: Path
+) -> None:
+    """The dependabot lock-refresh overlay carries no compose file (OMN-13912)."""
+    module = _load_identity_module()
+    assert "image: omninode-runner-" in recorded_response["response"]["image_block"]
+    for manifest in ("pyproject.toml", "uv.lock"):
+        (tmp_path / manifest).write_bytes((REPO_ROOT / manifest).read_bytes())
+    lock_path = tmp_path / "runner-image.lock.json"
+    lock_path.write_text(LOCK_FILE.read_text(encoding="utf-8"), encoding="utf-8")
+
+    assert module.generate_lock(tmp_path, lock_path) == 0
+
+    assert not (tmp_path / module.COMPOSE).exists()

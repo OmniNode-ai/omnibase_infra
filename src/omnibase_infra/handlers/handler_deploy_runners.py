@@ -215,7 +215,7 @@ class HandlerDeployRunners:
         except (OSError, ValueError):
             return None
         row = next((h for h in fleet.hosts if h.host == request.host), None)
-        if row is None or row.runner_name_prefix != request.prefix:
+        if row is None or row.runner_name_prefix != request.prefix.removesuffix("-eph"):
             return None
         return row.job_dir_host_root
 

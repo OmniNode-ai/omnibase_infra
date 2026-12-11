@@ -970,8 +970,14 @@ class TestRefusalNamesTheReconcileCommand:
         assert command[command.index("--project") + 1] == str(
             Path(MODULE.__file__).resolve().parents[1]
         )
-        tail = command[command.index("onex") :]
-        assert tail[:3] == ["onex", "node", RECONCILE_NODE]
+        tail = command[command.index("python") :]
+        assert tail[:5] == [
+            "python",
+            "-m",
+            "omnibase_core.cli.cli_commands",
+            "node",
+            RECONCILE_NODE,
+        ]
         assert tail[tail.index("--backend") + 1] == "event_bus=inmemory"
         input_file = tail[tail.index("--input") + 1]
         assert command[command.index(">") + 1] == input_file

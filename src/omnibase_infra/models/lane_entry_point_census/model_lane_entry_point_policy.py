@@ -37,6 +37,15 @@ class ModelLaneEntryPointPolicy(BaseModel):
     allowed_commands: tuple[str, ...] = Field(
         ..., min_length=1, description="Entry points a runtime-image container may run."
     )
+    expected_runtime_containers: int = Field(
+        default=1,
+        ge=1,
+        description="Runtime containers one lane declares: the one-runtime shape (OMN-21288, T23).",
+    )
+    kept_outside_entry_points: tuple[str, ...] = Field(
+        default=(),
+        description="Entry points of a service the stack-shape data keeps outside the runtime; not counted as a runtime container.",
+    )
     entry_point_families: tuple[ModelEntryPointFamily, ...] = Field(
         default=(), description="Entry-point labels the table reports as one row."
     )

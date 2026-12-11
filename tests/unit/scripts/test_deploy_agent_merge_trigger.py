@@ -41,9 +41,9 @@ from omnibase_infra.models.model_dev_recreate_policy import ModelDevRecreatePoli
 from omnibase_infra.models.model_dev_recreate_request import ModelDevRecreateRequest
 from omnibase_infra.nodes.node_dev_roll_events_effect import runtime_dev_roll_events
 from omnibase_infra.nodes.node_dev_roll_events_effect.runtime_dev_roll_events import (
+    DEV_HEAD_REF,
     IDLE_RESTORE_REQUESTER,
     MERGE_RESTORE_REQUESTER,
-    UPSTREAM_REF,
     is_runtime_image_path,
     newest_dev_job_accepted,
     read_runtime_merge,
@@ -229,14 +229,14 @@ def test_read_runtime_merge_ignores_non_runtime_commits(clone: Path) -> None:
     assert read_runtime_merge(clone, "origin/dev", after) is None
 
 
-def test_read_runtime_merge_follows_the_clones_own_upstream(clone: Path) -> None:
-    assert read_runtime_merge(clone, UPSTREAM_REF, JOB_START) == MERGE_6133
+def test_read_runtime_merge_follows_origin_dev(clone: Path) -> None:
+    assert read_runtime_merge(clone, DEV_HEAD_REF, JOB_START) == MERGE_6133
 
 
-def test_a_clone_with_no_upstream_reads_no_merge(clone: Path) -> None:
+def test_a_clone_with_no_upstream_still_reads_the_merge(clone: Path) -> None:
     _git(clone, "config", "--unset", "branch.dev.merge")
 
-    assert read_runtime_merge(clone, UPSTREAM_REF, JOB_START) is None
+    assert read_runtime_merge(clone, DEV_HEAD_REF, JOB_START) == MERGE_6133
 
 
 def test_read_runtime_merge_unreadable_is_no_merge(tmp_path: Path) -> None:
@@ -306,7 +306,7 @@ def _merge_read(
     reads: list[datetime] = []
 
     def read(_clone: Path, ref: str, since: datetime, **_kw: Any) -> datetime | None:
-        assert ref == UPSTREAM_REF, "the clone's own upstream, never a literal branch"
+        assert ref == DEV_HEAD_REF, "origin/dev, which a detached build worktree has"
         reads.append(since)
         return merged if merged is not None and merged > since else None
 

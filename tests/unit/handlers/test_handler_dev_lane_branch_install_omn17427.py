@@ -36,9 +36,9 @@ from omnibase_infra.enums.enum_dev_lane_branch_install_state import (
 from omnibase_infra.handlers import handler_dev_lane_branch_install as bi
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
     DevLaneBranchInstallRefusedError,
-    DevLaneBranchInstallStore,
     HandlerDevLaneBranchInstall,
     Runner,
+    StoreDevLaneBranchInstall,
     git_merged_probe,
     register,
     release,
@@ -95,6 +95,8 @@ class _Lane:
         self.container = ""
         self.running = True
         self.docker_down = False
+        self.restart_error = ""
+        self.restart_times_out = False
         self.copy_is_ignored = False
         self.recreate()
 
@@ -136,6 +138,10 @@ class _Lane:
             return _done(argv)
         if argv[:2] == ["docker", "restart"]:
             self.restarts.append(argv[2])
+            if self.restart_times_out:
+                raise subprocess.TimeoutExpired(argv, timeout)
+            if self.restart_error:
+                return _done(argv, code=1, err=self.restart_error)
             return _done(argv)
         if argv[:2] == ["docker", "inspect"]:
             return _done(argv, out="running|healthy\n")
@@ -144,6 +150,8 @@ class _Lane:
     def _exec(
         self, argv: list[str], command: list[str]
     ) -> subprocess.CompletedProcess[str]:
+        if command[:3] == ["mkdir", "-p", "--"]:
+            return _done(argv)
         if command[:2] == ["sha256sum", "--"]:
             path = command[2]
             if path not in self.files:
@@ -172,8 +180,8 @@ def _lane() -> _Lane:
     return _Lane({WRITER: DEV_COPY, FEED: FEED_DEV_COPY})
 
 
-def _store(tmp_path: Path) -> DevLaneBranchInstallStore:
-    return DevLaneBranchInstallStore(tmp_path / "state")
+def _store(tmp_path: Path) -> StoreDevLaneBranchInstall:
+    return StoreDevLaneBranchInstall(tmp_path / "state")
 
 
 def _source(tmp_path: Path, name: str, data: bytes) -> Path:
@@ -185,7 +193,7 @@ def _source(tmp_path: Path, name: str, data: bytes) -> Path:
 
 def _declare(
     tmp_path: Path,
-    store: DevLaneBranchInstallStore,
+    store: StoreDevLaneBranchInstall,
     *,
     install_id: str = "c28-writer-omnimarket-4312",
     pr: int = 4312,
@@ -219,7 +227,7 @@ def _declare(
 
 
 def _handler(
-    store: DevLaneBranchInstallStore,
+    store: StoreDevLaneBranchInstall,
     lane: _Lane,
     *,
     at: datetime = NOW,
@@ -808,7 +816,8 @@ def test_the_command_line_registers_applies_and_exits_not_whole_on_a_failed_read
         PROJECT,
     ]
 
-    assert bi.main(argv, run=lane, sleep=lambda _s: None) == bi.EXIT_OK
+    env = {bi.ENV_AGENT_STATE_DIR: state}
+    assert bi.main(argv, run=lane, sleep=lambda _s: None, env=env) == bi.EXIT_OK
     assert lane.files[WRITER] == BRANCH_COPY
     out = capsys.readouterr().out
     assert out.startswith("REGISTERED ") and "\nREADBACK " in out
@@ -894,3 +903,46 @@ def test_omn24013_a_whole_lane_restarts_nothing_and_publishes_no_start(
     assert code == bi.EXIT_OK
     assert lane.restarts == []
     assert starts.calls == []
+
+
+def _restart_failed_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if "branch_install_restart_failed" in r.getMessage()
+    ]
+
+
+def test_omn26764_a_failed_restart_logs_the_docker_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """q-hostverlive3-194000: restart failed in ~0.3 s and the log named no cause."""
+    store = _store(tmp_path)
+    lane = _lane()
+    _declare(tmp_path, store)
+    lane.recreate()
+    lane.restart_error = "Error response from daemon: cannot restart container: boom\n"
+
+    with caplog.at_level(logging.INFO):
+        receipt = _handler(store, lane).apply()
+
+    assert receipt.restarted == ()
+    lines = _restart_failed_lines(caplog)
+    assert len(lines) == 1
+    assert "exit 1" in lines[0] and "cannot restart container: boom" in lines[0]
+
+
+def test_omn26764_a_restart_that_raises_logs_the_exception(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = _store(tmp_path)
+    lane = _lane()
+    _declare(tmp_path, store)
+    lane.recreate()
+    lane.restart_times_out = True
+
+    with caplog.at_level(logging.INFO):
+        _handler(store, lane).apply()
+
+    lines = _restart_failed_lines(caplog)
+    assert len(lines) == 1 and "TimeoutExpired" in lines[0]

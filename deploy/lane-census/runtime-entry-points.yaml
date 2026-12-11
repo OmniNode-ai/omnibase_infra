@@ -17,6 +17,12 @@ launcher_prefix: [/usr/bin/tini, "--", /app/entrypoint-runtime.sh]
 launcher_marks_runtime_image: true
 allowed_commands:
   - onex-runtime
+# OMN-21288 (one-runtime plan T23): one lane holds one runtime container. A service
+# config/validation/stack_shape.yaml keeps outside the runtime (kept_outside_runtime) is not
+# counted: its entry point is named here.
+expected_runtime_containers: 1
+kept_outside_entry_points:
+  - onex-gateway-forwarder
 # Entry points the table reports as one row.
 entry_point_families:
   - label: "python -m ...consumer"

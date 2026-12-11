@@ -138,7 +138,9 @@ def test_an_empty_revision_clears_a_value_this_module_rendered(
     environ = _environ(clone_path)
     _module().apply(executor_mod, tmp_path, environ, head)
     _module().apply(executor_mod, tmp_path, environ, "")
-    assert _declared()["store_root_env"] not in environ
+    assert environ[_declared()["store_root_env"]] == str(
+        clone_path / _declared()["overlay_dir"]
+    )
 
 
 def test_an_empty_revision_leaves_a_value_set_any_other_way(tmp_path: Path) -> None:

@@ -78,9 +78,8 @@ TOPIC_EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED = (
     "onex.evt.omnimarket.build-loop-orchestrator-completed.v1"
 )
 
-# OCC governance (6) — onex_change_control.kafka.topics.GovernanceTopic, cited
+# OCC governance (3) — onex_change_control.kafka.topics.GovernanceTopic, cited
 # as literals (infra cannot import OCC's enum).
-TOPIC_OCC_NIGHTLY_PROMOTION = "onex.evt.occ.nightly-promotion.v1"
 TOPIC_OCC_GOVERNANCE_CHECK_COMPLETED = (
     "onex.evt.onex-change-control.governance-check-completed.v1"
 )
@@ -91,7 +90,6 @@ TOPIC_OCC_COSMETIC_COMPLIANCE_SCORED = (
     "onex.evt.onex-change-control.cosmetic-compliance-scored.v1"
 )
 TOPIC_OCC_RUNTIME_DEPLOYMENT_REQUEST = "onex.cmd.omnimarket.redeploy-start.v1"
-TOPIC_OCC_RUNTIME_DEPLOYMENT_PROOF = "onex.evt.omnimarket.runtime-deployment-proof.v1"
 
 # DLQ (9) — EnumOmnibaseInfraTopic, all onex.dlq.omnibase-infra.*
 TOPIC_DLQ_COMMANDS = EnumOmnibaseInfraTopic.DLQ_COMMANDS_V1.value
@@ -141,12 +139,10 @@ EXPECTED_NEW_TOPICS: dict[str, str] = {
     TOPIC_CMD_BUILD_LOOP_APPEND: "command",
     TOPIC_EVT_BUILD_LOOP_APPENDED: "event",
     TOPIC_EVT_BUILD_LOOP_ORCHESTRATOR_COMPLETED: "event",
-    TOPIC_OCC_NIGHTLY_PROMOTION: "event",
     TOPIC_OCC_GOVERNANCE_CHECK_COMPLETED: "event",
     TOPIC_OCC_CONTRACT_DRIFT_DETECTED: "event",
     TOPIC_OCC_COSMETIC_COMPLIANCE_SCORED: "event",
     TOPIC_OCC_RUNTIME_DEPLOYMENT_REQUEST: "command",
-    TOPIC_OCC_RUNTIME_DEPLOYMENT_PROOF: "event",
     TOPIC_DLQ_COMMANDS: "command",
     TOPIC_DLQ_EVENTS: "event",
     TOPIC_DLQ_INTENTS: "intent",
@@ -166,8 +162,8 @@ UNDERIVABLE_DLQ_TOPICS: frozenset[str] = frozenset(
     }
 )
 
-assert len(EXPECTED_NEW_TOPICS) == 12, (
-    f"expected exactly 12 dispatchable new topics, got {len(EXPECTED_NEW_TOPICS)}"
+assert len(EXPECTED_NEW_TOPICS) == 10, (
+    f"expected exactly 10 dispatchable new topics, got {len(EXPECTED_NEW_TOPICS)}"
 )
 assert len(UNDERIVABLE_DLQ_TOPICS) == 6, (
     f"expected exactly 6 underivable DLQ topics, got {len(UNDERIVABLE_DLQ_TOPICS)}"
@@ -189,7 +185,7 @@ def test_all_12_dispatchable_business_topics_are_subscribed() -> None:
     OMN-15006 named 18. OMN-18013 measured that six of them (the DLQ topics whose
     names derive no category) were never deliverable — dispatch rejects them on
     `EnumMessageCategory.from_topic` returning None — and deleted those six. The
-    remaining 12 are asserted present here; the six are asserted absent in
+    remaining 10 are asserted present here; the six are asserted absent in
     ``test_underivable_dlq_topics_are_not_subscribed``.
     """
     raw = _load_raw_contract()
@@ -197,7 +193,7 @@ def test_all_12_dispatchable_business_topics_are_subscribed() -> None:
 
     missing = sorted(set(EXPECTED_NEW_TOPICS) - subscribed)
     assert not missing, (
-        f"node_ledger_projection_compute must subscribe to all 12 dispatchable "
+        f"node_ledger_projection_compute must subscribe to all 10 dispatchable "
         f"business/OCC/DLQ topics; missing: {missing}"
     )
 

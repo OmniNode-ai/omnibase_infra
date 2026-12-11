@@ -1,0 +1,59 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-19717"
+title: "runner-monitor wedges forever on an empty state file, so the runner-fleet emitter has published nothing since 2026-09-24T04:30Z"
+summary: "Evidence-only contract for OMN-19717, carrying the acceptance-criterion bindings proposed by lane=dod-closeout-bind-2026-11-29T1145Z-c0 and accepted by lane=dod-closeout-accept-2026-11-29T1145Z-c0 after a re-run at omnibase_infra origin/dev 9dfa11a19. Implementing change: omnibase_infra#4159 (squash 618aeca90). Bound here: AC2, AC3. AC1 and AC4 carry no binding and stay unproven."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-transcribed-acceptance-criteria"
+    statement: "The acceptance criteria declared on the ticket body, transcribed verbatim. The ticket body is the source; each id is the label a binds_ac entry claims. Only bound criteria are transcribed."
+    acceptance:
+      - id: "AC2"
+        statement: "AC2: The state file is written atomically (temp file plus rename) -- falsifier: a test that forces the state jq to fail and finds the previous state file truncated."
+      - id: "AC3"
+        statement: "AC3: A state-write failure cannot stop the fleet emit -- falsifier: with the state write forced to fail, the cycle exits before `emit_fleet_observation` runs."
+evidence_requirements:
+  - kind: "tests"
+    description: "AC2: a failed state write preserves the previous state file"
+    command: "uv run pytest tests/unit/observability/runner_health/test_runner_monitor_empty_state_omn19717.py::test_failed_state_write_preserves_previous_file -q --no-cov"
+  - kind: "tests"
+    description: "AC3: a failed state write does not block the fleet emit"
+    command: "uv run pytest tests/unit/observability/runner_health/test_runner_monitor_empty_state_omn19717.py::test_failed_state_write_does_not_block_fleet_emit -q --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn19717-ac2-accepted-20261129t1145z"
+    description: 'AC2 binding proposed by lane=dod-closeout-bind-2026-11-29T1145Z-c0, accepted by lane=dod-closeout-accept-2026-11-29T1145Z-c0. Re-run at omnibase_infra origin/dev 9dfa11a19: 1 passed, exit 0. With the product change of omnibase_infra#4159 (docker/runners/runner-monitor.sh) reverted at the same revision it fails (assert 42 == 0): the forced jq failure exits the cycle and leaves the previous state unprotected.'
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/observability/runner_health/test_runner_monitor_empty_state_omn19717.py::test_failed_state_write_preserves_previous_file -q --no-cov"
+        cwd: "."
+    binds_ac:
+      - "AC2"
+  - id: "dod-omn19717-ac3-accepted-20261129t1145z"
+    description: 'AC3 binding proposed by lane=dod-closeout-bind-2026-11-29T1145Z-c0, accepted by lane=dod-closeout-accept-2026-11-29T1145Z-c0. Re-run at omnibase_infra origin/dev 9dfa11a19: 1 passed, exit 0. With the product change of omnibase_infra#4159 reverted at the same revision it fails (assert 42 == 0): the cycle exits before the fleet observation is published.'
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/observability/runner_health/test_runner_monitor_empty_state_omn19717.py::test_failed_state_write_does_not_block_fleet_emit -q --no-cov"
+        cwd: "."
+    binds_ac:
+      - "AC3"
+context:
+  ac_binding_provenance:
+    dod-omn19717-ac2-accepted-20261129t1145z:
+      - label: AC2
+        criterion_hash: 9ac67887c21ad0912857d72814502f90f147ee53a6d39b1a77040c10ff82e628
+        proposed_by: lane=dod-closeout-bind-2026-11-29T1145Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-11-29T1145Z-c0
+        accepted_at: '2026-11-29T12:22:15Z'
+    dod-omn19717-ac3-accepted-20261129t1145z:
+      - label: AC3
+        criterion_hash: a462dd24ce36d5c77fbe4acd1fe30365b85e4421ffc3c2e754101e1638e90458
+        proposed_by: lane=dod-closeout-bind-2026-11-29T1145Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-11-29T1145Z-c0
+        accepted_at: '2026-11-29T12:22:15Z'

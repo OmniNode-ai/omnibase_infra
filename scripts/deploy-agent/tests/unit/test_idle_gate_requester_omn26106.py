@@ -27,12 +27,7 @@ from unittest.mock import Mock
 import pytest
 from deploy_agent import agent as agent_mod
 from deploy_agent.agent import DeployAgent
-from deploy_agent.idle_converge import (
-    IDLE_CONVERGE_REQUESTER,
-    STABILITY_FOLLOW_REQUESTER,
-)
-
-from .test_stability_follows_dev_tag_omn19998 import LAB_FENCE, _lab_agent
+from deploy_agent.idle_converge import IDLE_CONVERGE_REQUESTER
 
 pytestmark = pytest.mark.unit
 
@@ -82,7 +77,7 @@ def window_asks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_the_journal_fixture_records_the_empty_requester() -> None:
     assert _recorded_refusal() == ("ModelDevRecreateRequest.requested_by", "''")
     text = JOURNAL.read_text(encoding="utf-8")
-    assert "in _maybe_stability_follow" in text
+    assert "in _maybe_stability_follow" in text  # the journal records the removed tick
     assert "in _idle_converge_gate_open" in text
     assert "string_too_short" in text
 
@@ -90,17 +85,6 @@ def test_the_journal_fixture_records_the_empty_requester() -> None:
 def test_the_gate_takes_its_requester_with_no_default() -> None:
     who = inspect.signature(DeployAgent._idle_converge_gate_open).parameters["who"]
     assert who.default is inspect.Parameter.empty
-
-
-def test_the_stability_follow_names_its_requester_to_the_window(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window_asks: list[str]
-) -> None:
-    agent = _lab_agent(tmp_path, monkeypatch, fence=LAB_FENCE)
-
-    agent._maybe_idle_converge()
-
-    assert window_asks == [STABILITY_FOLLOW_REQUESTER]
-    assert len(list((tmp_path / "jobs").glob("*.json"))) == 1
 
 
 def test_the_migration_converge_names_its_requester_to_the_window(

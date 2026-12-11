@@ -27,6 +27,7 @@ from omnibase_infra.handlers.handler_deploy_runners import HandlerDeployRunners
 from omnibase_infra.handlers.handler_runner_image_roll import (
     HandlerRunnerImageRoll,
     RunnerRollError,
+    _declared_layout,
 )
 from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
 from omnibase_infra.models.model_runner_image_roll_request import (
@@ -34,6 +35,9 @@ from omnibase_infra.models.model_runner_image_roll_request import (
 )
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
+)
+from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
+    load_runner_fleet_config,
 )
 
 pytestmark = pytest.mark.unit
@@ -344,14 +348,19 @@ class LocalHostRoll(HandlerRunnerImageRoll):
 
 
 def _roll_request(tmp_path: Path, compose_text: str) -> ModelRunnerImageRollRequest:
+    """A roll request over the real fleet file's first secondary host; the temporary repo holds its declared compose."""
+    fleet_path = Path(__file__).resolve().parents[3] / "config/runner_fleet.yaml"
+    fleet = load_runner_fleet_config(fleet_path)
+    row = next(h for h in fleet.hosts if h.host != fleet.runner_host)
+    compose_file, _ = _declared_layout(row, row.runner_name_prefix)
     docker = tmp_path / "repo" / "docker"
     docker.mkdir(parents=True)
-    (docker / "docker-compose.runners-x.yml").write_text(compose_text, encoding="utf-8")
+    (docker / compose_file).write_text(compose_text, encoding="utf-8")
     return ModelRunnerImageRollRequest(
-        host="h053",
-        prefix="x",
+        host=row.host,
+        prefix=row.runner_name_prefix,
         repo_root=tmp_path / "repo",
-        fleet_config=tmp_path / "fleet.yaml",
+        fleet_config=fleet_path,
         token_path=tmp_path / "token",
     )
 
@@ -384,7 +393,7 @@ def test_lab_host_table_secondary_roll_halts_on_a_missing_projection_naming_the_
         )
 
     projection = lab.home / ModelRunnerLabHostTablePolicy().projection_home_relative
-    assert str(refusal.value).startswith("RUNNER-LAB-HOST-TABLE-PROJECTION host=h053")
+    assert str(refusal.value).startswith("RUNNER-LAB-HOST-TABLE-PROJECTION host=")
     assert f"path={projection}" in str(refusal.value)
     assert env.read_bytes().decode() == "A=1\n" + STALE
 

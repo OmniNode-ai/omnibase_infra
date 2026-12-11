@@ -31,10 +31,13 @@ import importlib
 import importlib.resources
 import json
 import logging
+import os
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
 from functools import lru_cache
+from pathlib import Path
 from typing import cast
 
 import yaml
@@ -177,6 +180,15 @@ DEFAULT_DOD_VERIFY_TIMEOUT_SECONDS = TIMEOUTS.done_write_verify_seconds
 #: tail, so an over-long text keeps its last characters, with the omitted count
 #: stated at the head (OMN-25667).
 MAX_VERIFIER_ERROR_CHARS = 4000
+#: omnimarket truncates a refusal cause at this length, so the failing check
+#: has to sit inside it (OMN-26725).
+MAX_REFUSAL_REASON_CHARS = 300
+#: Longest output tail of a failing item kept in the verdict file (OMN-26927).
+VERDICT_FILE_OUTPUT_TAIL_CHARS = 2000
+#: Directory under the runtime state directory that holds verdict files.
+VERDICT_FILE_DIRNAME = "done-write-verdicts"
+#: Per-check statuses a refusal names, as ``EnumEvidenceCheckStatus`` spells them.
+_NOT_PASSING_CHECK_STATUSES = frozenset({"failed", "skipped"})
 
 # Injectable runner signature (the real one execs the dispatch venv's `onex`;
 # tests inject fakes with the same shape).
@@ -279,15 +291,84 @@ async def reap_timed_out_process(proc: asyncio.subprocess.Process) -> None:
         )
 
 
+def materialised_product_clone(contract_root: str, registry_root: str) -> str:
+    """The full product clone beside ``OMNI_HOME`` for a contract-reading root, or ``""``.
+
+    OMN-26650. The hosted sweep reads contracts from a sparse, contracts-only
+    clone (``contract-roots/<repo>``: ``git sparse-checkout set contracts``,
+    which in cone mode keeps the repository's root files such as ``conftest.py``
+    and ``pyproject.toml`` and nothing else). The verifier anchors a relative
+    check ``cwd`` at the repository that owns the contract file, so a contract
+    that says ``cwd: .`` ran ``uv run pytest`` inside that sparse tree: pytest
+    loaded the root ``conftest.py``, which imports ``scripts.hooks...``, and
+    died with ``ModuleNotFoundError: No module named 'scripts'`` (exit 4, no
+    test collected) on every such check. The checks' own code lives in the
+    clone the workflow materialises at ``${OMNI_HOME}/<repo>``; that is the
+    tree a relative ``cwd`` has to mean.
+
+    Returns that clone's path when ``contract_root`` is a different directory
+    with the same repository name under ``registry_root`` (the caller's
+    ``OMNI_HOME``) and it exists. Returns ``""`` (no override, the verifier's
+    own anchoring stands) when ``registry_root`` is empty, no such clone exists,
+    or the contract root already is it, which is every operator-machine run.
+    """
+    if not contract_root or not registry_root:
+        return ""
+    root = Path(contract_root).resolve()
+    clone = (Path(registry_root) / root.name).resolve()
+    if clone == root or not clone.is_dir():
+        return ""
+    return str(clone)
+
+
+def process_registry_root(environ: Mapping[str, str] | None = None) -> str:
+    """The registry root (``OMNI_HOME``) of the process, or ``""`` when it names none.
+
+    OMN-26650. The one place the product-clone anchor reads the environment:
+    handlers take the registry root as an injected value and fall back to this
+    reader only when none was injected, so a handler file never touches
+    ``os.environ`` itself. ``environ`` is injectable for the same reason.
+    """
+    source = os.environ if environ is None else environ
+    return source.get("OMNI_HOME", "")
+
+
+def product_clone_verifier_env(
+    contract_root: str,
+    registry_root: str,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, str] | None:
+    """The verifier's environment with ``CONTRACT_REPO_DIR`` at the product clone.
+
+    ``None`` (the subprocess inherits the process environment unchanged) when
+    ``materialised_product_clone`` finds no clone to anchor at.
+    """
+    clone = materialised_product_clone(contract_root, registry_root)
+    if not clone:
+        return None
+    source = os.environ if environ is None else environ
+    return {**source, "CONTRACT_REPO_DIR": clone}
+
+
 async def run_dod_verify_command(
-    ticket_id: str, cwd: str, timeout: float, *, contract_path: str = ""
+    ticket_id: str,
+    cwd: str,
+    timeout: float,
+    *,
+    contract_path: str = "",
+    env: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, object] | None, int, str]:
     # The verifier's payload and capture files live in a scratch directory of
     # this call, never under the cwd (OMN-25667): the verdict comes back on
     # stdout and no caller reads a file the verifier wrote.
     with tempfile.TemporaryDirectory(prefix="onex-dod-verify-") as state_root:
         return await _run_dod_verify_in(
-            ticket_id, cwd, timeout, contract_path=contract_path, state_root=state_root
+            ticket_id,
+            cwd,
+            timeout,
+            contract_path=contract_path,
+            state_root=state_root,
+            env=env,
         )
 
 
@@ -298,6 +379,7 @@ async def _run_dod_verify_in(
     *,
     contract_path: str,
     state_root: str,
+    env: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, object] | None, int, str]:
     # OMN-16846: resolved from THIS process's interpreter, not re-resolved
     # by `uv run` from the cwd. See `dod_verify_argv`.
@@ -308,6 +390,7 @@ async def _run_dod_verify_in(
         proc = await asyncio.create_subprocess_exec(
             *args,
             cwd=cwd or None,
+            env=dict(env) if env is not None else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -365,6 +448,129 @@ def is_done_state(name: str | None = None, state_type: str | None = None) -> boo
     return name is not None and name.strip().lower() == LINEAR_DONE_STATE_NAME
 
 
+def process_state_dir(environ: Mapping[str, str] | None = None) -> str:
+    """The runtime state directory of the process, or ``""`` when it names none."""
+    source = os.environ if environ is None else environ
+    return (
+        source.get("ONEX_STATE_DIR", "").strip()
+        or source.get("ONEX_STATE_ROOT", "").strip()
+    )
+
+
+async def verifier_revision(cwd: str) -> str:
+    """``git rev-parse HEAD`` in the verifier cwd, or ``unknown: <reason>``."""
+    if not cwd:
+        return "unknown: no verifier cwd"
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            "-C",
+            cwd,
+            "rev-parse",
+            "HEAD",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError as exc:
+        return f"unknown: git not run ({exc.__class__.__name__})"
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            proc.communicate(), timeout=TIMEOUTS.kill_wait_seconds
+        )
+    except TimeoutError:
+        await reap_timed_out_process(proc)
+        return "unknown: git rev-parse timed out"
+    if proc.returncode != 0:
+        detail = stderr.decode(errors="replace").strip().splitlines()
+        return f"unknown: git rev-parse exit {proc.returncode} {detail[-1] if detail else ''}".strip()
+    return stdout.decode(errors="replace").strip() or "unknown: git printed nothing"
+
+
+def write_verdict_file(
+    gate: ProtocolDoneWriteReceiptGate,
+    *,
+    state_dir: str,
+    ticket_id: str,
+    verdict: Mapping[str, object],
+    revision: str,
+) -> str:
+    """Write the whole verdict plus each failing item's output tail; return the file name.
+
+    OMN-26927. The 300-character refusal reason keeps only the head of a failing
+    check's message, so the full verdict, each not-passing item's last
+    ``VERDICT_FILE_OUTPUT_TAIL_CHARS`` characters and the verifier revision go to
+    ``<state_dir>/done-write-verdicts/<ticket>-<UTC time>.json``. Returns ``""``
+    when the file cannot be written (the reason then stands without it).
+    """
+    now = datetime.now(UTC)
+    safe_ticket = "".join(c if c.isalnum() or c in "-_" else "_" for c in ticket_id)
+    name = f"{safe_ticket}-{now.strftime('%Y%m%dT%H%M%S%fZ')}.json"
+    failing = [
+        {
+            "evidence_id": check.get("evidence_id") or "?",
+            "status": gate.check_status(check),
+            "output_tail": str(check.get("message") or "")[
+                -VERDICT_FILE_OUTPUT_TAIL_CHARS:
+            ],
+        }
+        for check in gate.check_records(dict(verdict))
+        if gate.check_status(check) in _NOT_PASSING_CHECK_STATUSES
+    ]
+    body = {
+        "ticket_id": ticket_id,
+        "written_at": now.isoformat(),
+        "revision": revision,
+        "verdict": dict(verdict),
+        "failing_items": failing,
+    }
+    try:
+        directory = Path(state_dir) / VERDICT_FILE_DIRNAME
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / name).write_text(
+            json.dumps(body, indent=2, default=str), encoding="utf-8"
+        )
+    except OSError as exc:
+        logger.warning(
+            "Done-write verdict file not written: %s", exc.__class__.__name__
+        )
+        return ""
+    return name
+
+
+def lead_with_failing_check(
+    gate: ProtocolDoneWriteReceiptGate,
+    verdict: Mapping[str, object],
+    counts_reason: str,
+    evidence: str = "",
+) -> str:
+    """Refusal reason led by the first failed or skipped check, within the cap.
+
+    OMN-26725. The core rule's reason carries counts only; the check that
+    failed (``evidence_id`` and the head of its ``message``) is in the verdict
+    and never reached the reason, which omnimarket truncates at
+    ``MAX_REFUSAL_REASON_CHARS``. With no such check record the counts reason
+    stands unchanged. ``evidence`` (verdict file name and revision, OMN-26927)
+    goes ahead of the failing check id, inside the same cap.
+    """
+    for check in gate.check_records(dict(verdict)):
+        if gate.check_status(check) in _NOT_PASSING_CHECK_STATUSES:
+            break
+    else:
+        return counts_reason[:MAX_REFUSAL_REASON_CHARS]
+    lead = (
+        f"{check.get('evidence_id') or '?'} "
+        f"{gate.check_status(check)}: {check.get('message') or ''}"
+    ).strip()
+    if evidence:
+        lead = f"{evidence} {lead}"
+    room = MAX_REFUSAL_REASON_CHARS - len(counts_reason) - len(" | ")
+    if room < len("?"):
+        return counts_reason[:MAX_REFUSAL_REASON_CHARS]
+    if len(lead) > room:
+        lead = lead[: room - 1] + "…"
+    return f"{lead} | {counts_reason}"
+
+
 class DoneWriteRefusedError(Exception):
     """Raised when the Done-write receipt gate refuses a write.
 
@@ -388,10 +594,12 @@ class DoneWriteReceiptGuard:
         run_dod_verify: TypeRunDodVerifyCommand | None = None,
         cwd: str = "",
         timeout_seconds: float = DEFAULT_DOD_VERIFY_TIMEOUT_SECONDS,
+        state_dir: str = "",
     ) -> None:
         self._run_dod_verify = run_dod_verify or run_dod_verify_command
         self._cwd = cwd
         self._timeout_seconds = timeout_seconds
+        self._state_dir = state_dir
 
     async def decide(
         self, *, ticket_id: str, description: str
@@ -423,11 +631,44 @@ class DoneWriteReceiptGuard:
                 allowed=False,
                 reason=f"dod_verify exit_code={exit_code}: {why}",
             )
-        return gate.decide(
+        decision = gate.decide(
             ModelDoneWriteReceiptRequest(
                 ticket_id=ticket_id, description=description, verdict=verdict
             )
         )
+        if decision.allowed or gate.verdict_is_all_verified(verdict):
+            return decision
+        evidence = await self._verdict_evidence(gate, ticket_id, verdict)
+        return decision.model_copy(
+            update={
+                "reason": lead_with_failing_check(
+                    gate, verdict, decision.reason, evidence
+                )
+            }
+        )
+
+    async def _verdict_evidence(
+        self,
+        gate: ProtocolDoneWriteReceiptGate,
+        ticket_id: str,
+        verdict: Mapping[str, object],
+    ) -> str:
+        """``<verdict file> rev=<sha12>`` for the refusal reason, or ``""``."""
+        state_dir = self._state_dir or process_state_dir()
+        if not state_dir:
+            return ""
+        revision = await verifier_revision(self._cwd)
+        name = write_verdict_file(
+            gate,
+            state_dir=state_dir,
+            ticket_id=ticket_id,
+            verdict=verdict,
+            revision=revision,
+        )
+        if not name:
+            return ""
+        short = revision[:12] if not revision.startswith("unknown") else revision
+        return f"{name} rev={short}"
 
     async def enforce(
         self, *, ticket_id: str, description: str
@@ -447,11 +688,19 @@ __all__ = [
     "DoneWriteGateResolutionError",
     "resolve_done_write_receipt_gate",
     "DoneWriteRefusedError",
+    "VERDICT_FILE_DIRNAME",
+    "VERDICT_FILE_OUTPUT_TAIL_CHARS",
+    "process_state_dir",
+    "verifier_revision",
+    "write_verdict_file",
     "LINEAR_COMPLETED_STATE_TYPE",
     "LINEAR_DONE_STATE_NAME",
     "TypeRunDodVerifyCommand",
     "dod_verify_argv",
     "is_done_state",
+    "materialised_product_clone",
+    "process_registry_root",
+    "product_clone_verifier_env",
     "reap_timed_out_process",
     "run_dod_verify_command",
 ]

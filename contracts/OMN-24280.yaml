@@ -5,6 +5,18 @@ summary: "The lab-proof settings drop the retired change-control repository: its
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn24280-ac1-accepted-20261203t2145z:
+      - label: AC1
+        criterion_hash: 078a49758bf5106af50575a8f1f37fb437ecd5550fe31f6fee82abf7f34fab53
+        proposed_by: lane=dod-closeout-bind-2026-12-03T2145Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-12-03T2145Z-c0
+    dod-omn24280-ac2-accepted-20261203t2145z:
+      - label: AC2
+        criterion_hash: 5e5462ca21e3f92cc6a0a24991eebeeebb61d6432530b35b939eaf38843353fe
+        proposed_by: lane=dod-closeout-bind-2026-12-03T2145Z-c0
+        accepted_by: lane=dod-closeout-accept-2026-12-03T2145Z-c0
 requirements:
   - id: req-omn24280-retire-change-control-lab-proof
     statement: The lab-proof registry names no retired repository for the change-control repository, every active repository keeps its proof row, and no code or test names the removed exemption rule.
@@ -71,3 +83,19 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/scripts/ci/test_validate_lab_proof_profiles.py -q -k retired_change_control
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24280-ac1-accepted-20261203t2145z
+    description: 'AC1: the lab-proof registry file and its loaded rows name no onex_change_control entry, so the retirement scan finds nothing for config/lab_proof_profiles.yaml. Absent at the parent of omnibase_infra#5961.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/ci/test_validate_lab_proof_profiles.py::test_registry_names_no_retired_change_control_repository -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
+  - id: dod-omn24280-ac2-accepted-20261203t2145z
+    description: 'AC2: the lab-proof registry validator tests and the lab-proof integration tests pass, so the registry validates and every active repository keeps its proof row.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/ci/test_validate_lab_proof_profiles.py tests/integration/lab_proof -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC2]

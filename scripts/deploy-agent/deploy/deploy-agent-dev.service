@@ -47,13 +47,11 @@
 # has no business mutating. deploy_agent.lane_policy refuses to start when the
 # variable is unset — there is no default.
 #
-# DEPLOY_AGENT_FOLLOW_STABILITY=1 (OMN-21485) adds the stability lane to a lab
-# dev fence on purpose: this agent then keeps that lane on the omnimarket dev tag
-# the dev lane ran with a passing deploy record
-# (deploy_agent.idle_converge.decide_stability_follow), because
-# refresh_stability_lane.sh is refused from every remote lane and the pinned
-# release path has no tag that carries sibling staging. Prod is never added: a
-# fence naming prod is a prod agent, and lane_policy ignores the setting there.
+# DEPLOY_AGENT_INTEGRATION_LANE=1 (OMN-27238) adds the integration lane to a lab
+# dev fence on purpose: every merge to dev rebuilds that lane. The dev lane is lab
+# stable, pinned by digest to a released build; no merge rebuilds it, and no code
+# path makes the integration lane follow it. Prod is never added: a fence naming
+# prod is a prod agent, and lane_policy ignores the setting there.
 #
 # CONTROL-BUS TRANSPORT (declared, never inferred — OMN-18012)
 #
@@ -241,7 +239,7 @@ Environment=OMNI_HOME=/data/omninode
 Environment=UNIT_DRIFT_REGISTRY_ROOT=/data/omninode/omni_home
 # OMN-20637: same declaration as the host operator env used by stability refresh.
 Environment=DEPLOY_SOURCE_CLONE_ROOT=/data/omninode
-Environment="DEPLOY_AGENT_ENV_PROTECTED=PATH OMNI_HOME UNIT_DRIFT_REGISTRY_ROOT DEPLOY_SOURCE_CLONE_ROOT DEPLOY_AGENT_ENV_FILE DEPLOY_AGENT_PYTHON DEPLOY_AGENT_ENV_PROTECTED DEPLOY_AGENT_DIR DEPLOY_AGENT_STATE_DIR DEPLOY_AGENT_LEGACY_BRANCH_INSTALL_STORE DEPLOY_AGENT_PORT DEPLOY_AGENT_TRACKING_REF DEPLOY_AGENT_ALLOWED_LANES DEPLOY_AGENT_FOLLOW_STABILITY ONEX_LEDGER_WRITE_VIA ONEX_LEDGER_HOST_NAME KAFKA_BOOTSTRAP_SERVERS KAFKA_ENVIRONMENT KAFKA_SECURITY_PROTOCOL KAFKA_SASL_MECHANISM KAFKA_SASL_ENV_PREFIX DEPLOY_AGENT_LANE_BUILDER DEPLOY_AGENT_OVERLAY_HOME_CLONE DEPLOY_AGENT_HMAC_SECRET"
+Environment="DEPLOY_AGENT_ENV_PROTECTED=PATH OMNI_HOME UNIT_DRIFT_REGISTRY_ROOT DEPLOY_SOURCE_CLONE_ROOT DEPLOY_AGENT_ENV_FILE DEPLOY_AGENT_PYTHON DEPLOY_AGENT_ENV_PROTECTED DEPLOY_AGENT_DIR DEPLOY_AGENT_REPO_DIR DEPLOY_AGENT_STATE_DIR DEPLOY_AGENT_LEGACY_BRANCH_INSTALL_STORE DEPLOY_AGENT_PORT DEPLOY_AGENT_TRACKING_REF DEPLOY_AGENT_ALLOWED_LANES DEPLOY_AGENT_INTEGRATION_LANE ONEX_LEDGER_WRITE_VIA ONEX_LEDGER_HOST_NAME KAFKA_BOOTSTRAP_SERVERS KAFKA_ENVIRONMENT KAFKA_SECURITY_PROTOCOL KAFKA_SASL_MECHANISM KAFKA_SASL_ENV_PREFIX DEPLOY_AGENT_LANE_BUILDER DEPLOY_AGENT_OVERLAY_HOME_CLONE DEPLOY_AGENT_HMAC_SECRET"
 # OMN-21279: the host agent reports a failed dev boot even while the runtime
 # bus workers are down. The ledger writer is bus-only; its local ledger is a
 # read mirror, not a second ledger of record. The guard retains unacknowledged
@@ -249,6 +247,12 @@ Environment="DEPLOY_AGENT_ENV_PROTECTED=PATH OMNI_HOME UNIT_DRIFT_REGISTRY_ROOT 
 Environment=ONEX_LEDGER_WRITE_VIA=bus
 Environment=ONEX_LEDGER_HOST_NAME=h201
 Environment=DEPLOY_AGENT_DIR=/data/omninode/omnibase_infra/scripts/deploy-agent
+# OMN-26724: every build stages in this agent's own worktree, cut from the deploy-source
+# clone (/data/omninode/omnibase_infra) by the ExecStartPre below, never in the lanes'
+# canonical clone. Before this the default
+# REPO_DIR was that canonical clone, and git_pull's reset --hard moved its dev branch to
+# a registered lane branch's tip at :00:07 of three consecutive hours (2026-11-30).
+Environment=DEPLOY_AGENT_REPO_DIR=/data/omninode/deploy-build/omnibase_infra
 Environment=DEPLOY_AGENT_STATE_DIR=/data/omninode/deploy-agent/state/jobs-dev
 # OMN-26300: branch installs live in this unit's own store (state/jobs-dev/branch-installs).
 # The old state/jobs/branch-installs was never read; the agent merges what a lane registered
@@ -257,7 +261,7 @@ Environment=DEPLOY_AGENT_LEGACY_BRANCH_INSTALL_STORE=/data/omninode/deploy-agent
 Environment=DEPLOY_AGENT_PORT=8098
 Environment=DEPLOY_AGENT_TRACKING_REF=dev
 Environment=DEPLOY_AGENT_ALLOWED_LANES=dev
-Environment=DEPLOY_AGENT_FOLLOW_STABILITY=1
+Environment=DEPLOY_AGENT_INTEGRATION_LANE=1
 # OMN-19211: lane image builds run on the dedicated builder declared as `lane` in
 # deploy/buildkit/builders.yaml, not on dockerd's embedded BuildKit.
 Environment=DEPLOY_AGENT_LANE_BUILDER=lane
@@ -317,6 +321,10 @@ Environment=KAFKA_SASL_ENV_PREFIX=DEV_
 # and the sixth start inside StartLimitIntervalSec=300 is refused by systemd, so the
 # unit lands in `failed` after five tries (~25 s) instead of looping forever.
 ExecStartPre=/bin/sh -c 'f="%h/.omnibase/deploy-agent-dev-signing-key.env"; test "$$(grep -c "" "$$f")" = 1 && grep -Eqx "DEPLOY_AGENT_HMAC_SECRET=[A-Za-z0-9_-]+" "$$f" && ! grep -Eqx "DEPLOY_AGENT_HMAC_SECRET=__REPLACE_WITH_.*" "$$f" || { echo "deploy-agent-dev: the key file does not hold exactly one valid DEPLOY_AGENT_HMAC_SECRET line, refusing to start (OMN-24611)" >&2; exit 2; }'
+# OMN-26724: provision the build worktree DEPLOY_AGENT_REPO_DIR names, a detached worktree
+# of the deploy-source clone. git_pull's reset --hard then moves only that worktree's HEAD.
+# An existing path is kept as it is; prune drops a registration whose directory is gone.
+ExecStartPre=/bin/sh -c 'b=/data/omninode/deploy-build/omnibase_infra; s=/data/omninode/omnibase_infra; git -C "$$s" worktree prune && { test -e "$$b" || { mkdir -p "$$(dirname "$$b")" && git -C "$$s" worktree add --detach "$$b" HEAD; }; }'
 ExecStartPre=/data/omninode/omnibase_infra/scripts/deploy-agent/deploy/preflight_port_free.sh 8098
 ExecStart=/data/omninode/omnibase_infra/scripts/deploy-agent/deploy/deploy-agent-launch.sh
 Restart=on-failure

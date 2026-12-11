@@ -51,6 +51,11 @@ STABILITY_KAFKA_CLIENTS = frozenset(
         "projection-tenant-credentials-writer",
         "projection-live-events-writer",
         "tenant-projection-writer",
+        # OMN-24562: the two release-only consumers the deploy path starts by
+        # name; they restart-looped with KafkaConnectionError until they held a
+        # principal of their own.
+        "agent-actions-consumer",
+        "skill-lifecycle-consumer",
     }
 )
 

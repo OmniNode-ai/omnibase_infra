@@ -60,6 +60,10 @@ from uuid import UUID, uuid4
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from omnibase_core.constants import (
+    TOPIC_SUFFIX_CONTRACT_DEREGISTERED,
+    TOPIC_SUFFIX_CONTRACT_REGISTERED,
+)
 from omnibase_core.models.dispatch.model_dispatch_bus_command import (
     ModelDispatchBusCommand,
 )
@@ -121,10 +125,6 @@ from omnibase_infra.runtime.constants_security import (
 )
 from omnibase_infra.runtime.contract_dependency_resolver import (
     ContractDependencyResolver,
-)
-from omnibase_infra.runtime.contract_registration_event_router import (
-    TOPIC_SUFFIX_CONTRACT_DEREGISTERED,
-    TOPIC_SUFFIX_CONTRACT_REGISTERED,
 )
 from omnibase_infra.runtime.contract_terminal_events import resolve_terminal_retryable
 from omnibase_infra.runtime.dependency_materializer import DependencyMaterializer
@@ -2572,6 +2572,8 @@ class RuntimeHostProcess:
         Returns None for an in-memory bus (no admin client, nothing to
         provision) and for a Kafka bus with no bootstrap servers configured.
         """
+        # Slow and synchronous (walks every contract): coroutines must call it
+        # via asyncio.to_thread or the boot loop-hold check fails (OMN-25728).
         event_bus = getattr(self, "_event_bus", None)
         bootstrap = (
             # Why: Control flow narrows this union at runtime before the attribute access.
@@ -2618,7 +2620,7 @@ class RuntimeHostProcess:
         fault, not an ephemeral-lane cold start.
         """
         try:
-            provisioner = self._build_kafka_topic_provisioner()
+            provisioner = await asyncio.to_thread(self._build_kafka_topic_provisioner)
         except Exception:  # noqa: BLE001 — boundary: must not add a new boot failure
             logger.warning(
                 "Pattern B command topic provisioner could not be built for %s "
@@ -3953,9 +3955,9 @@ class RuntimeHostProcess:
             # Provision new contract's topics before subscribing (OMN-11242).
             # Best-effort: failure logs a warning but never blocks materialization.
             try:
-                _provisioner = self._build_kafka_topic_provisioner()
+                _prov = await asyncio.to_thread(self._build_kafka_topic_provisioner)
             except Exception:  # noqa: BLE001 — boundary: best-effort, never blocks
-                _provisioner = None
+                _prov = None
                 logger.warning(
                     "Topic pre-provisioning failed for live contract (non-blocking): "
                     "node=%s topics=%s",
@@ -3963,10 +3965,10 @@ class RuntimeHostProcess:
                     subcontract.subscribe_topics,
                     exc_info=True,
                 )
-            if _provisioner is not None:
+            if _prov is not None:
                 for _topic in subcontract.subscribe_topics:
                     try:
-                        await _provisioner.ensure_topic_exists(topic_name=_topic)
+                        await _prov.ensure_topic_exists(topic_name=_topic)
                     except TopicReplicationPolicyError:
                         # OMN-15395: durability violations are fail-closed
                         # and must escape this best-effort boundary.

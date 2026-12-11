@@ -126,6 +126,7 @@ migrations:
   forward/115_grant_role_omnibase_infra_state_io_omn19998.sql: expand-only
   forward/116_create_branch_deploy_state.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
   forward/117_add_registration_runtime_entity_id.sql: expand-only
+  forward/118_create_work_state_panel_state.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
   forward/nodes/node_canary_score_reducer/0001_create_capability_scores.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_PKEY; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_MODEL
   forward/nodes/node_canary_score_reducer/0002_capability_scores_tenant_id_and_rls.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_PKEY; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_MODEL
   forward/nodes/node_canary_score_reducer/0003_capability_scores_tenant_id_to_uuid.sql: forward-only # DROP; ALTER TABLE ALTER COLUMN
@@ -207,6 +208,7 @@ migrations:
   forward/nodes/node_projection_claude_hook_events/0006_add_lane_model_host_exit_code.sql: expand-only # additive: four nullable columns
   forward/nodes/node_projection_claude_hook_events/0007_add_guard_refusal_and_token_usage.sql: expand-only # additive: seven nullable columns and three partial indexes
   forward/nodes/node_projection_claude_hook_events/0008_add_producer_sequence.sql: expand-only
+  forward/nodes/node_projection_claude_hook_events/0009_add_actor.sql: forward-only # ALTER TABLE ADD CONSTRAINT CHECK on an existing table; DROP CONSTRAINT IF EXISTS for idempotent re-add (as 0002)
   forward/nodes/node_projection_compaction_current_context/0000_create_compaction_current_context.sql: forward-only # UNIQUE INDEX on created table
   forward/nodes/node_projection_compaction_current_context/0001_grant_omninode_runtime_compaction_current_context.sql: expand-only
   forward/nodes/node_projection_compaction_receipts/0000_create_compaction_receipts.sql: forward-only # UNIQUE INDEX on created table
@@ -297,6 +299,7 @@ migrations:
   forward/nodes/node_projection_delegation/0067_delegation_daily_view.sql: forward-only # CREATE OR REPLACE VIEW (new); ALTER VIEW SET (security_invoker); GRANT SELECT
   forward/nodes/node_projection_delegation/0068_delegation_summary_excludes_experiment.sql: forward-only # CREATE OR REPLACE (replaces an existing object); ALTER VIEW
   forward/nodes/node_projection_delegation/0069_delegation_events_turn_count.sql: expand-only
+  forward/nodes/node_projection_delegation/0070_delegation_quality_weekly_view.sql: forward-only # CREATE OR REPLACE VIEW (new); ALTER VIEW SET (security_invoker); GRANT SELECT
   forward/nodes/node_projection_delegation_capability_map/0000_create_delegation_capability_cells.sql: forward-only
   forward/nodes/node_projection_delegation_capability_map/0001_grant_tenant_projection_writer_delegation_capability_cells.sql: expand-only
   forward/nodes/node_projection_delegation_capability_map/0002_force_rls_delegation_capability_cells.sql: forward-only
@@ -417,6 +420,10 @@ migrations:
   forward/nodes/node_projection_metering_summary/0002_metering_summary_savings_per_measured_run.sql: expand-only
   forward/nodes/node_projection_metering_summary/0003_metering_summary_compression_and_cache_hit.sql: expand-only
   forward/nodes/node_projection_metering_summary/0004_metering_summary_savings_pct.sql: expand-only
+  forward/nodes/node_projection_lab_alerts/0000_create_lab_alerts.sql: expand-only # CREATE TABLE lab_alerts and a non-unique index on (state, raised_at)
+  forward/nodes/node_projection_lab_alerts/0001_grant_omninode_runtime_lab_alerts.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on lab_alerts
+  forward/nodes/node_projection_lane_work/0000_create_lane_work_workflow.sql: expand-only # CREATE TABLE lane_work_workflow
+  forward/nodes/node_projection_lane_work/0001_grant_omninode_runtime_lane_work_workflow.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on lane_work_workflow
   forward/nodes/node_projection_lab_container_memory/0000_create_lab_container_memory_window.sql: expand-only # additive
   forward/nodes/node_projection_lab_container_memory/0001_grant_omninode_runtime_lab_container_memory_window.sql: expand-only # additive
   forward/nodes/node_projection_topic_activity/0000_create_topic_activity.sql: forward-only # ALTER TABLE on the created table
@@ -457,6 +464,7 @@ migrations:
   forward/nodes/node_projection_savings/098_delegation_savings_measured_population.sql: forward-only # Replace monetary population and append provenance counts
   forward/nodes/node_projection_savings/100_savings_overview_token_directions.sql: forward-only # Replace the overview view and append its token directions
   forward/nodes/node_projection_savings/101_delegation_savings_unpriced_single_pass.sql: forward-only # Read the savings unpriced count in one pass
+  forward/nodes/node_projection_savings/102_delegation_savings_unpriced_matches_refresh.sql: forward-only # Count unpriced runs by the shared metering refresh's rule
   forward/nodes/node_projection_savings/099_savings_series_tenant_bucket.sql: forward-only # Replace tenant/day series view and append tenant key
   forward/nodes/node_projection_session_content/0001_create_session_content.sql: expand-only
   forward/nodes/node_projection_session_content/0002_add_session_barrier_stamps.sql: expand-only
@@ -513,6 +521,8 @@ migrations:
   forward/nodes/node_projection_overlay_store/0000_create_overlay_store.sql: forward-only # CREATE TABLE IF NOT EXISTS and CREATE INDEX IF NOT EXISTS for the overlay store table
   forward/nodes/node_projection_overlay_store/0001_grant_omninode_runtime_overlay_store.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the overlay store table
   forward/nodes/node_projection_overlay_store/0002_add_operator_paths.sql: expand-only # ALTER TABLE ADD COLUMN IF NOT EXISTS operator_paths JSON NOT NULL DEFAULT, additive and defaulted
+  forward/nodes/node_projection_overlay_store/0003_overlay_store_revision_provenance_audit.sql: expand-only # ALTER TABLE ADD COLUMN IF NOT EXISTS revision NOT NULL DEFAULT and CREATE TABLE/INDEX IF NOT EXISTS for the revision, write, provenance and audit tables, additive
+  forward/nodes/node_projection_overlay_store/0004_grant_omninode_runtime_overlay_store_write.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the overlay store write tables
   forward/nodes/node_view_seam_reading_reducer/0001_create_view_seam_readings.sql: forward-only # CREATE TABLE IF NOT EXISTS and CREATE INDEX IF NOT EXISTS for the view seam readings table
   forward/nodes/node_view_seam_reading_reducer/0002_grant_tenant_projection_writer_view_seam_readings.sql: expand-only # GRANT SELECT, INSERT, UPDATE to tenant_projection_writer on the view seam readings table
   forward/nodes/node_projection_work_questions/0000_create_work_questions.sql: forward-only # CREATE TABLE IF NOT EXISTS and ADD COLUMN IF NOT EXISTS for the five work-question tables
@@ -560,6 +570,9 @@ migrations:
   forward/nodes/node_projection_experiment_result/0000_create_experiment_arm_results.sql: forward-only # CREATE TABLE and CREATE INDEX for the experiment arm results table
   forward/nodes/node_projection_experiment_result/0001_grant_tenant_projection_writer_experiment_arm_results.sql: expand-only # GRANT SELECT, INSERT, UPDATE to tenant_projection_writer on the experiment arm results table
   forward/nodes/node_projection_experiment_result/0002_force_rls_experiment_arm_results.sql: forward-only # FORCE ROW LEVEL SECURITY and the tenant isolation policy on the experiment arm results table
+  forward/nodes/node_projection_experiment_result/0003_enable_rls_experiment_arm_results.sql: forward-only # ENABLE ROW LEVEL SECURITY and the tenant isolation policy on the experiment arm results table
   forward/nodes/node_projection_eval_results/0000_create_eval_results_tables.sql: forward-only # CREATE TABLE and CREATE INDEX for the eval results tables
   forward/nodes/node_projection_eval_results/0001_grant_tenant_projection_writer_eval_results.sql: expand-only # GRANT table privileges to tenant_projection_writer on the eval results tables
   forward/nodes/node_projection_eval_results/0002_force_rls_eval_results_tables.sql: forward-only # FORCE ROW LEVEL SECURITY and tenant isolation policies on the eval results tables
+  forward/nodes/node_ticket_hand_edit_alarm_effect/0001_create_ticket_hand_edit_tables.sql: expand-only # CREATE TABLE ticket_hand_edit_written, ticket_hand_edit_cursor and ticket_hand_edit_open_findings, and a non-unique index on (ticket_id)
+  forward/nodes/node_ticket_hand_edit_alarm_effect/0002_grant_omninode_runtime_ticket_hand_edit_tables.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the three ticket hand-edit tables

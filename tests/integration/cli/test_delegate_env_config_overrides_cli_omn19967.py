@@ -92,12 +92,16 @@ def test_all_env_overrides_reach_stderr_and_persisted_receipt(
         monkeypatch.setenv(key, path)
 
     result, receipt = _run(tmp_path)
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+    (log,) = (tmp_path / "state").glob("runs/*/diagnostics.log")
+    diagnostics = log.read_text(encoding="utf-8")
 
     for key, path in paths.items():
         assert (
             f"config override: {key} resolved from environment "
             f"(source=contract_overlay_env) path={path}"
-        ) in result.stderr
+        ) in diagnostics
+        assert "config override:" not in result.stderr
     assert receipt["config_overrides"] == [
         {"config_key": key, "source": "contract_overlay_env", "resolved_path": path}
         for key, path in paths.items()
@@ -108,6 +112,8 @@ def test_no_env_overrides_leave_no_provenance(
     tmp_path: Path,
 ) -> None:
     result, receipt = _run(tmp_path)
-
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+    (log,) = (tmp_path / "state").glob("runs/*/diagnostics.log")
+    assert "config override:" not in log.read_text(encoding="utf-8")
     assert "config override:" not in result.stderr
     assert "config_overrides" not in receipt

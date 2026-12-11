@@ -89,6 +89,78 @@ requirements:
     acceptance:
       - id: AC27
         statement: 'AC27: a dev agent whose stability fold policy cannot resolve starts, and its stability reader answers None without raising; the agent''s own stability reader reads the stability runtime container and reads an unhealthy one as the empty ref -- falsifier: pytest scripts/deploy-agent/tests/unit/test_stability_follow_unhealthy_omn24562.py -k "bad_stability_fold_policy or stability_reader_reads" fails at the merge base'
+  - id: req-omn24562-canary-command-headers
+    statement: The chain canary's published command record carries the Kafka headers the ledger writer reads, so the command hop joins the probe's chain.
+    acceptance:
+      - id: AC28
+        statement: 'AC28: the canary publishes the delegate-skill command with correlation_id, message_id, timestamp, source and event_type Kafka headers taken from its envelope, and the ledger projection of that record carries the probe correlation id and envelope id -- falsifier: tests/integration/chain_canary/test_publish_command_headers_ledger_omn24562.py fails at the merge base'
+  - id: req-omn24562-credential-revoked-machine-binding
+    statement: The machine principal profile may write the credential-revoked event on the dev broker, declared in the bindings and the derived grants.
+    acceptance:
+      - id: AC29
+        statement: 'AC29: deploy/lab/machine-principal-bindings.yaml produces onex.evt.omnimarket.credential-revoked.v1 on the dev broker and the committed derived grants carry its WRITE and DESCRIBE rows -- falsifier: the machine supplement test in test_developer_principal_grants_omn19975.py fails without the binding'
+  - id: req-omn24562-summary-poll-running-conclusion
+    statement: CI Summary counts an in-run job whose conclusion is set as completed with that conclusion whatever its status says, and fails closed, naming the job, when a job still has no conclusion a declared time after the last other in-run job completed.
+    acceptance:
+      - id: AC30
+        statement: 'AC30: an in-run job with status in_progress and conclusion success is done and green, in_progress with failure is red, in_progress with no conclusion waits, and a job with no conclusion 45 minutes after the last other job completed is named by the poll step stall filter, and the jobs read pages at 30 then 10 -- falsifier: uv run --frozen pytest tests/ci/test_ci_summary_running_conclusion_omn24562.py -q -n 0 --no-cov fails on the merge-base ci_summary_gate.py'
+  - id: req-omn24562-stability-follow-pinned-head
+    statement: A stability follow builds the live code-ref pin's head, so the build reads the compose files of the code the agent loads and not the tracking branch's.
+    acceptance:
+      - id: AC31
+        statement: 'AC31: while a code-ref pin is live the stability follow command carries the pin head as its git_ref, and without a live pin it carries the tracking ref -- falsifier: scripts/deploy-agent/tests/unit/test_stability_follow_builds_pinned_head_omn24562.py fails at the merge base'
+  - id: req-omn24562-stability-follow-open-pr
+    statement: The stability follow of a live code-ref pin builds the pinned branch as a declared open pull request, and only the stability and dev lanes may; prod keeps refusing a branch build.
+    acceptance:
+      - id: AC32
+        statement: 'AC32: a stability command carries an open pull request declaration with its rollback declaration, prod refuses one, and the first-party policy admits the stability lane -- falsifier: scripts/deploy-agent/tests/unit/test_open_pr_declaration_omn21928.py or tests/unit/validation/test_first_party_open_pr_context_omn21928.py fails at the merge base'
+  - id: req-omn24562-stability-own-open-pr
+    statement: On the stability lane a declared open pull request must equal the live pin's own declaration, so a foreign pull request, another head of the pinned one, or a declaration with no live pin is refused before the preflight.
+    acceptance:
+      - id: AC33
+        statement: 'AC33: admit_open_pr refuses a different pull request, another head of the pinned pull request and a declaration with no live pin on the stability lane, admits the pin''s own, and does not read the dev lane -- falsifier: scripts/deploy-agent/tests/unit/test_stability_follow_builds_pinned_head_omn24562.py fails at the merge base'
+  - id: req-omn24562-redeploy-boot-priority
+    statement: The dev main runtime attaches the redeploy deploy effect's consumer in the boot-priority wave, so the deploy agent's rebuild-completed event reaches a running consumer.
+    acceptance:
+      - id: AC34
+        statement: "AC34: node_redeploy_deploy_effect is declared in the dev main boot priority set through the policy contract and rendered into docker/runtime-policy.env -- falsifier: the named test in test_omn18087_boot_bound_and_policy.py fails at the parent head"
+  - id: req-omn24562-stability-runtime-lane-test
+    statement: The stability runtime lane test reads the runtime services as the composed build the overlay declares.
+    acceptance:
+      - id: AC35
+        statement: 'AC35: the stability runtime lane unit test asserts the runtime services build with the infra-runtime additional context bound to service:composed-runtime-base-image -- falsifier: tests/unit/infra/test_stability_test_runtime_lane.py fails when the overlay runtime build drops that additional context'
+  - id: req-omn24562-build-health-from-recreate
+    statement: The dev build-health reading is timed from the container's creation and carries its restart count, so a restart loop cannot read as healthy-fast.
+    acceptance:
+      - id: AC36
+        statement: "AC36: for the recorded 22:00Z dev build (created 22:12:02, last start 22:16:10, first health 22:17:50, RestartCount 2) the event reads health_seconds 348.0, under_limit false and restart_count 2 -- falsifier: the restart-loop cases of tests/unit/handlers/test_dev_build_health_omn26703.py fail at the pushed head's parent"
+  - id: req-omn24562-subscribe-retries-slow-join
+    statement: A consumer group join that outlasts the start budget on subscribe() is retried the declared number of times, as start_consuming() already does, instead of ending the runtime start.
+    acceptance:
+      - id: AC37
+        statement: "AC37: a first join that raises InfraTimeoutError and a second that lands yields one subscription after two attempts, and a join that never lands raises after consumer_start_max_retries + 1 attempts and leaves no callback -- falsifier: tests/unit/event_bus/test_kafka_subscribe_retries_slow_join_omn24562.py fails at the pushed head's parent"
+  - id: req-omn24562-reading-file-and-stability-sasl
+    statement: The dev container observer reads the reading file an agent wrote before created_at existed, and a stability job of the deploy agent takes the broker SASL passwords its overlay declares from the store through the declared renderer.
+    acceptance:
+      - id: AC38
+        statement: "AC38: a dev-container-reading.json without created_at is read, one build-health event is published and the file is rewritten with created_at, and a file that carries created_at round-trips -- falsifier: the two created_at file tests of tests/unit/handlers/test_dev_build_health_omn26703.py fail at the pushed head's parent"
+      - id: AC39
+        statement: "AC39: the compose environment of a stability job carries the overlay's SASL password names its environment lacks, rendered by runtime_stability_sasl_env.py, renders nothing when every name is held or for a dev job, and a failed render raises with names only -- falsifier: scripts/deploy-agent/tests/unit/test_stability_sasl_env_compose_omn24562.py fails at the pushed head's parent"
+  - id: req-omn24562-runner-onex-off-path
+    statement: A runner job's default PATH carries no onex; the ledger-read shim sits in its own directory outside the default PATH.
+    acceptance:
+      - id: AC40
+        statement: 'AC40: the runner image installs the ledger-read shim outside every default PATH directory and puts no shim directory in the image PATH -- falsifier: uv run --frozen pytest tests/ci/test_runner_image_onex_ledger_reader_omn24139.py -q -k default_path fails at the merge base'
+  - id: req-omn24562-runner-onex-per-pool
+    statement: Only the verify pool runs without onex on its PATH; every other runner pool keeps /usr/local/bin/onex.
+    acceptance:
+      - id: AC41
+        statement: 'AC41: the runner image gosu wrapper removes /usr/local/bin/onex when RUNNER_LABELS carries omnibase-verify and leaves it for every other pool -- falsifier: uv run --frozen pytest tests/ci/test_runner_verify_pool_onex_path_omn24562.py -q fails at the merge base'
+  - id: req-omn24562-apply-divergence-declines
+    statement: A projection writer that declines every event on purpose does not read as consumed-without-writing, so the runtime health stays off DEGRADED for it.
+    acceptance:
+      - id: AC42
+        statement: 'AC42: evaluate_projection_apply_flow does not list a projection whose consumed events were all reported refused by the writer, and still lists one whose consumed events were refused only in small part -- falsifier: uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py -q -k declined_on_purpose or unexplained_loss'
 evidence_requirements:
   - kind: tests
     description: The alarm row tests and the job reading tests.
@@ -105,6 +177,9 @@ evidence_requirements:
   - kind: tests
     description: Stability start wait within and past the declared budget, with the dev lookup, the two fences and prod unchanged.
     command: cd scripts/deploy-agent && uv run --frozen --extra dev python -m pytest tests/unit/test_verify_stability_start_wait_omn24562.py -q -p no:cacheprovider
+  - kind: tests
+    description: The machine supplement binds credential-revoked and the derived grants match.
+    command: uv run --frozen pytest tests/unit/nodes/node_broker_grant_derive_compute/test_developer_principal_grants_omn19975.py tests/scripts/test_lab_principal_issuer_machine_role_omn21622.py -q --no-cov -p no:cacheprovider
 emergency_bypass:
   enabled: false
   justification: ""
@@ -339,4 +414,153 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest scripts/deploy-agent/tests/unit/test_stability_follow_unhealthy_omn24562.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac28-canary-command-headers
+    description: 'AC28: the canary command record carries identity headers and projects under the probe correlation id'
+    source: manual
+    binds_ac:
+      - AC28
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/nodes/node_chain_canary_effect/test_publish_command_headers_omn24562.py tests/integration/chain_canary/test_publish_command_headers_ledger_omn24562.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac29-credential-revoked-binding
+    description: The machine supplement produces credential-revoked on the dev broker and the derived grants match the derivation.
+    source: manual
+    binds_ac:
+      - AC29
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_broker_grant_derive_compute/test_developer_principal_grants_omn19975.py -k machine_supplement -q --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac30-summary-poll-running-conclusion
+    description: 'AC30: the CI Summary gate treats an in-run job with a set conclusion as completed and bounds a job with none.'
+    source: manual
+    binds_ac:
+      - AC30
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_ci_summary_running_conclusion_omn24562.py tests/ci/test_ci_summary_gate.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac31-stability-follow-pinned-head
+    description: The stability follow carries the live pin's head as the build ref and the tracking ref when no pin is live.
+    source: manual
+    binds_ac:
+      - AC31
+    checks:
+      - check_type: test_passes
+        check_value: cd scripts/deploy-agent && env PYTHONDONTWRITEBYTECODE=1 uv run --frozen --extra dev python -m pytest tests/unit/test_open_pr_declaration_omn21928.py tests/unit/test_stability_follow_builds_pinned_head_omn24562.py tests/unit/test_stability_composed_build_omn24562.py -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac32-stability-follow-open-pr
+    description: A stability command carries the open pull request declaration, prod refuses it, and the policy data admits the stability lane.
+    source: manual
+    binds_ac:
+      - AC32
+    checks:
+      - check_type: test_passes
+        check_value: cd scripts/deploy-agent && env PYTHONDONTWRITEBYTECODE=1 uv run --frozen --extra dev python -m pytest tests/unit/test_open_pr_declaration_omn21928.py tests/unit/test_stability_follow_builds_pinned_head_omn24562.py tests/unit/test_stability_composed_build_omn24562.py -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/validation/test_first_party_open_pr_context_omn21928.py -q -p no:cacheprovider --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac33-stability-own-open-pr
+    description: The stability lane admits only the live pin's own open pull request declaration.
+    source: manual
+    binds_ac:
+      - AC33
+    checks:
+      - check_type: test_passes
+        check_value: cd scripts/deploy-agent && env PYTHONDONTWRITEBYTECODE=1 uv run --frozen --extra dev python -m pytest tests/unit/test_open_pr_declaration_omn21928.py tests/unit/test_stability_follow_builds_pinned_head_omn24562.py tests/unit/test_stability_composed_build_omn24562.py -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_stability_follow_open_pr_pin_omn24562.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac34-redeploy-boot-priority
+    description: The redeploy deploy effect is in the dev main boot priority set in the policy contract and in the rendered env.
+    source: manual
+    binds_ac:
+      - AC34
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_omn18087_boot_bound_and_policy.py -q -n 0 --no-cov -p no:cacheprovider -k redeploy_deploy
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac35-stability-runtime-lane-test
+    description: The stability runtime lane unit test passes with the composed build context asserted on the runtime services.
+    source: manual
+    binds_ac:
+      - AC35
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_stability_test_runtime_lane.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac36-build-health-from-recreate
+    description: The build-health event is timed from container creation and carries RestartCount, read from the recorded 22:00Z dev build.
+    source: manual
+    binds_ac:
+      - AC36
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_health_omn26703.py tests/unit/handlers/test_dev_container_recreate_omn25912.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac37-subscribe-retries-slow-join
+    description: subscribe() retries a slow group join the declared number of times and fails after them.
+    source: manual
+    binds_ac:
+      - AC37
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_kafka_subscribe_retries_slow_join_omn24562.py tests/unit/event_bus/test_omn21229_subscription_lifecycle.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac38-legacy-reading-file
+    description: The observer reads a reading file written before created_at and rewrites it with the field.
+    source: manual
+    binds_ac:
+      - AC38
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_health_omn26703.py -q -n 0 --no-cov -p no:cacheprovider -k "created_at or round_trips"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac39-stability-sasl-compose-env
+    description: A stability job's compose environment carries the missing SASL password names from the declared renderer.
+    source: manual
+    binds_ac:
+      - AC39
+    checks:
+      - check_type: test_passes
+        check_value: cd scripts/deploy-agent && env PYTHONDONTWRITEBYTECODE=1 uv run --frozen --extra dev python -m pytest tests/unit/test_stability_sasl_env_compose_omn24562.py tests/unit/test_llm_endpoint_env_compose_omn24025.py -q -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-integration-proof-sasl-render
+    description: The stability SASL renderer runs against the real stability overlay on a lab host through onex lab-work.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-24562 --kind test -- uv run --frozen pytest tests/integration/runtime/test_stability_sasl_render_missing_omn24562.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn24562-ac40-runner-onex-off-path
+    description: 'AC40: the image installs no onex in a default PATH directory and sets no image-wide PATH to it.'
+    source: manual
+    binds_ac:
+      - AC40
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_image_onex_ledger_reader_omn24139.py tests/ci/test_runner_image_identity.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac41-runner-onex-per-pool
+    description: 'AC41: the gosu wrapper drops the onex link for the verify pool and keeps it for every other pool.'
+    source: manual
+    binds_ac:
+      - AC41
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_verify_pool_onex_path_omn24562.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac42-apply-divergence-declines
+    description: 'AC42: a writer that declines every event by design is HEALTHY on projection_apply_divergence; declines that cover only a few events leave the projection DEGRADED. The declined case fails on the merge base.'
+    source: manual
+    binds_ac:
+      - AC42
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py tests/integration/test_projection_apply_flow_wiring_seam_omn18910.py -q -p no:randomly --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra

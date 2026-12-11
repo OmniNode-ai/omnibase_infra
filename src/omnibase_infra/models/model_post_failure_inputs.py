@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from omnibase_infra.models.model_failed_dev_job import ModelFailedDevJob
 
@@ -26,3 +26,7 @@ class ModelPostFailureInputs(BaseModel):
     #: ``<repository>@<head>`` for every head a rebuild was already started for.
     attempted: frozenset[str]
     frozen_reason: str | None = None
+    #: Repository -> the revision the lane runs now, ``None`` when it could not be read.
+    running: dict[str, str | None] = Field(default_factory=dict)
+    #: The repositories whose running revision is a strict ancestor of their dev head.
+    running_behind: frozenset[str] = frozenset()

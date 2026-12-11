@@ -14,9 +14,14 @@ the roll goes on and the wait judges the runtime as it is.
 
 SCOPE
 -----
-* The service's own container only. The records are viewed through a store that narrows
-  each install to the one service and hides the others, so the apply cannot copy a file
-  into a peer's container and cannot write the shared records or the shared status file.
+* The service's own container only for file installs. The records are viewed through a
+  store that narrows each file install to the one service and hides the others, so the
+  apply cannot copy a file into a peer's container and cannot write the shared records
+  or the shared status file.
+* Every declared service record whose container is missing is started too (OMN-19998):
+  a service record names a compose service that has no container until something starts
+  it, and the idle apply waits for the hourly recreate window. A service record whose
+  container runs is read back and left alone; nothing that runs is restarted.
 * Dev lane only. ``HandlerDevLaneBranchInstall`` refuses a compose project that names prod
   or stability (``assert_dev_project``), and the roll step is the dev roll.
 * Idempotent. A file whose sha256 already matches is not copied and its container is not
@@ -25,7 +30,7 @@ SCOPE
 Command line (run by the dev boot guard from the deploy-source clone's ``src``)::
 
     python src/omnibase_infra/nodes/node_dev_roll_events_effect/runtime_dev_service_installs.py \\
-        --state-dir D --compose-project P --service S
+        --state-dir D --compose-project P --service S [--compose-file F ...]
 """
 
 from __future__ import annotations
@@ -38,12 +43,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from omnibase_infra.handlers.handler_dev_lane_branch_install import (
+    DevLaneBranchInstallRefusedError,
+    HandlerDevLaneBranchInstall,
+    StoreDevLaneBranchInstall,
+)
+from omnibase_infra.handlers.store_dev_lane_install import (
     EXIT_NOT_WHOLE,
     EXIT_OK,
     EXIT_REFUSED,
-    DevLaneBranchInstallRefusedError,
-    DevLaneBranchInstallStore,
-    HandlerDevLaneBranchInstall,
     Runner,
     Sleeper,
 )
@@ -59,14 +66,21 @@ from omnibase_infra.models.model_dev_lane_branch_install_records import (
 from omnibase_infra.models.model_dev_lane_branch_install_release import (
     ModelDevLaneBranchInstallRelease,
 )
+from omnibase_infra.models.model_dev_lane_compose_install import (
+    ModelDevLaneComposeInstall,
+)
+from omnibase_infra.models.model_dev_lane_install_base import (
+    ModelDevLaneInstallBase,
+)
 
 logger = logging.getLogger(__name__)
 
 
-class DevLaneRolledInstallStore(DevLaneBranchInstallStore):
+class DevLaneRolledInstallStore(StoreDevLaneBranchInstall):
     """A read-only view of the declared installs that name one service, unexpired.
 
-    Each install is narrowed to that service, so the handler reads and writes that
+    Service records are kept whole (unexpired): each names its own compose service and
+    is started by the apply when its container is missing. Each file install is narrowed to that service, so the handler reads and writes that
     service's container alone. Every write the handler could make to the shared store
     (records, released log, status) is refused or dropped here: this view never edits
     what the agent's own apply owns.
@@ -89,7 +103,12 @@ class DevLaneRolledInstallStore(DevLaneBranchInstallStore):
                 install.model_copy(update={"services": (self._service,)})
                 for install in super().load().installs
                 if self._service in install.services and install.expires_at > now
-            )
+            ),
+            service_installs=tuple(
+                declared
+                for declared in super().load().service_installs
+                if declared.expires_at > now
+            ),
         )
 
     def save(self, records: ModelDevLaneBranchInstallRecords) -> None:
@@ -99,7 +118,7 @@ class DevLaneRolledInstallStore(DevLaneBranchInstallStore):
 
     def append_released(
         self,
-        install: ModelDevLaneBranchInstall,
+        install: ModelDevLaneInstallBase,
         release: ModelDevLaneBranchInstallRelease,
     ) -> None:
         raise DevLaneBranchInstallRefusedError(
@@ -123,11 +142,21 @@ def apply_service_installs(
     run: Runner | None = None,
     clock: Callable[[], datetime] | None = None,
     sleep: Sleeper | None = None,
+    compose_files: Sequence[str] = (),
 ) -> ModelDevLaneBranchInstallReceipt:
-    """Put every declared install of ``service`` into its running container and read it back."""
+    """Put every declared install of ``service`` into its running container and read it back.
+
+    Also starts each declared service record whose container is missing, over
+    ``compose_files`` (the lane's own compose files); one that runs is left alone.
+    """
     store = DevLaneRolledInstallStore(state_dir, service, clock)
     return HandlerDevLaneBranchInstall(
-        store, compose_project, run=run, clock=clock, sleep=sleep
+        store,
+        compose_project,
+        run=run,
+        clock=clock,
+        sleep=sleep,
+        compose_files=compose_files,
     ).apply()
 
 
@@ -149,10 +178,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--state-dir", required=True, type=Path)
     parser.add_argument("--compose-project", required=True)
     parser.add_argument("--service", required=True)
+    parser.add_argument("--compose-file", action="append", default=[])
     args = parser.parse_args(argv)
     try:
         receipt = apply_service_installs(
-            args.state_dir, args.compose_project, args.service
+            args.state_dir,
+            args.compose_project,
+            args.service,
+            compose_files=args.compose_file,
         )
     except DevLaneBranchInstallRefusedError as exc:
         _emit(f"REFUSED {exc}")

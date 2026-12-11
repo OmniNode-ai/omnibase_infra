@@ -207,10 +207,12 @@ def evaluate_projection_apply_flow(
 
     if evaluated:
         for name in in_scope:
-            if (
-                consumed_by.get(name, 0) >= APPLY_DIVERGENCE_MIN_CONSUMED
-                and upserted_by.get(name, 0) == 0
-            ):
+            # OMN-24562: an event the writer declined on purpose (reported
+            # through the refusal key, OMN-18992) is owed no row, so it is
+            # not part of what "consumed without writing" grades. A writer
+            # that loses events without declaring them still diverges.
+            owed = consumed_by.get(name, 0) - refused_by.get(name, 0)
+            if owed >= APPLY_DIVERGENCE_MIN_CONSUMED and upserted_by.get(name, 0) == 0:
                 diverging.append(name)
 
             if name in exempt:

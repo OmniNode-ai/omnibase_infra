@@ -174,8 +174,10 @@ def test_the_help_says_criteria_are_slugs_and_warns_about_replace() -> None:
     meet". The help must say it takes declared slugs, and must say that
     replacing with reject-only slugs cannot accept.
     """
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): --criteria is a
+    # developer option, described by --help-all.
     help_text = " ".join(
-        str(CliRunner().invoke(delegate_command, ["--help"]).output).split()
+        str(CliRunner().invoke(delegate_command, ["--help-all"]).output).split()
     )
     assert "declared criterion slug" in help_text
     assert "not free text" in help_text

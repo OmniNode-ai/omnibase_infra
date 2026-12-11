@@ -32,9 +32,13 @@ COMPOSE_FILES = (
     REPO_ROOT / "docker/docker-compose.dev-tenant-fold.yml",
 )
 STORE_ROOT_TARGET = "/etc/onex/skill-overlays-store"
-EXECUTION = SimpleNamespace(
-    __file__=str(REPO_ROOT / "scripts/deploy-agent/deploy_agent/executor.py")
-)
+
+
+def _execution(workspace_root: Path) -> SimpleNamespace:
+    return SimpleNamespace(
+        __file__=str(REPO_ROOT / "scripts/deploy-agent/deploy_agent/executor.py"),
+        WORKSPACE_ROOT=str(workspace_root),
+    )
 
 
 def _module() -> ModuleType:
@@ -104,7 +108,9 @@ def test_an_environment_the_agent_built_reaches_the_mount_source(
     ).stdout.strip()
 
     environ = {declared["clone_env"]: str(clone)}
-    _module().apply(EXECUTION, tmp_path / "state", environ, head)
+    _module().apply(
+        _execution(tmp_path / "registry"), tmp_path / "state", environ, head
+    )
 
     for compose in COMPOSE_FILES:
         for spec in _mount_specs(compose):

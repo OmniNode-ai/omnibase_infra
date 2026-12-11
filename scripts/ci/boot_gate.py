@@ -732,17 +732,22 @@ def wait_for_boot(
             return 1
         runtime_ready = all(ready == desired for _n, ready, desired, _r in runtime_rows)
         lane_ready = all(ready == desired for _n, ready, desired, _r in lane_rows)
-        if runtime_ready and lane_ready:
-            if not require_topic:
-                topic_seen = True
-            elif not topic_seen:
-                topic_seen = _topic_exists(namespace, broker_deployment, REQUIRED_TOPIC)
-            if topic_seen:
-                _print_table(last_rows, topic_seen)
-                print(
-                    "\nBOOT GATE PASS: every Deployment Ready and the topic is provisioned."
-                )
-                return 0
+        # OMN-26724. The topic is probed on every poll, whether or not the
+        # Deployments are ready. Probing it only once they were ready meant a
+        # plane that never became ready never asked the broker, so the table
+        # said ABSENT and the failure said "never provisioned" about a topic the
+        # provisioner Job had listed as created (run 46866405954). A reading the
+        # gate did not take must not be reported as an absence it measured.
+        if not require_topic:
+            topic_seen = True
+        elif not topic_seen:
+            topic_seen = _topic_exists(namespace, broker_deployment, REQUIRED_TOPIC)
+        if runtime_ready and lane_ready and topic_seen:
+            _print_table(last_rows, topic_seen)
+            print(
+                "\nBOOT GATE PASS: every Deployment Ready and the topic is provisioned."
+            )
+            return 0
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
@@ -766,9 +771,9 @@ def wait_for_boot(
     )
     if not topic_seen and require_topic:
         print(
-            f"  - topic {REQUIRED_TOPIC} was never provisioned. "
-            "omnimarket-projection-api's /ready is fail-closed on it, so this is a "
-            "cause and not only a symptom.",
+            f"  - topic {REQUIRED_TOPIC} was absent from the broker at every "
+            "probe. omnimarket-projection-api's /ready is fail-closed on it, so "
+            "this is a cause and not only a symptom.",
             file=sys.stderr,
         )
     not_ready = [name for name, ready, desired, _r in last_rows if ready != desired]

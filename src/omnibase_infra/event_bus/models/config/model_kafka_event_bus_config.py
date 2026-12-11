@@ -580,7 +580,7 @@ class ModelKafkaEventBusConfig(BaseModel):
         default=3,
         description=(
             "Abandoned dispatches still running at which the bus reports "
-            "itself UNHEALTHY so the supervisor replaces the process. Below "
+            "itself UNHEALTHY and leaves its groups (OMN-27109). Below "
             "it, an abandoned dispatch reports DEGRADED until "
             "consumer_dispatch_orphan_degraded_grace_seconds pass. An abandoned "
             "projection dispatch keeps its slot in the runtime-wide projection "
@@ -599,7 +599,7 @@ class ModelKafkaEventBusConfig(BaseModel):
             "dispatch keeps the bus DEGRADED. Past it the dispatch stays "
             "tracked, it still counts toward consumer_dispatch_orphan_limit "
             "and still holds its projection gate slot, but it no longer "
-            "degrades the bus. A parked handler cannot be cancelled "
+            "degrades the bus. A parked to_thread worker outlives a cancel "
             "(cancelling its awaiter would release the gate slot its thread "
             "still occupies), and a container healthcheck that fails on "
             "DEGRADED would otherwise stay unhealthy until the container is "
@@ -702,13 +702,13 @@ class ModelKafkaEventBusConfig(BaseModel):
         ),
     )
     max_poll_interval_ms: int = Field(
-        default=300000,
+        default=1_800_000,
         ge=10000,
         le=3600000,
         description=(
             "Maximum time in ms between poll() calls before the consumer is "
-            "considered failed. Default 300s (5 min). Set high enough to "
-            "accommodate slow batch processing without triggering rebalances."
+            "considered failed. Default 1800s, the value every lane carries, "
+            "so the dispatch deadline covers the delegate-skill budget (OMN-26724)."
         ),
     )
     max_partition_fetch_bytes: int = Field(

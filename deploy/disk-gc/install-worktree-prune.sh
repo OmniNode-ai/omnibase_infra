@@ -42,12 +42,11 @@
 # every morning. Run --preflight to see exactly which item fails and its remedy.
 #
 # Measured on .201, 2026-09-18: the interpreter check PASSES
-# (omniclaude/.venv/bin/python imports the policy module), and the LEDGER check
-# FAILS -- that host's omni_home clone has been at a May 2026 commit since, and
-# carries no docs/tracking/ROLLING_WORK_LEDGER.md at all. Claim-awareness is the
-# entire safety difference between this pass and the two it retires, so a prune
-# there stays blocked until that clone carries the ledger. That refusal is the
-# design working, not a gap in it.
+# (omniclaude/.venv/bin/python imports the policy module). Claim-awareness is the
+# entire safety difference between this pass and the two it retires: the classifier
+# reads the CLAIM and TERMINAL rows through the work-ledger reader node and refuses
+# to run when that read fails, so this script holds no ledger file check of its own
+# (OMN-22917).
 
 set -euo pipefail
 
@@ -70,7 +69,6 @@ OMNI_HOME="${OMNI_HOME:-${HOME}/Code/omni_home}"
 OMNICLAUDE_DIR="${OMNI_HOME}/omniclaude"
 PRUNE_SCRIPT="${OMNICLAUDE_DIR}/scripts/worktree_auto_prune.py"
 WORKTREES_ROOT="${OMNI_HOME}/omni_worktrees"
-LEDGER="${OMNI_HOME}/docs/tracking/ROLLING_WORK_LEDGER.md"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -113,7 +111,6 @@ preflight() {
   echo "  OMNI_HOME        = ${OMNI_HOME}"
   echo "  worktrees root   = ${WORKTREES_ROOT}"
   echo "  classifier       = ${PRUNE_SCRIPT}"
-  echo "  ledger           = ${LEDGER}"
   echo ""
 
   [[ -d "$WORKTREES_ROOT" ]] \
@@ -123,13 +120,6 @@ preflight() {
   [[ -f "$PRUNE_SCRIPT" ]] \
     && echo "  OK    classifier present" \
     || { echo "  FAIL  classifier missing: ${PRUNE_SCRIPT}"; ok=1; }
-
-  # The ledger is the claim-awareness source. Without it the classifier refuses
-  # to run at all, which is correct — a prune with no claim-awareness IS the
-  # OMN-15551 hazard — but it should be caught here, not at 04:30.
-  [[ -f "$LEDGER" ]] \
-    && echo "  OK    ledger readable ($(grep -c '| CLAIM |' "$LEDGER" || true) CLAIM rows)" \
-    || { echo "  FAIL  ledger missing: ${LEDGER} — the classifier refuses to run without it"; ok=1; }
 
   if resolved="$(resolve_python)"; then
     if [[ "$resolved" == "__uv__" ]]; then

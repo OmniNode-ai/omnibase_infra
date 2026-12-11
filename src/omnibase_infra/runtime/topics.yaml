@@ -25,6 +25,12 @@ topics:
   - onex.evt.omnimarket.delegate-skill-completed.v1
   - onex.evt.omnimarket.delegate-skill-failed.v1
   - onex.evt.omniclaude.session-coordination-signal.v1
+  # OMN-26594: the in-repo artifact-reconcile CLI (cli/artifact_reconcile.py)
+  # publishes the manual reconcile command that node_artifact_change_detector_effect
+  # subscribes to; the generic node CLI publishes node_rsd_orchestrator's first
+  # subscribe_topic the same way as for the check commands above.
+  - onex.cmd.artifact.reconcile.v1
+  - onex.cmd.rsd.score.v1
   # OMN-18648: cli_node invokes RuntimeLocal._run_event_driven, which publishes
   # the contract's first subscribe_topic before waiting for its terminal event.
   # Exercised through the real bus in tests/ci/test_ci_live_contact.py.
@@ -32,6 +38,16 @@ topics:
   # OMN-23176: the C16 workflow runs the pinned-backend probe through the generic
   # node CLI, which publishes the check command on its local runtime bus.
   - onex.cmd.platform.c16-pinned-backend-check.v1
+  # OMN-26963: the scheduled C16 receipt-identity check is invoked through the
+  # node CLI, which publishes the check command on its local runtime bus.
+  - onex.cmd.platform.c16-receipt-identity-check.v1
+  # OMN-26963: the scheduled C11 negative-paths and C12 provider-catalogue checks
+  # are invoked through the node CLI, which publishes the check command locally.
+  - onex.cmd.platform.c11-negative-paths-check.v1
+  - onex.cmd.platform.c12-provider-catalogue-check.v1
+  # OMN-26963: the scheduled C28 consumer-flow and end-to-end chain-canary checks.
+  - onex.cmd.platform.c28-consumer-flow-check.v1
+  - onex.cmd.platform.chain-canary-check.v1
   # OMN-23177: the C11 workflow runs the delegation-legs probe through the generic
   # node CLI, which publishes the check command on its local runtime bus.
   - onex.cmd.platform.c11-delegation-legs-check.v1
@@ -41,6 +57,9 @@ topics:
   # OMN-17427: the generic node CLI publishes the composition request on its
   # local runtime bus; the packaged-contract regression reads its terminal result.
   - onex.cmd.platform.ticket-contract-compose.v1
+  # OMN-26724: the generic node CLI publishes the build repository ref check
+  # request on its local runtime bus; the deploy probe reads the terminal result.
+  - onex.cmd.deploy.build-repository-ref-check.v1
   # OMN-21923: the generic node CLI publishes the census request; the recorded
   # dev-daemon probe exercised this path through RuntimeLocal's real adapter.
   - onex.cmd.omnibase-infra.lane-entry-point-census.v1
@@ -67,3 +86,145 @@ topics:
   # OMN-21592: the lazy-start front door's request topic. The generic node CLI
   # publishes the request on its runtime bus, as for the check commands above.
   - onex.cmd.platform.node-start-requested.v1
+  # OMN-19998: the OMN-16795 allowlist entries dated 2026-12-01 are resolved by
+  # evidence, not by a new date. Each topic below has a publisher read from its
+  # own source on 2026-11-30; the publisher is named on the line above it.
+  #
+  # Published by code in this repository:
+  # cli/artifact_reconcile.py:167 (the manual-reconcile CLI, producer.produce).
+  - onex.cmd.artifact.reconcile.v1
+  # scripts/run_baselines_batch_compute.py:197 (producer.produce).
+  - onex.cmd.omnibase-infra.baselines-batch-compute.v1
+  # runtime/service_pattern_b_broker.py:896 publishes route.command_topic for
+  # node_delegation_orchestrator (omnimarket) and every delegate-skill hop 0;
+  # cli/delegate_locus.py:239 publishes the same topics through RuntimeLocal.
+  - onex.cmd.omnibase-infra.delegation-request.v1
+  - onex.cmd.omnimarket.delegate-skill.v1
+  # runtime/models/model_pattern_b_broker_config.py:29 is the broker's own
+  # default command_topic; node_runtime_orchestrator subscribes to it.
+  - onex.cmd.omnibase-infra.pattern-b-dispatch.v1
+  # scripts/trigger_rebuild_on_merge.py:1063, run by
+  # .github/workflows/runtime-rebuild-trigger.yml.
+  - onex.cmd.omnimarket.redeploy-start.v1
+  # nodes/node_scope_workflow_orchestrator/bin/scope_check.sh:39 (kcat -P).
+  - onex.cmd.skill.scope-check.v1
+  # scripts/publish_pr_webhook_event.py:169, run by
+  # .github/workflows/artifact-reconciliation-webhook.yml.
+  - onex.evt.github.pr-webhook.v1
+  # event_bus/consumer_health_emitter.py:151, built by event_bus/event_bus_kafka.py
+  # when ENABLE_CONSUMER_HEALTH_EMITTER is set.
+  - onex.evt.omnibase-infra.consumer-health.v1
+  # scripts/monitor_logs.py:624 and :1042 (producer.produce); the runtime-error
+  # topic is also published by handlers/handler_runtime_introspection_startup.py:225.
+  - onex.evt.omnibase-infra.db-error.v1
+  - onex.evt.omnibase-infra.runtime-error.v1
+  # nodes/node_bus_forwarder_effect/services/service_gateway_forwarder.py:716.
+  - onex.evt.omnibase-infra.gateway-heartbeat.v1
+  # runtime/manifest_builder.py:290, called from runtime/service_kernel.py at
+  # startup step 9.8.
+  - onex.evt.omnibase-infra.runtime-manifest-published.v1
+  # Published by local-ingress routes: RuntimePatternBBroker publishes the first
+  # .cmd. subscribe topic of each node under pattern_b_routes below
+  # (runtime/service_pattern_b_broker.py:896, runtime_local_ingress._select_command_topic).
+  - onex.cmd.omnibase-infra.chain-learn.v1
+  - onex.cmd.omnibase-infra.llm-completion-request.v1
+  - onex.cmd.omnibase-infra.llm-embedding-request.v1
+  - onex.cmd.omnibase-infra.llm-inference-request.v1
+  - onex.cmd.omnibase-infra.vector-store-request.v1
+  - onex.cmd.omnibase-infra.remote-agent-invoke.v1
+  # OMN-19998: cli/cli_node.py:269 (runtime.run()) runs an operator-run or
+  # skill-run node on the local runtime, which publishes the node's FIRST
+  # subscribe topic. Each topic below is that first topic; the map
+  # cli_node_first_subscribe names the node and a test re-derives the claim.
+  - onex.cmd.omnibase-infra.build-loop-append.v1
+  - onex.cmd.omnibase-infra.gateway-link-health-upsert.v1
+  - onex.cmd.omnibase-infra.validation-ledger-append.v1
+  - onex.cmd.platform.ledger-append.v1
+  - onex.cmd.omnibase-infra.savings-correlation-batch-compute.v1
+  - onex.cmd.omnibase-infra.topic-migration-execute.v1
+  - onex.cmd.omnibase-infra.runner-fleet-maintain-start.v1
+  - onex.cmd.omnibase-infra.fault-inject-fixture.v1
+  - onex.cmd.omnibase-infra.onboarding-start.v1
+  - onex.cmd.omnibase-infra.coding-agent-invoke.v1
+  - onex.cmd.router.route-request.v1
+  - onex.cmd.rsd.score.v1
+  # node_merge_gate_effect and node_context_audit_dlq_effect: each topic is the node's
+  # only subscribe topic; no repository read on this host emits either one.
+  - onex.evt.platform.merge-gate-decision.v1
+  - onex.evt.omniclaude.context-audit-dlq.v1
+  #
+  # Published by another repository (publisher file read in that clone):
+  # omnimarket node_delegation_orchestrator/contract.yaml:149 publish_topics.
+  - onex.cmd.omnibase-infra.delegation-routing-request.v1
+  # the private cluster-infra repository, docker/onex-api/routers/gateway.py:289, :361, :428 (the
+  # onex-api door publishes attach, heartbeat and detach requests).
+  - onex.cmd.omnibase-infra.gateway-attach-request.v1
+  - onex.cmd.omnibase-infra.gateway-heartbeat-request.v1
+  - onex.cmd.omnibase-infra.gateway-detach-request.v1
+  # omnimarket node_llm_delegation_call_effect/contract.yaml:213,
+  # node_delegation_quality_gate_reducer/contract.yaml:50 and
+  # node_delegation_routing_reducer/contract.yaml:49 (publish_topics).
+  - onex.evt.omnibase-infra.inference-response.v1
+  - onex.evt.omnibase-infra.quality-gate-result.v1
+  - onex.evt.omnibase-infra.routing-decision.v1
+  # omniclaude plugins/onex/hooks/lib/pipeline_slack_notifier.py:439 and :493,
+  # metrics_emitter.py:394 emit through the emit daemon.
+  - onex.evt.omniclaude.notification-blocked.v1
+  - onex.evt.omniclaude.notification-completed.v1
+  - onex.evt.omniclaude.phase-metrics.v1
+  # omnimarket node_build_loop_orchestrator/consumer.py:206 (send_and_wait).
+  - onex.evt.omnimarket.build-loop-orchestrator-completed.v1
+  # the private cluster-infra repository, scripts/emit-runner-usage.sh:170 (runner job-completed hook).
+  - onex.evt.omninode.runner-usage-recorded.v1
+  # onex_change_control src/onex_change_control/kafka/governance_emitter.py
+  # (checkout of 2026-10-02) emits all three governance events.
+  - onex.evt.onex-change-control.governance-check-completed.v1
+  - onex.evt.onex-change-control.contract-drift-detected.v1
+  - onex.evt.onex-change-control.cosmetic-compliance-scored.v1
+  # steel_onslaught (private repository) bus/kafka_forwarder.py, class
+  # KafkaTerminalEventForwarder, publishes every terminal match to this topic
+  # (STEEL_MATCH_TERMINAL_TOPIC, OMN-15167). The source line is unread: no clone
+  # of steel_onslaught is readable on this host. The publisher is evidenced by
+  # tests/fixtures/golden_chains/steel_dispatch_ledger_success.json (source_node)
+  # and the steel-side live driver run recorded in
+  # tests/integration/runtime/test_steel_dispatch_golden_chain_live_runtime.py.
+  - onex.evt.steel-onslaught.match-terminal.v1
+# The command topics above that RuntimePatternBBroker publishes as a node's
+# local-ingress route.command_topic, with the nodes that own the route. Not read
+# by the topic extractor (it reads `topics` only); tests/unit/scripts/
+# test_check_subscribe_wiring_health.py re-derives every route from the live
+# contracts, so a node that stops being a route fails a test instead of a date.
+pattern_b_routes:
+  onex.cmd.omnibase-infra.chain-learn.v1:
+    - node_chain_orchestrator
+    - node_chain_retrieval_effect
+  onex.cmd.omnibase-infra.llm-completion-request.v1:
+    - node_llm_completion_effect
+  onex.cmd.omnibase-infra.llm-embedding-request.v1:
+    - node_llm_embedding_effect
+  onex.cmd.omnibase-infra.llm-inference-request.v1:
+    - node_llm_inference_effect
+  onex.cmd.omnibase-infra.vector-store-request.v1:
+    - node_vector_store_effect
+  onex.cmd.omnibase-infra.remote-agent-invoke.v1:
+    - node_remote_agent_invoke_effect
+# OMN-19998: command topics published by cli_node (cli/cli_node.py:269) as the
+# first subscribe topic of an operator-run or skill-run node. Not read by the
+# topic extractor (it reads `topics` only); tests/unit/scripts/
+# test_check_subscribe_wiring_health.py checks each is still that node's first
+# subscribe topic.
+cli_node_first_subscribe:
+  onex.cmd.omnibase-infra.build-loop-append.v1: node_build_loop_write_effect
+  onex.cmd.omnibase-infra.gateway-link-health-upsert.v1: node_gateway_link_health_write_effect
+  onex.cmd.omnibase-infra.validation-ledger-append.v1: node_validation_ledger_write_effect
+  onex.cmd.platform.ledger-append.v1: node_ledger_write_effect
+  onex.cmd.omnibase-infra.savings-correlation-batch-compute.v1: node_savings_estimation_compute
+  onex.cmd.omnibase-infra.topic-migration-execute.v1: node_topic_migration_executor_effect
+  onex.cmd.omnibase-infra.runner-fleet-maintain-start.v1: node_runner_fleet_maintain_orchestrator
+  onex.cmd.omnibase-infra.fault-inject-fixture.v1: node_fault_inject_fixture_compute
+  onex.cmd.omnibase-infra.onboarding-start.v1: node_onboarding_orchestrator
+  onex.cmd.omnibase-infra.coding-agent-invoke.v1: node_coding_agent_orchestrator
+  onex.cmd.router.route-request.v1: node_routing_orchestrator
+  onex.cmd.rsd.score.v1: node_rsd_orchestrator
+  onex.evt.platform.merge-gate-decision.v1: node_merge_gate_effect
+  onex.evt.omniclaude.context-audit-dlq.v1: node_context_audit_dlq_effect

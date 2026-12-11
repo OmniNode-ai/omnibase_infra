@@ -83,12 +83,16 @@ jobs:
     # Requiring arch-amd64 keeps the publisher on the LAN amd64 pools.
     # If an off-LAN runner ever gains arch-amd64, this pin needs a dedicated
     # LAN label instead.
+    # OMNI_RUNNER_SELECTOR_V1 is retained for private caller events; a public
+    # repository runs hosted (RULING 2026-10-16T07:07:09Z, OMN-26943).
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_RUNTIME_REBUILD_RUNS_ON_JSON || '["self-hosted","omnibase-ci","arch-amd64"]')
+        github.event.repository.private && (
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.full_name != github.repository)
+          && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
+          || fromJSON(vars.OMNI_RUNTIME_REBUILD_RUNS_ON_JSON || '["self-hosted","omnibase-ci","arch-amd64"]')
+        ) || fromJSON('["ubuntu-latest"]')
       }}
     # OMN-18200 AC3 -- 5 -> 15, and the number comes from a measurement rather
     # than from rounding up.
@@ -164,7 +168,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: OmniNode-ai/omnimarket
-          ref: 0238884e3849e2917bf79cc164a8e1cb9a2eaf82 # .github/sibling-pins.yaml
+          ref: cf08ddcc0d1034d3a409aa9d7cfa67fe8803d908 # .github/sibling-pins.yaml
           path: .ci-bus-overlay
           persist-credentials: false
           sparse-checkout: |
@@ -344,7 +348,12 @@ jobs:
     # reasons above for the host label hold unchanged; dev-202's is host-202.
     # An empty output fails fromJSON, so the job cannot start on a guessed
     # runner.
-    runs-on: ${{ fromJSON(needs.trigger-rebuild.outputs.verify_runs_on) }}
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(needs.trigger-rebuild.outputs.verify_runs_on)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     # 25-minute convergence wait + margin.
     #
     # WHAT THAT 25 MINUTES COVERS, stated honestly rather than derived from a
@@ -1297,13 +1306,7 @@ jobs:
     # Hosted: this job reads two artifacts and writes a third. It touches no
     # lane, so it has no reason to occupy the fleet, and the fork-aware
     # selector is the repository's policy rather than a literal.
-    runs-on: >-
-      ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
     # A download, a re-key and an upload. Ten minutes is generous for that and
     # bounded, which the ceiling gate requires of every job in this workflow.
     timeout-minutes: 10
@@ -1491,13 +1494,7 @@ jobs:
       (needs.trigger-rebuild.outputs.published == 'true' ||
        (needs.verify-lane-converged.outputs.reemit_candidates != '' &&
         needs.verify-lane-converged.outputs.reemit_candidates != '[]'))
-    runs-on: >-
-      ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
     # A few API reads and at most one POST per subject.
     timeout-minutes: 10
     permissions:

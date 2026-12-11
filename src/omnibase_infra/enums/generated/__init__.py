@@ -14,7 +14,6 @@ from .enum_deploy_topic import EnumDeployTopic as EnumDeployTopic
 from .enum_git_topic import EnumGitTopic as EnumGitTopic
 from .enum_github_topic import EnumGithubTopic as EnumGithubTopic
 from .enum_linear_topic import EnumLinearTopic as EnumLinearTopic
-from .enum_occ_topic import EnumOccTopic as EnumOccTopic
 from .enum_omnibase_infra_topic import EnumOmnibaseInfraTopic as EnumOmnibaseInfraTopic
 from .enum_omniclaude_topic import EnumOmniclaudeTopic as EnumOmniclaudeTopic
 from .enum_omniintelligence_topic import EnumOmniintelligenceTopic as EnumOmniintelligenceTopic

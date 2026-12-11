@@ -84,37 +84,8 @@ an hour, not one a minute. It ignores routing (a missing runtime is missing on
 every instance) and the probe windows, which protect a probe from a lane being
 rebuilt under it; a lane with no runtime fails the probe either way.
 
-A LAGGING LANE HAS A DECLARED BOUND, AND IS LOUD (OMN-21146)
------------------------------------------------------------
-The probe windows above cost more than they protect. C15 runs every two hours
-for a declared 65 minutes, so with the 40-minute lead each run excludes 105
-minutes of every 120, and a merge that lands in one waits for the 15 minutes
-between. On 2026-10-15 omnimarket#3964 merged at 17:07Z, inside the 17:41Z
-run's exclusion; the default instance's agent accepted its converge at 18:46:52Z, the
-exclusion's end, and dod-verify refused merged_pr fleet-wide on the old image
-until the lane was rebuilt, with nothing saying the lane was behind.
-
-So an instance may declare ``flags.max_dev_lag_minutes`` in the routing table
-(``ModelLaneFlags.max_dev_lag``). The agent records when it first saw the lane
-behind a followed repository's dev head (:func:`next_behind_since`); once that
-is as old as the bound the lane is OVERDUE, and :func:`decide` no longer
-waits out the idle period (``recently_active``) or an unreadable probe schedule.
-It still never starts inside a reserved window of the guarded M4 probes C15
-(the chain canary) and C16. OMN-19175: deploys inside those windows made C16
-and the chain canary reach their terminals after their probe budgets. Every
-other bound holds: no job in flight, the FROZEN flag, the load gate, and one
-converge per head. And the lag is loud:
-:func:`dev_lane_drift` is the ``ModelDevLaneDrift`` the agent publishes and
-serves at ``GET /dev-lane-drift``. An instance with no bound is unchanged.
-
-THE STABILITY LANE FOLLOWS THE TAG DEV RAN (OMN-19998, OMN-21485)
------------------------------------------------------------------
-A dev agent whose fence admits the stability lane
-(``lane_policy.follows_stability``) keeps it on a dev tag: once the dev lane's
-newest terminal deploy record is a success and dev runs a dev tag
-(:func:`select_dev_ran_tag`) the stability lane does not, one stability rebuild
-named :data:`STABILITY_FOLLOW_REQUESTER` stages exactly that tag (``sibling_tags``),
-never a pinned sha and never the newest tag unless dev ran it. One attempt per tag.
+A LAGGING LANE HAS A DECLARED BOUND (OMN-21146, OMN-26703): see
+docs/decisions/deploy-agent-lane-lag.yaml.
 
 THE LAB FOLLOWS omnimarket's DEV TAGS, NOT ITS RELEASES (OMN-19998)
 ------------------------------------------------------------------
@@ -167,14 +138,12 @@ logger = logging.getLogger(__name__)
 #: ``requested_by`` of every idle converge, so its job record and its terminal
 #: event are never mistaken for a merge's.
 IDLE_CONVERGE_REQUESTER: Final = "agent/idle-converge"
+#: OMN-26703: the converge the lag bound or the probe-deferral cap released. The dev recreate
+#: window admits it off the hour (``released_requester_prefixes``), once per window length.
+RELEASED_REQUESTER: Final = "agent/idle-converge-released"
 
 #: ``requested_by`` of a restore of a lane with no running runtime (OMN-20864).
 IDLE_RESTORE_REQUESTER: Final = "agent/idle-restore"
-
-#: ``requested_by`` of a stability-lane rebuild that follows dev's newest
-#: omnimarket tag (OMN-19998), so its job record and terminal event are that
-#: lane's own receipt, never mistaken for a merge's or a dev converge's.
-STABILITY_FOLLOW_REQUESTER: Final = "agent/stability-follow-tag"
 
 #: OMN-20864: how long a lane with no running runtime must have run no job
 #: before a restore starts. Long enough that a deploy's own recovery, or an
@@ -271,13 +240,16 @@ class ModelIdleConvergeInputs(BaseModel):
     behind_since: datetime | None = None
     #: OMN-21146: the instance's declared lag bound, or ``None`` for none.
     max_lag: timedelta | None = None
+    #: OMN-26703: how long the guarded probe windows may defer the converge, or
+    #: ``None`` for no cap.
+    max_probe_deferral: timedelta | None = None
 
-    def overdue(self) -> bool:
-        """Whether the lane has run behind the head for the declared bound."""
+    def waited(self, bound: timedelta | None) -> bool:
+        """Whether the lane has run behind the head for ``bound``."""
         return (
-            self.max_lag is not None
+            bound is not None
             and self.behind_since is not None
-            and self.now - self.behind_since >= self.max_lag
+            and self.now - self.behind_since >= bound
         )
 
 
@@ -286,6 +258,8 @@ class ModelIdleConvergeDecision(BaseModel):
 
     verdict: EnumIdleConvergeVerdict
     detail: str
+    #: OMN-26703: the converge is owed past the lag bound or the probe-deferral cap.
+    released: bool = False
     head_ref: str | None = None
 
 
@@ -304,13 +278,16 @@ def decide(inputs: ModelIdleConvergeInputs) -> ModelIdleConvergeDecision:
     # or an unreadable schedule; each overridden refusal is named. Reserved
     # C15/C16 windows still refuse (OMN-19175: deploys inside them made C16
     # and the chain canary reach their terminals after their probe budgets).
-    overdue = inputs.overdue()
+    overdue = inputs.waited(inputs.max_lag)
     overridden: list[str] = []
     if not inputs.routed_elsewhere:
         detail = f"the routing table sends {repo} rebuilds to this instance"
         # OMN-26316: the instance's own repository waits for its merge trigger,
-        # which runs inside the runtime it rebuilds; past the bound it does not.
-        if not overdue:
+        # which runs inside the runtime it rebuilds. OMN-25942: an instance that
+        # declares a lag bound follows it like any repository, so a newer head
+        # goes to the dev build; the idle, probe-window, job and once-per-head
+        # gates still apply. With no bound the trigger alone delivers it.
+        if inputs.max_lag is None:
             return refuse(EnumIdleConvergeVerdict.NOT_ROUTED_ELSEWHERE, detail)
         overridden.append(detail)
     if inputs.job_active:
@@ -330,7 +307,11 @@ def decide(inputs: ModelIdleConvergeInputs) -> ModelIdleConvergeDecision:
             )
         overridden.append(inputs.windows_error)
     if inputs.probe_blocker is not None:
-        return refuse(EnumIdleConvergeVerdict.PROBE_WINDOW, inputs.probe_blocker)
+        # OMN-26703: the guarded windows chain, so a merge cannot wait on them
+        # past the declared cap.
+        if not inputs.waited(inputs.max_probe_deferral):
+            return refuse(EnumIdleConvergeVerdict.PROBE_WINDOW, inputs.probe_blocker)
+        overridden.append(f"probe deferral cap spent: {inputs.probe_blocker}")
     if inputs.head_ref is None:
         return refuse(
             EnumIdleConvergeVerdict.HEAD_UNREADABLE,
@@ -362,12 +343,13 @@ def decide(inputs: ModelIdleConvergeInputs) -> ModelIdleConvergeDecision:
             f"; overdue: behind {int(lag.total_seconds())}s of a "
             f"{int(inputs.max_lag.total_seconds())}s bound"
         )
-        if overridden:
-            detail += f", overriding {'; '.join(overridden)}"
+    if overridden:
+        detail += f"; overriding {'; '.join(overridden)}"
     return ModelIdleConvergeDecision(
         verdict=EnumIdleConvergeVerdict.CONVERGE,
         detail=detail,
         head_ref=inputs.head_ref,
+        released=overdue or inputs.probe_blocker is not None,
     )
 
 
@@ -431,7 +413,7 @@ def dev_lane_drift(
     )
 
 
-def converge_command() -> ModelRebuildRequested:
+def converge_command(released: bool = False) -> ModelRebuildRequested:
     """The one rebuild a converge runs: the dev lane, at the tracking ref.
 
     Workspace-sourced, like every CI-published dev command, so the build stages
@@ -441,7 +423,7 @@ def converge_command() -> ModelRebuildRequested:
     """
     return ModelRebuildRequested(
         correlation_id=uuid4(),
-        requested_by=IDLE_CONVERGE_REQUESTER,
+        requested_by=RELEASED_REQUESTER if released else IDLE_CONVERGE_REQUESTER,
         scope=Scope.RUNTIME,
         runtime_lane=EnumRuntimeLane.DEV,
         build_source=BuildSource.WORKSPACE,
@@ -870,133 +852,4 @@ def dev_tag_heartbeat(
             and running_ref != newest.sha
             and lag > alarm_after
         ),
-    )
-
-
-class EnumStabilityFollowVerdict(StrEnum):
-    FOLLOW = "follow"
-    FROZEN = "frozen"
-    JOB_ACTIVE = "job_active"
-    NO_TAG = "no_tag"
-    DEV_RECEIPT_NOT_PASSED = "dev_receipt_not_passed"
-    DEV_BEHIND = "dev_behind"
-    RUNNING_UNREADABLE = "running_unreadable"
-    UP_TO_DATE = "up_to_date"
-    ALREADY_ATTEMPTED = "already_attempted"
-
-
-class ModelStabilityFollowInputs(BaseModel):
-    # Every read the stability follow rule takes, taken before it decides.
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    tags: tuple[ModelDevTag, ...] | None
-    #: The sha of the newest dev tag the dev lane runs or contains
-    #: (:func:`select_dev_ran_tag`), ``None`` when it runs none.
-    dev_ran_tag_sha: str | None
-    #: The dev lane's newest terminal deploy record (the receipt the post-merge
-    #: lab guard reads): ``success`` or ``failed``; ``None`` when it is unread.
-    dev_receipt: str | None
-    stability_running_ref: str | None
-    stability_contains_tag: bool = False
-    job_active: bool
-    frozen_reason: str | None = None
-    attempted: frozenset[str] = frozenset()
-
-
-class ModelStabilityFollowDecision(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    verdict: EnumStabilityFollowVerdict
-    followed_tag: str | None = None
-    followed_tag_sha: str | None = None
-    detail: str
-
-
-# The newest dev tag the dev lane runs (its sha, or a running commit that
-# contains it; ``contains`` takes the ancestor sha, then the ref), walked newest
-# first. None when the dev ref is unread or names no tag.
-def select_dev_ran_tag(
-    tags: Iterable[ModelDevTag],
-    dev_running_ref: str | None,
-    contains: Callable[[str, str], bool],
-) -> ModelDevTag | None:
-    ran = (
-        tag
-        for tag in reversed(list(tags))
-        if dev_running_ref is not None
-        and (tag.sha == dev_running_ref or contains(tag.sha, dev_running_ref))
-    )
-    return next(ran, None)
-
-
-# THE RECEIPT RULE (OMN-21485): the stability lane takes a tag only when the dev
-# lane's own newest terminal deploy record -- the one the post-merge lab guard
-# reads -- is a success AND dev runs the tag. Never a pinned sha, never the newest
-# tag merely for being newest: dev may trail it, and the follow stages the tag dev
-# ran (``sibling_tags``). Also: tags read, stability runs something else, no job
-# in flight, not frozen, tag not yet attempted. An unread input refuses.
-def decide_stability_follow(
-    inputs: ModelStabilityFollowInputs,
-) -> ModelStabilityFollowDecision:
-    verdict = EnumStabilityFollowVerdict
-    followed = next(
-        (tag for tag in inputs.tags or () if tag.sha == inputs.dev_ran_tag_sha), None
-    )
-    named = (
-        {"followed_tag": followed.name, "followed_tag_sha": followed.sha}
-        if followed
-        else {}
-    )
-    receipt = {"success": "", None: "unread"}.get(inputs.dev_receipt, "failed")
-    # The first refusal that holds wins, in the order a reader would check them.
-    verdict_detail = (
-        (inputs.frozen_reason, verdict.FROZEN, inputs.frozen_reason),
-        (inputs.job_active, verdict.JOB_ACTIVE, "a job is in flight"),
-        (not inputs.tags, verdict.NO_TAG, "no dev tag read on omnimarket's origin"),
-        (
-            receipt,
-            verdict.DEV_RECEIPT_NOT_PASSED,
-            f"the dev lane's newest terminal deploy record is {receipt}",
-        ),
-        (followed is None, verdict.DEV_BEHIND, "dev runs no dev tag"),
-        (
-            inputs.stability_running_ref is None,
-            verdict.RUNNING_UNREADABLE,
-            "the stability lane's running omnimarket revision is unread",
-        ),
-        (
-            inputs.stability_contains_tag
-            or (followed and inputs.stability_running_ref == followed.sha),
-            verdict.UP_TO_DATE,
-            "the stability lane runs the tag",
-        ),
-        (
-            followed and followed.sha in inputs.attempted,
-            verdict.ALREADY_ATTEMPTED,
-            "the tag was already attempted on the stability lane",
-        ),
-    )
-    for holds, refusal, detail in verdict_detail:
-        if holds:
-            return ModelStabilityFollowDecision(
-                verdict=refusal, detail=str(detail), **named
-            )
-    return ModelStabilityFollowDecision(
-        verdict=verdict.FOLLOW,
-        detail="dev ran the tag and the stability lane runs another",
-        **named,
-    )
-
-
-# The one rebuild a stability follow runs: the stability lane, workspace-built at
-# the tracking ref, staging ``tag`` for ``repository`` in place of its newest dev
-# tag (``sibling_tags`` -> ``DEPLOY_SIBLING_REFS``); other siblings stage newest.
-def stability_follow_command(tag: str, repository: str) -> ModelRebuildRequested:
-    return ModelRebuildRequested(
-        correlation_id=uuid4(),
-        requested_by=STABILITY_FOLLOW_REQUESTER,
-        scope=Scope.RUNTIME,
-        runtime_lane=EnumRuntimeLane.STABILITY_TEST,
-        build_source=BuildSource.WORKSPACE,
-        sibling_tags={repository: tag},
     )

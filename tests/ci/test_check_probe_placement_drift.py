@@ -214,3 +214,53 @@ def test_stdin_vars_input(
     captured = capsys.readouterr()
     assert "probe placement drift: OK" in captured.out
     assert captured.err == ""
+
+
+def _hosted_seam_repository() -> str:
+    """The one private infra repository in the committed map, read from it.
+
+    Its name is not written here: this repository is public and the hygiene
+    gate refuses a private repository name on an added line, so the name comes
+    from the policy the test is about.
+    """
+    document = yaml.safe_load(REAL_POLICY.read_text(encoding="utf-8"))
+    names = [
+        repo
+        for repo in document["probe_placement_variables"]
+        if repo.endswith("_infra") and repo != "omnibase_infra"
+    ]
+    assert len(names) == 1, names
+    return names[0]
+
+
+HOSTED_LABEL = '["ubuntu-latest"]'
+RETIRED_FLEET_PAIR = '["self-hosted","omnibase-ci"]'
+
+
+def test_hosted_infra_seams_are_declared_hosted_in_the_real_policy() -> None:
+    """OMN-25674: that private repository's CI runs on GitHub-hosted runners.
+
+    The operator funded an Actions budget and ruled the move for this one
+    private repository (RULING 2026-11-30T16:35:07Z, amending
+    2026-09-14T11:38:53Z). Both routing seams it reads resolve to the hosted
+    label live, so the committed map must declare that and not the retired
+    fleet pair, which OMN-26287 already removed from the trusted-seam
+    expectation on 2026-11-20 without updating this map.
+    """
+    declared = probe_drift.load_declared(REAL_POLICY, _hosted_seam_repository())
+    assert declared["OMNI_INFRA_FLEET_RUNS_ON_JSON"] == HOSTED_LABEL
+    assert declared["OMNI_TRUSTED_CI_RUNS_ON_JSON"] == HOSTED_LABEL
+
+
+def test_a_fleet_pair_shadow_on_the_hosted_infra_seams_is_still_drift() -> None:
+    """Positive control: the check still catches a move back to the fleet."""
+    declared = probe_drift.load_declared(REAL_POLICY, _hosted_seam_repository())
+    live = {
+        name: (RETIRED_FLEET_PAIR if name.endswith("RUNS_ON_JSON") else value)
+        for name, value in declared.items()
+        if value is not None
+    }
+    differences = probe_drift.drift(_hosted_seam_repository(), declared, live)
+    drifted = {d.split("vars.")[1].split(":")[0] for d in differences}
+    assert "OMNI_INFRA_FLEET_RUNS_ON_JSON" in drifted
+    assert "OMNI_TRUSTED_CI_RUNS_ON_JSON" in drifted

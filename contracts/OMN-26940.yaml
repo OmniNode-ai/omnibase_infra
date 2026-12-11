@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-26940
+title: "Runner placement migration, part 1: the chain canary workflows pass the public runner placement check"
+summary: "The five chain canary workflows reach the lab runner pool only through the private-caller guard, so omnibase_core's public runner placement validator reports no error for them."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26940-canary-placement
+    statement: The five chain canary workflows pass the public runner placement check.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: validator_public_runner_placement at the newest omnibase_core dev-merge tag reports zero errors for these files -- falsifier: python -m omnibase_core.validation.validator_public_runner_placement over these files prints an error line'
+evidence_requirements:
+  - kind: tests
+    description: Every job of the five workflows resolves to the hosted fallback for a public caller.
+    command: uv run pytest tests/ci/test_chain_canary_public_placement_omn26940.py -q -o addopts=''
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26940-ac1-canary-placement
+    description: Every job of the five chain canary workflows takes the lab route only behind the private-caller guard.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_chain_canary_public_placement_omn26940.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26940-ac1-copies-disabled
+    description: The five chain canary workflows here have every job switched off, because the probes run from the private repository. New test file, fails at the merge base.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_chain_canary_copies_disabled_omn26940.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra

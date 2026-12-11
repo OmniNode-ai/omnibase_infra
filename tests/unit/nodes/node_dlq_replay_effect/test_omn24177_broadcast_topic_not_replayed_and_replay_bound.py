@@ -360,6 +360,9 @@ class TestPolicySeam:
                     "replay_policy": {
                         "broadcast_topics": [],
                         "target_replay_bound": bound,
+                        "deadline_exceeded_max_replays": 0,
+                        "read_request_topics": [],
+                        "read_request_max_replays": 0,
                     }
                 }
             ),

@@ -570,7 +570,7 @@ services:
       - --rpc-addr redpanda:33145
       - --advertise-rpc-addr redpanda:33145
       - --mode dev-container
-      - --smp 1
+      - --smp 4
       - --memory ${DEV_REDPANDA_MEMORY:?DEV_REDPANDA_MEMORY must be rendered from runtime policy}
       - --default-log-level=warn
       - --set topic_partitions_per_shard=7000
@@ -671,7 +671,7 @@ services:
   # built with no credentials at all -- does not. The IAM leg stays a staging
   # concern.
   redpanda-scram-user:
-    image: redpandadata/redpanda:v25.2.14
+    image: redpandadata/redpanda:v25.3.18
     container_name: omnibase-infra-redpanda-scram-user
     entrypoint: ["/bin/sh", "-c"]
     environment:
@@ -776,7 +776,7 @@ services:
   # are AWS_MSK_IAM over SASL_SSL. The mechanism differs; the failure mode
   # pinned -- a client built with no credentials at all -- does not.
   redpanda-sasl-enable:
-    image: redpandadata/redpanda:v25.2.14
+    image: redpandadata/redpanda:v25.3.18
     container_name: omnibase-infra-redpanda-sasl-enable
     entrypoint: ["/bin/sh", "-c"]
     environment:
@@ -1103,6 +1103,13 @@ services:
       INFISICAL_PROJECT_ID: ${RUNTIME_EFFECTS_INFISICAL_PROJECT_ID:-}
       INFISICAL_CLIENT_ID: ${RUNTIME_EFFECTS_INFISICAL_CLIENT_ID:-}
       INFISICAL_CLIENT_SECRET: ${RUNTIME_EFFECTS_INFISICAL_CLIENT_SECRET:-}
+      # OMN-25856: the BYOK intake writes a customer's provider key with its own
+      # machine identity, because the identity above is read-only on
+      # /tenant-inference-credentials and a create with it answers 403. Both
+      # blank keeps the process identity; one blank is a configuration error the
+      # intake names. Values come from the operator env file, never from here.
+      INFISICAL_TENANT_CREDENTIAL_WRITER_CLIENT_ID: ${RUNTIME_EFFECTS_INFISICAL_TENANT_CREDENTIAL_WRITER_CLIENT_ID:-}
+      INFISICAL_TENANT_CREDENTIAL_WRITER_CLIENT_SECRET: ${RUNTIME_EFFECTS_INFISICAL_TENANT_CREDENTIAL_WRITER_CLIENT_SECRET:-}
       INFISICAL_ENVIRONMENT_SLUG: "dev"
       #
       # -- Deployment overlays for omnimarket's morning nodes (OMN-17427) ------
@@ -1132,7 +1139,7 @@ services:
       # docker cp cannot write there. The installer's declared roots name it
       # (src/omnibase_infra/models/dev_lane_branch_install_roots.yaml); a recreate removes
       # it, and a reader skips a root that holds no <node>/overlay.yaml.
-      ONEX_SKILL_OVERLAY_ROOTS: /etc/onex/skill-overlays-branch:/etc/onex/skill-overlays-store:/etc/onex/skill-overlays
+      ONEX_SKILL_OVERLAY_ROOTS: /etc/onex/skill-overlays-branch:/etc/onex/skill-overlays-settings:/etc/onex/skill-overlays-store:/etc/onex/skill-overlays
       #
       # -- Context-source tenant (OMN-21099) -------------------------------------
       # node_context_compaction_orchestrator (compaction_runtime.tenant_id) and
@@ -1171,9 +1178,14 @@ services:
       # other reader in the container sees a config root it never had. The root
       # holds only config/lab, mounted read-only below, where the lane declaration
       # the broker address is resolved from lives.
-      ONEX_LEDGER_BUS_READ_COMMAND: env ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config OMNIBASE_PATH=/app python -m omnibase_core.cli.cli_commands ledger query --bus-lane dev --stdin
+      ONEX_LEDGER_BUS_READ_COMMAND: env ONEX_CLI_SHOW_ALL_COMMANDS=1 ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config OMNIBASE_PATH=/app python -m omnibase_core.cli.cli_commands ledger query --bus-lane dev --stdin
       ONEX_LEDGER_BUS_APPEND_COMMAND: env ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config python -m omnimarket.work_ledger_bus.cli append --bus-lane dev --omnibase-path /app
       ONEX_LEDGER_HOST_NAME: ${DEV_LANE_LEDGER_HOST_NAME:-dev-runtime}
+      # OMN-26725: the closer's ticket read resolves config/lab/ci_bus_lanes.yaml under
+      # ONEX_WORKSPACE_CONFIG_ROOT and raised on every ticket with it unset (the closer logged
+      # examined=0). The container's one config root is the folder the mount below binds
+      # config/lab into, so the value is a fixed container path and no operator variable.
+      ONEX_WORKSPACE_CONFIG_ROOT: /etc/onex/workspace-config
       # OMN-25901: the product clones below are read-only, so the verifier cannot fetch
       # into them to measure freshness. It reads each clone's boot revision from this
       # pin file instead, which the deploy agent writes from the clones' own HEAD at the
@@ -1181,6 +1193,31 @@ services:
       # longer contains its pin, a check run in the clone stays refused
       # PRODUCT_CLONE_NOT_FRESH.
       DOD_VERIFY_PRODUCT_CLONE_PIN_FILE: /etc/onex/product-clone-pin/pins.json
+      # OMN-26723: the clones are bind mounts owned by the host's operator account, a uid other than
+      # the container's, so git refuses them ("detected dubious ownership") and the freshness
+      # measure cannot read a clone's HEAD. Each mounted clone is declared a safe directory through
+      # git's environment configuration; the mounts are read-only, so git reads and never writes.
+      GIT_CONFIG_COUNT: "8"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /app/omnibase_core
+      GIT_CONFIG_KEY_1: safe.directory
+      GIT_CONFIG_VALUE_1: /app/omnibase_infra
+      GIT_CONFIG_KEY_2: safe.directory
+      GIT_CONFIG_VALUE_2: /app/omnibase_spi
+      GIT_CONFIG_KEY_3: safe.directory
+      GIT_CONFIG_VALUE_3: /app/omniclaude
+      GIT_CONFIG_KEY_4: safe.directory
+      GIT_CONFIG_VALUE_4: /app/omnidash
+      GIT_CONFIG_KEY_5: safe.directory
+      GIT_CONFIG_VALUE_5: /app/omniintelligence
+      GIT_CONFIG_KEY_6: safe.directory
+      GIT_CONFIG_VALUE_6: /app/omnimarket
+      GIT_CONFIG_KEY_7: safe.directory
+      GIT_CONFIG_VALUE_7: /app/omnimemory
+      # OMN-25856: total time limit, in seconds, for one hosted dod-verify-start command. omnimarket
+      # has no code default and refuses to start a hosted run without it. Above 0 and below the 600 s
+      # dispatch deadline, so the verdict is written and published inside it.
+      DOD_VERIFY_START_BUDGET_S: "540"
     volumes:
       # Read-only; names OMNIDASH_ANALYTICS_DB_URL, rendered above as role_omnidash.
       - ./projection-runtime-binding/runtime-read.yaml:/etc/onex/projection-read-binding.yaml:ro
@@ -1193,6 +1230,13 @@ services:
       # beside the omnibase_infra checkout, the clone the canonical-clone sync keeps
       # current; DEV_LANE_OVERLAY_STORE_ROOTS_DIR overrides it.
       - ${DEV_LANE_OVERLAY_STORE_ROOTS_DIR:-../../overlays/overlays}:/etc/onex/skill-overlays-store:ro
+      # The settings-store snapshot the host keeps (node_overlay_store_read_effect's
+      # snapshot_root) comes right after the branch root: the rows that live only in the
+      # settings store (delegation_check_responders, delegation_check_gateway) are read
+      # here, as node_overlay_roots_resolve_effect orders the store root first (OMN-26117).
+      # The source is the store-read node's own home fallback, under the HOME the
+      # operator env injects (no nested expansion: tests/ci/test_compose_no_nested_expansion.py).
+      - ${HOME}/.local/state/onex/overlay-store:/etc/onex/skill-overlays-settings:ro
       # Read-only: the omniclaude clone the skills mount already comes from (OMN-22691): the
       # skills directory is <clone>/plugins/onex/skills, so the clone root is three directories
       # above it. Derived from that one variable, outside any nested default, so the lane host
@@ -1208,22 +1252,23 @@ services:
       # Product clones (OMN-25709): the Done guard's dod_verify finds a ticket's contract only through
       # a canonical clone at $OMNI_HOME/<name> (OMNI_HOME=/app in the runtime image) and returned
       # CONTRACT_MISSING with product_clones=[] for every ticket while /app held none. Each product
-      # clone is mounted read-only from the registry-root layout the canonical-clone sync keeps current
-      # (the same layout the overlays store root above is derived from), so the lane host needs no new
-      # operator variable and no credential. onex_change_control is the governance repository the
+      # clone is mounted read-only from ONEX_PRODUCT_CLONE_ROOT, the registry root the canonical-clone sync
+      # keeps current (OMN-26725: the deploy agent sets it from its workspace root; a path relative to
+      # this file resolves inside the build worktree and mounted empty folders). Required, never a
+      # nested default. onex_change_control is the governance repository the
       # verifier never reads as a product clone and is not mounted.
-      - ../../omnibase_core:/app/omnibase_core:ro
-      - ../../omnibase_infra:/app/omnibase_infra:ro
-      - ../../omnibase_spi:/app/omnibase_spi:ro
-      - ../../omniclaude:/app/omniclaude:ro
-      - ../../omnidash:/app/omnidash:ro
-      - ../../omniintelligence:/app/omniintelligence:ro
-      - ../../omnimarket:/app/omnimarket:ro
-      - ../../omnimemory:/app/omnimemory:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnibase_core:/app/omnibase_core:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnibase_infra:/app/omnibase_infra:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnibase_spi:/app/omnibase_spi:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omniclaude:/app/omniclaude:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnidash:/app/omnidash:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omniintelligence:/app/omniintelligence:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnimarket:/app/omnimarket:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/omnimemory:/app/omnimemory:ro
       # OMN-25901: the pin file's directory, read-only, so a replaced file shows in a
-      # running container. Relative to docker/ like the clones above: the registry root's
+      # running container. Under the same root as the clones above: the registry root's
       # .onex_state, where the deploy agent writes it.
-      - ../../.onex_state/product-clone-pin:/etc/onex/product-clone-pin:ro
+      - ${ONEX_PRODUCT_CLONE_ROOT:?ONEX_PRODUCT_CLONE_ROOT must name the registry root that holds the product clones; the deploy agent sets it from its workspace root}/.onex_state/product-clone-pin:/etc/onex/product-clone-pin:ro
     healthcheck:
       test:
         - CMD
@@ -2011,3 +2056,62 @@ services:
   # instance that layers this file turns it off with scale 0 in its own overlay.
   omnibase-infra-memgraph:
     profiles: !override []
+  # ==========================================================================
+  # OMN-26774 -- the dev settings store has its own Valkey.
+  # ==========================================================================
+  # The shared dev Valkey (`valkey`, 16379) runs maxmemory-policy allkeys-lru and
+  # holds Infisical's bull:* queue keys in db 0, so a setting stored there can be
+  # evicted under memory pressure. The config control plane plan declares one
+  # Valkey per lane for the store. This is that Valkey: its own container, its
+  # own named volume, maxmemory-policy noeviction (a write that does not fit is
+  # refused, never traded for another key), and AOF persistence (fsync every
+  # second) so a set survives a restart.
+  #
+  # It is declared HERE and not in the base file for the reason this file exists:
+  # the base is merged by every lane, and only this lane has a settings store.
+  # It has no profile, so the deploy agent's core phase starts it beside
+  # postgres and redpanda. The other lanes that layer this file fence it in their
+  # own compose files.
+  #
+  # The default-user password is the lane's VALKEY_PASSWORD (already required by
+  # `valkey`); the writer, reader and cache logins are created on it by ACL, so
+  # no new secret enters the env file. Port 16380 is unclaimed on the lab host
+  # (16379 is the shared Valkey, 6380 omnimemory-valkey). The host side binds
+  # SETTINGS_STORE_VALKEY_BIND_ADDR, loopback when unset; containers on
+  # omnibase-infra-network reach it as omnibase-infra-settings-store-valkey:6379.
+  settings-store-valkey:
+    image: valkey/valkey:8.0-alpine
+    container_name: omnibase-infra-settings-store-valkey
+    command: >-
+      sh -c 'valkey-server --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction $${VALKEY_PASSWORD:+--requirepass "$$VALKEY_PASSWORD"}'
+    ports:
+      - "${SETTINGS_STORE_VALKEY_BIND_ADDR:-127.0.0.1}:${SETTINGS_STORE_VALKEY_EXTERNAL_PORT:-16380}:6379"
+    volumes:
+      - settings_store_valkey_data:/data
+    networks:
+      - omnibase-infra-network
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:-}
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli $${VALKEY_PASSWORD:+-a \"$$VALKEY_PASSWORD\" --no-auth-warning} ping | grep -q PONG"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging: *dev_lane_logging
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    labels:
+      - "com.omninode.service=settings-store-valkey"
+      - "com.omninode.layer=infrastructure"
+      - "com.omninode.ticket=OMN-26774"
+volumes:
+  settings_store_valkey_data:
+    name: omnibase-infra-settings-store-valkey-data

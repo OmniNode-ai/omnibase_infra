@@ -215,11 +215,6 @@ def _status_of(body: Mapping[str, Any] | None) -> str | None:
     return _text(body.get("status")) if body is not None else None
 
 
-def _payload_of(envelope: Mapping[str, Any]) -> Mapping[str, Any]:
-    payload = envelope.get("payload")
-    return payload if isinstance(payload, Mapping) else {}
-
-
 def _accepted_model(terminal: Mapping[str, Any]) -> Any:
     attempts = terminal.get("attempts")
     if not isinstance(attempts, list):
@@ -473,6 +468,10 @@ def grade(observations: Observations) -> Record:
         grade_identity(observations.healthy, observations.healthy_terminal),
         grade_typed_death(observations.dying),
     ]
+    # OMN-26566: a failed healthy receipt's typed cause rides on both healthy probes.
+    rc = observations.healthy.receipt or {}
+    for r in results[:2]:
+        r.evidence |= {f"healthy.{k}": v for k, v in rc.items() if "_failure_" in k}
     graded = tuple(r.probe for r in results)
     if graded != PROBES:  # pragma: no cover - a structural invariant
         raise AssertionError(f"graded {graded}, the criterion names {PROBES}")
@@ -512,8 +511,8 @@ def _http(
     url: str,
     *,
     api_key: str,
-    body: Mapping[str, Any] | None,
     timeout: float,
+    body: Mapping[str, Any] | None = None,
 ) -> tuple[int | None, Any, str | None]:
     if not url.startswith(("http://", "https://")):
         raise ProbeInputError("refusing a non-HTTP base URL")
@@ -587,7 +586,7 @@ def _observe_run(
     error: str | None = None
     while True:
         code, body, transport = _http(
-            "GET", status_url, api_key=api_key, body=None, timeout=timeout
+            "GET", status_url, api_key=api_key, timeout=timeout
         )
         if code == 200 and isinstance(body, dict):
             last, error = body, None
@@ -600,13 +599,8 @@ def _observe_run(
             return RunObservation(submitted.submit_status, status=last, error=error)
         sleep(poll_seconds)
     query = urllib.parse.urlencode({"runner_identity": runner_identity})
-    code, body, transport = _http(
-        "GET",
-        f"{base_url}/v1/workflows/{submitted.workflow_id}/receipt?{query}",
-        api_key=api_key,
-        body=None,
-        timeout=timeout,
-    )
+    receipt_url = f"{base_url}/v1/workflows/{submitted.workflow_id}/receipt?{query}"
+    code, body, transport = _http("GET", receipt_url, api_key=api_key, timeout=timeout)
     if code == 200 and isinstance(body, dict):
         return RunObservation(submitted.submit_status, status=last, receipt=body)
     return RunObservation(
@@ -752,8 +746,13 @@ def observe_live(
     }
     healthy_run = _observe_run(base_url, healthy, **kwargs)
     dying_run = _observe_run(base_url, dying, **kwargs)
+    # OMN-26566: the gateway scopes the submitted number by tenant (uuid5) before the
+    # runtime sees it, so the bus terminal carries the id the gateway's own receipt
+    # reports; the submitted number is the answer only when none is reported.
+    receipt = healthy_run.receipt or {}
+    wire = _text(receipt.get("correlation_id")) or healthy.correlation_id
     terminal = (
-        _read_terminal(terminal_topic, healthy.correlation_id, wait_seconds=120.0)
+        _read_terminal(terminal_topic, wire, wait_seconds=120.0)
         if _status_of(healthy_run.receipt) == "completed"
         else TerminalObservation(error="not read: the healthy run did not complete")
     )

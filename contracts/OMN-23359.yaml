@@ -5,6 +5,18 @@ summary: "The declared runner fleet gives h201 zero general CI runners (expected
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn23359-fleet-zero-general-runners:
+      - label: AC1
+        criterion_hash: 246f904d8e5f4a886b16249c2a618ba3d77a20dde8dce036db207183f364a4b5
+        proposed_by: lane=dod-closeout-bind-2026-11-29T1545Z-c1
+        accepted_by: lane=dod-closeout-accept-2026-11-29T1545Z-c1
+    dod-omn23359-compose-and-roll-tests:
+      - label: AC1
+        criterion_hash: 246f904d8e5f4a886b16249c2a618ba3d77a20dde8dce036db207183f364a4b5
+        proposed_by: lane=dod-closeout-bind-2026-11-29T1545Z-c1
+        accepted_by: lane=dod-closeout-accept-2026-11-29T1545Z-c1
 requirements:
   - id: req-omn23359-h201-general-runners-retired
     statement: h201 swaps under load and its repair timer recreates any missing general runner up to the declared count, so the declared count itself must reach zero before the containers can stay retired.
@@ -45,4 +57,12 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: bash -c '! docker compose -f docker/docker-compose.runners.yml config --no-interpolate --services | grep -qE "^omninode-runner-[0-9]+$"'
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn23359-fleet-config-zero-primary-pool
+    description: config/runner_fleet.yaml declares the primary host's general pool at expected_count 0, which is the AC1 declared count; a nonzero count makes the grep fail.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: 'grep -qE "^expected_count: 0$" config/runner_fleet.yaml'
         cwd: ${OMNI_HOME}/omnibase_infra

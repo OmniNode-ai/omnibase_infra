@@ -134,7 +134,7 @@ class KafkaTransport:
         self,
         *,
         config: ModelKafkaEventBusConfig,
-        group: str = "onex.transport.kafka",
+        group: str | None = "onex.transport.kafka",
         topics: Sequence[str] = (),
         auto_offset_reset: str = "earliest",
         consume_only: bool = False,
@@ -157,6 +157,10 @@ class KafkaTransport:
                 value=refused_topic_retry_seconds,
             )
         self._config = config
+        # ``None``: a groupless consumer (OMN-17427). The client assigns itself every partition
+        # of its topics and joins no group, so there is no rebalance to wait for and nothing to
+        # commit to (aiokafka refuses a commit). For a private reply consumer, which reads only
+        # what is published after it starts.
         self._group = group
         # CANONICAL topics -- the runtime's view, and what every comparison,
         # log line and caught-up probe answer is expressed in.
@@ -342,7 +346,12 @@ class KafkaTransport:
             # Trigger the group join + first fetch now, buffering the first batch, so
             # the runtime's first poll() returns the available records instead of
             # racing the lazy rebalance.
-            await self._prime(consumer)
+            # A groupless consumer has no join to absorb: resolve each assigned partition's
+            # starting position now, so a publish after ``start`` cannot land before it.
+            if self._group is None:
+                await asyncio.gather(*map(consumer.position, consumer.assignment()))
+            else:
+                await self._prime(consumer)
             self._schedule_refused_topic_retry()
             return
 
@@ -519,8 +528,7 @@ class KafkaTransport:
             try:
                 await self._producer.stop()
             except BaseException as exc:  # noqa: BLE001 — cleanup must attempt both clients.
-                if first_error is None:
-                    first_error = exc
+                first_error = first_error or exc
             finally:
                 self._producer = None
         self._started = False
@@ -540,13 +548,11 @@ class KafkaTransport:
         task failure alone to detect it.
         """
         if self._consumer is None:
-            if (
+            return (
                 self._refused_topic_retry_seconds is not None
                 and bool(self._physical_topics)
                 and set(self._physical_topics) == self._refused_physical_topics
-            ):
-                return True
-            return False
+            )
         try:
             return bool(self._consumer.assignment())
         except Exception:  # noqa: BLE001 — boundary: best-effort probe, never raises

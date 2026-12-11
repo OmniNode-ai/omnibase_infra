@@ -284,7 +284,13 @@ readonly REFRESH_BUILD_SERVICES=(
     # built on the lab host, not here: a host without it fails this refresh
     # at the recreate with No such image, and the recovery is the build the
     # docker-compose.dev-lane.yml comment spells, then the refresh again.
+    # OMN-26774 -- the dev settings store's own Valkey, named on the next line
+    # beside the cost estimator. Pinned upstream image, so it cannot go stale on
+    # a rebuild. Named here so a governed refresh brings it up and recreates it
+    # when its compose declaration changes, with no manual start. It holds the
+    # settings, so the recreate keeps its named volume.
     cost-estimator-web
+    settings-store-valkey
 )
 # The clones this refresh records prior HEADs for and moves to the deployed
 # ref: SIBLING_LANE_REFRESH_REPOS from sibling_clone_manifest.sh, the single
@@ -683,8 +689,7 @@ compose_ps_q() {
     # running-only: a container sitting in State=created is not a warm lane.
     docker compose -p "${COMPOSE_PROJECT}" \
         "${LANE_COMPOSE_FILE_ARGS[@]}" \
-        --profile runtime \
-        ps -q "$1" 2>/dev/null || true
+        --profile runtime ps -q "$1" 2>/dev/null || true
 }
 
 compose_ps_q_any() {

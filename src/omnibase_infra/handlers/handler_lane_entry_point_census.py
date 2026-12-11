@@ -144,11 +144,16 @@ def build_census(
         project, entries = by_lane[lane]
         ordered = tuple(sorted(entries, key=lambda e: e.container))
         removed = tuple(e.container for e in ordered if e.verdict == "remove")
+        counted = [
+            e for e in ordered if e.entry_point not in policy.kept_outside_entry_points
+        ]
         records.append(
             ModelLaneEntryPointCensus(
                 lane=lane,
                 compose_project=project,
                 container_count=len(ordered),
+                runtime_count=len(counted),
+                expected_runtime_count=policy.expected_runtime_containers,
                 allowed_count=len(ordered) - len(removed),
                 remove_count=len(removed),
                 remove=removed,
@@ -156,6 +161,20 @@ def build_census(
             )
         )
     return tuple(records)
+
+
+def shape_differences(
+    censuses: tuple[ModelLaneEntryPointCensus, ...],
+) -> tuple[str, ...]:
+    """One line per lane whose runtime count is not the declared one (OMN-21288, T23)."""
+    return tuple(
+        f"lane {c.lane} runs {c.runtime_count} runtime containers; "
+        f"the declared shape is {c.expected_runtime_count}"
+        for c in censuses
+        # A lane that holds only a kept-outside service (the lane mirror's forwarder)
+        # declares no runtime, so it has nothing to count against the shape.
+        if c.runtime_count != c.expected_runtime_count and c.runtime_count > 0
+    )
 
 
 def render_table(censuses: tuple[ModelLaneEntryPointCensus, ...]) -> str:
@@ -283,8 +302,22 @@ class HandlerLaneEntryPointCensus:
             return ModelLaneEntryPointCensusResult(
                 success=False, error_message=str(error)
             )
+        differences = shape_differences(censuses)
+        if differences and request.fail_on_shape_difference:
+            return ModelLaneEntryPointCensusResult(
+                success=False,
+                error_message="; ".join(differences),
+                censuses=censuses,
+                table_markdown=render_table(censuses),
+                shape_matches=False,
+                shape_differences=differences,
+            )
         return ModelLaneEntryPointCensusResult(
-            success=True, censuses=censuses, table_markdown=render_table(censuses)
+            success=True,
+            censuses=censuses,
+            table_markdown=render_table(censuses),
+            shape_matches=not differences,
+            shape_differences=differences,
         )
 
 
@@ -296,4 +329,5 @@ __all__: list[str] = [
     "load_policy",
     "read_live_inspection",
     "render_table",
+    "shape_differences",
 ]

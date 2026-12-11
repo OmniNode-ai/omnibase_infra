@@ -281,3 +281,40 @@ def test_the_response_reader_handles_the_shapes_it_will_meet() -> None:
     assert not ModelCreateTopicRefusal(
         topic="t", errno=7, broker_message="limit"
     ).is_partition_ceiling
+
+
+async def test_a_refusal_names_the_broker_error_in_the_log_message(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The warning carries the broker's code and message, not just the type.
+
+    The planted fixture is `deliver-dev-candidate-to-staging` run 46613352625
+    (2026-12-01 09:27Z), where 818 refusals each printed
+    "Failed to create topic <name>: RuntimeError" and nothing else. The code
+    and message were in the record's `extra`, which the console formatter CI
+    reads drops, so the cause was unreadable from the logs (OMN-26693).
+    """
+    broker = _Broker(answer=(REQUEST_TIMED_OUT, "timed out"))
+    with caplog.at_level("WARNING"), _patched_admin(broker):
+        result = await _provisioner(
+            _contract(tmp_path, 3)
+        ).ensure_provisioned_topics_exist()
+
+    assert result["created"] == []
+    refusals = [
+        record.getMessage()
+        for record in caplog.records
+        if "Failed to create topic" in record.getMessage()
+    ]
+    assert refusals, "no refusal warning was logged"
+    # The rendered message, not the `extra` dict, has to carry both. A topic
+    # whose own name trips the error sanitizer's credential patterns (for
+    # example one with "token" in it) is still redacted whole, which costs the
+    # code as well as the message; that residual is its own defect and is not
+    # what this test holds. Every other refusal names both.
+    readable = [m for m in refusals if "REDACTED" not in m]
+    assert len(readable) >= 3
+    assert all("[Error 7]" in message for message in readable)
+    assert all("timed out" in message for message in readable)
+    # The type still leads the line, once, from the sanitizer's own prefix.
+    assert all(message.count("RuntimeError") == 1 for message in readable)

@@ -318,6 +318,8 @@ def test_cli_prints_dispatch_or_refusal_ids(
             "deployed-lane",
             "--kafka-bootstrap",
             _BROKER,
+            # OMN-26620 AC50: diagnostic lines show with --verbose.
+            "--verbose",
             "--state-root",
             str(tmp_path / "state"),
             "--timeout",

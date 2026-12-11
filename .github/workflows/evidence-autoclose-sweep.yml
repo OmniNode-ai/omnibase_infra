@@ -420,13 +420,7 @@ jobs:
     name: Evidence Autoclose Sweep (${{ github.event_name == 'schedule' && 'SCHEDULE - contract decides' || (github.event.inputs.apply == 'true' && 'DISPATCH APPLY' || 'DISPATCH DRY-RUN') }})
     # Trusted runner required: needs LINEAR_API_KEY and an authenticated gh.
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
-    runs-on: >-
-      ${{
-        (github.event_name == 'pull_request' &&
-         github.event.pull_request.head.repo.full_name != github.repository)
-        && fromJSON(vars.OMNI_PUBLIC_PR_RUNS_ON_JSON || '["ubuntu-latest"]')
-        || fromJSON(vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]')
-      }}
+    runs-on: ubuntu-latest
     # Raised from 20 (OMN-16736): with the co-install wired, `onex skill
     # dod_verify` now actually RUNS per bound ticket instead of aborting in
     # milliseconds on "Unknown node". A window with a dozen bound companions
@@ -1796,6 +1790,12 @@ jobs:
           # here because this job overrides the per-check ceiling and the two
           # must be visibly separate.
           DOD_VERIFY_HERMETIC_SYNC_TIMEOUT_S: "900"
+          # OMN-26106: hosted dod_verify refuses to start without a declared
+          # start-command budget (omnimarket OMN-25856) and answers `unresolved`
+          # with total_checks=0, which the sweep read as `0/0 ACs verified`.
+          # Above 0 and below the 600 s dispatch deadline; the dev runtime
+          # overlay declares the same 540.
+          DOD_VERIFY_START_BUDGET_S: "540"
           # corepack asks before fetching a package manager it does not have.
           # In a scheduled run nobody answers, so that is an indefinite hang
           # inside the 60-minute job budget, reported as nothing at all.
@@ -2087,6 +2087,12 @@ jobs:
           # change, because a job killed at 60 minutes reports nothing at all,
           # which is a strictly worse signal than a named CHECK_BUDGET_EXCEEDED.
           DOD_VERIFY_CHECK_TIMEOUT_S: "180"
+          # OMN-26106: hosted dod_verify refuses to start without a declared
+          # start-command budget (omnimarket OMN-25856) and answers `unresolved`
+          # with total_checks=0, which the sweep read as `0/0 ACs verified`.
+          # Above 0 and below the 600 s dispatch deadline; the dev runtime
+          # overlay declares the same 540.
+          DOD_VERIFY_START_BUDGET_S: "540"
           # OMN-17658 AUTO-DISARM, the persisted half.
           #
           # The node disarms ITSELF within a run in exactly one case, narrowed

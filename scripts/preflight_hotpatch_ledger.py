@@ -331,7 +331,7 @@ def reconcile_command(
         f"mkdir -p {shlex.quote(str(state_root))}"
         f" && printf '%s' {shlex.quote(json.dumps(payload))} > {shlex.quote(str(input_file))}"
         f" && uv run --frozen --project {shlex.quote(str(REPO_ROOT))}"
-        f" onex node {RECONCILE_NODE} --input {shlex.quote(str(input_file))}"
+        f" python -m omnibase_core.cli.cli_commands node {RECONCILE_NODE} --input {shlex.quote(str(input_file))}"
         f" --backend event_bus=inmemory --state-root {shlex.quote(str(state_root))}"
     )
 

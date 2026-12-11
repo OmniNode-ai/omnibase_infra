@@ -73,7 +73,7 @@ permissions:
 
 jobs:
   repo-evidence:
-    uses: OmniNode-ai/omnibase_core/.github/workflows/receipt-gate.yml@fe0d8082717eec6717f138825c0aad71efc27ee0 # dev-20261108023315-fe0d8082717e; an omnibase_core dev-merge tag; carries #2284 (a pin-train hook rev swap in .pre-commit-config.yaml is pin-only), #2203 (verifier-tag), the fix-parent control fallback (control_uses_fix_parent), #2085 (check-timeout-seconds) and #2079 (verifies only the evidence a pull request adds or changes) (OMN-20134, OMN-21853)
+    uses: OmniNode-ai/omnibase_core/.github/workflows/receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246 # dev-20261201095312-8d3e8407c315; an omnibase_core dev-merge tag; carries OMN-26725 (declares DOD_VERIFY_START_BUDGET_S=540, without which the pinned verifier refuses with DISPATCH_BUDGET_NOT_DECLARED) and OMN-24318 (the PGDG key comes from the package mirror and each attempt is bounded, the curl 56 that reddened dod-verify), plus OMN-26434, OMN-26415, OMN-25958, OMN-25969 and OMN-23775 (OMN-20134, OMN-21853)
     with:
       evidence-source: caller
       verifier-tag: dev-20261101000200-949993edf3b7

@@ -121,7 +121,12 @@ jobs:
   cut-tag:
     name: Cut + push release-train tag
     if: github.event_name == 'workflow_dispatch'
-    runs-on: [self-hosted, omnibase-deploy]
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON('["self-hosted","omnibase-deploy"]')
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     timeout-minutes: 5
     # OMN-14957: the cut tag name is surfaced as a job output so the deploy
     # job can chain off it in this same run -- the GITHUB_TOKEN-created ref
@@ -171,7 +176,12 @@ jobs:
          needs.cut-tag.result == 'success' &&
          needs.cut-tag.outputs.tag != '')
       )
-    runs-on: [self-hosted, omnibase-deploy]
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON('["self-hosted","omnibase-deploy"]')
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     timeout-minutes: 60
     env:
       # Single resolution point for the triggering tag: the pushed ref on a

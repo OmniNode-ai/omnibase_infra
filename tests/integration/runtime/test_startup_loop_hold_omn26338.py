@@ -375,3 +375,37 @@ async def test_startup_wiring_error_fails_startup_topic_migration_missing_root(
     assert (
         "FileNotFoundError: contracts_root does not exist" in report.results[0].reason
     )
+
+
+@pytest.mark.asyncio
+async def test_startup_loop_hold_under_one_second_migration_collaborator_detection(
+    contracts_root: Path,
+) -> None:
+    """Detecting the executor's collaborators imports its handler off the loop (OMN-26757).
+
+    The composed-runtime-boot job read ``loop_hold_over_bound`` 1.055 s at
+    ``warm_topic_migration_scan`` > ``_requires_migration_collaborators`` (the
+    handler module import) on omnimarket run 47559875752.
+    """
+    import importlib
+
+    from omnibase_infra.handlers.topic_migration_dependencies import (
+        warm_topic_migration_scan,
+    )
+
+    replay = 1.055
+    real_import = importlib.import_module
+
+    def slow_import(name: str, *args: object, **kwargs: object):
+        if name == _EXECUTOR_MODULE:
+            time.sleep(replay)
+        return real_import(name, *args, **kwargs)
+
+    with patch.object(importlib, "import_module", slow_import):
+        gap, _ = await _longest_gap(
+            warm_topic_migration_scan(_executor_contract(), contracts_root)
+        )
+    assert gap < _HOLD_LIMIT_S, (
+        f"warm_topic_migration_scan held the loop {gap:.2f}s replaying the "
+        f"{replay}s handler import of the collaborator detection"
+    )

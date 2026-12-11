@@ -1,0 +1,235 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# OMN-19998 -- the h051 `omnibase-ci` pool as THROWAWAY runners: one job per container, then a fresh container.
+# Authority: OPERATOR-CONSENT 2026-11-30T20:07:06Z item (3), RULING 2026-11-30T14:54:15Z (runner policy). OMN-22111 added the
+# entrypoint and monitor support and a test-only proof pool; this is the declaration of a REAL pool on that shape.
+#
+# LABELS. RUNNER_LABELS are byte for byte those of docker-compose.runners-hp051-omnibase-ci-runner.yml, so no workflow's
+# `runs-on` changes (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py compares them). Limits, cgroup parent and
+# environment are that file's too, except: RUNNER_EPHEMERAL=1; no `_work`, TMPDIR, credential or toolcache mount (the job
+# folder lives in the container's writable layer and leaves with the container); `restart: "no"`.
+#
+# NAMES. Services are <prefix>-eph-N, so a persistent <prefix>-N runner and an ephemeral one can coexist while the pool is
+# switched, and the persistent registrations are removed after the switch is read (make before break).
+#
+# CACHES. pip, pre-commit, pnpm, ms-playwright, ci-envs, npm and uv stay ONE host bind each, shared by the pool under
+# /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/, bounded by `onex.runner.cache-cap-gb`, which
+# docker/runners/runner-monitor.sh enforces. A fresh container still starts warm.
+#
+# REPLACEMENT. An ephemeral runner exits 0 after its one job; the runner monitor replaces an Exited (0) container carrying
+# `onex.runner.ephemeral=true` through its verified, capped auto_bounce path.
+#
+# DEPLOYING. scripts/deploy-runners.sh --host=h051 --pool=hp051-omnibase-ci-runner --ephemeral [--limit=N]
+# Never raw `docker compose up`.
+x-lab-host-table: &lab-host-table
+  type: bind
+  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (runner host docker/.env)}
+  target: /etc/onex/lab_run_hosts.yaml
+  read_only: true
+  bind:
+    create_host_path: false
+# Long-form bind mounts keep variable defaults out of Compose's short-volume parser.
+# This also lets `compose config --no-interpolate` validate the shipped declaration.
+x-runner-disk-admission-pause: &runner-disk-admission-pause
+  type: bind
+  source: ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+  bind:
+    create_host_path: true
+x-runner-lab-credentials: &runner-lab-credentials
+  type: bind
+  source: ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.lab-credentials
+  read_only: true
+  bind:
+    create_host_path: true
+x-runner-base: &runner-base
+  # The persistent pool's image: omninode-runner-<prefix>:v<image_version>-<identity_digest> from docker/runners/runner-image.lock.json
+  # (the tag handler_runner_image_roll.py builds). h051 holds no omninode-runner:latest. A lock change moves this line with it
+  # (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py).
+  image: omninode-runner-hp051-omnibase-ci-runner:v16-0770eb4ae3f51a34d6c9e0e34e14c308
+  restart: "no"
+  mem_limit: 6g
+  memswap_limit: 12g
+  cpus: "2.0"
+  pids_limit: 4096
+  cgroup_parent: omnirunners.slice
+  labels:
+    onex.runner.ephemeral: "true"
+    onex.runner.cache-cap-gb: "20"
+  environment: &runner-env
+    RUNNER_EPHEMERAL: "1"
+    ONEX_LANE_HOST: h051
+    ONEX_LAB_RUN_HOSTS: /etc/onex/lab_run_hosts.yaml
+    RUNNER_LABELS: self-hosted,omnibase-ci,omnibase-ci-multiarch,linux,x64,arch-amd64
+    GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (runner host docker/.env)}
+    KUBECONFIG: ${RUNNER_USER_HOME:-/home/runner}/.lab-credentials/lab-ci-reader.kubeconfig
+    LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (runner host docker/.env, mode 600) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
+    LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (runner host docker/.env) - the LLM transport refuses to default its own trust boundary}
+    RUNNER_TOKEN: ${RUNNER_TOKEN}
+    RUNNER_GROUP: omnibase-ci
+    ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    UV_CONCURRENT_DOWNLOADS: "1"
+    UV_CONCURRENT_BUILDS: "1"
+    UV_CONCURRENT_INSTALLS: "1"
+    UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (runner host docker/.env)}
+    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+    ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE: /opt/onex-action-archives
+    AGENT_TOOLSDIRECTORY: /opt/hostedtoolcache
+  group_add:
+    - "988" # h051 docker group GID (getent group docker on the host, read 2026-10-29)
+  healthcheck:
+    test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+    interval: 30s
+    timeout: 12s
+    retries: 3
+    start_period: 120s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+x-runner-volumes: &runner-volumes
+  - /var/run/docker.sock:/var/run/docker.sock
+  - ./runners:/opt/onex-runner-hooks:ro
+  - *runner-disk-admission-pause
+  - *runner-lab-credentials
+  - *lab-host-table
+  - /data/scratch/action-archives:/opt/onex-action-archives:ro
+  - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+  - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+  - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+  - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+  - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+  - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+  - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+services:
+  hp051-omnibase-ci-runner-eph-1:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-1
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-1
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-2:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-2
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-2
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-3:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-3
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-3
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-4:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-4
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-4
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-5:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-5
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-5
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-6:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-6
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-6
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-7:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-7
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-7
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-8:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-8
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-8
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-9:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-9
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-9
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-10:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-10
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-10
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-11:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-11
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-11
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-12:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-12
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-12
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-13:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-13
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-13
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-14:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-14
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-14
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-15:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-15
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-15
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes
+  hp051-omnibase-ci-runner-eph-16:
+    !!merge <<: *runner-base
+    container_name: hp051-omnibase-ci-runner-eph-16
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp051-omnibase-ci-runner-eph-16
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes: *runner-volumes

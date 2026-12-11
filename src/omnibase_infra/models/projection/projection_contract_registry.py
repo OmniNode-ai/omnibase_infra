@@ -12,6 +12,9 @@ contains the projection contract modules.
 
 from __future__ import annotations
 
+from omnibase_core.models.events.contract_registration import (
+    CONTRACT_DEREGISTERED_EVENT,
+)
 from omnibase_infra.enums.enum_degraded_behavior import EnumDegradedBehavior
 from omnibase_infra.enums.generated.enum_platform_topic import EnumPlatformTopic
 from omnibase_infra.models.projection.model_cursor_contract import ModelCursorContract
@@ -28,7 +31,7 @@ CONTRACT_REGISTRY_PROJECTION = ModelProjectionContract(
     projection_key="contract_registry",
     source_topics=(
         EnumPlatformTopic.EVT_CONTRACT_REGISTERED_V1.value,
-        EnumPlatformTopic.EVT_CONTRACT_DEREGISTERED_V1.value,
+        CONTRACT_DEREGISTERED_EVENT,
         EnumPlatformTopic.EVT_NODE_HEARTBEAT_V1.value,
     ),
     schema_model=(
@@ -46,7 +49,7 @@ TOPIC_REGISTRY_PROJECTION = ModelProjectionContract(
     projection_key="topic_registry",
     source_topics=(
         EnumPlatformTopic.EVT_CONTRACT_REGISTERED_V1.value,
-        EnumPlatformTopic.EVT_CONTRACT_DEREGISTERED_V1.value,
+        CONTRACT_DEREGISTERED_EVENT,
     ),
     schema_model=(
         "omnibase_infra.models.projection.model_topic_projection.ModelTopicProjection"

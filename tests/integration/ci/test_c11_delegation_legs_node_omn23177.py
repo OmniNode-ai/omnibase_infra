@@ -20,7 +20,7 @@ import pytest
 
 pytestmark = pytest.mark.integration
 
-ONEX = Path(sys.executable).parent / "onex"
+ONEX = (sys.executable, "-m", "omnibase_core.cli.cli_commands")
 REPO = Path(__file__).resolve().parents[3]
 
 
@@ -43,7 +43,7 @@ def _run(tmp_path: Path, *, plant: bool) -> tuple[int, dict[str, Any], Path]:
     state = tmp_path / "state"
     done = subprocess.run(
         [
-            str(ONEX),
+            *ONEX,
             "node",
             "node_c11_delegation_legs_effect",
             "--input",

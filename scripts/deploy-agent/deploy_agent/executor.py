@@ -131,8 +131,12 @@ SCOPE_BUNDLES: dict[Scope, list[str]] = {
 
 if TYPE_CHECKING:
     from omnibase_infra.handlers.handler_dev_boot_guard import HandlerDevBootGuard
+    from omnibase_infra.models.model_answering_degraded import ModelAnsweringDegraded
     from omnibase_infra.models.model_dev_boot_report_config import (
         ModelDevBootReportConfig,
+    )
+    from omnibase_infra.models.model_runtime_health_judgement import (
+        ModelRuntimeHealthJudgement,
     )
 
 
@@ -176,15 +180,24 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/model_dev_boot_state.py",
         "models/model_dev_boot_healthcheck.py",
         "models/model_dev_boot_container_config.py",
+        "models/model_dev_boot_mount.py",
         "models/model_dev_boot_container.py",
         "models/model_dev_boot_report_config.py",
         "models/model_dev_boot_point.py",
         "models/model_dev_boot_request.py",
         "models/model_dev_boot_result.py",
         "handlers/handler_dev_boot_guard.py",
+        "models/model_answering_degraded.py",
+        "models/model_runtime_health_reading.py",
+        "models/model_runtime_health_judgement.py",
+        "handlers/runtime_health_reading/handler_runtime_health_reading.py",
+        "models/model_build_clock.py",
+        "models/model_build_clock_request.py",
+        "handlers/build_clock/handler_build_clock.py",
         "nodes/node_dev_roll_events_effect/runtime_dev_roll_events.py",
         "nodes/node_dev_roll_events_effect/runtime_dev_agent_adoption.py",
         "models/model_dev_lane_code_ref_pin.py",
+        "models/model_dev_lane_code_ref_pin_command.py",
         "handlers/handler_dev_lane_code_ref_pin.py",
         "nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py",
         "models/model_onex_api_image_import_request.py",
@@ -203,6 +216,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "handlers/handler_cost_estimator_build.py",
         "nodes/node_setup_local_provision_effect/runtime_cost_estimator_build.py",
         "models/runtime/model_node_exclusion_lane_env.py",
+        "handlers/util_runtime_lane_store.py",
         "nodes/node_setup_local_provision_effect/runtime_lane_env_overlay.py",
         "models/contracts/enum_llm_endpoint_status.py",
         "models/contracts/model_llm_endpoint_lane_overlay_binding.py",
@@ -210,6 +224,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/contracts/model_llm_endpoint_contract.py",
         "models/contracts/model_llm_endpoint_overlay.py",
         "nodes/node_setup_local_provision_effect/runtime_llm_endpoint_env.py",
+        "nodes/node_setup_local_provision_effect/runtime_stability_sasl_env.py",
         "nodes/node_setup_local_provision_effect/runtime_overlay_revision.py",
         "nodes/node_setup_local_provision_effect/runtime_host_broker_layer.py",
     ):
@@ -237,19 +252,15 @@ def _rcb() -> ModuleType:
 def dev_boot_report_config() -> ModelDevBootReportConfig:
     """Resolve host transport settings before crossing the canonical effect port."""
     load_dev_boot_guard()
-    from omnibase_infra.models.model_dev_boot_report_config import (
-        ModelDevBootReportConfig,
-    )
+    from omnibase_infra.models import model_dev_boot_report_config as report_config
 
     registry_root = Path(
-        os.environ.get("UNIT_DRIFT_REGISTRY_ROOT")
-        or os.environ.get("OMNI_HOME")
-        or Path(REPO_DIR).parent
+        os.environ.get("UNIT_DRIFT_REGISTRY_ROOT") or WORKSPACE_ROOT
     ).expanduser()
     plugin_setting = os.environ.get("DEPLOY_AGENT_REPORT_PLUGIN_DIR") or os.environ.get(
         "CLAUDE_PLUGIN_ROOT"
     )
-    return ModelDevBootReportConfig(
+    return report_config.ModelDevBootReportConfig(
         registry_root=registry_root,
         plugin_dir=Path(plugin_setting) if plugin_setting else None,
         ledger_via_bus=os.environ.get("ONEX_LEDGER_WRITE_VIA") == "bus",
@@ -289,6 +300,9 @@ logger = logging.getLogger(__name__)
 REPO_DIR = os.environ.get(
     "DEPLOY_AGENT_REPO_DIR", "/data/omninode/omni_home/omnibase_infra"
 )
+# OMN-19998: the workspace root that holds the dispatch venv. REPO_DIR is a build worktree
+# under ``<root>/deploy-build`` (OMN-26724), so its parent is not that root.
+WORKSPACE_ROOT = os.environ.get("OMNI_HOME", "").strip() or str(Path(REPO_DIR).parent)
 DEPLOY_AGENT_DIR = os.environ.get(
     "DEPLOY_AGENT_DIR", "/data/omninode/omnibase_infra/scripts/deploy-agent"
 )
@@ -318,6 +332,7 @@ SELF_UPDATE_KNOWN_BYPRODUCT_PATHS: tuple[str, ...] = (
 # Prefix of the argv that restarts our own unit from a transient unit (OMN-22683).
 SELF_RESTART_COMMAND = "systemd-run --user --collect --wait systemctl --user restart"
 COMPOSE_PROJECT = "omnibase-infra"
+_BUILDER_LOST = "error reading from server: EOF"
 # OMN-18640: the deps-convergence observation runs before the deps leg and
 # must never become the reason a deploy is slow. Three read-only commands,
 # each bounded well under the phase it precedes.
@@ -1885,10 +1900,9 @@ def _llm_endpoint_env_overlay(
 class _ActiveDeployLane:
     """The lane of the job in flight, or ``None`` between jobs (OMN-19998).
 
-    ``_compose_env`` serves every compose command and is not told the lane;
-    the agent sets this around a job with :func:`active_deploy_lane`, so the
-    dev lane's env fragment is applied to a dev job (or a dev-lane converge
-    outside a job) and never to a stability-lane job of the same agent.
+    ``_compose_env`` is not told the lane; the agent sets this around a job with
+    :func:`active_deploy_lane`, so the dev lane's env fragment reaches a dev job (or a
+    dev-lane converge outside a job) and never a stability-lane job.
     """
 
     lane: EnumRuntimeLane | None = None
@@ -1935,11 +1949,7 @@ def _parse_runtime_policy_env_value(value: str) -> str:
 
 
 class UndecodedAnsiCQuotingError(RuntimeError):
-    """Raised when an inherited env value is still in un-decoded ANSI-C form.
-
-    See :func:`_undecoded_ansi_c_quoted_names` for why this is fatal rather
-    than repairable.
-    """
+    """An inherited env value is still in un-decoded ANSI-C form; see _undecoded_ansi_c_quoted_names."""
 
 
 def _undecoded_ansi_c_quoted_names(env: Mapping[str, str]) -> list[str]:
@@ -2009,6 +2019,7 @@ def _assert_no_undecoded_ansi_c_quoting(env: Mapping[str, str]) -> None:
 #: are private deployment config and no longer live in this repository.
 LANE_OVERLAY_DIR_ENV = "ONEX_LANE_OVERLAY_DIR"
 _LLM_ENV_MODULE = "nodes.node_setup_local_provision_effect.runtime_llm_endpoint_env"
+_SASL_ENV_MODULE = "nodes.node_setup_local_provision_effect.runtime_stability_sasl_env"
 LANE_OVERLAY_RELATIVE_DIR = Path("config") / "lab" / "lane-overlays"
 
 
@@ -2036,9 +2047,8 @@ def resolve_lane_overlay_dir(env: Mapping[str, str]) -> str | None:
 def _dev_broker_policy_env(env: Mapping[str, str]) -> dict[str, str]:
     """Render dev-201's broker contract at each read, after all settings.
 
-    Other lanes and brokers never consume this private contract overlay.
-    Use the deploy source's renderer/model, rather than the installed wheel,
-    so a source refresh and its validation change together.
+    Other lanes and brokers never consume this private overlay. The deploy source's renderer
+    and model are used, not the installed wheel's, so a refresh and its validation move together.
     """
     allowed = env.get(ENV_ALLOWED_LANES, "").strip()
     if (
@@ -2084,8 +2094,11 @@ def _compose_env(extra_env: Mapping[str, str] | None = None) -> dict[str, str]:
     # before anything below reads the environment.
     env.update(operator_store_overlay())
     policy = _load_runtime_policy_env()
-    for key, value in policy.items():
-        env.setdefault(key, value)
+    # OMN-21753: the image's prebuilt node manifest is stamped from the policy's
+    # ONEX_ACTIVE_RUNTIME_PACKAGES and boot compares it with the container's, so no operator
+    # store or process value may widen it; every other policy key only fills a gap.
+    owned = {k: policy[k] for k in ("ONEX_ACTIVE_RUNTIME_PACKAGES",) if k in policy}
+    env = {**policy, **env, **owned}
     # OMN-20932: resolve the private lane-overlay directory every lane compose
     # file mounts. Left unset when none exists, so compose refuses loudly.
     lane_overlay_dir = resolve_lane_overlay_dir(env)
@@ -2100,10 +2113,18 @@ def _compose_env(extra_env: Mapping[str, str] | None = None) -> dict[str, str]:
     env.update(_lane_env_overlay())
     # OMN-24025: the rendered LLM endpoint env wins over the operator store, like the lane
     # fragment, and the compose mount reads the rewritten lane overlay directory.
+    # OMN-26725: the dev lane compose files mount the product clones and their pin file from this
+    # registry root. A path relative to the compose file resolves inside the build worktree, where
+    # the clones are not. Set after the llm env, never defaulted, so an operator value cannot
+    # point /app elsewhere.
     llm_env, rendered_lane_overlay_dir = _llm_endpoint_env_overlay(env)
-    env.update(llm_env)
+    env.update({**llm_env, "ONEX_PRODUCT_CLONE_ROOT": WORKSPACE_ROOT})
     if rendered_lane_overlay_dir is not None:
         env[LANE_OVERLAY_DIR_ENV] = rendered_lane_overlay_dir
+    # OMN-24239: the lab lanes' declared settings, and a stability job's broker SASL
+    # passwords (OMN-24562), come from the settings store over the operator env file.
+    lane_store = load_dev_boot_guard("handlers.util_runtime_lane_store")
+    env.update(lane_store.deploy_store_env(sys.modules[__name__], env))
     # OMN-18073: refuse before compose interpolation writes a provably-mangled
     # value into every container this deploy creates. Deliberately AFTER the
     # re-read above, so a mangled value arriving from the store is refused on
@@ -2175,123 +2196,6 @@ def _runtime_version_from_pyproject(repo_dir: str = REPO_DIR) -> str:
     if not version:
         raise RuntimeError(f"Empty RUNTIME_VERSION in {pyproject}")
     return version
-
-
-def _runtime_health_reason(result: subprocess.CompletedProcess[str]) -> str:
-    """Return why a runtime /health response is not a pass, or "" when it is.
-
-    OMN-18640 AC8. The predicate this replaced returned a bare bool, so the
-    executor knew a probe had failed and could not say ANYTHING about why. A
-    verdict that fails the job has to name its own reason -- the reason is what
-    reaches ``errors`` on the terminal event and what a reader of the job
-    record has instead of going to the host.
-
-    Every branch below is a distinct fact about the runtime and they take
-    different next steps: curl could not reach it at all, it answered something
-    that is not a health document, or it answered a health document that says
-    it is not ready.
-    """
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip()[:200]
-        return f"curl exited {result.returncode}: {detail or 'no output'}"
-    try:
-        payload = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return f"health response is not JSON: {result.stdout.strip()[:200]!r}"
-    if not isinstance(payload, dict):
-        return f"health response is not a JSON object: {type(payload).__name__}"
-    details = payload.get("details")
-    if not isinstance(details, dict):
-        return "health response carries no details object"
-    status = payload.get("status")
-    is_running = details.get("is_running")
-    prefetch = details.get("config_prefetch_status")
-    if status == "healthy" and is_running is True and prefetch in {"ok", "skipped"}:
-        return ""
-    return (
-        f"health response is not ready: status={status!r} "
-        f"is_running={is_running!r} config_prefetch_status={prefetch!r}"
-    )
-
-
-class ModelAnsweringDegraded(BaseModel):
-    """A runtime that answered ``/health`` running, with its monitor degraded.
-
-    OMN-20864. ``observed_at`` is the health monitor's own timestamp for the
-    reading, so two probes inside one monitor cycle read as ONE observation.
-    ``dimensions`` names every monitor dimension that is not ``HEALTHY``.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    observed_at: str
-    dimensions: frozenset[str]
-
-    def describe(self) -> str:
-        return (
-            f"monitor DEGRADED on {', '.join(sorted(self.dimensions))} "
-            f"(observed {self.observed_at or 'at an unread time'})"
-        )
-
-
-def _answering_degraded(
-    result: subprocess.CompletedProcess[str],
-) -> ModelAnsweringDegraded | None:
-    """The monitor-degraded reading of a runtime that is up, or ``None``.
-
-    OMN-20864. MEASURED on the lab dev lane 2026-10-11: job 72e74ec6's
-    runtime answered ``status=degraded is_running=True`` on every probe; its
-    health monitor (``onex.evt.omnibase-infra.runtime-health-check.v1``) named
-    ``projection_dlq_saturation`` on every cycle from 13:28Z, the same finding
-    the container it replaced had carried since at least 12:41Z. The agent
-    force-recreated it at 13:50Z, the recreate timed out, and the lane was down
-    until 19:41Z.
-
-    The runtime's own contract (``ServiceHealth``: degraded and operational is
-    HTTP 200, "automatic restarts may mask recurring issues") is that such a
-    runtime stays in service. So this is NARROW, and everything outside it
-    keeps the OMN-18640 recreate: the probe answered JSON, ``status`` is
-    ``degraded``, ``details.is_running`` is true, the runtime is attached and
-    not starting, the event bus is not reported unhealthy, and the monitor
-    block names at least one non-``HEALTHY`` dimension. A dead port, a
-    timeout, an ``unhealthy`` runtime, a stopped one, one whose bus is down,
-    or a degraded one whose monitor names nothing is not this.
-    """
-    if result.returncode != 0:
-        return None
-    try:
-        payload = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    details = payload.get("details")
-    if not isinstance(details, dict):
-        return None
-    if (
-        payload.get("status") != "degraded"
-        or details.get("is_running") is not True
-        or details.get("runtime_attached") is False
-        or details.get("startup_in_progress") is True
-        or details.get("event_bus_healthy") is False
-    ):
-        return None
-    monitor = details.get("runtime_health")
-    if not isinstance(monitor, dict):
-        return None
-    raw_dimensions = monitor.get("dimensions")
-    dimensions = frozenset(
-        str(dimension["name"])
-        for dimension in (raw_dimensions if isinstance(raw_dimensions, list) else [])
-        if isinstance(dimension, dict)
-        and dimension.get("name")
-        and dimension.get("status") != "HEALTHY"
-    )
-    if not dimensions:
-        return None
-    return ModelAnsweringDegraded(
-        observed_at=str(monitor.get("observed_at") or ""),
-        dimensions=dimensions,
-    )
 
 
 def monitor_settled_degraded(
@@ -3147,9 +3051,8 @@ GATEWAY_INFISICAL_BOOTSTRAP_ENV_VARS: tuple[str, ...] = (
 )
 
 
-def _read_private_text(path: Path) -> str:
-    """Read retained boot evidence through the host execution boundary."""
-    return path.read_text(encoding="utf-8")
+# Host execution boundary read by the dev boot guard (execution=this module).
+_read_private_text = Path.read_text
 
 
 def _dev_boot_clock() -> float:
@@ -3270,7 +3173,6 @@ GATEWAY_ENV_PASSTHROUGH_VARS: frozenset[str] = frozenset(
 # old flat 900s, ~780s of it spent on a cold build that left the recreate half
 # nothing).
 GATEWAY_COMPOSE_FILE = f"{REPO_DIR}/docker/docker-compose.gateway.yml"
-GATEWAY_SERVICE_UNIT = f"{REPO_DIR}/docker/gateway/onex-gateway-forwarder.service"
 # A label only: neither gateway service declares a compose ``profiles:`` key,
 # so ``derive_image_build_budget`` selects both regardless of this value (see
 # ``build_budget._buildable_services``) -- named for a readable ``describe()``.
@@ -3305,7 +3207,7 @@ def gateway_deploy_budget() -> ModelGatewayDeployBudget:
     return derive_gateway_deploy_budget(
         (GATEWAY_COMPOSE_FILE,),
         GATEWAY_BUILD_PROFILE,
-        GATEWAY_SERVICE_UNIT,
+        f"{REPO_DIR}/docker/gateway/onex-gateway-forwarder.service",
         per_step_seconds=RUNTIME_IMAGE_BUILD_PER_STEP_SECONDS,
         per_image_seconds=RUNTIME_IMAGE_BUILD_PER_IMAGE_SECONDS,
         build_floor_seconds=RUNTIME_IMAGE_BUILD_FLOOR_SECONDS,
@@ -3440,6 +3342,7 @@ class DeployExecutor:
         # whether that repaired them. Read by the agent when it builds the
         # terminal event, for the same reason residue and supervision are.
         self.verify_recreate: list[ModelVerifyRecreate] = []
+        self._first_pass_at: dict[int, datetime] = {}
         # OMN-19911: the control-plane one-shots a runtime rebuild re-ran
         # because their config hash moved, with each exit code. Read by the
         # agent when it writes the job's terminal record and event.
@@ -3498,6 +3401,7 @@ class DeployExecutor:
         self.deploy_build_date = None
         self.recreate_supervision = []
         self.verify_recreate = []
+        self._first_pass_at = {}
         self.oneshot_reruns = []
         self.cloud_migration_failure = ""
         self.deps_convergence = []
@@ -3682,9 +3586,10 @@ class DeployExecutor:
             )
             return
 
+        timeout = 60
         # OMN-23039: a live code-ref pin names the branch whose code this agent loads.
         branch = load_dev_boot_guard(_CODE_REF_PIN_MODULE).followed_branch(
-            load_tracking_ref_from_env(), os.environ, boundary.value
+            load_tracking_ref_from_env(), os.environ, boundary.value, _run, timeout
         )
 
         # The identity of the code THIS process imported, recorded at startup
@@ -3700,10 +3605,12 @@ class DeployExecutor:
         # deployment missing BOTH is told about the one it has always had to
         # declare.
         loaded_sha = loaded_code_sha()
+        # OMN-19998: once this process runs the live pin's head, record the sha it loaded.
+        load_dev_boot_guard(_CODE_REF_PIN_MODULE).note_loaded(os.environ, loaded_sha)
 
         remote_ref = f"origin/{branch}"
         agent_dir = os.environ.get("DEPLOY_AGENT_DIR", DEPLOY_AGENT_DIR)
-        timeout = 60
+        git = ["git", "-C", agent_dir]
 
         # Discard a job's rewrite of the known TRACKED byproducts BEFORE the dirty-check, one
         # dirty path at a time, so it never blocks the pull below (OMN-19376). The ":/<path>"
@@ -3713,16 +3620,7 @@ class DeployExecutor:
         for byproduct_path in SELF_UPDATE_KNOWN_BYPRODUCT_PATHS:
             pathspec = f":/{byproduct_path}"
             byproduct_status = _run(
-                [
-                    "git",
-                    "-C",
-                    agent_dir,
-                    "status",
-                    "--porcelain",
-                    "--untracked-files=no",
-                    "--",
-                    pathspec,
-                ],
+                [*git, "status", "--porcelain", "--untracked-files=no", "--", pathspec],
                 timeout=timeout,
             )
             if byproduct_status.returncode != 0 or not byproduct_status.stdout.strip():
@@ -5729,13 +5627,19 @@ class DeployExecutor:
         # Resolved before the timed command: creating a builder is not a build
         # and must not spend the build's ceiling. Refused, never fallen back, when
         # the builder cannot be made ready.
+        # OMN-25942: a BuildKit daemon lost mid-solve (job dd5e4e19: panic,
+        # container restarted by docker) is not a broken build. The declared
+        # builder is ensured again and the build runs once more; a failing
+        # build step, or a builder lost twice, still fails below.
         try:
-            build_env = {**_compose_env(), **lane_builder_env(os.environ)}
+            for _attempt in (1, 2):
+                build_env = {**_compose_env(), **lane_builder_env(os.environ)}
+                result = _run(cmd, timeout=timeout, env=build_env)
+                if result.returncode == 0 or _BUILDER_LOST not in result.stderr:
+                    break
         except LaneBuilderError:
             on_phase_update(build_phase, PhaseStatus.FAILED)
             raise
-        try:
-            result = _run(cmd, timeout=timeout, env=build_env)
         except subprocess.TimeoutExpired as exc:
             on_phase_update(build_phase, PhaseStatus.FAILED)
             # OMN-18615 (AC2): say what the build had DONE, not only what it
@@ -7035,7 +6939,9 @@ class DeployExecutor:
                 verdict_failures.append(check)
             if timed_out is not None and pending_timeout is None:
                 pending_timeout = timed_out
-        checks.extend(settled)
+        clock = self._build_clock_checks(lane)
+        checks.extend(settled + clock)
+        verdict_failures.extend(c for c in clock if c.status == "fail")
 
         # The probings are over; record them on the executor BEFORE any
         # refusal (OMN-18640 AC8). The agent's own ``health_checks`` local is
@@ -7134,7 +7040,8 @@ class DeployExecutor:
             )
             self._last_answering_degraded[port] = None
         else:
-            reason = _runtime_health_reason(result)
+            judged = self._judge_health(result)
+            reason = judged.reason
             # Docker executes the compose-declared healthcheck, including its
             # policy and consecutive-failure threshold. A separate JSON
             # predicate must not label an answering Docker-healthy service
@@ -7154,9 +7061,11 @@ class DeployExecutor:
                     reason = ""
                     docker_healthy = True
             self._last_answering_degraded[port] = (
-                _answering_degraded(result) if reason else None
+                judged.answering_degraded if reason else None
             )
         latency = int((time.monotonic() - start) * 1000)
+        if not reason:
+            self._first_pass_at.setdefault(port, datetime.now(UTC))
         return (
             ModelHealthCheck(
                 service=service,
@@ -7171,6 +7080,46 @@ class DeployExecutor:
             ),
             timed_out,
         )
+
+    def _judge_health(
+        self, result: subprocess.CompletedProcess[str]
+    ) -> ModelRuntimeHealthJudgement:
+        """OMN-18640, OMN-20864: the health reading node judges one /health probe."""
+        node = load_dev_boot_guard(
+            "handlers.runtime_health_reading.handler_runtime_health_reading"
+        )
+        reading = node.ModelRuntimeHealthReading(
+            returncode=result.returncode, stdout=result.stdout, stderr=result.stderr
+        )
+        handler = node.HandlerRuntimeHealthReading()
+        return cast("ModelRuntimeHealthJudgement", handler.handle(reading))
+
+    def _build_clock_checks(self, lane: EnumRuntimeLane) -> list[ModelHealthCheck]:
+        """OMN-26316: the build clock node judges container start to first healthy."""
+        if lane is not EnumRuntimeLane.DEV:
+            return []
+        service, port = lane_config_for(lane).runtime_health_targets[0]
+        box = self._compose_service_container(lane, service)
+        began = _runtime_health_helper("runtime_started_at", box) if box else ""
+        if port not in self._first_pass_at or not began:
+            return []
+        node = load_dev_boot_guard("handlers.build_clock.handler_build_clock")
+        handler = node.HandlerBuildClock()
+        clock = handler.handle(
+            node.ModelBuildClockRequest(
+                container_started_at=began, first_healthy_at=self._first_pass_at[port]
+            )
+        )
+        if clock.verdict == "unread":
+            return []
+        return [
+            ModelHealthCheck(
+                service="build-clock",
+                endpoint="container start to first healthy /health",
+                status=clock.verdict,
+                detail=clock.detail,
+            )
+        ]
 
     def _await_declared_start(
         self,
@@ -7308,7 +7257,7 @@ class DeployExecutor:
         selectors = [f"{label}.service={service}"]
         if lane is EnumRuntimeLane.STABILITY_TEST:
             selectors.append(f"name=^/{re.escape(service)}$")
-        try:
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             for selector in selectors:
                 argv = ["docker", "ps", "--all", "-q", "--no-trunc"]
                 argv += ["--filter", project, "--filter", selector]
@@ -7316,8 +7265,6 @@ class DeployExecutor:
                 ids = result.stdout.split() if result.returncode == 0 else []
                 if ids:
                     return ids[0] if len(ids) == 1 else ""
-        except (OSError, subprocess.TimeoutExpired):
-            pass
         return ""
 
     def _force_recreate_and_reverify(

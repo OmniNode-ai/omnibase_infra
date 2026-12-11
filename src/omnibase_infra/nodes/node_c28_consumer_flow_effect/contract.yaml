@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_c28_consumer_flow_effect
+contract_name: node_c28_consumer_flow_effect
+node_name: node_c28_consumer_flow_effect
+node_type: EFFECT_GENERIC
+descriptor:
+  node_archetype: effect
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: "OMN-26963: run the C28 consumer-flow check on the lab on a schedule and publish its verdict on the bus."
+input_model:
+  name: ModelC28ConsumerFlowRequest
+  module: omnibase_infra.models.model_c28_consumer_flow_request
+  description: "The lane to read, or a recorded observation to grade."
+output_model:
+  name: ModelC28ConsumerFlowResult
+  module: omnibase_infra.models.model_c28_consumer_flow_result
+  description: "Verdict pass, fail or could_not_run with the reasons; only pass is success."
+event_bus:
+  subscribe_topics: ["onex.cmd.platform.c28-consumer-flow-check.v1"]
+  publish_topics: ["onex.evt.platform.c28-consumer-flow-checked.v1", "onex.cmd.platform.c28-consumer-flow-check.v1"]
+terminal_event: "onex.evt.platform.c28-consumer-flow-checked.v1"
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: c28_consumer_flow.check
+      handler:
+        name: HandlerC28ConsumerFlow
+        module: omnibase_infra.handlers.handler_c28_consumer_flow
+      event_model:
+        name: ModelC28ConsumerFlowRequest
+        module: omnibase_infra.models.model_c28_consumer_flow_request
+      output_events: [ModelC28ConsumerFlowResult]
+capabilities:
+  - name: c28_consumer_flow.check
+    description: "Red when a subscription kind is uninstrumented or stalled, the cursor walk misses a live group, or the boot shows no applied event."
+metadata:
+  ticket: OMN-26963
+  author: OmniNode Team
+  description: "Message-service form of the chain-canary C28 workflow; reuses the board probe's consumer-flow grader."
+  tags: [effect, ci, delegation]

@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# OMN-22111 -- the throwaway-runner pool declaration. One container takes ONE job and is then
+# replaced by a fresh container from the image.
+#
+# WHY. Measured 2026-11-30: every pool's `_work` is a persistent host bind that nothing clears
+# (h051 runners held 253 GB), and no entrypoint registered `--ephemeral`.
+#
+# HOW. RUNNER_EPHEMERAL=1 makes docker/runners/entrypoint.sh register with `--ephemeral`, cache no
+# credentials, and exit when the listener's one job ends. `restart: "no"` keeps Docker from
+# restarting the same container (and its writable layer) in place. The label
+# `onex.runner.ephemeral=true` is what docker/runners/runner-monitor.sh reads to replace an
+# `Exited (0)` container through its verified, capped, token-minting auto_bounce path. There is no
+# `_work`, TMPDIR or credential mount: the job folder lives in the container's writable layer and
+# is removed with the container.
+#
+# CACHES. pip, pre-commit, npm and playwright stay host binds shared by the pool, because dropping
+# them would make every job slow. Each is bounded by `onex.runner.cache-cap-gb`, which the monitor
+# enforces by clearing a cache directory that has grown past the cap.
+#
+# LABEL. RUNNER_LABELS is the test-only `onex-ephemeral-proof`: no workflow asks for it, so no real
+# job routes here. Rolling a real pool onto this shape needs the operator's yes.
+#
+# Run only through the catalog/deployer path (scripts/deploy-runners.sh); never raw `docker compose up`.
+x-runner-disk-admission-pause: &runner-disk-admission-pause
+  type: bind
+  source: ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+  bind:
+    create_host_path: true
+x-runner-base: &runner-base
+  image: omninode-runner:latest
+  restart: "no"
+  mem_limit: 6g
+  memswap_limit: 12g
+  cpus: "2.0"
+  pids_limit: 4096
+  labels:
+    onex.runner.ephemeral: "true"
+    onex.runner.cache-cap-gb: "20"
+  environment: &runner-env
+    RUNNER_EPHEMERAL: "1"
+    RUNNER_LABELS: self-hosted,onex-ephemeral-proof,linux,x64
+    GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (runner host docker/.env)}
+    RUNNER_TOKEN: ${RUNNER_TOKEN}
+    RUNNER_GROUP: omnibase-ci
+    ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+  healthcheck:
+    test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+    interval: 30s
+    timeout: 12s
+    retries: 3
+    start_period: 120s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+services:
+  onex-ephemeral-proof-runner-1:
+    !!merge <<: *runner-base
+    container_name: onex-ephemeral-proof-runner-1
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: onex-ephemeral-proof-runner-1
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes:
+      - ./runners:/opt/onex-runner-hooks:ro
+      - *runner-disk-admission-pause
+      - type: bind
+        source: ${EPHEMERAL_CACHE_ROOT:?EPHEMERAL_CACHE_ROOT must name the shared cache directory}/pip
+        target: ${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - type: bind
+        source: ${EPHEMERAL_CACHE_ROOT:?EPHEMERAL_CACHE_ROOT must name the shared cache directory}/pre-commit
+        target: ${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - type: bind
+        source: ${EPHEMERAL_CACHE_ROOT:?EPHEMERAL_CACHE_ROOT must name the shared cache directory}/uv
+        target: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - type: bind
+        source: ${EPHEMERAL_CACHE_ROOT:?EPHEMERAL_CACHE_ROOT must name the shared cache directory}/npm
+        target: ${RUNNER_USER_HOME:-/home/runner}/.npm
+      - type: bind
+        source: ${EPHEMERAL_CACHE_ROOT:?EPHEMERAL_CACHE_ROOT must name the shared cache directory}/ms-playwright
+        target: ${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright

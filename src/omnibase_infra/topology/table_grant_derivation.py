@@ -41,6 +41,10 @@ from omnibase_core.models.core import ModelDeploymentTopology
 from omnibase_core.models.core.model_deployment_topology_database_grant import (
     ModelDeploymentTopologyDatabaseGrant,
 )
+from omnibase_infra.handlers.handler_table_grant_derivation.handler import (
+    PRUNE_PRIVILEGES,
+    HandlerTableGrantDerivation,
+)
 from omnibase_infra.runtime.auto_wiring.handler_wiring import (
     _INTERNAL_PROJECTION_BINDING,
     _TENANT_PROJECTION_BINDING,
@@ -75,24 +79,7 @@ READ_PRIVILEGES = frozenset({EnumDatabasePrivilege.SELECT})
 WRITE_PRIVILEGES: frozenset[EnumDatabasePrivilege] = frozenset(
     {*READ_PRIVILEGES, EnumDatabasePrivilege.INSERT, EnumDatabasePrivilege.UPDATE}
 )
-# A retention prune's ``DELETE ... WHERE <column> < ...`` reads the rows it
-# removes, so DELETE rides with SELECT and nothing else: no INSERT or UPDATE,
-# and never TRUNCATE. No contract derives it; a principal that prunes declares
-# it by hand on the one relation it prunes (OMN-17427,
-# node_projection_consumer_flow/0006 for omninode_internal.consumer_flow_windows).
-PRUNE_PRIVILEGES: frozenset[EnumDatabasePrivilege] = frozenset(
-    {EnumDatabasePrivilege.SELECT, EnumDatabasePrivilege.DELETE}
-)
-
-# Relations whose vendored migration also grants DELETE, which no ``access`` mode
-# derives. The reservations table is released or expired by deleting its rows
-# (OMN-23055, node_gate_store_effect/0001). floor_integration_rows deletes the
-# rows of an older integration pass that the newest no longer names (OMN-25103,
-# node_projection_floor_integration/0001). Each is declared as a separate
-# PRUNE_PRIVILEGES grant beside the derived one, so no grant carries a
-# non-canonical privilege set; expire with its bridge.
-_PRUNED_TABLES = ("gate_store_reservations", "floor_integration_rows")
-PRUNED_RELATIONS = frozenset(("omninode_internal", t) for t in _PRUNED_TABLES)
+_PRUNED = HandlerTableGrantDerivation()
 
 # Mirrors ``_projection_operation_bindings``. PLATFORM_CATALOG is absent by
 # design: that domain requires a caller-supplied read/write binding, so a
@@ -150,6 +137,7 @@ def _declared_table(
 # reported green, the exact "declared but never granted" shape OMN-15656
 # exists to prevent. This is the sanctioned, checked-in way a state_io table
 # still participates in derivation (OMN-15337 / operator ruling R-q).
+_STATE_IO_TABLES = Path(__file__).with_name("state_io_tables.yaml")
 STATE_IO_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = tuple(
     _declared_table(
         f"state_io:{table}",
@@ -158,15 +146,9 @@ STATE_IO_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = tuple(
         database_ref="omnibase_infra",
         role="state",
     )
-    for table, migration in (
-        ("delegation_workflow_state", "090_create_delegation_workflow_state.sql"),
-        ("session_phase_state", "102_create_session_phase_state.sql"),
-        ("pr_landing_workflow_state", "108_create_pr_landing_workflow_state.sql"),
-        ("floor_fill_state", "113_create_floor_fill_state.sql"),
-        ("code_eval_trial_state", "114_create_code_eval_trial_state.sql"),
-        ("branch_deploy_state", "116_create_branch_deploy_state.sql"),
-        ("infra_routing_decisions", "080_create_infra_routing_decisions.sql"),
-    )
+    for table, migration in yaml.safe_load(
+        _STATE_IO_TABLES.read_text(encoding="utf-8")
+    ).items()
 )
 
 
@@ -620,7 +602,7 @@ def derive_table_grants(
         grant_schema = physical_grant_schema_for_table(table.schema, table.name)
         key = (binding.principal, grant_schema, table.name)
         required.setdefault(key, set()).update(_privileges_for_access(table.access))
-        if (table.schema, table.name) in PRUNED_RELATIONS:
+        if _PRUNED.needs_delete(table.schema, table.name):
             pruned.add(key)
 
     grants: dict[str, tuple[ModelDeploymentTopologyDatabaseGrant, ...]] = {}

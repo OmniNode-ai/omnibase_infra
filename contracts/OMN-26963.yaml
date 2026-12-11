@@ -1,0 +1,87 @@
+schema_version: 1.0.0
+ticket_id: OMN-26963
+title: The delegation chain canaries run as message-service calls instead of GitHub workflows
+summary: >-
+  C16 receipt identity runs as node_c16_receipt_identity_effect, C11 negative paths as node_c11_negative_paths_effect and C12 provider catalogue as node_c12_provider_catalogue_effect; each runs the same probe its workflow runs and publishes its verdict on the bus. C28 consumer flow runs as node_c28_consumer_flow_effect and the end-to-end chain canary as node_chain_canary_check_effect, each publishing a checked event on the bus. No workflow is removed here and no lab schedule has been proven yet; AC2 and AC3 stay open.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26963-c16-node
+    statement: The C16 receipt-identity check runs as a node call that publishes its verdict as a typed terminal event.
+    acceptance:
+      - id: AC1
+        statement: "AC1: each of the five canary checks (C11 negative paths, C12 provider catalogue, C16 receipt identity, C28 consumer flow, and the chain canary) runs as a scheduled node call on the lab that publishes its result on the bus -- falsifier: a pytest case per check that runs the node against fixtures and asserts the published result event"
+evidence_requirements:
+  - kind: tests
+    description: The C16 node over the recorded lane observations of OMN-19181, pass and fail.
+    command: uv run --frozen pytest tests/integration/ci/test_c16_receipt_identity_node_omn26963.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26963-c16-node
+    description: The C16 node completes with a pass verdict on a healthy recorded lane and fails with a fail verdict on a dead run with an untyped cause; both tests fail on the base, where the node is absent.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_c16_receipt_identity_node_omn26963.py -q --no-cov
+        cwd: .
+  - id: dod-omn26963-c11-c12-nodes
+    description: The C11 node and the C12 node each complete with a pass verdict on a healthy recorded lane and fail with a fail verdict on a recorded red (a cross-tenant leak, an intake that refuses glm); all four cases fail on the base, where the nodes are absent. Their request and result models pass the core pattern check.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_c11_negative_paths_node_omn26963.py tests/integration/ci/test_c12_provider_catalogue_node_omn26963.py tests/unit/models/test_canary_node_models_patterns_omn26963.py -q --no-cov
+        cwd: .
+  - id: dod-omn26963-gateway-setting
+    description: The C11 and C16 nodes read the gateway they grade from the CHAIN_CANARY_GATEWAY_URL store setting declared in their contracts, a request URL overrides it, and an unset setting reads could_not_run naming the setting; no address is written in either handler.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_canary_gateway_setting_omn26963.py -q --no-cov
+        cwd: .
+  - id: dod-omn26963-c28-chain-canary-nodes
+    description: The C28 consumer-flow node and the end-to-end chain canary node each complete with a pass verdict on a healthy recorded run, fail with a fail verdict on a recorded red (a stalled subscription kind, a terminal that never landed) and read could_not_run when the lane is unreadable or the canary disabled; all six cases fail on the base, where the nodes are absent. Their request and result models pass the core pattern check.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_c28_consumer_flow_node_omn26963.py tests/integration/ci/test_chain_canary_check_node_omn26963.py tests/unit/models/test_canary_node_models_patterns_omn26963.py -q --no-cov
+        cwd: .
+  - id: dod-omn26963-deploy-c16-node-on-dev
+    description: 'Post-deploy probe: the dev branch carries the C16 receipt-identity handler, so the lab can schedule the node. It reads dev, which holds the handler only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion (AC1 is bound by the node test).'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_c16_receipt_identity.py?ref=dev --jq .content | base64 -d | grep -qF 'class HandlerC16ReceiptIdentity'
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: []
+  - id: dod-omn26963-criteria-pins
+    description: 'The live criteria AC1 to AC3 of OMN-26963 are accepted here by hash: AC1 is declared verbatim and bound by the C16 node test (one of its five checks); AC2 (a scheduled lab run read by the beta board) and AC3 (workflow removal after AC2) are not delivered by this change, so they carry a pin and no binding.'
+    source: manual
+    ac_bindings:
+      - label: AC1
+        criterion_hash: 168072c1bf1870e4eab80016bf299e8a8b579606ffbecd017fbd649f85e9bccb
+        proposed_by: lane=q-gp26963-1215c
+        accepted_by: lane=landing-L55223-9d14bb
+        accepted_at: '2026-12-05T22:44:02Z'
+      - label: AC2
+        criterion_hash: 9d627582ff2894adbbf577039b7fffb219a551aeedbe17ff591684c769cbf192
+        proposed_by: lane=q-gp26963-1215c
+        accepted_by: lane=landing-L55223-9d14bb
+        accepted_at: '2026-12-05T22:44:02Z'
+      - label: AC3
+        criterion_hash: 244f630987f7339212ae602b2b152d6dc26524388ea46912d3fce44c85b219f0
+        proposed_by: lane=q-gp26963-1215c
+        accepted_by: lane=landing-L55223-9d14bb
+        accepted_at: '2026-12-05T22:44:02Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_omn26963_criteria_pins.py -q -p no:randomly --no-cov
+        cwd: .

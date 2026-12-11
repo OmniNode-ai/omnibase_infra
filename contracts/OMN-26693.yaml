@@ -1,0 +1,38 @@
+# OMN-26693 contract file for omnibase_infra deploy-gate (OMN-8912).
+# The canonical ticket contract lives in onex_change_control.
+# This file is the per-repo deploy-evidence carrier only.
+schema_version: '1.0.0'
+ticket_id: OMN-26693
+title: A refused topic create logs the broker error code and message, not just the exception type
+summary: 'A refused topic create logs the broker error code and message, not just the exception type'
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26693-refusal-log
+    statement: A refused topic create prints the broker error code and message in the log line.
+    acceptance:
+      - id: AC26693001
+        statement: The rendered warning for a refused create carries the broker code and message.
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-001
+    description: The refusal warning carries the broker code and message in its rendered message, proven red-first on the planted run-46613352625 fixture
+    source: manual
+    binds_ac:
+      - AC26693001
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_topic_provisioner_partition_ceiling_omn17427.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-integration-proof-001
+    description: The real provisioner's refusal line, rendered through a console formatter that drops extra, names the broker error
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_topic_refusal_console_log_omn26693.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .

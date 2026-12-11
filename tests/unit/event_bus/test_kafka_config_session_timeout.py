@@ -32,7 +32,7 @@ class TestSessionTimeoutDefaults:
     @pytest.mark.unit
     def test_default_max_poll_interval_ms(self) -> None:
         config = ModelKafkaEventBusConfig()
-        assert config.max_poll_interval_ms == 300000
+        assert config.max_poll_interval_ms == 1_800_000
 
 
 class TestSessionTimeoutCustomValues:
