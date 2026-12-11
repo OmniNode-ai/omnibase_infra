@@ -29,6 +29,7 @@ comment, and every one of these files carries comments that name both labels.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,32 @@ pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+
+PRIVATE_ROUTE = re.compile(
+    r"^\$\{\{\s*github\.event\.repository\.private\s*&&\s*\((?P<route>.*)\)"
+    r"\s*\|\|\s*fromJSON\('\[\"ubuntu-latest\"\]'\)\s*\}\}$",
+    re.DOTALL,
+)
+
+
+def private_route(runs_on: Any) -> Any:
+    """The route a private repository takes; a public one runs on ubuntu-latest (OMN-26943).
+
+    The public runner placement check refuses a lab route a public repository can
+    take, so each job keeps its lab route only behind the private-repository guard.
+    A literal route is parsed back to its label list; a computed one is returned as
+    the expression it was before the guard.
+    """
+    if not isinstance(runs_on, str):
+        return runs_on
+    match = PRIVATE_ROUTE.match(runs_on.strip())
+    assert match is not None, f"no private-repository guard in {runs_on!r}"
+    route = match.group("route").strip()
+    literal = re.fullmatch(r"fromJSON\('(\[.*\])'\)", route, re.DOTALL)
+    if literal is not None:
+        return json.loads(literal.group(1))
+    return "${{ " + route + " }}"
+
 
 # Both labels, always. `omnibase-verify` is a runner CLASS; `host-201` is the
 # HOST. A second verify-class runner (omninode-mini-runner-1, arch-arm64) came
@@ -159,7 +186,16 @@ UNPINNED_JOBS = (
 def test_unpinned_job_runs_on_the_overlay_not_a_host(
     workflow: str, job_key: str, runs_on: str
 ) -> None:
-    assert _jobs(workflow)[job_key]["runs-on"] == runs_on
+    actual = " ".join(str(_jobs(workflow)[job_key]["runs-on"]).split())
+    if workflow.startswith("chain-canary"):
+        # OMN-26940: the five canaries take the lab route only for a private caller.
+        inner = runs_on.removeprefix("${{ ").removesuffix(" }}")
+        runs_on = (
+            "${{ github.event.repository.private && ( "
+            + inner
+            + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
+        )
+    assert actual == runs_on
     assert HOST_LABEL not in (WORKFLOWS / workflow).read_text(encoding="utf-8")
 
 
@@ -169,6 +205,14 @@ def test_unpinned_job_runs_on_the_overlay_not_a_host(
 #: ``scripts/ci/deploy_lane_verify_route.py`` resolves from
 #: ``config/deploy_lane_routing.yaml``.
 ROUTED_RUNS_ON = "${{ fromJSON(needs.trigger-rebuild.outputs.verify_runs_on) }}"
+
+#: The onex-api verify job takes its private route from an overlay variable, because
+#: the public repository carries no lab host label (OMN-26943, OMN-20923). The overlay
+#: value is VERIFY_LABEL; the workflow only names the variable.
+OVERLAY_RUNS_ON = "${{ fromJSON(vars.OMNI_ONEX_API_VERIFY_RUNS_ON_JSON) }}"
+OVERLAY_JOBS = frozenset(
+    {("onex-api-lab-delivery-reusable.yml", "verify-onex-api-delivered")}
+)
 ROUTED_JOBS = frozenset(
     {
         ("runtime-rebuild-trigger.yml", "verify-lane-converged"),
@@ -203,9 +247,16 @@ def _runs_on(workflow: str, job_key: str) -> Any:
     job = jobs[job_key]
     assert "runs-on" in job, f"{workflow}:{job_key} declares no runs-on"
     if (workflow, job_key) in ROUTED_JOBS:
-        assert job["runs-on"] == ROUTED_RUNS_ON, (workflow, job_key, job["runs-on"])
+        assert private_route(job["runs-on"]) == ROUTED_RUNS_ON, (
+            workflow,
+            job_key,
+            job["runs-on"],
+        )
         return _routed_labels()
-    return job["runs-on"]
+    if (workflow, job_key) in OVERLAY_JOBS:
+        assert private_route(job["runs-on"]) == OVERLAY_RUNS_ON, job["runs-on"]
+        return VERIFY_LABEL
+    return private_route(job["runs-on"])
 
 
 @pytest.mark.parametrize(("workflow", "job_key", "job_name"), VERIFY_JOBS)
@@ -267,9 +318,11 @@ def test_no_other_job_in_the_repo_uses_the_verify_label() -> None:
         for job_key, job in jobs.items():
             if not isinstance(job, dict):
                 continue
-            if job.get("runs-on") == VERIFY_LABEL or (
-                job.get("runs-on") == ROUTED_RUNS_ON
-                and _routed_labels() == VERIFY_LABEL
+            runs_on = job.get("runs-on")
+            if isinstance(runs_on, str) and PRIVATE_ROUTE.match(runs_on.strip()):
+                runs_on = private_route(runs_on)
+            if runs_on in (VERIFY_LABEL, OVERLAY_RUNS_ON) or (
+                runs_on == ROUTED_RUNS_ON and _routed_labels() == VERIFY_LABEL
             ):
                 found.add((path.name, job_key))
 

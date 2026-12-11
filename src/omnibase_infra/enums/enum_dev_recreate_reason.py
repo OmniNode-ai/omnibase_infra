@@ -10,5 +10,6 @@ class EnumDevRecreateReason(StrEnum):
 
     WINDOW_OPEN = "window_open"
     PINNED_FIX = "pinned_fix"
+    RELEASED = "released"
     WINDOW_SPENT = "window_spent"
     WINDOW_MISSED = "window_missed"

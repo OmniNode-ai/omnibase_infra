@@ -1,0 +1,1 @@
+Live-contact exception: the change restores the variable-driven runs-on of the dispatch-to-staging job in deliver-dev-candidate-to-staging.yml, which holds a dispatch token and reaches the lab, and removes it from the hosted-runner test list; it touches no step, command, trigger or permission (OMN-22867).

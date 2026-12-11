@@ -216,6 +216,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "handlers/handler_cost_estimator_build.py",
         "nodes/node_setup_local_provision_effect/runtime_cost_estimator_build.py",
         "models/runtime/model_node_exclusion_lane_env.py",
+        "handlers/util_runtime_lane_store.py",
         "nodes/node_setup_local_provision_effect/runtime_lane_env_overlay.py",
         "models/contracts/enum_llm_endpoint_status.py",
         "models/contracts/model_llm_endpoint_lane_overlay_binding.py",
@@ -2120,9 +2121,10 @@ def _compose_env(extra_env: Mapping[str, str] | None = None) -> dict[str, str]:
     env.update({**llm_env, "ONEX_PRODUCT_CLONE_ROOT": WORKSPACE_ROOT})
     if rendered_lane_overlay_dir is not None:
         env[LANE_OVERLAY_DIR_ENV] = rendered_lane_overlay_dir
-    if _ActiveDeployLane.lane == EnumRuntimeLane.STABILITY_TEST:
-        sasl = load_dev_boot_guard(_SASL_ENV_MODULE)
-        env.update(sasl.render_missing(sys.modules[__name__], env))
+    # OMN-24239: the lab lanes' declared settings, and a stability job's broker SASL
+    # passwords (OMN-24562), come from the settings store over the operator env file.
+    lane_store = load_dev_boot_guard("handlers.util_runtime_lane_store")
+    env.update(lane_store.deploy_store_env(sys.modules[__name__], env))
     # OMN-18073: refuse before compose interpolation writes a provably-mangled
     # value into every container this deploy creates. Deliberately AFTER the
     # re-read above, so a mangled value arriving from the store is refused on
@@ -3171,7 +3173,6 @@ GATEWAY_ENV_PASSTHROUGH_VARS: frozenset[str] = frozenset(
 # old flat 900s, ~780s of it spent on a cold build that left the recreate half
 # nothing).
 GATEWAY_COMPOSE_FILE = f"{REPO_DIR}/docker/docker-compose.gateway.yml"
-GATEWAY_SERVICE_UNIT = f"{REPO_DIR}/docker/gateway/onex-gateway-forwarder.service"
 # A label only: neither gateway service declares a compose ``profiles:`` key,
 # so ``derive_image_build_budget`` selects both regardless of this value (see
 # ``build_budget._buildable_services``) -- named for a readable ``describe()``.
@@ -3206,7 +3207,7 @@ def gateway_deploy_budget() -> ModelGatewayDeployBudget:
     return derive_gateway_deploy_budget(
         (GATEWAY_COMPOSE_FILE,),
         GATEWAY_BUILD_PROFILE,
-        GATEWAY_SERVICE_UNIT,
+        f"{REPO_DIR}/docker/gateway/onex-gateway-forwarder.service",
         per_step_seconds=RUNTIME_IMAGE_BUILD_PER_STEP_SECONDS,
         per_image_seconds=RUNTIME_IMAGE_BUILD_PER_IMAGE_SECONDS,
         build_floor_seconds=RUNTIME_IMAGE_BUILD_FLOOR_SECONDS,

@@ -64,7 +64,11 @@ _ACCEPT_POLL_SECONDS = 0.25
 _REQUEST_READ_SECONDS = 0.5
 # Connections routed at once. Each waits at most the wait budget, so a stalled
 # loop holds at most this many short-lived threads; one past the cap is closed.
-_MAX_INFLIGHT_CONNECTIONS = 32
+# The port also carries /v1/workflows (OMN-26566): 32 closed a burst of workflow
+# requests during slow gateway reads, which the delegation checks read as
+# gateway timeouts. A thread parked in a wait costs little, so the cap sits well
+# above any burst a probe and its retries produce.
+_MAX_INFLIGHT_CONNECTIONS = 512
 _LOOP_STACK_MAX_FRAMES = 12
 
 

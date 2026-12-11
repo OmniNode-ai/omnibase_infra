@@ -120,15 +120,15 @@ def test_the_config_root_is_a_container_wide_variable_only_where_the_mount_binds
     None
 ):
     # OMN-26725: the closer's ticket read resolves config/lab under the root, so the dev
-    # runtime-effects container declares the fixed path its lane mount binds. The folded
-    # main service keeps the root inside the two commands.
+    # runtime-effects container declares the fixed path its lane mount binds. OMN-25856:
+    # the folded main service declares the same path, since primary dev folds effects away.
     effects = _environment_of(_services(DEV_LANE_OVERLAY)["runtime-effects"])
     assert effects["ONEX_WORKSPACE_CONFIG_ROOT"] == "/etc/onex/workspace-config"
     assert "OMNIBASE_PATH" not in effects
     folded = _environment_of(
         _services("docker-compose.dev-tenant-fold.yml")["omninode-runtime"]
     )
-    assert "ONEX_WORKSPACE_CONFIG_ROOT" not in folded
+    assert folded["ONEX_WORKSPACE_CONFIG_ROOT"] == "/etc/onex/workspace-config"
     assert "OMNIBASE_PATH" not in folded
 
 

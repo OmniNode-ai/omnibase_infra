@@ -26,6 +26,7 @@ import logging
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
@@ -174,21 +175,38 @@ class DevRecreateAuditReader:
         by_window: dict[datetime, list[RecreateRecord]] = defaultdict(list)
         for recreate in recreates:
             by_window[window_start(policy, recreate.at)].append(recreate)
-        return [
-            ModelDevRecreateViolation(
-                event_id=_violation_id(
-                    EnumDevRecreateViolationKind.TWO_STARTS_IN_WINDOW, _stamp(start)
+        released = policy.released_requester_prefixes
+        gap = timedelta(seconds=policy.released_gap_seconds())
+        found: list[ModelDevRecreateViolation] = []
+        for start, rows in sorted(by_window.items()):
+            # OMN-26703: a released start may follow another by the declared gap (at most
+            # twice an hour); any other second start in the window is the violation.
+            excess = next(
+                (
+                    row
+                    for before, row in pairwise(rows)
+                    if not row.requested_by.startswith(released)
+                    or row.at - before.at < gap
                 ),
-                runtime_lane="dev",
-                kind=EnumDevRecreateViolationKind.TWO_STARTS_IN_WINDOW,
-                at=rows[1].at,
-                window_start=start,
-                rows=tuple(self._row(row) for row in rows),
-                detail=f"{len(rows)} starts in the window that opened {_stamp(start)}",
+                None,
             )
-            for start, rows in sorted(by_window.items())
-            if len(rows) > 1
-        ]
+            if excess is None:
+                continue
+            found.append(
+                ModelDevRecreateViolation(
+                    event_id=_violation_id(
+                        EnumDevRecreateViolationKind.TWO_STARTS_IN_WINDOW,
+                        _stamp(start),
+                    ),
+                    runtime_lane="dev",
+                    kind=EnumDevRecreateViolationKind.TWO_STARTS_IN_WINDOW,
+                    at=excess.at,
+                    window_start=start,
+                    rows=tuple(self._row(row) for row in rows),
+                    detail=f"{len(rows)} starts in the window that opened {_stamp(start)}",
+                )
+            )
+        return found
 
     def _off_window(
         self, policy: ModelDevRecreatePolicy, recreates: list[RecreateRecord]
@@ -198,7 +216,10 @@ class DevRecreateAuditReader:
         for recreate in recreates:
             start = window_start(policy, recreate.at)
             if recreate.at - start <= grace or recreate.requested_by.startswith(
-                policy.pinned_fix_requester_prefixes
+                (
+                    *policy.pinned_fix_requester_prefixes,
+                    *policy.released_requester_prefixes,
+                )
             ):
                 continue
             found.append(

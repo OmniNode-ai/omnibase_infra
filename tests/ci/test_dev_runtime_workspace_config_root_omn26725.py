@@ -16,15 +16,18 @@ import pytest
 
 from tests.helpers.lane_overlay_fixtures import load_compose
 
-DEV_LANE_PATH = (
-    Path(__file__).resolve().parents[2] / "docker" / "docker-compose.dev-lane.yml"
-)
+DOCKER_DIR = Path(__file__).resolve().parents[2] / "docker"
+DEV_LANE_PATH = DOCKER_DIR / "docker-compose.dev-lane.yml"
+# Primary dev folds the effects role into main: its omninode-runtime container is the
+# service of this file, and it carries the lane declaration mount itself (OMN-25856).
+DEV_TENANT_FOLD_PATH = DOCKER_DIR / "docker-compose.dev-tenant-fold.yml"
+COMPOSE_PATHS = (DEV_LANE_PATH, DEV_TENANT_FOLD_PATH)
 CONFIG_ROOT = "/etc/onex/workspace-config"
 LANE_MOUNT_SUFFIX = f"{CONFIG_ROOT}/config/lab:ro"
 
 
-def _services_mounting_lane_declaration() -> dict[str, dict[str, object]]:
-    services = load_compose(DEV_LANE_PATH)["services"]
+def _services_mounting_lane_declaration(path: Path) -> dict[str, dict[str, object]]:
+    services = load_compose(path)["services"]
     return {
         name: config
         for name, config in services.items()
@@ -36,8 +39,11 @@ def _services_mounting_lane_declaration() -> dict[str, dict[str, object]]:
 
 
 @pytest.mark.unit
-def test_every_service_mounting_the_lane_declaration_names_its_config_root() -> None:
-    mounting = _services_mounting_lane_declaration()
+@pytest.mark.parametrize("path", COMPOSE_PATHS, ids=lambda p: p.name)
+def test_every_service_mounting_the_lane_declaration_names_its_config_root(
+    path: Path,
+) -> None:
+    mounting = _services_mounting_lane_declaration(path)
     assert mounting, (
         "no dev lane service mounts the lane declaration (positive control)"
     )
@@ -51,9 +57,10 @@ def test_every_service_mounting_the_lane_declaration_names_its_config_root() -> 
 
 
 @pytest.mark.unit
-def test_a_service_without_the_mount_is_not_given_the_root() -> None:
-    services = load_compose(DEV_LANE_PATH)["services"]
-    mounting = set(_services_mounting_lane_declaration())
+@pytest.mark.parametrize("path", COMPOSE_PATHS, ids=lambda p: p.name)
+def test_a_service_without_the_mount_is_not_given_the_root(path: Path) -> None:
+    services = load_compose(path)["services"]
+    mounting = set(_services_mounting_lane_declaration(path))
     stray = sorted(
         name
         for name, config in services.items()

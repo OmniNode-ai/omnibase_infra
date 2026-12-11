@@ -181,12 +181,14 @@ def _overdue_carried(
     contains: AncestryResolver,
     references: Callable[[], Sequence[str]] | None,
 ) -> str | None:
-    """The running ref when an overdue-build command has nothing left to build (OMN-26316).
-
-    Only for ``agent/overdue-dev-merge-build``, whose declared rollback just passes the fence.
-    Needs two proofs: the ref is at or behind a reference ref and in the running build.
-    A ref the running build lacks, or an answer the host cannot give, returns ``None``.
-    """
+    # The running ref when an overdue-build command has nothing left to build (OMN-26316).
+    #
+    # Only for ``agent/overdue-dev-merge-build``, whose declared rollback just passes the fence.
+    # Needs two proofs: the ref is at or behind a reference ref and in the running build.
+    # A sibling merge (``merge_repository``) needs a third: the running whole-workspace build
+    # started at or after ``merge_at`` (OMN-19998).
+    # A ref the running build lacks, or an answer the host cannot give, returns ``None``.
+    #
     if cmd.requested_by != OVERDUE_BUILD_REQUESTER or references is None:
         return None
     if not SHA_RE.match(ref) or not any(
@@ -194,8 +196,19 @@ def _overdue_carried(
     ):
         return None
     running = read_running_build()
-    ok = running is not None and _at_or_behind(ref, running.infra_ref, contains)
-    return running.infra_ref if running is not None and ok else None
+    if running is None or not _at_or_behind(ref, running.infra_ref, contains):
+        return None
+    if cmd.merge_repository and cmd.merge_repository != INFRA_REPOSITORY:
+        # OMN-19998: a sibling merge is not in the infra ref; the running build carries
+        # it only when a whole-workspace build started at or after the merge.
+        if (
+            cmd.merge_at is None
+            or running.started_at is None
+            or not running.workspace_sourced
+            or running.started_at < cmd.merge_at
+        ):
+            return None
+    return running.infra_ref
 
 
 def decide_lineage(
@@ -208,17 +221,17 @@ def decide_lineage(
     published_at: datetime | None,
     overdue_references: Callable[[], Sequence[str]] | None = None,
 ) -> ModelLineageDecision:
-    """Classify ``cmd`` against the running build. Pure apart from its callables.
-
-    ``overdue_references`` (OMN-26316) returns the refs a command of the overdue dev merge
-    build check is judged against: the newest ref the agent built successfully and the
-    tracking branch's head. Without it that command keeps the declared-rollback path.
-
-    ``read_running_build`` is called only for a command the comparison applies
-    to, so a promotion or a declared rollback never costs a ``docker exec``.
-    ``published_at`` is the command's ``requested_at``, or the record's broker
-    timestamp when it has none.
-    """
+    # Classify ``cmd`` against the running build. Pure apart from its callables.
+    #
+    # ``overdue_references`` (OMN-26316) returns the refs a command of the overdue dev merge
+    # build check is judged against: the newest ref the agent built successfully and the
+    # tracking branch's head. Without it that command keeps the declared-rollback path.
+    #
+    # ``read_running_build`` is called only for a command the comparison applies
+    # to, so a promotion or a declared rollback never costs a ``docker exec``.
+    # ``published_at`` is the command's ``requested_at``, or the record's broker
+    # timestamp when it has none.
+    #
     requested = cmd.git_ref
 
     def decision(

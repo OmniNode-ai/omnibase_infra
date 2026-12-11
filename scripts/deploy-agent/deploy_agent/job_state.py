@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -153,6 +153,11 @@ class JobState(BaseModel):
     #: the runtime services, each with its exit code. Empty on a job that
     #: re-ran none and on a record written by an older agent.
     oneshot_reruns: list[ModelOneShotRerun] = Field(default_factory=list)
+    #: OMN-26493. The sibling commits (repository -> sha) this job's build staged, as the
+    #: store's ``sibling_refs`` reader gave them when the job went terminal. The failed-head
+    #: rule judges a failed head by the infra head plus the omnimarket tip the build staged;
+    #: empty on a record written by an older agent, which reads as the same sibling head.
+    sibling_refs: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _supersession_fields_are_paired(self) -> JobState:
@@ -272,11 +277,13 @@ class JobStore:
     def __init__(
         self,
         state_dir: Path,
+        sibling_refs: Callable[[], dict[str, str]] = dict,
         max_completed_age_days: int = 7,
         max_failed_age_days: int = 30,
     ):
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.sibling_refs = sibling_refs
         self.max_completed_age_days = max_completed_age_days
         self.max_failed_age_days = max_failed_age_days
 
@@ -291,9 +298,7 @@ class JobStore:
             Path(tmp).replace(path)
         except Exception:
             os.close(fd) if not os.get_inheritable(fd) else None
-            tmp_path = Path(tmp)
-            if tmp_path.exists():
-                tmp_path.unlink()
+            Path(tmp).unlink(missing_ok=True)
             raise
 
     def _save(self, job: JobState) -> None:
@@ -309,14 +314,13 @@ class JobStore:
         superseded_correlation_ids: list[UUID] | None = None,
         lineage: ModelLineageDecision | None = None,
     ) -> JobState:
-        """Write the accepted record, naming any commands it replaced.
-
-        ``superseded_correlation_ids`` is part of THIS write rather than a
-        second one after it, for the reason ``complete`` gives about
-        ``settling_stage``: a window in which the running record does not yet
-        say what it replaced is a window in which a reader sees a plain deploy
-        and the superseded records point at a job that disclaims them.
-        """
+        # Write the accepted record, naming any commands it replaced.
+        #
+        # ``superseded_correlation_ids`` is part of THIS write rather than a
+        # second one after it, for the reason ``complete`` gives about
+        # ``settling_stage``: a window in which the running record does not yet
+        # say what it replaced is a window in which a reader sees a plain deploy
+        # and the superseded records point at a job that disclaims them.
         ids = list(superseded_correlation_ids or [])
         job = JobState(
             correlation_id=correlation_id,
@@ -419,23 +423,17 @@ class JobStore:
         return any(job.status in ("accepted", "in_progress") for job in self._jobs())
 
     def last_completed_at(self) -> datetime | None:
-        """When the most recent job ended, or ``None`` when none has (OMN-19509)."""
+        # When the most recent job that RAN ended, or None when none has
+        # (OMN-19509). A superseded record is born terminal and built nothing,
+        # so it never restarts the idle clock (OMN-19998).
         return max(
-            (j.completed_at for j in self._jobs() if j.completed_at), default=None
+            (
+                j.completed_at
+                for j in self._jobs()
+                if j.completed_at and j.status != "superseded"
+            ),
+            default=None,
         )
-
-    def latest_terminal_status(self, lane: str) -> str | None:
-        # OMN-21485: the lane's deploy receipt: the verdict of its newest terminal
-        # job (superseded and still-running records say nothing about whether the
-        # last deploy that RAN passed); None when the lane has none.
-        done = [
-            (j.completed_at, j.status)
-            for j in self._jobs()
-            if j.command.get("runtime_lane") == lane
-            and j.status in ("success", "failed")
-            and j.completed_at
-        ]
-        return max(done)[1] if done else None
 
     def newest_successful_build_ref(self, lane: str) -> str | None:
         """The ref the lane's newest successful job built, or ``None`` (OMN-26316)."""
@@ -524,12 +522,10 @@ class JobStore:
         job.completed_at = datetime.now(UTC)
         job.phase_results = reconcile_terminal_phase_results(job.phase_results)
         job.settling_stage = settling_stage
-        if verify_recreate:
-            job.verify_recreate = list(verify_recreate)
-        if oneshot_reruns:
-            job.oneshot_reruns = list(oneshot_reruns)
-        if errors:
-            job.errors.extend(errors)
+        job.verify_recreate = list(verify_recreate or job.verify_recreate)
+        job.oneshot_reruns = list(oneshot_reruns or job.oneshot_reruns)
+        job.sibling_refs = dict(self.sibling_refs())
+        job.errors.extend(errors or [])
         self._save(job)
         return job
 

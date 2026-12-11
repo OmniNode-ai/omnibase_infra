@@ -112,7 +112,7 @@ class TestDelegateTimeoutIsTypedOnStdout:
         monkeypatch.setattr(cli_delegate, "_HARD_TIMEOUT_GRACE_SECONDS", 1)
         return contract_path
 
-    def _invoke(self, tmp_path: Path) -> tuple[object, float]:
+    def _invoke(self, tmp_path: Path, *extra: str) -> tuple[object, float]:
         started = time.monotonic()
         result = CliRunner().invoke(
             delegate_command,
@@ -125,6 +125,7 @@ class TestDelegateTimeoutIsTypedOnStdout:
                 "1",
                 "--emit-socket",
                 str(tmp_path / "no-daemon.sock"),
+                *extra,
             ],
             catch_exceptions=False,
         )
@@ -219,8 +220,12 @@ class TestDelegateTimeoutIsTypedOnStdout:
         this asserts the new receipt did not replace it.
         """
         result, _elapsed = self._invoke(tmp_path)
-
-        assert "exceeded hard timeout" in result.stderr
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+        assert "No model answered in time" in result.stderr
+        (log,) = (tmp_path / "state").glob("runs/*/diagnostics.log")
+        assert "exceeded hard timeout" in log.read_text(encoding="utf-8")
+        verbose, _elapsed = self._invoke(tmp_path, "--verbose")
+        assert "exceeded hard timeout" in verbose.stderr
 
     @pytest.mark.usefixtures("blocking_contract")
     def test_default_output_is_a_plain_failure_line_with_the_run_id(
@@ -231,6 +236,8 @@ class TestDelegateTimeoutIsTypedOnStdout:
             delegate_command,
             [
                 "List the first five prime numbers",
+                # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+                "--verbose",
                 "--state-root",
                 str(tmp_path / "state"),
                 "--timeout",

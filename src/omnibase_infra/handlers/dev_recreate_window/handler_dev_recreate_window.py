@@ -54,6 +54,27 @@ def window_start(policy: ModelDevRecreatePolicy, now: datetime) -> datetime:
     )
 
 
+def probe_release(
+    window_start: datetime, blocked: Callable[[datetime], bool], window_seconds: int
+) -> datetime | None:
+    """The first minute a window a guarded probe covers is free again, or ``None`` (OMN-19998).
+
+    ``blocked(t)`` says whether a guarded probe excludes a recreate at ``t``. A window whose
+    start is free needs no release. A covered start is released at the first free minute
+    inside the window; with none, the window stays closed. Minute resolution is the agent's
+    own check interval.
+    """
+    if not blocked(window_start):
+        return None
+    end = window_start + timedelta(seconds=window_seconds)
+    at = window_start + timedelta(minutes=1)
+    while at < end:
+        if not blocked(at):
+            return at
+        at += timedelta(minutes=1)
+    return None
+
+
 class HandlerDevRecreateWindow:
     """Decide whether the dev runtime may be recreated now (contract-bound, pure)."""
 
@@ -76,6 +97,24 @@ class HandlerDevRecreateWindow:
                 reason=EnumDevRecreateReason.PINNED_FIX,
                 next_recreate_at=now,
             )
+        if request.requested_by.startswith(policy.released_requester_prefixes):
+            # OMN-26703: a build the agent judged overdue skips the hour's start, never the
+            # declared gap: the least time between two recreates comes from the policy.
+            gap = timedelta(seconds=policy.released_gap_seconds())
+            if (
+                request.last_recreate_at is not None
+                and now - request.last_recreate_at < gap
+            ):
+                return ModelDevRecreateDecision(
+                    verdict=EnumDevRecreateVerdict.HOLD,
+                    reason=EnumDevRecreateReason.WINDOW_SPENT,
+                    next_recreate_at=request.last_recreate_at + gap,
+                )
+            return ModelDevRecreateDecision(
+                verdict=EnumDevRecreateVerdict.RECREATE,
+                reason=EnumDevRecreateReason.RELEASED,
+                next_recreate_at=now,
+            )
         start = window_start(policy, now)
         following = start + timedelta(seconds=policy.window_seconds)
         if request.last_recreate_at is not None and request.last_recreate_at >= start:
@@ -84,6 +123,10 @@ class HandlerDevRecreateWindow:
                 reason=EnumDevRecreateReason.WINDOW_SPENT,
                 next_recreate_at=following,
             )
+        opens = request.window_opens_at
+        if opens is not None and start < opens < following:
+            # OMN-19998: a guarded probe covered the start; the grace runs from its end.
+            start = opens if now >= opens else start
         if now - start > timedelta(seconds=policy.start_grace_seconds):
             return ModelDevRecreateDecision(
                 verdict=EnumDevRecreateVerdict.HOLD,
@@ -119,6 +162,7 @@ class DevRecreateWindowGate:
         self._announce = announce
         self._handler = HandlerDevRecreateWindow()
         self.last_recreate_at = last_recreate_at
+        self.window_release: Callable[[datetime], datetime | None] | None = None
         self._last_announced_for: datetime | None = announced_for
         self.last_decision: ModelDevRecreateDecision | None = None
 
@@ -140,6 +184,11 @@ class DevRecreateWindowGate:
                 now=now,
                 requested_by=requested_by,
                 last_recreate_at=self.last_recreate_at,
+                window_opens_at=(
+                    None
+                    if self.window_release is None
+                    else self.window_release(window_start(self._policy, now))
+                ),
             )
         )
         self.last_decision = decision

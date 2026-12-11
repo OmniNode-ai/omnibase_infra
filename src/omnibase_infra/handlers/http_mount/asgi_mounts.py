@@ -36,6 +36,7 @@ from aiohttp import hdrs, web
 
 from omnibase_infra.enums import EnumInfraTransportType
 from omnibase_infra.errors import ModelInfraErrorContext, RuntimeHostError
+from omnibase_infra.handlers.http_ingress import HttpIngress
 from omnibase_infra.handlers.http_mount.bounded_body import (
     BodyTooLargeError,
     BoundedInflater,
@@ -167,6 +168,8 @@ class AsgiMounts:
 
     def __init__(self, container: ModelONEXContainer | None = None) -> None:
         self._container = container
+        self.ingress = HttpIngress()
+        self._ingress_task: asyncio.Task[None] | None = None
         self._resolved_mounts: dict[Path, ModelHttpMount] = {}
         self._resolved_dependencies: dict[Path, ModelResolvedDependencies] = {}
         self._mounts: list[tuple[ModelHttpMount, _AsgiApp, LifespanDriver]] = []
@@ -416,6 +419,10 @@ class AsgiMounts:
         if self._attached:
             return None
         contracts = tuple(contracts)
+        if self.ingress.build(self.ingress.declared(contracts)):
+            self._ingress_task = asyncio.get_running_loop().create_task(
+                self.ingress.start(), name="http-ingress-start"
+            )
         dormant = StoreLazyStartDormant.contracts()
         needs_resolution = any(
             "path_prefix_dependency" in c.contract_path.read_text(encoding="utf-8")
@@ -584,6 +591,7 @@ class AsgiMounts:
         """Shut down every started mount, last first."""
         self._started = False
         self._attached = False
+        await self.ingress.stop()
         while self._mounts:
             _, _, lifespan = self._mounts.pop()
             await lifespan.shutdown()

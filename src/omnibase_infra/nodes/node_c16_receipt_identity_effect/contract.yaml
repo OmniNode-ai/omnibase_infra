@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_c16_receipt_identity_effect
+contract_name: node_c16_receipt_identity_effect
+node_name: node_c16_receipt_identity_effect
+node_type: EFFECT_GENERIC
+descriptor:
+  node_archetype: effect
+  # The gateway this check grades, read from the store; any machine resolves the same value.
+  gateway_url: "${env.CHAIN_CANARY_GATEWAY_URL}"
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: "OMN-26963: run the C16 receipt-identity probe on the lab on a schedule and publish its verdict on the bus."
+input_model:
+  name: ModelC16ReceiptIdentityRequest
+  module: omnibase_infra.models.model_c16_receipt_identity_request
+  description: "The probe's own arguments: a replay file, or the gateway URL, credential variable name, terminal topic and budget."
+output_model:
+  name: ModelC16ReceiptIdentityResult
+  module: omnibase_infra.models.model_c16_receipt_identity_result
+  description: "Verdict pass, fail or could_not_run with the probe record; only pass is success."
+event_bus:
+  subscribe_topics: ["onex.cmd.platform.c16-receipt-identity-check.v1"]
+  publish_topics: ["onex.evt.platform.c16-receipt-identity-checked.v1"]
+terminal_event: "onex.evt.platform.c16-receipt-identity-checked.v1"
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: c16_receipt_identity.check
+      handler:
+        name: HandlerC16ReceiptIdentity
+        module: omnibase_infra.handlers.handler_c16_receipt_identity
+      event_model:
+        name: ModelC16ReceiptIdentityRequest
+        module: omnibase_infra.models.model_c16_receipt_identity_request
+      output_events: [ModelC16ReceiptIdentityResult]
+dependencies:
+  - type: "environment"
+    name: "CHAIN_CANARY_GATEWAY_URL"
+    description: "Base URL of the gateway the check grades, from the configuration store; a request base_url overrides it."
+capabilities:
+  - name: c16_receipt_identity.check
+    description: "Red when a receipt's identity disagrees with its route, a SKIP reads as a pass, or a dead run carries no typed cause."
+metadata:
+  ticket: OMN-26963
+  author: OmniNode Team
+  description: "Message-service form of the chain-canary C16 workflow; reuses scripts/ci/c16_receipt_identity_probe.py."
+  tags: [effect, ci, delegation]

@@ -469,7 +469,59 @@ def window_deferral(agent: object, requested_by: str) -> tuple[datetime, str] | 
     )
 
 
+def _probe_release_at(
+    repo_root: Path,
+) -> Callable[[datetime], datetime | None] | None:
+    """The guarded-probe release of a dev recreate window, read from the agent's schedule.
+
+    OMN-19998: the agent's own probe rule (``deploy_agent.idle_converge.probe_blocking`` over
+    ``config/lab_probe_windows.yaml``) decides what a probe excludes; the window opens when
+    that exclusion ends. ``None`` where the agent package is absent or the schedule unreadable:
+    the agent refuses on an unreadable schedule itself, so the window stays as it was.
+    """
+    try:
+        idle = importlib.import_module("deploy_agent.idle_converge")
+        windows = idle.load_probe_windows(repo_root)
+        handler = sys.modules[
+            "omnibase_infra.handlers.dev_recreate_window.handler_dev_recreate_window"
+        ]
+        seconds = gate_window_seconds(repo_root)
+    except (ImportError, OSError, ValueError, KeyError, RuntimeError):
+        return None
+    return lambda start: handler.probe_release(
+        start, lambda t: idle.probe_blocking(t, windows) is not None, seconds
+    )
+
+
+def gate_window_seconds(repo_root: Path) -> int:
+    """The declared window length, from the checkout's rendered policy."""
+    return int(policy_env_at(repo_root)["DEV_RECREATE_WINDOW_SECONDS"])
+
+
+#: The agent state file holding when the window's newest hold ends; the deploy job reading reads it by this name.
+HOLD_FILE = "dev_recreate_hold_until.txt"
+
+
 def window_admits(agent: object, requested_by: str) -> bool:
+    """Whether the dev recreate window admits ``requested_by`` now; records when a hold ends (OMN-26703)."""
+    admitted = _window_admits(agent, requested_by)
+    store = getattr(agent, "job_store", None)
+    if store is None:
+        return admitted
+    held = getattr(agent.__dict__.get("_recreate_gate"), "last_decision", None)
+    until = None if admitted else getattr(held, "next_recreate_at", None)
+    path = Path(store.state_dir) / HOLD_FILE
+    try:
+        if until is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(until.isoformat(), encoding="utf-8")
+    except OSError:
+        logger.exception("dev recreate hold time not recorded")
+    return admitted
+
+
+def _window_admits(agent: object, requested_by: str) -> bool:
     """Whether the dev recreate window admits ``requested_by`` now (OMN-25912).
 
     The agent holds one gate, built on first use from the checkout's rendered policy;
@@ -492,6 +544,14 @@ def window_admits(agent: object, requested_by: str) -> bool:
             state_dir=Path(store.state_dir) if store else None,
         )
     gate = agent.__dict__["_recreate_gate"]
+    if gate is not None and hasattr(gate, "window_release"):
+        # OMN-19998: the agent's guarded-probe schedule moves a held window's opening.
+        root = Path(__file__).resolve().parents[4]
+        gate.window_release = (
+            agent.__dict__["_recreate_window_release"]
+            if "_recreate_window_release" in agent.__dict__
+            else _probe_release_at(root)
+        )
     observed = newest_dev_recreate(Path(store.state_dir)) if store else None
     if gate is None or bool(gate.allow(requested_by, observed)):
         return True

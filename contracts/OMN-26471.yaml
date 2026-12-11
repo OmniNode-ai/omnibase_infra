@@ -161,6 +161,14 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q -n 0 --no-cov"
         cwd: "."
+  - id: "dod-omn26471-ac2-fresh-volume-login-read"
+    description: "AC2 fresh-volume half, read on lab host h051 at 2026-12-05T02:55Z against a new postgres:16-alpine container (a throwaway container, not a pre-PR slot): installed=h051:omnibase_infra@b3ead120d seams applied in the runner's order (tenant_identity_gateway_lane.sql with ONEX_MIGRATION_GATEWAY_LANE=dev creating the identity schema on an empty omninode_cloud, then gateway_runtime_grants.sql and tenant_identity_writer_grants.sql in one psql run with a fresh TENANT_IDENTITY_WRITER_PASSWORD) observed=the run printed 'ok gateway_runtime holds exactly the nine gateway grants on omninode_cloud', 'ok tenant_identity_writer LOGIN credential asserted' and 'ok tenant_identity_writer holds exactly the declared grants on omninode_cloud', and a login as tenant_identity_writer on omninode_cloud printed (tenant_identity_writer, tenant_identity_writer, omninode_cloud); information_schema.role_column_grants showed UPDATE only on tenants (provisioning_state, kc_patch_attempt_count, kc_patch_last_error, principal_id, name), tenant_api_keys (is_active, revoked_at) and tenant_event_outbox (published_at, attempts, last_error). Hosted part: the focused seam test."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/test_tenant_identity_writer_grants.py -q -n 0 --no-cov"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""

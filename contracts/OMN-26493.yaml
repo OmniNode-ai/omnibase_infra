@@ -18,6 +18,8 @@ requirements:
         statement: "AC3: a request signed by a lane or the operator for a failed head is still accepted -- falsifier: uv run pytest -k signed_request_bypasses_failed_head exits non-zero"
       - id: AC4
         statement: "AC4: a regression test built from the recorded job records 5623655f, 8648de6f and a9ecbe18 (same head 7b25f0ff, fixture path in the PR) fails on the broken code and passes on the fix -- falsifier: uv run pytest -k failed_head_incident_replay exits non-zero"
+      - id: AC5
+        statement: "AC5: over the week to 2026-11-30 no two dev jobs in the jobs-dev record share one git head after the first failed with a recorded verdict class, unless the second was signed by a lane or the operator -- falsifier: a read of jobs-dev finds a second agent/idle-* job on a head whose earlier job failed"
 evidence_requirements:
   - kind: tests
     description: The failed-head gate for the agent's idle builds, its ledger row and its replay of the 7b25f0ff incident.
@@ -65,17 +67,17 @@ dod_evidence:
         cwd: .
   - id: dod-omn26493-deploy-source-readback
     description: >-
-      Hosted-runner source-artifact readback: fetch the rule's module and the agent's calls of it at the evaluated published commit and confirm the module writes the failed_head reason and the agent asks it before both idle builds. A missing line fails the command, so it fails at the merge base, where neither exists. No lab service or credentials are required. This checks the published source and does not assert a live runtime roll.
+      Hosted-runner source-artifact readback: fetch the rule's module and the agent at the evaluated published commit and confirm the module declares GATED_REQUESTERS (the overdue requester is gated) and the agent hands the job store the executor's sibling source refs. A missing line fails the command, so it fails at the merge base, where neither exists. No lab service or credentials are required. This checks the published source and does not assert a live runtime roll.
     source: manual
     binds_ac: [AC1, AC2]
     checks:
       - check_type: command
         check_value: |-
-          curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py" | grep -c 'reason="failed_head"' >/dev/null
+          curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_failed_head_gate.py" | grep -c 'GATED_REQUESTERS' >/dev/null
         cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: command
         check_value: |-
-          curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/scripts/deploy-agent/deploy_agent/agent.py" | grep -c '_failed_head.refuses' >/dev/null
+          curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/scripts/deploy-agent/deploy_agent/agent.py" | grep -c 'JobStore(STATE_DIR, lambda' >/dev/null
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn26493-integration-proof
     description: >-
@@ -86,4 +88,22 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_failed_head_gate_omn26493.py -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26493-overdue-failed-head
+    description: >-
+      The overdue dev merge build (agent/overdue-dev-merge-build) is gated by the failed-head rule: the replay of jobs 0be463c3, 72a2e408 and 1479766c (head 827468d2, fixture scripts/deploy-agent/tests/unit/fixtures/recorded_jobs_827468d2_omn26493.json) sends no request after each failure and writes one failed_head row naming the head, the job and its verdict class; a different omnimarket tip than the one the failed job recorded, and a different infra head, are requested; a record with no sibling refs counts as the same head; a request signed by a lane or the operator is not refused.
+    source: manual
+    binds_ac: [AC1, AC3, AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_overdue_failed_head_omn26493.py -q -p no:cacheprovider -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26493-ac5-overdue-mechanism
+    description: >-
+      AC5 is a read of jobs-dev over a week and is not asserted here. This item binds the mechanism that keeps a second agent job off a failed head for the overdue requester: the replay of jobs 0be463c3, 72a2e408 and 1479766c sends no request. The jobs-dev read stays open.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_overdue_failed_head_omn26493.py -q -p no:cacheprovider -n 0 -k failed_head_incident_replay
         cwd: ${OMNI_HOME}/omnibase_infra

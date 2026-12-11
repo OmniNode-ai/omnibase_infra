@@ -104,6 +104,8 @@ def test_real_runtime_emits_only_the_answer_and_files_diagnostics(
                 "inmemory",
                 "--locus",
                 "in-process",
+                # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+                "--verbose",
                 "--state-root",
                 str(original_state),
                 "--emit-socket",

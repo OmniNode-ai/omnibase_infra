@@ -44,6 +44,22 @@ class ModelLazyStartPolicy(BaseModel):
         description="Further start attempts after a failed start, per request",
     )
 
+    wake_retries: int = Field(
+        default=3,
+        ge=0,
+        description=(
+            "Background wake attempts after a wake for a published message failed "
+            "or ran out the budget (OMN-26316): the first runs at once, the rest "
+            "after a doubling backoff, so a projection the runtime health check "
+            "depends on is not left dormant until the next message"
+        ),
+    )
+    wake_retry_backoff_seconds: float = Field(
+        default=2.0,
+        gt=0.0,
+        description="Backoff before the second background wake attempt; it doubles",
+    )
+
     topic_request_chunk: int = Field(
         default=100,
         ge=1,

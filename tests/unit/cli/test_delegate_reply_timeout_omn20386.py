@@ -123,8 +123,13 @@ class TestSilentLaneIsATypedTimeout:
     ) -> None:
         result, run_id = _invoke(tmp_path, silent_lane)
         stderr = result.stderr
-        assert "timeout" in stderr
-        assert run_id in stderr
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 4): a failed run says one
+        # plain line on stderr, with no code and no run id; the typed cause
+        # ("timeout") and the run id are in the --json receipt on stdout and in the
+        # run folder (test_run_folder_holds_a_receipt_recording_the_timeout).
+        assert "No model answered in time." in stderr
+        assert "timeout" not in stderr.replace("--timeout", "")
+        assert run_id in result.stdout
 
     def test_run_folder_holds_a_receipt_recording_the_timeout(
         self, tmp_path: Path, silent_lane: Path

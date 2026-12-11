@@ -872,6 +872,8 @@ _C3_DISK_ADMISSION_MOUNT="${RUNNER_DISK_ADMISSION_MOUNT:-}"
 # Production and fixtures both return filesystem<TAB>avail-KB.
 _c3_disk_usage() {
     local mount="$1" override="${DISK_ADMISSION_DF_OVERRIDE_KB:-}"
+    # Test seam: the reading taken after the gate reset the workspace.
+    [[ -z "${_C3_ADMISSION_RESET_DONE:-}" || -z "${DISK_ADMISSION_DF_OVERRIDE_AFTER_RESET_KB:-}" ]] || override="${DISK_ADMISSION_DF_OVERRIDE_AFTER_RESET_KB}"
     if [[ -n "${override}" ]]; then
         if [[ "${override}" != *$'\t'* ]]; then
             printf 'override\t%s\n' "${override}"
@@ -889,6 +891,66 @@ _c3_disk_usage() {
     df -Pk "${mount}" 2>/dev/null | awk 'NR==2 {print $1 "\t" $4}'
 }
 
+# Reset this job's workspace (a workspace is only ever deleted under this
+# runner's own _work tree). Returns 3 when no workspace is named, 1 on refusal.
+# Sets canonical_workspace. The disk-admission gate calls it too (idempotent).
+reset_job_workspace() {
+    WORK_ROOT="${RUNNER_HOME:-${HOME:-}/actions-runner}/${RUNNER_WORK_DIR:-_work}"
+
+    workspace="${GITHUB_WORKSPACE:-${GITHUB_REPOSITORY:+${WORK_ROOT}/${GITHUB_REPOSITORY##*/}/${GITHUB_REPOSITORY##*/}}}"
+
+    if [[ -z "${workspace}" ]]; then
+        echo "[runner-job-started] GITHUB_WORKSPACE is unset; no workspace cleanup performed."
+        return 3
+    fi
+
+    canonical_work_root="$(realpath -m -- "${WORK_ROOT}")"
+    canonical_workspace="$(realpath -m -- "${workspace}")"
+
+    [[ "${canonical_workspace}" == "${canonical_work_root}/"*/* ]] || { echo "[runner-job-started] Refusing to clean workspace outside ${canonical_work_root}: ${canonical_workspace}" >&2; return 1; }
+
+    [[ "${canonical_workspace}" != "/" && "${canonical_workspace}" != "${canonical_work_root}" ]] || { echo "[runner-job-started] Refusing unsafe workspace path: ${canonical_workspace}" >&2; return 1; }
+
+    echo "[runner-job-started] Resetting workspace: ${canonical_workspace}"
+
+    err_file="$(mktemp)"
+    trap 'rm -f "${err_file}"' EXIT
+
+    if ! rm -rf -- "${canonical_workspace}" 2>"${err_file}"; then
+
+        # Plain rm -rf failed. Fail loud FIRST: name the offending paths and the
+        # owning uid so this is diagnosable from the job log, not just "exit 1".
+        echo "[runner-job-started] ERROR: rm -rf failed on ${canonical_workspace}:" >&2
+        cat "${err_file}" >&2
+        echo "[runner-job-started] Non-runner-owned paths under ${canonical_workspace}:" >&2
+        find "${canonical_workspace}" \! -user "$(id -u)" -printf '%u:%g %m %p\n' 2>/dev/null >&2 || true
+
+        # Self-heal fallback (OMN-15134): a narrowly scoped NOPASSWD sudo rule
+        # (Dockerfile, /etc/sudoers.d/runner-workspace-reset) allows exactly this one
+        # rm -rf under this runner's own _work tree as root. Try it; if sudo itself
+        # is unavailable or the rule doesn't match (defense in depth -- this must
+        # never silently grant a broader escalation), fail the hook loudly rather
+        # than let the job proceed against an unreset workspace.
+        echo "[runner-job-started] Attempting scoped root cleanup fallback..." >&2
+        : >"${err_file}"
+        if ! command -v sudo >/dev/null 2>&1; then
+            echo "[runner-job-started] ERROR: sudo is not installed in this image; cannot self-heal." >&2
+        elif sudo -n /bin/rm -rf -- "${canonical_workspace}" 2>"${err_file}"; then
+            echo "[runner-job-started] Root-owned debris removed via scoped sudo fallback." >&2
+        else
+            echo "[runner-job-started] ERROR: scoped sudo fallback also failed:" >&2
+            cat "${err_file}" >&2
+        fi
+
+        [[ ! -e "${canonical_workspace}" ]] || {
+            echo "[runner-job-started] Refusing to run the job against an unreset workspace." >&2
+            echo "[runner-job-started] Manual remediation: docker exec -u root omninode-deploy-runner rm -rf -- '${canonical_workspace}'" >&2
+            return 1
+        }
+    fi
+    return 0
+}
+
 # Check each write path, reduce readings by filesystem, then admit only when
 # every readable filesystem meets the floor. Unreadable paths fail open, but
 # never hide a known short filesystem. No workspace/cache writes precede this.
@@ -899,6 +961,7 @@ disk_admission_gate() {
     local mount filesystem usage shortest_mount="" minimum_kb=""
     local -a mounts=("${runner_home}" "${work_root}") unreadable=()
     local -A free_by_fs=() mount_by_fs=()
+    local own_work="${work_root} ${work_root}/_temp ${runner_home}/${RUNNER_WORK_DIR:-_work} ${runner_home}/${RUNNER_WORK_DIR:-_work}/_temp"
     [[ ! -d "${work_root}/_temp" ]] || mounts+=("${work_root}/_temp")
     # RUNNER_WORK_DIR is configurable in the workspace-reset path below.
     if [[ "${RUNNER_WORK_DIR:-_work}" != "_work" ]]; then
@@ -948,6 +1011,16 @@ disk_admission_gate() {
         return 0
     fi
     avail_kb="${minimum_kb}"
+    # The short filesystem is this runner's own _work mount: the reading holds
+    # the previous job's leftover workspace, which the reset below deletes
+    # anyway. Reset it and measure again before refusing (the shared /data
+    # filesystem is never reset).
+    if [[ -z "${_C3_ADMISSION_RESET_DONE:-}" && " ${own_work} " == *" ${shortest_mount} "* ]]; then
+        echo "[disk-admission] ${shortest_mount} reads below the ${_C3_DISK_ADMISSION_MIN_FREE_GB} GB floor; resetting the workspace and measuring again before refusing."
+        _C3_ADMISSION_RESET_DONE=1
+        reset_job_workspace || echo "[disk-admission] workspace reset did not complete; measuring again anyway."
+        disk_admission_gate; return
+    fi
 
     avail_gb_frac="$(awk "BEGIN {printf \"%.2f\", ${avail_kb}/1024/1024}")"
     echo "::error title=RUNNER-DISK-ADMISSION:${avail_gb_frac}GB::Runner '${runner}' has only ${avail_gb_frac} GB free on ${shortest_mount} (below the ${_C3_DISK_ADMISSION_MIN_FREE_GB} GB admission floor). Refusing this job BEFORE workspace reset/checkout/dependency writes to avoid contributing to the OMN-16360 write-amplification loop. This is an infra failure, not a domain defect."
@@ -1298,71 +1371,7 @@ disk_admission_gate || exit 1
 # can change whether the cache is wired, and a defect here can never fail a job.
 wire_pypi_cache || true
 
-WORK_ROOT="${RUNNER_HOME:-${HOME:-}/actions-runner}/${RUNNER_WORK_DIR:-_work}"
-
-workspace="${GITHUB_WORKSPACE:-}"
-if [[ -z "${workspace}" && -n "${GITHUB_REPOSITORY:-}" ]]; then
-    workspace="${WORK_ROOT}/${GITHUB_REPOSITORY##*/}/${GITHUB_REPOSITORY##*/}"
-fi
-
-if [[ -z "${workspace}" ]]; then
-    echo "[runner-job-started] GITHUB_WORKSPACE is unset; no workspace cleanup performed."
-    exit 0
-fi
-
-canonical_work_root="$(realpath -m -- "${WORK_ROOT}")"
-canonical_workspace="$(realpath -m -- "${workspace}")"
-
-case "${canonical_workspace}" in
-    "${canonical_work_root}/"*/*) ;;
-    *)
-        echo "[runner-job-started] Refusing to clean workspace outside ${canonical_work_root}: ${canonical_workspace}" >&2
-        exit 1
-        ;;
-esac
-
-if [[ "${canonical_workspace}" == "/" || "${canonical_workspace}" == "${canonical_work_root}" ]]; then
-    echo "[runner-job-started] Refusing unsafe workspace path: ${canonical_workspace}" >&2
-    exit 1
-fi
-
-echo "[runner-job-started] Resetting workspace: ${canonical_workspace}"
-
-err_file="$(mktemp)"
-trap 'rm -f "${err_file}"' EXIT
-
-if ! rm -rf -- "${canonical_workspace}" 2>"${err_file}"; then
-
-    # Plain rm -rf failed. Fail loud FIRST: name the offending paths and the
-    # owning uid so this is diagnosable from the job log, not just "exit 1".
-    echo "[runner-job-started] ERROR: rm -rf failed on ${canonical_workspace}:" >&2
-    cat "${err_file}" >&2
-    echo "[runner-job-started] Non-runner-owned paths under ${canonical_workspace}:" >&2
-    find "${canonical_workspace}" \! -user "$(id -u)" -printf '%u:%g %m %p\n' 2>/dev/null >&2 || true
-
-    # Self-heal fallback (OMN-15134): a narrowly scoped NOPASSWD sudo rule
-    # (Dockerfile, /etc/sudoers.d/runner-workspace-reset) allows exactly this one
-    # rm -rf under this runner's own _work tree as root. Try it; if sudo itself
-    # is unavailable or the rule doesn't match (defense in depth -- this must
-    # never silently grant a broader escalation), fail the hook loudly rather
-    # than let the job proceed against an unreset workspace.
-    echo "[runner-job-started] Attempting scoped root cleanup fallback..." >&2
-    : >"${err_file}"
-    if ! command -v sudo >/dev/null 2>&1; then
-        echo "[runner-job-started] ERROR: sudo is not installed in this image; cannot self-heal." >&2
-    elif sudo -n /bin/rm -rf -- "${canonical_workspace}" 2>"${err_file}"; then
-        echo "[runner-job-started] Root-owned debris removed via scoped sudo fallback." >&2
-    else
-        echo "[runner-job-started] ERROR: scoped sudo fallback also failed:" >&2
-        cat "${err_file}" >&2
-    fi
-
-    if [[ -e "${canonical_workspace}" ]]; then
-        echo "[runner-job-started] Refusing to run the job against an unreset workspace." >&2
-        echo "[runner-job-started] Manual remediation: docker exec -u root omninode-deploy-runner rm -rf -- '${canonical_workspace}'" >&2
-        exit 1
-    fi
-fi
+reset_job_workspace || { [[ $? -ne 3 ]] || exit 0; exit 1; }
 mkdir -p -- "${canonical_workspace}"
 seed_workspace_from_mirror "${canonical_workspace}"
 wire_uv_git_mirror_rewrite "${canonical_workspace}" || true

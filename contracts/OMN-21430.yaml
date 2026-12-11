@@ -19,6 +19,8 @@ requirements:
       - id: AC2
         statement: |-
           AC2: stopping one broker leaves a GitHub write answered -- falsifier: the lab receipt shows the write failing with one broker stopped
+  - id: req-omn21430-dev-broker-fixed-image-and-shards
+    statement: "The dev broker runs the fixed v25.3.18 image and the 4 shards the broker-load bar asks for 3603 partitions, at every dev site."
 evidence_requirements:
   - kind: tests
     description: "The compose, member list, bootstrap config and recorded scratch proof hold the properties the design rests on."
@@ -60,3 +62,27 @@ dod_evidence:
           gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-bus-ha.yml?ref=$(git rev-parse HEAD)" --jq '.content | gsub("\n";"") | @base64d | (contains("${DEV_BUS_HA_SEEDS:?") and contains("--smp 1") and contains("memswap_limit: ${DEV_BUS_HA_MEM_LIMIT:-14g}"))' | grep -qx true
     binds_ac:
       - AC1
+  - id: dod-omn21430-dev-broker-fixed-image-and-shards
+    description: >-
+      The dev broker image is the fixed v25.3.18 at every dev site and its --smp is the 4 shards the broker-load bar (1000 partitions per shard) asks for 3603 partitions, in docker-compose.infra.yml, docker-compose.dev-lane.yml and the catalog service. Reads committed files; the live move happens through the deploy agent after merge. It binds AC3 only: AC1 and AC2 need the three-broker cutover.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_dev_broker_smp_omn21430.py tests/unit/docker/test_dev_broker_image_pin_omn17427.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC3]
+  - id: dod-omn21430-criteria-reaccept
+    description: "AC3 was deleted from OMN-21430. This item retires the binding of the item that carried it, and a committed-contract test requires the contract to declare only AC1 and AC2 with the deleted binding retired; it is bound to a live criterion so the merge-base control can fail on it."
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_contract_omn21430_deleted_acs_retired.py -q --no-cov -n 0 -p no:randomly"
+        cwd: "."
+    supersedes_ac_binding:
+      - item: "dod-omn21430-dev-broker-fixed-image-and-shards"
+        label: "AC3"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC3 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reaccept6616-1925cx"
+        retired_at: "2026-12-09T19:56:39Z"

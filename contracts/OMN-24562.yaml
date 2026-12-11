@@ -146,6 +146,21 @@ requirements:
         statement: "AC38: a dev-container-reading.json without created_at is read, one build-health event is published and the file is rewritten with created_at, and a file that carries created_at round-trips -- falsifier: the two created_at file tests of tests/unit/handlers/test_dev_build_health_omn26703.py fail at the pushed head's parent"
       - id: AC39
         statement: "AC39: the compose environment of a stability job carries the overlay's SASL password names its environment lacks, rendered by runtime_stability_sasl_env.py, renders nothing when every name is held or for a dev job, and a failed render raises with names only -- falsifier: scripts/deploy-agent/tests/unit/test_stability_sasl_env_compose_omn24562.py fails at the pushed head's parent"
+  - id: req-omn24562-runner-onex-off-path
+    statement: A runner job's default PATH carries no onex; the ledger-read shim sits in its own directory outside the default PATH.
+    acceptance:
+      - id: AC40
+        statement: 'AC40: the runner image installs the ledger-read shim outside every default PATH directory and puts no shim directory in the image PATH -- falsifier: uv run --frozen pytest tests/ci/test_runner_image_onex_ledger_reader_omn24139.py -q -k default_path fails at the merge base'
+  - id: req-omn24562-runner-onex-per-pool
+    statement: Only the verify pool runs without onex on its PATH; every other runner pool keeps /usr/local/bin/onex.
+    acceptance:
+      - id: AC41
+        statement: 'AC41: the runner image gosu wrapper removes /usr/local/bin/onex when RUNNER_LABELS carries omnibase-verify and leaves it for every other pool -- falsifier: uv run --frozen pytest tests/ci/test_runner_verify_pool_onex_path_omn24562.py -q fails at the merge base'
+  - id: req-omn24562-apply-divergence-declines
+    statement: A projection writer that declines every event on purpose does not read as consumed-without-writing, so the runtime health stays off DEGRADED for it.
+    acceptance:
+      - id: AC42
+        statement: 'AC42: evaluate_projection_apply_flow does not list a projection whose consumed events were all reported refused by the writer, and still lists one whose consumed events were refused only in small part -- falsifier: uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py -q -k declined_on_purpose or unexplained_loss'
 evidence_requirements:
   - kind: tests
     description: The alarm row tests and the job reading tests.
@@ -522,3 +537,30 @@ dod_evidence:
       - check_type: command
         check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-24562 --kind test -- uv run --frozen pytest tests/integration/runtime/test_stability_sasl_render_missing_omn24562.py -q -n 0 --no-cov
         cwd: .
+  - id: dod-omn24562-ac40-runner-onex-off-path
+    description: 'AC40: the image installs no onex in a default PATH directory and sets no image-wide PATH to it.'
+    source: manual
+    binds_ac:
+      - AC40
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_image_onex_ledger_reader_omn24139.py tests/ci/test_runner_image_identity.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac41-runner-onex-per-pool
+    description: 'AC41: the gosu wrapper drops the onex link for the verify pool and keeps it for every other pool.'
+    source: manual
+    binds_ac:
+      - AC41
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_verify_pool_onex_path_omn24562.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac42-apply-divergence-declines
+    description: 'AC42: a writer that declines every event by design is HEALTHY on projection_apply_divergence; declines that cover only a few events leave the projection DEGRADED. The declined case fails on the merge base.'
+    source: manual
+    binds_ac:
+      - AC42
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py tests/integration/test_projection_apply_flow_wiring_seam_omn18910.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra

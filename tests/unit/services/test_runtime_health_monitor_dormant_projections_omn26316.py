@@ -24,7 +24,8 @@ lists more than 8 projections names only 8 of them anywhere.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -116,14 +117,20 @@ class _Transaction:
         return {"handled_by": contract_name}
 
 
-def _lane_with_dormant(*names: str) -> LazyStartFrontDoor:
+def _lane_with_dormant(
+    *names: str, clock: Callable[[], float] = time.monotonic
+) -> LazyStartFrontDoor:
     """The lazy-start lane's boot: ``names`` left dormant, the front door recorded."""
     StoreLazyStartDormant.clear()
     dormant = {name: _projection(name) for name in names}
     policy = ModelLazyStartPolicy(
-        ingress_contract=INGRESS, boot_contracts=(), budget_seconds=5, max_retries=0
+        ingress_contract=INGRESS,
+        boot_contracts=(),
+        budget_seconds=5,
+        max_retries=0,
+        wake_retries=0,
     )
-    door = LazyStartFrontDoor(_Transaction(), dormant, policy)
+    door = LazyStartFrontDoor(_Transaction(), dormant, policy, clock=clock)
     StoreLazyStartDormant.record(policy, tuple(dormant.values()))
     StoreLazyStartDormant.record_front_door(door)
     return door
@@ -245,10 +252,14 @@ async def test_a_woken_projection_is_judged_by_the_live_registry_again() -> None
 
 
 @pytest.mark.asyncio
-async def test_a_projection_whose_wake_failed_stays_reported() -> None:
-    door = _lane_with_dormant(FAILING)
+async def test_a_projection_whose_wake_failed_is_reported_after_two_budgets() -> None:
+    now = [0.0]
+    door = _lane_with_dormant(FAILING, clock=lambda: now[0])
     await door.wake_for_topic(_topic(FAILING))
     assert FAILING in door.wake_failures
+    # Inside two budgets (OMN-26316) the failed wake still counts as dormant.
+    assert FAILING in door.awaiting_first_request
+    now[0] = 2 * 5.0
 
     event = await _health(_projection(LIVE), _projection(FAILING))
 

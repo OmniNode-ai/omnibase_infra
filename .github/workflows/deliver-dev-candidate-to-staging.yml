@@ -811,12 +811,23 @@ jobs:
             echo "::error::expected exactly one broker Deployment, found: ${BROKER:-none}"
             exit 1
           fi
+          # OMN-27017. Nothing before this step waits for the broker, so on run
+          # 47885397930 the exec below hit a pod whose container was not running
+          # yet: `unable to upgrade connection: container not found ("redpanda")`.
+          # Wait for the Deployment to be available (its readiness probe is
+          # `rpk cluster health`), and name the container.
+          if ! kubectl rollout status "${BROKER}" -n "${LAB_NAMESPACE}" \
+              --timeout=300s; then
+            echo "::error::${BROKER} did not become available within 300s"
+            kubectl describe "${BROKER}" -n "${LAB_NAMESPACE}" || true
+            exit 1
+          fi
           for SETTING in topic_partitions_per_shard=7000 topic_memory_per_partition=262144; do
             KEY="${SETTING%%=*}"
             WANT="${SETTING#*=}"
-            kubectl exec -n "${LAB_NAMESPACE}" "${BROKER}" -- \
+            kubectl exec -n "${LAB_NAMESPACE}" "${BROKER}" -c redpanda -- \
               rpk cluster config set "${KEY}" "${WANT}"
-            GOT="$(kubectl exec -n "${LAB_NAMESPACE}" "${BROKER}" -- \
+            GOT="$(kubectl exec -n "${LAB_NAMESPACE}" "${BROKER}" -c redpanda -- \
               rpk cluster config get "${KEY}" | tr -d '[:space:]')"
             if [ "${GOT}" != "${WANT}" ]; then
               echo "::error::broker reports ${KEY}=${GOT} after it was set to ${WANT}"
@@ -1528,8 +1539,7 @@ jobs:
     # semantics -- either build failing, or being cancelled by the concurrency
     # group above, must leave the dispatch unfired. An `always()` here would
     # announce a bundle that does not exist.
-    runs-on: >-
-      ${{ fromJSON(vars.OMNI_TRUSTED_CI_RUNS_ON_JSON || '["ubuntu-latest"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       # OMN-16373 retired CROSS_REPO_PAT in favour of the onexbot-occ-writer

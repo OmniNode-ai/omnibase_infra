@@ -6,19 +6,7 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-requirements:
-  - id: req-omn26706-newest-copy-per-key
-    statement: The release train judges only the newest check-run copy per workflow and context.
-    acceptance:
-      - id: AC26706001
-        statement: "AC26706001: an older failed or cancelled copy beside a newer green copy of the same workflow and context is cut, and a newest red copy, or a red copy overlapping the newest, is skipped -- falsifier: uv run pytest tests/scripts/test_release_train_nightly.py -k OnlyTheNewestCopy"
-      - id: AC26706002
-        statement: "AC26706002: the check-run fetch names each copy's workflow through the commit's workflow runs -- falsifier: uv run pytest tests/ci/test_release_train_recorded_check_runs_omn20298.py"
-  - id: req-omn26706-core-pin-lane-work-models
-    statement: Infra's omnibase-core pin is the dev merge tag that carries the lane work models.
-    acceptance:
-      - id: AC26706003
-        statement: "AC26706003: pyproject names core tag dev-20261129034636-6b3bad5d9476 and uv.lock locks commit 6b3bad5d94763853c17b93c155378ca310fe4f55 -- falsifier: uv run pytest tests/ci/test_core_dev_tag_pin_omn17427.py"
+requirements: []
 evidence_requirements:
   - kind: tests
     description: The release-train decision tests and the recorded check-run replay.
@@ -58,3 +46,32 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_core_dev_tag_pin_omn17427.py -n 0 -q -p no:cacheprovider
         cwd: .
+  - id: dod-omn26706-retired-bindings-parse
+    description: >-
+      The three bindings to criteria the live ticket never carried are retired with typed supersedes_ac_binding entries, and the contract still parses with every item present.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_contract_omn26706_retired_bindings.py -n 0 -q -p no:cacheprovider
+        cwd: .
+    supersedes_ac_binding:
+      - item: "dod-omn26706-newest-copy-judged"
+        label: "AC26706001"
+        reason_kind: no_longer_applicable
+        reason: "The live ticket OMN-26706 carries AC1 to AC8 only, so AC26706001 was never on it: a criterion this contract declared on its own for the release-train change. dod-omn26706-newest-copy-judged still runs its own tests."
+        retired_by: "q-close26706-2342"
+        retired_at: "2026-11-30T00:25:00Z"
+      - item: "dod-omn26706-fetch-names-workflow"
+        label: "AC26706002"
+        reason_kind: no_longer_applicable
+        reason: "The live ticket OMN-26706 carries AC1 to AC8 only, so AC26706002 was never on it: a criterion this contract declared on its own for the release-train change. dod-omn26706-fetch-names-workflow still runs its own tests."
+        retired_by: "q-close26706-2342"
+        retired_at: "2026-11-30T00:25:00Z"
+      - item: "dod-omn26706-core-pin-lane-work-models"
+        label: "AC26706003"
+        reason_kind: no_longer_applicable
+        reason: "The live ticket OMN-26706 carries AC1 to AC8 only, so AC26706003 was never on it: a criterion this contract declared on its own for the release-train change. dod-omn26706-core-pin-lane-work-models still runs its own tests."
+        retired_by: "q-close26706-2342"
+        retired_at: "2026-11-30T00:25:00Z"

@@ -256,12 +256,14 @@ if [[ "${CUT_TAG}" == true ]]; then
     log "lab tag         : ${LAB_TAG}"
 fi
 
+# EXPECTED_BUILD_SOURCE must equal BUILD_SOURCE: the Dockerfile and the deploy
+# handler refuse a mismatch, and the compose files default EXPECTED to release.
 # Environment RT-1 needs: workspace build + the ref that engages clean-checkout
 # + assertion in stage_workspace.sh, plus the lane's compose project.
 PLAN_ENV=(
     "OMNI_HOME=${OMNI_HOME}"
     "OMNIBASE_INFRA_COMPOSE_PROJECT=${COMPOSE_PROJECT}"
-    "BUILD_SOURCE=workspace"
+    "BUILD_SOURCE=workspace" "EXPECTED_BUILD_SOURCE=workspace"
     "DEPLOY_HOTPATCH=${DEPLOY_HOTPATCH_VAL}"
 )
 if [[ "${HOTPATCH}" != true ]]; then
@@ -289,7 +291,7 @@ fi
 
 export OMNI_HOME
 export OMNIBASE_INFRA_COMPOSE_PROJECT="${COMPOSE_PROJECT}"
-export BUILD_SOURCE="workspace"
+export BUILD_SOURCE="workspace" EXPECTED_BUILD_SOURCE="workspace"
 export DEPLOY_HOTPATCH="${DEPLOY_HOTPATCH_VAL}"
 if [[ "${HOTPATCH}" != true ]]; then
     export DEPLOY_REF="${REF}"

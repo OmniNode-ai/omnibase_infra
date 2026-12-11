@@ -107,3 +107,12 @@ dod_evidence:
       - check_type: command
         check_value: uv lock --check && uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py tests/ci/test_runner_image_identity.py tests/ci/test_dep_provenance_core_lineage_live_contact_omn17427.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn26227-ac4-pin-item-tag-independent
+    description: 'No dod_evidence item of this contract greps a file for one literal omnibase-core dev tag, so a later pin move cannot outdate an item while the pin and lock agree.'
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26227_evidence_reads_repository_omn26227.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .

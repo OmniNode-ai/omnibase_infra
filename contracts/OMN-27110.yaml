@@ -1,0 +1,35 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27110
+title: "Dev delegation is served by runtime members on several lab hosts, declared in the dev member host list"
+summary: >-
+  Adds a delegation member of the dev runtime for h051, h053 and h202: config/dev_member_hosts.yaml declares them and docker/docker-compose.dev-delegation-member.yml starts a member that joins only the delegate-skill group. Continues omnibase_infra#6620, which was filed under OMN-21430.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27110-delegation-members-on-lab-hosts
+    statement: "Lab hosts h051, h053 and h202 each run a delegation member of the dev runtime that joins the delegate-skill group, so dev delegation intake is shared across hosts."
+    acceptance:
+      - id: AC1
+        statement: |-
+          AC1: the dev member host list declares a delegation member for h051, h053 and h202, and a compose file starts a member that joins only the delegate-skill group -- falsifier: uv run pytest tests/unit/test_dev_delegation_member_hosts_omn21430.py -q fails at the merge base and passes on the change
+evidence_requirements:
+  - kind: tests
+    description: "Each declared lab host renders the delegation member on the effects role in the dev runtime's group, with no address or secret in the compose file."
+    command: |-
+      uv run pytest tests/unit/test_dev_delegation_member_hosts_omn21430.py -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27110-ac1-delegation-members-declared
+    description: >-
+      The host file declares a delegation member for h051, h053 and h202 and the compose file renders each on the effects role, in the dev runtime's group, with a hostname that sorts after every container id.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/test_dev_delegation_member_hosts_omn21430.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]

@@ -121,7 +121,9 @@ def test_named_tests_reach_the_handler_and_persisted_receipt(
     )
 
     assert result.exit_code == 0, result.output
-    assert f"named tests: {expected_ids}" in result.stderr
+    # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a --json run says one plain line on stderr; the developer detail stays in the run's diagnostics.log and is shown with --verbose.
+    (log,) = (state_root / "runs").glob("*/diagnostics.log")
+    assert f"named tests: {expected_ids}" in log.read_text(encoding="utf-8")
     (workflow_path,) = (state_root / "runs").glob("*/workflow_result.json")
     workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
     received = json.loads(workflow["handler_result"]["response"])

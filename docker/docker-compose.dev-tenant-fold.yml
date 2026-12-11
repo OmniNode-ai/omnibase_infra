@@ -73,6 +73,12 @@ services:
       ONEX_LEDGER_BUS_READ_COMMAND: env ONEX_CLI_SHOW_ALL_COMMANDS=1 ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config OMNIBASE_PATH=/app python -m omnibase_core.cli.cli_commands ledger query --bus-lane dev --stdin
       ONEX_LEDGER_BUS_APPEND_COMMAND: env ONEX_WORKSPACE_CONFIG_ROOT=/etc/onex/workspace-config python -m omnimarket.work_ledger_bus.cli append --bus-lane dev --omnibase-path /app
       ONEX_LEDGER_HOST_NAME: ${DEV_LANE_LEDGER_HOST_NAME:-dev-runtime}
+      # OMN-25856: the closer's ticket read resolves config/lab/ci_bus_lanes.yaml under
+      # ONEX_WORKSPACE_CONFIG_ROOT and read candidates_read=false, examined 0 with it unset in
+      # this folded main runtime (container omninode-runtime on primary dev). OMN-26725 set it only
+      # on the dev-lane runtime-effects service, which primary dev folds away. The root is the
+      # folder the lane declaration mount below binds config/lab into: a fixed container path.
+      ONEX_WORKSPACE_CONFIG_ROOT: /etc/onex/workspace-config
       # OMN-25901: the product clones below are read-only, so the verifier cannot fetch
       # into them to measure freshness. It reads each clone's boot revision from this
       # pin file instead, which the deploy agent writes from the clones' own HEAD at the

@@ -34,13 +34,18 @@ def _refusal_text(text: str) -> str:
 
     ``sanitize_error_string`` withholds a whole message that holds a word such as
     ``token`` or ``credential``, which left every harness refusal unreadable. The
-    CLI's own refusals already go through ``_redact_refusal_text``; the receipt of
+    CLI's own refusals already go through ``redact_refusal_text``; the receipt of
     a run that ended with no terminal takes the same path. Imported here, not at
-    module level, because ``cli_delegate`` imports this model.
+    module level, because ``cli_delegate`` imports this model. Imported from its
+    real home, the human-output handler, not from the ``cli_delegate`` alias
+    (OMN-26620 Amendment 23, CI fix: mypy refuses an attribute the module does
+    not export).
     """
-    from omnibase_infra.cli.cli_delegate import _redact_refusal_text
+    from omnibase_infra.handlers.handler_delegate_human_output import (
+        redact_refusal_text,
+    )
 
-    return _redact_refusal_text(text)
+    return redact_refusal_text(text)
 
 
 class ModelDelegateIncompleteTerminal(BaseModel):

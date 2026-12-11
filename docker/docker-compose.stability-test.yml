@@ -216,7 +216,15 @@ services:
       # and was still growing, while the dev broker, 26 h after its cut to 12G,
       # had touched its whole 12G (1.9 GB resident + 10.5 GB swapped).
       #
-      # 12G is the level the dev broker runs at. Sized against the judge broker
+      # OMN-26924: lowered 12G -> 4G. Five co-hosted brokers reserved 40 GB on
+      # h201 and ~39 GB of its 71 GB swap sat behind them (2026-12-04T22:01Z
+      # reading; this broker held 783 MB resident). Applies at this lane's next
+      # governed recreate; nothing is recreated by this change. 9088 partitions
+      # on 4G is 0.46 MB each, below the 1.3 MB the judge broker proves, so
+      # watch this broker's restart count after the recreate; raise it back by
+      # setting STABILITY_TEST_REDPANDA_MEMORY.
+      #
+      # (Earlier note) 12G was the level the dev broker runs at. Sized against the judge broker
       # on the same host, which serves 1537 partitions on 2G (1.3 MB per
       # partition); this broker holds about 7200 partitions, so 12G is 1.7 MB
       # per partition, more headroom per partition than a configuration already
@@ -225,7 +233,7 @@ services:
       # broker (onex-runtime-deploy's broker warmup runs `up -d --no-deps redpanda`,
       # which recreates it when its rendered config changes). Raise it back by
       # setting STABILITY_TEST_REDPANDA_MEMORY.
-      - ${STABILITY_TEST_REDPANDA_MEMORY:-12G}
+      - ${STABILITY_TEST_REDPANDA_MEMORY:-4G}
       - --reserve-memory
       - "0M"
       - --node-id
@@ -385,7 +393,7 @@ services:
     # OMN-25927: it runs after the SASL flip and reads the Kafka API as its own principal.
     environment:
       REDPANDA_PARTITIONS_PER_SHARD: "15000"
-      REDPANDA_PROFILE_MEMORY: ${STABILITY_TEST_REDPANDA_MEMORY:-12G}
+      REDPANDA_PROFILE_MEMORY: ${STABILITY_TEST_REDPANDA_MEMORY:-4G}
       RPK_USER: "redpanda-partition-cap"
       RPK_PASS: ${STABILITY_TEST_KAFKA_SASL_PASSWORD_REDPANDA_PARTITION_CAP:?STABILITY_TEST_KAFKA_SASL_PASSWORD_REDPANDA_PARTITION_CAP must be set (OMN-25927)}
     depends_on:

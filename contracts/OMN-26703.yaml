@@ -178,3 +178,39 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_dev_merge_build_coalesce_real_git_lineage_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26703-ac3-released-build-recreate-policy
+    description: >-
+      An overdue or cap-released dev build asks the dev recreate window as a released requester and builds now, at most one recreate per window length. The deploy agent decided deferred:probe_window for omnimarket a58276b7 at 02:51:40Z on 2026-12-03 and moved its earliest start from 02:56Z to 04:34Z. Known good: at 02:34Z the declared policy recreates agent/idle-converge-released and agent/overdue-dev-merge-build, holds them window_spent for 20 minutes after a recreate, and recreates them once a full window has passed. Known bad (the base policy): the same asks are held window_missed to the next hour.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_released_build_recreate_policy_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_probe_deferral_cap_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_released_build_declared_policy_omn26703.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac1-early-recreate-gap
+    description: >-
+      A released dev build (overdue net, lag-bound or probe-cap converge) is held the declared released gap after the last recreate, 1800 seconds from runtime_policy.contract.yaml (operator RULING 2026-11-17T23:39:55Z: one batched dev restart per 30 minutes), not a whole 3600 second window. Replayed from the recorded rows (merge 02:13Z, queued 04:00:45Z on 2026-12-07): with the last recreate at 02:05Z the ask at 02:35Z recreates before the merge is 45 minutes old, the ask at 02:34Z is held until 02:35Z, a two-hour minute-by-minute run admits two recreates an hour, the ordinary converge is still held to the hour, and the audit of the one-recreate rule accepts a released second start 30 minutes after the first and names one inside the gap or by another requester.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_early_recreate_released_gap_omn26703.py tests/unit/handlers/test_released_build_recreate_policy_omn26703.py tests/unit/handlers/test_recreate_audit_omn25912.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26703-ac3-deferral-row-names-time
+    description: >-
+      A dev build the recreate window or load gate defers writes a build-decision row whose earliest_start is the recreate decision's next_recreate_at (unknown for a load-gate hold), plus oldest_unbuilt_merge_age_s read from git, verdict=NOT_WORKING with cause=deploy_gate-held-until-<time> once the oldest merge the running build lacks is older than build_decision_max_unbuilt_merge_age_seconds (3600) and WORKING under it; crossing the hour writes a second row. A known good (37 minutes, WORKING) passes and a known bad (merge 02:13Z, row at 04:00:45Z, 6465 seconds, NOT_WORKING) fails.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_deferral_row_names_time_omn26703.py scripts/deploy-agent/tests/unit/test_dev_merge_build_decision_trigger_row_omn26431.py -q -n 0 -p no:cacheprovider
+        cwd: .

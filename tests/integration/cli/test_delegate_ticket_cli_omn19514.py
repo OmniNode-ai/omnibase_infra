@@ -112,6 +112,8 @@ def _dispatch(tmp_path: Path, *extra: str) -> tuple[Result, Path]:
             "inmemory",
             "--locus",
             "in-process",
+            # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+            "--verbose",
             "--state-root",
             str(state_root),
             "--emit-socket",
@@ -141,7 +143,8 @@ class TestTheFlagIsReachableFromACommandLine:
         assert "No such option" not in result.output
 
     def test_the_flag_is_listed_in_the_commands_own_help(self) -> None:
-        result = _invoke("--help")
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): `onex delegate --help` is short customer help; every option is listed by --help-all.
+        result = _invoke("--help-all")
         assert result.exit_code == 0
         assert "--ticket" in result.output
 

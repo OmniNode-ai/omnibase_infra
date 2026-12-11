@@ -202,6 +202,7 @@ def test_the_tick_requests_each_overdue_sha_once_and_never_on_a_prod_lane(
         "dev_merge_build_runtime_lane": "dev",
         "dev_merge_build_overdue_topic": "topic-from-settings",
         "dev_merge_build_command_topic": "command-topic-from-settings",
+        "dev_merge_build_rerequest_seconds": 1800,
         "build_decision_git_diff_timeout_seconds": 10,
     }
     overdue = [_decision()]

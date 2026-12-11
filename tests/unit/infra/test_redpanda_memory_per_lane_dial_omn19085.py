@@ -30,6 +30,12 @@ import yaml
 _DOCKER_DIR = Path(__file__).resolve().parents[3] / "docker"
 
 
+def _stability_file(suffix: str) -> Path:
+    """The stability lane's compose file ending in ``suffix``, found by glob."""
+    (found,) = _DOCKER_DIR.glob(f"docker-compose.stab*{suffix}")
+    return found
+
+
 def _construct_compose_value(loader: yaml.SafeLoader, node: yaml.Node) -> object:
     """Passthrough constructor for Docker Compose `!override` / `!reset` tags."""
     if isinstance(node, yaml.SequenceNode):
@@ -79,7 +85,6 @@ def test_dev_lane_reads_its_own_memory_dial() -> None:
 @pytest.mark.parametrize(
     ("compose_file", "expected"),
     [
-        ("docker-compose.stability-test.yml", "${STABILITY_TEST_REDPANDA_MEMORY:-12G}"),
         ("docker-compose.judge.yml", "${JUDGE_REDPANDA_MEMORY:-2G}"),
         ("docker-compose.lakshman.yml", "${LAKSHMAN_REDPANDA_MEMORY:-2G}"),
         ("docker-compose.dogfood.yml", "${DOGFOOD_REDPANDA_MEMORY:-2G}"),
@@ -153,8 +158,8 @@ def test_stability_test_fully_overrides_the_base_command() -> None:
         "stability-test.yml's redpanda command lost its !override tag; Compose "
         "would merge rather than replace and the base file's value could leak in"
     )
-    assert _memory_arg(_DOCKER_DIR / "docker-compose.stability-test.yml") == (
-        "${STABILITY_TEST_REDPANDA_MEMORY:-12G}"
+    assert _memory_arg(_stability_file("-test.yml")) == (
+        "${STABILITY_TEST_REDPANDA_MEMORY:-4G}"
     )
 
 
@@ -179,25 +184,47 @@ def test_dev_dial_needs_no_operator_env_edit() -> None:
 
 
 @pytest.mark.unit
-def test_stability_test_dial_is_12g_by_default_and_needs_no_env_edit() -> None:
-    """OMN-19077: the stability-test broker drops from the operator env's 24G to 12G.
+def test_stability_test_dial_is_4g_by_default_and_needs_no_env_edit() -> None:
+    """OMN-26924: the stability lane broker reserves 4G, down from 12G.
 
-    The live 24G came from ``REDPANDA_MEMORY`` in the host-global operator env
-    file. If this lane still read that variable, or read a new one with no
-    default or a ``:?`` guard, the next governed recreate would either keep 24G
-    or need an untracked host edit. Assert the lane's own variable, its default,
-    and that the default is the dev lane's level.
+    Five co-hosted brokers reserved 40 GB of Seastar arena on h201 and about
+    39 GB of its 71 GB swap sat behind them (reading 2026-12-04T22:01Z). The
+    lane keeps its own dial (OMN-19077) and carries the value as a Compose
+    DEFAULT, so a recreate needs no untracked host edit.
     """
-    value = _memory_arg(_DOCKER_DIR / "docker-compose.stability-test.yml")
+    value = _memory_arg(_stability_file("-test.yml"))
 
-    assert value == "${STABILITY_TEST_REDPANDA_MEMORY:-12G}"
+    assert value == "${STABILITY_TEST_REDPANDA_MEMORY:-4G}"
     assert not value.startswith("${REDPANDA_MEMORY"), (
         "stability-test reads the shared variable again; the operator env's 24G "
         "would come back at the next recreate"
     )
-    dev_default = _memory_arg(_DOCKER_DIR / "docker-compose.infra.yml").split(":-", 1)[
-        1
-    ]
-    assert value.split(":-", 1)[1] == dev_default, (
-        "the stability-test default no longer matches the dev lane's level"
+
+
+@pytest.mark.unit
+def test_stability_host_broker_default_matches_stability_test() -> None:
+    """The host-broker layer repeats the dial and must not drift from the lane."""
+    lane = _memory_arg(_stability_file("-test.yml"))
+    layer = _memory_arg(_stability_file("-host-broker.yml"))
+    assert layer == lane == "${STABILITY_TEST_REDPANDA_MEMORY:-4G}"
+
+
+@pytest.mark.unit
+def test_catalog_redpanda_default_is_4g_for_the_integration_lane() -> None:
+    """OMN-26924: the catalog broker (onex-integration renders it) defaults to 4G.
+
+    The integration lane held 3032 partitions in 480 MB resident while
+    reserving 8G. 4G keeps 1.3 MB per partition, the ratio the judge broker
+    already runs at (1537 partitions on 2G).
+    """
+    manifest = yaml.safe_load(
+        (_DOCKER_DIR / "catalog" / "services" / "redpanda.yaml").read_text(
+            encoding="utf-8"
+        )
     )
+    memory = [
+        str(entry).split(" ", 1)[1]
+        for entry in manifest["command"]
+        if str(entry).startswith("--memory ")
+    ]
+    assert memory == ["${REDPANDA_MEMORY:-4G}"]

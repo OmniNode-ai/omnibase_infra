@@ -30,7 +30,7 @@ import shutil
 import subprocess
 import time
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -49,6 +49,33 @@ if TYPE_CHECKING:
     from omnibase_infra.protocols.protocol_stability_integration_host import (
         ProtocolStabilityIntegrationHost,
     )
+    from omnibase_spi.protocols.services import ProtocolSecretStore
+
+
+#: Names the integration refresh reads from the lane's store and exports into the recreate (OMN-19998).
+#: The dev lane's compose passes them from its host settings; the integration lane has none there.
+LANE_SETTING_NAMES = ("SLACK_CHANNEL_ID",)
+
+
+async def read_lane_settings(
+    names: Sequence[str], store: ProtocolSecretStore
+) -> dict[str, str]:
+    """Read every name from the store; refuse by name when one is absent. Never writes (OMN-19998).
+
+    Unlike :func:`resolve`, nothing is generated: a channel id cannot be invented, and an alert
+    that has no destination must stop the refresh instead of booting a runtime that drops it.
+    """
+    values: dict[str, str] = {}
+    absent: list[str] = []
+    for name in names:
+        held = await store.get_secret(name)
+        if held:
+            values[name] = held
+        else:
+            absent.append(name)
+    if absent:
+        raise RuntimeError(f"the lane store holds no value for: {', '.join(absent)}")
+    return values
 
 
 _AUDIT_CONTEXT = "stability-integration"
@@ -56,6 +83,7 @@ _STAGE_SCRIPT = "scripts/runtime_build/stage_workspace.sh"
 _RECREATE_SH = (
     'set -euo pipefail; set -a; source "$1/docker/runtime-policy.env"; '
     '[ -r "$2" ] && source "$2"; set +a; '
+    'for n in ${ONEX_LANE_SETTING_NAMES:-}; do v="ONEX_LANE_SETTING_$n"; export "$n=${!v}"; done; '
     'export ONEX_LANE_OVERLAY_DIR="$3" ONEX_LANE_DECLARATION_DIR="$4"; shift 4; '
     "export ONEX_DECLARED_HANDLER=handler_stability_integration_refresh "
     f"ONEX_BUILD_CONTEXT={_AUDIT_CONTEXT}; "
@@ -63,9 +91,14 @@ _RECREATE_SH = (
 )
 
 
-def _run(argv: Sequence[str], *, cwd: Path | None = None) -> str:
+def _run(
+    argv: Sequence[str],
+    *,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> str:
     done = subprocess.run(
-        list(argv), cwd=cwd, capture_output=True, text=True, check=False
+        list(argv), cwd=cwd, env=env, capture_output=True, text=True, check=False
     )
     if done.returncode != 0:
         tail = "\n".join((done.stdout + done.stderr).splitlines()[-12:])
@@ -100,12 +133,18 @@ class DockerStabilityIntegrationHost:
         health_timeout_seconds: float,
         lane_declaration_dir: Path,
         lane_overlay_dir: Path,
+        lane_settings: Callable[[], Mapping[str, str]],
+        base_env: Mapping[str, str],
     ) -> None:
         # The lane declaration's folders are injected, never guessed: the lane
         # compose files refuse a recreate that names neither.
         self._lane_declaration = lane_declaration_dir
         self._lane_overlays = lane_overlay_dir
         self._operator_env = operator_env_file
+        # Reads the lane's store-held settings (OMN-19998); injected by the composition root.
+        self._read_lane_settings = lane_settings
+        # The process environment the recreate script inherits; injected, never read here.
+        self._base_env = base_env
         self._health_timeout = health_timeout_seconds
         self._registry_root = registry_root
         self._infra = infra_checkout
@@ -126,6 +165,22 @@ class DockerStabilityIntegrationHost:
             check=False,
         )
         return done.stdout.strip() if done.returncode == 0 else ""
+
+    def merged_changes(self, repository: str, branch: str) -> tuple[str, ...]:
+        return tuple(
+            _run(
+                [
+                    "git",
+                    "-C",
+                    str(self._registry_root / repository),
+                    "log",
+                    "--merges",
+                    "--reverse",
+                    "--format=%s",
+                    f"origin/dev..origin/{branch}",
+                ]
+            ).splitlines()
+        )
 
     def cut_deploy_tags(
         self, heads: Sequence[tuple[str, str]]
@@ -237,20 +292,23 @@ class DockerStabilityIntegrationHost:
         return _run(["docker", "image", "inspect", "--format", "{{.Id}}", final_tag])
 
     def service_image_id(self, compose_project: str, service: str) -> str:
-        done = subprocess.run(
-            [
-                "docker",
-                "ps",
-                "-q",
-                "--filter",
-                f"label=com.docker.compose.project={compose_project}",
-                "--filter",
-                f"label=com.docker.compose.service={service}",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            done = subprocess.run(
+                [
+                    "docker",
+                    "ps",
+                    "-q",
+                    "--filter",
+                    f"label=com.docker.compose.project={compose_project}",
+                    "--filter",
+                    f"label=com.docker.compose.service={service}",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError:
+            return ""
         ids = done.stdout.split()
         if len(ids) != 1:
             return ""
@@ -259,6 +317,7 @@ class DockerStabilityIntegrationHost:
     def recreate(
         self, compose_project: str, services: Sequence[tuple[str, str]]
     ) -> None:
+        settings = self._read_lane_settings()
         previous = {
             service: _run(
                 [
@@ -273,7 +332,7 @@ class DockerStabilityIntegrationHost:
             for service, _ in services
         }
         try:
-            self._recreate_on(compose_project, services)
+            self._recreate_on(compose_project, services, settings)
         except RuntimeError:
             # A refused or failed recreate must not leave the lane's :latest tags
             # on the new image, or the next restart of a container would run it.
@@ -282,7 +341,10 @@ class DockerStabilityIntegrationHost:
             raise
 
     def _recreate_on(
-        self, compose_project: str, services: Sequence[tuple[str, str]]
+        self,
+        compose_project: str,
+        services: Sequence[tuple[str, str]],
+        settings: Mapping[str, str],
     ) -> None:
         for service, image_id in services:
             _run(["docker", "tag", image_id, f"{compose_project}-{service}:latest"])
@@ -305,6 +367,11 @@ class DockerStabilityIntegrationHost:
         )
         files = labels["com.docker.compose.project.config_files"].split(",")
         file_args = [arg for path in files for arg in ("-f", path)]
+        recreate_env = {
+            **self._base_env,
+            "ONEX_LANE_SETTING_NAMES": " ".join(sorted(settings)),
+            **{f"ONEX_LANE_SETTING_{k}": v for k, v in settings.items()},
+        }
         _run(
             [
                 "bash",
@@ -326,6 +393,7 @@ class DockerStabilityIntegrationHost:
                 *[service for service, _ in services],
             ],
             cwd=Path(labels["com.docker.compose.project.working_dir"]),
+            env=recreate_env,
         )
 
     def health_status(self, url: str) -> int:
@@ -383,6 +451,8 @@ class HandlerStabilityIntegrationRefresh:
             (svc, self._host.service_image_id(request.compose_project, svc))
             for svc in request.services
         )
+        if request.plan_only:
+            return self._plan(request, branch, heads, target)
         unreadable = [svc for svc, image in target if not image]
         if unreadable:
             return ModelStabilityIntegrationRefreshResult(
@@ -440,6 +510,43 @@ class HandlerStabilityIntegrationRefresh:
             built_image_digest=image_id,
             rollback_target=target,
             detail=f"/health not 200 within {request.health_window_seconds}s",
+        )
+
+    def _plan(
+        self,
+        request: ModelStabilityIntegrationRefreshRequest,
+        branch: str,
+        heads: tuple[tuple[str, str], ...],
+        target: tuple[tuple[str, str], ...],
+    ) -> ModelStabilityIntegrationRefreshResult:
+        """Name what a refresh would do; reads only, so a lane can prove the plan (OMN-26715)."""
+        unreadable = [svc for svc, image in target if not image]
+        steps = (
+            f"read {branch} of {', '.join(request.repositories)}",
+            f"record the image of {', '.join(request.services)} in compose project "
+            f"{request.compose_project} as the rollback target in {request.record_dir}",
+            "cut a deploy-<UTC stamp>-<sha12> tag on each head in the host's own clone, never pushed",
+            f"build the runtime image from the tags in the {_AUDIT_CONTEXT} audit context",
+            f"recreate {', '.join(request.services)} on it, keeping every volume",
+            f"read {request.health_url} until 200 within {request.health_window_seconds}s; "
+            "past it restore the recorded images",
+        )
+        return ModelStabilityIntegrationRefreshResult(
+            outcome="planned",
+            heads=heads,
+            merged_changes=tuple(
+                (repo, subject)
+                for repo, _ in heads
+                for subject in self._host.merged_changes(repo, branch)
+            ),
+            excluded_pull_requests=request.excluded_pull_requests,
+            rollback_target=target,
+            build_plan=steps,
+            detail=(
+                f"plan only, nothing changed; no rollback target readable for {', '.join(unreadable)}"
+                if unreadable
+                else "plan only, nothing changed"
+            ),
         )
 
     @staticmethod

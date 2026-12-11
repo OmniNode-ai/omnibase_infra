@@ -1,0 +1,95 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26620"
+title: "onex delegate speaks plainly: the answer and one summary line, plain failures, short help and private run files"
+summary: "The omnibase_infra part of the onex 0.0.3 work (OMN-26620 AC50, AC51 and Amendment 23 items 2, 8, 11 and 24). onex delegate prints the answer and one summary line, says each failure in one plain line without the provider's text or an internal code, keeps developer detail in the run's diagnostics.log and --verbose, shows short customer help with every developer option behind --help-all, and writes ~/.onex_state, its runs and captures private to the user. The --json receipt's capture log passes through the same secret redaction as stderr."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26620-delegate-plain
+    statement: "onex delegate prints the answer and one summary line, says every failure in plain words with the fix, shows short help, and keeps its run files private."
+    acceptance:
+      - id: AC50
+        statement: 'AC50: onex delegate prints the answer, then one line with the model, the time, the cost and the savings from the receipt; diagnostic entries go only to --verbose and the log; a spinner shows only on a terminal; Falsifier: tests/unit/cli/test_delegate_plain_output_omn26620.py::test_delegate_prints_answer_then_one_summary_line'
+      - id: AC51
+        statement: 'AC51: every customer-facing delegate error says what failed and the fix in plain words, and internal names appear only with --verbose; Falsifier: tests/unit/cli/test_delegate_plain_output_omn26620.py::test_delegate_errors_plain'
+      - id: AC114
+        statement: 'AC114: onex delegate says a refused key is refused with the command to replace it, a 429 is the provider limiting requests and a 5xx is the provider''s error, and never says "not set up" for a set-up computer; Falsifier: tests/unit/cli/test_a23_lane1_plain_failure_omn26620.py::test_the_advice_matches_what_happened'
+      - id: AC120
+        statement: 'AC120: ~/.onex_state is created 700 and run files 600 under umask 022, and a loose existing state root is made private; Falsifier: tests/unit/cli/test_a23_lane3_run_files_private_omn26620.py::test_a_fresh_state_root_and_its_run_files_are_private'
+      - id: AC123
+        statement: 'AC123: onex delegate --json writes the same single plain stderr line as human mode on failure, the detail stays in the JSON, and no credential reaches the JSON capture log; Falsifier: tests/unit/cli/test_a23_lane1_json_stderr_omn26620.py::test_a_failed_json_run_says_one_plain_line_on_stderr'
+      - id: AC136
+        statement: 'AC136: onex delegate --help is short customer help with examples, no ticket ids or internal names, and developer options behind --help-all; Falsifier: tests/unit/cli/test_a23_lane1_delegate_help_omn26620.py::test_the_help_has_no_ticket_id_and_no_internal_word'
+evidence_requirements:
+  - kind: tests
+    description: The OMN-26620 delegate tests pass.
+    command: uv run --frozen pytest tests/unit/cli/test_delegate_plain_output_omn26620.py tests/unit/cli/test_a23_lane1_plain_failure_omn26620.py tests/unit/cli/test_a23_f1_plain_failure_more_omn26620.py tests/unit/cli/test_a23_lane3_run_files_private_omn26620.py tests/unit/cli/test_a23_f2_loose_state_omn26620.py tests/unit/cli/test_a23_f14_captures_private_omn26620.py tests/unit/cli/test_a23_lane1_json_stderr_omn26620.py tests/unit/cli/test_a23_f10_json_stderr_quiet_omn26620.py tests/unit/cli/test_a23_lane1_delegate_help_omn26620.py tests/integration/cli/test_delegate_pre_publish_failure_sanitisation.py -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26620-ac50
+    description: 'AC50: the answer, then one summary line with model, time, cost and savings; the spinner only on a terminal.'
+    source: manual
+    binds_ac:
+      - AC50
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_plain_output_omn26620.py::test_delegate_prints_answer_then_one_summary_line tests/unit/cli/test_delegate_plain_output_omn26620.py::test_delegate_summary_shows_savings tests/unit/cli/test_delegate_plain_output_omn26620.py::test_summary_money_is_never_rounded_away tests/unit/cli/test_delegate_plain_output_omn26620.py::test_delegate_spinner_only_on_tty -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26620-ac51
+    description: 'AC51: customer-facing delegate errors are plain words with the fix; internal names only with --verbose.'
+    source: manual
+    binds_ac:
+      - AC51
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_plain_output_omn26620.py::test_delegate_errors_plain tests/unit/cli/test_a23_f1_plain_failure_more_omn26620.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26620-ac114
+    description: 'AC114: a refused key, a 429 and a 5xx each get their own plain line; a set-up computer is never told it is not set up; no provider text or key reaches the line.'
+    source: manual
+    binds_ac:
+      - AC114
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_a23_lane1_plain_failure_omn26620.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26620-ac120
+    description: 'AC120: the state root, runs, captures and artifacts are private to the user, including a root left loose by an older onex.'
+    source: manual
+    binds_ac:
+      - AC120
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_a23_lane3_run_files_private_omn26620.py tests/unit/cli/test_a23_f2_loose_state_omn26620.py tests/unit/cli/test_a23_f14_captures_private_omn26620.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26620-ac123
+    description: 'AC123: a failed --json run says one plain stderr line, the detail stays in the JSON, and a credential in captured output never reaches the JSON.'
+    source: manual
+    binds_ac:
+      - AC123
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_a23_lane1_json_stderr_omn26620.py tests/unit/cli/test_a23_f10_json_stderr_quiet_omn26620.py tests/integration/cli/test_delegate_pre_publish_failure_sanitisation.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26620-ac136
+    description: 'AC136: onex delegate --help is short customer help; --help-all needs no task-class contract and files no run.'
+    source: manual
+    binds_ac:
+      - AC136
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_a23_lane1_delegate_help_omn26620.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26620-delegate-help-probe
+    description: 'Deploy probe: the published onex 0.0.3 on PyPI, which installs the merged omnibase_infra, prints the new --task-type description in onex delegate --help-all and no internal word in onex delegate --help. It exits non-zero until onex 0.0.3 is published with this code. Scoped to the local Done gate with no criterion bound, because it reads the onex the customer installs, not the checkout.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: |-
+          curl -fsS https://pypi.org/pypi/omninode-onex/0.0.3/json >/dev/null && uv tool run --from 'omninode-onex==0.0.3' onex delegate --help-all | grep -qF 'onex picks one from the prompt' && ! uv tool run --from 'omninode-onex==0.0.3' onex delegate --help | grep -qiE 'tenant|rung|bifrost|OMN-[0-9]'
+        cwd: .

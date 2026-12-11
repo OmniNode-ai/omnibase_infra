@@ -73,3 +73,28 @@ dod_evidence:
       - check_type: command
         check_value: uv run pytest tests/scripts/test_stamp_node_inventory_by_file_omn19998.py -q -p no:randomly --no-cov -k "tag_referenced or no_built_service"
         cwd: .
+  - id: dod-omn24463-cut-lab-ref-selector
+    description: 'cut-lab-ref --execute exports EXPECTED_BUILD_SOURCE equal to BUILD_SOURCE, so the Dockerfile selector check no longer exits 64 for a branch or tag ref; the test replays the recorded mismatch line against a stub that applies the same check'
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: uv run pytest tests/scripts/test_cut_lab_ref.py -q -p no:randomly --no-cov -k "build_source"
+        cwd: .
+  - id: dod-omn24463-criteria-pins
+    description: 'AC1: the live criterion AC1 of OMN-24463 is declared in this contract verbatim and its accepted pin equals the hash of the live line; the cut-lab-ref script exports EXPECTED_BUILD_SOURCE; AC2 to AC5 of the ticket are delivered in omnimarket and by operators, not by this change, and are not transcribed here'
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: command
+        check_value: uv run pytest tests/ci/test_omn24463_criteria_pins.py -q -p no:randomly --no-cov
+        cwd: .
+context:
+  accepted_ac_bindings:
+    dod-omn24463-criteria-pins:
+      - label: AC1
+        criterion_hash: eca7b9000a8063fdf12923e90aafbf2349fd82de291bb60d301bc0ab32375072
+        proposed_by: lane=q-land6474-1921c
+        accepted_by: lane=q-land6474-1921c
+        accepted_at: '2026-12-04T19:40:00Z'

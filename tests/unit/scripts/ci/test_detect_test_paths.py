@@ -340,9 +340,10 @@ def test_no_matching_non_doc_files_falls_back_to_unit_root() -> None:
     # or docs mapping) has no test mapping → conservative fallback.
     # NOTE (OMN-15245): this used to be probed with a scripts/*.sh path, which
     # is no longer unclassified — scripts/ now maps to the tests that actually
-    # exercise it. Probed here with a docker catalog manifest instead.
+    # exercise it. Probed here with a config file instead (OMN-26884: every docker/ path now
+    # maps to its reader roots, so docker/ is no longer unclassified).
     selection = compute_selection(
-        changed_files=["docker/catalog/services/some_new_service.yaml"],
+        changed_files=["config/some_new_service.yaml"],
         adjacency_path=ADJ,
         ref_name="pr-branch",
     )
@@ -424,7 +425,7 @@ def test_docs_plus_unclassified_code_change_falls_back_not_exempt() -> None:
     selection = compute_selection(
         changed_files=[
             "docs/runbooks/foo.md",
-            "docker/catalog/services/some_new_service.yaml",
+            "config/some_new_service.yaml",
         ],
         adjacency_path=ADJ,
         ref_name="pr-branch",
@@ -777,7 +778,13 @@ def test_compose_recipe_alone_still_selects_the_unit_tree() -> None:
         adjacency_path=ADJ,
         ref_name="pr-branch",
     )
-    assert selection.selected_paths == ["tests/unit/"]
+    # OMN-26884: the recipe keeps tests/unit/ and also gains the docker/ readers.
+    assert selection.selected_paths == [
+        "tests/ci/",
+        "tests/unit/",
+        "tests/unit/docker/",
+        "tests/unit/infra/",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -820,6 +827,53 @@ def test_is_compose_recipe_matches_only_compose_yaml_under_docker(
     path: str, expected: bool
 ) -> None:
     assert _is_compose_recipe(path) is expected
+
+
+DOCKER_TREE_READER_ROOTS = ["tests/ci/", "tests/unit/docker/", "tests/unit/infra/"]
+
+
+@pytest.mark.parametrize(
+    "docker_path",
+    [
+        "docker/Dockerfile.runtime",
+        "docker/entrypoint-runtime.sh",
+        "docker/foo.yml",
+        "docker/migrations/forward/001_example.sql",
+    ],
+)
+def test_any_docker_tree_path_alone_selects_its_reader_roots(
+    docker_path: str,
+) -> None:
+    # OMN-26884: a lone docker/Dockerfile.runtime change selected nothing that
+    # reads it at the PR head and was ejected by the merge-group full suite.
+    # Every path under docker/ selects the three roots whose tests read it.
+    selection = compute_selection(
+        changed_files=[docker_path], adjacency_path=ADJ, ref_name="pr-branch"
+    )
+    assert selection.is_full_suite is False
+    for root in DOCKER_TREE_READER_ROOTS:
+        assert root in selection.selected_paths
+
+
+def test_docker_tree_path_is_additive_beside_another_mapping() -> None:
+    selection = compute_selection(
+        changed_files=["docker/Dockerfile.runtime", "scripts/ci/detect_test_paths.py"],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+    )
+    for root in DOCKER_TREE_READER_ROOTS:
+        assert root in selection.selected_paths
+    assert "scripts/ci/tests/" in selection.selected_paths
+
+
+def test_path_outside_docker_tree_does_not_select_docker_unit_roots() -> None:
+    selection = compute_selection(
+        changed_files=["dockerfile-notes.md", "tests/ci/test_bifrost_lane_overlay.py"],
+        adjacency_path=ADJ,
+        ref_name="pr-branch",
+    )
+    assert "tests/unit/docker/" not in selection.selected_paths
+    assert "tests/unit/infra/" not in selection.selected_paths
 
 
 @pytest.mark.parametrize("other_path", ["docker/foo.yml", "compose.yml"])

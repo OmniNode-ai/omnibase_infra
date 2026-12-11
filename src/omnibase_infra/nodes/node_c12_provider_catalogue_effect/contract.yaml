@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_c12_provider_catalogue_effect
+contract_name: node_c12_provider_catalogue_effect
+node_name: node_c12_provider_catalogue_effect
+node_type: EFFECT_GENERIC
+descriptor:
+  node_archetype: effect
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: "OMN-26963: run the C12 provider-catalogue probe on the lab on a schedule and publish its verdict on the bus."
+input_model:
+  name: ModelC12ProviderCatalogueRequest
+  module: omnibase_infra.models.model_c12_provider_catalogue_request
+  description: "The probe's own arguments: a replay file, or the deployed container to read."
+output_model:
+  name: ModelC12ProviderCatalogueResult
+  module: omnibase_infra.models.model_c12_provider_catalogue_result
+  description: "Verdict pass, fail or could_not_run with the probe record; only pass is success."
+event_bus:
+  subscribe_topics: ["onex.cmd.platform.c12-provider-catalogue-check.v1"]
+  publish_topics: ["onex.evt.platform.c12-provider-catalogue-checked.v1"]
+terminal_event: "onex.evt.platform.c12-provider-catalogue-checked.v1"
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: c12_provider_catalogue.check
+      handler:
+        name: HandlerC12ProviderCatalogue
+        module: omnibase_infra.handlers.handler_c12_provider_catalogue
+      event_model:
+        name: ModelC12ProviderCatalogueRequest
+        module: omnibase_infra.models.model_c12_provider_catalogue_request
+      output_events: [ModelC12ProviderCatalogueResult]
+capabilities:
+  - name: c12_provider_catalogue.check
+    description: "Red when the deployed provider catalogue differs from the handler-backed set, carries a house entry, or the intake accepts or refuses a provider wrongly."
+metadata:
+  ticket: OMN-26963
+  author: OmniNode Team
+  description: "Message-service form of the chain-canary C12 workflow; reuses scripts/ci/c12_provider_catalogue_probe.py."
+  tags: [effect, ci, delegation]

@@ -40,22 +40,32 @@
 #
 # CREDENTIALS. This file carries no secret value and no principal name.
 # KAFKA_SASL_USERNAME, KAFKA_SASL_PASSWORD, GITHUB_TOKEN and GH_TOKEN come from the
-# env file the host holds (`--env-file ~/.omnibase/standby-scm.env`, mode 600). The
-# broker principal is the standby member principal the lab broker ACL declaration
-# grants 14 rows: the two command topics READ, the three terminal topics WRITE and
-# the two group prefixes READ.
+# settings store at bring-up (OMN-24239, operator rulings 2026-12-08: no host env
+# file; a host keeps only the store address and its machine identity). The store
+# reader signs in with the host's bootstrap identity file and exports the standby
+# host's own keys, DEV_MEMBER_<HOST>_KAFKA_SASL_USERNAME, _KAFKA_SASL_PASSWORD and
+# _GH_TOKEN from /shared/env, under the names below; compose interpolates them from
+# the process. The broker principal is the standby member principal the lab broker
+# ACL declaration grants 14 rows: the two command topics READ, the three terminal
+# topics WRITE and the two group prefixes READ.
 #
-# BRING-UP (the standby host; every variable named here is required, none has a
-# host default):
+# BRING-UP (the standby host, from an omnibase_infra checkout; every variable named
+# here is required, none has a host default; H is the host's store key infix, H053):
 #
+#   eval "$(python3 src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py \
+#     --folder /shared/env --timeout-seconds 10 ~/.omnibase/.env KAFKA_SASL_USERNAME=DEV_MEMBER_${H}_KAFKA_SASL_USERNAME \
+#     KAFKA_SASL_PASSWORD=DEV_MEMBER_${H}_KAFKA_SASL_PASSWORD \
+#     GITHUB_TOKEN=DEV_MEMBER_${H}_GH_TOKEN GH_TOKEN=DEV_MEMBER_${H}_GH_TOKEN)" &&
 #   DEV_MEMBER_RUNTIME_IMAGE=<the image `docker inspect omninode-runtime` names on the dev host> \
 #   KAFKA_BOOTSTRAP_SERVERS=<the dev broker external listener, host:port> \
 #   DEV_MEMBER_KAFKA_BROKER_ALLOWLIST=<that listener's host:> \
 #   ONEX_RUNTIME_LANE=<the lane the dev runtime declares> \
 #   DEV_MEMBER_CONTRACTS_DIR=<infra checkout>/contracts \
 #   docker compose -p dev-member --env-file docker/runtime-policy.env \
-#     --env-file ~/.omnibase/standby-scm.env \
 #     -f docker/docker-compose.dev-member.yml up -d
+#
+# The reader prints nothing and exits 1 when any key is missing, so the eval never
+# half-applies and compose refuses the unset name, naming it.
 #
 # Read the membership with the dev bus reader: each of the two groups lists a
 # member whose client id carries this container's hostname.
@@ -85,10 +95,10 @@ services:
       KAFKA_BROKER_ALLOWLIST: ${DEV_MEMBER_KAFKA_BROKER_ALLOWLIST:?set DEV_MEMBER_KAFKA_BROKER_ALLOWLIST to the listener host prefix}
       KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
       KAFKA_SASL_MECHANISM: SCRAM-SHA-256
-      KAFKA_SASL_USERNAME: ${KAFKA_SASL_USERNAME:?KAFKA_SASL_USERNAME comes from the standby env file}
-      KAFKA_SASL_PASSWORD: ${KAFKA_SASL_PASSWORD:?KAFKA_SASL_PASSWORD comes from the standby env file}
-      GITHUB_TOKEN: ${GITHUB_TOKEN:?GITHUB_TOKEN comes from the standby env file}
-      GH_TOKEN: ${GH_TOKEN:?GH_TOKEN comes from the standby env file}
+      KAFKA_SASL_USERNAME: ${KAFKA_SASL_USERNAME:?KAFKA_SASL_USERNAME comes from the settings store (see CREDENTIALS)}
+      KAFKA_SASL_PASSWORD: ${KAFKA_SASL_PASSWORD:?KAFKA_SASL_PASSWORD comes from the settings store (see CREDENTIALS)}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:?GITHUB_TOKEN comes from the settings store (see CREDENTIALS)}
+      GH_TOKEN: ${GH_TOKEN:?GH_TOKEN comes from the settings store (see CREDENTIALS)}
       KAFKA_MAX_POLL_INTERVAL_MS: "1800000"
       ONEX_ACTIVE_RUNTIME_PACKAGES: ${ONEX_ACTIVE_RUNTIME_PACKAGES:?runtime policy contract must set ONEX_ACTIVE_RUNTIME_PACKAGES}
       ONEX_CONTRACTS_DIR: /app/contracts

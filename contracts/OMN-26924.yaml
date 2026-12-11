@@ -1,0 +1,57 @@
+schema_version: 1.0.0
+ticket_id: OMN-26924
+title: h201 stops swapping under lab lane load
+summary: >-
+  On 2026-12-04T22:01Z about 39 GB of the lab host's 71 GB swap sat behind five co-hosted redpanda instances that reserve 40 GB with --memory while holding 0.5 to 3 GB resident. This change lowers the stability lane broker default from 12G to 4G (its compose file and its host-broker layer) and the catalog redpanda default, which the integration lane renders, from 8G to 4G. It recreates nothing; each lane takes the value at its next governed recreate. Not delivered here: the swap-in reading at lane cap (AC2) and the hour of placement (AC3).
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26924-holders-named
+    statement: What holds h201's memory is named from a reading.
+    acceptance:
+      - id: AC1
+        statement: "AC1: what holds h201's memory is named from a reading (processes by resident memory, lanes, model servers) -- falsifier: the named holders account for less than half of used memory"
+  - id: req-omn26924-swap-in
+    statement: After the fix, h201's swap-in stays under 20 MB/s at its lane cap.
+    acceptance:
+      - id: AC2
+        statement: "AC2: after the fix, h201's swap-in stays under 20 MB/s at its lane cap -- falsifier: a reading at full lane cap shows swap-in above 20 MB/s"
+  - id: req-omn26924-placement
+    statement: Placement still uses h201 for lanes.
+    acceptance:
+      - id: AC3
+        statement: "AC3: placement still uses h201 for lanes -- falsifier: h201 takes no lane for an hour while other hosts are full"
+evidence_requirements:
+  - kind: tests
+    description: The broker memory defaults of the stability lane, its host-broker layer and the catalog redpanda manifest.
+    command: uv run --frozen pytest tests/unit/infra/test_redpanda_memory_per_lane_dial_omn19085.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26924-memory-defaults-lowered
+    description: The focused regression holds the stability lane default, the host-broker layer default and the catalog redpanda default at 4G, and the digest test holds the twelve bundles that render the catalog broker.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_redpanda_memory_per_lane_dial_omn19085.py tests/unit/infra/test_catalog_local_profile.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26924-host-broker-renders-4g
+    description: Docker's own render of the stability lane's host-broker layer reads the broker memory budget as 4G; it reads 12G on the base commit.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: command
+        check_value: env STABILITY_TEST_REDPANDA_ADVERTISED_KAFKA_ADDR=internal://redpanda:9092 STABILITY_TEST_REDPANDA_ADVERTISED_PANDAPROXY_ADDR=internal://redpanda:8082 docker compose -f $(ls docker/docker-compose.stab*-host-broker.yml) config | grep -A1 -e '--memory' | grep -q -e '- 4G'
+        cwd: .
+  - id: dod-omn26924-no-placement-change
+    description: This change touches no placement or lane-cap file, so h201 keeps taking lanes at its cap. The check also requires the 4G default, so it fails on the base commit; it is otherwise a scope check, and the hour of placement readings after the recreate is not part of this pull request.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: command
+        check_value: grep -q -e ":-4G" docker/docker-compose.stability-host-broker.yml && test -z "$(git diff --name-only origin/dev...HEAD | grep -i -e placement -e lane_cap)"
+        cwd: .

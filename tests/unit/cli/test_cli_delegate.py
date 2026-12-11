@@ -1598,7 +1598,9 @@ class TestBusHelpTextTellsTheTruth:
 
     @staticmethod
     def _help_text() -> str:
-        result = CliRunner().invoke(delegate_command, ["--help"])
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): the transport and
+        # locus notes moved behind --help-all.
+        result = CliRunner().invoke(delegate_command, ["--help-all"])
         assert result.exit_code == 0, result.output
         return result.output
 
@@ -2543,6 +2545,9 @@ class TestUnresolvableTerminalFailsLoudly:
             [
                 "List the first five prime numbers",
                 "--json",
+                # Amended 2026-12-06 (OMN-26620 Amendment 23, item 11): a failed
+                # --json run says one plain line; --verbose shows the refusal.
+                "--verbose",
                 "--state-root",
                 str(tmp_path / "state"),
                 "--emit-socket",

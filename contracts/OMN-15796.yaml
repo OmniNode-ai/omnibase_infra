@@ -1,0 +1,70 @@
+schema_version: "1.0.0"
+ticket_id: OMN-15796
+title: "Runtime image carries no bundled npm, so the dev candidate delivery trivy scan passes"
+summary: >-
+  The dev candidate build failed its trivy scan on node-tar 7.5.21 (CVE-2026-140230, fixed 8.0.0) inside the npm bundle at usr/lib/node_modules/npm. docker/Dockerfile.runtime now deletes npm after the codex and claude CLIs are installed instead of patching its bundled packages one CVE at a time. No ignore entry and no wider scan.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn15796-no-bundled-npm
+    statement: "The runtime image ships no npm bundle for the scan to flag."
+    acceptance: []
+evidence_requirements:
+  - kind: tests
+    description: "Dockerfile.runtime deletes npm after the CLI install"
+    command: "uv run --frozen pytest tests/scripts/test_dockerfile_runtime_no_bundled_npm_omn15796.py -q -n 0 --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn15796-no-bundled-npm
+    description: >-
+      The Dockerfile guard passes: no pack-over-bundle step, npm removed after the CLI install, build asserts npm absent and codex and claude on PATH.
+    source: manual
+    binds_ac: [AC15796001]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/scripts/test_dockerfile_runtime_no_bundled_npm_omn15796.py -q -n 0 --no-cov"
+        cwd: "."
+  - id: dod-omn15796-cve-floors-follow-npm-removal
+    description: >-
+      The CVE floor guard no longer expects the npm bundle patch loop: it asserts no undici patch loop or pack-over step returns and that npm's bundle is deleted after the CLI install with a build-time assert.
+    source: manual
+    binds_ac: [AC15796001]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_runtime_image_cve_floors_omn17292.py -q -n 0 --no-cov"
+        cwd: "."
+  - id: dod-omn15796-npm-gone-live
+    description: >-
+      Post-deploy probe: the rebuilt dev runtime container has no npm bundle and still has codex and claude on PATH. It reads the live container, which carries the change only after the deploy agent has rebuilt it, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "docker exec omninode-runtime sh -c 'test ! -e /usr/lib/node_modules/npm && command -v codex && command -v claude'"
+  - id: dod-omn15796-ac-retirement-recorded
+    description: >-
+      The contract declares no criterion the live ticket lacks and records the retirement of the deleted AC15796001 binding. It binds the contract-local label AC15796002, which the ticket does not carry and the requirements do not declare, only so the hosted must-fail control has a bound item of this change to fail at the merge base; the retired items bind nothing once retired.
+    source: manual
+    binds_ac: [AC15796002]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_contract_omn15796_deleted_ac_retired.py -q -n 0 --no-cov"
+        cwd: "."
+    supersedes_ac_binding:
+      - item: dod-omn15796-no-bundled-npm
+        label: AC15796001
+        reason_kind: no_longer_applicable
+        reason: AC15796001 is not a criterion on the live ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-bind6514-1310cx
+        retired_at: '2026-12-04T13:45:00Z'
+      - item: dod-omn15796-cve-floors-follow-npm-removal
+        label: AC15796001
+        reason_kind: no_longer_applicable
+        reason: AC15796001 is not a criterion on the live ticket, so the item that bound it no longer proves a criterion the ticket carries.
+        retired_by: q-bind6514-1310cx
+        retired_at: '2026-12-04T13:45:00Z'

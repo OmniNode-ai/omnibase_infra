@@ -115,7 +115,16 @@ env:
 jobs:
   resolve-lane:
     name: Resolve the lab lane (chain of responders)
-    runs-on: ${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}
+    # OMN-26940: moved to the private repository, where the same probe runs on the lab pool; this copy never runs.
+    if: ${{ false }}
+    # OMN-26940: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     # OMN-19811: 5 -> 45. The added 40 minutes is the deploy_wait_seconds
     # default of 2400 s (the chain canary's budget), spent only while the deploy
     # agent reports a deploy around the lane. config/lab_probe_windows.yaml
@@ -157,10 +166,19 @@ jobs:
 
   c28-consumer-flow:
     name: C28 consumer flow (stability lane)
+    # OMN-26940: moved to the private repository, where the same probe runs on the lab pool; this copy never runs.
+    if: ${{ false }}
     needs: resolve-lane
     # The runner beside the resolved lane's docker daemon, as that lane's
     # overlay entry declares it. Data, never a literal here.
-    runs-on: ${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}
+    # OMN-26940: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(needs.resolve-lane.outputs.docker_runs_on)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     timeout-minutes: 30
 
     steps:

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """OMN-19998: no acceptance criterion is declared under a label the contract retired.
 
-``contracts/OMN-19998.yaml`` declared AC4 to AC48 that the live ticket never carried, so
+``contracts/OMN-19998.yaml`` declared AC4 to AC48, AC49 to AC58, AC60 and AC61 that the live ticket never carried, so
 ``node_dod_criteria_check_effect`` held every pull request citing the ticket with
 CRITERIA_DRIFT. The contract retires those labels through typed ``supersedes_ac_binding``
 entries and keeps their checks running under one carrier item. This pins that state: a retired
@@ -21,23 +21,7 @@ import yaml
 pytestmark = pytest.mark.unit
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "OMN-19998.yaml"
-KEPT = {
-    "AC1",
-    "AC2",
-    "AC3",
-    "AC49",
-    "AC50",
-    "AC51",
-    "AC52",
-    "AC53",
-    "AC54",
-    "AC55",
-    "AC56",
-    "AC57",
-    "AC58",
-    "AC60",
-    "AC61",
-}
+KEPT = {"AC1", "AC2", "AC3", "AC1999804"}
 RETIRED = {
     "AC4",
     "AC5",
@@ -81,6 +65,18 @@ RETIRED = {
     "AC46",
     "AC47",
     "AC48",
+    "AC49",
+    "AC50",
+    "AC51",
+    "AC52",
+    "AC53",
+    "AC54",
+    "AC55",
+    "AC56",
+    "AC57",
+    "AC58",
+    "AC60",
+    "AC61",
 }
 
 
@@ -101,7 +97,7 @@ def declared_labels(contract: dict[str, Any]) -> set[str]:
     }
 
 
-def test_the_contract_retires_the_contract_only_labels_and_still_declares_ac1_to_ac3_and_ac49_to_ac56() -> (
+def test_the_contract_retires_the_contract_only_labels_and_still_declares_only_the_live_labels() -> (
     None
 ):
     contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
@@ -122,7 +118,41 @@ def test_every_retired_label_names_the_item_that_bound_it() -> None:
 
 def test_control_a_contract_declaring_a_retired_label_is_caught() -> None:
     contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
-    contract["requirements"][0]["acceptance"].append(
+    carrier = next(r for r in contract["requirements"] if r.get("acceptance"))
+    carrier["acceptance"].append(
         {"id": "AC4", "statement": "AC4: back again -- falsifier: none"}
     )
     assert declared_labels(contract) & retired_labels(contract) == {"AC4"}
+
+
+OWN_BOUND_ITEMS = {
+    "dod-omn19998-store-follows-main": "AC1999803",
+    "dod-omn19998-store-follows-main-probe": "AC1999803",
+}
+
+
+def retired_pairs(contract: dict[str, Any]) -> set[tuple[str, str]]:
+    return {
+        (str(entry["item"]), str(entry["label"]))
+        for item in contract.get("dod_evidence", [])
+        for entry in item.get("supersedes_ac_binding", [])
+    }
+
+
+def test_an_item_a_pull_request_binds_keeps_its_binding() -> None:
+    """A retired binding leaves the check with an empty ``binds_ac``, so the must-fail
+    control at the merge base finds no bound check of the pull request's own and refuses
+    it as carried unchanged. The two items that prove the overlay store refresh stay bound."""
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    items = {item["id"]: item for item in contract["dod_evidence"]}
+    for item_id, label in OWN_BOUND_ITEMS.items():
+        assert label in items[item_id]["binds_ac"], item_id
+        assert (item_id, label) not in retired_pairs(contract), (item_id, label)
+
+
+def test_control_a_retired_own_binding_is_caught() -> None:
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    contract["dod_evidence"][0].setdefault("supersedes_ac_binding", []).append(
+        {"item": "dod-omn19998-store-follows-main", "label": "AC1999803"}
+    )
+    assert ("dod-omn19998-store-follows-main", "AC1999803") in retired_pairs(contract)

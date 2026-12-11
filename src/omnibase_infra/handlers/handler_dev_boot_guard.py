@@ -354,24 +354,32 @@ def _without_agent_broker_declaration(
     ]
 
 
-def _prove_work_ledger_answers(execution: ModuleType) -> None:
+def _prove_work_ledger_answers(execution: ModuleType) -> float:
     """After a dev runtime recreate verified, prove one ledger read answers (OMN-25942).
 
     The command line and the bound are ``post_roll_proof`` in
     ``work_ledger_query_client.contract.yaml`` of the checkout the agent runs from;
     this module types neither. The read runs from the agent's own lab host and must
-    exit 0 inside the bound with one JSON object. Anything else fails the roll, which
-    ``protect`` turns into the previous image's restore.
+    exit 0 inside the bound with one JSON object. A read that times out is asked again,
+    up to the declared ``attempts``; the roll fails when every attempt times out, and at
+    once on any other failure. Returns the seconds the answering attempt took.
+    ``protect`` turns a failure into the previous image's restore.
     """
     contract = Path(execution.REPO_DIR) / WORK_LEDGER_CONTRACT
     declared = yaml.safe_load(contract.read_text(encoding="utf-8"))["post_roll_proof"]
-    argv, bound = declared["argv"], declared["timeout_s"]
+    argv, bound, attempts = (
+        declared["argv"],
+        declared["timeout_s"],
+        declared["attempts"],
+    )
     if not (
         isinstance(argv, list)
         and argv
         and all(isinstance(part, str) for part in argv)
         and isinstance(bound, int)
         and bound > 0
+        and isinstance(attempts, int)
+        and attempts > 0
     ):
         raise DevBootFailedError("work ledger proof declaration is malformed")
     command = [
@@ -380,17 +388,30 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
         "--timeout",
         str(bound),
     ]
-    try:
-        done = execution._run(
-            _without_agent_broker_declaration(command, execution.WORKSPACE_ROOT),
-            timeout=bound,
-        )
-    except execution.subprocess.TimeoutExpired as exc:
-        raise DevBootFailedError(f"work ledger: no answer within {bound}s") from exc
-    except OSError as exc:
-        raise DevBootFailedError(
-            f"work ledger: {argv[0]} could not start: {_safe(str(exc))}"
-        ) from exc
+    for attempt in range(1, attempts + 1):
+        started = time.monotonic()
+        try:
+            done = execution._run(
+                _without_agent_broker_declaration(command, execution.WORKSPACE_ROOT),
+                timeout=bound,
+            )
+            break
+        except execution.subprocess.TimeoutExpired as exc:
+            logger.warning(
+                "work ledger proof attempt %d of %d: no answer within %ds",
+                attempt,
+                attempts,
+                bound,
+            )
+            if attempt == attempts:
+                raise DevBootFailedError(
+                    f"work ledger: no answer within {bound}s on each of {attempts} attempts"
+                ) from exc
+        except OSError as exc:
+            raise DevBootFailedError(
+                f"work ledger: {argv[0]} could not start: {_safe(str(exc))}"
+            ) from exc
+    answered_s = time.monotonic() - started
     if done.returncode != 0:
         raise DevBootFailedError(
             f"work ledger: {argv[0]} exited {done.returncode}: "
@@ -402,6 +423,13 @@ def _prove_work_ledger_answers(execution: ModuleType) -> None:
         answer = None
     if not isinstance(answer, dict):
         raise DevBootFailedError("work ledger: the answer is not one JSON object")
+    logger.info(
+        "work ledger proof answered in %.1fs on attempt %d of %d",
+        answered_s,
+        attempt,
+        attempts,
+    )
+    return answered_s
 
 
 def _safe(text: str) -> str:
@@ -1774,6 +1802,38 @@ _APPEND_STATUS_SCRIPT: Final = (
 )
 
 
+# The append command prints its binding tick on stderr before it answers; the answer is the
+# receipt on stdout and the exit code (OMN-27233).
+_BINDING_TICK_PREFIX: Final = "bus-binding "
+
+
+def _append_refusal_reading(done: subprocess.CompletedProcess[str]) -> str:
+    """The exit code, the receipt's status and message, and the last stderr line that is no tick.
+
+    The last stderr line of a healthy binding is its tick (``bus-binding lane=dev ...
+    state=healthy pending_outbox=0``); logging only that line read a lost answer (exit 75) and
+    a ledger refusal (exit 65) as a bus fault for as long as the row stayed pending.
+    """
+    parts = [f"exit {done.returncode}"]
+    lines = done.stdout.strip().splitlines()
+    try:
+        receipt = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        receipt = None
+    if isinstance(receipt, dict):
+        parts.append(f"status={receipt.get('status')}")
+        if receipt.get("message"):
+            parts.append(f"message={receipt['message']}")
+    cause = [
+        line
+        for line in done.stderr.strip().splitlines()
+        if not line.startswith(_BINDING_TICK_PREFIX)
+    ][-1:]
+    if cause:
+        parts.append(f"stderr={cause[0]}")
+    return _safe(" ".join(parts)).removeprefix("RuntimeError: ")
+
+
 def _append_status_over_bus(
     execution: ModuleType, row: str, *, lane: str, request_id: str
 ) -> bool:
@@ -1803,10 +1863,9 @@ def _append_status_over_bus(
         logger.warning("Dev boot STATUS delivery still pending: append command failed")
         return False
     if done.returncode != 0:
-        answer = done.stderr.strip().splitlines()[-1:]
         logger.warning(
             "Dev boot STATUS delivery still pending: append command refused: %s",
-            _safe(answer[0]) if answer else f"exit {done.returncode}, no stderr",
+            _append_refusal_reading(done),
         )
         return False
     try:
@@ -1919,8 +1978,16 @@ def deliver_reports(
         # row stamped more than a day behind its own clock, so a retried row carrying the
         # incident's stamp could never land once the incident was a day old (OMN-26316). The
         # incident's own time rides in the evidence cell.
+        # The stamp is chosen once and kept in the incident file: the request id is stable, a
+        # send whose answer was lost has already put its row in the ledger, and a retry with a
+        # later stamp is another row under that id, which the ledger refuses for good (OMN-27233).
+        row_stamp = incident.get("ledger_stamp")
+        if not isinstance(row_stamp, str) or not row_stamp:
+            row_stamp = stamp
+            incident["ledger_stamp"] = row_stamp
+            execution._atomic_write_private_json(path, incident)
         status_row = (
-            f"{stamp} | STATUS | lane=deploy-agent-{incident['project']} "
+            f"{row_stamp} | STATUS | lane=deploy-agent-{incident['project']} "
             f"| actor=script:deploy-agent | model=none | req={request_id} "
             f"| incident_at={incident['at']} {evidence}"
         )

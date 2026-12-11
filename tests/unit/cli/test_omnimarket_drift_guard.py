@@ -1403,3 +1403,83 @@ def test_walk_2026_11_02_fixture_carries_the_recorded_refusal() -> None:
     # tested against, so the guard and the guide cannot drift apart.
     assert "floor marker names is accepted" in recorded["rule"]
     assert "refused with the repair command" in recorded["rule"]
+
+
+# ---------------------------------------------------------------------------
+# installed_omnimarket_commit: editable / directory installs (OMN-25856)
+# ---------------------------------------------------------------------------
+
+
+def _uv_sync_throwaway_project(tmp_path: Path) -> tuple[Path, str]:
+    """Create a git project named omnimarket, ``uv sync`` it editable, return
+    (venv python, the project's HEAD sha)."""
+    project = tmp_path / "omnimarket"
+    (project / "src" / "omnimarket").mkdir(parents=True)
+    (project / "src" / "omnimarket" / "__init__.py").write_text("", encoding="utf-8")
+    (project / "pyproject.toml").write_text(
+        "[project]\n"
+        'name = "omnimarket"\n'
+        'version = "0.0.1"\n'
+        'requires-python = ">=3.12"\n'
+        "[build-system]\n"
+        'requires = ["hatchling"]\n'
+        'build-backend = "hatchling.build"\n'
+        "[tool.hatch.build.targets.wheel]\n"
+        'packages = ["src/omnimarket"]\n',
+        encoding="utf-8",
+    )
+    head = _make_git_repo(project)
+    # The hosted verifier runs the check with VIRTUAL_ENV / UV_PROJECT_ENVIRONMENT
+    # naming its own venv; uv sync would then install into that venv and leave
+    # the throwaway project without a .venv. Pin the target to the project.
+    env = _scrubbed_git_env()
+    env.pop("VIRTUAL_ENV", None)
+    env["UV_PROJECT_ENVIRONMENT"] = str(project / ".venv")
+    subprocess.run(
+        ["uv", "sync", "--quiet"],
+        cwd=project,
+        check=True,
+        env=env,
+        timeout=240,
+    )
+    return project / ".venv" / "bin" / "python", head
+
+
+def test_installed_commit_resolves_work_tree_head_for_real_editable_install(
+    tmp_path: Path,
+) -> None:
+    python, head = _uv_sync_throwaway_project(tmp_path)
+    probe = subprocess.run(
+        [
+            str(python),
+            "-c",
+            "import json;from importlib.metadata import distribution;"
+            "print(distribution('omnimarket').read_text('direct_url.json'))",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    direct_url = json.loads(probe.stdout)
+    assert "vcs_info" not in direct_url  # the shape the closer's venv has
+    fake_dist = MagicMock()
+    fake_dist.read_text.return_value = probe.stdout
+    with patch(
+        "omnibase_infra.cli.omnimarket_drift_guard.distribution",
+        return_value=fake_dist,
+    ):
+        assert installed_omnimarket_commit() == head
+
+
+def test_installed_commit_none_for_file_url_outside_git_tree(tmp_path: Path) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    fake_dist = MagicMock()
+    fake_dist.read_text.return_value = json.dumps(
+        {"url": plain.as_uri(), "dir_info": {"editable": True}}
+    )
+    with patch(
+        "omnibase_infra.cli.omnimarket_drift_guard.distribution",
+        return_value=fake_dist,
+    ):
+        assert installed_omnimarket_commit() is None

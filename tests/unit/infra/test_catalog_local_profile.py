@@ -1364,21 +1364,21 @@ def test_local_sasl_one_shot_fails_when_the_superuser_password_is_wrong_sasl(
 
 _OTHER_BUNDLE_DIGESTS = {
     "auth": "1bf4de388a77a7d94e7a44cf785c7caba8a051c8aaf5501cc0b082cb5a25d28d",
-    "canary": "5ab631eca245b2bdee989982d8e2e7b562e2632c149aadd7297a77dfdbdac76b",
-    "core": "6aadec4f0303690e429c3dbe6b4b72fec42b6ee4624d1b84f6941e6f8e09eb55",
-    "fault-injection": "e207c0042c3993eb0bbac7f1d20a528900e5b376513c9662b9b2222356d405aa",
+    "canary": "82737b408bc795e8bb1d6c2047c0869d9a9999b96a8a9820192bae86f82e4f16",
+    "core": "c0ea89ec65ef332fa1e1eedd54f8f141db4be60c9c4243e87a6e54fb4ebc4e25",
+    "fault-injection": "8c498ba7ba7a5402fa008cc6bb07a300423a134558e0db86df66a57332990c5e",
     "memgraph": "d55629512c84083550a018a068c3e394f352e06414192eff5a4f9f0967bd8bc3",
     "observability": "78d05c2b98b885da7867967c2189cc412cb2f1d408ac665a27170ec65fb1d936",
-    "omnidash": "c8ec69a7177b270479e795459ad901c7608bfe5dafee676d83706f0c4ad267ba",
-    "omnimarket-projections": "f6552c3c6c749ebda95be31d260d10b37eab5fb0ef3e4b34862ba0f065dcfbe0",
+    "omnidash": "39fb4ad8b4db1be65a7bb35825f7dc92a2ce82112db9372d416201dcc48df801",
+    "omnimarket-projections": "1e90c24658712fb8fe2045cc68f7a2678e5d1a332d99f95b35b0eb7c93e10151",
     "omnimemory": "deff725fc3a399734a9052e09823d6f7e2b1c65e4935dd2b9e16d9b275294671",
-    "runtime": "6f257e986be6f37064977a6f8ab6c06449e6554bd42f9e53f7e440676117c802",
-    "runtime-core": "1ef5c1ca6a65e6f99e5e48dcc6a96a16c2f5e3bd44f5436a81bfddb1bf1e6092",
-    "runtime-infrastructure": "a329e4391a610eeb2e35427030a77e3e937aa48719f00f3b16a5c9f02afc8852",
-    "runtime-integrations": "becf59c5917d835f5148c9449bcec688b593792c89b1d31d6a62666b31d6b623",
-    "runtime-observability-projections": "2f256362cccbea5c6b8c6382c5b026b930df4b78e34f62af3da908bb37e300f0",
-    "secrets": "6aadec4f0303690e429c3dbe6b4b72fec42b6ee4624d1b84f6941e6f8e09eb55",
-    "tenant-path": "1fb380f0581987d63086c16fd37afe59721c927053e230ef5699324561b82d63",
+    "runtime": "325a443e0831427d97816f8b60cb08c6966da2663a0d58980a945b20961c8783",
+    "runtime-core": "45ec777846c08bd0bc1e407ca3176a42eaeea0ee13578c50da6ed42b6783cbc0",
+    "runtime-infrastructure": "b38355edc7e31e38a54c9315d3796e4f54d43950b2e08711aad0bd1d78b528ac",
+    "runtime-integrations": "c85a094626ed3ac4c222dfa41bab5302847e7c82e7c3cbdf3c4b07a738f00455",
+    "runtime-observability-projections": "09991bc8eeff3af913551dcd3d840821cd1474cff25e041f15772cf74ecb1e9f",
+    "secrets": "c0ea89ec65ef332fa1e1eedd54f8f141db4be60c9c4243e87a6e54fb4ebc4e25",
+    "tenant-path": "594866b20390f324f11627f9fc587f693a70b0037a5e5e7795b5ef63987d648b",
     "tracing": "78d05c2b98b885da7867967c2189cc412cb2f1d408ac665a27170ec65fb1d936",
 }
 
@@ -1404,7 +1404,7 @@ def test_every_bundle_but_local_renders_byte_identically_to_its_pre_sasl_digest_
     # OMN-22391: runtime and runtime-core moved when the intelligence API left
     # their service lists for the runtime's own HTTP mount. OMN-26151: the
     # forward-migration service gained the seams directory mount, so the six
-    # bundles that carry it moved. OMN-15920: the runtime service gained the MCP mount host and origin lists.
+    # bundles that carry it moved. OMN-15920: the runtime service gained the MCP mount host and origin lists. OMN-26924: the broker default --memory moved 8G -> 4G, so the twelve bundles that carry redpanda moved. OMN-21430: the broker image moved to v25.3.18 and --smp 1 -> 4, so the same twelve moved again.
     assert sorted(
         set(bundles) - {"local", "local-market", "local-lane-mirror"}
     ) == sorted(_OTHER_BUNDLE_DIGESTS)

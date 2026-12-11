@@ -58,3 +58,17 @@ def test_install_criterion_is_the_live_ac4_and_deleted_criteria_are_retired() ->
 def test_job_record_check_carries_no_placeholder() -> None:
     text = CONTRACT.read_text()
     assert "DEV_JOB_ID_PREFIX" not in text
+
+
+def test_job_record_check_reads_the_installed_dev_job() -> None:
+    # The Done gate must read the dev job that installed the branch image
+    # (16607bad, success with verification success), never the absent record.
+    text = CONTRACT.read_text()
+    assert "3731df3e" not in text
+    job_record = [
+        item for item in _load()["dod_evidence"] if "jobs-dev" in str(item["checks"])
+    ]
+    assert [item["id"] for item in job_record] == [
+        "dod-omn25942-ac4-h201-install-job-record"
+    ]
+    assert job_record[0]["checks"][0]["check_value"].endswith("' 16607bad")

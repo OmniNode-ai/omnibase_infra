@@ -13,6 +13,7 @@ class EnumPostFailureVerdict(StrEnum):
     SOURCE_UNKNOWN = "source_unknown"
     HEAD_UNREADABLE = "head_unreadable"
     UP_TO_DATE = "up_to_date"
+    BEHIND = "behind"
     ALREADY_ATTEMPTED = "already_attempted"
     WINDOWS_UNREADABLE = "windows_unreadable"
     PROBE_WINDOW = "probe_window"

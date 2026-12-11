@@ -253,6 +253,15 @@ replay_policy:
   # answered 503. The dead letters of one correlation are replayed at most
   # this many times together, then quarantined by name.
   deadline_exceeded_max_replays: 0
+  # OMN-26566: a failed gateway read is idempotent and its requester retries
+  # it. On the h201 dev runtime (2026-12-05) replayed dead letters of this
+  # topic were more slow reads that failed again, each writing a fresh dead
+  # letter with a replay count of zero, and the loop they held made the
+  # workflow routes answer gateway timeouts. The dead letters of one
+  # correlation are replayed at most read_request_max_replays times together.
+  read_request_topics:
+    - "onex.cmd.omnimarket.github-repo-gateway-read-requested.v1"
+  read_request_max_replays: 1
 # Metadata
 metadata:
   description: >

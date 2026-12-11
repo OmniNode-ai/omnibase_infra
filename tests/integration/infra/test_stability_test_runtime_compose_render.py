@@ -204,6 +204,9 @@ def _cidr(prefix: str, suffix: str) -> str:
 COMPOSE_RENDER_ENV = {
     # OMN-20932: lane overlays are private; the mount refuses without this.
     "ONEX_LANE_OVERLAY_DIR": "/nonexistent/onex-lane-overlays",
+    # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
+    "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
+    "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
     # OMN-26121: the runtime mounts the lane declaration folder; the mount refuses without this.
     "ONEX_LANE_DECLARATION_DIR": "/nonexistent/onex-lane-declaration",
     "INFISICAL_AUTH_SECRET": "render-only-infisical-auth-secret",

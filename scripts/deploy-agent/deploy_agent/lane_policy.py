@@ -28,12 +28,13 @@ from deploy_agent.events import EnumRuntimeLane
 from deploy_agent.tracking_ref import ENV_TRACKING_REF
 
 ENV_ALLOWED_LANES = "DEPLOY_AGENT_ALLOWED_LANES"
-#: OMN-21485: set to ``1`` on a lab dev agent to keep the stability lane on the
-#: dev tag dev ran (``idle_converge.decide_stability_follow``). It adds that lane
-#: to the fence the allow-list names, so the unit declares the dev fence once and
-#: the lane id stays an enum value, not a literal in a tracked unit.
-ENV_FOLLOW_STABILITY = "DEPLOY_AGENT_FOLLOW_STABILITY"
-
+#: OMN-27238: set to ``1`` on a lab dev agent to let it also deploy the
+#: integration lane, the one every merge to dev rebuilds. It adds that lane to
+#: the fence the allow-list names, so the unit declares the dev fence once and the
+#: lane id stays an enum value, not a literal in a tracked unit. The dev lane
+#: itself is never rebuilt by a merge, and no setting makes the integration lane
+#: follow it.
+ENV_INTEGRATION_LANE = "DEPLOY_AGENT_INTEGRATION_LANE"
 
 #: Lanes whose queue a newer build request supersedes outright (OMN-26637).
 #: Operator ruling 2026-11-24: when a new build comes out, every older queued
@@ -77,7 +78,7 @@ def parse_allowed_lanes(raw: str) -> frozenset[EnumRuntimeLane]:
 # Load the required lane allow-list from the environment. There is intentionally
 # no default: a deploy agent that does not declare which lanes it may deploy is
 # one whose blast radius is decided by whoever publishes to its topic. A lab dev
-# fence with ENV_FOLLOW_STABILITY=1 also holds the stability lane (OMN-21485).
+# fence with ENV_INTEGRATION_LANE=1 also holds the integration lane (OMN-27238).
 def load_allowed_lanes_from_env() -> frozenset[EnumRuntimeLane]:
     raw = os.environ.get(ENV_ALLOWED_LANES, "").strip()
     if not raw:
@@ -88,7 +89,7 @@ def load_allowed_lanes_from_env() -> frozenset[EnumRuntimeLane]:
             "Set it on the systemd unit (e.g. DEPLOY_AGENT_ALLOWED_LANES=dev)."
         )
     allowed = parse_allowed_lanes(raw)
-    if os.environ.get(ENV_FOLLOW_STABILITY, "").strip() == "1" and is_lab_dev_fence(
+    if os.environ.get(ENV_INTEGRATION_LANE, "").strip() == "1" and is_lab_dev_fence(
         allowed
     ):
         return allowed | {EnumRuntimeLane.STABILITY_TEST}
@@ -96,10 +97,11 @@ def load_allowed_lanes_from_env() -> frozenset[EnumRuntimeLane]:
 
 
 #: OMN-19998: the lanes a lab deploy agent may hold together. A dev agent whose
-#: fence also names the stability lane keeps it on dev's newest omnimarket tag
-#: without an operator shell (refresh_stability_lane.sh is refused from every
-#: remote lane by the landing-compose guard). prod is never one of them: a
-#: fence naming prod is a prod agent.
+#: fence also names the stability lane rebuilds it from a merge to dev (OMN-27238:
+#: the integration lane takes every merge) without an operator shell
+#: (refresh_stability_lane.sh is refused from every remote lane by the
+#: landing-compose guard). prod is never one of them: a fence naming prod is a
+#: prod agent.
 LAB_LANES = frozenset({EnumRuntimeLane.DEV, EnumRuntimeLane.STABILITY_TEST})
 
 
@@ -114,11 +116,6 @@ def is_lab_dev_fence(allowed: frozenset[EnumRuntimeLane]) -> bool:
     Each of those still acts on the dev lane only.
     """
     return EnumRuntimeLane.DEV in allowed and allowed <= LAB_LANES
-
-
-def follows_stability(allowed: frozenset[EnumRuntimeLane]) -> bool:
-    """Whether a lab dev agent also keeps the stability lane on dev's tag."""
-    return is_lab_dev_fence(allowed) and EnumRuntimeLane.STABILITY_TEST in allowed
 
 
 def assert_lane_allowed(

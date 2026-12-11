@@ -1,3 +1,133 @@
+## v0.38.100 (2026-12-10)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.100 by the scheduled release train.
+- 3 release-relevant commit(s) merged since v0.38.99.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.99
+- : lab host tenant lookup matches the table's fallback_targets (#6609)
+- : the work-ledger reply consumer joins no consumer group (L4: holds 5.2 s to 1.8 s) (#6619)
+- : the deploy agent's overdue path reads a job's built commit from git_sha when lineage is null (#6604)
+
+## v0.38.99 (2026-12-09)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.99 by the scheduled release train.
+- 3 release-relevant commit(s) merged since v0.38.98.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.98
+- : the overlay store clone a dev job mounts follows origin/main (#6608)
+- : gateway store compose wrapper imports as a package member (#6610)
+- chore: advance the omnimarket contract pin to cf08ddcc0d10 (#6607)
+
+## v0.38.98 (2026-12-09)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.98 by the scheduled release train.
+- 9 release-relevant commit(s) merged since v0.38.97.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.97
+- chore: move the omnibase-core pin to 0.47.91 (#6600)
+- : vendor the experiment arm results ENABLE ROW LEVEL SECURITY migration (0003) (#6601)
+- : any lab host the bus advertises takes a pre-merge proof, on a free port block (#6595)
+- : the gateway forwarder unit reads its settings from the settings store, not gateway.env (#6597)
+- : the h202 dev-runtime-member reads its settings from the settings store (#6594)
+- : host processes read their settings from the settings store, not a host env file (#6592)
+- : C28 consumer flow and the chain canary run as scheduled node calls (#6588)
+- work_state_panel_state table and runtime grant for the board panel row (#5998)
+- fix: record, fold and promote queued dev rebuild commands (#6585)
+
+## v0.38.97 (2026-12-08)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.97 by the scheduled release train.
+- 8 release-relevant commit(s) merged since v0.38.96.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.96
+- : C11 and C16 canary nodes read their gateway from a store setting (#6583)
+- : events a projection writer declines on purpose are not owed a row in the apply divergence grade (#6582)
+- : vendor the ticket hand edit alarm node migrations and their topology grants (#6579)
+- : C11 negative paths and C12 provider catalogue run as node calls (#6580)
+- : retry the dev post-roll ledger proof on timeout (#6578)
+- : date an overdue dev merge by its pull request merge time (#6555)
+- : Shorten the released dev build recreate gap to 1800 seconds and name time on deferred rows (#6573)
+- fix: a dormant consumer whose wake failed is woken again (#6576)
+
+## v0.38.96 (2026-12-07)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.96 by the scheduled release train.
+- 1 release-relevant commit(s) merged since v0.38.95.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.95
+- : a refused Done write names its verdict file and verifier revision (#6567)
+
+## v0.38.95 (2026-12-07)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.95 by the scheduled release train.
+- 2 release-relevant commit(s) merged since v0.38.94.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.94
+- feat: onex 0.0.3 delegate: plain failures, quiet output, private run files (#6558)
+- : the core pin release bound clears the Dependency Pins check on omnibase_infra (#6559)
+
+## v0.38.94 (2026-12-06)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.94 by the scheduled release train.
+- 5 release-relevant commit(s) merged since v0.38.93.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.93
+- : C16 receipt identity runs as a node call that publishes its verdict (#6546)
+- : run the warm topic-migration scan off the event loop at boot (#6551)
+- : A node with no work waiting costs nothing at runtime start (#5990)
+- : resolve the source work tree HEAD for an editable omnimarket install (#6549)
+- : bound gateway read dead-letter replay and raise the health acceptor cap (#6543)
+
+## v0.38.93 (2026-12-05)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.93 by the scheduled release train.
+- 2 release-relevant commit(s) merged since v0.38.92.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.92
+- : gate overdue build requests on a failed dev head (#6517)
+- : a missing secret mapping warns once per name instead of on every read (#6316)
+
+## v0.38.92 (2026-12-04)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.92 by the scheduled release train.
+- 16 release-relevant commit(s) merged since v0.38.91.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.91
+- : an introspection event can name the runtime that vouches for it (#5995)
+- : a dev recreate window a probe covers opens when the probe ends (#6447)
+- : integration lane reads SLACK_CHANNEL_ID from the lane store (#6460)
+- : revert runtime-owned HTTP ingress (#6503); dev runtime cannot boot with it (#6516)
+- : dev refuses to boot with contracts from another revision than its image (#6349)
+- : overdue and cap-released dev builds ask the recreate window as a released requester (#6510)
+- : a dev build request that produced no build is spent and sent again (#6508)
+- : Runtime-owned HTTP ingress for contract-declared routes (#6503)
+- : pin omnibase-core to the dev tag at release 0.47.85 (#6511)
+- : the deploy agent's pin writer accepts a pin folder it cannot chmod but can write (#6504)
+- : deploy agent passes executor; boot report judges clones (#6500)
+- : the lane census counts each lane's runtime containers against the declared one runtime (#6502)
+- : dev deploy agent writes the product clone pin file from WORKSPACE_ROOT (#6497)
+- : the Kafka max poll interval defaults to 1800000 ms so the delegate-skill port loads (#6498)
+- : the dev boot report names a product clone that is empty, unreadable or unpinned (#6482)
+- : mount dev product clones from the workspace root (#6481)
+
 ## v0.38.91 (2026-12-02)
 
 ### Release

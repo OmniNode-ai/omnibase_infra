@@ -488,7 +488,9 @@ class TestTheDocumentedLaneProbeIsRunnable:
 
         from omnibase_infra.cli.cli_delegate import delegate_command
 
-        result = CliRunner().invoke(delegate_command, ["--help"])
+        # Amended 2026-12-06 (OMN-26620 Amendment 23, item 24): the developer
+        # examples moved behind --help-all.
+        result = CliRunner().invoke(delegate_command, ["--help-all"])
         assert result.exit_code == 0, result.output
         return tuple(
             line.strip()

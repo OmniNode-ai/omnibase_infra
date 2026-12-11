@@ -9,12 +9,13 @@ Requires=docker.service
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/omninode/gateway
-EnvironmentFile=/etc/omninode/gateway/gateway.env
-ExecStartPre=/usr/bin/grep -Eq "^GATEWAY_IMAGE=sha256:[0-9a-f]{64}$" /etc/omninode/gateway/gateway.env
-ExecStartPre=/usr/bin/docker image inspect ${GATEWAY_IMAGE}
-ExecStart=/usr/bin/docker compose --project-name omninode-gateway --env-file /etc/omninode/gateway/gateway.env -f /opt/omninode/gateway/docker-compose.gateway.yml up -d --no-build --wait --wait-timeout 120 gateway-forwarder
-ExecReload=/usr/bin/docker compose --project-name omninode-gateway --env-file /etc/omninode/gateway/gateway.env -f /opt/omninode/gateway/docker-compose.gateway.yml up -d --no-build --force-recreate --wait --wait-timeout 120 gateway-forwarder
-ExecStop=/usr/bin/docker compose --project-name omninode-gateway --env-file /etc/omninode/gateway/gateway.env -f /opt/omninode/gateway/docker-compose.gateway.yml stop --timeout 30 gateway-forwarder
+# OMN-27052: the gateway settings come from the settings store at start; no env file.
+# The host sets GATEWAY_STORE_IDENTITY_FILE (its store sign-in file) in a drop-in.
+Environment=GATEWAY_STORE_FOLDER=/shared/env/
+ExecStartPre=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py check
+ExecStart=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py up --wait-timeout 120
+ExecReload=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py reload --wait-timeout 120
+ExecStop=/usr/bin/python3 /opt/omninode/gateway/runtime_gateway_store_compose.py stop
 TimeoutStartSec=180
 TimeoutStopSec=60
 

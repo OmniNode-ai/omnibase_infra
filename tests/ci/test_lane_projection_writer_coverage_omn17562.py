@@ -176,6 +176,34 @@ GOVERNED_LANES: dict[str, LaneSpec] = {
             "writer and its count is the whole registry"
         ),
     ),
+    "dev-ledger-member": LaneSpec(
+        overlay="docker-compose.dev-ledger-member.yml",
+        mutable_here=True,
+        owner_note=(
+            "pinned standalone member of the dev runtime's work-ledger query and "
+            "projection groups (OMN-26896); node selection holds those two nodes "
+            "only, so it runs none of the tracked writers"
+        ),
+    ),
+    "dev-projection-member": LaneSpec(
+        overlay="docker-compose.dev-projection-member.yml",
+        mutable_here=True,
+        owner_note=(
+            "projection member of the dev runtime on a lab host other than h201 "
+            "(OMN-26316); node selection holds the projection writers named in "
+            "config/dev_member_hosts.yaml, so it takes those groups off the dev "
+            "runtime"
+        ),
+    ),
+    "dev-delegation-member": LaneSpec(
+        overlay="docker-compose.dev-delegation-member.yml",
+        mutable_here=True,
+        owner_note=(
+            "delegation member of the dev runtime on a lab host other than h201 "
+            "(OMN-27110); node selection holds node_delegate_skill_orchestrator "
+            "only, so it runs none of the tracked writers"
+        ),
+    ),
 }
 
 
@@ -396,6 +424,12 @@ LANE_UNCOVERED_RATCHET: dict[str, int] = {
     "dogfood": 16,
     # Measured: the overlay declares no writer service (OMN-26326).
     "dev-member": 16,
+    # Measured: the overlay declares no writer service (OMN-26896).
+    "dev-ledger-member": 16,
+    # Measured: the overlay declares no separate writer service; the writers run inside its one runtime (OMN-26316).
+    "dev-projection-member": 16,
+    # Measured: node selection holds one orchestrator and no writer (OMN-27110).
+    "dev-delegation-member": 16,
 }
 
 # Writers the mutable dev lane has that the PROOF lane does not. The proof lane

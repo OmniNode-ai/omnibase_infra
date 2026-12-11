@@ -11,6 +11,8 @@ of them decides where the job runs.
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -20,6 +22,32 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "onex-api-lab-delivery-reusable.yml"
 GUARD = REPO_ROOT / "scripts" / "ci" / "check_lane_onex_api_revision.py"
+
+
+PRIVATE_ROUTE = re.compile(
+    r"^\$\{\{\s*github\.event\.repository\.private\s*&&\s*\((?P<route>.*)\)"
+    r"\s*\|\|\s*fromJSON\('\[\"ubuntu-latest\"\]'\)\s*\}\}$",
+    re.DOTALL,
+)
+
+
+def private_route(runs_on: Any) -> Any:
+    """The route a private repository takes; a public one runs on ubuntu-latest (OMN-26943).
+
+    The public runner placement check refuses a lab route a public repository can
+    take, so each job keeps its lab route only behind the private-repository guard.
+    A literal route is parsed back to its label list; a computed one is returned as
+    the expression it was before the guard.
+    """
+    if not isinstance(runs_on, str):
+        return runs_on
+    match = PRIVATE_ROUTE.match(runs_on.strip())
+    assert match is not None, f"no private-repository guard in {runs_on!r}"
+    route = match.group("route").strip()
+    literal = re.fullmatch(r"fromJSON\('(\[.*\])'\)", route, re.DOTALL)
+    if literal is not None:
+        return json.loads(literal.group(1))
+    return "${{ " + route + " }}"
 
 
 def _load() -> dict[str, Any]:
@@ -144,7 +172,11 @@ def test_the_verify_job_runs_where_the_lane_is() -> None:
     report this lane's onex-api unreachable rather than fail to schedule.
     """
     job = _load()["jobs"]["verify-onex-api-delivered"]
-    assert job["runs-on"] == ["self-hosted", "omnibase-verify", "host-201"]
+    # The public repository carries no lab host label: the private route is the
+    # overlay variable whose value is the host-scoped label list (OMN-26943).
+    assert private_route(job["runs-on"]) == (
+        "${{ fromJSON(vars.OMNI_ONEX_API_VERIFY_RUNS_ON_JSON) }}"
+    )
 
 
 def test_the_verify_job_runs_only_for_a_published_dev_command() -> None:

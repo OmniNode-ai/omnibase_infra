@@ -77,7 +77,10 @@ def test_every_named_volume_a_runner_mounts_is_declared_at_the_top_level(
         for v in s["volumes"]
         if isinstance(v, str) and not str(v).startswith(("/", "."))
     }
-    assert mounted == {f"{prefix}-{n}-creds" for n in range(1, COUNT + 1)}
+    expected = {f"{prefix}-{n}-creds" for n in range(1, COUNT + 1)}
+    if host in MEMORY_HOSTS:  # OMN-26893: the disk-backed uv cache volume
+        expected |= {f"{prefix}-{n}-uv-cache" for n in range(1, COUNT + 1)}
+    assert mounted == expected
     assert mounted <= declared
 
 
@@ -101,6 +104,8 @@ DISK_SCRATCH_HOSTS = ("h053",)
 MEMORY_HOSTS = ("h051",)
 RUNNER_HOME = "/home/runner"
 RUNNER_TMPDIR_NAME = "tmp"  # the runner's TMPDIR, a directory of its home
+# OMN-26893: the uv cache is a disk-backed named volume, outside the memory-charged tmpfs.
+UV_CACHE_TARGET = f"{RUNNER_HOME}/.cache/uv"
 # What a runner keeps in memory: the job workspace, TMPDIR and the six package caches (OMN-22123).
 IN_MEMORY_TARGETS = {
     f"{RUNNER_HOME}/actions-runner/_work",
@@ -122,6 +127,7 @@ ALLOWED_BIND_TARGETS = {
     "/etc/onex/lab_run_hosts.yaml",
     "/usr/share/zoneinfo",
     f"{RUNNER_HOME}/.runner-creds",
+    UV_CACHE_TARGET,
 }
 
 
@@ -358,3 +364,31 @@ def test_a_merge_queue_declaration_on_one_host_is_refused() -> None:
             ]
     with pytest.raises(AssertionError, match=r"resolve to \['h053'\]"):
         _assert_spans_two_hosts(document)
+
+
+@pytest.mark.parametrize("host", MEMORY_HOSTS)
+def test_the_uv_cache_is_a_disk_named_volume_outside_every_tmpfs(host: str) -> None:
+    """OMN-26893: a uv cache inside the tmpfs counts against the memory limit and its growth kills validator shards.
+
+    UV_CACHE_DIR names a per-runner named volume (docker-managed disk) that is no tmpfs target and not under one.
+    """
+    _, prefix, _ = POOLS[host]
+    compose = _compose(prefix)
+    for name, service in compose["services"].items():
+        env = service["environment"]
+        cache = resolve_runner_compose_defaults(str(env["UV_CACHE_DIR"]))
+        assert cache == UV_CACHE_TARGET, name
+        sources = {
+            _target(v): str(v).split(":")[0]
+            for v in service["volumes"]
+            if isinstance(v, str)
+        }
+        volume = sources.get(UV_CACHE_TARGET)
+        assert volume == f"{name}-uv-cache", name
+        assert compose["volumes"][volume]["name"] == volume, name
+        for target in _ram_dirs(service):
+            assert not (cache == target or cache.startswith(target + "/")), (
+                name,
+                target,
+            )
+        assert service["mem_limit"] == "32g", name

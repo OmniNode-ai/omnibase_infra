@@ -19,14 +19,14 @@
 #     registered keeps its cached registration: moving the four existing h051 runners into the group is the operator's
 #     runner group setting, read back before anything depends on it.
 #   - its own container, runner and volume names (hp051-ci-mq-runner-N) and its own compose project (`-p hp051-ci-mq-runner`).
-#   - 10 GiB per runner (memswap the same, so nothing swaps), not 6: the job directories are tmpfs mounts charged to the
+#   - 32 GiB per runner (10 until 2026-12-05) (memswap the same, so nothing swaps), not 6: the job directories are tmpfs mounts charged to the
 #     container (next item). The pool shares the host's omnirunners.slice (96G high, 112G max); its four runners add at
-#     most 40 GiB of limits to it, beside the general pool's 24.
+#     most 128 GiB of limits to it, beside the general pool's 24.
 #   - the per-runner cache, work and tmp directories are in memory (OMN-22123, operator RULING 2026-11-04T07:03:44Z: the
 #     runners were to be on the memory drive, not on the spinning data volume). Each is a tmpfs mount of the container (with `exec`, below),
 #     so there is no host path to create, own or refill after a reboot, and a recreate cannot bring a disk path back.
 #     A tmpfs is a ceiling, not a reservation, and its pages are charged to the runner's own memory limit, which is why
-#     the limit is 10 GiB and not 4: a shard measured 3.2 to 3.5 GiB of job workspace on 2026-11-04 (checkout 1.1,
+#     the limit was 10 GiB and not 4, now 32: a shard measured 3.2 to 3.5 GiB of job workspace on 2026-11-04 (checkout 1.1,
 #     runner temp 1.1 to 1.3, uv cache 0.6, tool Python 0.4), more than the 3 GiB work slot of the host RAM pool, and
 #     the 4 GiB limit had been reached 4400 to 6200 times per runner. memswap equals the limit so none of it swaps to disk.
 #
@@ -94,11 +94,12 @@ x-runner-ram-dirs: &runner-ram-dirs
 x-runner-base: &runner-base
   image: omninode-runner:latest
   restart: unless-stopped
-  mem_limit: 10g
+  mem_limit: 32g
   # RAM plus swap, and equal to mem_limit, so the runner has no swap: its job directories are tmpfs mounts and must
   # stay in memory. The 96G/112G parent RAM bounds leave room for docker-socket job containers in the slice; the four
-  # runner containers themselves total at most 40G.
-  memswap_limit: 10g
+  # runner containers themselves total at most 128G. The limit was 10g until 2026-12-05: the four runners were OOM-killed 379 times
+  # and the host refused every lane on memory pressure; raising it live to 32g took host PSI from 6.39 to 0.00 with no new kills.
+  memswap_limit: 32g
   # Five CPUs, not the 2.0 of the other pools. Measured 2026-11-04: the h051 CPU is an Ivy Bridge Xeon E5-4650 v2
   # (2.4 GHz), and the same private-repository test file ran in 586 s on it against 229 s on the primary host's Ryzen 9
   # 9950X3D, both under a 2.0 quota. With the work on the memory drive the disk reads idle (1 to 4 percent util), and the
@@ -123,9 +124,12 @@ x-runner-base: &runner-base
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
     UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (runner host docker/.env)}
-    # OMN-19998: the uv cache lives INSIDE the job-workspace mount (/data/scratch/runners/<N>/work),
-    # so uv hardlinks wheel contents into a venv instead of copying them. See the header.
-    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
+    # OMN-26893: the uv cache is a disk-backed named volume per runner, no longer inside the tmpfs job workspace, so its
+    # pages (about 5 GiB grown) stop counting against the memory limit that killed validator shards. A cache on
+    # its own mount cannot hardlink into the workspace venv, so uv copies (UV_LINK_MODE=copy states it, no warning). The mount point ~/.cache/uv is runner-owned in the image, so the
+    # new volume is seeded runner-owned and the entrypoint needs no chown.
+    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+    UV_LINK_MODE: copy
     TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
@@ -162,6 +166,7 @@ services:
       - *runner-lab-credentials
       - *lab-host-table
       - *runner-host-zoneinfo
+      - hp051-ci-mq-runner-1-uv-cache:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - hp051-ci-mq-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-ci-mq-runner-2:
     !!merge <<: *runner-base
@@ -178,6 +183,7 @@ services:
       - *runner-lab-credentials
       - *lab-host-table
       - *runner-host-zoneinfo
+      - hp051-ci-mq-runner-2-uv-cache:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - hp051-ci-mq-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-ci-mq-runner-3:
     !!merge <<: *runner-base
@@ -194,6 +200,7 @@ services:
       - *runner-lab-credentials
       - *lab-host-table
       - *runner-host-zoneinfo
+      - hp051-ci-mq-runner-3-uv-cache:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - hp051-ci-mq-runner-3-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-ci-mq-runner-4:
     !!merge <<: *runner-base
@@ -210,13 +217,22 @@ services:
       - *runner-lab-credentials
       - *lab-host-table
       - *runner-host-zoneinfo
+      - hp051-ci-mq-runner-4-uv-cache:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - hp051-ci-mq-runner-4-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
 volumes:
   hp051-ci-mq-runner-1-creds:
     name: hp051-ci-mq-runner-1-creds
+  hp051-ci-mq-runner-1-uv-cache:
+    name: hp051-ci-mq-runner-1-uv-cache
   hp051-ci-mq-runner-2-creds:
     name: hp051-ci-mq-runner-2-creds
+  hp051-ci-mq-runner-2-uv-cache:
+    name: hp051-ci-mq-runner-2-uv-cache
   hp051-ci-mq-runner-3-creds:
     name: hp051-ci-mq-runner-3-creds
+  hp051-ci-mq-runner-3-uv-cache:
+    name: hp051-ci-mq-runner-3-uv-cache
   hp051-ci-mq-runner-4-creds:
     name: hp051-ci-mq-runner-4-creds
+  hp051-ci-mq-runner-4-uv-cache:
+    name: hp051-ci-mq-runner-4-uv-cache

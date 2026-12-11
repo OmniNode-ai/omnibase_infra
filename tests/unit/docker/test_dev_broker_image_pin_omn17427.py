@@ -48,7 +48,7 @@ from tests.unit.docker.conftest import DOCKER_DIR
 
 pytestmark = [pytest.mark.unit]
 
-DEV_BROKER_IMAGE = "redpandadata/redpanda:v25.2.14"
+DEV_BROKER_IMAGE = "redpandadata/redpanda:v25.3.18"
 
 CATALOG_DIR = DOCKER_DIR / "catalog" / "services"
 DEV_COMPOSE_FILES = ("docker-compose.infra.yml", "docker-compose.dev-lane.yml")

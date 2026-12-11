@@ -71,6 +71,7 @@ not_a_stack:
   - docker/docker-compose.gateway-attach-test-lane.yml
   - docker/docker-compose.gateway.yml
   - docker/docker-compose.model-review-canary.yml
+  - docker/docker-compose.partner-cognee.yml
   - docker/docker-compose.principal-issuer.yml
   - docker/docker-compose.pypi-cache.yml
   - docker/docker-compose.runners*.yml
@@ -147,14 +148,14 @@ allowed_commands:
     services:
       - redpanda
     reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
-    argv_sha256: 397e9689ab6e6098613a04a5cc4e8b10cdabefabce56cdf4c3d574ce6e78e689
+    argv_sha256: 24f5d6cb15988fcc6f42cbaab37b025ecde7e3ff93f8c1800648dbd953207bb1
     command_hint: redpanda start
   - match: exact
     field: command
     services:
       - redpanda
     reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
-    argv_sha256: 864d826c1adb55fa0918d75faab6ea570a438150526afb60ee7de476af467590
+    argv_sha256: 60371e3ab268bbaa57cbbd697350bf4118ef8978c9ffe68080e0745b8f157af4
     command_hint: redpanda start
   - match: exact
     field: command
@@ -217,14 +218,14 @@ allowed_commands:
     services:
       - redpanda
     reason: Declared dependency or one-shot command; this grants no runtime sidecar executable.
-    argv_sha256: 1d97b8a4d6b494c115fca6dbd6aa5b0399186cf39dbabb97a8518a9bf57ea4d9
+    argv_sha256: 9e7bc885d55b3abb22022653bdc5d016cdf1b5b5d128dc43e10e460abd11ce71
     command_hint: redpanda start
   - match: exact
     field: command
     services:
       - redpanda
     reason: The stability lane's host broker layer (OMN-19998) repeats the lane's redpanda command with the two advertised addresses read from the host's environment; a test pins it to the lane's own command.
-    argv_sha256: 53dfd3f852faa4c96da62868eb19ed77d176326e735e44d40929cac59191489a
+    argv_sha256: 82eead69100e04dad8d2347a20a00bf76b2c7d4fffbdeb0177a176c1b41394ad
     command_hint: redpanda start
   - match: exact
     field: command

@@ -15,6 +15,10 @@ class ProtocolStabilityIntegrationHost(Protocol):
         """Commit of ``origin/<branch>`` in the repository's canonical clone; ``""`` when absent."""
         ...
 
+    def merged_changes(self, repository: str, branch: str) -> tuple[str, ...]:
+        """Subjects of the merge commits ``origin/<branch>`` holds over ``origin/dev``, oldest first. Read only."""
+        ...
+
     def cut_deploy_tags(
         self, heads: Sequence[tuple[str, str]]
     ) -> tuple[tuple[str, str], ...]:

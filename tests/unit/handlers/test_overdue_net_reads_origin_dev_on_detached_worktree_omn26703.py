@@ -81,6 +81,7 @@ def _policy(prefixes: str) -> object:
         if sep and not key.startswith("#"):
             env[key] = value
     env["DEV_RECREATE_PINNED_FIX_REQUESTER_PREFIXES"] = prefixes
+    env["DEV_RECREATE_RELEASED_REQUESTER_PREFIXES"] = ""
     return ModelDevRecreatePolicy.from_env(env)
 
 
@@ -116,14 +117,20 @@ def test_an_overdue_request_is_admitted_outside_the_hourly_window() -> None:
 
 
 def _declared_prefixes() -> list[str]:
+    prefixes: list[str] = []
     for line in (
         (Path(__file__).parents[3] / "docker" / "runtime-policy.env")
         .read_text(encoding="utf-8")
         .splitlines()
     ):
         key, _, value = line.partition("=")
-        if key == "DEV_RECREATE_PINNED_FIX_REQUESTER_PREFIXES":
-            return value.split(",")
+        if key in (
+            "DEV_RECREATE_PINNED_FIX_REQUESTER_PREFIXES",
+            "DEV_RECREATE_RELEASED_REQUESTER_PREFIXES",
+        ):
+            prefixes.extend(value.split(","))
+    if prefixes:
+        return prefixes
     raise AssertionError("no pinned prefixes declared")
 
 

@@ -55,7 +55,7 @@ requirements:
     statement: The dev lane's runtime-effects names its private skill overlay roots by an operator-supplied mount, and no lane layering the dev-lane file inherits a variable for a mount it drops.
     acceptance:
       - id: AC7
-        statement: 'AC7: runtime-effects renders ONEX_SKILL_OVERLAY_ROOTS with one read-only mount from DEV_LANE_SKILL_OVERLAY_ROOTS_DIR, renders when it is unset, and the four borrower overlays blank it -- falsifier: uv run pytest tests/integration/infra/test_dev_runtime_compose_render.py -q -k skill_overlay'
+        statement: 'AC7: runtime-effects renders ONEX_SKILL_OVERLAY_ROOTS with one read-only mount from DEV_LANE_SKILL_OVERLAY_ROOTS_DIR, renders when it is unset, and the four borrower skill-root settings blank it -- falsifier: uv run pytest tests/integration/infra/test_dev_runtime_compose_render.py -q -k skill_overlay'
   - id: req-omn17427-dev-lane-class-boot
     statement: The pre-merge laptop boot ends with a dev-lane class phase that recreates both kernels with the strict-wiring and secrets-store bindings read from the dev lane's compose files, on the current omnimarket release, and fails on any restart.
     acceptance:

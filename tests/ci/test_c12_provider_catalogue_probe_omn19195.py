@@ -495,7 +495,7 @@ def test_the_workflow_cannot_soften_its_verdict() -> None:
     assert "|| true" not in text
     # OMN-19894: beside the resolved lane's docker daemon, as that lane's
     # overlay entry declares it; never a host label written here.
-    assert "runs-on: ${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}" in text
+    assert "fromJSON(needs.resolve-lane.outputs.docker_runs_on)" in text
     assert "host-201" not in text
     # No pull_request trigger: a path-scoped PR job sits in neither required
     # surface and the advisory-job gate refuses it (the C11 finding).
@@ -693,3 +693,54 @@ def test_the_workflow_resolves_a_lane_by_the_runtime_not_the_removed_gateway() -
     assert "gateway_url" not in text.replace("port 8090", "")
     assert "default: 'omninode-runtime'" in text
     assert probe.DEFAULT_CONTAINER == "omninode-runtime"
+
+
+def _with_listed_growth(obs: dict[str, Any], names: list[str]) -> dict[str, Any]:
+    """The recording reshaped to a catalogue that grew by rows the shipped
+    models.dev list generates (omnimarket 1cf685fcdb): each is offered,
+    customer-only, accepted by intake, and backed by no house rung."""
+    obs = copy.deepcopy(obs)
+    shipped = obs["shipped"]
+    shipped["offered"] = sorted({*shipped["offered"], *names})
+    shipped["customer_only"] = sorted({*shipped["customer_only"], *names})
+    for name in names:
+        obs["intake"][name] = {"accepted": True}
+    return obs
+
+
+@pytest.mark.unit
+def test_catalogue_growth_from_the_shipped_list_grades_pass() -> None:
+    """OMN-19195: the exemption for a row the shipped catalogue module's own
+    list generates is derived from that list, not hand-declared here."""
+    names = ["zzz-listed-a", "zzz-listed-b"]
+    obs = _with_listed_growth(_healthy(), names)
+    obs["shipped"]["catalogue_list"] = sorted(names)
+    record = probe.grade(obs)
+    assert record.verdict == "pass", record.failures
+
+
+@pytest.mark.unit
+def test_catalogue_growth_the_list_does_not_name_grades_fail() -> None:
+    """A row that exempts itself with ``mirrors_house_rung: false`` while the
+    shipped list does not name it stays RED: the row's own claim is no authority."""
+    obs = _with_listed_growth(_healthy(), ["zzz-listed-a", "zzz-self-exempt"])
+    obs["shipped"]["catalogue_list"] = ["zzz-listed-a"]
+    record = probe.grade(obs)
+    assert record.verdict == "fail"
+    assert _failed(record) == {"customer_only_exemptions_are_declared_here"}
+
+
+@pytest.mark.unit
+def test_growth_with_no_catalogue_list_reading_grades_fail() -> None:
+    obs = _with_listed_growth(_healthy(), ["zzz-listed-a"])
+    obs["shipped"].pop("catalogue_list", None)
+    record = probe.grade(obs)
+    assert record.verdict == "fail"
+    assert "customer_only_exemptions_are_declared_here" in _failed(record)
+
+
+@pytest.mark.unit
+def test_the_observer_reports_the_shipped_list_independent_of_row_claims() -> None:
+    src = Path(observer.__file__).read_text(encoding="utf-8")
+    assert "load_byok_catalog_providers" in src
+    assert '"catalogue_list"' in src

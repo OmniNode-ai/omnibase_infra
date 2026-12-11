@@ -569,6 +569,8 @@ _OVERDUE_MODULES = (
 _overdue_last: list[float] = []
 #: OMN-26703: the dev head as the clone holds it. The agent builds from a detached worktree,
 #: where ``@{upstream}`` names nothing and the overdue net never fired; ``origin/dev`` is a ref.
+#: The agent state file the dev recreate window gate writes when it holds an ask (OMN-26703).
+_HOLD_FILE = "dev_recreate_hold_until.txt"
 _TRACKED_HEAD = "origin/dev"
 #: The repository whose checkout is the agent's own (its jobs' built shas are shas of it).
 _OWN_REPOSITORY = "omnibase_infra"
@@ -584,17 +586,28 @@ def _seconds(settings: dict[str, JsonValue], key: str) -> int:
 _FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 #: The agent's once-per-sha record of the dev builds this node requested (one request id per line).
 _REQUESTED_KEYS = "dev_merge_build_requested.keys"
+#: When each request id was last sent (OMN-26122): a JSON object of request id to UTC time.
+_REQUESTED_AT = "dev_merge_build_requested.at.json"
+_IN_FLIGHT = frozenset({"accepted", "in_progress"})
 
 
 def _built_sha(data: dict[str, JsonValue]) -> str:
-    """The sha a job built: the lineage's resolved ref, else its build ref; empty when unread."""
+    """The sha a job built: the lineage's resolved ref, else its build ref, else the record's own checkout sha; empty when unread.
+
+    A job the lineage check never judged (``lineage: null``, as on an ``agent/idle-converge-released``
+    job) still records the sha its source was pulled at in ``git_sha``. Reading that sha as
+    unread made the overdue decision doubt the job and coalesce every merge for the whole
+    coalesce window, 14 minutes past the due time on 2026-12-09.
+    """
     lineage = data.get("lineage")
-    if not isinstance(lineage, dict):
-        return ""
-    for key in ("resolved_ref", "build_ref"):
-        value = lineage.get(key)
-        if isinstance(value, str) and _FULL_SHA.fullmatch(value):
-            return value
+    if isinstance(lineage, dict):
+        for key in ("resolved_ref", "build_ref"):
+            value = lineage.get(key)
+            if isinstance(value, str) and _FULL_SHA.fullmatch(value):
+                return value
+    pulled = data.get("git_sha")
+    if isinstance(pulled, str) and _FULL_SHA.fullmatch(pulled):
+        return pulled
     return ""
 
 
@@ -632,6 +645,54 @@ def _running_built_sha(jobs: tuple[object, ...]) -> str:
     ]
     built.sort(key=attrgetter("accepted_at"))
     return str(getattr(built[-1], "built_sha", "")) if built else ""
+
+
+def _request_stands(
+    state_dir: Path, request_id: str, jobs: tuple[object, ...], window: float
+) -> bool:
+    """Whether the request already sent for ``request_id`` still stands (OMN-26122).
+
+    The overdue decision is ``REQUEST`` only while no job carries the merge, so a recorded
+    request that is judged ``REQUEST`` again has produced no build. It stands while its job is
+    on the agent and for ``window`` seconds after the send or after its job ended; past that
+    the record is spent and the request is sent again. Without this a request the agent
+    superseded (or never accepted) answered ``already_requested`` every tick until some other
+    merge moved the build.
+    """
+    if request_id not in _decision_keys(state_dir / _REQUESTED_KEYS):
+        return False
+    last = _requested_at(state_dir).get(request_id, 0.0)
+    for job in jobs:
+        if str(getattr(job, "job_id", "")) != request_id:
+            continue
+        if str(getattr(job, "status", "")) in _IN_FLIGHT:
+            return True
+        accepted_at = getattr(job, "accepted_at", None)
+        if isinstance(accepted_at, datetime):
+            last = max(last, accepted_at.timestamp())
+    return time.time() - last < window
+
+
+def _requested_at(state_dir: Path) -> dict[str, float]:
+    path = state_dir / _REQUESTED_AT
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: float(v) for k, v in data.items() if isinstance(v, int | float)}
+
+
+def _record_request(state_dir: Path, request_id: str) -> None:
+    """Mark ``request_id`` requested now (the key store keeps it once; the time is renewed)."""
+    _mark(state_dir / _REQUESTED_KEYS, request_id)
+    times = _requested_at(state_dir)
+    times[request_id] = time.time()
+    newest = dict(
+        sorted(times.items(), key=lambda item: item[1])[-_DECISION_STORE_MAX:]
+    )
+    (state_dir / _REQUESTED_AT).write_text(json.dumps(newest), encoding="utf-8")
 
 
 def _overdue_jobs(state_dir: Path) -> list[object]:
@@ -723,6 +784,53 @@ def _carrying_shas(
             }
         )
     )
+
+
+def _pull_merge_times(settings: dict[str, JsonValue]) -> dict[str, datetime]:
+    """``"<repository>#<number>"`` -> the pull request's merge time, from the pr-state records.
+
+    A merge-queue squash is committed when queue testing starts and lands on dev when the
+    checks pass, so the commit time can precede the merge by the queue's wait (2026-12-06:
+    omnibase_infra#6546, committed 00:19:24Z, merged 01:10:38Z, built 51 minutes early). The
+    file is the PR watcher's state (setting ``dev_merge_pr_state_path``); each merge record carries ``merged_at`` (or ``mergedAt``).
+    An unset, unread or malformed file reads as no times, and the caller falls back to the
+    commit time.
+    """
+    configured = settings.get("dev_merge_pr_state_path")
+    path = str(configured or "")
+    if not path:
+        return {}
+    try:
+        records = json.loads(Path(path).read_text(encoding="utf-8")).get("merges", {})
+    except (OSError, ValueError, AttributeError):
+        logger.warning("overdue dev merge builds: the pr-state file was unread")
+        return {}
+    times: dict[str, datetime] = {}
+    for key, record in records.items() if isinstance(records, dict) else ():
+        if not isinstance(record, dict):
+            continue
+        stamp = record.get("merged_at") or record.get("mergedAt")
+        if not isinstance(stamp, str) or not stamp:
+            continue
+        try:
+            parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        times[str(key)] = parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return times
+
+
+def _merge_time(
+    repository: str,
+    subject: str,
+    commit_time: datetime,
+    pull_times: dict[str, datetime],
+) -> datetime:
+    """The pull request's merge time when one is read for the subject's ``(#n)``, else the commit time."""
+    pull = re.search(r"\(#(\d+)\)\s*$", subject)
+    if pull is None:
+        return commit_time
+    return pull_times.get(f"{repository}#{pull.group(1)}", commit_time)
 
 
 def _dev_merges(
@@ -870,6 +978,37 @@ def _newest_unbuilt_decision(
     return None
 
 
+def _overdue_failed_head_refused(
+    execution: ModuleType, build_ref: str, timeout: float
+) -> bool:
+    """Whether the dev head the overdue build would stage already failed its last roll (OMN-26493).
+
+    The head is the infra ``build_ref`` plus the omnimarket tip now; the failed job's record
+    names both it built. The first refusal of a head writes its one build decision row; nothing
+    is recorded as requested, so a newer head is requested on the next check.
+    """
+    *_, rule = (_load(relative) for relative in _FAILED_HEAD_MODULES)
+    found = rule.refusal(
+        Path(execution.STATE_DIR),
+        build_ref,
+        lambda repository: _tracked_head(
+            _repository_clone(execution, repository), timeout
+        ),
+    )
+    if found is None:
+        return False
+    record_failed_head(found, datetime.now(UTC))
+    logger.warning(
+        "overdue dev merge build not requested: %s %s failed job %s with %s; waits for a "
+        "newer head or a signed request friction_type=failed_head_overdue_build",
+        _OWN_REPOSITORY,
+        build_ref[:12],
+        found.failed_job,
+        found.verdict_class.value,
+    )
+    return True
+
+
 def _request_overdue_builds(
     execution: ModuleType,
     settings: dict[str, JsonValue],
@@ -942,6 +1081,8 @@ def _request_overdue_builds(
             _OWN_REPOSITORY,
         )
         return
+    if _overdue_failed_head_refused(execution, build_ref, timeout):
+        return
     handler_mod = sys.modules["omnibase_infra.handlers.handler_dev_merge_build_publish"]
     request_mod = sys.modules[
         "omnibase_infra.models.model_dev_merge_build_publish_request"
@@ -977,7 +1118,7 @@ def _request_overdue_builds(
                     merge_sha,
                     running,
                 )
-                _mark(store, str(getattr(decision, "request_id", "")))
+                _record_request(store.parent, str(getattr(decision, "request_id", "")))
                 if not moved:
                     moved = True
                     newest = _newest_unbuilt_decision(
@@ -999,7 +1140,7 @@ def _request_overdue_builds(
         if repository not in heads:
             continue
         if repository in carried:
-            _mark(store, request_id)
+            _record_request(store.parent, request_id)
             logger.warning(
                 "overdue dev merge build sha=%s carried by request_id=%s",
                 merge_sha,
@@ -1014,11 +1155,16 @@ def _request_overdue_builds(
                 pr_number=int(pull.group(1)) if pull else None,
                 build_ref=build_ref,
                 runtime_lane=lane,
-                already_requested=request_id in _decision_keys(store),
+                already_requested=_request_stands(
+                    store.parent,
+                    request_id,
+                    jobs,
+                    _seconds(settings, "dev_merge_build_rerequest_seconds"),
+                ),
             )
         )
         if result.status == "requested":
-            _mark(store, request_id)
+            _record_request(store.parent, request_id)
             carried[repository] = request_id
         logger.warning(
             "overdue dev merge build request sha=%s request_id=%s status=%s reason=%s",
@@ -1071,6 +1217,7 @@ def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | 
         repositories: dict[str, str] = {}
         merge_lists: dict[str, tuple[tuple[str, str], ...]] = {}
         composed = _composed_repositories(execution)
+        pull_times = _pull_merge_times(settings)
         unread = 0
         for repository in composed:
             try:
@@ -1083,7 +1230,8 @@ def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | 
                 continue
             clone = _repository_clone(execution, repository)
             merge_lists[repository] = tuple((m[0], m[2]) for m in merges)
-            for sha, merged_at, runtime_class, subject in merges:
+            for sha, commit_time, runtime_class, subject in merges:
+                merged_at = _merge_time(repository, subject, commit_time, pull_times)
                 subjects[sha] = subject
                 repositories[sha] = repository
                 decisions.append(
@@ -1354,6 +1502,8 @@ def _emit(
     verdict_class: str = "",
     correlation: str = "",
     earliest_start: datetime | None = None,
+    position: int | None = None,
+    oldest_unbuilt_merge_age_s: int | None = None,
 ) -> BaseModel | None:
     """Write one decision's row once; never raises and never retries a refused append."""
     try:
@@ -1368,12 +1518,21 @@ def _emit(
             verdict_class=verdict_class,
             correlation=correlation,
             earliest_start=earliest_start,
+            position=position,
             decided_at=now,
         )
+        settings = load_settings(execution)
+        if oldest_unbuilt_merge_age_s is not None:
+            cap = settings["build_decision_max_unbuilt_merge_age_seconds"]
+            request = request.model_copy(
+                update={
+                    "oldest_unbuilt_merge_age_s": oldest_unbuilt_merge_age_s,
+                    "max_merge_age_s": cap if isinstance(cap, int) else None,
+                }
+            )
         key = decision_handler_module.decision_key(request)
         if not _mark(Path(execution.STATE_DIR) / _DECISION_STORE, key):
             return None
-        settings = load_settings(execution)
         handler = decision_handler_module.HandlerDevMergeBuildDecision(
             settings=settings,
             append=functools.partial(
@@ -1506,16 +1665,77 @@ def record_idle(
     )
 
 
+def _oldest_unbuilt_merge_at(
+    clone: Path | None, running: str | None, head: str, timeout: float
+) -> datetime | None:
+    """The commit time of the oldest first-parent commit ``head`` has that ``running`` lacks (OMN-26703).
+
+    ``None`` when the clone, the running ref or the log is unread, or the build lacks nothing.
+    """
+    if clone is None or not running:
+        return None
+    log = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(clone),
+            "log",
+            "--first-parent",
+            "--format=%ct",
+            f"{running}..{head}",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout,
+    )
+    stamps = log.stdout.split() if log.returncode == 0 else []
+    if not stamps:
+        return None
+    return datetime.fromtimestamp(min(int(stamp) for stamp in stamps), tz=UTC)
+
+
+def _recreate_hold_until(execution: ModuleType) -> datetime | None:
+    """When the dev recreate window's newest hold ends, as the agent's window gate left it; else ``None``."""
+    try:
+        text = (Path(execution.STATE_DIR) / _HOLD_FILE).read_text(encoding="utf-8")
+        return datetime.fromisoformat(text.strip())
+    except (OSError, ValueError):
+        return None
+
+
 def record_deferred(repository: str, head: str, now: datetime) -> BaseModel | None:
-    """A converge the load gate or the recreate window holds back; never raises."""
+    """A converge the load gate or the recreate window holds back; never raises.
+
+    ``earliest_start`` is the recreate decision's ``next_recreate_at`` (OMN-26703); the row also
+    states how long the oldest merge the running build lacks has waited.
+    """
     _, running = _refs.get(repository, (None, None))
+    execution = _agent()
+    age: int | None = None
+    try:
+        timeout = load_settings(execution)["build_decision_git_diff_timeout_seconds"]
+        merged_at = _oldest_unbuilt_merge_at(
+            _repository_clone(execution, repository),
+            running,
+            head,
+            float(timeout) if isinstance(timeout, int | float) else 30.0,
+        )
+        if merged_at is not None:
+            age = max(0, int((now - merged_at).total_seconds()))
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        logger.exception(
+            "oldest unbuilt merge age unread for %s %s", repository, head[:12]
+        )
     return _emit(
         repository,
         head,
-        _idle_class(_agent(), repository, head, running),
+        _idle_class(execution, repository, head, running),
         now,
         result="deferred",
         reason="deploy_gate",
+        earliest_start=_recreate_hold_until(execution),
+        oldest_unbuilt_merge_age_s=age,
     )
 
 
@@ -1532,6 +1752,36 @@ def record_queued(
         now,
         result="queued",
         job=_field(cmd, "correlation_id"),
+    )
+
+
+def record_queued_behind(
+    cmd: object, position: int, earliest_start: datetime | None
+) -> BaseModel | None:
+    """A command the agent received and left waiting behind others (OMN-26369); never raises.
+
+    Only a dev command from a CI requester (``gha/<repo>/...``) naming a sha writes a row, as for
+    ``record_command``. One row per sha: the first position the agent saw is the one recorded.
+    """
+    execution = _agent()
+    routing = importlib.import_module(f"{execution.__package__}.routing")
+    repository: str | None = routing.requester_repository(_field(cmd, "requested_by"))
+    ref = _field(cmd, "git_ref")
+    if (
+        repository is None
+        or _field(cmd, "runtime_lane") != "dev"
+        or not re.fullmatch(r"[0-9a-f]{40}", ref)
+    ):
+        return None
+    return _emit(
+        repository,
+        ref,
+        _PUBLISHED,
+        datetime.now(UTC),
+        result="queued_behind",
+        correlation=_field(cmd, "correlation_id"),
+        earliest_start=earliest_start,
+        position=position,
     )
 
 

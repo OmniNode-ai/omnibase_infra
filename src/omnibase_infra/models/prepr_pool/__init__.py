@@ -7,8 +7,25 @@ from __future__ import annotations
 from omnibase_infra.models.prepr_pool.model_prepr_pool_judge_overlay import (
     ModelPreprPoolJudgeOverlay,
 )
+from omnibase_infra.models.prepr_pool.model_prepr_pool_member import (
+    ModelPreprPoolMember,
+)
 from omnibase_infra.models.prepr_pool.model_prepr_pool_overlay import (
     ModelPreprPoolOverlay,
 )
+from omnibase_infra.models.prepr_pool.model_prepr_pool_placement import (
+    AUTO_POSITIVE_CONTROL,
+    ModelPreprPoolPlacement,
+)
+from omnibase_infra.models.prepr_pool.model_prepr_pool_probe import (
+    ModelPreprPoolProbe,
+)
 
-__all__: list[str] = ["ModelPreprPoolJudgeOverlay", "ModelPreprPoolOverlay"]
+__all__: list[str] = [
+    "AUTO_POSITIVE_CONTROL",
+    "ModelPreprPoolJudgeOverlay",
+    "ModelPreprPoolMember",
+    "ModelPreprPoolOverlay",
+    "ModelPreprPoolPlacement",
+    "ModelPreprPoolProbe",
+]

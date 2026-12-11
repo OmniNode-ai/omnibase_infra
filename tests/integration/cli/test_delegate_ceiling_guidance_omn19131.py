@@ -91,6 +91,8 @@ def test_runtime_refusal_names_timeout_flag_and_ceiling(
             "--emit-socket",
             str(tmp_path / "no-daemon.sock"),
             output_mode,
+            # OMN-26620 AC50: diagnostics and run ids show with --verbose.
+            "--verbose",
         ]
         control = runner.invoke(
             cli_delegate.delegate_command,

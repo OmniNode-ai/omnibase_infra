@@ -5,7 +5,20 @@ summary: The completed-run scan skips job reads for runs whose conclusion is suc
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+delivers:
+  - AC1999801
+  - AC1999802
+  - AC1999804
 requirements:
+  - id: req-omn19998-overdue-job-built-sha
+    statement: The overdue dev merge build decision must read the sha a dev job built from the job record's own git_sha when the record has no lineage, so a build of an older head never holds a later merge's request for the coalesce hour.
+    acceptance:
+      - id: AC1999804
+        statement: 'AC1999804: a dev job record with lineage null and a full-sha git_sha reads that sha as its built sha, so a build of an older head no longer coalesces a merge it lacks; a record with no sha stays unread and a lineage ref still wins -- falsifier: uv run pytest tests/unit/handlers/test_overdue_job_built_sha_from_git_sha_omn19998.py -q -n 0 --no-cov fails on the merge base'
+  - id: req-omn19998-pool-bus-hosts
+    statement: The pre-PR pool driver must take a lab host read off the bus as an isolated member (--bus-host NAME=TARGET), never over a pool-table entry for the same machine, and must move an isolated slot whose ports a neighbour holds to the first free block of slot.port_offsets.
+  - id: req-omn19998-pool-prove-clone-root
+    statement: The pre-PR pool prover must pass ONEX_PRODUCT_CLONE_ROOT to the slot build so compose interpolation of the dev-lane file succeeds.
   - id: req-omn19998-run-conclusion-filter
     statement: The broker-dispatch-wedge scanner must avoid job-list reads for completed runs that cannot contain a wedge job while retaining reads and detection for candidate runs.
     acceptance:
@@ -79,9 +92,6 @@ requirements:
     statement: The CI test splits must install the verifier the repo-evidence caller pins in a step of their own before pytest starts, so the tests that call install_verifier find a whole cache entry and no longer pay a cold install inside the splits' 60 second pytest timeout.
   - id: req-omn19998-h053-pool-in-memory
     statement: The h053 general omnibase-ci runner pool is sized from the host's measured memory and keeps its job directories in memory, so it adds CI capacity for the starved omnibase-ci label without taking memory from the lab lanes.
-    acceptance:
-      - id: AC49
-        statement: 'AC49: the h053 compose file, slice and fleet row declare five runners at 9 GiB with eight exec tmpfs entries each and no disk-backed job directory -- falsifier: uv run pytest tests/ci/test_hp053_pool_in_memory_omn19998.py -q -n 0 fails on the merge-base compose file'
   - id: req-omn19998-wrapper-venv-peer-floor
     statement: The onex wrapper must wait while either a host reconcile or a venv-only reconcile can prove the floor, including overlapping locks and a handoff between them, and must refuse a floor that remains stale without reclaiming either lock.
   - id: req-omn19998-refresh-recovery-census
@@ -112,65 +122,42 @@ requirements:
     statement: The lane liveness probe does not demand the effects container on a lane whose runtime policy folds the effects role into main, so a serving primary dev lane no longer reads red on runtime_containers; a policy that does not fold effects still requires it.
   - id: req-omn19998-remove-retired-shared-package
     statement: 'Operator RULING 2026-11-15T17:59:49Z: the retired shared package is removed. No workflow checks it out, clones it or installs it, no pin, list, workspace sibling set or install plan names it, and the scan of those files finds no live token.'
-    acceptance:
-      - id: AC50
-        statement: 'AC50: the scanned workflow, pin, compose, handshake, config and script files carry no retired package token outside whole-line comments -- falsifier: uv run pytest tests/ci/test_no_omnibase_compat_live_use.py -q -n 0 --no-cov'
   - id: req-omn19998-pool-prove-first-party-context
     statement: The pre-merge pool prover's image build for an isolated member passes the pre-PR slot first-party audit context the tree under test declares, so the runtime image audit no longer refuses the unmerged target built from a branch, and the prover stages the siblings at dev-merge tags for an infra proof as for every other, so lab proofs stop reading INCONCLUSIVE at the image audit.
   - id: req-omn19998-pool-proof-log-kept
     statement: A pool proof reads its build logs back over its transport before the teardown phase removes the work directory, keeps them in a directory beside the pr-head receipts that the receipt's stack_built evidence names, and prints the failing build step instead of the last four log lines, so a proof that ends INCONCLUSIVE leaves its cause readable; two INCONCLUSIVE proofs in a row for one repository write one lab-proof-alarm STATUS row naming the repository and both proof ids, and an INCONCLUSIVE after a PASS, or two INCONCLUSIVE proofs of different repositories, write none.
   - id: req-omn19998-dev-service-install
     statement: The dev-lane branch install can declare a compose service by a pinned branch compose file, which the deploy agent starts with docker compose up of that one service when it has no running container, re-applies after every recreate until the record expires, and removes on expiry, with the same expiry bound, hash pinning and audit as a file record.
-    acceptance:
-      - id: AC51
-        statement: 'AC51: a service record keeps the compose file by sha256, apply runs only compose up of that one service over the lane files with the pinned file in place of its twin, reapplies after a recreate, refuses a corrupt stored copy, and expiry removes the service and drops the record only when the removal worked -- falsifier: uv run pytest tests/unit/handlers/test_handler_dev_lane_service_install_omn19998.py -q -n 0 --no-cov'
   - id: req-omn19998-exempt-lapse-2026-12-01
     statement: A subscribe-wiring exemption dated 2026-12-01 is resolved by naming the publisher read from its own source, never by moving the date. The runtime publisher inventory declares each topic whose publisher was found, the Pattern B routes are re-derived from the live contracts, and no allowlist entry remains whose topic already has a declared publisher.
-    acceptance:
-      - id: AC52
-        statement: 'AC52: no allowlist entry is redundant and every Pattern B route in the runtime inventory is still a discovered local-ingress route on its topic -- falsifier: uv run pytest tests/unit/scripts/test_check_subscribe_wiring_health.py -q -n 0 --no-cov -k "redundant or TestPatternBRouteEntries"'
   - id: req-omn19998-h051-ephemeral-pool
     statement: 'Operator consent 2026-11-30T20:07:06Z item (3): the h051 general pool is declared as throwaway runners under the persistent pool''s own labels, and deploy-runners.sh stands a real pool up in that shape with --ephemeral, so routing is unchanged and no job folder outlives its job.'
-    acceptance:
-      - id: AC53
-        statement: 'AC53: the h051 ephemeral compose carries the persistent pool''s RUNNER_LABELS, limits and image, registers every runner ephemeral with no _work or credential mount and no in-place restart, and deploy-runners.sh --ephemeral targets its <prefix>-eph-N services while the persistent mode stays unchanged -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov'
   - id: req-omn19998-dev-agent-branch-install
     statement: The dev deploy agent loads a named pull request head once, on a signed command on its existing command topic, so a change to the agent's own code can be read live before its merge. The agent self-updates onto the head at the job boundary, records the sha it loaded, and returns to its declared ref at the first job boundary after the load, on a release command, or when the time limit passes. Dev only.
-    acceptance:
-      - id: AC54
-        statement: 'AC54: a signed code_ref_pin command writes a one-shot pin and self-updates at the boundary, a loaded one-shot pin is spent at the next job boundary, a release command or the time limit returns the agent to its declared ref, and a prod lane, an unsigned command or a busy agent writes no pin -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_code_ref_pin_command_omn19998.py -q'
   - id: req-omn19998-textual-floor
     statement: 'The dispatch and workspace venvs are built from uv.lock and omnimarket installs on top with no dependencies, so the locked textual runs the onex setup screen; the declared floor and the lock move to textual 8.2.5, the lowest release on which the omnimarket setup screen tests pass (0.89.1 through 8.2.4 fail).'
-    acceptance:
-      - id: AC55
-        statement: 'AC55: pyproject declares textual at or above 8.2.5 (excluding 0.89.1 and 8.2.4) and uv.lock locks textual at or above that floor -- falsifier: uv run pytest tests/ci/test_textual_floor_omn19998.py -q -n 0 --no-cov'
   - id: req-omn19998-ledger-proof-workspace-root
     statement: The dev deploy agent's post-roll work-ledger proof runs scripts/onex with the workspace root bound, so a build worktree under deploy-build does not stand in for the workspace that holds the dispatch venv.
   - id: req-omn19998-stability-sasl-store-from-overlay
     statement: 'Operator RULING 2026-11-29T00:24:56Z (settings live in the store; an overlay only bootstraps where the store is): a stability deploy job addresses the broker SASL store from the overlay home''s runtime_lane_env env for the stability lane, not from the deploy host''s operator env file, so stability deploy jobs stop failing at compose_gen with STABILITY_SASL_RENDER_FAILED.'
-    acceptance:
-      - id: AC56
-        statement: 'AC56: render_missing passes the overlay home''s stability lane store location to the store builder over an operator env that holds only the write identity, and refuses any other key in that lane env -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_stability_sasl_store_location_from_overlay_omn19998.py -q -n 0 --no-cov'
   - id: req-omn19998-contract-change-selects-ci-tests
     statement: 'A pull request that changes a contracts/ file selects the tests/ci modules that name that contract, at file grain, the way a changed script already selects the tests that name it; omnibase_infra#6453 at head 0a4dd13e5 changed contracts/OMN-19998.yaml and its selection omitted tests/ci/test_contract_retired_labels_omn19998.py.'
-    acceptance:
-      - id: AC57
-        statement: 'AC57: the selector run over the changed files of omnibase_infra#6453 at head 0a4dd13e5 selects tests/ci/test_contract_retired_labels_omn19998.py, and a changed contracts/ file selects no module that does not name its path or its repo-unique basename -- falsifier: uv run pytest tests/unit/scripts/ci/test_contract_reference_selection_omn19998.py -q -n 0 --no-cov'
   - id: req-omn19998-uv-no-sync-units
     statement: A deploy unit that runs uv against a shared venv passes --no-sync, so a timer tick never rewrites the venv another reader is importing from (onex-shadow-review.service rewrote the omnimarket venv at 2026-11-30 19:00:43 with "Uninstalled 1 package / Installed 1 package"). The venv is built only by the declared reconcile.
-    acceptance:
-      - id: AC58
-        statement: 'AC58: every uv run in a deploy/**/*.service unit carries --no-sync, including the shadow-review and rung-eval units -- falsifier: uv run pytest tests/unit/scripts/test_deploy_units_uv_no_sync_omn19998.py -q -n 0 --no-cov'
   - id: req-omn19998-dev-overlay-store-default-clone
     statement: 'The scheduled delegation check probe on h201 failed C13 C14 C15 C16 C28 C29 C30 at 14:35Z and 15:35Z on 2026-12-01 (published, never routed) after passing at 13:35Z: the dev runtime logged "no call budget declared for task class document in the code budget overlay node_delegation_code_budget_compute" for every healthy run because /etc/onex/skill-overlays-store was an empty folder, since the dev agent builds in deploy-build/omnibase_infra (OMN-26724) whose compose default store mount holds no overlay clone. A dev job with no overlay revision names the declared overlay clone folder as the store root.'
-    acceptance:
-      - id: AC60
-        statement: 'AC60: an empty overlay_ref names the DEPLOY_AGENT_OVERLAY_HOME_CLONE overlay folder as the dev store root, clears a rendered revision to that folder, and leaves a root set another way alone -- falsifier: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overlay_store_default_clone_omn19998.py -q -p no:cacheprovider'
   - id: req-omn19998-core-pin-0-47-85
     statement: Infra's omnibase-core pin is the dev merge tag at core release 0.47.85, so the dependency-pins release-behind count no longer exceeds the policy bound.
-    acceptance:
-      - id: AC61
-        statement: 'AC61: pyproject names core tag dev-20261203015923-01b6a16081b3 and uv.lock locks version 0.47.85 at commit 01b6a16081b3db2d544d4279117b6a03d6a1723f -- falsifier: uv run pytest tests/ci/test_core_dev_tag_pin_omn17427.py -n 0 -q'
+  - id: req-omn19998-topic-corpus-ceiling-headroom
+    statement: 'The cloud candidate smoke failed because the contract corpus (2315 one-partition topics) passed the lane broker ceiling (1536) with no check between them; omnibase_infra#6484 sets the ceiling to 4096 at run time. A tests/ci check must count the topics the topic-provision Job would create, over this repository and the omnimarket contract tree, and fail above 75 percent of the ceiling the delivery workflow sets, naming the count and the ceiling.'
+  - id: req-omn19998-broker-probe-deferral-window
+    statement: 'The dev broker readiness probe judges the consumer groups of the deploy agent against a declared bound of one recreate window plus the base window, so a command the agent deferred to the next recreate window (partition paused, nothing committed) no longer holds redpanda unhealthy with group_not_synced, while a deploy agent group frozen past that bound and every other frozen group stay NOT READY. Recorded: command 177c0789 deferred at 2026-12-01T18:43:49Z to the 19:00Z window.'
+  - id: req-omn19998-integration-lane-settings
+    statement: 'The stability integration refresh reads the lane settings it needs (SLACK_CHANNEL_ID) from the lane store and exports them into the compose recreate, so consumer_flow_stall_alert_effect is not dropped by discovery.gate_manifest_on_required_secrets for lack of its channel; a name the store lacks refuses the refresh before any image is retagged, and nothing is generated or written to the store.'
+  - id: req-omn19998-overdue-sibling-fence-clocks
+    statement: 'On 2026-12-02 an overdue omnimarket merge at 10:53Z got no build because the lineage fence judged the command by the infra ref the lane already ran, and a self-update re-exec reset the lag and idle clocks. An overdue command carries the merge repository and time and a sibling merge is contained only when the running whole-workspace build started at or after it; the agent keeps its lag start and idle clock across a re-exec.'
+  - id: req-omn19998-overlay-store-follows-main
+    statement: The overlay store clone the dev runtime mounts and the deploy agent reads as its overlay home must follow origin/main on its own. Every dev runtime job brings the declared clone onto main first, sets a tracked file edited in place aside as a patch and lays it over the new head, never discards a commit of the clone, and refuses the job when the clone lacks a commit of main older than the declared bound.
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -283,6 +270,12 @@ evidence_requirements:
   - kind: tests
     description: The ephemeral pool tests compare the new compose with the persistent pool's labels and limits and run the installer in dry-run with and without --ephemeral; they fail on the merge base, which has no ephemeral compose and no --ephemeral flag.
     command: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -n 0 --no-cov
+  - kind: tests
+    description: The deferral-window tests run the real readiness probe against a stub rpk that prints the deploy agent's group behind by one record at a frozen offset; they fail on the merge base, where the group is NOT READY after 300 s, and pass with the declared per-prefix bound, with positive controls for the bound, the base window of other groups and the fail-closed declaration.
+    command: uv run pytest tests/unit/docker/test_omn19998_deploy_agent_deferral_window.py tests/unit/docker/test_omn18789_broker_readiness_probe.py -q -n 0 --no-cov
+  - kind: tests
+    description: The refresh tests build an origin on main and a host clone, and run the overlay revision module a dev job runs; they move a clone behind main to the tip, keep a settings edit made in place, never discard a local commit, and refuse the job past the age bound. Seven of ten fail on the merge base, whose module never refreshes the clone.
+    command: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overlay_store_follows_main_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
 emergency_bypass:
   enabled: false
   justification: ''
@@ -528,7 +521,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_stability_follows_dev_tag_omn19998.py scripts/deploy-agent/tests/unit/test_lane_env_fragment_omn20867.py -q -p no:randomly
+        check_value: uv run pytest scripts/deploy-agent/tests/unit/test_no_stability_follow_omn27238.py scripts/deploy-agent/tests/unit/test_lane_env_fragment_omn20867.py -q -p no:randomly
         cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: test_passes
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_forward_migration_converge_when_checkout_moves.py scripts/deploy-agent/tests/unit/test_lane_mirror_phase_omn20867.py -q -p no:randomly
@@ -1617,6 +1610,24 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC52
+  - id: dod-omn19998-recreate-window-probe-release
+    description: A dev recreate window whose start a guarded probe covers opens when the probe ends, with the same start grace from there, so a merge that landed during a chain canary run builds about a minute after the run ends instead of at the next odd-hour window up to 80 minutes later. The test replays a merge at 21:43Z through the committed probe schedule and the real window gate; on the merge base the first admitted build is 23:00Z, so its release-ends-the-wait test fails there.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_recreate_window_probe_release_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
+  - id: dod-omn19998-probe-release-integration
+    description: The same replay runs as an integration test against the committed probe schedule and the declared runtime policy read from disk. A merge at 21:43Z first builds within five minutes after the probe ends at 22:46Z; with the release removed the first build is 23:00Z, so the release test fails against that control.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/test_recreate_window_probe_release_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC52
   - id: dod-omn19998-exempt-lapse-deregistered-provision
     description: The kernel creates the four-segment deregistration topic the core mixin publishes before it subscribes to it, because the contract-first provisioner skips four-segment topics and the unprovisioned consumer start timed out and crash-looped the runtime. The test fails on the merge base, whose kernel subscribes without creating the topic.
     source: manual
@@ -1685,7 +1696,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/unit/handlers/test_stability_follow_dev_window_omn19998.py -q -n 0 --no-cov
+        check_value: uv run pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py -q -n 0 --no-cov
         cwd: .
     binds_ac:
       - AC52
@@ -1808,3 +1819,396 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_core_cli_adaptation_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn19998-core-hook-revs-follow-pin
+    description: Every omnibase_core hook rev in .pre-commit-config.yaml except the one OMN-23246 holds back names the core tag the package pin names, so dependency-pins finds no other hook rev behind the 14-tag bound; check-public-runner-placement stays at its ruled rev because the pinned core tag refuses every self-hosted job and this repository still has them.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py -n 0 -q --no-cov -p no:cacheprovider
+        cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn19998-ac39-h053-pool-in-memory
+        label: AC49
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC49 is no longer on it; dod-omn19998-ac39-h053-pool-in-memory still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-remove-retired-shared-package
+        label: AC50
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC50 is no longer on it; dod-omn19998-remove-retired-shared-package still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-integration-proof-compat-removed
+        label: AC50
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC50 is no longer on it; dod-omn19998-integration-proof-compat-removed still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-dev-service-install
+        label: AC51
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC51 is no longer on it; dod-omn19998-dev-service-install still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-exempt-lapse-2026-12-01
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-2026-12-01 still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-exempt-lapse-cli-node-first-subscribe
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-cli-node-first-subscribe still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-exempt-lapse-reducer-archetype
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-reducer-archetype still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-exempt-lapse-last-three
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-last-three still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-exempt-lapse-deregistered-provision
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-deregistered-provision still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-exempt-lapse-consequential-tests
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-exempt-lapse-consequential-tests still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-verify-label-infisical-identity
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-verify-label-infisical-identity still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-host-row-declares-compose-svc
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-host-row-declares-compose-svc still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-roll-reads-declared-compose-svc
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-roll-reads-declared-compose-svc still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-roll-syncs-and-survives-rename
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-roll-syncs-and-survives-rename still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-h051-ephemeral-pool
+        label: AC53
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC53 is no longer on it; dod-omn19998-h051-ephemeral-pool still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-stability-follow-keeps-dev-window
+        label: AC52
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC52 is no longer on it; dod-omn19998-stability-follow-keeps-dev-window still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-dev-agent-branch-install
+        label: AC54
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC54 is no longer on it; dod-omn19998-dev-agent-branch-install still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-textual-floor
+        label: AC55
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC55 is no longer on it; dod-omn19998-textual-floor still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-stability-sasl-store-from-overlay
+        label: AC56
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC56 is no longer on it; dod-omn19998-stability-sasl-store-from-overlay still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-contract-change-selects-ci-tests
+        label: AC57
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC57 is no longer on it; dod-omn19998-contract-change-selects-ci-tests still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-uv-no-sync-units
+        label: AC58
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC58 is no longer on it; dod-omn19998-uv-no-sync-units still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-dev-overlay-store-default-clone
+        label: AC60
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC60 is no longer on it; dod-omn19998-dev-overlay-store-default-clone still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-integration-proof-overlay-default
+        label: AC60
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC60 is no longer on it; dod-omn19998-integration-proof-overlay-default still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-core-pin-0-47-85
+        label: AC61
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC61 is no longer on it; dod-omn19998-core-pin-0-47-85 still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-core-0-47-85-api
+        label: AC61
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC61 is no longer on it; dod-omn19998-core-0-47-85-api still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-core-0-47-85-mcp-fixtures
+        label: AC61
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC61 is no longer on it; dod-omn19998-core-0-47-85-mcp-fixtures still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+      - item: dod-omn19998-runner-image-onex-launcher
+        label: AC61
+        reason_kind: no_longer_applicable
+        reason: 'The live ticket OMN-19998 (read 2026-12-03T12:56:04Z) carries AC1 to AC3 only, so AC61 is no longer on it; dod-omn19998-runner-image-onex-launcher still runs its own checks.'
+        retired_by: q-drv6513-1305c
+        retired_at: '2026-12-03T13:23:08Z'
+  - id: dod-omn19998-pins-job-tag-follows-hook-rev
+    description: The dependency-pins job in ci.yml calls the core reusable workflow at the same dev tag the omnibase_core hook revs name, and the retired-labels test pins the live criteria AC1 to AC3 only, so Tests (Split 1/11) passes where the job tag trailed the hook revs and the test still expected AC49 to AC56.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dependency_pins_hook_exemption_omn23246.py tests/ci/test_dependency_pins_wired_omn22360.py tests/ci/test_contract_retired_labels_omn19998.py -n 0 -q --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn19998-topic-corpus-under-broker-ceiling
+    description: The topics the topic-provision Job would create over this repository and the omnimarket contract tree stay at or under 75 percent of the partition ceiling the delivery workflow sets; the same count fails, naming count and ceiling, against the 1536 ceiling of the failed smoke, and the rule is exercised on synthetic trees in every run. The check also requires the test to be listed in ci.yml, so it fails at the merge base where the test is neither present nor wired.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: grep -q tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py .github/workflows/ci.yml && uv run --frozen pytest tests/ci/test_topic_corpus_under_broker_ceiling_omn19998.py -q -n 0 --no-cov -p no:randomly -m "not cross_repo_consumer"
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-reconcile-build-prefix
+    description: >-
+      The reconcile verdict accepts lock and installed versions that name one commit with different hex abbreviation lengths. It rejects different commits, different version text, prefixes shorter than seven characters and non-hex local suffixes. The recorded pair 0.47.82.dev6+g6b3bad5d9 and 0.47.82.dev6+g6b3bad5d fails on the merge base, which compares the versions as plain text.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/scripts/test_reconcile_verify_movement_omn17307.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-broker-probe-deferral-window
+    description: The deferral-window tests fail on the merge base, where the deploy agent group frozen for the recreate window while behind reads NOT READY after 300 s (the 2026-12-01 18:49Z to 19:00Z episode), and pass with the declared per-prefix bound; positive controls show the bound is finite, other groups keep the base window and a malformed declaration fails closed.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/docker/test_omn19998_deploy_agent_deferral_window.py tests/unit/docker/test_omn18789_broker_readiness_probe.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-integration-lane-settings
+    description: Hosted deployment artifact probe for the integration-lane settings requirement. Exercises the refresh's store address from the declared overlay ref and its recreate with a held and absent channel. The missing-channel control checks that the host refuses before Docker is invoked. The probe uses a synthetic store and a Docker shim.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_stability_integration_lane_settings_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-overdue-sibling-fence-clocks
+    description: The 10:53Z case (requested ref equal to the running infra ref, newer omnimarket merge) is not contained and a restart with a stored older behind_since is overdue, and a superseded record never restarts the idle clock. The sibling-merge tests fail on the merge base, where the fence ignores the merge repository and time.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overdue_sibling_fence_and_clocks_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_idle_clock_ignores_superseded_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn19998-pool-prove-clone-root
+    description: The pool prover's slot build line declares ONEX_PRODUCT_CLONE_ROOT; the test fails on the base script, which omits it.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_prepr_pool_prove_clone_root_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1999801
+  - id: dod-omn19998-pool-bus-hosts
+    description: The pool driver takes bus-advertised lab hosts as isolated members on a free port block; the test fails on the merge base, whose driver has no --bus-host and no port blocks.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_prepr_pool_bus_hosts_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1999802
+  - id: dod-omn19998-overdue-job-built-sha
+    description: The overdue decision reads a lineage-less dev job's built sha from the record's git_sha; the 2026-12-09 job 32ae3c81 shape (lineage null, build of b5c84ce) no longer coalesces the merges it lacks. The test fails on the merge base, where the reader returns an empty built sha and the decision is WAIT coalesced; a record with no sha stays unread and a lineage ref still wins.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/handlers/test_overdue_job_built_sha_from_git_sha_omn19998.py -q -n 0 --no-cov
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/handlers/test_overdue_job_built_sha_from_job_file_omn19998.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac:
+      - AC1999804
+  - id: dod-omn19998-store-follows-main
+    description: A dev job brings the overlay store clone onto origin/main, keeps a settings edit made in place, never discards a local commit and refuses the job past the declared age bound; seven of the ten tests fail on the merge base, whose overlay revision module never refreshes the clone.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overlay_store_follows_main_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC1999803
+  - id: dod-omn19998-store-follows-main-probe
+    description: Hosted deployment artifact probe for AC1999803. Runs the refresh tests and the existing default-clone tests against this checkout in throwaway git repositories; it needs no lab host, credential or live clone.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_overlay_store_follows_main_omn19998.py scripts/deploy-agent/tests/unit/test_overlay_store_default_clone_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac:
+      - AC1999803
+  - id: dod-omn19998-criteria-reaccept
+    description: "Retires the bindings of criteria the live ticket no longer carries; the check is the one of dod-omn19998-ac43-reader-layering"
+    source: manual
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/integration/runtime/test_contract_yaml_reader_import_omn19998.py -q --no-cov"
+        cwd: "."
+    supersedes_ac_binding:
+      - item: "dod-omn19998-pool-bus-hosts"
+        label: "AC1999802"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC1999802 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-pool-prove-clone-root"
+        label: "AC1999801"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC1999801 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-2026-12-01"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-cli-node-first-subscribe"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-reducer-archetype"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-last-three"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-recreate-window-probe-release"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-probe-release-integration"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-deregistered-provision"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-exempt-lapse-consequential-tests"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-verify-label-infisical-identity"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-host-row-declares-compose-svc"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-roll-reads-declared-compose-svc"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-roll-syncs-and-survives-rename"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+      - item: "dod-omn19998-stability-follow-keeps-dev-window"
+        label: "AC52"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket no longer carries AC52 and nothing on it replaces it; the item stays and still runs."
+        retired_by: "q-reacc6608-1010c"
+        retired_at: "2026-12-09T10:11:04Z"
+  - id: dod-omn19998-integration-proof-overlay-refresh
+    description: "refresh_clone run against real git repositories moves a clone behind main to the tip and never resets a clone holding a commit of its own"
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/runtime/test_overlay_store_refresh_clone_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+  - id: dod-omn19998-h051-slice-limits
+    description: "the h051 pool slices carry MemoryHigh 200G and MemoryMax 240G and the installer reads the 200 GiB limit back"
+    source: manual
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_ci_pools_hp_hosts_omn25674.py tests/ci/test_hp051_pool_omn17232.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+    binds_ac:
+      - AC1999804

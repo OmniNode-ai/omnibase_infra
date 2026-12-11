@@ -9,14 +9,18 @@
 # budget per job (the the second amd64 host pool measured about 2.1 GiB) add 48 GiB, so 128G MemoryHigh holds the peak without
 # throttling and 144G MemoryMax leaves 140 GiB of the available memory to the lab lanes. MemorySwapMax and CPUWeight
 # are unchanged from the sibling pool.
+# OMN-19998 (2026-12-09): raised to 200G high, 240G max, 4G swap. Measured on h051: slice memory.current 122.8 GB of a
+# 128G high (file cache 71.9 GB, of which shmem 41.2 GB that only swap can evict), swap.current at the 2G swap max, 228030
+# high events, 386 OOM kills, slice memory PSI some avg60 19.8 / avg300 41.3, while the host held 224 GB MemAvailable of 377 GB.
+# The 2026-11-19 sizing assumed a 50 GB peak; the lab lanes and 56 containers now live in this slice. The cap, not the host, was the limit.
 [Unit]
 Description=OmniNode CI runner pools on h051, the HP DL560 Gen8 (OMN-25674)
 Before=slices.target
 
 [Slice]
 MemoryAccounting=yes
-MemoryHigh=128G
-MemoryMax=144G
-MemorySwapMax=2G
+MemoryHigh=200G
+MemoryMax=240G
+MemorySwapMax=4G
 CPUAccounting=yes
 CPUWeight=25

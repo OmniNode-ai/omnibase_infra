@@ -4,6 +4,7 @@ title: The dev runtime answers /health inside its compose start period on an ima
 summary: >-
   The runtime's /health server ran on the kernel's asyncio loop, so synchronous work on that loop left the probe with no answer and the container healthcheck read probe_unreachable. A new acceptor, HealthProbeAcceptor in handlers/http_mount, owns the health port and accepts on its own thread. It offers each connection to the loop. When the loop does not claim it within 4 s, the acceptor answers HTTP 503 with status degraded and the typed reason event_loop_unresponsive. The health gate, the boot guard, the compose wait and the start period are not changed, and the semantic healthcheck still fails that answer.
 is_seam_ticket: false
+delivers: [AC4]
 interface_change: false
 interfaces_touched: []
 requirements:
@@ -716,4 +717,55 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_contract_omn26316_live_reads_on_lab_host.py tests/ci/test_contract_omn26316_ac4_live_read.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26316-dev-main-memory-24gib
+    description: >-
+      The dev main runtime memory limit is 24 GiB in the runtime policy contract and the rendered runtime-policy.env matches it. h201 read the main runtime at 5.87 GB anonymous memory, 3.49 GB swapped and 1.9M major faults against the 6 GiB limit, so the runtime was swap-bound before it could answer /health; it serves the live ticket AC4 (docker health leaves starting inside the start period) and does not itself read the live container, which dod-omn26316-ac4-live-health-no-restore does after the deploy agent rolls it. The tests fail at origin/dev (the declared 6144 MiB is under the 24576 MiB the operator set) and pass on this branch.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_dev_runtime_memory_limit_oom_omn26316.py tests/ci/test_contract_omn26316_dev_memory_24gib.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+      - check_type: command
+        check_value: uv run --frozen python scripts/render_runtime_policy_env.py --check-env-file docker/runtime-policy.env
+        cwd: .
+  - id: dod-omn26316-overdue-queue-runs-newest
+    description: "Recorded 2026-12-05 on h201: the dev lane was rebuilt at 13:08Z and 14:00Z from omnibase_infra a61f72842 and then d51fe04ad, behind origin/dev, because the lineage verdict rollback_declared of agent/overdue-dev-merge-build did not permit coalescing, so the queue (13 commands deep, no coalesce line in the day's journal, superseded=0) ran first in, first out. The queued overdue commands now fold into the newest ref; an operator rollback head still folds nothing. The first test fails at origin/dev (the oldest ref runs) and passes on the branch."
+    source: manual
+    binds_ac: [AC47]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overdue_queue_runs_newest_omn26316.py scripts/deploy-agent/tests/unit/test_overdue_requests_coalesce_omn26316.py scripts/deploy-agent/tests/unit/test_stale_overdue_refused_at_accept_omn26316.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26316-dev-projection-member-hosts
+    description: "Measured 2026-12-05: the dev runtime on h201 folds every role into one process (439 consumers, 3-CPU cap, about 300% CPU at 20:12Z) and 3499 of 3512 dev topics have one partition. The member hosts h051 and h202 and their node selections are declared in config/dev_member_hosts.yaml and rendered through docker/docker-compose.dev-projection-member.yml with a hostname that sorts before every twelve-hex container id; no member selects the gateway node, a tick consumer or node_hook_tool_outcome_compute. The tests fail at origin/dev (neither file exists) and pass on the branch. The live group spread is not read by this item."
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_dev_projection_member_hosts_omn26316.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+    supersedes_ac_binding:
+      - item: dod-omn26316-overdue-queue-runs-newest
+        label: AC47
+        reason_kind: no_longer_applicable
+        reason: 'OMN-26316 carries only AC1 to AC4 on the live ticket (read 2026-12-06), so this label was never deleted from it: it is a criterion this repository''s contract declared on its own for another change. Its statement stays in this file''s history and its check keeps running under its own item.'
+        retired_by: q-gp6553-0045c
+        retired_at: '2026-12-06T01:20:37Z'
+  - id: dod-omn26316-lazy-wake-retry-two-budgets
+    description: "A lazy-start contract whose wake ran out the 30 s budget was recorded in wake_failures and not woken again until the next message, and the runtime health check read it unattached at once, so the dev runtime stayed docker-unhealthy for minutes after a roll. The front door now retries the wake in the background (the first retry at once, then a doubling backoff) and counts a wake-failed contract as dormant until two budgets pass. The new test drives a wake that exceeds the budget once and then succeeds. It fails at origin/dev (ModelLazyStartPolicy has no wake_retries) and passes on the branch. The live roll is not read by this item."
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_lazy_start_wake_retry_omn26316.py tests/integration/runtime/test_lazy_start_wake_retry_composed_omn26316.py tests/unit/services/test_runtime_health_monitor_dormant_projections_omn26316.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26316-work-ledger-projection-boot-priority
+    description: "projection_work_ledger sat dormant after the 02:54Z dev restart of 2026-12-09 because the dev main boot priority list did not name it, work_ledger_rows max(projected_at) stopped moving and 12 lanes were blocked at push and handoff. The list now names it and a policy test requires every projection feeding a fail-closed reader to be in it. The test fails at origin/dev (projection_work_ledger absent from the list and from docker/runtime-policy.env) and passes on the branch. The live max(projected_at) after the next dev roll is not read by this item."
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_omn26316_fail_closed_projection_boot_priority.py -q --no-cov -n 0 -p no:randomly
         cwd: .
