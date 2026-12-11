@@ -43,6 +43,10 @@ RAN = "sha256:" + "a" * 64
 CLONE_HEAD = "e93d9094" + "0" * 32  # origin/dev, ahead of the running build
 
 
+def _cmd() -> Any:
+    return restore_command().model_copy(update={"pinned_images": {MAIN: RAN}})
+
+
 def _handler() -> Any:
     return executor_mod.load_dev_boot_guard()
 
@@ -108,9 +112,11 @@ def _agent(
         _handler(), "read_last_ran_images", lambda lane, **_kw: last_ran
     )
 
-    def _spy(images: Any, *_a: Any, **_kw: Any) -> list[str]:
-        agent.__dict__["executor"].calls.append(("restore_pinned_images", dict(images)))
-        return list(images)
+    def _spy(cmd: Any, *_a: Any, **_kw: Any) -> list[str]:
+        agent.__dict__["executor"].calls.append(
+            ("restore_pinned_images", dict(cmd.pinned_images))
+        )
+        return list(cmd.pinned_images)
 
     monkeypatch.setattr(
         sys.modules["omnibase_infra.handlers.handler_dev_boot_guard"],
@@ -192,7 +198,7 @@ def test_the_restore_tags_each_image_then_composes_without_build_or_pull() -> No
         ups.append((args, kwargs))
 
     started = _handler().restore_pinned_images(
-        {MAIN: RAN}, compose_up, ("runtime", "scope"), print, "dev", run=run
+        _cmd(), compose_up, ("runtime", "scope"), print, run=run
     )
 
     assert started == [MAIN]
@@ -218,7 +224,7 @@ def test_a_missing_image_fails_before_any_tag_or_recreate() -> None:
 
     with pytest.raises(RuntimeError, match="is not present"):
         _handler().restore_pinned_images(
-            {MAIN: RAN}, ups.append, ("runtime", "scope"), print, "dev", run=run
+            _cmd(), ups.append, ("runtime", "scope"), print, run=run
         )
 
     assert ups == [] and not any(c[:2] == ["docker", "tag"] for c in calls)

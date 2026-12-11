@@ -246,9 +246,9 @@ def _agent(
         lambda lane, **_kw: {"omninode-runtime": "sha256:" + "a" * 64},
     )
 
-    def _spy(images: Any, *_a: Any, **_kw: Any) -> list[str]:
+    def _spy(cmd: Any, *_a: Any, **_kw: Any) -> list[str]:
         agent.__dict__["executor"].calls.append("restore_pinned_images")
-        return list(images)
+        return list(cmd.pinned_images)
 
     monkeypatch.setattr(
         sys.modules["omnibase_infra.handlers.handler_dev_boot_guard"],

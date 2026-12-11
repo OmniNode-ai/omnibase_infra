@@ -1172,11 +1172,10 @@ def lab_overlay_sha(
 
 
 def restore_pinned_images(
-    image_ids: Mapping[str, str],
+    cmd: Any,
     compose_up: Callable[..., None],
     phase_and_scope: tuple[Any, Any],
     on_phase_update: Callable[..., None],
-    lane: Any,
     *,
     run: Callable[..., ModelSubprocessOutcome] | None = None,
 ) -> list[str]:
@@ -1188,6 +1187,7 @@ def restore_pinned_images(
     the lane. A bad or missing image raises before anything is tagged or recreated.
     """
     run = run or _docker_run
+    image_ids: Mapping[str, str] = cmd.pinned_images
     names: dict[str, str] = {}
     for service, image_id in image_ids.items():
         if not IMAGE_ID.fullmatch(image_id):
@@ -1215,7 +1215,7 @@ def restore_pinned_images(
         *phase_and_scope,
         list(image_ids),
         on_phase_update,
-        lane=lane,
+        lane=cmd.runtime_lane,
         build=False,
         compose_may_build=False,
     )

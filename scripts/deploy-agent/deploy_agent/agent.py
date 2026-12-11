@@ -1985,11 +1985,10 @@ class DeployAgent:
                     if cmd.pinned_images:
                         services_restarted = (
                             load_dev_boot_guard().restore_pinned_images(
-                                cmd.pinned_images,
+                                cmd,
                                 self.executor._compose_up,
                                 (Phase.RUNTIME, Scope.RUNTIME),
                                 on_phase_update,
-                                cmd.runtime_lane,
                             )
                         )
                     else:
@@ -2669,7 +2668,7 @@ class DeployAgent:
         rather than read here (OMN-19501): only the job thread may read the
         agent's per-job sha, and the settle carries the answer it was given.
         """
-        return load_dev_boot_guard().lab_overlay_sha(
+        resolved: str | None = load_dev_boot_guard().lab_overlay_sha(
             logger,
             dev=cmd.runtime_lane == EnumRuntimeLane.DEV,
             phase_runs=lane_runs_phase(cmd.runtime_lane, phase),
@@ -2679,6 +2678,7 @@ class DeployAgent:
             action=action,
             sha=sha,
         )
+        return resolved
 
     def _lab_overlay_applier(self) -> LabOverlayApplier:
         return LabOverlayApplier(
