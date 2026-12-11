@@ -94,9 +94,17 @@ dod_evidence:
         check_value: git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py scripts/runtime_build/health_payload.py docker/docker-compose.dev-lane.yml
         cwd: .
   - id: dod-omn26460-peer-standby-deploy
-    description: Hermetic probe that the landing branch carries the peer-standby backlog measure; it fails on a branch without kafka_group_peer.py.
+    description: Hosted-runner probe that the checked-out commit carries the peer-standby backlog measure; it fails on a branch without kafka_group_peer.py.
     source: manual
     checks:
       - check_type: command
-        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/kafka_group_peer.py?ref=dev --jq .content | base64 -d | grep -q measure_group_backlog
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/kafka_group_peer.py?ref=omn-26460-standby-peer-holds-partition" --jq .content | base64 -d | grep -q measure_group_backlog
+        cwd: .
+  - id: dod-omn26460-integration-proof-peer-standby
+    description: The peer-standby backlog measure runs against a consumer double and the peer probe outcomes.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_kafka_group_peer_standby_omn26460.py -q --no-cov
         cwd: .
