@@ -91,6 +91,15 @@ _LEGACY_DEFAULT_SCHEMA_SQL_EXACT_PATHS = frozenset(
             "docker/migrations/forward/nodes/node_canary_score_reducer/"
             "0003_capability_scores_tenant_id_to_uuid.sql"
         ),
+        # OMN-27064: 0005 is the ordered successor of 0002 on the same physical
+        # public.capability_scores table (restates 0002's tenant_isolation
+        # policy type-aware so a rerun after 0003 succeeds). Same posture as
+        # 0002/0003 above: the table stays in public until the OMN-15359
+        # cutover, and an append-only migration stream cannot drop 0005.
+        Path(
+            "docker/migrations/forward/nodes/node_canary_score_reducer/"
+            "0005_capability_scores_policy_type_aware_restatement.sql"
+        ),
         # OMN-15732: node_service_registry has been unqualified (default/
         # public schema) since its 0000 CREATE TABLE; 0004 only flips its
         # FORCE ROW LEVEL SECURITY posture (OMN-15336 item 4 / operator
