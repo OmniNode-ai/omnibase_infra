@@ -13,7 +13,9 @@ from __future__ import annotations
 import configparser
 import json
 import shlex
+import stat
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -61,11 +63,36 @@ def _exec_start_argv() -> list[str]:
     return argv
 
 
+def _write_uv_shim(bin_dir: Path) -> None:
+    """Stand in for ``uv`` so the unit's own command runs on the test interpreter.
+
+    The unit calls ``uv run --frozen --no-sync python -m <module> ...``; a
+    hosted runner has no synced checkout for uv to resolve, but the test's
+    interpreter already carries the packages. The shim drops uv's own
+    arguments and hands everything from ``python`` on to that interpreter, so
+    the rest of ``ExecStart`` runs unchanged.
+    """
+    bin_dir.mkdir()
+    shim = bin_dir / "uv"
+    shim.write_text(
+        "#!/bin/sh\n"
+        "shift\n"
+        'while [ "$1" != python ]; do shift; done\n'
+        "shift\n"
+        f'exec {shlex.quote(sys.executable)} "$@"\n',
+        encoding="utf-8",
+    )
+    shim.chmod(shim.stat().st_mode | stat.S_IXUSR)
+
+
 def _run_unit(tmp_path: Path, replay: Any, lane: bool) -> tuple[int, dict[str, Any]]:
     state = tmp_path / "state"
+    shim_dir = tmp_path / "bin"
+    _write_uv_shim(shim_dir)
     env = {
-        "PATH": "/usr/local/bin:/usr/bin:/bin:" + str(Path.home() / ".local/bin"),
+        "PATH": f"{shim_dir}:/usr/local/bin:/usr/bin:/bin",
         "HOME": str(Path.home()),
+        "PYTHONPATH": str(_REPO / "src"),
         "C28_INFRA_DIR": str(_REPO),
         "C28_STATE_ROOT": str(state),
         "C28_REPLAY_PATH": "",
