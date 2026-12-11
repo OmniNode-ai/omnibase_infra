@@ -70,14 +70,26 @@ class ConcurrentCommitLedger:
         return 0 if running is None else sum(running.values())
 
     def rebase(self, partition: int, offset: int) -> None:
-        """Move the dispatch frontier back to ``offset`` after a rewind seek.
-
-        Called with nothing in flight: the driver drains before it seeks. The
-        records from ``offset`` on are fetched again, so the frontier restarts
-        there rather than at the pre-rewind high-water mark, which would let
-        the next commit skip them.
-        """
+        # Move the dispatch frontier back to ``offset`` after a rewind seek.
+        # Called with nothing in flight: the driver drains before it seeks. The
+        # records from ``offset`` on are fetched again, so the frontier restarts
+        # there rather than at the pre-rewind high-water mark, which would let
+        # the next commit skip them.
         self._next[partition] = offset
+
+    def forget_unowned(self, owned: set[int]) -> None:
+        # OMN-27411: drop every partition outside ``owned`` (the consumer's
+        # current assignment) that has nothing in flight. A rebalance that moves
+        # a partition away leaves its frontier here; kept, it is offered for
+        # commit on every finish, and a commit naming one partition the consumer
+        # does not own is refused whole, so the owned partitions never commit.
+        # Kept past a later reassignment, it would let a commit jump to the
+        # earlier ownership's frontier. A partition still running a delivery is
+        # kept until that delivery settles.
+        gone = {p for p in self._next if p not in owned and not self.in_flight(p)}
+        self._next = {p: n for p, n in self._next.items() if p not in gone}
+        self._in_flight = {p: c for p, c in self._in_flight.items() if p not in gone}
+        self._committed = {p: n for p, n in self._committed.items() if p not in gone}
 
     def position(
         self, partition: int, *, rewind_floor: int | None = None
