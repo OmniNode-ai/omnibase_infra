@@ -432,6 +432,34 @@ _LEGACY_DEFAULT_SCHEMA_SQL_EXACT_PATHS = frozenset(
             "docker/migrations/forward/nodes/node_pr_merged_projection/"
             "0002_grant_omninode_runtime_pr_merged_events.sql"
         ),
+        # OMN-27246: the dashboard reader grants resolve their principal at
+        # apply time (role_omnidash where it exists, else the migrating role),
+        # so the GRANT goes through EXECUTE format('%I'). A role name cannot be
+        # a static GRANT target, and this gate cannot prove a dynamic target
+        # regardless of how it is guarded; the relations granted are all
+        # schema-qualified omninode_internal.<table> and GRANT fails loudly if
+        # the relation is absent. Same accepted limitation as the
+        # node_log_persistence_effect/0000 entry above.
+        Path(
+            "docker/migrations/forward/nodes/node_projection_consumer_flow/"
+            "0008_grant_dashboard_reader_consumer_flow_windows_omn27246.sql"
+        ),
+        Path(
+            "docker/migrations/forward/nodes/node_projection_lab_job/"
+            "0003_grant_dashboard_reader_lab_job_state_omn27246.sql"
+        ),
+        Path(
+            "docker/migrations/forward/nodes/node_projection_pr_state/"
+            "0003_grant_dashboard_reader_pr_state_omn27246.sql"
+        ),
+        Path(
+            "docker/migrations/forward/nodes/node_projection_registration/"
+            "0009_grant_dashboard_reader_projection_watermarks_omn27246.sql"
+        ),
+        Path(
+            "docker/migrations/forward/nodes/node_projection_work_ledger/"
+            "0014_grant_dashboard_reader_work_ledger_rows_omn27246.sql"
+        ),
     }
 )
 
