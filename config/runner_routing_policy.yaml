@@ -1446,6 +1446,8 @@ probe_placement_variables:
     OMNI_TRUSTED_CI_RUNS_ON_JSON: '["ubuntu-latest"]'
   omninode_infra:
     CUSTOMER_MACHINE_RUNS_ON_JSON: '["self-hosted","omnibase-verify"]'
+    # OMN-27039, 2026-12-11: the chain canary probes that reach the dev host read this pool.
+    LAB_PROBE_RUNS_ON_JSON: '["self-hosted","omnibase-verify"]'
     # OMN-25674, 2026-11-30: both seams read the hosted label live. The fleet
     # variable is set, never unset, because its 54 job definitions read it with
     # no fallback; the entry above declares the same value. The trusted seam
