@@ -46,7 +46,6 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from functools import partial
 from typing import Final
 
 from aiokafka.errors import KafkaError
@@ -59,7 +58,7 @@ from omnibase_infra.event_bus.consumer_rejoin_policy import (
 from omnibase_infra.handlers.handler_consumer_coordinator_rejoin.handler import (
     HandlerConsumerCoordinatorRejoin,
 )
-from omnibase_infra.handlers.kafka_group_peer import measure_group_backlog
+from omnibase_infra.handlers.kafka_group_peer import GroupBacklogProbe
 from omnibase_infra.models.health.enum_consumer_stall_reason import (
     EnumConsumerStallReason,
 )
@@ -243,7 +242,6 @@ class ConsumerRejoinSupervisor:
                 effective group id, answering whether ANOTHER live member of the
                 group holds a partition of the topic (OMN-26460).
         """
-        self._peer_holds_assignment = peer_holds_assignment
         self._coordinator_handler = coordinator_handler
         self._topic = topic
         self._group_id = group_id
@@ -254,6 +252,9 @@ class ConsumerRejoinSupervisor:
         self._clock = clock
         self._broker = broker
         self._kafka_group_id = kafka_group_id or group_id
+        self._backlog_probe = GroupBacklogProbe(
+            topic, self._kafka_group_id, probe_timeout_seconds, peer_holds_assignment
+        )
         self._coordinator_unavailable_seconds = coordinator_unavailable_seconds
         self._coordinator_rejoin_cooldown_seconds = coordinator_rejoin_cooldown_seconds
         self._probe_timeout_seconds = probe_timeout_seconds
@@ -810,6 +811,7 @@ class ConsumerRejoinSupervisor:
                 broker_reachable=reachable,
                 backlog_records=backlog,
                 backlog_measured=measured,
+                group_committed_advanced=self._backlog_probe.advanced,
                 seconds_since_last_rejoin=self._since_last_rejoin(now),
             )
 
@@ -834,15 +836,7 @@ class ConsumerRejoinSupervisor:
             # which is the outage. Reachability stays asserted True, as before,
             # so an unreachable broker keeps the no-assignment remedy; what a
             # failed probe loses is only the right to call the group caught up.
-            group_backlog, measured = await measure_group_backlog(
-                consumer,
-                self._topic,
-                self._probe_timeout_seconds,
-                self._peer_holds_assignment
-                and partial(
-                    self._peer_holds_assignment, self._topic, self._kafka_group_id
-                ),
-            )
+            group_backlog, measured = await self._backlog_probe.measure(consumer)
             return observed(reachable=True, backlog=group_backlog, measured=measured)
 
         leaders_answered = False
