@@ -135,7 +135,7 @@ def evaluate_consumer_stall(
     # with nobody taking them, which is the GROUP's backlog over the topic. A
     # backlog nobody could measure stays unknown and falls through to the
     # remedy, so no unmeasured zero can read as health.
-    if observation.backlog_measured and observation.backlog_records == 0:
+    if observation.nothing_owed_to_this_member:
         return _verdict(EnumConsumerStallReason.NOT_STALLED_IDLE)
     reason = (
         EnumConsumerStallReason.STALLED_NO_ASSIGNMENT

@@ -28,6 +28,7 @@ def _record(current_digest: str) -> dict[str, object]:
         "schema_version": "1.0.0",
         "promoted_at": "2026-01-01T00:00:00Z",
         "bootstrap": "complete",
+        "verified": True,
         "images": [
             {
                 "name": "omninode-runtime",

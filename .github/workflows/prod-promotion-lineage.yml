@@ -26,6 +26,7 @@ on:
     paths:
       - "scripts/check_prod_promotion_lineage.py"
       - "tests/scripts/test_check_prod_promotion_lineage.py"
+      - "tests/scripts/test_prod_promotion_lineage_step_summary_omn18946.py"
       - "tests/scripts/test_deploy_runtime_prod_lineage.py"
       - "src/omnibase_infra/handlers/handler_runtime_deploy.sh"
       - "scripts/deploy-agent/deploy_agent/executor.py"
@@ -85,6 +86,7 @@ jobs:
         run: |
           uv run pytest \
             tests/scripts/test_check_prod_promotion_lineage.py \
+            tests/scripts/test_prod_promotion_lineage_step_summary_omn18946.py \
             tests/scripts/test_deploy_runtime_prod_lineage.py \
             -v
 
@@ -110,4 +112,23 @@ jobs:
         run: git fetch --no-tags origin main:refs/remotes/origin/main
 
       - name: Enforce clean + promoted source
-        run: python scripts/check_prod_promotion_lineage.py --repo .
+        # OMN-18946: the guard's typed refusal reaches the run summary as well
+        # as the job log. The stderr copy lives outside the tree so it cannot
+        # dirty the clean-tree check.
+        run: |
+          err="$(mktemp)"
+          rc=0
+          python scripts/check_prod_promotion_lineage.py --repo . 2>"$err" || rc=$?
+          cat "$err" >&2
+          {
+            if [ "$rc" -eq 0 ]; then
+              echo "### Prod promotion lineage: OK"
+            else
+              echo "### Prod promotion lineage: REFUSED (exit $rc)"
+              echo
+              echo '```'
+              cat "$err"
+              echo '```'
+            fi
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$rc"

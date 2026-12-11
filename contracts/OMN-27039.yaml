@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-27039
+title: The committed placement map declares the probe pool the private chain canary workflows read
+summary: A reviewed value for the lab probe pool of the private infra repository, so the Lab Probe Windows check can resolve its chain canary jobs.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27039-placement
+    statement: The committed placement map holds the lab probe pool for the private infra repository.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the private infra repository entry in probe_placement_variables declares LAB_PROBE_RUNS_ON_JSON -- falsifier: the placement test fails at the merge base'
+evidence_requirements:
+  - kind: tests
+    description: The committed map read from the policy file.
+    command: uv run --frozen pytest tests/ci/test_probe_placement_private_chain_canary_omn27039.py -q -o addopts=''
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27039-ac1-placement
+    description: The map declares the pool. New test file, fails at the merge base.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_probe_placement_private_chain_canary_omn27039.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra

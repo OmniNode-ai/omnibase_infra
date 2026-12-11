@@ -284,6 +284,7 @@ from omnibase_infra.event_bus.topic_violation_alerter import TopicViolationAlert
 from omnibase_infra.handlers.handler_consumer_coordinator_rejoin.handler import (
     HandlerConsumerCoordinatorRejoin,
 )
+from omnibase_infra.handlers.kafka_group_peer import group_peer_holds_partition
 from omnibase_infra.handlers.kafka_permanent_failure import (
     classify_permanent_kafka_failure,
     kafka_failure_types,
@@ -3855,6 +3856,7 @@ class EventBusKafka(
             coordinator_rejoin_cooldown_seconds=self._config.consumer_coordinator_rejoin_cooldown_seconds,
             probe_timeout_seconds=self._config.consumer_stall_probe_timeout_seconds,
             emit_alarm=self._record_consumer_rejoin_alarm,
+            peer_holds_assignment=partial(group_peer_holds_partition, self._config),
         )
         self._rejoin_supervisors[key] = supervisor
         return supervisor
@@ -4078,10 +4080,7 @@ class EventBusKafka(
         is on is the failure this ticket is about, one layer up.
         """
         self._consumer_rejoin_events.append(event)
-        if len(self._consumer_rejoin_events) > CONSUMER_REJOIN_HISTORY_CAPACITY:
-            del self._consumer_rejoin_events[
-                0 : len(self._consumer_rejoin_events) - CONSUMER_REJOIN_HISTORY_CAPACITY
-            ]
+        del self._consumer_rejoin_events[:-CONSUMER_REJOIN_HISTORY_CAPACITY]
 
         if self._health_emitter is None:
             return

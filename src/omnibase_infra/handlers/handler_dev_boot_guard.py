@@ -1090,6 +1090,148 @@ def read_lane_presence(
     return "running", "; ".join(detail for _, detail in states)
 
 
+IMAGE_ID: Final = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def read_last_ran_images(
+    lane: BaseModel,
+    *,
+    run: Callable[..., ModelSubprocessOutcome] | None = None,
+) -> dict[str, str]:
+    """``service -> sha256 image id`` each lane runtime container last ran (OMN-27318).
+
+    A stopped or exited container keeps the image id it was created from, so a lane
+    that is down still names what it ran. A container docker does not answer for, or
+    answers for with anything but a full ``sha256:`` id, is left out; an empty result
+    means there is nothing to restore and no restore runs.
+    """
+    run = run or _docker_run
+    images: dict[str, str] = {}
+    fields = dict(lane)
+    for container in lane_runtime_containers(
+        fields["runtime_health_targets"], fields["disabled_services"]
+    ):
+        try:
+            result = run(
+                ["docker", "inspect", "--format", "{{.Image}}", container],
+                timeout=DOCKER_READ_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if result.returncode == 0 and IMAGE_ID.fullmatch(result.stdout.strip()):
+            images[container] = result.stdout.strip()
+    if not images:
+        logger.warning("idle restore: no last-run image is readable; nothing to start")
+    return images
+
+
+def _docker_run(argv: list[str], timeout: int) -> ModelSubprocessOutcome:
+    done = subprocess.run(
+        argv, capture_output=True, text=True, timeout=timeout, check=False
+    )
+    return ModelSubprocessOutcome(
+        returncode=done.returncode,
+        stdout=done.stdout,
+        stderr=done.stderr,
+        timed_out=False,
+    )
+
+
+def lab_overlay_sha(
+    log: logging.Logger,
+    *,
+    dev: bool,
+    phase_runs: bool,
+    instance: str,
+    phase: str,
+    enabled: bool,
+    action: str,
+    sha: str,
+) -> str | None:
+    """The sha a lab-overlay path may use, or ``None`` to skip it (moved from the agent)."""
+    if not dev:
+        return None
+    if not phase_runs:
+        # OMN-19522, OMN-23521: the settle asks for the onex-api pin phase,
+        # the repair build for the lab-overlay phase.
+        log.info(
+            "lab overlay %s skipped: instance %s disables the %s phase",
+            action,
+            instance,
+            phase,
+        )
+        return None
+    if not enabled:
+        log.info(
+            "lab overlay %s DISABLED by DEPLOY_AGENT_LAB_OVERLAY=off; "
+            "no lab overlay record will exist for %s",
+            action,
+            sha,
+        )
+        return None
+    if not sha or len(sha) != 40:
+        log.warning(
+            "lab overlay %s skipped: the resolved deploy sha is %r, and a "
+            "record must be keyed by an exact 40-character sha",
+            action,
+            sha,
+        )
+        return None
+    return sha
+
+
+def restore_pinned_images(
+    cmd: BaseModel,
+    compose_up: Callable[..., None],
+    phase_and_scope: tuple[object, object],
+    on_phase_update: Callable[..., None],
+    *,
+    run: Callable[..., ModelSubprocessOutcome] | None = None,
+) -> list[str]:
+    """Recreate ``image_ids``' services at exactly those images (OMN-27318).
+
+    Every image id must be a full ``sha256:`` id present locally; it is tagged as
+    the image name its container was created from, and ``compose_up`` runs with no
+    build and no pull, so no checkout, build or pull can put a different image on
+    the lane. A bad or missing image raises before anything is tagged or recreated.
+    """
+    run = run or _docker_run
+    fields = dict(cmd)
+    image_ids: Mapping[str, str] = fields["pinned_images"]
+    names: dict[str, str] = {}
+    for service, image_id in image_ids.items():
+        if not IMAGE_ID.fullmatch(image_id):
+            raise RuntimeError(f"restore: {image_id} of {service} is not an image id")
+        if (
+            run(
+                ["docker", "image", "inspect", image_id], timeout=DOCKER_READ_SECONDS
+            ).returncode
+            != 0
+        ):
+            raise RuntimeError(f"restore: {image_id} of {service} is not present")
+        named = run(
+            ["docker", "inspect", "--format", "{{.Config.Image}}", service],
+            timeout=DOCKER_READ_SECONDS,
+        )
+        names[service] = named.stdout.strip()
+        if named.returncode != 0 or not names[service] or "sha256:" in names[service]:
+            raise RuntimeError(f"restore: no image name is readable for {service}")
+    for service, image_id in image_ids.items():
+        if run(
+            ["docker", "tag", image_id, names[service]], timeout=DOCKER_READ_SECONDS
+        ).returncode:
+            raise RuntimeError(f"restore: cannot tag {image_id} as {names[service]}")
+    compose_up(
+        *phase_and_scope,
+        list(image_ids),
+        on_phase_update,
+        lane=fields["runtime_lane"],
+        build=False,
+        compose_may_build=False,
+    )
+    return list(image_ids)
+
+
 def fold_compose_env(policy: Mapping[str, str], primary: bool) -> dict[str, str]:
     """Keep compose activation aligned with retirement after all env overlays."""
     selected = {}
