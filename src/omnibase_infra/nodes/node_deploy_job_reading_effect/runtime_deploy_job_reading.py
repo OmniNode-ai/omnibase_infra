@@ -233,6 +233,7 @@ def check_pin(*, force: bool = False) -> BaseModel | None:
     check_routed_commands(force=force)
     check_overdue_dev_merges(force=force)
     check_dev_container(force=force)
+    check_broker_recover()
     try:
         tick = time.monotonic()
         interval = (
@@ -483,6 +484,59 @@ def check_dev_container(*, force: bool = False) -> None:
             "dev container observation could not run "
             "friction_type=dev_event_publish_failed"
         )
+
+
+_BROKER_RECOVER_MODULES = (
+    "models/model_dev_broker_recover_request.py",
+    "models/model_dev_broker_recover_result.py",
+    "handlers/handler_dev_broker_recover.py",
+)
+
+
+def check_broker_recover() -> BaseModel | None:
+    """Run the dev broker recovery once when its local trigger file is waiting (OMN-27398).
+
+    Called from the idle tick (through ``check_pin``), so a saturated broker is recovered with no
+    bus publish: the trigger is a file in the agent's state directory, consumed here. The
+    outcome (``recovered``, ``refused`` for a lane but dev, or ``not_healthy``) is written to the
+    result file beside it. Never raises; returns the handler's result, or ``None`` when no
+    trigger waits or the recovery did not complete.
+    """
+    try:
+        settings = _idle_settings()
+        state_dir = Path(_agent().STATE_DIR)
+        trigger = state_dir / str(settings["broker_recover_trigger_file"])
+        if not trigger.is_file():
+            return None
+        raw = trigger.read_text(encoding="utf-8")
+        trigger.unlink(missing_ok=True)
+        request_mod, _, handler_mod = (_load(m) for m in _BROKER_RECOVER_MODULES)
+        record: dict[str, object] = {"at": datetime.now(UTC).isoformat()}
+        result: BaseModel | None = None
+        try:
+            request = request_mod.ModelDevBrokerRecoverRequest.model_validate_json(raw)
+            record.update(
+                runtime_lane=request.runtime_lane, requested_by=request.requested_by
+            )
+            handler = handler_mod.HandlerDevBrokerRecover(settings=settings)
+            result = handler.handle(request)
+            record.update(outcome="recovered", **result.model_dump(mode="json"))
+            logger.info("broker recover: %s healthy", record["container"])
+        except ValidationError as exc:
+            record.update(outcome="unreadable_trigger", detail=str(exc)[:160])
+        except handler_mod.DevBrokerRecoverRefusedError as exc:
+            record.update(outcome="refused", detail=str(exc))
+            logger.warning("broker recover refused: %s", exc)
+        except handler_mod.DevBrokerRecoverNotHealthyError as exc:
+            record.update(outcome="not_healthy", detail=str(exc))
+            logger.exception("broker recover did not read healthy")
+        (state_dir / str(settings["broker_recover_result_file"])).write_text(
+            json.dumps(record), encoding="utf-8"
+        )
+        return result
+    except (KeyError, TypeError, ValueError, RuntimeError, OSError):
+        logger.exception("broker recover could not run")
+        return None
 
 
 def check_routed_commands(*, force: bool = False) -> BaseModel | None:

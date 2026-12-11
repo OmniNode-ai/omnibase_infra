@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# OMN-27398: the declared way to recover a saturated dev broker.
+#
+# Measured 2026-12-11: the dev broker read NOT_READY (group_not_synced) with a
+# 1277-task queue; every deploy path needed a working publish. Starting this
+# unit writes the local trigger the dev deploy agent reads on its own tick
+# (deploy_agent.broker_recover): the agent restarts the dev broker container
+# and waits for its health, and records the outcome in broker-recover.result.json
+# beside the trigger. No bus publish is involved. The trigger names the dev
+# lane only; the agent refuses any other lane with a typed error.
+#
+#   systemctl start deploy-agent-dev-broker-recover.service
+[Unit]
+Description=Request a dev broker recovery from the dev deploy agent (OMN-27398)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'printf %%s "{\\"lane\\": \\"dev\\", \\"requested_by\\": \\"broker-recover-unit\\"}" > /data/omninode/deploy-agent/state/jobs-dev/broker-recover.trigger.json.tmp && mv /data/omninode/deploy-agent/state/jobs-dev/broker-recover.trigger.json.tmp /data/omninode/deploy-agent/state/jobs-dev/broker-recover.trigger.json'

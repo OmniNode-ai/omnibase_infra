@@ -1,0 +1,42 @@
+schema_version: 1.0.0
+ticket_id: OMN-27411
+title: A concurrent consumer commits only the partitions it still owns, so one revoked partition no longer blocks every commit of its group
+summary: >-
+  The dev delegation members on h051, h053 and h202 sent every low-watermark commit with partitions a rebalance had moved away. aiokafka refused each whole commit, so the delegate-skill group's offsets froze at 26 to 44 while the log end reached 420, and every rebalance replayed the finished commands, refused as queue_budget_exhausted. The commit now carries only the topic's partitions in the current assignment, and the ledger forgets a revoked partition with nothing in flight.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27411-commit-owned-partitions
+    statement: A concurrent consumer's commit names only the partitions it owns, and a revoked partition never holds back the owned ones or leaves a stale frontier.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a unit test fails today because the concurrent driver's commit includes a partition the consumer no longer owns, and passes once the commit carries only the consumer's current assignment for that topic -- falsifier: uv run pytest tests/unit/event_bus -k revoked_partition -q"
+      - id: AC2
+        statement: "AC2: a unit test shows the ledger forgets a revoked partition that has nothing in flight, so a later reassignment starts from the records it is handed again and never commits a stale frontier -- falsifier: uv run pytest tests/unit/event_bus -k revoked_partition -q"
+evidence_requirements:
+  - kind: tests
+    description: The revoked-partition commit and the ledger forget cases.
+    command: uv run --frozen pytest tests/unit/event_bus/test_omn27411_commit_owned_partitions_only.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27411-commit-owned-partitions
+    description: The owned partition commits while a revoked one still runs, and no commit names a partition the consumer does not own.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_omn27411_commit_owned_partitions_only.py -q --no-cov -k revoked_partition_does_not_block
+        cwd: .
+  - id: dod-omn27411-ledger-forgets-revoked
+    description: The ledger forgets a revoked partition with nothing in flight, keeps one still running, and the existing concurrent commit suite still passes.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_omn27411_commit_owned_partitions_only.py tests/unit/event_bus/test_omn20117_redeploy_keeps_in_flight_records.py -q --no-cov
+        cwd: .

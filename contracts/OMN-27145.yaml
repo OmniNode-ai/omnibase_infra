@@ -1,0 +1,33 @@
+schema_version: 1.0.0
+ticket_id: OMN-27145
+title: The capability_scores 0002 policy migration reapplies cleanly after 0003 on cloud dev
+summary: >-
+  Applying node_canary_score_reducer migration 0002 after 0003 failed at its CREATE POLICY with uuid = text. The policy is now built for the column type found.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn-27145-rerun
+    statement: Migrations 0002, 0003, then 0002 again apply on a fresh database and leave the type-aware policy.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: applying capability_scores migrations 0002, then 0003, then 0002 again on a fresh database succeeds, and the policy exists with the type-aware definition'
+evidence_requirements:
+  - kind: tests
+    description: The 0001, 0002, 0003, 0002 chain on a real Postgres.
+    command: uv run --frozen pytest tests/integration/migrations/test_canary_score_0002_rerun_after_0003_omn27064.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27145-0002-rerun-after-0003
+    description: Applying 0002 after 0003 exits 0, keeps the column UUID and leaves one tenant_isolation policy; a TEXT column keeps the TEXT policy.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/migrations/test_canary_score_0002_rerun_after_0003_omn27064.py -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC1
