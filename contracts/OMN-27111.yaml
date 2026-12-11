@@ -30,6 +30,9 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/test_projection_member_subscribes_no_delegation_omn27111.py -q --no-cov
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_projection_member_delegation_gate_omn27111.py -q --no-cov
+        cwd: .
   - id: dod-omn27111-deploy-runtime-carries-gate
     description: The dev runtime container carries the selection gate; a runtime built before this change has no such method and the probe exits non-zero.
     source: manual
