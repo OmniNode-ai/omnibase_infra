@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     )
 
 #: One declared member row: strings, the node list and the store key map.
-MemberRow = Mapping[str, str | Sequence[str] | Mapping[str, str]]
+MemberRow = Mapping[str, object]
 
 MEMBER_COMPOSE_PROJECT: Final = (
     "dev-projection-member"  # contract setting compose_project
@@ -150,7 +150,7 @@ def _run(
     )
 
 
-class ServiceDevMemberRedeploy:
+class HandlerDevMemberRedeploy:
     """Contract-bound entry of the node: one request, one redeploy."""
 
     def __init__(self, container: ModelONEXContainer) -> None:

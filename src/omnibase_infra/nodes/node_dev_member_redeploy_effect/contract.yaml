@@ -32,7 +32,7 @@ handler_routing:
   handlers:
     - operation: dev_member.redeploy
       handler:
-        name: ServiceDevMemberRedeploy
+        name: HandlerDevMemberRedeploy
         module: omnibase_infra.nodes.node_dev_member_redeploy_effect.runtime_dev_member_redeploy
       event_model:
         name: ModelDevMemberRedeployRequest
