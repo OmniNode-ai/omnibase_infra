@@ -6,7 +6,7 @@ omnibase_infra#6080 (OMN-25912) shipped an idle tick that raised a ``ValidationE
 agent restarted 111 times and took no job for about 4.7 hours. Four mechanisms stand between
 that merge and the outage now, one test group each (AC1 to AC4):
 
-* the self-check runs the idle restore, idle converge and stability follow ticks once each,
+* the self-check runs the idle restore and idle converge ticks once each,
   against a fake clock and a dry-run bus, and exits non-zero when one raises;
 * the agent adopts a ref only when the self-check of that ref exits zero;
 * five restarts inside ten minutes after an adoption return the agent to the previous ref and
@@ -28,12 +28,13 @@ from unittest.mock import patch
 import pytest
 from deploy_agent import agent as agent_mod
 from deploy_agent.agent import DeployAgent
-from deploy_agent.events import EnumSelfUpdateBoundary
+from deploy_agent.events import EnumRuntimeLane, EnumSelfUpdateBoundary
 from deploy_agent.executor import DeployExecutor, load_dev_boot_guard
 from deploy_agent.idle_converge import IDLE_CONVERGE_REQUESTER
 
 from .test_idle_converge_omn19509 import _agent
-from .test_stability_follows_dev_tag_omn19998 import LAB_FENCE
+
+LAB_FENCE = f"dev,{EnumRuntimeLane.STABILITY_TEST.value}"
 
 pytestmark = pytest.mark.unit
 
@@ -113,11 +114,7 @@ def test_agent_self_check_runs_every_tick(
 
         return spy
 
-    for tick in (
-        "_maybe_idle_restore",
-        "_maybe_idle_converge",
-        "_maybe_stability_follow",
-    ):
+    for tick in ("_maybe_idle_restore", "_maybe_idle_converge"):
         monkeypatch.setattr(agent, tick, spying(getattr(agent, tick), tick))
 
     report = check.run_self_check(agent, REPO_ROOT)
@@ -126,13 +123,12 @@ def test_agent_self_check_runs_every_tick(
     assert report.exit_code == 0
     assert ran.count("_maybe_idle_restore") >= 1
     assert ran.count("_maybe_idle_converge") == 1
-    assert ran.count("_maybe_stability_follow") >= 1
     # The real window gate saw each tick's own requester, on the dry-run announcement bus.
     assert set(report.announced) == {
         RESTORE_REQUESTER,
         IDLE_CONVERGE_REQUESTER,
-    }  # OMN-19998: the stability follow never asks the dev window
-    assert report.dispatched == 3
+    }
+    assert report.dispatched == 2
     assert agent.executor.calls == []  # nothing reached a real deploy
 
 
@@ -142,19 +138,19 @@ def test_agent_self_check_runs_every_tick_and_exits_nonzero_when_one_raises(
     check = _self_check_module()
     agent = _agent_to_check(tmp_path, monkeypatch)
 
-    def boom(now: object) -> None:
-        raise RuntimeError("the stability follow tick raised")
+    def boom(*args: object) -> None:
+        raise RuntimeError("the idle converge tick raised")
 
-    monkeypatch.setattr(agent, "_maybe_stability_follow", boom)
+    monkeypatch.setattr(agent, "_maybe_idle_converge", boom)
 
     report = check.run_self_check(agent, REPO_ROOT)
 
-    assert set(report.failures) == {"stability_follow"}
-    assert "the stability follow tick raised" in report.failures["stability_follow"]
+    assert set(report.failures) == {"idle_converge"}
+    assert "the idle converge tick raised" in report.failures["idle_converge"]
     assert report.exit_code == 1
-    # The ticks before it still ran: one raise does not hide the others.
+    # The tick before it still ran: one raise does not hide the others.
     assert RESTORE_REQUESTER in report.announced
-    assert IDLE_CONVERGE_REQUESTER in report.announced
+    assert IDLE_CONVERGE_REQUESTER not in report.announced
 
 
 # --- AC2 ----------------------------------------------------------------------------------

@@ -65,6 +65,10 @@ FIXTURE = Path(__file__).parent / "fixtures" / "recorded_job_ca1533c4_omn26429.j
 FAILED_SOURCE = "0f7f2b730399c250db0222626463381ac99078c8"
 NEWER_HEAD = "3f614d4f477576a9575ff716016995eb630151e8"
 NEWEST_HEAD = "c" * 40
+#: Job 04bbd833 (OMN-27233) built dev's head 2427bf912, failed on the work ledger, and the
+#: boot guard rolled the lane back to 95d8b3694, the build before it and its ancestor.
+DEV_HEAD = "2427bf9123cc267eec7654f2a8e5d5b8fcc1e61f"
+ROLLED_BACK_RUNNING = "95d8b3694a0d6eb1a349d35a346a492d115209db"
 
 #: Outside every guarded window (C15 01:41-02:46Z, C16 02:49-04:24Z with the lead).
 QUIET = datetime(2026, 11, 22, 4, 50, tzinfo=UTC)
@@ -183,6 +187,34 @@ class TestDecision:
 
     def test_the_head_equal_to_the_failed_source_converges_on_nothing(self) -> None:
         decision = decide(_inputs(heads={"omnibase_infra": FAILED_SOURCE}))
+        assert decision.verdict is EnumPostFailureVerdict.UP_TO_DATE
+
+    def test_a_lane_running_an_ancestor_of_the_failed_head_is_behind_not_up_to_date(
+        self,
+    ) -> None:
+        """OMN-27233: job 04bbd833 built the head, failed, and the lane rolled back to its ancestor."""
+        decision = decide(
+            _inputs(
+                failed_job=_failed(sources={"omnibase_infra": DEV_HEAD}),
+                heads={"omnibase_infra": DEV_HEAD},
+                running={"omnibase_infra": ROLLED_BACK_RUNNING},
+                running_behind=frozenset({"omnibase_infra"}),
+            )
+        )
+        assert decision.verdict is EnumPostFailureVerdict.BEHIND
+        assert ROLLED_BACK_RUNNING[:12] in decision.detail
+        assert DEV_HEAD[:12] in decision.detail
+        assert decision.heads == {}
+
+    def test_a_lane_running_the_failed_head_itself_is_still_up_to_date(self) -> None:
+        """Positive control: the behind verdict needs the running revision to trail the head."""
+        decision = decide(
+            _inputs(
+                failed_job=_failed(sources={"omnibase_infra": DEV_HEAD}),
+                heads={"omnibase_infra": DEV_HEAD},
+                running={"omnibase_infra": DEV_HEAD},
+            )
+        )
         assert decision.verdict is EnumPostFailureVerdict.UP_TO_DATE
 
     def test_a_short_recorded_source_matches_the_full_head(self) -> None:
@@ -428,6 +460,37 @@ class TestInTheAgent:
         agent = _agent(tmp_path, monkeypatch, head=FAILED_SOURCE)
         _tick(agent)
         assert _post_failure_jobs(tmp_path) == []
+
+    def test_the_lane_rolled_back_to_an_ancestor_of_the_failed_head_reads_behind(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """OMN-27233: running 95d8b3694, dev head 2427bf912 the failed job built, reads behind."""
+        agent = _agent(tmp_path, monkeypatch, head=FAILED_SOURCE)
+        agent._idle_read_running_ref = lambda repo: ROLLED_BACK_RUNNING
+        asked: list[tuple[str, str, str]] = []
+
+        def contains(repo: str, ancestor: str, descendant: str) -> bool:
+            asked.append((repo, ancestor, descendant))
+            return True
+
+        agent._idle_running_contains = contains
+
+        _tick(agent)
+
+        assert agent._post_failure.last_verdict is EnumPostFailureVerdict.BEHIND
+        assert asked == [("omnibase_infra", ROLLED_BACK_RUNNING, FAILED_SOURCE)]
+        assert _post_failure_jobs(tmp_path) == []
+
+    def test_a_running_revision_that_is_no_ancestor_of_the_head_reads_up_to_date(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent = _agent(tmp_path, monkeypatch, head=FAILED_SOURCE)
+        agent._idle_read_running_ref = lambda repo: ROLLED_BACK_RUNNING
+        agent._idle_running_contains = lambda repo, ancestor, descendant: False
+
+        _tick(agent)
+
+        assert agent._post_failure.last_verdict is EnumPostFailureVerdict.UP_TO_DATE
 
     def test_no_failed_job_starts_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
