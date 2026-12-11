@@ -30,6 +30,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from deploy_agent import agent as agent_mod
+from deploy_agent import executor as executor_mod
 from deploy_agent.events import (
     EnumRuntimeLane,
     ModelHealthCheck,
@@ -152,6 +153,12 @@ def _jobs_state(agent: agent_mod.DeployAgent, monkeypatch: pytest.MonkeyPatch) -
     """A lane whose main runtime is up and whose companion is down, idle for a day."""
     agent._idle_converge_started_at = datetime.now(UTC) - timedelta(days=1)
     monkeypatch.setattr(agent.job_store, "has_active_job", lambda: False)
+    # OMN-27318: the idle restore starts the images the lane last ran.
+    monkeypatch.setattr(
+        executor_mod.load_dev_boot_guard(),
+        "read_last_ran_images",
+        lambda lane, **_kw: {"omninode-runtime": "sha256:" + "a" * 64},
+    )
     agent._idle_read_runtime_presence = lambda: (
         EnumRuntimePresence.COMPANION_DOWN,
         "effects container not running",
