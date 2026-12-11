@@ -53,12 +53,6 @@ if TYPE_CHECKING:
         ProtocolDevPreflightRunner,
     )
     from omnibase_infra.protocols.protocol_dev_roll_events import ProtocolDevRollEvents
-    from omnibase_infra.protocols.protocol_lane_runtime_containers import (
-        ProtocolLaneRuntimeContainers,
-    )
-    from omnibase_infra.protocols.protocol_pinned_restore_command import (
-        ProtocolPinnedRestoreCommand,
-    )
 
 logger = logging.getLogger(__name__)
 DEV_BOOT_SERVICES = ("omninode-runtime", "runtime-effects", "runtime-worker")
@@ -1100,7 +1094,7 @@ IMAGE_ID: Final = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 def read_last_ran_images(
-    lane: ProtocolLaneRuntimeContainers,
+    lane: BaseModel,
     *,
     run: Callable[..., ModelSubprocessOutcome] | None = None,
 ) -> dict[str, str]:
@@ -1113,8 +1107,9 @@ def read_last_ran_images(
     """
     run = run or _docker_run
     images: dict[str, str] = {}
+    fields = dict(lane)
     for container in lane_runtime_containers(
-        lane.runtime_health_targets, lane.disabled_services
+        fields["runtime_health_targets"], fields["disabled_services"]
     ):
         try:
             result = run(
@@ -1186,7 +1181,7 @@ def lab_overlay_sha(
 
 
 def restore_pinned_images(
-    cmd: ProtocolPinnedRestoreCommand,
+    cmd: BaseModel,
     compose_up: Callable[..., None],
     phase_and_scope: tuple[object, object],
     on_phase_update: Callable[..., None],
@@ -1201,7 +1196,8 @@ def restore_pinned_images(
     the lane. A bad or missing image raises before anything is tagged or recreated.
     """
     run = run or _docker_run
-    image_ids: Mapping[str, str] = cmd.pinned_images
+    fields = dict(cmd)
+    image_ids: Mapping[str, str] = fields["pinned_images"]
     names: dict[str, str] = {}
     for service, image_id in image_ids.items():
         if not IMAGE_ID.fullmatch(image_id):
@@ -1229,7 +1225,7 @@ def restore_pinned_images(
         *phase_and_scope,
         list(image_ids),
         on_phase_update,
-        lane=cmd.runtime_lane,
+        lane=fields["runtime_lane"],
         build=False,
         compose_may_build=False,
     )

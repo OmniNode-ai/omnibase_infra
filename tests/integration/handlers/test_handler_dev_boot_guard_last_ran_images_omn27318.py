@@ -13,16 +13,28 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
 from omnibase_infra.handlers import handler_dev_boot_guard as guard_mod
 
 MAIN = "omninode-runtime"
 EFFECTS = "omninode-runtime-effects"
-LANE = SimpleNamespace(
+
+
+class _Lane(BaseModel):
+    runtime_health_targets: tuple[tuple[str, int], ...]
+    disabled_services: frozenset[str]
+
+
+class _Command(BaseModel):
+    pinned_images: dict[str, str]
+    runtime_lane: str
+
+
+LANE = _Lane(
     runtime_health_targets=((MAIN, 8085), (EFFECTS, 8086)),
     disabled_services=frozenset(),
 )
@@ -77,7 +89,7 @@ def test_restore_tags_the_pinned_images_and_starts_without_build() -> None:
         started.append(args)
         kwargs.update(kw)
 
-    cmd = SimpleNamespace(pinned_images={MAIN: IMAGE_A}, runtime_lane="dev")
+    cmd = _Command(pinned_images={MAIN: IMAGE_A}, runtime_lane="dev")
     restored = guard_mod.restore_pinned_images(
         cmd, compose_up, ("runtime", "runtime"), lambda *a, **k: None, run=run
     )
@@ -98,7 +110,7 @@ def test_restore_refuses_a_missing_image_before_tagging_anything() -> None:
         calls.append(cmd)
         return _done(1)
 
-    cmd = SimpleNamespace(pinned_images={MAIN: IMAGE_A}, runtime_lane="dev")
+    cmd = _Command(pinned_images={MAIN: IMAGE_A}, runtime_lane="dev")
     with pytest.raises(RuntimeError, match="is not present"):
         guard_mod.restore_pinned_images(
             cmd, lambda *a, **k: None, ("runtime", "runtime"), lambda: None, run=run
