@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-27329
+title: The dev Infisical universal-auth login on the lab dev host returns a token instead of HTTP 500
+summary: >-
+  The 500 is a multipart login body the server answers 500 to; a JSON login answers 200. This change guards every repository login caller against sending another media type. AC1 (five whys) and AC2 (live login) are read on the host and are not delivered by this contract.
+delivers: [AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27329-login-json-guard
+    statement: Every repository caller of the universal-auth login sends a JSON body, and a multipart caller is flagged.
+    acceptance:
+      - id: AC3
+        statement: "AC3: a test or config check guards the cause the whys name -- falsifier: uv run pytest tests/ -k infisical_dev_compose -q fails on the broken config"
+evidence_requirements:
+  - kind: tests
+    description: The login media type guard.
+    command: uv run --frozen pytest tests/ci/test_infisical_dev_compose_login_media_type_omn27329.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27329-login-json-guard
+    description: A multipart login caller fails the guard, a JSON caller passes, and every login caller in the repository sends JSON.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_infisical_dev_compose_login_media_type_omn27329.py -q --no-cov -n 0
+        cwd: .
