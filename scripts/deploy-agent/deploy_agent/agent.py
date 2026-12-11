@@ -1439,7 +1439,10 @@ class DeployAgent:
         if waiting := _registered_installs().restore_yield(presence.value):
             logger.info("idle restore: leaves the recreate window to %s", waiting)
             return True
-        cmd = restore_command()
+        lane = lane_config_for(EnumRuntimeLane.DEV)
+        if not (last_ran := load_dev_boot_guard().read_last_ran_images(lane)):
+            return True
+        cmd = restore_command().model_copy(update={"pinned_images": last_ran})
         if self._idle_build_gate.refuses(cmd) or not self._idle_converge_gate_open(
             cmd.requested_by
         ):
@@ -1912,32 +1915,35 @@ class DeployAgent:
                     dev_guard = DevBootGuard(self.executor, STATE_DIR)
                     dev_guard.prepare(cmd.model_dump(mode="json"))
 
-                # Git pull -- OMN-18124: under the lane's host lock, the same
-                # per-compose-project lock refresh_dev_lane.sh takes. The
-                # deploy-source clone is shared with that script, and this agent
-                # took nothing until now.
-                self._current_git_sha = self.executor.git_pull(
-                    cmd.git_ref, lane=cmd.runtime_lane, on_phase_update=on_phase_update
-                )
-                # OMN-26678: a replayed completion event reads the sha from the record.
-                self.job_store.record_git_sha(cid, self._current_git_sha)
+                if not cmd.pinned_images:  # OMN-27318: a restore touches no clone
+                    # Git pull -- OMN-18124: under the lane's host lock, the same
+                    # per-compose-project lock refresh_dev_lane.sh takes. The
+                    # deploy-source clone is shared with that script, and this agent
+                    # took nothing until now.
+                    self._current_git_sha = self.executor.git_pull(
+                        cmd.git_ref,
+                        lane=cmd.runtime_lane,
+                        on_phase_update=on_phase_update,
+                    )
+                    # OMN-26678: a replayed completion event reads the sha from the record.
+                    self.job_store.record_git_sha(cid, self._current_git_sha)
 
-                # Regenerate compose from catalog (non-fatal — logs warning on failure)
-                self.executor.compose_gen(
-                    SCOPE_BUNDLES.get(cmd.scope, ["core", "runtime"]),
-                    on_phase_update=on_phase_update,
-                    lane=cmd.runtime_lane,
-                )
+                    # Regenerate compose from catalog (non-fatal — logs warning on failure)
+                    self.executor.compose_gen(
+                        SCOPE_BUNDLES.get(cmd.scope, ["core", "runtime"]),
+                        on_phase_update=on_phase_update,
+                        lane=cmd.runtime_lane,
+                    )
 
-                # Seed Infisical before containers start (non-fatal). OMN-19522:
-                # the executor records it SKIPPED on an instance with none.
-                self.executor.seed_infisical(
-                    on_phase_update=on_phase_update, lane=cmd.runtime_lane
-                )
+                    # Seed Infisical before containers start (non-fatal). OMN-19522:
+                    # the executor records it SKIPPED on an instance with none.
+                    self.executor.seed_infisical(
+                        on_phase_update=on_phase_update, lane=cmd.runtime_lane
+                    )
 
-                # Runtime/full deploys must not start with stale endpoint env values.
-                if cmd.scope in (Scope.RUNTIME, Scope.FULL):
-                    self.executor.validate_llm_endpoint_env_contract()
+                    # Runtime/full deploys must not start with stale endpoint env values.
+                    if cmd.scope in (Scope.RUNTIME, Scope.FULL):
+                        self.executor.validate_llm_endpoint_env_contract()
 
                 # A compose failure and a probe timeout are as capable of
                 # leaving dev down as VerificationFailedError. Recover all
@@ -1976,20 +1982,31 @@ class DeployAgent:
                             self.executor, cmd.runtime_lane
                         ),
                     )
-                    services_restarted = self.executor.rebuild_scope(
-                        cmd.scope,
-                        cmd.services,
-                        on_phase_update=on_phase_update,
-                        git_sha=self._current_git_sha,
-                        # OMN-16442/OMN-17291: the command's own pin, carried through to
-                        # stage_workspace.sh as DEPLOY_REF for workspace-mode builds.
-                        git_ref=cmd.git_ref,
-                        build_source=cmd.build_source,
-                        lane=cmd.runtime_lane,
-                        image_digest=cmd.image_digest,
-                        declared_pr=cmd.open_pr,
-                        sibling_tags=cmd.sibling_tags,
-                    )
+                    if cmd.pinned_images:
+                        services_restarted = (
+                            load_dev_boot_guard().restore_pinned_images(
+                                cmd.pinned_images,
+                                self.executor._compose_up,
+                                (Phase.RUNTIME, Scope.RUNTIME),
+                                on_phase_update,
+                                cmd.runtime_lane,
+                            )
+                        )
+                    else:
+                        services_restarted = self.executor.rebuild_scope(
+                            cmd.scope,
+                            cmd.services,
+                            on_phase_update=on_phase_update,
+                            git_sha=self._current_git_sha,
+                            # OMN-16442/OMN-17291: the command's own pin, carried through to
+                            # stage_workspace.sh as DEPLOY_REF for workspace-mode builds.
+                            git_ref=cmd.git_ref,
+                            build_source=cmd.build_source,
+                            lane=cmd.runtime_lane,
+                            image_digest=cmd.image_digest,
+                            declared_pr=cmd.open_pr,
+                            sibling_tags=cmd.sibling_tags,
+                        )
 
                     # OMN-26300: a registered install goes into this build BEFORE the
                     # boot guard and the health gate judge it; neither is skipped or relaxed.
@@ -2652,35 +2669,16 @@ class DeployAgent:
         rather than read here (OMN-19501): only the job thread may read the
         agent's per-job sha, and the settle carries the answer it was given.
         """
-        if cmd.runtime_lane != EnumRuntimeLane.DEV:
-            return None
-        if not lane_runs_phase(cmd.runtime_lane, phase):
-            # OMN-19522, OMN-23521: the settle asks for the onex-api pin phase,
-            # the repair build for the lab-overlay phase.
-            logger.info(
-                "lab overlay %s skipped: instance %s disables the %s phase",
-                action,
-                active_dev_instance(),
-                phase.value,
-            )
-            return None
-        if not LAB_OVERLAY_ENABLED:
-            logger.info(
-                "lab overlay %s DISABLED by DEPLOY_AGENT_LAB_OVERLAY=off; "
-                "no onex-lab-k3s record will exist for %s",
-                action,
-                sha,
-            )
-            return None
-        if not sha or len(sha) != 40:
-            logger.warning(
-                "lab overlay %s skipped: the resolved deploy sha is %r, and a "
-                "record must be keyed by an exact 40-character sha",
-                action,
-                sha,
-            )
-            return None
-        return sha
+        return load_dev_boot_guard().lab_overlay_sha(
+            logger,
+            dev=cmd.runtime_lane == EnumRuntimeLane.DEV,
+            phase_runs=lane_runs_phase(cmd.runtime_lane, phase),
+            instance=active_dev_instance(),
+            phase=phase.value,
+            enabled=LAB_OVERLAY_ENABLED,
+            action=action,
+            sha=sha,
+        )
 
     def _lab_overlay_applier(self) -> LabOverlayApplier:
         return LabOverlayApplier(

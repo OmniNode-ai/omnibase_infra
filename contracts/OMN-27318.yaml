@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-27318
+title: Lab stable step 1b, the deploy agent idle restore recreates the dev lane at the images it last ran
+summary: >-
+  The deploy agent idle restore no longer checks out or builds origin/dev. It starts the image ids the lane's own containers last ran, with no git pull, no build and no pull, and leaves the lane down with a warning when no last-run image is readable. The restore from the lab stable pin file, the idle converge on a running lane, the fence, the join rule and the ledger spool are not delivered here.
+delivers: [AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27318-idle-restore-no-build
+    statement: An idle restore with origin/dev ahead of the running build starts the last-run image ids and builds nothing.
+    acceptance:
+      - id: AC4
+        statement: "AC4: the deploy agent idle restore and every other non-promotion path recreate the dev lane only at the pinned digests and never build origin/dev -- falsifier: a pytest case where idle restore runs with origin/dev ahead of the pin builds or starts a digest that is not the pin"
+evidence_requirements:
+  - kind: tests
+    description: The idle restore with the clone ahead of the running build.
+    command: uv run --frozen --extra dev --directory scripts/deploy-agent pytest tests/unit/test_idle_restore_pinned_omn27318.py -q -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27318-idle-restore-last-ran
+    description: An idle restore whose clone is ahead of the running build starts exactly the last-run image ids, runs no git pull, rebuild or compose generation, and starts nothing when no last-run image is readable.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen --extra dev --directory scripts/deploy-agent pytest tests/unit/test_idle_restore_pinned_omn27318.py tests/unit/test_wedged_restore_omn25106.py tests/unit/test_dev_lane_outage_omn20864.py tests/unit/test_companion_restore_omn22845.py -q -p no:randomly
+        cwd: .

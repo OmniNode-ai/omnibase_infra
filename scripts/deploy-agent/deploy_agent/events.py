@@ -957,15 +957,13 @@ class ModelRebuildRequested(_StrictFrozenModel):
     # after ``merge_at``. Empty/absent means an infra merge, judged by the infra ref.
     merge_repository: str = Field(default="", pattern=r"^([a-z][a-z0-9_]*)?$")
     merge_at: datetime | None = None
+    # OMN-27318: service -> sha256 image id it last ran; such a command starts exactly those.
+    pinned_images: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_requested_at_is_aware(self) -> ModelRebuildRequested:
         if self.requested_at is not None and self.requested_at.utcoffset() is None:
-            msg = (
-                f"requested_at={self.requested_at.isoformat()} carries no UTC "
-                "offset; a publish time compared across hosts must be aware"
-            )
-            raise ValueError(msg)
+            raise ValueError(f"requested_at={self.requested_at} carries no UTC offset")
         return self
 
     @model_validator(mode="after")

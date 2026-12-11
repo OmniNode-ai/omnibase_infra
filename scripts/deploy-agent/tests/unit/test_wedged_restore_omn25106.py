@@ -199,7 +199,7 @@ class _FakeExecutor:
             self.calls.append(name)
             if name == "git_pull":
                 return "d" * 40
-            if name in ("rebuild_scope", "verify"):
+            if name in ("rebuild_scope", "restore_pinned_images", "verify"):
                 return []
             return None
 
@@ -240,6 +240,21 @@ def _agent(
     monkeypatch.setattr(
         agent_mod, "publish_dev_tag_heartbeat", lambda payload, config: True
     )
+    monkeypatch.setattr(
+        executor_mod.load_dev_boot_guard(),
+        "read_last_ran_images",
+        lambda lane, **_kw: {"omninode-runtime": "sha256:" + "a" * 64},
+    )
+
+    def _spy(images: Any, *_a: Any, **_kw: Any) -> list[str]:
+        agent.__dict__["executor"].calls.append("restore_pinned_images")
+        return list(images)
+
+    monkeypatch.setattr(
+        sys.modules["omnibase_infra.handlers.handler_dev_boot_guard"],
+        "restore_pinned_images",
+        _spy,
+    )
     agent._idle_probe_blocker = lambda now: None
     agent._lane_flags = ModelLaneFlags()
     return agent
@@ -265,7 +280,8 @@ def test_an_idle_agent_restores_a_wedged_lane_with_a_runtime_rebuild(
     assert job.command["runtime_lane"] == "dev"
     fake = agent.__dict__["executor"]
     assert isinstance(fake, _FakeExecutor)
-    assert "rebuild_scope" in fake.calls
+    assert "restore_pinned_images" in fake.calls
+    assert "git_pull" not in fake.calls
 
 
 def test_a_repeat_wedge_backs_off_for_the_retry_window(
