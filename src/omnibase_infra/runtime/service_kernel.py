@@ -2942,7 +2942,7 @@ async def bootstrap() -> int:
         # removed from the active runtime surface with ONEX_ACTIVE_RUNTIME_PACKAGES.
         # Discovery via "onex.domain_plugins" avoids a direct infra-to-omnimarket
         # import which violates the compat→core→spi→infra layering rule.
-        if is_runtime_package_active("omnimarket"):
+        if node_selection.admits_delegation_plugin():
             try:
                 from importlib.metadata import entry_points
 

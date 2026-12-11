@@ -45,6 +45,7 @@ from omnibase_infra.models.runtime.model_node_exclusion_lane_env import (
 from omnibase_infra.models.runtime.model_runtime_lane_node_exclusion import (
     declared_lane_node_exclusion,
 )
+from omnibase_infra.utils.util_runtime_packages import is_runtime_package_active
 
 if TYPE_CHECKING:
     from omnibase_infra.runtime.auto_wiring.models import ModelDiscoveryError
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ENV_RUNTIME_NODE_SELECTION = "ONEX_RUNTIME_NODE_SELECTION"
+DELEGATION_ORCHESTRATOR_CONTRACT = "node_delegation_orchestrator"
 
 
 class ModelRuntimeNodeSelection(BaseModel):
@@ -118,6 +120,20 @@ class ModelRuntimeNodeSelection(BaseModel):
         if contract_name in self.excluded or contract_name in self.declared_excluded:
             return False
         return not self.contracts or contract_name in self.contracts
+
+    def admits_delegation_plugin(self) -> bool:
+        """Return whether the kernel registers the omnimarket delegation plugin (OMN-27111).
+
+        The plugin subscribes the delegation orchestrator's topics in the kernel's own
+        consumer group and activates unconditionally. A member bound to named
+        contracts (the dev projection members) carries those contracts and nothing
+        else, so with no handler behind the orchestrator every delegation event it
+        read went to the dead-letter topic. The package must be active; an unset
+        selection admits the plugin and a selection that does not name the orchestrator contract does not.
+        """
+        return is_runtime_package_active("omnimarket") and self.admits(
+            DELEGATION_ORCHESTRATOR_CONTRACT
+        )
 
     def stale_declared_errors(
         self, discovered_names: Collection[str]
