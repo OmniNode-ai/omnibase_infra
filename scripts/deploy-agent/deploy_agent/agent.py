@@ -134,10 +134,7 @@ from deploy_agent.lab_overlay import (
     LabOverlayApplier,
     ModelLabOverlayCapture,
 )
-from deploy_agent.lag_refresher import (
-    DEFAULT_REFRESH_INTERVAL_SECONDS,
-    LagRefresher,
-)
+from deploy_agent.lag_refresher import DEFAULT_REFRESH_INTERVAL_SECONDS, LagRefresher
 from deploy_agent.lane_lock_client import (
     DEFAULT_LANE_LOCK_TIMEOUT_SECONDS,
     LaneLockContendedError,
@@ -150,11 +147,7 @@ from deploy_agent.lane_policy import (
     load_allowed_lanes_from_env,
 )
 from deploy_agent.lineage_fence import DockerProvenanceReader, GitRefResolver
-from deploy_agent.load_gate import (
-    EnumLoadGateVerdict,
-    LoadGate,
-    load_gate_for_instance,
-)
+from deploy_agent.load_gate import EnumLoadGateVerdict, LoadGate, load_gate_for_instance
 from deploy_agent.loaded_code import record_loaded_code_sha
 from deploy_agent.lock import single_flight_lock
 from deploy_agent.publisher import (
@@ -298,6 +291,7 @@ def _read_clocks() -> tuple[dict[str, datetime], datetime | None]:
         return {}, None
 
 
+MEMBER_NODE = "nodes.node_dev_member_redeploy_effect.runtime_dev_member_redeploy"
 STATE_DIR = Path(
     os.environ.get("DEPLOY_AGENT_STATE_DIR", "/data/omninode/deploy-agent/state/jobs")
 )
@@ -447,8 +441,7 @@ PIN_LANE_LOCK_TIMEOUT_SECONDS = 2700.0
 def _new_settle_pool() -> Executor:
     """The settle worker (OMN-19501). A function so tests can run it inline."""
     return ThreadPoolExecutor(
-        max_workers=SETTLE_POOL_MAX_WORKERS,
-        thread_name_prefix="deploy-agent-settle",
+        max_workers=SETTLE_POOL_MAX_WORKERS, thread_name_prefix="deploy-agent-settle"
     )
 
 
@@ -633,8 +626,7 @@ class DeployAgent:
         # See JOB_POOL_MAX_WORKERS and _offload for why it is one, and why the
         # event loop thread must be left with nothing to do but serve HTTP.
         self._job_pool = ThreadPoolExecutor(
-            max_workers=JOB_POOL_MAX_WORKERS,
-            thread_name_prefix="deploy-agent-job",
+            max_workers=JOB_POOL_MAX_WORKERS, thread_name_prefix="deploy-agent-job"
         )
         # OMN-19018. The lag refresh gets a thread of its OWN, and borrowing
         # the pool above is the defect this repairs. That pool is deliberately
@@ -649,8 +641,7 @@ class DeployAgent:
         # makes two overlapping deploys impossible, and a stale count is a far
         # smaller failure than a second rebuild on the same lane.
         self._lag_pool = ThreadPoolExecutor(
-            max_workers=LAG_POOL_MAX_WORKERS,
-            thread_name_prefix="deploy-agent-lag",
+            max_workers=LAG_POOL_MAX_WORKERS, thread_name_prefix="deploy-agent-lag"
         )
         # OMN-26316. The dev boot incident report pass gets a thread of its OWN,
         # for the reason the lag pool above has one: on the job thread it queues
@@ -771,8 +762,7 @@ class DeployAgent:
 
     async def run(self) -> None:
         logging.basicConfig(
-            level=logging.INFO,
-            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+            level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
         )
         logger.info(
             "Deploy agent starting (state_dir=%s, kafka=%s, allowed_lanes=%s)",
@@ -853,11 +843,7 @@ class DeployAgent:
         runner = web.AppRunner(health_app)
         await runner.setup()
         site = web.TCPSite(
-            runner,
-            HEALTH_BIND_HOST,
-            HEALTH_PORT,
-            reuse_address=True,
-            reuse_port=True,
+            runner, HEALTH_BIND_HOST, HEALTH_PORT, reuse_address=True, reuse_port=True
         )
         await site.start()
         logger.info(
@@ -1791,6 +1777,9 @@ class DeployAgent:
 
     def _run_deploy(self, cmd: ModelRebuildRequested) -> None:
         """Execute every phase of one deploy. BLOCKING — see ``_execute_command``."""
+        if cmd.member:  # OMN-27397
+            load_dev_boot_guard(MEMBER_NODE).run_member_job(self, cmd)
+            return
         self._state = "deploying"
         cid = cmd.correlation_id
         health_checks = []
@@ -2145,9 +2134,7 @@ class DeployAgent:
             # accept (which read the slot free) and the job's start. Nothing on
             # the host was touched: the lease is taken before the first phase.
             logger.error(  # noqa: TRY400
-                "Job %s did not start: %s friction_type=host_slot_held",
-                cid,
-                e,
+                "Job %s did not start: %s friction_type=host_slot_held", cid, e
             )
             self.job_store.complete(cid, status="failed", errors=[str(e)])
         except LaneLockContendedError as e:
@@ -2159,9 +2146,7 @@ class DeployAgent:
             # type (``not_started``), so a reader tells it from a build failure
             # without parsing the holder prose in ``errors``.
             logger.error(  # noqa: TRY400
-                "Job %s did not start: %s friction_type=lane_lock_contended",
-                cid,
-                e,
+                "Job %s did not start: %s friction_type=lane_lock_contended", cid, e
             )
             self.job_store.complete(
                 cid,
@@ -2580,8 +2565,7 @@ class DeployAgent:
             )
 
         return self._record_onex_api_delivery(
-            cmd,
-            ModelOnexApiDelivery.from_record(record, requested_sha=manifest_sha),
+            cmd, ModelOnexApiDelivery.from_record(record, requested_sha=manifest_sha)
         )
 
     def _record_onex_api_delivery(
@@ -2693,17 +2677,13 @@ class DeployAgent:
     ) -> None:
         self._publish_rejection_event(
             ModelRebuildRejected(
-                correlation_id=cmd.correlation_id,
-                reason=reason,
-                scope=cmd.scope,
+                correlation_id=cmd.correlation_id, reason=reason, scope=cmd.scope
             )
         )
 
     @staticmethod
     def publish_rejection_notice(
-        notice: ModelRejectionNotice,
-        *,
-        publish: Callable[[ModelRebuildRejected], bool],
+        notice: ModelRejectionNotice, *, publish: Callable[[ModelRebuildRejected], bool]
     ) -> bool:
         """Route one consumer-resolved refusal to the single publish helper (OMN-17079).
 

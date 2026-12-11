@@ -1,0 +1,206 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+"""OMN-27397: the deploy agent redeploys a dev runtime member from the dev build.
+
+Measured 2026-12-11: the hook-event projection group was held by a dev runtime member
+whose build predated omnibase_infra#6625, because no declared path redeployed a member
+(the agent rolled the main dev runtime only). The member-redeploy action rebuilds the
+named member's image from the current dev build and recreates the member; a target
+on any lane but dev is refused with a typed error, before any build.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from deploy_agent import executor as executor_mod
+from deploy_agent.events import EnumRuntimeLane, ModelRebuildRequested, Scope
+
+pytestmark = pytest.mark.unit
+
+BUILT = "sha256:" + "b" * 64
+MEMBERS = {
+    "h051": {
+        "hostname": "0-h051-dev-member",
+        "nodes": ["projection_claude_hook_events", "projection_savings"],
+        "store_keys": {"DEV_KAFKA_SASL_USERNAME": "H202_DEV_KAFKA_SASL_USERNAME"},
+    }
+}
+
+
+def _handler() -> Any:
+    return executor_mod.load_dev_boot_guard(
+        "nodes.node_dev_member_redeploy_effect.runtime_dev_member_redeploy"
+    )
+
+
+def _cmd(**update: Any) -> ModelRebuildRequested:
+    fields: dict[str, Any] = {
+        "correlation_id": uuid4(),
+        "requested_by": "operator/member-redeploy",
+        "scope": Scope.RUNTIME,
+        "runtime_lane": EnumRuntimeLane.DEV,
+        "git_ref": "a" * 40,
+        "member": "h051",
+    }
+    fields.update(update)
+    return ModelRebuildRequested(**fields)
+
+
+class _Recorder:
+    def __init__(self, *, running: str = BUILT) -> None:
+        self.calls: list[list[str]] = []
+        self.envs: list[dict[str, str]] = []
+        self.builds = 0
+        self.running = running
+
+    def run(self, argv: list[str], timeout: int, **kw: Any) -> Any:
+        self.calls.append(argv)
+        self.envs.append(dict(kw.get("env") or {}))
+        out = self.running + "\n" if argv[:2] == ["docker", "inspect"] else ""
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    def build(self) -> str:
+        self.builds += 1
+        return BUILT
+
+
+def _redeploy(rec: _Recorder, cmd: ModelRebuildRequested, host: str = "h051") -> Any:
+    return _handler().redeploy_member(
+        cmd,
+        members=MEMBERS,
+        agent_host=host,
+        build_image=rec.build,
+        store_env=lambda row: {"DEV_KAFKA_SASL_USERNAME": "from-the-store"},
+        run=rec.run,
+        compose_file=Path("docker/docker-compose.dev-projection-member.yml"),
+    )
+
+
+def test_member_redeploy_builds_the_dev_image_and_recreates_the_named_member() -> None:
+    rec = _Recorder()
+
+    result = _redeploy(rec, _cmd())
+
+    assert rec.builds == 1
+    up = next(c for c in rec.calls if "up" in c)
+    assert up[:2] == ["docker", "compose"]
+    assert "--no-build" in up and "--force-recreate" in up
+    assert "docker/docker-compose.dev-projection-member.yml" in up
+    env = rec.envs[rec.calls.index(up)]
+    assert env["DEV_PROJECTION_MEMBER_RUNTIME_IMAGE"] == BUILT
+    assert env["DEV_PROJECTION_MEMBER_HOSTNAME"] == "0-h051-dev-member"
+    assert env["DEV_PROJECTION_MEMBER_NODE_SELECTION"] == (
+        "projection_claude_hook_events,projection_savings"
+    )
+    assert env["DEV_KAFKA_SASL_USERNAME"] == "from-the-store"
+    assert result == {"member": "h051", "image_id": BUILT}
+
+
+def test_member_redeploy_reads_the_running_build_back_and_fails_on_a_mismatch() -> None:
+    rec = _Recorder(running="sha256:" + "c" * 64)
+
+    with pytest.raises(RuntimeError, match=r"runs sha256:c+, not the built"):
+        _redeploy(rec, _cmd())
+
+
+@pytest.mark.parametrize("lane", [EnumRuntimeLane.PROD, EnumRuntimeLane.STABILITY_TEST])
+def test_member_redeploy_refuses_non_dev(lane: EnumRuntimeLane) -> None:
+    rec = _Recorder()
+    cmd = _cmd().model_copy(update={"runtime_lane": lane})
+
+    with pytest.raises(_handler().MemberRedeployRefusedError) as refused:
+        _redeploy(rec, cmd)
+
+    assert refused.value.reason is _handler().EnumMemberRedeployRefusal.NOT_DEV_LANE
+    assert rec.builds == 0 and rec.calls == []
+
+
+def test_member_redeploy_refuses_an_undeclared_member_and_another_hosts_member() -> (
+    None
+):
+    rec = _Recorder()
+    refusal = _handler().EnumMemberRedeployRefusal
+
+    with pytest.raises(_handler().MemberRedeployRefusedError) as undeclared:
+        _redeploy(rec, _cmd(member="h999"))
+    with pytest.raises(_handler().MemberRedeployRefusedError) as elsewhere:
+        _redeploy(rec, _cmd(), host="h202")
+
+    assert undeclared.value.reason is refusal.UNDECLARED_MEMBER
+    assert elsewhere.value.reason is refusal.FOREIGN_MEMBER
+    assert rec.builds == 0 and rec.calls == []
+
+
+def test_declared_members_are_read_from_the_dev_member_hosts_table() -> None:
+    members = _handler().load_members(
+        Path(__file__).resolve().parents[4] / "config" / "dev_member_hosts.yaml"
+    )
+    assert members["h051"]["hostname"] == "0-h051-dev-member"
+    assert "projection_claude_hook_events" in members["h051"]["nodes"]
+
+
+def test_a_command_without_a_member_is_the_ordinary_rebuild() -> None:
+    assert _cmd(member="").member == ""
+
+
+def test_a_member_command_runs_the_member_job_and_nothing_of_the_main_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The agent's job for a member command rebuilds the member, not the main lane."""
+    import socket
+
+    from deploy_agent import agent as agent_mod
+    from deploy_agent.agent import DeployAgent
+    from deploy_agent.job_state import JobStore
+
+    monkeypatch.setenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:19092")
+    monkeypatch.setattr(agent_mod, "STATE_DIR", tmp_path / "agent-state")
+    monkeypatch.setattr(agent_mod, "publish_result", lambda payload, config: False)
+    monkeypatch.setattr(agent_mod, "LAB_OVERLAY_ENABLED", False)
+    monkeypatch.setattr(socket, "gethostname", lambda: "h051")
+    agent = DeployAgent(skip_self_update=True)
+    agent.job_store = JobStore(tmp_path / "jobs")
+    seen: list[str] = []
+    monkeypatch.setattr(agent_mod, "REPO_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        _handler(),
+        "redeploy_member",
+        lambda cmd, **kw: seen.append(cmd.member)
+        or {"member": cmd.member, "image_id": BUILT},
+    )
+    monkeypatch.setattr(_handler(), "load_members", lambda path: MEMBERS)
+    monkeypatch.setattr(
+        agent,
+        "executor",
+        type(
+            "E",
+            (),
+            {
+                "git_pull": lambda self, ref, **kw: "a" * 40,
+                "__getattr__": lambda self, name: lambda *a, **k: [],
+                "container_residue": [],
+                "sibling_source_refs": {},
+                "recreate_supervision": [],
+                "verify_recreate": [],
+                "oneshot_reruns": [],
+                "deps_convergence": [],
+                "compose_invocations": [],
+                "health_checks": [],
+                "cloud_migration_failure": "",
+            },
+        )(),
+    )
+    cmd = _cmd()
+    agent.job_store.accept(cmd.correlation_id, cmd.model_dump(mode="json"))
+
+    agent._run_deploy(cmd)
+    assert agent.executor.__class__.__name__ == "E"
+
+    assert seen == ["h051"]
+    job = agent.job_store.load(cmd.correlation_id)
+    assert job is not None and job.status == "success"

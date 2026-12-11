@@ -1,0 +1,42 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27397
+title: "The dev runtime member on each lab host is redeployed from a dev build through the deploy agent, like the main dev runtime"
+summary: >-
+  A deploy-agent rebuild command may name a dev runtime member (member, a host key of config/dev_member_hosts.yaml). The agent rebuilds the member's image from the dev build it stages, recreates the member from that image with no build and no pull, and reads the running image back; a command for any lane but dev, an undeclared member, or a member of another host is refused with a typed error before any build.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27397-member-redeploy
+    statement: "The deploy agent redeploys a named dev runtime member from the current dev build, on the dev lane only."
+    acceptance:
+      - id: AC1
+        statement: "AC1: a unit test of the deploy agent's member-redeploy action fails today because no such action exists, and passes once the action rebuilds a named dev runtime member from the current dev build and recreates it -- falsifier: uv run pytest tests/unit/deploy_agent -k member_redeploy"
+      - id: AC2
+        statement: "AC2: the action is dev-only and refuses a prod or stability target with a typed error -- falsifier: uv run pytest tests/unit/deploy_agent -k member_redeploy_refuses_non_dev"
+evidence_requirements:
+  - kind: tests
+    description: "The member-redeploy tests pass at the pushed head."
+    command: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27397-ac1-member-redeploy-action
+    description: "The member-redeploy tests fail before the action exists and pass with it: the action builds the member image, recreates the named member with no build and no pull, and reads the running image back."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k member_redeploy
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
+  - id: dod-omn27397-ac2-member-redeploy-dev-only
+    description: "A command for any lane but dev is refused with MemberRedeployRefusedError before any build, and the command model refuses a member off the dev lane."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k member_redeploy_refuses_non_dev
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC2]
