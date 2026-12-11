@@ -29,16 +29,46 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from pydantic import BaseModel, ConfigDict
 
+from omnibase_infra.enums.enum_prepr_pool_refusal_reason import (
+    EnumPreprPoolRefusalReason,
+)
+
 #: a bus member's teardown control is read from its probe (``auto_control``)
 AUTO_POSITIVE_CONTROL = "auto"
 _BUS_HOST = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)=([A-Za-z0-9@._:-]+)$")
 _MAX_PORT = 65535
+
+#: A proof target is a compose project the proof may build (OMN-27241): the
+#: isolated slot, a numbered pre-PR slot or the integration lane. Any other
+#: ``omnibase-infra`` project is a lab stable lane, which runs only promoted
+#: releases and never takes a pull request proof. The rule names the allowed
+#: set, so a new stable lane is refused without an edit here.
+_FLEET_PREFIX = "omnibase-infra"
+_PROOF_TARGET = re.compile(r"^omnibase-infra-(local|integration|prepr-[0-9]+)$")
+
+
+class PreprPoolTargetRefusedError(ValueError):
+    """A proof target was refused; ``reason`` is the typed cause."""
+
+    def __init__(self, reason: EnumPreprPoolRefusalReason, target: str) -> None:
+        super().__init__(f"proof target {target!r} refused: {reason.value}")
+        self.reason = reason
+        self.target = target
 
 
 class ModelPreprPoolPlacement(BaseModel):
     """The placement rules the driver applies to a surveyed host."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+    @staticmethod
+    def refuse_stable_target(target: str) -> None:
+        """Raise when ``target`` names a lab stable lane."""
+        is_fleet = target == _FLEET_PREFIX or target.startswith(_FLEET_PREFIX + "-")
+        if is_fleet and not _PROOF_TARGET.match(target):
+            raise PreprPoolTargetRefusedError(
+                EnumPreprPoolRefusalReason.STABLE_TARGET, target
+            )
 
     @staticmethod
     def bus_hosts(specs: Iterable[str], known: Iterable[str]) -> list[tuple[str, str]]:
@@ -53,6 +83,8 @@ class ModelPreprPoolPlacement(BaseModel):
             m = _BUS_HOST.match(spec)
             if m is None:
                 raise ValueError(f"--bus-host {spec!r} is not NAME=TARGET")
+            ModelPreprPoolPlacement.refuse_stable_target(m.group(1))
+            ModelPreprPoolPlacement.refuse_stable_target(m.group(2))
             if m.group(1) in seen or m.group(2) in seen:
                 continue
             seen |= {m.group(1), m.group(2)}

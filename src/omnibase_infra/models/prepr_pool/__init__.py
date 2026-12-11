@@ -16,6 +16,7 @@ from omnibase_infra.models.prepr_pool.model_prepr_pool_overlay import (
 from omnibase_infra.models.prepr_pool.model_prepr_pool_placement import (
     AUTO_POSITIVE_CONTROL,
     ModelPreprPoolPlacement,
+    PreprPoolTargetRefusedError,
 )
 from omnibase_infra.models.prepr_pool.model_prepr_pool_probe import (
     ModelPreprPoolProbe,
@@ -28,4 +29,5 @@ __all__: list[str] = [
     "ModelPreprPoolOverlay",
     "ModelPreprPoolPlacement",
     "ModelPreprPoolProbe",
+    "PreprPoolTargetRefusedError",
 ]

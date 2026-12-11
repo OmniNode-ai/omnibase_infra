@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-27241
+title: Lab stable step 4, a proof never names a lab stable address as its target
+summary: >-
+  The pre-merge proof pool refuses a target that names a lab stable lane, with a typed refusal reason, before anything is leased. Slot isolation, the identity fence and the slot network fence (AC2 to AC4) are not delivered here.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27241-stable-target-refused
+    statement: A pool proof target that names a lab stable lane is refused with a typed reason.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a lab proof naming a lab stable address as its target is refused with a typed reason -- falsifier: uv run pytest on the placement test passes a stable address and expects refusal"
+evidence_requirements:
+  - kind: tests
+    description: The placement refusal of a stable target.
+    command: uv run --frozen pytest tests/unit/scripts/test_prepr_pool_stable_refusal_omn27241.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27241-stable-target-refused
+    description: Every stable lane named as a bus host name or target is refused with the typed stable_target reason, and a pre-PR slot or ordinary host is not.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_pool_stable_refusal_omn27241.py -q --no-cov -n 0
+        cwd: .
