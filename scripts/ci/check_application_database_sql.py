@@ -91,6 +91,17 @@ _LEGACY_DEFAULT_SCHEMA_SQL_EXACT_PATHS = frozenset(
             "docker/migrations/forward/nodes/node_canary_score_reducer/"
             "0003_capability_scores_tenant_id_to_uuid.sql"
         ),
+        # OMN-27064: 0005 is the ordered successor the append-only gate
+        # requires for the edited 0002 (type-aware tenant_isolation policy). It
+        # restates a policy and grant on the same legacy default-schema
+        # public.capability_scores table 0002 and 0003 above are exempted for;
+        # no accepting qualification form or ownership declaration exists for
+        # that relation until the OMN-15359 schema cutover. It creates no new
+        # relation, so the created-object ownership check still applies.
+        Path(
+            "docker/migrations/forward/nodes/node_canary_score_reducer/"
+            "0005_capability_scores_policy_type_aware_restatement.sql"
+        ),
         # OMN-15732: node_service_registry has been unqualified (default/
         # public schema) since its 0000 CREATE TABLE; 0004 only flips its
         # FORCE ROW LEVEL SECURITY posture (OMN-15336 item 4 / operator
