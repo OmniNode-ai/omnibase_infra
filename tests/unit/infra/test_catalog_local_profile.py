@@ -1372,7 +1372,7 @@ _OTHER_BUNDLE_DIGESTS = {
     "omnidash": "39fb4ad8b4db1be65a7bb35825f7dc92a2ce82112db9372d416201dcc48df801",
     "omnimarket-projections": "1e90c24658712fb8fe2045cc68f7a2678e5d1a332d99f95b35b0eb7c93e10151",
     "omnimemory": "deff725fc3a399734a9052e09823d6f7e2b1c65e4935dd2b9e16d9b275294671",
-    "runtime": "325a443e0831427d97816f8b60cb08c6966da2663a0d58980a945b20961c8783",
+    "runtime": "de5d9983a815498c872cd477cdcdcf4625223bb8998c6617ee9f2572288a30b2",
     "runtime-core": "45ec777846c08bd0bc1e407ca3176a42eaeea0ee13578c50da6ed42b6783cbc0",
     "runtime-infrastructure": "b38355edc7e31e38a54c9315d3796e4f54d43950b2e08711aad0bd1d78b528ac",
     "runtime-integrations": "c85a094626ed3ac4c222dfa41bab5302847e7c82e7c3cbdf3c4b07a738f00455",
@@ -1404,7 +1404,7 @@ def test_every_bundle_but_local_renders_byte_identically_to_its_pre_sasl_digest_
     # OMN-22391: runtime and runtime-core moved when the intelligence API left
     # their service lists for the runtime's own HTTP mount. OMN-26151: the
     # forward-migration service gained the seams directory mount, so the six
-    # bundles that carry it moved. OMN-15920: the runtime service gained the MCP mount host and origin lists. OMN-26924: the broker default --memory moved 8G -> 4G, so the twelve bundles that carry redpanda moved. OMN-21430: the broker image moved to v25.3.18 and --smp 1 -> 4, so the same twelve moved again.
+    # bundles that carry it moved. OMN-22097: runtime moved when the tracing bundle it selects gained the Phoenix project resource attribute. OMN-15920: the runtime service gained the MCP mount host and origin lists. OMN-26924: the broker default --memory moved 8G -> 4G, so the twelve bundles that carry redpanda moved. OMN-21430: the broker image moved to v25.3.18 and --smp 1 -> 4, so the same twelve moved again.
     assert sorted(
         set(bundles) - {"local", "local-market", "local-lane-mirror"}
     ) == sorted(_OTHER_BUNDLE_DIGESTS)
