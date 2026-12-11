@@ -1,0 +1,42 @@
+schema_version: 1.0.0
+ticket_id: OMN-27361
+title: A dev runtime standby member of a projection group that a sibling member is draining is not closed and rejoined
+summary: >-
+  The h201 dev runtime is a standby of the projection groups the h051 member holds. Graded stalled_no_assignment on the group backlog, it was rejoined every five minutes; each join rebalanced the one-partition group and failed the member's next commit. A standby whose group committed offset advanced between two probes is now idle.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27361-standby-not-rejoined
+    statement: A standby member behind a sibling that is draining the group is never closed and rejoined, and a frozen group still is.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a standby whose group committed offset advanced between two probes is never rejoined -- falsifier: uv run --frozen pytest tests/unit/event_bus/test_consumer_standby_group_draining_omn22800.py -q --no-cov"
+      - id: AC2
+        statement: "AC2: a group with a backlog and a frozen committed offset still rejoins -- falsifier: uv run --frozen pytest tests/unit/event_bus tests/unit/runtime/test_consumer_sync_zero_lag_not_stalled.py -q --no-cov -k \"consumer or rejoin or sync\""
+evidence_requirements:
+  - kind: tests
+    description: The standby and frozen-group cases.
+    command: uv run --frozen pytest tests/unit/event_bus/test_consumer_standby_group_draining_omn22800.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27361-standby-not-rejoined
+    description: The standby behind a draining sibling is never stopped; the frozen group's standby is.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_consumer_standby_group_draining_omn22800.py -q --no-cov
+        cwd: .
+  - id: dod-omn27361-rejoin-suites
+    description: The existing rejoin and consumer sync suites still pass.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_consumer_rejoin_on_coordinator_loss.py tests/unit/runtime/test_consumer_sync_zero_lag_not_stalled.py -q --no-cov
+        cwd: .

@@ -64,6 +64,9 @@ from omnibase_infra.models.health.enum_consumer_stall_reason import (
 from omnibase_infra.models.health.model_consumer_coordinator_rejoin_request import (
     ModelConsumerCoordinatorRejoinRequest,
 )
+from omnibase_infra.models.health.model_consumer_group_progress import (
+    ConsumerGroupProgress,
+)
 from omnibase_infra.models.health.model_consumer_group_rejoin_event import (
     ModelConsumerGroupRejoinEvent,
 )
@@ -243,6 +246,7 @@ class ConsumerRejoinSupervisor:
         self._policy = policy
         self._poll_timeout_ms = poll_timeout_ms
         self._recreate_consumer = recreate_consumer
+        self._progress = ConsumerGroupProgress()
         self._emit_event = emit_event
         self._clock = clock
         self._broker = broker
@@ -803,6 +807,7 @@ class ConsumerRejoinSupervisor:
                 broker_reachable=reachable,
                 backlog_records=backlog,
                 backlog_measured=measured,
+                group_committed_advanced=self._progress.advanced,
                 seconds_since_last_rejoin=self._since_last_rejoin(now),
             )
 
@@ -870,18 +875,10 @@ class ConsumerRejoinSupervisor:
         # is waiting, and a replacement would be handed the same nothing.
         # Anything unread reports zero UNMEASURED, because a zero nobody
         # measured must never be read as caught up.
-        backlog = 0
-        measured = False
+        backlog, measured = self._progress.reset()
         with contextlib.suppress(Exception):
             async with asyncio.timeout(self._probe_timeout_seconds):
-                partitions = consumer.partitions_for_topic(self._topic)
-                tps = [TopicPartition(self._topic, p) for p in sorted(partitions or ())]
-                ends = await consumer.end_offsets(tps)
-                committed = {tp: await consumer.committed(tp) for tp in tps}
-            backlog = sum(
-                max(0, int(ends[tp]) - int(committed.get(tp) or 0)) for tp in tps
-            )
-            measured = partitions is not None
+                backlog, measured = await self._progress.read(consumer, self._topic)
         return backlog, measured
 
     def _since_last_rejoin(self, now: float) -> float | None:
