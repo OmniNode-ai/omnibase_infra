@@ -60,14 +60,14 @@ dod_evidence:
     source: manual
     checks:
       - check_type: command
-        check_value: git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py
+        check_value: test -f src/omnibase_infra/handlers/kafka_group_peer.py && git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py
         cwd: .
   - id: dod-omn26460-ac5-gate-unchanged
     description: The PR touches neither the health monitor, the container healthcheck, the roll gate's health payload reader, nor the dev compose healthcheck.
     source: manual
     checks:
       - check_type: command
-        check_value: git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py scripts/runtime_build/health_payload.py docker/docker-compose.dev-lane.yml
+        check_value: test -f src/omnibase_infra/handlers/kafka_group_peer.py && git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py scripts/runtime_build/health_payload.py docker/docker-compose.dev-lane.yml
         cwd: .
   - id: dod-omn26460-deploy
     description: Hosted-runner probe that reads the committed dev exclusion at the checked-out commit and requires that it does not name compliance_orchestrator.
@@ -91,7 +91,7 @@ dod_evidence:
     binds_ac: [AC5]
     checks:
       - check_type: command
-        check_value: git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py scripts/runtime_build/health_payload.py docker/docker-compose.dev-lane.yml
+        check_value: test -f src/omnibase_infra/handlers/kafka_group_peer.py && git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py scripts/runtime_build/health_payload.py docker/docker-compose.dev-lane.yml
         cwd: .
   - id: dod-omn26460-peer-standby-deploy
     description: Hosted-runner probe that the checked-out commit carries the peer-standby backlog measure; it fails on a branch without kafka_group_peer.py.
