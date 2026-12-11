@@ -58,14 +58,12 @@ from omnibase_infra.event_bus.consumer_rejoin_policy import (
 from omnibase_infra.handlers.handler_consumer_coordinator_rejoin.handler import (
     HandlerConsumerCoordinatorRejoin,
 )
+from omnibase_infra.handlers.kafka_group_peer import GroupBacklogProbe
 from omnibase_infra.models.health.enum_consumer_stall_reason import (
     EnumConsumerStallReason,
 )
 from omnibase_infra.models.health.model_consumer_coordinator_rejoin_request import (
     ModelConsumerCoordinatorRejoinRequest,
-)
-from omnibase_infra.models.health.model_consumer_group_progress import (
-    ConsumerGroupProgress,
 )
 from omnibase_infra.models.health.model_consumer_group_rejoin_event import (
     ModelConsumerGroupRejoinEvent,
@@ -217,6 +215,7 @@ class ConsumerRejoinSupervisor:
         coordinator_rejoin_cooldown_seconds: float = 60.0,
         probe_timeout_seconds: float = 10.0,
         emit_alarm: Callable[[ModelConsumerRejoinAlarm], Awaitable[None]] | None = None,
+        peer_holds_assignment: Callable[[str, str], Awaitable[bool]] | None = None,
     ) -> None:
         """Initialise the supervisor.
 
@@ -239,6 +238,9 @@ class ConsumerRejoinSupervisor:
             coordinator_rejoin_cooldown_seconds: Minimum time between coordinator rebuilds.
             probe_timeout_seconds: Deadline for leader and position probes.
             emit_alarm: Optional best-effort sink for the episode's typed alarm.
+            peer_holds_assignment: Optional probe, called with the topic and the
+                effective group id, answering whether ANOTHER live member of the
+                group holds a partition of the topic (OMN-26460).
         """
         self._coordinator_handler = coordinator_handler
         self._topic = topic
@@ -246,11 +248,13 @@ class ConsumerRejoinSupervisor:
         self._policy = policy
         self._poll_timeout_ms = poll_timeout_ms
         self._recreate_consumer = recreate_consumer
-        self._progress = ConsumerGroupProgress()
         self._emit_event = emit_event
         self._clock = clock
         self._broker = broker
         self._kafka_group_id = kafka_group_id or group_id
+        self._backlog_probe = GroupBacklogProbe(
+            topic, self._kafka_group_id, probe_timeout_seconds, peer_holds_assignment
+        )
         self._coordinator_unavailable_seconds = coordinator_unavailable_seconds
         self._coordinator_rejoin_cooldown_seconds = coordinator_rejoin_cooldown_seconds
         self._probe_timeout_seconds = probe_timeout_seconds
@@ -807,7 +811,7 @@ class ConsumerRejoinSupervisor:
                 broker_reachable=reachable,
                 backlog_records=backlog,
                 backlog_measured=measured,
-                group_committed_advanced=self._progress.advanced,
+                group_committed_advanced=self._backlog_probe.advanced,
                 seconds_since_last_rejoin=self._since_last_rejoin(now),
             )
 
@@ -832,7 +836,7 @@ class ConsumerRejoinSupervisor:
             # which is the outage. Reachability stays asserted True, as before,
             # so an unreachable broker keeps the no-assignment remedy; what a
             # failed probe loses is only the right to call the group caught up.
-            group_backlog, measured = await self._group_backlog(consumer)
+            group_backlog, measured = await self._backlog_probe.measure(consumer)
             return observed(reachable=True, backlog=group_backlog, measured=measured)
 
         leaders_answered = False
@@ -862,24 +866,6 @@ class ConsumerRejoinSupervisor:
                 continue
             backlog += max(0, int(end) - int(position))
         return observed(reachable=True, backlog=backlog)
-
-    async def _group_backlog(
-        self, consumer: ProtocolRejoinableConsumer
-    ) -> tuple[int, bool]:
-        """The GROUP's backlog over the whole topic, and whether it was measured."""
-        # OMN-22291. Asked only when this member holds no assignment, where its
-        # own fetch position says nothing. The committed offsets come from the
-        # COORDINATOR, so they answer for partitions this member does not hold;
-        # the end offsets come from the leaders, as everywhere else in this
-        # file. A topic with no partition at all reports zero MEASURED: nothing
-        # is waiting, and a replacement would be handed the same nothing.
-        # Anything unread reports zero UNMEASURED, because a zero nobody
-        # measured must never be read as caught up.
-        backlog, measured = self._progress.reset()
-        with contextlib.suppress(Exception):
-            async with asyncio.timeout(self._probe_timeout_seconds):
-                backlog, measured = await self._progress.read(consumer, self._topic)
-        return backlog, measured
 
     def _since_last_rejoin(self, now: float) -> float | None:
         if self._last_rejoin_at is None:

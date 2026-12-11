@@ -3,6 +3,7 @@ ticket_id: OMN-26460
 title: The dev runtime reports one contract that cannot load (compliance_orchestrator) as DEGRADED, and the deploy health gate stops every dev roll
 summary: >-
   Dev deploy job ae286985 (omnibase_infra 127c7fb249cb, omnimarket 9d2b0129a7e5) failed at 13:42:29Z on 2026-11-22 with runtime health DEGRADED - discovery_errors: 1 contract(s) failed to load: compliance_orchestrator. The contract loads. The row is stale_declared_errors reporting that the dev profile's declared node exclusion names compliance_orchestrator, an omnibase_core node, while dev's ONEX_ACTIVE_RUNTIME_PACKAGES is omnibase_infra,omnimarket, so discovery on dev never returns any omnibase_core contract and the exclusion can never match. The entry is removed from the dev exclusion (the node is already unattached on dev) and a test fails when the dev exclusion names a contract of a package outside the dev allowlist. The boot guard, the health gate, the healthcheck, its degraded policy and its start period are unchanged.
+delivers: [AC5]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -16,6 +17,11 @@ requirements:
         statement: "AC2: a regression test built from the incident's recorded data (the runtime log lines and the discovery error row, at a fixture path in the repository that owns the fix) fails on the broken code and passes on the fix -- falsifier: `uv run pytest <fixture-backed regression test> -q` fails at the commit before the fix and exits 0 after it"
       - id: AC3
         statement: "AC3: after the fix, runtime contract discovery over the dev image composition reports no discovery error for compliance_orchestrator -- falsifier: `uv run pytest <the discovery test> -q` exits 0 and its assertion lists zero failed contracts"
+  - id: req-omn26460-standby-with-live-holder
+    statement: A runtime member that holds no partition of a consumer group whose partitions a live peer member holds is a standby, so the peer's backlog does not fail this runtime's health, and the boot guard and health gate stay unchanged.
+    acceptance:
+      - id: AC5
+        statement: "AC5: the boot guard and the health gate are unchanged and dev is not restarted or rolled by hand -- falsifier: `git diff --stat origin/dev` over the PRs touches neither the boot guard nor the health gate files"
 evidence_requirements:
   - kind: tests
     description: The discovery reproduction and the fixture-backed regression over the recorded incident row, and the neighbouring declared-exclusion and discovery suites.
@@ -54,14 +60,14 @@ dod_evidence:
     source: manual
     checks:
       - check_type: command
-        check_value: git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py
+        check_value: test -f src/omnibase_infra/handlers/kafka_group_peer.py && git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py
         cwd: .
   - id: dod-omn26460-ac5-gate-unchanged
     description: The PR touches neither the health monitor, the container healthcheck, the roll gate's health payload reader, nor the dev compose healthcheck.
     source: manual
     checks:
       - check_type: command
-        check_value: git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py scripts/runtime_build/health_payload.py docker/docker-compose.dev-lane.yml
+        check_value: test -f src/omnibase_infra/handlers/kafka_group_peer.py && git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py scripts/runtime_build/health_payload.py docker/docker-compose.dev-lane.yml
         cwd: .
   - id: dod-omn26460-deploy
     description: Hosted-runner probe that reads the committed dev exclusion at the checked-out commit and requires that it does not name compliance_orchestrator.
@@ -71,4 +77,34 @@ dod_evidence:
       - check_type: command
         check_value: >-
           python3 -c 'import yaml; d = yaml.safe_load(open("contracts/services/runtime_lane_node_exclusion.contract.yaml")); assert "compliance_orchestrator" not in d["profiles"]["dev"]["excluded_contracts"]'
+        cwd: .
+  - id: dod-omn26460-peer-standby-recorded-incident
+    description: The regression built from the recorded dev payload (tests/unit/runtime/fixtures/omn26460_dev_peer_held_partition.json) replays the standby with a live holder as in sync, keeps an Empty group, an absent probe and a failing probe CRITICAL, and decodes the recorded describe-group member assignments.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_consumer_sync_peer_held_partition_omn26460.py -q --no-cov
+        cwd: .
+  - id: dod-omn26460-peer-standby-gate-files-unchanged
+    description: This change touches neither the health monitor, the container healthcheck, the health payload reader nor the dev compose healthcheck; it changes only the consumer sync observation.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: command
+        check_value: test -f src/omnibase_infra/handlers/kafka_group_peer.py && git diff --quiet origin/dev -- src/omnibase_infra/services/service_runtime_health_monitor.py src/omnibase_infra/runtime/health/container_healthcheck.py scripts/runtime_build/health_payload.py docker/docker-compose.dev-lane.yml
+        cwd: .
+  - id: dod-omn26460-peer-standby-deploy
+    description: Hosted-runner probe that the checked-out commit carries the peer-standby backlog measure; it fails on a branch without kafka_group_peer.py.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/kafka_group_peer.py?ref=omn-26460-standby-peer-holds-partition" --jq .content | base64 -d | grep measure_group_backlog > /dev/null
+        cwd: .
+  - id: dod-omn26460-integration-proof-peer-standby
+    description: The peer-standby backlog measure runs against a consumer double and the peer probe outcomes.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_kafka_group_peer_standby_omn26460.py -q --no-cov
         cwd: .

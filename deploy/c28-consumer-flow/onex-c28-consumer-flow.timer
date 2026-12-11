@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# onex-c28-consumer-flow.timer — hourly trigger for onex-c28-consumer-flow.service
+# (OMN-26963). Same cadence as the GitHub workflow it replaces (hourly at :03).
+# Install: see onex-c28-consumer-flow.service.
+#
+# Check:
+#   systemctl --user list-timers onex-c28-consumer-flow.timer
+
+[Unit]
+Description=ONEX C28 consumer-flow check timer (OMN-26963)
+
+[Timer]
+OnCalendar=*-*-* *:03:00 UTC
+Persistent=true
+Unit=onex-c28-consumer-flow.service
+
+[Install]
+WantedBy=timers.target

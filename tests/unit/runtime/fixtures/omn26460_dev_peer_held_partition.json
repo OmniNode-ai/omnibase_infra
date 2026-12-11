@@ -1,0 +1,28 @@
+{
+  "recorded": "2026-12-11T03:16Z, dev omninode-runtime (docker health FailingStreak 57), GET /health on the loopback port",
+  "http_status": 200,
+  "payload_status": "unhealthy",
+  "details_healthy": true,
+  "details_degraded": false,
+  "runtime_health_status": "CRITICAL",
+  "healthy_dimensions": ["discovery_errors", "empty_consumer_groups", "topic_coverage", "projection_attachment", "projection_dlq_saturation", "projection_write_path", "dispatch_deadline", "projection_apply_divergence"],
+  "consumer_sync_detail": "7 of 446 consumer group(s) out of sync: local.omnimarket.projection_goal_trace.consume.1.0.0 lag=715 stalled=1903s of 600s window last_advance=308s reason=stalled_no_assignment; local.omnimarket.projection_goal_trace.consume.1.0.0 lag=88902 stalled=1885s of 600s window last_advance=281s reason=not_stalled_within_cooldown; local.omnimarket.projection_claude_hook_events.consume.1.0.0 lag=88654 stalled=1885s of 600s window last_advance=281s reason=not_stalled_within_cooldown; local.omnimarket.projection_savings.consume.1.0.0 lag=30252 stalled=1852s of 600s window last_advance=266s reason=not_stalled_within_cooldown; local.omnimarket.projection_savings.consume.1.0.0 lag=680 stalled=1852s of 600s window last_advance=265s reason=not_stalled_within_cooldown; +2 more",
+  "group": {
+    "consumer_group": "local.omnimarket.projection_savings.consume.1.0.0.__i.runtime-main.__t.onex.evt.omnibase-infra.delegation-completed.v1",
+    "topic": "onex.evt.omnibase-infra.delegation-completed.v1",
+    "state": "Stable",
+    "backlog_records": 682,
+    "stalled_seconds": 1852.0,
+    "seconds_since_last_record": 310.1,
+    "members": [
+      {
+        "member_id": "0-h051-dev-member",
+        "assignment_hex": "000000000001002f6f6e65782e6576742e6f6d6e69626173652d696e6672612e64656c65676174696f6e2d636f6d706c657465642e7631000000010000000000000000"
+      },
+      {
+        "member_id": "627403cad596-d6e5567e",
+        "assignment_hex": "00000000000000000000"
+      }
+    ]
+  }
+}
