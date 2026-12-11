@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import configparser
 import json
+import os
 import shlex
 import stat
 import subprocess
@@ -89,10 +90,15 @@ def _run_unit(tmp_path: Path, replay: Any, lane: bool) -> tuple[int, dict[str, A
     state = tmp_path / "state"
     shim_dir = tmp_path / "bin"
     _write_uv_shim(shim_dir)
+    # A hosted runner keeps the packages' entry-point metadata on PYTHONPATH;
+    # dropping it hides the node from `onex node`, so keep what is inherited.
+    pythonpath = os.pathsep.join(
+        [str(_REPO / "src"), *filter(None, [os.environ.get("PYTHONPATH")])]
+    )
     env = {
         "PATH": f"{shim_dir}:/usr/local/bin:/usr/bin:/bin",
         "HOME": str(Path.home()),
-        "PYTHONPATH": str(_REPO / "src"),
+        "PYTHONPATH": pythonpath,
         "C28_INFRA_DIR": str(_REPO),
         "C28_STATE_ROOT": str(state),
         "C28_REPLAY_PATH": "",
@@ -114,6 +120,7 @@ def _run_unit(tmp_path: Path, replay: Any, lane: bool) -> tuple[int, dict[str, A
         check=False,
         timeout=300,
     )
+    assert (state / "workflow_result.json").exists(), done.stderr[-2000:]
     result = json.loads((state / "workflow_result.json").read_text(encoding="utf-8"))
     return done.returncode, result
 
