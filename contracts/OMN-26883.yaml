@@ -1,0 +1,43 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26883
+title: "The dev candidate-image preflight parses every contract route through ModelHttpIngressRoute and refuses a malformed route before dev rolls"
+summary: "IMAGE_PREFLIGHT_SCRIPT parses every http_route and http_routes block of the candidate image's contracts through ModelHttpIngressRoute and forwards one HTTP_ROUTE_CONTRACT diagnosis line per bad contract, so dev is not rolled onto a route the ingress would skip."
+delivers: ["AC1", "AC2"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26883-preflight-parses-routes
+    statement: The candidate-image preflight refuses a malformed contract route naming its contract path and passes valid routes unchanged.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the preflight parses every contract http_route and http_routes block through ModelHttpIngressRoute in the candidate image and forwards one diagnosis line per bad contract -- falsifier: uv run pytest on a candidate fixture with the old method/authorization dialect, which must be refused naming the contract path, red first at the merge base'
+      - id: AC2
+        statement: 'AC2: a candidate with only valid routes passes the preflight unchanged -- falsifier: uv run pytest on a valid-route candidate fixture in the same test module returns an accepted verdict'
+evidence_requirements:
+  - kind: tests
+    description: The candidate route preflight tests pass at the head.
+    command: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_candidate_route_preflight_omn26883.py -q --no-cov -n 0 -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26883-ac1-bad-route-refused
+    description: 'AC1: a candidate fixture with the old method/authorization dialect is refused naming the contract path (fails at the merge base, passes at the head).'
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_candidate_route_preflight_omn26883.py -q --no-cov -n 0 -p no:randomly -k old_dialect
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26883-ac2-valid-routes-pass
+    description: 'AC2: a candidate with only valid routes, and every contract in the repo, passes the preflight.'
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_candidate_route_preflight_omn26883.py -q --no-cov -n 0 -p no:randomly -k "valid_routes or in_repo"
+        cwd: ${OMNI_HOME}/omnibase_infra
