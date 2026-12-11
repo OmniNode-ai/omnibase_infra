@@ -1,0 +1,41 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26658
+title: Vendor claude_hook_events migration 0009, the actor column
+summary: omnimarket's node_projection_claude_hook_events migration 0009 adds a nullable actor column with a CHECK constraint to omninode_internal.claude_hook_events. This change vendors it byte-identical into the infra forward-migration surface with its ledger row and forward-only class, so an omnibase_infra release can carry it and the Sibling Release Compatibility Gate on omnimarket#6880 can pass once that release is pinned.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC26658001
+requirements:
+  - id: req-omn26658-vendor-0009
+    statement: The claude_hook_events 0009 migration is vendored into omnibase_infra byte-identical to omnimarket's source, bound in the application-migrations ledger and classified forward-only (it adds a CHECK constraint, as 0002 does).
+    acceptance:
+      - id: AC26658001
+        statement: "AC26658001: docker/migrations/forward/nodes/node_projection_claude_hook_events/0009_add_actor.sql matches sha256 6d745efd93eae0cee5e4878c188428237add6b1642e903fb5b8ecb9a2dc4c300, is bound in the ledger, declared forward-only and adds only the nullable actor column -- falsifier: the vendor test fails with the file, its ledger row or its class removed"
+evidence_requirements:
+  - kind: tests
+    description: The vendored 0009 file matches the omnimarket sha256, is bound in the ledger and the migration classes, and adds only the nullable checked actor column.
+    command: uv run pytest tests/unit/migrations/test_omn19513_claude_hook_events_vendor.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26658-vendor-0009
+    description: The vendor test passes at this head and fails at the merge base, where the 0009 file, its ledger row and its class do not exist.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/migrations/test_omn19513_claude_hook_events_vendor.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC26658001
+  - id: dod-omn26658-deploy-probe
+    description: Hosted-runner artifact probe reads the vendored 0009 migration at this checkout's commit and requires the omnimarket sha256. It fails on a tree without the file or with different bytes.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: >-
+          curl --fail --silent --show-error "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/docker/migrations/forward/nodes/node_projection_claude_hook_events/0009_add_actor.sql" | python3 -c 'import hashlib, sys; assert hashlib.sha256(sys.stdin.buffer.read()).hexdigest() == "6d745efd93eae0cee5e4878c188428237add6b1642e903fb5b8ecb9a2dc4c300"'
+        cwd: ${OMNI_HOME}/omnibase_infra
