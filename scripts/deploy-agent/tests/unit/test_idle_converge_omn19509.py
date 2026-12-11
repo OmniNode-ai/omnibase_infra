@@ -28,6 +28,7 @@ instance is available under the default router
 
 from __future__ import annotations
 
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ from uuid import UUID
 
 import pytest
 from deploy_agent import agent as agent_mod
+from deploy_agent import executor as executor_mod
 from deploy_agent.agent import DeployAgent
 from deploy_agent.events import BuildSource, EnumRuntimeLane, Scope
 from deploy_agent.idle_converge import (
@@ -279,7 +281,7 @@ class _FakeExecutor:
             self.calls.append(name)
             if name == "git_pull":
                 return "d" * 40
-            if name in ("rebuild_scope", "verify"):
+            if name in ("rebuild_scope", "restore_pinned_images", "verify"):
                 return []
             return None
 
@@ -334,6 +336,22 @@ def _agent(
     agent._idle_read_dev_tags = lambda repo: None
     monkeypatch.setattr(
         agent_mod, "publish_dev_tag_heartbeat", lambda payload, config: True
+    )
+    # OMN-27318: the idle restore starts the images the lane last ran.
+    monkeypatch.setattr(
+        executor_mod.load_dev_boot_guard(),
+        "read_last_ran_images",
+        lambda lane, **_kw: {"omninode-runtime": "sha256:" + "a" * 64},
+    )
+
+    def _spy(cmd: Any, *_a: Any, **_kw: Any) -> list[str]:
+        agent.__dict__["executor"].calls.append("restore_pinned_images")
+        return list(cmd.pinned_images)
+
+    monkeypatch.setattr(
+        sys.modules["omnibase_infra.handlers.handler_dev_boot_guard"],
+        "restore_pinned_images",
+        _spy,
     )
     agent._idle_probe_blocker = lambda now: None
     # The committed table freezes dev-201 until 2026-10-19 (lane flags), which

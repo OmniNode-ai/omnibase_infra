@@ -1,0 +1,75 @@
+schema_version: 1.0.0
+ticket_id: OMN-27238
+title: Lab stable step 1, merges rebuild only the integration lane
+summary: >-
+  The dev branch merge trigger names the integration lane and never the dev lane, the lab stable pin record has a digest-only schema with release, receipt and rollback target for every image, and the deploy agent carries no setting or code path that makes the stability lane follow dev. The live restore of the dev lane onto a released digest set is not delivered here, because no released digest set with a passing receipt existed on the dev host.
+delivers: [AC1, AC3, AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27238-integration-takes-merges
+    statement: A merge to the dev branch rebuilds the integration lane only, the lab stable pin record is digest-only, and no code path makes stability follow dev.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a merge to the dev branch dispatches a rebuild of the integration lane only -- falsifier: uv run --frozen pytest tests/scripts/test_trigger_redeploy_start.py -q --no-cov fails when any dev-lane dispatch appears for a merge event"
+      - id: AC3
+        statement: "AC3: the pin record carries digest, release, receipt and rollback target for every lab image -- falsifier: uv run --frozen pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py -q --no-cov fails on a missing field or a tag in place of a digest"
+      - id: AC4
+        statement: "AC4: no code path makes stability follow dev -- falsifier: uv run --extra dev --directory scripts/deploy-agent pytest tests/unit/test_no_stability_follow_omn27238.py finds DEPLOY_AGENT_FOLLOW_STABILITY in the deploy-agent unit"
+evidence_requirements:
+  - kind: tests
+    description: The trigger lane mapping, the pin schema and the deploy-agent follow removal.
+    command: uv run --frozen pytest tests/scripts/test_trigger_redeploy_start.py tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py tests/integration/models/lab_stable/test_lab_stable_pin_yaml_omn27238.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27238-trigger-integration-only
+    description: The merge trigger maps both the dev and main base branches to the integration lane and no mapping value names the dev lane.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_trigger_redeploy_start.py tests/unit/scripts/test_pr_merged_rebuild_trigger.py -q --no-cov
+        cwd: .
+  - id: dod-omn27238-pin-schema
+    description: The pin schema refuses a tag in place of a digest and a missing digest, release, receipt or rollback target.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py tests/integration/models/lab_stable/test_lab_stable_pin_yaml_omn27238.py -q --no-cov
+        cwd: .
+  - id: dod-omn27238-no-follow-dev
+    description: The deploy-agent unit, policy and idle tick carry no stability follow setting or symbol, and a follow setting in the environment no longer widens a dev fence.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen --extra dev --directory scripts/deploy-agent pytest tests/unit/test_no_stability_follow_omn27238.py tests/unit/test_lane_policy.py tests/unit/test_deploy_agent_service_source.py tests/unit/test_agent_adoption_omn26494.py -q -p no:randomly
+        cwd: .
+  - id: dod-omn27238-integration-proof-deploy-probe
+    description: Deploy-scope probe on a lab host at the pushed head, the trigger lane mapping and the pin schema tests run through lab placement. It needs a lab host, so only the local Done gate runs it and it binds no acceptance criterion; the criteria stay bound by the items above.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-27238 --kind test -- uv run --frozen pytest tests/scripts/test_trigger_redeploy_start.py tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn27238-first-pin-unverified
+    description: The committed first pin records the dev lane running digests with verified false, and the schema refuses the same record flipped to verified because no build holds a receipt or a distinct rollback target.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/lab_stable/test_lab_stable_pin_omn27238.py tests/integration/models/lab_stable/test_lab_stable_pin_yaml_omn27238.py -q --no-cov -k "committed_first_pin or verified or unreceipted"
+        cwd: .
+  - id: dod-omn27238-lab-evidence-integration-lane
+    description: The release train policy declares the integration lane as the lab evidence of omnibase_infra and omnimarket, reads no dev lane receipt for them, and still refuses a head whose required context is not success.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_release_train_nightly.py tests/scripts/test_release_train_lab_evidence_compose_dev_202_omn19508.py -q --no-cov -p no:randomly
+        cwd: .

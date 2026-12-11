@@ -97,17 +97,13 @@ from deploy_agent.idle_converge import (
     EnumIdleConvergeVerdict,
     EnumIdleRestoreVerdict,
     EnumRuntimePresence,
-    EnumStabilityFollowVerdict,
     ModelDevTag,
     ModelIdleConvergeDecision,
     ModelIdleConvergeInputs,
     ModelIdleRestoreInputs,
-    ModelStabilityFollowDecision,
-    ModelStabilityFollowInputs,
     contains_commit,
     converge_command,
     decide_restore,
-    decide_stability_follow,
     dev_lane_drift,
     dev_tag_behind_since,
     dev_tag_heartbeat,
@@ -120,8 +116,6 @@ from deploy_agent.idle_converge import (
     read_running_image,
     read_running_ref,
     restore_command,
-    select_dev_ran_tag,
-    stability_follow_command,
 )
 from deploy_agent.idle_converge import (
     FOLLOWED_REPOSITORIES as IDLE_CONVERGE_REPOSITORIES,
@@ -152,7 +146,6 @@ from deploy_agent.lane_lock_client import (
 from deploy_agent.lane_policy import (
     MERGED_REF_LANES,
     SUPERSEDING_LANES,
-    follows_stability,
     is_lab_dev_fence,
     load_allowed_lanes_from_env,
 )
@@ -570,14 +563,6 @@ class DeployAgent:
         ] = lambda argv, timeout, env: run_command(argv, timeout, env=env)
         self._idle_read_running_ref: Callable[[str], str | None] = _read_running_ref
         self._idle_read_head_ref: Callable[[str], str | None] = _read_dev_head
-        # OMN-19998: the stability lane follows the omnimarket tag dev runs, on
-        # a lab dev agent whose fence admits it; its seams and its last verdict.
-        self._stability_follow_attempted: set[str] = set()
-        self._stability_follow_last_verdict: EnumStabilityFollowVerdict | None = None
-        self._stability_read_running_ref = load_dev_boot_guard().healthy_ref_reader(
-            lambda: _runtime_container_for_lane(EnumRuntimeLane.STABILITY_TEST),
-            read_running_ref,
-        )
         # OMN-20864: the restore of a lane with no running runtime, and its seams.
         self._idle_restore_last_attempt: datetime | None = None
         self._idle_restore_last_verdict: EnumIdleRestoreVerdict | None = None
@@ -1395,8 +1380,6 @@ class DeployAgent:
         assert decision is not None  # FOLLOWED_REPOSITORIES is never empty
         self._idle_converge_last_verdict = decision.verdict
         if decision.verdict is not EnumIdleConvergeVerdict.CONVERGE:
-            # OMN-19998: dev needs nothing, so the stability lane may take dev's tag.
-            self._maybe_stability_follow(now)
             return
         assert decision.head_ref is not None  # CONVERGE always names the head
         # OMN-19507: a converge waits for the load gate like any deploy; its head is
@@ -1419,88 +1402,6 @@ class DeployAgent:
         id_, by = cmd.correlation_id, cmd.requested_by
         logger.log(level, "%s: running %s as %s: %s", label, id_, by, detail)
         self.job_store.accept(id_, cmd.model_dump(mode="json"))
-
-    def _maybe_stability_follow(
-        self, now: datetime
-    ) -> ModelStabilityFollowDecision | None:
-        # Rebuild the stability lane onto the dev tag the dev lane ran with a
-        # passing deploy record (OMN-19998, OMN-21485). Only on a lab dev agent
-        # whose fence admits the stability lane (``lane_policy.follows_stability``);
-        # see ``idle_converge.decide_stability_follow`` for the rule. The rebuild
-        # is an ordinary job through ``_execute_command``, under the same
-        # single-flight, lane lock and load gate, with its own job record and
-        # terminal event named ``agent/stability-follow-tag``: the stability
-        # lane's own receipt.
-        if not follows_stability(self._allowed_lanes):
-            return None
-        decisions: list[ModelStabilityFollowDecision] = []
-        for repository in DEV_TAG_FOLLOWED_REPOSITORIES:
-            tags = self._idle_read_dev_tags(repository)
-            # OMN-21485: dev's own deploy record and the tag dev ran decide; the
-            # partial binds the repository so containment reads the same seam
-            # the heartbeat uses.
-            dev_tag = select_dev_ran_tag(
-                tags or [],
-                self._idle_read_running_ref(repository),
-                functools.partial(self._idle_running_contains, repository),
-            )
-            stability_ref = self._stability_read_running_ref(repository)
-            decision = decide_stability_follow(
-                ModelStabilityFollowInputs(
-                    tags=tuple(tags) if tags is not None else None,
-                    dev_ran_tag_sha=dev_tag.sha if dev_tag else None,
-                    dev_receipt=self.job_store.latest_terminal_status(
-                        EnumRuntimeLane.DEV.value
-                    ),
-                    stability_running_ref=stability_ref,
-                    stability_contains_tag=self._contains_newest(
-                        repository, dev_tag, stability_ref
-                    ),
-                    job_active=self.job_store.has_active_job(),
-                    frozen_reason=getattr(
-                        self, "_lane_flags", ModelLaneFlags()
-                    ).frozen_reason(now),
-                    attempted=frozenset(self._stability_follow_attempted),
-                )
-            )
-            decisions.append(decision)
-            if decision.verdict is EnumStabilityFollowVerdict.FOLLOW:
-                break
-        decision = decisions[-1]
-        if decision.verdict is not self._stability_follow_last_verdict:
-            if decision.verdict is not EnumStabilityFollowVerdict.FOLLOW:
-                logger.info(
-                    "stability follow: %s (%s)", decision.verdict.value, decision.detail
-                )
-            self._stability_follow_last_verdict = decision.verdict
-        if decision.verdict is not EnumStabilityFollowVerdict.FOLLOW:
-            return decision
-        assert decision.followed_tag is not None  # FOLLOW names the tag
-        assert decision.followed_tag_sha is not None
-        cmd = stability_follow_command(decision.followed_tag, repository, STATE_DIR)
-        if not self._idle_converge_gate_open(cmd.requested_by, dev=False):
-            return decision
-        self._stability_follow_attempted.add(decision.followed_tag_sha)
-        logger.info(
-            "stability follow: running %s as %s: %s",
-            cmd.correlation_id,
-            cmd.requested_by,
-            decision.detail,
-        )
-        self.job_store.accept(cmd.correlation_id, cmd.model_dump(mode="json"))
-        self._execute_command(cmd)
-        return decision
-
-    def _contains_newest(
-        self, repository: str, newest: ModelDevTag | None, running_ref: str | None
-    ) -> bool:
-        """Whether ``running_ref`` is a commit past ``newest`` that contains it."""
-        return (
-            newest is not None
-            and running_ref is not None
-            and running_ref != newest.sha
-            and self._idle_running_contains(repository, newest.sha, running_ref)
-        )
 
     def _maybe_idle_restore(self, now: datetime) -> bool:
         """Restore the lane when its main runtime is not running (OMN-20864).
@@ -1538,7 +1439,10 @@ class DeployAgent:
         if waiting := _registered_installs().restore_yield(presence.value):
             logger.info("idle restore: leaves the recreate window to %s", waiting)
             return True
-        cmd = restore_command()
+        lane = lane_config_for(EnumRuntimeLane.DEV)
+        if not (last_ran := load_dev_boot_guard().read_last_ran_images(lane)):
+            return True
+        cmd = restore_command().model_copy(update={"pinned_images": last_ran})
         if self._idle_build_gate.refuses(cmd) or not self._idle_converge_gate_open(
             cmd.requested_by
         ):
@@ -2011,32 +1915,35 @@ class DeployAgent:
                     dev_guard = DevBootGuard(self.executor, STATE_DIR)
                     dev_guard.prepare(cmd.model_dump(mode="json"))
 
-                # Git pull -- OMN-18124: under the lane's host lock, the same
-                # per-compose-project lock refresh_dev_lane.sh takes. The
-                # deploy-source clone is shared with that script, and this agent
-                # took nothing until now.
-                self._current_git_sha = self.executor.git_pull(
-                    cmd.git_ref, lane=cmd.runtime_lane, on_phase_update=on_phase_update
-                )
-                # OMN-26678: a replayed completion event reads the sha from the record.
-                self.job_store.record_git_sha(cid, self._current_git_sha)
+                if not cmd.pinned_images:  # OMN-27318: a restore touches no clone
+                    # Git pull -- OMN-18124: under the lane's host lock, the same
+                    # per-compose-project lock refresh_dev_lane.sh takes. The
+                    # deploy-source clone is shared with that script, and this agent
+                    # took nothing until now.
+                    self._current_git_sha = self.executor.git_pull(
+                        cmd.git_ref,
+                        lane=cmd.runtime_lane,
+                        on_phase_update=on_phase_update,
+                    )
+                    # OMN-26678: a replayed completion event reads the sha from the record.
+                    self.job_store.record_git_sha(cid, self._current_git_sha)
 
-                # Regenerate compose from catalog (non-fatal — logs warning on failure)
-                self.executor.compose_gen(
-                    SCOPE_BUNDLES.get(cmd.scope, ["core", "runtime"]),
-                    on_phase_update=on_phase_update,
-                    lane=cmd.runtime_lane,
-                )
+                    # Regenerate compose from catalog (non-fatal — logs warning on failure)
+                    self.executor.compose_gen(
+                        SCOPE_BUNDLES.get(cmd.scope, ["core", "runtime"]),
+                        on_phase_update=on_phase_update,
+                        lane=cmd.runtime_lane,
+                    )
 
-                # Seed Infisical before containers start (non-fatal). OMN-19522:
-                # the executor records it SKIPPED on an instance with none.
-                self.executor.seed_infisical(
-                    on_phase_update=on_phase_update, lane=cmd.runtime_lane
-                )
+                    # Seed Infisical before containers start (non-fatal). OMN-19522:
+                    # the executor records it SKIPPED on an instance with none.
+                    self.executor.seed_infisical(
+                        on_phase_update=on_phase_update, lane=cmd.runtime_lane
+                    )
 
-                # Runtime/full deploys must not start with stale endpoint env values.
-                if cmd.scope in (Scope.RUNTIME, Scope.FULL):
-                    self.executor.validate_llm_endpoint_env_contract()
+                    # Runtime/full deploys must not start with stale endpoint env values.
+                    if cmd.scope in (Scope.RUNTIME, Scope.FULL):
+                        self.executor.validate_llm_endpoint_env_contract()
 
                 # A compose failure and a probe timeout are as capable of
                 # leaving dev down as VerificationFailedError. Recover all
@@ -2075,20 +1982,30 @@ class DeployAgent:
                             self.executor, cmd.runtime_lane
                         ),
                     )
-                    services_restarted = self.executor.rebuild_scope(
-                        cmd.scope,
-                        cmd.services,
-                        on_phase_update=on_phase_update,
-                        git_sha=self._current_git_sha,
-                        # OMN-16442/OMN-17291: the command's own pin, carried through to
-                        # stage_workspace.sh as DEPLOY_REF for workspace-mode builds.
-                        git_ref=cmd.git_ref,
-                        build_source=cmd.build_source,
-                        lane=cmd.runtime_lane,
-                        image_digest=cmd.image_digest,
-                        declared_pr=cmd.open_pr,
-                        sibling_tags=cmd.sibling_tags,
-                    )
+                    if cmd.pinned_images:
+                        services_restarted = (
+                            load_dev_boot_guard().restore_pinned_images(
+                                cmd,
+                                self.executor._compose_up,
+                                (Phase.RUNTIME, Scope.RUNTIME),
+                                on_phase_update,
+                            )
+                        )
+                    else:
+                        services_restarted = self.executor.rebuild_scope(
+                            cmd.scope,
+                            cmd.services,
+                            on_phase_update=on_phase_update,
+                            git_sha=self._current_git_sha,
+                            # OMN-16442/OMN-17291: the command's own pin, carried through to
+                            # stage_workspace.sh as DEPLOY_REF for workspace-mode builds.
+                            git_ref=cmd.git_ref,
+                            build_source=cmd.build_source,
+                            lane=cmd.runtime_lane,
+                            image_digest=cmd.image_digest,
+                            declared_pr=cmd.open_pr,
+                            sibling_tags=cmd.sibling_tags,
+                        )
 
                     # OMN-26300: a registered install goes into this build BEFORE the
                     # boot guard and the health gate judge it; neither is skipped or relaxed.
@@ -2751,35 +2668,17 @@ class DeployAgent:
         rather than read here (OMN-19501): only the job thread may read the
         agent's per-job sha, and the settle carries the answer it was given.
         """
-        if cmd.runtime_lane != EnumRuntimeLane.DEV:
-            return None
-        if not lane_runs_phase(cmd.runtime_lane, phase):
-            # OMN-19522, OMN-23521: the settle asks for the onex-api pin phase,
-            # the repair build for the lab-overlay phase.
-            logger.info(
-                "lab overlay %s skipped: instance %s disables the %s phase",
-                action,
-                active_dev_instance(),
-                phase.value,
-            )
-            return None
-        if not LAB_OVERLAY_ENABLED:
-            logger.info(
-                "lab overlay %s DISABLED by DEPLOY_AGENT_LAB_OVERLAY=off; "
-                "no onex-lab-k3s record will exist for %s",
-                action,
-                sha,
-            )
-            return None
-        if not sha or len(sha) != 40:
-            logger.warning(
-                "lab overlay %s skipped: the resolved deploy sha is %r, and a "
-                "record must be keyed by an exact 40-character sha",
-                action,
-                sha,
-            )
-            return None
-        return sha
+        resolved: str | None = load_dev_boot_guard().lab_overlay_sha(
+            logger,
+            dev=cmd.runtime_lane == EnumRuntimeLane.DEV,
+            phase_runs=lane_runs_phase(cmd.runtime_lane, phase),
+            instance=active_dev_instance(),
+            phase=phase.value,
+            enabled=LAB_OVERLAY_ENABLED,
+            action=action,
+            sha=sha,
+        )
+        return resolved
 
     def _lab_overlay_applier(self) -> LabOverlayApplier:
         return LabOverlayApplier(

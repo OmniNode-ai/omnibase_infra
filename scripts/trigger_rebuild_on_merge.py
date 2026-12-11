@@ -19,10 +19,11 @@
 #   - The canonical deploy-gate classifier identifies a changed runtime path
 #
 # Lane policy (the triggering ref decides the lane — no hardcoded origin/main):
-#   - merge to dev  -> runtime_lane=dev,            source_branch=dev
+#   - merge to dev  -> runtime_lane=<the main lane>, source_branch=dev
 #   - merge to main -> runtime_lane=stability-test, source_branch=main
 #     (dev->main promotion proves the stability lane; prod deploys the
 #      stability-proven digest later via node_redeploy_orchestrator, not from CI)
+#   OMN-27238: the dev lane is lab stable, pinned by digest; no merge rebuilds it.
 #
 # Tickets: OMN-8917 (original auto-trigger), OMN-12573 (re-point to node_redeploy)
 #
@@ -119,11 +120,14 @@ _ENV_VAR_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # Maps the merged PR's base branch to a runtime lane. Values match
 # deploy_agent.events.EnumRuntimeLane (dev | stability-test | prod). prod is not
 # triggerable from CI: production deploys the stability-proven digest through
-# node_redeploy_orchestrator's promotion gate, never from a merge event.
+# node_redeploy_orchestrator's promotion gate, never from a merge event. The dev
+# lane is not triggerable either (OMN-27238): it is lab stable, pinned by digest
+# to a released build, and only the promotion identity mutates it. Every merge
+# rebuilds the integration lane, the one a main merge rebuilds.
 _BASE_BRANCH_LANES: dict[str, str] = {
-    "dev": "dev",
     "main": "stability-test",
 }
+_BASE_BRANCH_LANES["dev"] = _BASE_BRANCH_LANES["main"]
 
 
 class ModelCiBusLaneDsnReference(BaseModel):
