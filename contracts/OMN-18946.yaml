@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-18946
+title: The prod promotion-lineage guard writes its outcome token and detail to the run summary
+summary: >-
+  The lineage-check step of prod-promotion-lineage.yml ran the guard, which prints every refusal to standard error only. The step now also appends the typed outcome token and detail to GITHUB_STEP_SUMMARY. This covers the one promotion-gate entrypoint in this repository; the runtime node projection, the deploy-agent surface, count escalation and the skipped-downstream record are not part of this change.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn18946-lineage-guard-step-summary
+    statement: The prod promotion-lineage guard writes its outcome token and detail to the run summary as well as standard error.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the lineage guard invoked with a dirty tree runs through the lineage-check step, which appends its dirty_tree token and the pending entries to GITHUB_STEP_SUMMARY, and a passing run appends OK -- falsifier: uv run --frozen pytest tests/scripts/test_prod_promotion_lineage_step_summary_omn18946.py fails when the guard writes nothing to the summary file"
+evidence_requirements:
+  - kind: tests
+    description: The guard's summary write.
+    command: uv run --frozen pytest tests/scripts/test_prod_promotion_lineage_step_summary_omn18946.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn18946-lineage-guard-step-summary
+    description: A refusal and a pass each reach the step summary file; with no summary variable the guard still refuses.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_prod_promotion_lineage_step_summary_omn18946.py -q --no-cov
+        cwd: .
