@@ -1778,7 +1778,7 @@ class DeployAgent:
     def _run_deploy(self, cmd: ModelRebuildRequested) -> None:
         """Execute every phase of one deploy. BLOCKING — see ``_execute_command``."""
         if cmd.member:  # OMN-27397
-            load_dev_boot_guard(MEMBER_NODE).run_member_job(self, cmd)
+            load_dev_boot_guard(MEMBER_NODE).run_member_job(self, cmd, os.environ)
             return
         self._state = "deploying"
         cid = cmd.correlation_id

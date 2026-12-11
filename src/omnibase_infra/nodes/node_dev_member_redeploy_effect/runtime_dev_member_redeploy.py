@@ -16,10 +16,10 @@ standalone deploy agent loads it from its own checkout.
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Final, cast
 
 import yaml
 
@@ -31,6 +31,15 @@ if TYPE_CHECKING:
     from omnibase_infra.models.model_dev_member_redeploy_result import (
         ModelDevMemberRedeployResult,
     )
+    from omnibase_infra.nodes.node_dev_member_redeploy_effect.protocol_member_agent import (
+        ProtocolMemberAgent,
+    )
+    from omnibase_infra.nodes.node_dev_member_redeploy_effect.protocol_member_command import (
+        ProtocolMemberCommand,
+    )
+
+#: One declared member row: strings, the node list and the store key map.
+MemberRow = Mapping[str, str | Sequence[str] | Mapping[str, str]]
 
 MEMBER_COMPOSE_PROJECT: Final = (
     "dev-projection-member"  # contract setting compose_project
@@ -55,7 +64,7 @@ class MemberRedeployRefusedError(RuntimeError):
         self.reason = reason
 
 
-def load_members(path: Path) -> dict[str, dict[str, Any]]:
+def load_members(path: Path) -> dict[str, MemberRow]:
     """Read the declared members, keyed by host."""
     loaded = yaml.safe_load(path.read_text("utf-8"))
     rows = loaded["members"] if isinstance(loaded, dict) else None
@@ -65,14 +74,14 @@ def load_members(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def redeploy_member(
-    cmd: Any,
+    cmd: ProtocolMemberCommand,
     *,
-    members: Mapping[str, Mapping[str, Any]],
+    members: Mapping[str, MemberRow],
     agent_host: str,
     build_image: Callable[[], str],
-    store_env: Callable[[Mapping[str, Any]], Mapping[str, str]],
+    store_env: Callable[[MemberRow], Mapping[str, str]],
     compose_file: Path,
-    run: Callable[..., Any] | None = None,
+    run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> dict[str, str]:
     """Build the member image from the dev build and recreate the named member."""
     run = run or _run
@@ -98,7 +107,9 @@ def redeploy_member(
         **store_env(row),
         "DEV_PROJECTION_MEMBER_RUNTIME_IMAGE": image_id,
         "DEV_PROJECTION_MEMBER_HOSTNAME": str(row["hostname"]),
-        "DEV_PROJECTION_MEMBER_NODE_SELECTION": ",".join(row["nodes"]),
+        "DEV_PROJECTION_MEMBER_NODE_SELECTION": ",".join(
+            cast("Sequence[str]", row["nodes"])
+        ),
     }
     up = run(
         [
@@ -121,13 +132,14 @@ def redeploy_member(
     seen = running.stdout.strip()
     if running.returncode != 0 or seen != image_id:
         raise RuntimeError(f"member {cmd.member} runs {seen}, not the built {image_id}")
-    return {"member": cmd.member, "image_id": image_id}
+    return {"member": cmd.member, "image_digest": image_id}
 
 
-def _run(argv: list[str], timeout: int, **kw: Any) -> Any:
+def _run(
+    argv: list[str], timeout: int, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     import os
 
-    env = kw.get("env")
     return subprocess.run(
         argv,
         capture_output=True,
@@ -138,22 +150,18 @@ def _run(argv: list[str], timeout: int, **kw: Any) -> Any:
     )
 
 
-class ProtocolDevMemberRedeploy(Protocol):
-    """The redeploy the container holds: one request in, the member and image id out."""
-
-    def __call__(self, request: ModelDevMemberRedeployRequest) -> dict[str, str]: ...
-
-
-class HandlerDevMemberRedeploy:
+class ServiceDevMemberRedeploy:
     """Contract-bound entry of the node: one request, one redeploy."""
 
     def __init__(self, container: ModelONEXContainer) -> None:
         # The registry uses the interface as a key, never as a constructor.
-        key: type[object] = ProtocolDevMemberRedeploy
+        key: type[object] = cast("type[object]", Callable)
         redeploy = container.get_service(key)
         if not callable(redeploy):
             raise TypeError("the member redeploy must be callable")
-        self._redeploy: ProtocolDevMemberRedeploy = redeploy
+        self._redeploy: Callable[[ModelDevMemberRedeployRequest], dict[str, str]] = (
+            redeploy
+        )
 
     def handle(
         self, request: ModelDevMemberRedeployRequest
@@ -165,12 +173,11 @@ class HandlerDevMemberRedeploy:
         return ModelDevMemberRedeployResult(**self._redeploy(request))
 
 
-def _store_env(row: Mapping[str, Any]) -> dict[str, str]:
+def _store_env(row: MemberRow, agent_env: Mapping[str, str]) -> dict[str, str]:
     """The member's store-read credentials; a row with no store keys reads none."""
     import importlib.util
-    import os
 
-    keys = dict(row.get("store_keys") or {})
+    keys = dict(cast("Mapping[str, str]", row.get("store_keys") or {}))
     if not keys:
         return {}
     path = Path(__file__).parents[1] / "node_setup_local_provision_effect"
@@ -181,12 +188,16 @@ def _store_env(row: Mapping[str, Any]) -> dict[str, str]:
     reader = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(reader)
     identity = reader.parse_identity(
-        Path(os.environ["DEPLOY_AGENT_STORE_IDENTITY"]).read_text("utf-8")
+        Path(agent_env["DEPLOY_AGENT_STORE_IDENTITY"]).read_text("utf-8")
     )
     return dict(reader.read_host_store(identity, keys, STORE_FOLDER, STORE_SECONDS))
 
 
-def run_member_job(agent: Any, cmd: Any) -> None:
+def run_member_job(
+    agent: ProtocolMemberAgent,
+    cmd: ProtocolMemberCommand,
+    agent_env: Mapping[str, str],
+) -> None:
     """Run one accepted member command to its terminal state (called under the agent's single-flight lock)."""
     import socket
     import sys
@@ -233,7 +244,7 @@ def run_member_job(agent: Any, cmd: Any) -> None:
             members=load_members(repo / "config" / "dev_member_hosts.yaml"),
             agent_host=socket.gethostname().strip().lower().split(".")[0],
             build_image=build_image,
-            store_env=_store_env,
+            store_env=lambda row: _store_env(row, agent_env),
             compose_file=repo / "docker" / "docker-compose.dev-projection-member.yml",
         )
         services = [done["member"]]

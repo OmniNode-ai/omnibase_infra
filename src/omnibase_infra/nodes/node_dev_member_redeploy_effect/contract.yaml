@@ -18,7 +18,7 @@ input_model:
 output_model:
   name: ModelDevMemberRedeployResult
   module: omnibase_infra.models.model_dev_member_redeploy_result
-  description: The member and the image id it runs.
+  description: The member and the image digest it runs.
 settings:
   members_table: config/dev_member_hosts.yaml
   compose_file: docker/docker-compose.dev-projection-member.yml
@@ -32,7 +32,7 @@ handler_routing:
   handlers:
     - operation: dev_member.redeploy
       handler:
-        name: HandlerDevMemberRedeploy
+        name: ServiceDevMemberRedeploy
         module: omnibase_infra.nodes.node_dev_member_redeploy_effect.runtime_dev_member_redeploy
       event_model:
         name: ModelDevMemberRedeployRequest

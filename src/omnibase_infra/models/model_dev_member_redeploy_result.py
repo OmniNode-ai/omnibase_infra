@@ -6,9 +6,9 @@ from pydantic import BaseModel, ConfigDict
 
 
 class ModelDevMemberRedeployResult(BaseModel):
-    """The member and the image id its container was read back running."""
+    """The member and the image digest its container was read back running."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     member: str
-    image_id: str
+    image_digest: str

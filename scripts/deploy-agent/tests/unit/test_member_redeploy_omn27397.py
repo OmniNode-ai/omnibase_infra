@@ -98,7 +98,7 @@ def test_member_redeploy_builds_the_dev_image_and_recreates_the_named_member() -
         "projection_claude_hook_events,projection_savings"
     )
     assert env["DEV_KAFKA_SASL_USERNAME"] == "from-the-store"
-    assert result == {"member": "h051", "image_id": BUILT}
+    assert result == {"member": "h051", "image_digest": BUILT}
 
 
 def test_member_redeploy_reads_the_running_build_back_and_fails_on_a_mismatch() -> None:
@@ -171,7 +171,7 @@ def test_a_member_command_runs_the_member_job_and_nothing_of_the_main_rebuild(
         _handler(),
         "redeploy_member",
         lambda cmd, **kw: seen.append(cmd.member)
-        or {"member": cmd.member, "image_id": BUILT},
+        or {"member": cmd.member, "image_digest": BUILT},
     )
     monkeypatch.setattr(_handler(), "load_members", lambda path: MEMBERS)
     monkeypatch.setattr(
