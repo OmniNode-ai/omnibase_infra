@@ -85,5 +85,33 @@ class ModelConsumerPollObservation(BaseModel):
         ),
     )
 
+    group_committed_advanced: bool = Field(
+        default=False,
+        description=(
+            "Whether the GROUP's committed offsets over the topic moved between "
+            "this supervisor's last two no-assignment probes (OMN-27361). True "
+            "means a sibling member holds the partitions and is taking records, "
+            "which makes this member a standby whatever the backlog says. False "
+            "is also what a first probe, an unmeasured probe and a member that "
+            "holds an assignment report, and every one of them falls toward the "
+            "remedy."
+        ),
+    )
+
+    @property
+    def nothing_owed_to_this_member(self) -> bool:
+        """Silence is not a stall: nothing waits, or a sibling is taking it.
+
+        Nothing waits and that was MEASURED (OMN-22291), or this member holds
+        no assignment while the group's committed offset is moving: a sibling
+        holds the partition and is draining it (OMN-27361). Rejoining a standby
+        cannot hand it the partition; it only rebalances the sibling, whose
+        next commit then fails and freezes the offset.
+        """
+        if not self.backlog_measured:
+            return False
+        standby = self.assigned_partitions == 0 and self.group_committed_advanced
+        return self.backlog_records == 0 or standby
+
 
 __all__ = ["ModelConsumerPollObservation"]
