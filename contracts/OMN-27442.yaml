@@ -1,0 +1,40 @@
+schema_version: 1.0.0
+ticket_id: OMN-27442
+title: A refused event or a typed failure terminal is never answered with another malformed-command terminal
+summary: >-
+  The dispatch engine answered a publisher_malformed refusal on every subscribe topic of a contract, event topics included, and answered a record that was itself a typed malformed-command terminal. A contract consuming a failure topic as an event refused the terminal and answered again, so one refused command fed itself back through the failure topic. Only command topics are now bound to the declared failure topic, and a typed terminal is answered with nothing.
+delivers: [AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27442-no-terminal-cascade
+    statement: A malformed command is answered once on its failure topic, and neither a refused event nor an already-typed terminal is answered with another terminal.
+    acceptance:
+      - id: AC2
+        statement: "AC2: a unit test fails today because an event subscription is bound to the failure topic and a typed terminal is answered again, and passes once only command topics are bound and a typed terminal is answered with nothing -- falsifier: uv run pytest tests/unit/runtime/test_malformed_failure_terminal_no_cascade_omn27442.py -q"
+evidence_requirements:
+  - kind: tests
+    description: The command-only binding and the typed-terminal guard.
+    command: uv run --frozen pytest tests/unit/runtime/test_malformed_failure_terminal_no_cascade_omn27442.py tests/unit/runtime/test_message_dispatch_engine_malformed_failure_terminal_omn26026.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27442-no-terminal-cascade
+    description: Only command topics are bound, a typed terminal is not answered, and the existing malformed-command terminal suite still passes.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_malformed_failure_terminal_no_cascade_omn27442.py tests/unit/runtime/test_message_dispatch_engine_malformed_failure_terminal_omn26026.py -q --no-cov
+        cwd: .
+  - id: dod-omn27442-no-terminal-cascade-integration
+    description: A real contract, engine and result applier answer a malformed command once and answer a typed malformed-command terminal with nothing.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_malformed_terminal_no_cascade_omn27442.py -q --no-cov
+        cwd: .
