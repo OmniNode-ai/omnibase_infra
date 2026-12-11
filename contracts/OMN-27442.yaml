@@ -51,3 +51,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_unhealthy_digest_omn27442.py -q --no-cov
         cwd: .
+  - id: dod-omn27442-no-unhealthy-digest-recreate-deployed
+    description: The deployed runtime carries the typed reason the recreate decision holds with.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: command_succeeds
+        check_value: docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'from omnibase_infra.enums.enum_dev_recreate_reason import EnumDevRecreateReason as R; R.IMAGE_RECREATED_UNHEALTHY'
+        cwd: .
