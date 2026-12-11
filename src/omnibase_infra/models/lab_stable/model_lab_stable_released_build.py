@@ -12,6 +12,10 @@ from pydantic import BaseModel, ConfigDict, Field
 #: An image digest, never a tag: ``sha256:`` and 64 lowercase hex characters.
 DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
 
+#: The receipt value of a build no passing lab-pass receipt covers. Only an
+#: unverified pin may carry it.
+UNRECEIPTED = "unreceipted"
+
 
 class ModelLabStableReleasedBuild(BaseModel):
     """A released build of one lab image.

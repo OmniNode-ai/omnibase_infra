@@ -28,11 +28,13 @@
 #   rebuild trigger and emit one at all; the other five repos are libraries with no
 #   lab lane of their own and cannot produce a receipt for any sha. `none` records
 #   that, with its reason, and the reason is printed on every decision the train
-#   makes for that repo. `dev-required-green` (OMN-25646, decision 2 of the
-#   separation plan, RULING 2026-11-18T16:26:04Z) is the premise `classify_ci_green`
-#   already applies to every cut: every required context of the default branch
-#   reported success on the gating commit. The lab-pass receipt is still read and
-#   printed as a signal (found, failed or absent) and is never required.
+#   makes for that repo. `integration-lane-required-green` (OMN-25646 decision 2 of the
+#   separation plan, RULING 2026-11-18T16:26:04Z; renamed for the integration lane
+#   by OMN-27238) is the premise `classify_ci_green` already applies to every cut:
+#   every required context of the default branch reported success on the gating
+#   commit. No lab-pass receipt is read or required: the dev lane is pinned by
+#   digest to a released build and no merge rebuilds it, and the note names the live
+#   integration lane reading.
 #
 # tag_clone_consumed_paths (OMN-20298)
 #   Paths OUTSIDE release_relevant_paths that a downstream repository reads from a
@@ -88,22 +90,22 @@ lab_evidence_modes:
     note_required: true
     instance_proof_required: false
     cut_reason: unreleased_work_no_lab_surface_declared
-  DEV_REQUIRED_GREEN:
-    read_compose_dev: true
-    read_instance_lanes: true
+  INTEGRATION_LANE_REQUIRED_GREEN:
+    read_compose_dev: false
+    read_instance_lanes: false
     receipt_required: false
     note_required: true
     instance_proof_required: false
-    cut_reason: unreleased_work_dev_required_green
+    cut_reason: unreleased_work_integration_green
 repos:
   omnibase_infra:
     package: omnibase-infra
     default_branch: dev
     dependency_refresh: locked
     release_relevant_paths: [src, docker/migrations, pyproject.toml]
-    lab_evidence: dev-required-green
+    lab_evidence: integration-lane-required-green
     lab_evidence_note: >-
-      decision 2 of the separation plan, RULING 2026-11-18T16:26:04Z: the release is signed off on the green-CI premise the train already applies (every required context of dev reported success on the gating commit of the merged pull request), and the dev lane's lab-pass receipt is printed as a signal, never required. runtime-rebuild-trigger.yml emits that receipt for a RUNTIME-AFFECTING merge only, so the signal reads the nearest runtime-affecting ancestor of the head and the inheritance holds only when no commit between is runtime-affecting (OMN-18664). OMN-24976 gives the train a lab PASS; this value does not wait for it.
+      decision 2 of the separation plan, RULING 2026-11-18T16:26:04Z: the release is signed off on the green-CI premise the train already applies (every required context of dev reported success on the gating commit of the merged pull request). OMN-27238 moved the lab lane that runs this repo's merges from the dev lane, which is pinned by digest to a released build and rebuilt by no merge, to the integration lane, so no dev lane receipt is read or printed and the integration lane's running revision is the live reading.
     mode: cut
     tag_clone_consumed_paths:
       - path: scripts/validation/lint_topic_names.py
@@ -125,12 +127,12 @@ repos:
     default_branch: dev
     dependency_refresh: locked
     release_relevant_paths: [src, pyproject.toml]
-    lab_evidence: dev-required-green
+    lab_evidence: integration-lane-required-green
     lab_evidence_note: >-
-      decision 2 of the separation plan, RULING 2026-11-18T16:26:04Z: the release is signed off on the green-CI premise the train already applies (every required context of dev reported success on the gating commit of the merged pull request), and the lab-pass receipt is printed as a signal, never required. The signal reads the dev lane first, then the receipt lane of each deploy-agent instance whose row in config/deploy_lane_routing.yaml proves omnimarket, for the nearest runtime-affecting ancestor of the head (OMN-18664). This repo carries its own runtime-rebuild-trigger.yml and its receipts are published here, in the repo the sha belongs to.
+      decision 2 of the separation plan, RULING 2026-11-18T16:26:04Z: the release is signed off on the green-CI premise the train already applies (every required context of dev reported success on the gating commit of the merged pull request). OMN-27238 moved the lab lane that runs this repo's merges from the dev lane, which is pinned by digest to a released build and rebuilt by no merge, to the integration lane, so no dev lane receipt is read or printed and the integration lane's running revision is the live reading.
     mode: cut
     mode_note: >-
-      the cut premise is the lab_evidence rule above: unreleased source work since the latest tag AND green required checks on the gating commit of the merged pull request; the lab receipt is printed as a signal. Operator ruling 2026-10-08T03:53:23Z (OMN-20715) moved this repo from report_only to cut. This entry used to say release-on-merge.yml already releases every source-touching merge and that a second cutter would race it. That stopped being true on 2026-09-28: omnimarket#3037 (OMN-18010) retired release-on-merge.yml, and the repo's Release Cut workflow (release-cut.yml) fires only on workflow_dispatch, so nothing releases this repo on a merge and unreleased work sat unreleased (17 release-relevant commits behind v0.4.302 on 2026-10-07). The train now opens the release PR; its title starts with "chore: release", which this repo's auto-tag-on-merge.yml recognises, so merging that PR tags and publishes. Release Cut stays a manual dispatch beside it. The train's duplicate guard is the open-PR check on its own branch name in the cut job of release-train-nightly.yml. A manual Release Cut that publishes first moves the latest tag, and the next decision computes its candidate version from that tag.
+      the cut premise is the lab_evidence rule above: unreleased source work since the latest tag AND green required checks on the gating commit of the merged pull request; no lab receipt gates it. Operator ruling 2026-10-08T03:53:23Z (OMN-20715) moved this repo from report_only to cut. This entry used to say release-on-merge.yml already releases every source-touching merge and that a second cutter would race it. That stopped being true on 2026-09-28: omnimarket#3037 (OMN-18010) retired release-on-merge.yml, and the repo's Release Cut workflow (release-cut.yml) fires only on workflow_dispatch, so nothing releases this repo on a merge and unreleased work sat unreleased (17 release-relevant commits behind v0.4.302 on 2026-10-07). The train now opens the release PR; its title starts with "chore: release", which this repo's auto-tag-on-merge.yml recognises, so merging that PR tags and publishes. Release Cut stays a manual dispatch beside it. The train's duplicate guard is the open-PR check on its own branch name in the cut job of release-train-nightly.yml. A manual Release Cut that publishes first moves the latest tag, and the next decision computes its candidate version from that tag.
   omnibase_core:
     package: omnibase-core
     default_branch: dev

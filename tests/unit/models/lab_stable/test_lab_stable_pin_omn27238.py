@@ -17,6 +17,9 @@ import yaml
 from pydantic import ValidationError
 
 from omnibase_infra.models.lab_stable import ModelLabStablePin
+from omnibase_infra.models.lab_stable.model_lab_stable_released_build import (
+    UNRECEIPTED,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -36,6 +39,7 @@ def _pin() -> dict[str, Any]:
         "schema_version": "1.0.0",
         "promoted_at": "2026-01-01T00:00:00Z",
         "bootstrap": "complete",
+        "verified": True,
         "images": [
             {
                 "name": "omninode-runtime",
@@ -98,10 +102,44 @@ def test_duplicate_image_names_are_refused() -> None:
         ModelLabStablePin.model_validate(data)
 
 
-def test_the_committed_pin_record_validates_when_present() -> None:
-    if not PIN_PATH.exists():
-        # No released digest set with a passing receipt was eligible on
-        # 2026-12-10, so no record is committed; the schema cases above hold.
-        assert not PIN_PATH.exists()
-        return
-    ModelLabStablePin.model_validate(yaml.safe_load(PIN_PATH.read_text()))
+def test_a_pin_without_the_verified_flag_is_refused() -> None:
+    data = _pin()
+    del data["verified"]
+    with pytest.raises(ValidationError, match="verified"):
+        ModelLabStablePin.model_validate(data)
+
+
+def test_a_verified_pin_with_an_unreceipted_build_is_refused() -> None:
+    data = _pin()
+    data["images"][0]["current"]["receipt"] = UNRECEIPTED
+    with pytest.raises(ValidationError, match="unreceipted"):
+        ModelLabStablePin.model_validate(data)
+
+
+def test_a_verified_pin_that_rolls_back_to_itself_is_refused() -> None:
+    data = _pin()
+    data["images"][0]["rollback_target"] = _build(DIGEST_A)
+    with pytest.raises(ValidationError, match="rollback"):
+        ModelLabStablePin.model_validate(data)
+
+
+def test_an_unverified_pin_may_hold_unreceipted_self_rollback() -> None:
+    data = _pin()
+    data["verified"] = False
+    data["images"][0]["current"]["receipt"] = UNRECEIPTED
+    data["images"][0]["rollback_target"] = dict(data["images"][0]["current"])
+    assert ModelLabStablePin.model_validate(data).verified is False
+
+
+def test_the_committed_first_pin_records_the_dev_lane_digests_unverified() -> None:
+    """AC3: the first pin holds what the dev lane runs and says it is not verified."""
+    assert PIN_PATH.exists(), "config/lab/lab-stable-pin.yaml is not committed"
+    pin = ModelLabStablePin.model_validate(yaml.safe_load(PIN_PATH.read_text()))
+    assert pin.verified is False
+    assert "omninode-runtime" in {image.name for image in pin.images}
+    # Positive control: the same record flipped to verified is refused, because
+    # no image of it holds a passing receipt or a distinct rollback target.
+    flipped = yaml.safe_load(PIN_PATH.read_text())
+    flipped["verified"] = True
+    with pytest.raises(ValidationError):
+        ModelLabStablePin.model_validate(flipped)

@@ -133,14 +133,12 @@ def test_release_train_lab_evidence_compose_dev_202_is_not_read_under_compose_de
 
 def test_release_train_lab_evidence_compose_dev_202_committed_policy() -> None:
     policy = rt.load_policy(_POLICY_PATH)
-    # OMN-25646: both repos sign off on green required checks; the receipt lanes
-    # this file proves are still read, as a printed signal.
-    green = rt.EnumLabEvidence.DEV_REQUIRED_GREEN
-    assert policy["omnimarket"].lab_evidence is green
-    assert policy["omnibase_infra"].lab_evidence is green
-    assert rt.lab_evidence_lanes(green, "omnimarket") == rt.lab_evidence_lanes(
-        EITHER, "omnimarket"
-    )
+    # OMN-27238: both repos sign off on green required checks, with the
+    # integration lane as the evidence lane; no receipt lane is read.
+    stable = rt.EnumLabEvidence.INTEGRATION_LANE_REQUIRED_GREEN
+    assert policy["omnimarket"].lab_evidence is stable
+    assert policy["omnibase_infra"].lab_evidence is stable
+    assert rt.lab_evidence_lanes(stable, "omnimarket") == ()
 
 
 def test_release_train_lab_evidence_compose_dev_202_refused_for_omnibase_infra(

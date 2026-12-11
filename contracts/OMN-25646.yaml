@@ -30,7 +30,7 @@ requirements:
       - id: AC1
         statement: "AC1: tests/scripts/test_release_train_nightly.py asserts that a head with green required checks and no lab-pass receipt is cut under dev-required-green and refused where the receipt is required, and the first assertion fails before the enum value exists -- falsifier: uv run pytest tests/scripts/test_release_train_nightly.py -k dev_required_green"
       - id: AC2
-        statement: "AC2: a head with a required context that is not success and no receipt is refused under dev-required-green with the classify_ci_green reason, and the refusal names the context -- falsifier: uv run pytest tests/scripts/test_release_train_nightly.py -k dev_required_green_refuses"
+        statement: "AC2: a head with a required context that is not success and no receipt is refused under dev-required-green with the classify_ci_green reason, and the refusal names the context -- falsifier: uv run pytest tests/scripts/test_release_train_nightly.py -k integration_lane_required_green_refuses"
       - id: AC3
         statement: "AC3: config/release_train_policy.yaml sets lab_evidence dev-required-green for omnibase_infra and omnimarket with a lab_evidence_note citing decision 2, and the loader accepts it -- falsifier: uv run pytest tests/scripts/test_release_train_nightly.py -k policy"
 evidence_requirements:
@@ -50,7 +50,7 @@ dod_evidence:
       - AC1
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k dev_required_green -n 0 -q -p no:cacheprovider
+        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k integration_lane_required_green -n 0 -q -p no:cacheprovider
         cwd: .
   - id: dod-omn25646-ac2-refuses-non-success
     description: >-
@@ -60,7 +60,7 @@ dod_evidence:
       - AC2
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k dev_required_green_refuses -n 0 -q -p no:cacheprovider
+        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k integration_lane_required_green_refuses -n 0 -q -p no:cacheprovider
         cwd: .
   - id: dod-omn25646-ac3-policy
     description: >-
@@ -90,7 +90,7 @@ dod_evidence:
       - AC1
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k dev_required_green -n 0 -q -p no:cacheprovider
+        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k integration_lane_required_green -n 0 -q -p no:cacheprovider
         cwd: .
   - id: dod-omn25646-ac2-accepted-20261208t0145z
     description: >-
@@ -100,7 +100,7 @@ dod_evidence:
       - AC2
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k dev_required_green_refuses -n 0 -q -p no:cacheprovider
+        check_value: uv run pytest tests/scripts/test_release_train_nightly.py -k integration_lane_required_green_refuses -n 0 -q -p no:cacheprovider
         cwd: .
   - id: dod-omn25646-ac3-accepted-20261208t0145z
     description: >-
