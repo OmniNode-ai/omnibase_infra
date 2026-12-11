@@ -41,3 +41,21 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_candidate_route_preflight_omn26883.py -q --no-cov -n 0 -p no:randomly -k "valid_routes or in_repo"
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26883-integration-proof-live-preflight
+    description: AC1 and AC2 on the real preflight script run in a subprocess over on-disk contract trees, and the in-repo contracts pass.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_candidate_route_preflight_omn26883.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26883-deploy-preflight-in-dev-runtime
+    description: Post-deploy probe, the rebuilt dev runtime container carries the candidate route preflight script this change adds. It reads the live container, which has the script only after the deploy agent rebuilt it from this change, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: docker exec omninode-runtime python -c 'from omnibase_infra.handlers.handler_dev_boot_guard import CANDIDATE_ROUTE_PREFLIGHT_SCRIPT'
+        cwd: .
