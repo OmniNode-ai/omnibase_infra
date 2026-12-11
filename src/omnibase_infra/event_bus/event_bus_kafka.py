@@ -4803,15 +4803,19 @@ class EventBusKafka(
                 await asyncio.gather(*pending, return_exceptions=True)
 
         async def _commit_low_watermark(physical_topic: str) -> None:
-            """Commit every partition whose finished prefix moved (OMN-20117).
-
-            A refused commit (a rebalance revoked the partition, the group is
-            rejoining) is logged and left for the next finish to retry with a
-            position at least as high. Delivery stays at-least-once either
-            way: the worst case is a redelivery, never a skip.
-            """
+            # Commit every owned partition whose finished prefix moved
+            # (OMN-20117). A refused commit (the group is rejoining) is logged
+            # and left for the next finish to retry with a position at least as
+            # high; the worst case is a redelivery, never a skip. OMN-27411: only
+            # partitions of this topic in the current assignment are committed,
+            # because aiokafka refuses a whole commit that names one partition it
+            # does not own; the dev delegation members froze that way for hours.
             async with commit_lock:
-                moved = ledger.advanced(rewind_floors=rewind_requests)
+                assigned = consumer.assignment()
+                owned = {tp.partition for tp in assigned if tp.topic == physical_topic}
+                ledger.forget_unowned(owned)
+                advanced = ledger.advanced(rewind_floors=rewind_requests)
+                moved = {p: n for p, n in advanced.items() if p in owned}
                 if not moved:
                     return
                 offsets = {
