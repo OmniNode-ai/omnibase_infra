@@ -91,6 +91,17 @@ class HandlerDevRecreateWindow:
     def handle(self, request: ModelDevRecreateRequest) -> ModelDevRecreateDecision:
         policy = request.policy
         now = request.now
+        if (
+            request.target_image_digest
+            and request.target_image_digest in request.unhealthy_image_digests
+        ):
+            # OMN-27442: no requester, a pinned fix included, recreates the runtime onto a
+            # digest it already recreated unhealthy; the next window would repeat it.
+            return ModelDevRecreateDecision(
+                verdict=EnumDevRecreateVerdict.HOLD,
+                reason=EnumDevRecreateReason.IMAGE_RECREATED_UNHEALTHY,
+                next_recreate_at=now + timedelta(seconds=policy.window_seconds),
+            )
         if request.requested_by.startswith(policy.pinned_fix_requester_prefixes):
             return ModelDevRecreateDecision(
                 verdict=EnumDevRecreateVerdict.RECREATE,
@@ -171,7 +182,14 @@ class DevRecreateWindowGate:
         """The next recreate time last announced, for a caller that persists it."""
         return self._last_announced_for
 
-    def permit(self, requested_by: str, now: datetime) -> bool:
+    def permit(
+        self,
+        requested_by: str,
+        now: datetime,
+        *,
+        target_image_digest: str = "",
+        unhealthy_image_digests: tuple[str, ...] = (),
+    ) -> bool:
         """Whether ``requested_by`` may recreate the dev runtime at ``now``.
 
         True means the recreate was announced and is recorded as started; the caller
@@ -184,6 +202,8 @@ class DevRecreateWindowGate:
                 now=now,
                 requested_by=requested_by,
                 last_recreate_at=self.last_recreate_at,
+                target_image_digest=target_image_digest,
+                unhealthy_image_digests=unhealthy_image_digests,
                 window_opens_at=(
                     None
                     if self.window_release is None

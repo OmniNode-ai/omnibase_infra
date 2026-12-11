@@ -13,3 +13,4 @@ class EnumDevRecreateReason(StrEnum):
     RELEASED = "released"
     WINDOW_SPENT = "window_spent"
     WINDOW_MISSED = "window_missed"
+    IMAGE_RECREATED_UNHEALTHY = "image_recreated_unhealthy"

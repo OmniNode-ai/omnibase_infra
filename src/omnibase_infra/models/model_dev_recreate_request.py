@@ -29,6 +29,10 @@ class ModelDevRecreateRequest(BaseModel):
     # OMN-19998: when a guarded probe that covered the window's start ends; the
     # start grace runs from there instead of from the window's start.
     window_opens_at: datetime | None = None
+    # OMN-27442: the image digest the recreate would start, and the digests the dev
+    # runtime was already recreated onto and left unhealthy. An empty target is unread.
+    target_image_digest: str = ""
+    unhealthy_image_digests: tuple[str, ...] = ()
 
     @field_validator("now", "last_recreate_at", "window_opens_at")
     @classmethod
