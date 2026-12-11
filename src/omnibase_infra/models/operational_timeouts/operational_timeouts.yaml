@@ -43,8 +43,10 @@ timeouts:
   dev_lane_restart_wait_seconds: 240.0
   dev_lane_restart_poll_seconds: 3.0
   # Done-write receipt guard: whole verifier run, and the wait for a killed
-  # verifier process to exit.
-  done_write_verify_seconds: 300.0
+  # verifier process to exit. 540 s: a proven ticket's verifier run read 383 s
+  # on the lab (OMN-26927), over the former 300 s; kept under the 600 s
+  # dispatch deadline, the same bound the hosted dod-verify start budget uses.
+  done_write_verify_seconds: 540.0
   kill_wait_seconds: 5.0
   # Ledger reader node (OMN-20547): wait of one reader call, made by the
   # open-claims handler for git-maintenance.sh and the clone-refusal owner read.

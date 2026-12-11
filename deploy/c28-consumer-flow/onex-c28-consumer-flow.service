@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# onex-c28-consumer-flow.service — the C28 consumer-flow check as a scheduled
+# node call on a lab host (OMN-26963 AC1/AC2).
+#
+# A systemd USER unit, one-shot, triggered by onex-c28-consumer-flow.timer. It
+# replaces the GitHub workflow chain-canary-c28-consumer-flow.yml, which cannot
+# reach the lab from a hosted runner. It runs the packaged node
+# node_c28_consumer_flow_effect through `onex node`; the node's handler runs the
+# same probe the workflow ran, and its typed terminal event
+# (onex.evt.platform.c28-consumer-flow-checked.v1) is recorded in
+# $C28_STATE_ROOT/workflow_result.json.
+# Only a pass exits 0: a fail or a probe that could not look fails the unit.
+#
+# HOST-LOCAL CONFIGURATION (never committed): ~/.config/onex/c28-consumer-flow.env,
+# from deploy/c28-consumer-flow/c28-consumer-flow.env.example. It names the lane
+# to read (compose project and projection-api URL) and the checkout to run from
+# (C28_INFRA_DIR). A host with no lane set
+# reads could_not_run, never a pass.
+#
+# ESCAPING. systemd expands $VAR and %-specifiers in ExecStart before bash sees
+# it, so the shell's own `$` and `%` are doubled below ($$ and %%).
+#
+# Install (user scope, no sudo; run from a clone of omnibase_infra):
+#   mkdir -p ~/.config/systemd/user ~/.config/onex
+#   cp deploy/c28-consumer-flow/onex-c28-consumer-flow.service deploy/c28-consumer-flow/onex-c28-consumer-flow.timer ~/.config/systemd/user/
+#   [ -e ~/.config/onex/c28-consumer-flow.env ] || install -m 600 deploy/c28-consumer-flow/c28-consumer-flow.env.example ~/.config/onex/c28-consumer-flow.env
+#   $EDITOR ~/.config/onex/c28-consumer-flow.env
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now onex-c28-consumer-flow.timer
+#
+# Run once by hand, then read the terminal event:
+#   systemctl --user start onex-c28-consumer-flow.service
+#   cat ~/.local/share/onex/c28-consumer-flow/workflow_result.json
+
+[Unit]
+Description=ONEX C28 consumer-flow check, scheduled node call (OMN-26963)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30min
+
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="C28_STATE_ROOT=%h/.local/share/onex/c28-consumer-flow"
+Environment="C28_INFRA_DIR="
+Environment="C28_COMPOSE_PROJECT="
+Environment="C28_BASE_URL="
+Environment="C28_REPLAY_PATH="
+EnvironmentFile=-%h/.config/onex/c28-consumer-flow.env
+
+ExecStart=/bin/bash -c '\
+    mkdir -p "$$C28_STATE_ROOT" || exit 2; \
+    printf "{\\"replay_path\\": \\"%%s\\", \\"compose_project\\": \\"%%s\\", \\"base_url\\": \\"%%s\\", \\"record_path\\": \\"%%s\\", \\"timeout_seconds\\": 1700}\\n" \
+        "$$C28_REPLAY_PATH" "$$C28_COMPOSE_PROJECT" "$$C28_BASE_URL" "$$C28_STATE_ROOT/record.json" > "$$C28_STATE_ROOT/request.json"; \
+    cd "$$C28_INFRA_DIR" || exit 2; \
+    exec uv run --frozen --no-sync python -m omnibase_core.cli.cli_commands node node_c28_consumer_flow_effect \
+        --input "$$C28_STATE_ROOT/request.json" --backend event_bus=inmemory \
+        --state-root "$$C28_STATE_ROOT" --timeout 1750'
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=onex-c28-consumer-flow
