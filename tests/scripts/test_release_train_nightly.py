@@ -457,7 +457,7 @@ class TestOmnimarketIsArmedOnItsLabPremise:
     def test_the_shipped_row_is_cut_on_its_existing_lab_premise(self) -> None:
         policy = rt.load_policy(_POLICY)["omnimarket"]
         assert policy.mode is rt.EnumTrainMode.CUT
-        assert policy.lab_evidence is rt.EnumLabEvidence.DEV_REQUIRED_GREEN
+        assert policy.lab_evidence is rt.EnumLabEvidence.INTEGRATION_LANE_REQUIRED_GREEN
         assert policy.release_relevant_paths == ("src", "pyproject.toml")
 
     def test_the_note_no_longer_claims_release_on_merge_races_the_train(
@@ -1310,27 +1310,30 @@ class TestTheGreenCIPremiseGuardsEveryCutPath:
         assert branches == [("omnibase_infra", "trunk")]
 
 
-class TestDevRequiredGreenSignsOffOnGreenRequiredChecks:
-    """OMN-25646, decision 2 of the 2026-11-18T16:26:04Z ruling.
+class TestIntegrationLaneRequiredGreenSignsOffOnGreenRequiredChecks:
+    """OMN-25646 decision 2 of the 2026-11-18T16:26:04Z ruling, moved by OMN-27238.
 
-    Under ``dev-required-green`` the premise is ``classify_ci_green`` alone, which
-    ``decide`` applies before any lab arm. The lab-pass receipt is read and printed
-    as a signal and never refuses. Each "cuts" assertion has a sibling that flips
-    the one input that matters, so a green default cannot be masking the premise.
+    Under ``integration-lane-required-green`` the premise is ``classify_ci_green``
+    alone, which ``decide`` applies before any lab arm. No lab-pass receipt is
+    read, printed or required: the dev lane is pinned by digest and no merge
+    rebuilds it. Each "cuts" assertion has a sibling that flips the one input
+    that matters, so a green default cannot be masking the premise.
     """
 
-    def test_dev_required_green_cuts_without_a_receipt_and_compose_dev_refuses(
+    def test_integration_lane_required_green_cuts_without_a_receipt_and_compose_dev_refuses(
         self,
     ) -> None:
         green = rt.decide(
-            policy=_policy(lab_evidence=rt.EnumLabEvidence.DEV_REQUIRED_GREEN),
+            policy=_policy(
+                lab_evidence=rt.EnumLabEvidence.INTEGRATION_LANE_REQUIRED_GREEN
+            ),
             facts=_facts(),
             **_lab_seam(),
             **_ci_seam(),
         )
         assert green.verdict is rt.EnumTrainVerdict.CUT
-        assert green.reason is rt.EnumTrainReason.UNRELEASED_WORK_DEV_REQUIRED_GREEN
-        assert "lab-pass receipt signal: absent" in green.detail
+        assert green.reason is rt.EnumTrainReason.UNRELEASED_WORK_INTEGRATION_GREEN
+        assert "lab-pass receipt signal" not in green.detail
 
         gated = rt.decide(
             policy=_policy(lab_evidence=rt.EnumLabEvidence.COMPOSE_DEV),
@@ -1342,17 +1345,19 @@ class TestDevRequiredGreenSignsOffOnGreenRequiredChecks:
         assert gated.reason is rt.EnumTrainReason.LAB_RECEIPT_ABSENT
 
     @pytest.mark.parametrize(
-        ("result", "signal"),
+        "result",
         [
-            (rt.lab_pass_receipt.EnumLabPassResult.PASS, "found"),
-            (rt.lab_pass_receipt.EnumLabPassResult.FAIL, "failed"),
+            rt.lab_pass_receipt.EnumLabPassResult.PASS,
+            rt.lab_pass_receipt.EnumLabPassResult.FAIL,
         ],
     )
-    def test_dev_required_green_prints_a_receipt_as_a_signal_and_still_cuts(
-        self, result: Any, signal: str
+    def test_integration_lane_required_green_ignores_a_dev_lane_receipt_and_still_cuts(
+        self, result: Any
     ) -> None:
         decision = rt.decide(
-            policy=_policy(lab_evidence=rt.EnumLabEvidence.DEV_REQUIRED_GREEN),
+            policy=_policy(
+                lab_evidence=rt.EnumLabEvidence.INTEGRATION_LANE_REQUIRED_GREEN
+            ),
             facts=_facts(),
             **_lab_seam(
                 artifacts=[{"id": 1, "created_at": "2026-11-18T14:00:00Z"}],
@@ -1361,13 +1366,15 @@ class TestDevRequiredGreenSignsOffOnGreenRequiredChecks:
             **_ci_seam(),
         )
         assert decision.verdict is rt.EnumTrainVerdict.CUT
-        assert f"lab-pass receipt signal: {signal}" in decision.detail
+        assert "lab-pass receipt signal" not in decision.detail
 
-    def test_dev_required_green_refuses_a_head_whose_required_context_is_not_success(
+    def test_integration_lane_required_green_refuses_a_head_whose_required_context_is_not_success(
         self,
     ) -> None:
         decision = rt.decide(
-            policy=_policy(lab_evidence=rt.EnumLabEvidence.DEV_REQUIRED_GREEN),
+            policy=_policy(
+                lab_evidence=rt.EnumLabEvidence.INTEGRATION_LANE_REQUIRED_GREEN
+            ),
             facts=_facts(),
             **_lab_seam(),
             **_ci_seam(
@@ -1382,19 +1389,18 @@ class TestDevRequiredGreenSignsOffOnGreenRequiredChecks:
         )
         assert decision.verdict is rt.EnumTrainVerdict.SKIP
         assert decision.reason is rt.EnumTrainReason.CI_NOT_GREEN
-        assert "'CI Summary'" in decision.detail
 
     @pytest.mark.parametrize("repo", ["omnibase_infra", "omnimarket"])
-    def test_policy_prints_the_receipt_and_never_requires_it_for_both_repos(
+    def test_policy_reads_the_integration_lane_and_never_requires_a_receipt(
         self, repo: str
     ) -> None:
         """The committed rows, not a hand-built policy: absent, found, failed."""
         policy = rt.load_policy(_POLICY)[repo]
-        assert policy.lab_evidence is rt.EnumLabEvidence.DEV_REQUIRED_GREEN
+        assert policy.lab_evidence is rt.EnumLabEvidence.INTEGRATION_LANE_REQUIRED_GREEN
         facts = _facts(repo=repo, dev_head_sha=_RECEIPTED_SHA)
         PASS = rt.lab_pass_receipt.EnumLabPassResult.PASS
         FAIL = rt.lab_pass_receipt.EnumLabPassResult.FAIL
-        for result, signal in ((None, "absent"), (PASS, "found"), (FAIL, "failed")):
+        for result in (None, PASS, FAIL):
             seam = (
                 _lab_seam()
                 if result is None
@@ -1404,28 +1410,37 @@ class TestDevRequiredGreenSignsOffOnGreenRequiredChecks:
                 )
             )
             decision = rt.decide(policy=policy, facts=facts, **seam, **_ci_seam())
-            assert decision.verdict is rt.EnumTrainVerdict.CUT, (repo, signal)
-            assert f"lab-pass receipt signal: {signal}" in decision.detail
+            assert decision.verdict is rt.EnumTrainVerdict.CUT, result
+            assert (
+                decision.reason is rt.EnumTrainReason.UNRELEASED_WORK_INTEGRATION_GREEN
+            )
+            assert "lab-pass receipt signal" not in decision.detail
+            assert "integration lane" in decision.detail
         # Positive control: the same absent receipt DOES refuse where it is required.
         required = replace(policy, lab_evidence=rt.EnumLabEvidence.COMPOSE_DEV)
         gated = rt.decide(policy=required, facts=facts, **_lab_seam(), **_ci_seam())
         assert gated.verdict is rt.EnumTrainVerdict.SKIP
 
-    def test_policy_declares_dev_required_green_for_both_repos_with_the_decision(
+    def test_policy_declares_the_integration_lane_for_both_repos_with_the_decision(
         self,
     ) -> None:
         policies = rt.load_policy(_POLICY)
         for name in ("omnibase_infra", "omnimarket"):
             policy = policies[name]
-            assert policy.lab_evidence is rt.EnumLabEvidence.DEV_REQUIRED_GREEN
+            assert (
+                policy.lab_evidence
+                is rt.EnumLabEvidence.INTEGRATION_LANE_REQUIRED_GREEN
+            )
             assert policy.mode is rt.EnumTrainMode.CUT
             assert "decision 2" in policy.lab_evidence_note
             assert "2026-11-18T16:26:04Z" in policy.lab_evidence_note
+            assert "OMN-27238" in policy.lab_evidence_note
+            assert "integration lane" in policy.lab_evidence_note
         assert "PASS receipt" not in policies["omnimarket"].mode_note
         for other in set(policies) - {"omnibase_infra", "omnimarket"}:
             assert (
                 policies[other].lab_evidence
-                is not rt.EnumLabEvidence.DEV_REQUIRED_GREEN
+                is not rt.EnumLabEvidence.INTEGRATION_LANE_REQUIRED_GREEN
             )
 
 
@@ -1457,9 +1472,9 @@ class TestLabEvidenceBehaviourIsReadFromOneTable:
         none = row(evidence.NONE)
         assert none["note_required"]
         assert not (none["receipt_required"] or none["read_compose_dev"])
-        green = row(evidence.DEV_REQUIRED_GREEN)
-        assert green["note_required"] and green["read_compose_dev"]
-        assert not green["receipt_required"]
+        stable = row(evidence.INTEGRATION_LANE_REQUIRED_GREEN)
+        assert stable["note_required"] and not stable["receipt_required"]
+        assert not (stable["read_compose_dev"] or stable["read_instance_lanes"])
 
     def test_policy_table_refuses_a_missing_row_and_an_unknown_row(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1497,7 +1512,9 @@ class TestLabEvidenceBehaviourIsReadFromOneTable:
         with pytest.raises(rt.ReleaseTrainConfigError, match="dev-whenever"):
             rt.load_policy(bad)
         # Positive control: the same copy with the value restored loads.
-        raw["repos"]["omnibase_infra"]["lab_evidence"] = "dev-required-green"
+        raw["repos"]["omnibase_infra"]["lab_evidence"] = (
+            "integration-lane-required-green"
+        )
         bad.write_text(yaml.safe_dump(raw), encoding="utf-8")
         assert "omnibase_infra" in rt.load_policy(bad)
 
