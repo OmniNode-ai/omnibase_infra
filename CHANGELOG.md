@@ -1,3 +1,22 @@
+## v0.38.101 (2026-12-11)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.101 by the scheduled release train.
+- 10 release-relevant commit(s) merged since v0.38.100.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.100
+- : raise the done-write verifier budget above a proven ticket's verifier run (#6565)
+- : a standby with a live partition holder is not out of sync on the dev runtime (#6640)
+- : Add the first lab stable pin and move lab evidence to the integration lane (#6639)
+- : refuse stable targets in the prepr pool placement (#6636)
+- feat: vendor claude_hook_events migration 0009, the actor column (#6635)
+- : merges rebuild the integration lane, lab stable pin schema, no follow-dev (#6633)
+- : dev boot STATUS retry keeps its row and the post-failure converge reports behind (#6631)
+- : a dispatch past its deadline is cancelled and a runtime at its orphan limit leaves its consumer groups (#6625)
+- : ledger read command takes its bus identity from the KAFKA_SASL_* process environment (#6627)
+- : stability integration refresh plan_only reads the heads, exclusions and rollback target and mutates nothing (#6562)
+
 ## v0.38.100 (2026-12-10)
 
 ### Release
