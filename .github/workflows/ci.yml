@@ -5719,6 +5719,7 @@ jobs:
             tests/integration/migrations/test_102_tenant_projection_writer_role_omn15425.py \
             tests/integration/migrations/test_omn18992_projection_zero_rows.py \
             tests/integration/migrations/test_contract_persistence_handlers_sql_live.py \
+            tests/integration/migrations/test_canary_score_0002_rerun_after_0003_omn27064.py \
             -m ephemeral_pg \
             -v -rs --tb=short -p no:randomly
 

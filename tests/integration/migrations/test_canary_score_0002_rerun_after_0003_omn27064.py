@@ -55,6 +55,7 @@ def chain_db(ephemeral_postgres: EphemeralPostgres) -> EphemeralPostgres:
 
 
 @pytest.mark.integration
+@pytest.mark.ephemeral_pg
 def test_0002_reruns_cleanly_after_0003_on_a_uuid_column(
     chain_db: EphemeralPostgres,
 ) -> None:
@@ -92,6 +93,7 @@ def test_0002_reruns_cleanly_after_0003_on_a_uuid_column(
 
 
 @pytest.mark.integration
+@pytest.mark.ephemeral_pg
 def test_rerun_policy_still_isolates_rows_by_uuid_tenant(
     chain_db: EphemeralPostgres,
 ) -> None:
@@ -120,6 +122,7 @@ def test_rerun_policy_still_isolates_rows_by_uuid_tenant(
 
 
 @pytest.mark.integration
+@pytest.mark.ephemeral_pg
 def test_0002_twice_on_a_text_column_keeps_the_text_policy(
     chain_db: EphemeralPostgres,
 ) -> None:
