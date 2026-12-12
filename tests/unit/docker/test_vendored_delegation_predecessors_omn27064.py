@@ -45,3 +45,20 @@ def test_predecessor_is_classified_forward_only(relative: str) -> None:
         "",
     )
     assert "forward-only" in line
+
+
+def _code_lines(sql: str) -> str:
+    return "\n".join(
+        line for line in sql.splitlines() if not line.lstrip().startswith("--")
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("relative", PREDECESSORS)
+def test_predecessor_builds_no_relation_name_at_run_time(relative: str) -> None:
+    """The application SQL gate cannot prove a name built by EXECUTE format()."""
+    code = _code_lines((FORWARD / relative).read_text())
+    assert "format(" not in code
+    assert "v_table" not in code
+    assert "v_check" not in code
+    assert "v_view" not in code
