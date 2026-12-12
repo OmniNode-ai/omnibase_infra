@@ -959,6 +959,7 @@ class ModelRebuildRequested(_StrictFrozenModel):
     merge_at: datetime | None = None
     # OMN-27318: service -> sha256 image id it last ran; such a command starts exactly those.
     pinned_images: dict[str, str] = Field(default_factory=dict)
+    member: str = ""  # OMN-27397: a dev member host key; empty is the ordinary rebuild
 
     @model_validator(mode="after")
     def validate_requested_at_is_aware(self) -> ModelRebuildRequested:
@@ -1000,11 +1001,10 @@ class ModelRebuildRequested(_StrictFrozenModel):
     @model_validator(mode="after")
     def validate_prod_requires_digest(self) -> ModelRebuildRequested:
         if self.runtime_lane == EnumRuntimeLane.PROD and not self.image_digest:
-            msg = (
+            raise ValueError(
                 "prod runtime_lane requires image_digest: production deploys the "
                 "exact stability-proven digest and never rebuilds from a ref"
             )
-            raise ValueError(msg)
         return self
 
 

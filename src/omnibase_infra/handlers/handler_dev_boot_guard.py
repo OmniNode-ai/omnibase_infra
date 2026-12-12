@@ -669,6 +669,78 @@ def run_compose_up_steps(
     return result, None
 
 
+# Run in the candidate image after the executor's own settings check (OMN-26883): every
+# http_route / http_routes block of its contracts must parse through the model the
+# runtime ingress uses, so a contract the ingress would skip refuses the candidate.
+CANDIDATE_ROUTE_PREFLIGHT_SCRIPT: Final = r"""
+import sys
+
+import yaml
+from pydantic import ValidationError
+
+from omnibase_infra.models.http_ingress.model_http_ingress_route import (
+    ModelHttpIngressRoute,
+)
+
+roots = [Path(extra) for extra in sys.argv[1:]]
+spec = importlib.util.find_spec("omnibase_infra")
+if spec is not None and spec.submodule_search_locations:
+    roots.append(Path(next(iter(spec.submodule_search_locations))) / "nodes")
+bad = 0
+for root in roots:
+    for path in sorted(root.rglob("contract.yaml")):
+        text = path.read_text(encoding="utf-8")
+        if "http_route" not in text:
+            continue
+        problems = []
+        try:
+            data = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            data = None
+            problems.append("unreadable yaml: " + type(exc).__name__)
+        if isinstance(data, dict):
+            blocks = []
+            if data.get("http_route") is not None:
+                blocks.append(data["http_route"])
+            many = data.get("http_routes")
+            if isinstance(many, list):
+                blocks.extend(many)
+            elif many is not None:
+                problems.append("http_routes is not a list of mappings")
+            for block in blocks:
+                if (
+                    isinstance(block, dict)
+                    and "handler" not in block
+                    and isinstance(data.get("handler"), dict)
+                ):
+                    block = {**block, "handler": data["handler"]}
+                try:
+                    ModelHttpIngressRoute.model_validate(block)
+                except ValidationError as exc:
+                    where = block.get("path") if isinstance(block, dict) else None
+                    problems.append(
+                        "route " + str(where) + ": "
+                        + "; ".join(
+                            ".".join(str(x) for x in e["loc"]) + ": " + str(e["msg"])
+                            for e in exc.errors()
+                        )
+                    )
+        if problems:
+            bad += 1
+            print(
+                "HTTP_ROUTE_CONTRACT " + str(path) + ": " + " | ".join(problems).replace("\n", " "),
+                file=sys.stderr,
+            )
+if bad:
+    raise SystemExit(1)
+"""
+
+
+def candidate_preflight_script(execution: ModuleType) -> str:
+    """The executor's settings check followed by the contract route check."""
+    return execution.IMAGE_PREFLIGHT_SCRIPT + CANDIDATE_ROUTE_PREFLIGHT_SCRIPT
+
+
 def preflight_dev_images(
     lane: str, services: list[str], *, execution: ModuleType
 ) -> None:
@@ -697,7 +769,7 @@ def preflight_dev_images(
                 "python",
                 service,
                 "-c",
-                execution.IMAGE_PREFLIGHT_SCRIPT,
+                candidate_preflight_script(execution),
             ]
             result = execution._run(argv, timeout=60, env=execution._compose_env())
         if result.returncode != 0:
@@ -707,7 +779,11 @@ def preflight_dev_images(
                 line
                 for line in result.stderr.splitlines()
                 if line.startswith(
-                    ("BIFROST_BASE_CONTRACT_PATH", "ONEX_ACTIVE_RUNTIME_PACKAGES")
+                    (
+                        "BIFROST_BASE_CONTRACT_PATH",
+                        "ONEX_ACTIVE_RUNTIME_PACKAGES",
+                        "HTTP_ROUTE_CONTRACT",
+                    )
                 )
             ]
             reason = (

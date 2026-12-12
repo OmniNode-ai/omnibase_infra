@@ -163,6 +163,20 @@ def _names_http_mount(contract_path: Path) -> bool:
     return "http_mount" in contract_path.read_text(encoding="utf-8")
 
 
+def _declared_mounts(
+    contracts: Iterable[ModelDiscoveredContract],
+) -> Iterable[tuple[Path, ModelHttpMount]]:
+    for contract in contracts:
+        path = contract.contract_path
+        if not _names_http_mount(path):
+            continue
+        mount = ModelHttpMount.from_contract_block(
+            cast("dict[str, object]", read_contract_yaml(path)).get("http_mount")
+        )
+        if mount is not None:
+            yield path, mount
+
+
 class AsgiMounts:
     """The set of ASGI applications a runtime serves for its contracts."""
 
@@ -250,21 +264,18 @@ class AsgiMounts:
         Raises:
             ValueError: A contract declares a malformed ``http_mount`` block.
         """
-        return tuple(block for _, block in AsgiMounts._declarations(contracts))
+        return tuple(block for _, block in _declared_mounts(contracts))
 
     @staticmethod
-    def _declarations(
+    def declared_with_paths(
         contracts: Iterable[ModelDiscoveredContract],
-    ) -> Iterable[tuple[Path, ModelHttpMount]]:
-        for contract in contracts:
-            path = contract.contract_path
-            if not _names_http_mount(path):
-                continue
-            mount = ModelHttpMount.from_contract_block(
-                cast("dict[str, object]", read_contract_yaml(path)).get("http_mount")
-            )
-            if mount is not None:
-                yield path, mount
+    ) -> tuple[tuple[Path, ModelHttpMount], ...]:
+        """Each declared ``http_mount`` with the path of the contract declaring it.
+
+        Raises:
+            ValueError: A contract declares a malformed ``http_mount`` block.
+        """
+        return tuple(_declared_mounts(contracts))
 
     def prepare(
         self, contracts: Iterable[ModelDiscoveredContract], router: web.UrlDispatcher
@@ -286,7 +297,7 @@ class AsgiMounts:
         try:
             declared = tuple(
                 (path, self._resolved_mounts.get(path, mount))
-                for path, mount in self._declarations(contracts)
+                for path, mount in _declared_mounts(contracts)
             )
         except ValueError as exc:
             raise RuntimeHostError(
@@ -367,10 +378,10 @@ class AsgiMounts:
     ) -> None:
         """Resolve settings for both active and dormant mounts before publishing routes."""
         try:
-            declarations = list(self._declarations(contracts))
+            declarations = list(_declared_mounts(contracts))
             for contract in dormant.values():
                 try:
-                    declarations.extend(self._declarations((contract,)))
+                    declarations.extend(_declared_mounts((contract,)))
                 except (OSError, ValueError):
                     # Keep the existing dormant policy for malformed declarations:
                     # index_dormant reports them and never routes them.
@@ -419,11 +430,15 @@ class AsgiMounts:
         if self._attached:
             return None
         contracts = tuple(contracts)
-        if self.ingress.build(self.ingress.declared(contracts)):
+        dormant = StoreLazyStartDormant.contracts()
+        try:
+            mounts = self.declared_with_paths((*contracts, *dormant.values()))
+        except ValueError:
+            mounts = ()  # `prepare` refuses the malformed block below
+        if self.ingress.build(self.ingress.declared(contracts, mounts=mounts)):
             self._ingress_task = asyncio.get_running_loop().create_task(
                 self.ingress.start(), name="http-ingress-start"
             )
-        dormant = StoreLazyStartDormant.contracts()
         needs_resolution = any(
             "path_prefix_dependency" in c.contract_path.read_text(encoding="utf-8")
             for c in (*contracts, *dormant.values())

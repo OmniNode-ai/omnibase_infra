@@ -1,3 +1,26 @@
+## v0.38.102 (2026-12-12)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.102 by the scheduled release train.
+- 14 release-relevant commit(s) merged since v0.38.101.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.101
+- : the projection handler runs on its own executor, not behind model calls (#6657)
+- : a dev merge rebuilds the integration lane from the deploy agent's idle tick (#6656)
+- : the deploy agent's idle tick no longer rebuilds a pinned dev lane from merges (#6655)
+- : the dev runtime is not recreated onto an image revision it already came up unhealthy on (#6652)
+- : dev candidate-image preflight parses every contract route (#6650)
+- : the http ingress leaves a mount-covered route to its mount (#6651)
+- : Redeploy a dev runtime member from the dev build through the deploy agent (#6647)
+- : a refused event or a typed failure terminal is never answered with another malformed-command terminal (#6649)
+- : a projection-only dev member registers no delegation plugin (#6622)
+- : commit only owned partitions and forget revoked ones (#6648)
+- : make capability_scores 0002 tenant_isolation type-aware (#6618)
+- : A saturated dev broker is recovered by a local deploy agent trigger (#6646)
+- : a standby member of a group a sibling is draining is not rejoined (#6642)
+- : the dashboard reader grant resolves its principal instead of naming role_omnidash (#6632)
+
 ## v0.38.101 (2026-12-11)
 
 ### Release

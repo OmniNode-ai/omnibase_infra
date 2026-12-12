@@ -187,6 +187,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/model_dev_boot_request.py",
         "models/model_dev_boot_result.py",
         "handlers/handler_dev_boot_guard.py",
+        "nodes/node_dev_member_redeploy_effect/runtime_dev_member_redeploy.py",
         "models/model_answering_degraded.py",
         "models/model_runtime_health_reading.py",
         "models/model_runtime_health_judgement.py",
@@ -615,10 +616,7 @@ RUNTIME_HEALTH_TARGETS: tuple[tuple[str, int], ...] = (
     ("omninode-runtime", 8085),
     ("runtime-effects", 8086),
 )
-RUNTIME_MIGRATION_SERVICES: tuple[str, ...] = (
-    "forward-migration",
-    "migration-gate",
-)
+RUNTIME_MIGRATION_SERVICES: tuple[str, ...] = ("forward-migration", "migration-gate")
 # OMN-19911: one-shots that configure the lane's control plane and that the
 # runtime services rely on having run. A runtime rebuild starts its services
 # with ``up -d --no-deps``, so compose never revisits a completed one-shot it
@@ -3973,10 +3971,7 @@ class DeployExecutor:
             raise RuntimeError(f"Git reset --hard {git_ref} failed: {result.stderr}")
 
         # Get SHA
-        result = _run(
-            ["git", "-C", REPO_DIR, "rev-parse", "HEAD"],
-            timeout=timeout,
-        )
+        result = _run(["git", "-C", REPO_DIR, "rev-parse", "HEAD"], timeout=timeout)
         sha = result.stdout.strip()
 
         on_phase_update(Phase.GIT, PhaseStatus.SUCCESS)

@@ -29,7 +29,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
 from operator import attrgetter
 from pathlib import Path
@@ -1229,6 +1229,17 @@ def _request_overdue_builds(
         )
 
 
+def _dev_lane_pinned() -> bool:
+    """Whether the agent's declared fence pins the dev lane (OMN-27238); an undeclared fence pins nothing."""
+    try:
+        policy = importlib.import_module("deploy_agent.lane_policy")
+        return _dev_lane_pinned_for(policy.load_allowed_lanes_from_env())
+    except RuntimeError:
+        return (
+            False  # the agent refuses to start with no fence, so this is a bare caller
+        )
+
+
 def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | None:
     """Run ``request_overdue_dev_merge_build`` once over the checkout's recent dev merges (OMN-26316).
 
@@ -1243,6 +1254,10 @@ def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | 
     throttled or not runnable.
     """
     try:
+        if _dev_lane_pinned():
+            return (
+                None  # OMN-27238: the dev lane is pinned; no merge requests its build
+            )
         settings = _idle_settings()
         if not _due(
             _overdue_last, settings, "dev_merge_build_check_interval_seconds", force
@@ -1638,6 +1653,23 @@ def runtime_unchanged(repository: str, head: str, running: str) -> bool:
     return _idle_class(_agent(), repository, head, running) == "NON_RUNTIME"
 
 
+def _dev_lane_pinned_for(allowed_lanes: Collection[str]) -> bool:
+    *_, rule = (_load(relative) for relative in _POST_FAILURE_MODULES)
+    return bool(rule.dev_lane_is_pinned(allowed_lanes))
+
+
+def integration_running_ref(repository: str) -> str | None:
+    """The ``repository`` commit the integration lane's runtime image carries (OMN-27238).
+
+    A pinned dev lane follows no merge, so its lag is judged on the lane that does.
+    """
+    agent = _agent()
+    lane = agent.EnumRuntimeLane.STABILITY_TEST
+    container = agent.lane_config_for(lane).main_runtime_container
+    ref: str | None = agent.read_running_ref(container, repository)
+    return ref
+
+
 def lag_refs_reader(
     host: ProtocolPostFailureHost,
 ) -> Callable[[str, bool], tuple[str | None, str | None]]:
@@ -1650,7 +1682,10 @@ def lag_refs_reader(
     """
 
     def read(repository: str, routed_elsewhere: bool) -> tuple[str | None, str | None]:
-        running = host._idle_read_running_ref(repository)
+        pinned = _dev_lane_pinned_for(host._allowed_lanes)
+        running = (integration_running_ref if pinned else host._idle_read_running_ref)(
+            repository
+        )
         head = host._idle_read_head_ref(repository)
         if routed_elsewhere or head is None or running is None or head == running:
             return running, head

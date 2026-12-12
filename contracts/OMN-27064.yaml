@@ -1,0 +1,54 @@
+schema_version: 1.0.0
+ticket_id: OMN-27064
+title: The forward-migration runner carries the delegation predecessor migrations 0009b and 0000z
+summary: >-
+  omnimarket added two lexical predecessor migrations so cloud dev can apply node_projection_delegation 0010 and node_projection_delegation_inference_response 0001 over a database that drifted from the ledger. The runner reads only this repository's vendored tree, so both files are vendored here byte-identical and declared in the application migration manifest and the migration class file. The ticket's own AC1 and AC2 concern the projection writers' database binding and are not delivered here; AC4 below is this change's own and restates no part of them.
+delivers: [AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27064-vendored-predecessors
+    statement: The two predecessor migrations are vendored and declared, and the manifest validates.
+    acceptance:
+      - id: AC4
+        statement: 'AC4: docker/migrations/forward/nodes carries node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql and node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql, each declared in application-migrations.tsv, and the manifest validator passes -- falsifier: python3 scripts/validation/validate_application_migration_manifest.py'
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27064-vendored-predecessors
+    description: Both files exist in the vendored tree and the manifest validator accepts their declarations.
+    source: manual
+    checks:
+      - check_type: file_exists
+        check_value: omnibase_infra/docker/migrations/forward/nodes/node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: file_exists
+        check_value: omnibase_infra/docker/migrations/forward/nodes/node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: command
+        check_value: python3 scripts/validation/validate_application_migration_manifest.py
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC4
+  - id: dod-omn27064-declared-digests
+    description: The declared digests and migration class of both predecessors match the vendored files.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC4
+  - id: dod-omn27064-static-relation-targets
+    description: Both vendored predecessors name every relation they alter or drop as a literal, so the application SQL gate can prove their targets.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -q -k run_time
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC4

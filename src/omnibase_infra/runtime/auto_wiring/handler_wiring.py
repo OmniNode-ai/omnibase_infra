@@ -134,7 +134,7 @@ from omnibase_infra.handlers.handler_projection_write_cursor import (
     HandlerProjectionWriteCursor,
 )
 from omnibase_infra.handlers.projection_database_ownership import (
-    owned_database_gate,
+    run_projection_blocking,
     serves_its_own_database,
 )
 from omnibase_infra.handlers.projection_failure_classification import is_content_failure
@@ -5141,11 +5141,11 @@ def _make_projection_dispatch_callback(
             # on either side of it.
             # OMN-26430: an adapter owner is admitted one message at a time,
             # ahead of the shared gate so its wait holds no inflight slot.
-            async with (
-                owned_database_gate(handler_instance),
+            result = await run_projection_blocking(
+                handler_instance,
                 _projection_inflight_gate(),
-            ):
-                result = await asyncio.to_thread(_invoke_projection_handler)
+                _invoke_projection_handler,
+            )
             if asyncio.iscoroutine(result):
                 result = await cast("Awaitable[object]", result)
             # OMN-13360 (deterministic-truth gate): the terminal

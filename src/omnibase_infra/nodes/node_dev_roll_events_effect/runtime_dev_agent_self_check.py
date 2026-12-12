@@ -120,9 +120,9 @@ def run_self_check(agent: object, repo_root: Path) -> SelfCheckReport:
         (
             agent,
             "_allowed_lanes",
-            parse_allowed_lanes(
-                f"{EnumRuntimeLane.DEV.value},{EnumRuntimeLane.STABILITY_TEST.value}"
-            ),
+            # The dev lane alone: a fence that also holds the integration lane pins
+            # the dev lane (OMN-27238), and a pinned agent runs no converge to check.
+            parse_allowed_lanes(EnumRuntimeLane.DEV.value),
         ),
         (agent, "_idle_read_runtime_presence", lambda: presence["value"]),
         (agent, "_idle_probe_blocker", lambda now: None),

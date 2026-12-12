@@ -13,3 +13,5 @@ class EnumDevRecreateReason(StrEnum):
     RELEASED = "released"
     WINDOW_SPENT = "window_spent"
     WINDOW_MISSED = "window_missed"
+    #: OMN-27442: the target build already recreated the runtime unhealthy.
+    IMAGE_UNHEALTHY = "image_unhealthy"
