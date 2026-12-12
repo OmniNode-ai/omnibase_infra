@@ -86,7 +86,8 @@ def test_dev_main_declares_the_boot_policy_and_memory_limit() -> None:
     assert boot.ready_bound_seconds >= 1
     assert boot.max_concurrent_contract_attach >= 1
     assert "node_delegation_orchestrator" in boot.priority_contracts
-    assert "projection_claude_hook_events" in boot.priority_contracts
+    # The hook-events projection is carried by the dev projection member (OMN-19513).
+    assert "projection_claude_hook_events" not in boot.priority_contracts
     # The board's readings and the seam probe ask this node by bus request with a
     # 30 s deadline; undeclared, it joined 197 s to 318 s after start.
     assert "work_ledger_query_effect" in boot.priority_contracts
