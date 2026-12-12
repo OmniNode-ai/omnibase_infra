@@ -82,7 +82,7 @@ dod_evidence:
       - AC4
     checks:
       - check_type: command
-        check_value: gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runtime_introspection_startup.py?ref=omn-24559-prewarm-heartbeat-topic' --jq .content | base64 -d | grep -q 'async def boot('
+        check_value: gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runtime_introspection_startup.py?ref=omn-24559-prewarm-heartbeat-topic' --jq .content | base64 -d | grep -c 'async def boot(' | grep -qx 1
         cwd: .
   - id: dod-omn24559-integration-proof-boot-warm
     description: The real RuntimeHostProcess.start() on a Kafka-shaped bus starts the bus, resolves the three runtime topics, and only then runs the introspection step. Needs the integration test lane, so only the local Done gate runs it and it binds no acceptance criterion.
