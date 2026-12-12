@@ -1229,6 +1229,18 @@ def _request_overdue_builds(
         )
 
 
+def _dev_lane_pinned() -> bool:
+    """Whether the agent's declared fence pins the dev lane (OMN-27238); an undeclared fence pins nothing."""
+    *_, rule = (_load(relative) for relative in _POST_FAILURE_MODULES)
+    try:
+        policy = importlib.import_module("deploy_agent.lane_policy")
+        return bool(rule.dev_lane_is_pinned(policy.load_allowed_lanes_from_env()))
+    except RuntimeError:
+        return (
+            False  # the agent refuses to start with no fence, so this is a bare caller
+        )
+
+
 def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | None:
     """Run ``request_overdue_dev_merge_build`` once over the checkout's recent dev merges (OMN-26316).
 
@@ -1243,6 +1255,10 @@ def check_overdue_dev_merges(*, force: bool = False) -> tuple[BaseModel, ...] | 
     throttled or not runnable.
     """
     try:
+        if _dev_lane_pinned():
+            return (
+                None  # OMN-27238: the dev lane is pinned; no merge requests its build
+            )
         settings = _idle_settings()
         if not _due(
             _overdue_last, settings, "dev_merge_build_check_interval_seconds", force
