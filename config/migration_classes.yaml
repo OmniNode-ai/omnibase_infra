@@ -238,7 +238,7 @@ migrations:
   forward/nodes/node_projection_delegation/0008_generation_events.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT GENERATION_EVENTS_PKEY; ALTER TABLE ADD CONSTRAINT GENERATION_EVENTS_CORRE
   forward/nodes/node_projection_delegation/0009_delegate_skill_projection_metrics.sql: forward-only # UPDATE
   forward/nodes/node_projection_delegation/0009a_delegation_events_legacy_schema_reconcile.sql: forward-only # ALTER TABLE ALTER COLUMN; UPDATE; DROP; EXECUTE
-  forward/nodes/node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql: forward-only # DROP VIEW; EXECUTE
+  forward/nodes/node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql: forward-only # DROP VIEW
   forward/nodes/node_projection_delegation/0010_create_delegation_dashboard_projection_views.sql: forward-only # CREATE OR REPLACE
   forward/nodes/node_projection_delegation/0011_delegation_event_projection_versions.sql: expand-only
   forward/nodes/node_projection_delegation/0012_generation_output_columns.sql: expand-only
@@ -318,7 +318,7 @@ migrations:
   forward/nodes/node_projection_delegation_eval/0006_force_rls_delegation_eval_run_tables.sql: forward-only
   forward/nodes/node_projection_delegation_eval/0007_add_generation_stability_to_delegation_eval_results.sql: expand-only
   forward/nodes/node_projection_delegation_eval/0008_harness_eval_identity.sql: expand-only
-  forward/nodes/node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql: forward-only # DELETE; ALTER TABLE ADD CONSTRAINT; EXECUTE
+  forward/nodes/node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql: forward-only # DELETE; ALTER TABLE ADD CONSTRAINT
   forward/nodes/node_projection_delegation_inference_response/0001_create_projection_delegation_inference_response_text.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT PROJECTION_DELEGATION_INFERENCE_RESPONSE_TEXT_PKEY; ALTER TABLE ADD CONSTR
   forward/nodes/node_projection_delegation_inference_response/0002_inference_response_text_tenant_rekey.sql: forward-only # DROP; ALTER TABLE DROP CONSTRAINT; UPDATE
   forward/nodes/node_projection_delegation_inference_response/0003_inference_response_text_rls_tenant_isolation.sql: forward-only # ALTER TABLE ENABLE ROW LEVEL; ALTER TABLE FORCE ROW LEVEL; DROP

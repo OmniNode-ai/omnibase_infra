@@ -16,7 +16,6 @@ BEGIN;
 DO $omn27064_inference_response_rekeyed$
 DECLARE
     v_table CONSTANT TEXT := 'public.projection_delegation_inference_response_text';
-    v_check CONSTANT TEXT := 'projection_delegation_inference_response_te_singleton_key_check';
     v_holds_data BOOLEAN;
 BEGIN
     IF to_regclass('platform_catalog.schema_migrations') IS NULL
@@ -56,9 +55,10 @@ BEGIN
 
     IF NOT EXISTS (
         SELECT 1 FROM pg_catalog.pg_constraint
-        WHERE conrelid = v_table::regclass AND conname = v_check
+        WHERE conrelid = v_table::regclass AND conname = 'projection_delegation_inference_response_te_singleton_key_check'
     ) THEN
-        EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I CHECK (singleton_key IS NOT NULL)', v_table, v_check);
+        ALTER TABLE public.projection_delegation_inference_response_text
+            ADD CONSTRAINT projection_delegation_inference_response_te_singleton_key_check CHECK (singleton_key IS NOT NULL);
     END IF;
 END
 $omn27064_inference_response_rekeyed$;
