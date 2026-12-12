@@ -88,6 +88,14 @@ BASE_REQUIRED_ENV: dict[str, str] = {
     # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
     "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
     "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
+    # OMN-27465: the settings store bootstrap inputs the runtime services declare.
+    "ONEX_SETTINGS_STORE_KIND": "render-only",
+    "ONEX_SETTINGS_STORE_ADDRESS": "render-only",
+    "ONEX_SETTINGS_STORE_PORT": "render-only",
+    "ONEX_SETTINGS_STORE_DATABASE": "render-only",
+    "ONEX_SETTINGS_STORE_KEY_PREFIX": "render-only",
+    "ONEX_SETTINGS_STORE_LOGIN": "render-only",
+    "ONEX_SETTINGS_STORE_PASSWORD": "render-only",
     # OMN-24854: the dev lane mounts the config/lab folder; the render needs a non-empty name.
     "ONEX_LANE_DECLARATION_DIR": "/nonexistent/config/lab",
     "ONEX_PRODUCT_CLONE_ROOT": "/nonexistent/workspace",

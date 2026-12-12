@@ -195,6 +195,19 @@ x-dev-lane-gateway-env: &dev_lane_gateway_env
 # omninode_cloud on this lane's own postgres as tenant_identity_writer, a login-only role whose
 # grants are docker/migrations/seams/tenant_identity_writer_grants.sql (no DELETE, no TRUNCATE,
 # no CREATE). Declared in this overlay, never in docker-compose.infra.yml, for the reason above.
+# OMN-27465: the settings store this lane's runtime reads (store kind, address, port, database,
+# key prefix, login) and the password by reference. The delegation routing-tiers parser reads the
+# code budget from the declared store alone, so a runtime with none of these resolves no store and
+# routing refuses every local rung. Every value is a reference to the deploy environment, which the
+# settings store render and the secret store fill; no value is written in this file.
+x-dev-lane-settings-store-env: &dev_lane_settings_store_env
+  ONEX_SETTINGS_STORE_KIND: ${ONEX_SETTINGS_STORE_KIND:?ONEX_SETTINGS_STORE_KIND required - the store backend kind, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_ADDRESS: ${ONEX_SETTINGS_STORE_ADDRESS:?ONEX_SETTINGS_STORE_ADDRESS required - the store address, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_PORT: ${ONEX_SETTINGS_STORE_PORT:?ONEX_SETTINGS_STORE_PORT required - the store port, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_DATABASE: ${ONEX_SETTINGS_STORE_DATABASE:?ONEX_SETTINGS_STORE_DATABASE required - the store database index, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_KEY_PREFIX: ${ONEX_SETTINGS_STORE_KEY_PREFIX:?ONEX_SETTINGS_STORE_KEY_PREFIX required - the store key prefix, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_LOGIN: ${ONEX_SETTINGS_STORE_LOGIN:?ONEX_SETTINGS_STORE_LOGIN required - the store login, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_PASSWORD: ${ONEX_SETTINGS_STORE_PASSWORD:?ONEX_SETTINGS_STORE_PASSWORD required - the store password, from the secret store, from the settings store render and the secret store (OMN-27465)}
 x-dev-lane-tenant-identity-env: &dev_lane_tenant_identity_env
   TENANT_IDENTITY_DATABASE_DSN: "postgresql://tenant_identity_writer:${TENANT_IDENTITY_WRITER_PASSWORD:?TENANT_IDENTITY_WRITER_PASSWORD must be set — the tenant and key writer connects to omninode_cloud as the least-grant tenant_identity_writer principal (OMN-26471), never as role_omninode or the postgres superuser}@postgres:5432/omninode_cloud"
 # =============================================================================
@@ -963,7 +976,7 @@ services:
   omninode-runtime:
     build: *dev_lane_composed_runtime_build
     environment:
-      !!merge <<: [*dev_lane_analytics_env, *dev_lane_gateway_env, *dev_lane_tenant_identity_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env, *dev_lane_consumer_poll_env, *dev_lane_identity_env]
+      !!merge <<: [*dev_lane_analytics_env, *dev_lane_gateway_env, *dev_lane_tenant_identity_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env, *dev_lane_consumer_poll_env, *dev_lane_identity_env, *dev_lane_settings_store_env]
       # OMN-20867: this lane's main runtime publishes the runtime tick
       # (onex.intent.platform.runtime-tick.v1), so every tick-subscribing
       # contract deployed here runs on its contract interval. Opt-in per lane
@@ -1046,7 +1059,7 @@ services:
       # profile of contracts/services/runtime_policy.contract.yaml), so this role carries the same
       # fail-closed DSN the main runtime does. Dev instances that run a separate effects container need it
       # here; on primary dev the effects role is folded into main, which already carries it.
-      !!merge <<: [*dev_lane_analytics_env, *dev_lane_tenant_identity_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env, *dev_lane_consumer_poll_env, *dev_lane_placement_identity_env]
+      !!merge <<: [*dev_lane_analytics_env, *dev_lane_tenant_identity_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env, *dev_lane_consumer_poll_env, *dev_lane_placement_identity_env, *dev_lane_settings_store_env]
       ONEX_BOOT_READY_BOUND_SECONDS: ${DEV_RUNTIME_EFFECTS_READY_BOUND_SECONDS:?runtime policy contract must set DEV_RUNTIME_EFFECTS_READY_BOUND_SECONDS}
       ONEX_MAX_CONCURRENT_CONTRACT_ATTACH: ${DEV_RUNTIME_EFFECTS_MAX_CONCURRENT_CONTRACT_ATTACH:?runtime policy contract must set DEV_RUNTIME_EFFECTS_MAX_CONCURRENT_CONTRACT_ATTACH}
       ONEX_BOOT_PRIORITY_CONTRACTS: ${DEV_RUNTIME_EFFECTS_BOOT_PRIORITY_CONTRACTS:?runtime policy contract must set DEV_RUNTIME_EFFECTS_BOOT_PRIORITY_CONTRACTS}
@@ -1319,7 +1332,7 @@ services:
       - "${DEV_RUNTIME_MAIN_RUNTIME_WORKER_RUNTIME_PROFILE:-runtime}"
       - "${DEV_RUNTIME_MAIN_RUNTIME_WORKER_FULL_PROFILE:-full}"
     environment:
-      !!merge <<: [*dev_lane_analytics_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env, *dev_lane_consumer_poll_env]
+      !!merge <<: [*dev_lane_analytics_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env, *dev_lane_consumer_poll_env, *dev_lane_settings_store_env]
     # Base runtime-worker inherits interval 30s / timeout 10s / retries 5 but
     # start_period 1200s, NOT 1800s. Restated rather than copied from the two
     # services above so the shorter window is a visible decision.
