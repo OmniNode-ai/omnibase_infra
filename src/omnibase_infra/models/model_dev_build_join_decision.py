@@ -7,7 +7,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict
 
 from omnibase_infra.enums.enum_dev_build_join_verdict import EnumDevBuildJoinVerdict
-from omnibase_infra.models.model_dev_build_join_request import ModelMergeSequence
+from omnibase_infra.models.model_merge_sequence import ModelMergeSequence
 
 
 class ModelDevBuildJoinDecision(BaseModel):

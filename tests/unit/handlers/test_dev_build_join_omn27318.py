@@ -19,8 +19,8 @@ from omnibase_infra.models.model_dev_build_join_decision import (
 )
 from omnibase_infra.models.model_dev_build_join_request import (
     ModelDevBuildJoinRequest,
-    ModelMergeSequence,
 )
+from omnibase_infra.models.model_merge_sequence import ModelMergeSequence
 
 pytestmark = pytest.mark.unit
 

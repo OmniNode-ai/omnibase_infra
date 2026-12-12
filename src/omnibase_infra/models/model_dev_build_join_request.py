@@ -4,16 +4,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
-
-class ModelMergeSequence(BaseModel):
-    """The newest merge sequence of one repository."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    repo: str = Field(min_length=1)
-    sequence: int = Field(ge=0)
+from omnibase_infra.models.model_merge_sequence import ModelMergeSequence
 
 
 class ModelDevBuildJoinRequest(BaseModel):
