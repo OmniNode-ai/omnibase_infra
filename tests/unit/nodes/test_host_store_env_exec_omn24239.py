@@ -173,3 +173,76 @@ def test_the_started_process_sees_the_value_through_a_real_exec(
     )
     assert shown.returncode == 0, shown.stderr
     assert shown.stdout == "kept-from-the-environment\n"
+
+
+# --------------------------------------------------------------------------
+# OMN-27053: the dev deploy agent's unit starts through the reader, no env file.
+# --------------------------------------------------------------------------
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_DEV_UNIT = (
+    _REPO_ROOT / "scripts" / "deploy-agent" / "deploy" / "deploy-agent-dev.service"
+)
+_SIGNING_NAME = "DEPLOY_AGENT_HMAC_SECRET"
+_SIGNING_KEY = "DEPLOY_AGENT_DEV_HMAC_SECRET"
+
+
+def _unit_directives(name: str) -> list[str]:
+    prefix = f"{name}="
+    return [
+        line[len(prefix) :]
+        for line in _DEV_UNIT.read_text(encoding="utf-8").splitlines()
+        if line.startswith(prefix)
+    ]
+
+
+def _unit_exec_start() -> list[str]:
+    import shlex
+
+    (line,) = _unit_directives("ExecStart")
+    return shlex.split(line.replace("%h", "UNIT_HOME"))
+
+
+def test_the_dev_agent_unit_declares_no_environment_file() -> None:
+    assert _unit_directives("EnvironmentFile") == []
+    assert _unit_directives("EnvironmentFile") == _unit_directives("-EnvironmentFile")
+
+
+def test_the_dev_agent_unit_starts_its_program_through_the_reader() -> None:
+    words = _unit_exec_start()
+    assert words[0].endswith("python3")
+    assert words[1].endswith("/runtime_host_store_env.py")
+    assert words[2] == "UNIT_HOME/.omnibase/.env"
+    assert "--" in words
+    asked = words[3 : words.index("--")]
+    assert f"{_SIGNING_NAME}={_SIGNING_KEY}" in asked
+    program = words[words.index("--") + 1 :]
+    assert program[0].endswith("/deploy-agent-launch.sh")
+
+
+def test_the_dev_agent_unit_starts_with_the_store_key_and_starts_nothing_without_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    words = _unit_exec_start()
+    identity = tmp_path / "bootstrap.env"
+    identity.write_text(IDENTITY, encoding="utf-8")
+    argv = [str(identity), *words[3:]]
+    fake = _Exec()
+    monkeypatch.setattr(host_store, "_exec", fake)
+
+    monkeypatch.setattr(host_store, "_call", _fake_call)
+    monkeypatch.setitem(HELD, _SIGNING_KEY, "synthetic-dev-signing")
+    assert host_store.main(argv, environ={"HOME": "/home/lab"}) == 0
+    ((started, environ),) = fake.calls
+    assert started[0].endswith("/deploy-agent-launch.sh")
+    assert environ[_SIGNING_NAME] == "synthetic-dev-signing"
+    assert "synthetic" not in capsys.readouterr().err
+
+    fake.calls.clear()
+    monkeypatch.delitem(HELD, _SIGNING_KEY)
+    rc = host_store.main(argv, environ={"HOME": "/home/lab"})
+    err = capsys.readouterr().err
+    assert (rc, fake.calls) == (1, [])
+    assert _SIGNING_KEY in err

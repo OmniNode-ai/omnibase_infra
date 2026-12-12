@@ -1,0 +1,42 @@
+schema_version: 1.0.0
+ticket_id: OMN-27053
+title: The dev deploy agent unit reads its signing key from the settings store, not a key file
+summary: >-
+  Child of OMN-24239 (operator rulings 2026-12-08T13:10:12Z and 13:15:15Z). The dev deploy agent unit (deploy-agent-dev.service) starts its launcher through the host store reader, which reads the store entry DEPLOY_AGENT_DEV_HMAC_SECRET into DEPLOY_AGENT_HMAC_SECRET, so the unit declares no EnvironmentFile and no key file holds the signing key. The reader starts nothing when the store does not answer.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27053-dev-agent-from-store
+    statement: The dev deploy agent unit reads its signing key from the settings store at start through the host store reader.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a failing-first test shows the unit starts its program through the host store reader with no EnvironmentFile and starts nothing when a name is unanswered -- falsifier: uv run --frozen pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q --no-cov"
+      - id: AC2
+        statement: "AC2: the tracked unit or compose definition for this reader names its settings as store keys and no env file -- falsifier: uv run --frozen pytest on the reader's own unit test fails when an EnvironmentFile line is added"
+evidence_requirements:
+  - kind: tests
+    description: The unit starts through the reader and the unit test refuses an EnvironmentFile line.
+    command: uv run --frozen pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27053-unit-starts-through-reader
+    description: The dev agent unit declares no EnvironmentFile, starts its launcher through the host store reader with the store key DEPLOY_AGENT_DEV_HMAC_SECRET, and the reader starts nothing when that key is unanswered.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q --no-cov
+        cwd: .
+  - id: dod-omn27053-unit-test-refuses-env-file
+    description: The dev agent unit's own test fails when an EnvironmentFile line is added to the tracked unit.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_dev_agent_own_signing_key_omn24565.py scripts/deploy-agent/tests/unit/test_deploy_agent_launcher_omn18073.py -q
+        cwd: .
