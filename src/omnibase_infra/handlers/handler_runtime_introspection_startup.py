@@ -85,6 +85,8 @@ from omnibase_infra.protocols.protocol_node_introspection import (
 from omnibase_infra.topics import SUFFIX_NODE_INTROSPECTION, SUFFIX_RUNTIME_ERROR
 
 if TYPE_CHECKING:
+    from omnibase_core.event_bus.event_bus_inmemory import EventBusInmemory
+    from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
     from omnibase_infra.mixins.mixin_node_introspection import MixinNodeIntrospection
 
 logger = logging.getLogger(__name__)
@@ -579,6 +581,57 @@ class HandlerRuntimeIntrospectionStartup:
             "consecutive_failures": health.consecutive_failures,
             "summary": f"heartbeat not healthy: {health.detail}",
         }
+
+    async def boot(
+        self,
+        event_bus: EventBusInmemory | EventBusKafka,
+        service: ProtocolNodeIntrospection | None,
+    ) -> int:
+        """Start the bus, then resolve its producer metadata for the runtime's topics.
+
+        The producer's first send to a topic it has never used waits on a
+        metadata round trip (OMN-24559). Issued in the middle of the runtime's
+        consumer joins, that wait outlasted 30 s on the dev runtime and the first
+        heartbeat sat behind it with ``/ready`` reading 503 ("no heartbeat
+        published yet"). Resolved right after the bus starts, the round trip
+        happens while the broker is quiet and the first send finds the partitions
+        known.
+
+        The warm-up is best effort and bounded: a topic whose partitions do not
+        resolve inside one heartbeat interval, or whose lookup fails, is logged and
+        left for its first send, exactly as before. Only the bus start can raise.
+
+        Args:
+            event_bus: The runtime's bus; one with no Kafka producer warms nothing
+            service: The runtime's introspection service; ``None`` warms nothing
+
+        Returns:
+            The number of topics whose partitions were resolved
+        """
+        await event_bus.start()
+        producer = getattr(event_bus, "_producer", None)
+        binding = getattr(event_bus, "resolve_bus_binding", None)
+        if service is None or producer is None or binding is None:
+            return 0
+        topics = (
+            getattr(service, "_heartbeat_topic", None),
+            SUFFIX_NODE_INTROSPECTION,
+            SUFFIX_RUNTIME_ERROR,
+        )
+        warmed = 0
+        for topic in (t for t in topics if isinstance(t, str) and t):
+            try:
+                await asyncio.wait_for(
+                    producer.partitions_for(binding(topic).physical_topic),
+                    timeout=RUNTIME_TIMEOUTS.introspection_heartbeat_interval_seconds,
+                )
+                warmed += 1
+            except Exception:
+                logger.exception(
+                    "Could not warm producer metadata for a runtime topic",
+                    extra={"topic": topic},
+                )
+        return warmed
 
     async def publish_beat(self, service: MixinNodeIntrospection) -> bool:
         """Publish one heartbeat of ``service``; its account counts the outcome.

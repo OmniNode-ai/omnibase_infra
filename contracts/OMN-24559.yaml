@@ -4,6 +4,8 @@ title: A runtime that cannot send its heartbeat is shown as not healthy, never s
 summary: >-
   The merged mandatory heartbeat (OMN-24496) still let a runtime run silent: started meant only that the heartbeat task was created, a failed or missing bus made the heartbeat publish return False and the loop ran on, a missing service or disabled introspection skipped the heartbeat, no refusal event reached the bus, and a refusal after the running flag was set left the runtime marked running. The heartbeat publish is now accounted for (consecutive failures, last error, published once), the mixin reports a typed ModelRuntimeHeartbeatHealth, the startup handler refuses a required heartbeat that has no service, is disabled, or cannot publish its startup introspection or first heartbeat within the attempts set in runtime_timeouts.yaml, every refusal and one failing outage is published as a runtime-error event, a kernel runtime registers a heartbeat readiness row that is false with the reason, and RuntimeHostProcess.start() rolls the running flag back and stops the heartbeat task on a refusal.
 is_seam_ticket: true
+delivers:
+  - AC4
 interface_change: true
 interfaces_touched:
   - public_api
@@ -63,4 +65,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/runtime/test_runtime_heartbeat_seams_omn24559.py -q --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn24559-warm-heartbeat-topic
+    description: 'AC4 (first heartbeat on a fresh runtime): the startup handler starts the bus and resolves its producer metadata for the heartbeat, introspection and runtime-error topics, never raises on a broker failure or timeout, and RuntimeHostProcess does so before the introspection step. The dev runtime read on 2026-12-12 published its first heartbeat 30 s after its heartbeat loop started, both beats waiting on the producer metadata of a topic it had not used, with /ready 503 for the wait.'
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_runtime_introspection_startup_boot_bus_omn24559.py -q --no-cov -p no:cacheprovider
         cwd: .
