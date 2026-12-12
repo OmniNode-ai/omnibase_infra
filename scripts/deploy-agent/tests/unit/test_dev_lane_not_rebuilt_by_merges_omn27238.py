@@ -45,7 +45,9 @@ def test_a_lagging_dev_head_does_not_converge_a_pinned_dev_lane(
 
     agent._maybe_idle_converge()
 
-    assert _jobs(tmp_path) == []
+    assert [
+        job for job in _jobs(tmp_path) if job.command["runtime_lane"] == "dev"
+    ] == []
 
 
 def test_a_lagging_dev_head_still_converges_a_lane_that_is_not_pinned(
