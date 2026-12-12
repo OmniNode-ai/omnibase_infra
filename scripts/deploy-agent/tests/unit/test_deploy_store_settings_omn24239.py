@@ -22,7 +22,20 @@ from deploy_agent.executor import EnumRuntimeLane, active_deploy_lane
 pytestmark = pytest.mark.unit
 
 HOSTS, ORIGINS = "ONEX_MCP_ALLOWED_HOSTS", "ONEX_MCP_ALLOWED_ORIGINS"
-STORED = {HOSTS: "synthetic-host:*", ORIGINS: "http://synthetic-origin:*"}
+STORE_NAMES = (
+    "ONEX_SETTINGS_STORE_KIND",
+    "ONEX_SETTINGS_STORE_ADDRESS",
+    "ONEX_SETTINGS_STORE_PORT",
+    "ONEX_SETTINGS_STORE_DATABASE",
+    "ONEX_SETTINGS_STORE_KEY_PREFIX",
+    "ONEX_SETTINGS_STORE_LOGIN",
+    "ONEX_SETTINGS_STORE_PASSWORD",
+)
+STORED = {
+    HOSTS: "synthetic-host:*",
+    ORIGINS: "http://synthetic-origin:*",
+    **{name: f"synthetic-{name.lower()}" for name in STORE_NAMES},
+}
 BOOTSTRAP = {
     "INFISICAL_ADDR": "http://store.invalid:8880",
     "INFISICAL_PROJECT_ID": "00000000-0000-4000-8000-000000000000",
@@ -111,7 +124,7 @@ def test_a_name_the_store_lacks_is_left_to_the_environment_and_named(
     del store.held[ORIGINS]
     with caplog.at_level(logging.WARNING):
         assert lane_store.deploy_store_settings(executor_mod, _lab()) == {
-            HOSTS: STORED[HOSTS]
+            name: value for name, value in STORED.items() if name != ORIGINS
         }
     assert ORIGINS in caplog.text
     assert "synthetic" not in caplog.text
