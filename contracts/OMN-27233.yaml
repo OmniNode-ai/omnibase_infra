@@ -66,3 +66,12 @@ dod_evidence:
       - check_type: command
         check_value: bash -c 'docker exec omninode-runtime grep -q "_dev_boot_timestamp" /app/src/omnibase_infra/handlers/handler_dev_boot_guard.py'
         cwd: .
+  - id: dod-omn27233-proof-waits-never-recreates
+    description: >-
+      The post-roll ledger proof polls the declared runtime readiness probe and the reader group member probe within the declared timeout before it counts an attempt, and a failed proof leaves the serving runtime running instead of recreating it. It binds no acceptance criterion: AC3 is the next live dev deploy.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_ledger_proof_readiness_omn27233.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra

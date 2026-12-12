@@ -45,6 +45,8 @@ def _execution(tmp_path: Path, seen: list[list[str]]) -> types.SimpleNamespace:
     def run(
         command: list[str], timeout: int, *, env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
+        if command[0] != "env":  # a readiness probe (OMN-27233), not the proof
+            return subprocess.CompletedProcess(command, 0, '{"members": [{}]}', "")
         seen.append(command)
         return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
 
