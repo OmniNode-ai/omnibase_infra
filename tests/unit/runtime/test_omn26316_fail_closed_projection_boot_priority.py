@@ -10,6 +10,8 @@ stopped moving and 12 lanes were blocked at push and handoff.
 
 The map below is spelled here, in this repository, so the check runs on every runner.
 Add a projection to it when a new reader fails closed on its freshness.
+projection_claude_hook_events is carried by the dev projection member, not the dev
+runtime (OMN-19513), so it is not listed.
 """
 
 from __future__ import annotations
@@ -30,7 +32,6 @@ ENV_FILE = ROOT / "docker" / "runtime-policy.env"
 FAIL_CLOSED_PROJECTIONS: dict[str, str] = {
     "projection_work_ledger": "push and handoff ledger watermark check",
     "projection_hook_ledger": "hook ledger reader",
-    "projection_claude_hook_events": "hook event reader",
     "projection_overlay_store": "settings-store write reply",
 }
 

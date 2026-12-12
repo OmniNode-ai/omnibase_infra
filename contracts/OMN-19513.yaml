@@ -3,6 +3,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-19513"
 title: "the runtime-image services carry a nofile ulimit of 65535 instead of the container default of 1024"
 summary: "The dev lane's omninode-runtime passed 1024 open files about four minutes after each start, failed every write with Errno 24, exited 0 and was restarted, leaving the claude hook-events projection 18-20 minutes behind. docker-compose.infra.yml's x-runtime-base anchor and the omninode-runtime, runtime-effects and runtime-worker catalog manifests now declare ulimits.nofile soft and hard 65535."
+delivers: [AC10]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -52,6 +53,11 @@ requirements:
     acceptance:
       - id: AC9
         statement: "AC9: tests/unit/docker/test_omn18012_harness_runner_topology.py::test_a_declared_broker_is_adopted_and_no_container_is_started passes with the user named in -e RPK_USER=<name> and fails when the fake keys only on -X user= -- falsifier: uv run pytest tests/unit/docker/test_omn18012_harness_runner_topology.py -q -p no:cacheprovider fails at origin/dev merged with the rpk argv launcher before this test update."
+  - id: req-omn19513-hook-events-one-group-owner
+    statement: "The dev runtime profile leaves the claude hook-events projection to the dev projection member, so the single-partition hook-event consumer group has one member and the dev runtime no longer forces rebalances."
+    acceptance:
+      - id: AC10
+        statement: "AC10: the dev profile's declared exclusion names projection_claude_hook_events, which is in neither its required set, its reached set nor the dev main boot priority list, while a runtime selecting the node still attaches it -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_dev_hook_events_single_owner_omn19513.py -q -p no:cacheprovider fails 2 of 5 at origin/dev, which lists the node as reached and attaches it on dev"
 evidence_requirements:
   - kind: tests
     description: "The selector keeps tests/unit/ for a compose recipe changed beside a tests/ci/ module, and the infra lane's overlay-mount expectation includes the hook-events writer."
@@ -247,3 +253,11 @@ dod_evidence:
         check_value: "uv run pytest tests/unit/docker/test_omn18012_harness_runner_topology.py -q -p no:cacheprovider"
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: [AC9]
+  - id: "dod-omn19513-hook-events-one-group-owner"
+    description: "The dev profile does not attach projection_claude_hook_events and the policy env matches the contract without it in boot priority; the node selection of the member still admits it."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_dev_hook_events_single_owner_omn19513.py tests/unit/runtime/test_omn26316_fail_closed_projection_boot_priority.py -q -p no:cacheprovider"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: [AC10]

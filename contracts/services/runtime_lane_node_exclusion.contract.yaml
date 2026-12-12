@@ -207,6 +207,7 @@ profiles:
       - overnight
       - overseer_benchmarker
       - overseer_verifier
+      - projection_claude_hook_events
       - prrp_snapshot_publish_effect
       - regression_test_orchestrator
       - rescue_patch_review_compute
@@ -590,7 +591,6 @@ profiles:
       - pr_merged_projection
       - projection_alert_channel_liveness
       - projection_board_probe_results
-      - projection_claude_hook_events
       - projection_consumer_flow
       - projection_context_roi
       - projection_delegation

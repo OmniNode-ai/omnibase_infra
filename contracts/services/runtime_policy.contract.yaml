@@ -441,7 +441,6 @@ profiles:
             - node_delegate_skill_orchestrator
             - node_delegation_orchestrator
             - node_delegation_chain_ledger_effect
-            - projection_claude_hook_events
             - projection_hook_ledger
             - work_ledger_query_effect
             - node_start_path_census_compute
