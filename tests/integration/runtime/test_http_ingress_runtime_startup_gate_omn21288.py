@@ -33,6 +33,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from omnibase_infra.handlers.http_ingress import HttpIngress
+from omnibase_infra.handlers.http_mount import AsgiMounts
 from omnibase_infra.runtime.auto_wiring import (
     discover_contracts,
     discover_contracts_from_paths,
@@ -123,3 +124,16 @@ async def test_runtime_boot_wires_real_contracts_with_zero_failures(
     assert report.total_failed == 0, [
         r.contract_name for r in report.results if r.outcome.value == "failed"
     ]
+
+
+def test_mount_covered_routes_are_left_to_their_mount_without_a_skip(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """OMN-24293: the ingress takes no route a declared ``http_mount`` covers."""
+    contracts = _fixture_contracts()
+    mounts = AsgiMounts.declared_with_paths(contracts)
+    assert mounts
+    with caplog.at_level(logging.WARNING):
+        routes = HttpIngress.declared(contracts, mounts=mounts)
+    assert not [r for r in routes if r.path.startswith("/v1/workflows")]
+    assert not [r for r in caplog.records if "skipping" in r.getMessage()]

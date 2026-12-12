@@ -1995,8 +1995,8 @@ class RuntimeHostProcess:
         # clean failure without partial state if validation fails
         await self._validate_architecture()
 
-        # Step 2: Start event bus
-        await self._event_bus.start()
+        # Step 2: Start event bus, then warm its producer's topic metadata (OMN-24559)
+        await self._startup_handler().boot(self._event_bus, self._introspection_service)
 
         # Step 3: Discover/wire handlers (OMN-1133)
         # If contract_paths provided, use ContractHandlerDiscovery to auto-discover

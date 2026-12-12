@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_dev_member_redeploy_effect
+contract_name: node_dev_member_redeploy_effect
+node_name: node_dev_member_redeploy_effect
+node_type: EFFECT_GENERIC
+descriptor:
+  node_archetype: effect
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: >-
+  Host-local effect of the deploy agent, which cannot import omnimarket. A rebuild command that names a dev runtime member (a host key of config/dev_member_hosts.yaml) rebuilds the member's image from the dev build the agent stages, recreates the member from that image with no build and no pull, and reads the running image back. A command for any lane but dev, an undeclared member, or a member of another host is refused with a typed error before any build.
+input_model:
+  name: ModelDevMemberRedeployRequest
+  module: omnibase_infra.models.model_dev_member_redeploy_request
+  description: The member host key and the dev build ref.
+output_model:
+  name: ModelDevMemberRedeployResult
+  module: omnibase_infra.models.model_dev_member_redeploy_result
+  description: The member and the image digest it runs.
+settings:
+  members_table: config/dev_member_hosts.yaml
+  compose_file: docker/docker-compose.dev-projection-member.yml
+  compose_project: dev-projection-member
+  member_container: omninode-dev-projection-member-runtime
+  docker_timeout_seconds: 600
+  store_folder: /shared/env
+  store_timeout_seconds: 10
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: dev_member.redeploy
+      handler:
+        name: DevMemberRedeployEntry
+        module: omnibase_infra.nodes.node_dev_member_redeploy_effect.runtime_dev_member_redeploy
+      event_model:
+        name: ModelDevMemberRedeployRequest
+        module: omnibase_infra.models.model_dev_member_redeploy_request
+capabilities:
+  - name: dev_member.redeploy
+    description: Rebuild a named dev runtime member from the current dev build, recreate it with no build and no pull, and read the running image back; dev lane only.
+metadata:
+  ticket: OMN-27397
+  author: OmniNode Team
+  description: Host-local effect called from the deploy agent's member job.
