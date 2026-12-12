@@ -1,9 +1,9 @@
 schema_version: 1.0.0
 ticket_id: OMN-27318
-title: Lab stable step 1b, the deploy agent idle restore recreates the dev lane at the images it last ran
+title: Lab stable step 1b, the dev build join rule and the idle restore at the images it last ran
 summary: >-
-  The deploy agent idle restore no longer checks out or builds origin/dev. It starts the image ids the lane's own containers last ran, with no git pull, no build and no pull, and leaves the lane down with a warning when no last-run image is readable. The restore from the lab stable pin file, the idle converge on a running lane, the fence, the join rule and the ledger spool are not delivered here.
-delivers: [AC4]
+  The dev build join rule: a pure compute node refuses a dominated sequence vector and rebuilds at the join of concurrent ones. The deploy agent idle restore no longer checks out or builds origin/dev. It starts the image ids the lane's own containers last ran, with no git pull, no build and no pull, and leaves the lane down with a warning when no last-run image is readable. The restore from the lab stable pin file, the idle converge on a running lane, the fence, the join rule and the ledger spool are not delivered here.
+delivers: [AC1]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -13,6 +13,11 @@ requirements:
     acceptance:
       - id: AC4
         statement: "AC4: the deploy agent idle restore and every other non-promotion path recreate the dev lane only at the pinned digests and never build origin/dev -- falsifier: a pytest case where idle restore runs with origin/dev ahead of the pin builds or starts a digest that is not the pin"
+  - id: req-omn27318-build-join
+    statement: Builds at A2 B1 and A1 B2 end with a build at A2 B2 and a dominated vector is refused.
+    acceptance:
+      - id: AC1
+        statement: "AC1: builds at A2 B1 and A1 B2 end with a build at A2 B2, and a dominated sequence vector is refused -- falsifier: the pytest join fixture ends on either input build or deploys the dominated one"
 evidence_requirements:
   - kind: tests
     description: The idle restore with the clone ahead of the running build.
@@ -22,6 +27,14 @@ emergency_bypass:
   justification: ""
   follow_up_ticket_id: ""
 dod_evidence:
+  - id: dod-omn27318-build-join-rule
+    description: The join handler ends concurrent vectors A2 B1 and A1 B2 at A2 B2 in both orders, refuses a dominated or equal vector, and deploys a strictly ahead vector as is.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_build_join_omn27318.py -q --no-cov -p no:randomly
+        cwd: .
   - id: dod-omn27318-idle-restore-last-ran
     description: An idle restore whose clone is ahead of the running build starts exactly the last-run image ids, runs no git pull, rebuild or compose generation, and starts nothing when no last-run image is readable.
     source: manual
