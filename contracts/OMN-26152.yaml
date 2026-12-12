@@ -2,6 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-26152
 title: 'the dispatch engine writes no INFO line and builds no log context for a successful dispatch'
 summary: 'On the dev runtime booted 2026-11-24T06:15:25Z, the log read 404,208 lines in 3,098 s and the engine''s own "Dispatch started" and "Dispatch completed successfully" were 319,692 of them (79.1% of the lines, 39,297,357 of 72,275,128 bytes) at 52.0 dispatches per second; each dispatch also validated a pydantic ModelDispatchLogContext five times (start, routing, executing, executed, completed) before any line was filtered. The success pair now logs at DEBUG and the five contexts are built only when DEBUG is enabled; a failed dispatch still logs at ERROR. This is the infra-owned share of the CPU of OMN-26152 only: the criteria on the ticket itself (AC1 to AC5, a py-spy or runtime-metrics profile, the biggest holder fixed, the dev-window install, before and after gap counts) stay open and are not claimed by this contract.'
+delivers: [AC26152006]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -22,6 +23,11 @@ requirements:
     acceptance:
       - id: AC26152005
         statement: 'AC26152005: a test built from the recorded 30 minute dev log sample (fixtures/omn26152/dev_runtime_log_sample_20261126T0607Z.json, 9,894 of 36,161 lines) finds no applier "Published output event" or "Delegated" line and no executor "Intent executed" line at INFO, and finds them at DEBUG -- falsifier: uv run pytest tests/unit/runtime/test_result_applier_log_volume_omn26152.py -q -n 0 --no-cov -p no:cacheprovider passes at the unfixed base or fails at the fixed head'
+  - id: req-omn26152-run-step-topic-cache
+    statement: A delegation dispatch re-reads no installed contract file for its run-step topic once that contract version has been read.
+    acceptance:
+      - id: AC26152006
+        statement: 'AC26152006: a test built from the recorded GIL profile of the saturated dev runtime (tests/fixtures/omn26152/runtime_gil_profile_20261211T1840Z.json, _run_step_topic at 11.3% of 1,453 samples) reads 900 contracts once on the first pass and none on the second -- falsifier: uv run pytest tests/unit/runtime/test_run_step_topic_cache_omn26152.py -q -n 0 --no-cov -p no:cacheprovider passes at the unfixed base or fails at the fixed head'
 evidence_requirements:
   - kind: tests
     description: The OMN-26152 log volume test and the existing dispatch engine tests pass at the pushed head.
@@ -102,4 +108,22 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/integration/runtime/test_result_applier_log_volume_integration_omn26152.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26152-ac26152006
+    description: 'AC26152006: a second pass over 900 contracts re-parses none; the test file is absent at the merge base so the check fails there (must-fail control).'
+    source: manual
+    binds_ac:
+      - AC26152006
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/test_run_step_topic_cache_omn26152.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26152-integration-proof-run-step-topic
+    description: 'AC26152006: the real handler reads this repository''s real node contracts for the run-step topic and a second dispatch parses none; the test file is absent at the merge base so the check fails there (must-fail control).'
+    source: manual
+    binds_ac:
+      - AC26152006
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_run_step_topic_cache_integration_omn26152.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
