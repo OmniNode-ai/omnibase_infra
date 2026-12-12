@@ -24,10 +24,10 @@ dod_evidence:
     source: manual
     checks:
       - check_type: file_exists
-        check_value: docker/migrations/forward/nodes/node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql
+        check_value: omnibase_infra/docker/migrations/forward/nodes/node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql
         cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: file_exists
-        check_value: docker/migrations/forward/nodes/node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql
+        check_value: omnibase_infra/docker/migrations/forward/nodes/node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql
         cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: command
         check_value: python3 scripts/validation/validate_application_migration_manifest.py
