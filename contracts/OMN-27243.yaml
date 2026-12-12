@@ -1,0 +1,35 @@
+schema_version: 1.0.0
+ticket_id: OMN-27243
+title: "Lab stable step 7: the registry lane table and the two older lab plans name integration and lab stable"
+summary: >-
+  Task T7 of the lab integration and lab stable rings plan. The lane table generator now names the dev lane lab stable (no merge rebuilds it; until T1b moves it, dev is only for integration proofs) and the stability-test lane the lab integration ring. This pull request delivers AC1 only; AC2 (the pointers in the two older plans) is delivered by a knowledge base pull request.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn27243-lane-table
+    statement: The generated lane table names the dev lane lab stable and the stability-test lane integration.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the generated lane table names the dev lane lab stable (\"no merge rebuilds it\") and the stability-test lane integration -- falsifier: uv run pytest on the lane block generator test fails on the old boundary text"
+evidence_requirements:
+  - kind: tests
+    description: The lane block generator tests pass at the pushed head and the two new boundary tests fail against the base commit's generator.
+    command: env -u PYTHONPATH uv run --frozen pytest tests/unit/scripts/test_generate_claude_lane_block.py -q --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27243-ac1
+    description: >-
+      The generator's boundary map names the dev lane lab stable ("no merge rebuilds it", dev only for integration proofs until T1b) and the stability-test lane the lab integration ring; the two new boundary tests fail against the base commit's generator (2 failed) and pass at this head.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: env -u PYTHONPATH uv run --frozen pytest tests/unit/scripts/test_generate_claude_lane_block.py -q --no-cov -p no:cacheprovider
+        cwd: .

@@ -266,3 +266,26 @@ def test_dev_lane_boundary_names_the_protected_delegation_lane() -> None:
     assert "OMN-20594" in boundary
     # The boundary text is rendered into the table row, so a pipe would split it.
     assert "|" not in boundary
+
+
+# ---------------------------------------------------------------------------
+# OMN-27243 -- the lane table names the lab rings (integration and lab stable)
+# ---------------------------------------------------------------------------
+
+
+def test_dev_lane_boundary_names_lab_stable_and_no_merge_rebuild() -> None:
+    """The dev lane is lab stable: no merge rebuilds it, and dev is integration-proof only until T1b."""
+    boundary = MOD._LANE_BOUNDARY["dev"]
+    assert "lab stable" in boundary
+    assert "no merge rebuilds it" in boundary
+    assert "integration proofs" in boundary
+    assert "T1b" in boundary
+    assert "|" not in boundary
+    # The existing protected-delegation-lane statement stays.
+    assert "protected delegation lane" in boundary
+
+
+def test_stability_test_lane_boundary_names_the_integration_ring() -> None:
+    boundary = MOD._LANE_BOUNDARY["stability-test"]
+    assert "lab integration" in boundary
+    assert "|" not in boundary

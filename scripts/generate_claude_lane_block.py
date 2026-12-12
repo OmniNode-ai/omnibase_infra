@@ -158,11 +158,11 @@ _LANE_BOUNDARY: dict[str, str] = {
     # manifest's dev entry names every guard. The row says so where a lane
     # reads before it touches the lane.
     "dev": (
-        "fully mutable test platform; protected delegation lane (OMN-20594): "
-        "the chain canary grades it and a red alerts the operator, so a change "
-        "that breaks delegation here is a defect"
+        "lab stable ring: no merge rebuilds it; dev is only for integration proofs until T1b; "
+        "protected delegation lane (OMN-20594): the chain canary grades it and a red alerts "
+        "the operator, so a change that breaks delegation here is a defect"
     ),
-    "stability-test": "preferred proof lane for synthetic integration evidence",
+    "stability-test": "lab integration ring: preferred proof lane for synthetic integration evidence",
     "lakshman": (
         "collaborator lane — owned by Lakshman; mutable by him; NOT a proof "
         "lane; never sourced for stability/prod grants"
