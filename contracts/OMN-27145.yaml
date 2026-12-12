@@ -31,3 +31,12 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC1
+  - id: dod-omn27145-applied-0002-immutable
+    description: The applied canary migration 0002 hashes to the checksum the dev ledger recorded, and the type-aware policy is carried by the forward migration 0006.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_applied_migration_immutable_omn27145.py -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC1

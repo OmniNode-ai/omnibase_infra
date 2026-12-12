@@ -132,6 +132,7 @@ migrations:
   forward/nodes/node_canary_score_reducer/0003_capability_scores_tenant_id_to_uuid.sql: forward-only # DROP; ALTER TABLE ALTER COLUMN
   forward/nodes/node_canary_score_reducer/0004_capability_scores_policy_atomic_restatement.sql: forward-only # DROP
   forward/nodes/node_canary_score_reducer/0005_capability_scores_policy_type_aware_restatement.sql: forward-only # DROP POLICY; CREATE POLICY
+  forward/nodes/node_canary_score_reducer/0006_capability_scores_policy_type_aware_forward.sql: forward-only # DROP POLICY; CREATE POLICY
   forward/nodes/node_canary_score_reducer/0004_grant_tenant_projection_writer_capability_scores_sequence.sql: expand-only
   forward/nodes/node_contract_registry/0000_create_contract_registry.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CONTRACT_REGISTRY_PKEY; ALTER TABLE ADD CONSTRAINT CONTRACT_REGISTRY_NODE_
   forward/nodes/node_contract_registry/0001_grant_omninode_runtime_contract_registry.sql: expand-only

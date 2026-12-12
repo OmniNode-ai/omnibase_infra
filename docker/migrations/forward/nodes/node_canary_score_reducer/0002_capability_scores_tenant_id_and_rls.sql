@@ -198,39 +198,11 @@ GRANT USAGE ON SCHEMA public TO app_dashboard;
 ALTER TABLE public.capability_scores ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.capability_scores FORCE ROW LEVEL SECURITY;
 
--- OMN-27064: type-correct on re-application. Migration 0003 converts tenant_id
--- to UUID; a migrate that applies this file again afterwards would compare a
--- UUID column to the TEXT GUC and fail with `operator does not exist: uuid =
--- text`. The policy is therefore built for whichever type the column holds now,
--- and the drop and the create share one DO block so no commit leaves the
--- relation FORCE-RLS with no policy (OMN-17298).
-DO $$
-DECLARE
-    v_type TEXT;
-BEGIN
-    SELECT atttypid::regtype::text INTO v_type
-    FROM pg_attribute
-    WHERE attrelid = 'public.capability_scores'::regclass
-      AND attname = 'tenant_id'
-      AND NOT attisdropped;
-
-    DROP POLICY IF EXISTS tenant_isolation ON public.capability_scores;
-    IF v_type = 'uuid' THEN
-        CREATE POLICY tenant_isolation ON public.capability_scores
-          FOR ALL
-          USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
-          WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
-    ELSIF v_type = 'text' THEN
-        CREATE POLICY tenant_isolation ON public.capability_scores
-          FOR ALL
-          USING (tenant_id = current_setting('app.tenant_id', true))
-          WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
-    ELSE
-        RAISE EXCEPTION
-            'OMN-27064: public.capability_scores.tenant_id has unexpected type %, '
-            'expected text or uuid -- operator schema ruling required', v_type;
-    END IF;
-END$$;
+DROP POLICY IF EXISTS tenant_isolation ON public.capability_scores;
+CREATE POLICY tenant_isolation ON public.capability_scores
+  FOR ALL
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
 
 -- Read grant for the live dashboard reader. RLS still filters every
 -- row this role can see -- the grant is what makes the RLS-scoped read path
