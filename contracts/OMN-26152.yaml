@@ -118,3 +118,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/runtime/test_run_step_topic_cache_omn26152.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn26152-integration-proof-run-step-topic
+    description: 'AC26152006: the real handler reads this repository''s real node contracts for the run-step topic and a second dispatch parses none; the test file is absent at the merge base so the check fails there (must-fail control).'
+    source: manual
+    binds_ac:
+      - AC26152006
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/runtime/test_run_step_topic_cache_integration_omn26152.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
