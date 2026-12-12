@@ -1828,6 +1828,7 @@ async def bootstrap() -> int:
     runtime_health_monitor = None  # ServiceRuntimeHealthMonitor | None
     correlation_id = generate_correlation_id()
     bootstrap_start_time = ModelBootClock.note_kernel_start()
+    ModelBootClock.defer_full_gc()
 
     try:
         # 1. Determine contracts directory
@@ -3719,9 +3720,8 @@ async def bootstrap() -> int:
 
                 # 2. Collect topics already claimed by explicit plugins
                 #    by inspecting registered routes on the dispatch engine
-                claimed_topic_patterns = set()
-                for route in dispatch_engine._routes.values():
-                    claimed_topic_patterns.add(route.topic_pattern)
+                routes = dispatch_engine._routes.values()
+                claimed_topic_patterns = {route.topic_pattern for route in routes}
 
                 # 3. Run lifecycle hooks (on_start + validate_handshake)
                 lifecycle_executor = LifecycleHookExecutor()
