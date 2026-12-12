@@ -85,9 +85,8 @@ from omnibase_infra.protocols.protocol_node_introspection import (
 from omnibase_infra.topics import SUFFIX_NODE_INTROSPECTION, SUFFIX_RUNTIME_ERROR
 
 if TYPE_CHECKING:
-    from omnibase_core.event_bus.event_bus_inmemory import EventBusInmemory
-    from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
     from omnibase_infra.mixins.mixin_node_introspection import MixinNodeIntrospection
+    from omnibase_infra.protocols.protocol_startable_bus import ProtocolStartableBus
 
 logger = logging.getLogger(__name__)
 
@@ -584,7 +583,7 @@ class HandlerRuntimeIntrospectionStartup:
 
     async def boot(
         self,
-        event_bus: EventBusInmemory | EventBusKafka,
+        event_bus: ProtocolStartableBus,
         service: ProtocolNodeIntrospection | None,
     ) -> int:
         """Start the bus, then resolve its producer metadata for the runtime's topics.
