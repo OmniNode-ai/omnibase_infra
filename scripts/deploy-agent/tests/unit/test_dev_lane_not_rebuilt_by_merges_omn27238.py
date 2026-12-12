@@ -100,3 +100,33 @@ def test_the_overdue_merge_check_still_runs_on_a_lane_that_is_not_pinned(
     reading.check_overdue_dev_merges(force=True)
 
     assert read == ["settings"]
+
+
+def test_a_failed_dev_job_does_not_rebuild_a_pinned_dev_lane_at_a_newer_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .test_post_failure_converge_omn26429 import _agent as _failed_job_agent
+    from .test_post_failure_converge_omn26429 import _post_failure_jobs, _tick
+
+    agent = _failed_job_agent(tmp_path, monkeypatch)
+    agent._allowed_lanes = frozenset(
+        {EnumRuntimeLane.DEV, EnumRuntimeLane.STABILITY_TEST}
+    )
+
+    _tick(agent)
+
+    assert _post_failure_jobs(tmp_path) == []
+
+
+def test_a_failed_dev_job_still_rebuilds_a_lane_that_is_not_pinned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .test_post_failure_converge_omn26429 import _agent as _failed_job_agent
+    from .test_post_failure_converge_omn26429 import _post_failure_jobs, _tick
+
+    agent = _failed_job_agent(tmp_path, monkeypatch)
+    agent._allowed_lanes = frozenset({EnumRuntimeLane.DEV})
+
+    _tick(agent)
+
+    assert len(_post_failure_jobs(tmp_path)) == 1
