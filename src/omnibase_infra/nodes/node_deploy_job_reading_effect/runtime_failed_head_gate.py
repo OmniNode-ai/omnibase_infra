@@ -63,6 +63,7 @@ from omnibase_infra.enums.enum_failed_head_verdict_class import (
 from omnibase_infra.models.model_failed_head_refusal import ModelFailedHeadRefusal
 from omnibase_infra.models.model_job_record import ModelJobRecord
 from omnibase_infra.nodes.node_deploy_job_reading_effect.runtime_post_failure_converge import (
+    DEV_LANE,
     dev_lane_is_pinned,
     failed_dev_job,
     latest_terminal_dev_job,
@@ -177,16 +178,32 @@ class FailedHeadGate:
         self._record = record
         self._logged: set[str] = set()
 
+    def follow(self, cmd: ProtocolCommand) -> ProtocolCommand:
+        """The build a dev merge asks for: on a pinned dev lane, the integration lane's (OMN-27238).
+
+        The dev lane of an agent that holds the integration lane runs only a promoted
+        build, so the converge a newer dev head asks for rebuilds the integration lane.
+        """
+        if cmd.requested_by not in FOLLOW_REQUESTERS or not dev_lane_is_pinned(
+            self._host._allowed_lanes
+        ):
+            return cmd
+        from deploy_agent.events import EnumRuntimeLane  # the agent's own lane enum
+
+        return cmd.model_copy(update={"runtime_lane": EnumRuntimeLane.STABILITY_TEST})
+
     def refuses(self, cmd: ProtocolCommand) -> bool:
         """Whether the build ``cmd`` is refused; writes the head's one ledger row."""
         if cmd.requested_by not in GATED_REQUESTERS:
             return False
         host = self._host
-        if cmd.requested_by in FOLLOW_REQUESTERS and dev_lane_is_pinned(
-            host._allowed_lanes
+        if (
+            cmd.requested_by in FOLLOW_REQUESTERS
+            and dev_lane_is_pinned(host._allowed_lanes)
+            and cmd.model_dump(mode="json")["runtime_lane"] == DEV_LANE
         ):
             return (
-                True  # OMN-27238: the dev lane is pinned; a dev merge is never followed
+                True  # OMN-27238: the dev lane is pinned; a dev merge never rebuilds it
             )
         head = host._idle_read_head_ref(INFRA_REPOSITORY)
         if head is None:
