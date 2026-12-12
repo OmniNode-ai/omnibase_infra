@@ -63,6 +63,7 @@ from omnibase_infra.enums.enum_failed_head_verdict_class import (
 from omnibase_infra.models.model_failed_head_refusal import ModelFailedHeadRefusal
 from omnibase_infra.models.model_job_record import ModelJobRecord
 from omnibase_infra.nodes.node_deploy_job_reading_effect.runtime_post_failure_converge import (
+    dev_lane_is_pinned,
     failed_dev_job,
     latest_terminal_dev_job,
     same_revision,
@@ -85,6 +86,10 @@ OVERDUE_REQUESTER: Final = "agent/overdue-dev-merge-build"
 
 #: Every requester this rule gates; a request a lane or the operator signed is none of them.
 GATED_REQUESTERS: Final = IDLE_REQUESTERS.union({OVERDUE_REQUESTER})
+
+#: The builds that follow a dev merge; the restore of a lane that is down follows none.
+FOLLOW_REQUESTERS: Final = GATED_REQUESTERS - {"agent/idle-restore"}
+
 
 #: The siblings whose staged tip is part of a head's identity.
 SIBLING_REPOSITORIES: Final = ("omnimarket",)
@@ -177,6 +182,12 @@ class FailedHeadGate:
         if cmd.requested_by not in GATED_REQUESTERS:
             return False
         host = self._host
+        if cmd.requested_by in FOLLOW_REQUESTERS and dev_lane_is_pinned(
+            host._allowed_lanes
+        ):
+            return (
+                True  # OMN-27238: the dev lane is pinned; a dev merge is never followed
+            )
         head = host._idle_read_head_ref(INFRA_REPOSITORY)
         if head is None:
             return False

@@ -192,6 +192,7 @@ def test_signed_request_bypasses_failed_head(world: _World) -> None:
     world.seed()
     host = SimpleNamespace(
         job_store=SimpleNamespace(state_dir=Path(world.execution.STATE_DIR)),
+        _allowed_lanes=frozenset({"dev"}),
         _idle_read_head_ref=lambda repository: (
             world.head if repository == "omnibase_infra" else world.market_shas[-1]
         ),
