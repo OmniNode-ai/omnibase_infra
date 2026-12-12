@@ -1,0 +1,33 @@
+schema_version: 1.0.0
+ticket_id: OMN-27016
+title: Delegation routing migration 0008 restates 0004's provider column and constraint, and 0004 keeps its recorded bytes
+summary: >-
+  Cloud dev's migrate job stopped at node_delegation_routing_reducer 0004 because the provider column already existed with no ledger row, so 0005 to 0007 never ran. The record drifted, not the migration: 0004 keeps the bytes staging and prod recorded, dev's missing 0004 row is added by hand, and 0008 brings every database to one provider column and one provider check constraint. The ticket's AC1 to AC4 are not part of this change.
+delivers: [AC5]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27016-delegation-routing-0008
+    statement: node_delegation_routing_reducer 0004 keeps its recorded bytes, and 0008 leaves one provider column and one provider check constraint on every database.
+    acceptance:
+      - id: AC5
+        statement: 'AC5: delegation routing migration 0004 keeps the content_sha256 staging recorded, 0008 completes a table whose provider column was added outside the ledger, and the chain 0001 to 0008 followed by 0008 again leaves one provider column and one provider check constraint'
+evidence_requirements:
+  - kind: tests
+    description: The 0004 checksum and 0008 cases on a real Postgres through psql -v ON_ERROR_STOP=1 -f.
+    command: uv run --frozen pytest tests/integration/migrations/test_delegation_routing_0008_omn27016.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27016-delegation-routing-0008
+    description: 0004 keeps its recorded checksum, 0008 completes a drifted table, and a rerun of 0008 leaves one column and one constraint.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/migrations/test_delegation_routing_0008_omn27016.py -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC5
