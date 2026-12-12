@@ -3,7 +3,7 @@ ticket_id: OMN-26927
 title: "A refused Done write names its verdict file and verifier revision"
 summary: >-
   A refused Done write kept a 300-character reason, so no lane could read the runtime verifier's failing output or the revision of the tree it ran in. The Done-write guard now writes the whole verdict, each failing item's last 2000 characters and the verifier cwd revision to one file under the runtime state directory, and the reason names that file and the revision ahead of the failing check id, inside the unchanged 300-character cap.
-delivers: [AC1]
+delivers: [AC1, AC2, AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -13,6 +13,16 @@ requirements:
     acceptance:
       - id: AC1
         statement: 'AC1: a refused Done write names its verdict file and verifier revision -- falsifier: uv run pytest tests/unit/handlers -q -k done_write_receipt_guard'
+  - id: req-omn26927-proven-done-completes
+    statement: A proven ticket's Done write completes under the declared verifier budget.
+    acceptance:
+      - id: AC2
+        statement: 'AC2: after the fix, a proven ticket Done write is allowed under the declared verifier budget -- falsifier: a proven ticket Done write is refused with a verifier timeout'
+  - id: req-omn26927-failed-proof-refused
+    statement: A ticket whose proof fails is still refused.
+    acceptance:
+      - id: AC3
+        statement: 'AC3: a ticket with a failed proof item is refused and a verifier timeout is refused -- falsifier: a failed proof item or a timeout reads allowed'
 evidence_requirements:
   - kind: tests
     description: The refusal reason names the verdict file and the revision, and the file holds the whole message.
@@ -55,3 +65,19 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/models/operational_timeouts/test_done_write_verify_budget_omn26927.py tests/unit/models/operational_timeouts/test_model_operational_timeouts.py -q --no-cov -p no:cacheprovider -n 0
         cwd: .
+  - id: dod-omn26927-proven-done-allowed
+    description: A passing 31-check verdict is allowed and the guard hands the verifier the declared budget, above the retired 300 s.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_done_write_receipt_guard_proof_outcome_omn26927.py -k proven_ticket -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26927-failed-proof-refused
+    description: A verdict with one failed item is refused naming it, and a verifier that reached no output is refused.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_done_write_receipt_guard_proof_outcome_omn26927.py -k "failed_proof or timeout" -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
