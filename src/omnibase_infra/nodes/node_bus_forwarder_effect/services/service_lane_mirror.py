@@ -289,6 +289,54 @@ class NodeLaneMirror:
         self._destination_coordinates[lane] = OrderedDict()
 
     @staticmethod
+    def compose_block(
+        lane_mirror_object: Mapping[str, object],
+        *,
+        selected_sets: Sequence[str],
+        source_lane: str,
+        mirror_lanes: Sequence[str],
+        declared_lanes: Sequence[str],
+        topics: Sequence[str],
+    ) -> dict[str, object]:
+        """Build the resolved ``lane_mirror`` config from the contract block and a binding.
+
+        OMN-17427 (L16): the contract's ``tenant_topic_sets`` names the topic sets
+        that are published under the runtime tenant's physical topic instead of
+        byte for byte under the canonical name. A deployment that selects one of
+        those sets gets exactly that set's topics as ``tenant_topics``, so two
+        runtimes' forwarders writing one parent bus land on two topics.
+        """
+        topic_sets = lane_mirror_object.get("topic_sets")
+        tenant_sets = lane_mirror_object.get("tenant_topic_sets", [])
+        if not isinstance(topic_sets, Mapping):
+            raise ValueError("contract lane_mirror.topic_sets must be a mapping")
+        if not isinstance(tenant_sets, list) or not all(
+            isinstance(name, str) and name in topic_sets for name in tenant_sets
+        ):
+            raise ValueError(
+                "contract lane_mirror.tenant_topic_sets must name declared topic sets; "
+                f"declared topic sets: {list(topic_sets)!r}"
+            )
+        tenant_topics = [
+            topic
+            for name in selected_sets
+            if name in tenant_sets
+            for topic in topic_sets[name]
+        ]
+        return {
+            **{
+                str(key): value
+                for key, value in lane_mirror_object.items()
+                if key not in {"declared_lanes", "topic_sets", "tenant_topic_sets"}
+            },
+            "source_lane": source_lane,
+            "mirror_lanes": list(mirror_lanes),
+            "declared_lanes": list(declared_lanes),
+            "topics": list(topics),
+            "tenant_topics": tenant_topics,
+        }
+
+    @staticmethod
     def open_source(
         config: ModelGatewayForwarderRuntimeConfig,
         transports: Mapping[str, KafkaTransport],
