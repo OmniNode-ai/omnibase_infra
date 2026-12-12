@@ -1,0 +1,12 @@
+{
+  "source": "py-spy record --gil --rate 50 --duration 60 against the omninode-runtime python process on the shared dev runtime, 2026-12-11T18:40Z",
+  "gil_samples": 1453,
+  "holders": [
+    {"holder": "omnimarket work-ledger query reader (row copy and construct)", "samples": 849, "percent": 58.4},
+    {"holder": "omnibase_infra.handlers.handler_delegation_dispatch_terminal._run_step_topic (contract yaml re-parse on a worker thread)", "samples": 164, "percent": 11.3},
+    {"holder": "omnibase_infra.runtime.service_kernel main", "samples": 89, "percent": 6.1}
+  ],
+  "log_gaps_of_4s_or_more_in_first_22_minutes_after_boot": 15,
+  "log_gap_command": "awk '/^20[0-9-]+ [0-9:]+ /{split($2,t,\":\");s=t[1]*3600+t[2]*60+t[3]; if(p&&s-p>=4)n++; p=s} END{print n+0}' <(docker logs --since 1h omninode-runtime 2>&1)",
+  "max_loop_gap_ms_published": [30537.2, 11017.2, 5308.0]
+}

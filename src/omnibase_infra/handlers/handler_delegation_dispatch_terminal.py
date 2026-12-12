@@ -444,12 +444,20 @@ def _record_bus_run(
     )
 
 
-@functools.lru_cache(maxsize=256)
+_RUN_STEP_CACHE_ENTRIES = 8192
+"""Entries the per-contract read keeps; the dev runtime installs about 800 contracts."""
+
+
+@functools.lru_cache(maxsize=_RUN_STEP_CACHE_ENTRIES)
 def _declared_run_step_event(path: str, mtime_ns: int, size: int) -> str | None:
     """A contract file's ``runtime_dispatch.run_step_event``, read once per version.
 
     ``mtime_ns`` and ``size`` are the cache key's version stamp: a rewritten
-    contract is read again, an unchanged one never is.
+    contract is read again, an unchanged one never is. The cache holds more
+    entries than the installed packages have contracts: a smaller one is
+    evicted by every full pass over the contracts, so each dispatch re-parsed
+    them all and held the runtime's GIL (11.3% of the profiled samples,
+    OMN-26152).
     """
     try:
         document = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
