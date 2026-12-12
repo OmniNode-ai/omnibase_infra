@@ -43,6 +43,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_post_failure_converge_omn26429.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27233-self-heal-readiness-not-liveness
+    description: A dependency that is not ready inside its declared window fails the job but never recreates a living runtime; a dead runtime is still restored; every heal action writes one receipt naming what failed, what it did and the reading after.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py tests/integration/test_dev_boot_guard_ledger_proof_retry_omn25942.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn27233-deploy-probe-live-converge
     description: >-
       Post-deploy read: on the rebuilt dev runtime container the installed dev boot guard handler carries the exit code and receipt refusal log. It reads the live container, which carries this change only after the deploy agent has rebuilt it, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion, because the test-level checks above bind AC1 and AC2.
