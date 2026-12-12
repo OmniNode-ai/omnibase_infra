@@ -13,6 +13,13 @@ Content-Length, 413 over the cap, counting streamed bytes), authentication
 (anonymous, tenant identity, bearer token, HMAC over the raw body), request
 model validation (400), the handler, the result.
 
+A route a contract-declared ``http_mount`` covers is left to that mount
+(OMN-24293): the mount middleware runs first, so the request never reaches
+this table, and a node that serves its routes through its own mount lists them
+in ``http_routes`` as the mount's route table, with the auth and the
+constructor arguments that mount supplies. Only routes no mount covers are
+bound here.
+
 Secrets resolve on first use, never at build time: an unset secret answers
 503, never an open route. Handlers that own a pool or a publisher expose
 ``startup`` / ``shutdown`` (``ProtocolHttpIngressLifespan``); a startup that
@@ -46,6 +53,7 @@ from omnibase_infra.models.http_ingress.model_http_ingress_request import (
 from omnibase_infra.models.http_ingress.model_http_ingress_route import (
     ModelHttpIngressRoute,
 )
+from omnibase_infra.models.model_http_mount import ModelHttpMount
 from omnibase_infra.protocols.protocol_http_ingress_identity import (
     ProtocolHttpIngressIdentity,
 )
@@ -80,12 +88,16 @@ def _fail(reason: str) -> RuntimeHostError:
 
 def routes_from_contract(
     data: Mapping[str, object],
+    *,
+    mounted: Callable[[str], bool] | None = None,
 ) -> tuple[ModelHttpIngressRoute, ...]:
     """The routes of one contract's ``http_route`` and ``http_routes`` blocks.
 
     A route without its own ``handler`` takes the contract's ``handler`` block.
     A route the one model refuses is logged and left out: a contract this
-    ingress cannot serve never stops the runtime booting.
+    ingress cannot serve never stops the runtime booting. A route whose path
+    ``mounted`` answers True for is served by that mount and is left out
+    before it is read.
     """
     blocks: list[object] = []
     single = data.get("http_route")
@@ -99,6 +111,10 @@ def routes_from_contract(
     contract_handler = data.get("handler")
     found: list[ModelHttpIngressRoute] = []
     for block in blocks:
+        where = block.get("path") if isinstance(block, dict) else None
+        if mounted is not None and isinstance(where, str) and mounted(where):
+            logger.debug("http ingress: %s is served by its http_mount", where)
+            continue
         if (
             isinstance(block, dict)
             and "handler" not in block
@@ -108,7 +124,6 @@ def routes_from_contract(
         try:
             found.append(ModelHttpIngressRoute.model_validate(block))
         except ValidationError as exc:
-            where = block.get("path") if isinstance(block, dict) else None
             logger.warning(
                 "http ingress: skipping route %s: %s",
                 where,
@@ -186,8 +201,23 @@ class HttpIngress:
     @staticmethod
     def declared(
         contracts: Iterable[ModelDiscoveredContract],
+        *,
+        mounts: Iterable[tuple[Path, ModelHttpMount]] = (),
     ) -> tuple[ModelHttpIngressRoute, ...]:
-        """Every route the given contracts declare; unreadable ones are skipped."""
+        """Every route the given contracts declare that no mount serves.
+
+        Args:
+            contracts: The loaded contracts.
+            mounts: Each declared ``http_mount`` with the contract that declares
+                it. A route under a mount's ``path_prefix`` is that mount's, and
+                every route of a contract whose mount prefix resolves later is
+                its own mount's.
+
+        Unreadable contracts are skipped.
+        """
+        mounts = tuple(mounts)
+        prefixed = tuple(m for _, m in mounts if m.path_prefix is not None)
+        deferred = {p for p, m in mounts if m.path_prefix is None}
         routes: list[ModelHttpIngressRoute] = []
         for contract in contracts:
             path: Path = contract.contract_path
@@ -200,7 +230,12 @@ class HttpIngress:
                 logger.warning("http ingress: skipping %s, unreadable: %s", path, exc)
                 continue
             if isinstance(data, dict):
-                routes.extend(routes_from_contract(data))
+                own = path in deferred
+
+                def mounted(route_path: str, own: bool = own) -> bool:
+                    return own or any(m.covers(route_path) for m in prefixed)
+
+                routes.extend(routes_from_contract(data, mounted=mounted))
         return tuple(routes)
 
     def build(self, routes: Iterable[ModelHttpIngressRoute]) -> bool:
