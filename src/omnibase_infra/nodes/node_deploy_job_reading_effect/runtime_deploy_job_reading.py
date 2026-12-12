@@ -1231,10 +1231,10 @@ def _request_overdue_builds(
 
 def _dev_lane_pinned() -> bool:
     """Whether the agent's declared fence pins the dev lane (OMN-27238); an undeclared fence pins nothing."""
-    *_, gate = (_load(relative) for relative in _FAILED_HEAD_MODULES)
+    *_, rule = (_load(relative) for relative in _POST_FAILURE_MODULES)
     try:
         policy = importlib.import_module("deploy_agent.lane_policy")
-        return bool(gate.dev_lane_is_pinned(policy.load_allowed_lanes_from_env()))
+        return bool(rule.dev_lane_is_pinned(policy.load_allowed_lanes_from_env()))
     except RuntimeError:
         return (
             False  # the agent refuses to start with no fence, so this is a bare caller

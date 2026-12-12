@@ -52,7 +52,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Final
@@ -63,6 +63,7 @@ from omnibase_infra.enums.enum_failed_head_verdict_class import (
 from omnibase_infra.models.model_failed_head_refusal import ModelFailedHeadRefusal
 from omnibase_infra.models.model_job_record import ModelJobRecord
 from omnibase_infra.nodes.node_deploy_job_reading_effect.runtime_post_failure_converge import (
+    dev_lane_is_pinned,
     failed_dev_job,
     latest_terminal_dev_job,
     same_revision,
@@ -88,20 +89,6 @@ GATED_REQUESTERS: Final = IDLE_REQUESTERS.union({OVERDUE_REQUESTER})
 
 #: The builds that follow a dev merge; the restore of a lane that is down follows none.
 FOLLOW_REQUESTERS: Final = GATED_REQUESTERS - {"agent/idle-restore"}
-
-
-def dev_lane_is_pinned(allowed_lanes: Collection[str]) -> bool:
-    """Whether no merge rebuilds the dev lane of an agent holding ``allowed_lanes`` (OMN-27238).
-
-    A lab dev agent that holds the integration lane, on a fence naming no prod lane, has the
-    merges of dev rebuild that lane; the dev lane itself is pinned.
-    """
-    from deploy_agent.events import EnumRuntimeLane  # the agent's own lane enum
-
-    return (
-        EnumRuntimeLane.STABILITY_TEST in allowed_lanes
-        and EnumRuntimeLane.PROD not in allowed_lanes
-    )
 
 
 #: The siblings whose staged tip is part of a head's identity.
