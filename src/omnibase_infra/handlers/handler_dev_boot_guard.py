@@ -181,6 +181,16 @@ class DevOnexApiStepFailedError(DevBootFailedError):
         self.service = service
 
 
+class DevLedgerProofFailedError(DevBootFailedError):
+    """The post-roll work ledger proof or its readiness wait failed (OMN-27233).
+
+    The runtime is already serving when the proof runs, so the failure fails the job
+    and is reported, but the guard never recreates or rolls back that container:
+    recreating it dropped the ledger reader's consumer group member again and made
+    every push guard refuse for minutes.
+    """
+
+
 class DevProductCloneUnreadableError(DevBootFailedError):
     """A product clone the runtime declares at /app/<repo> is empty, unreadable or unpinned.
 
@@ -354,6 +364,75 @@ def _without_agent_broker_declaration(
     ]
 
 
+def _sleep(seconds: float) -> None:
+    """Sleep between readiness polls; a seam so a test drives the loop without waiting."""
+    time.sleep(seconds)
+
+
+def _group_has_member(stdout: str) -> bool:
+    try:
+        described = json.loads(stdout)
+    except ValueError:
+        return False
+    if not isinstance(described, dict):
+        return False
+    members = described.get("members")
+    if isinstance(members, list):
+        return bool(members)
+    return isinstance(members, int) and not isinstance(members, bool) and members > 0
+
+
+def _await_proof_readiness(execution: ModuleType, declared: object) -> None:
+    """Wait until the runtime answers and the reader group has a member (OMN-27233).
+
+    Polls the declared probes every ``interval_s`` for at most ``timeout_s`` seconds
+    (counted in polls, so the bound holds without a clock). No proof attempt is counted
+    before this returns; a runtime still cold at the end fails the proof.
+    """
+    if not isinstance(declared, dict):
+        raise DevLedgerProofFailedError(
+            "work ledger readiness declaration is malformed"
+        )
+    runtime_argv = declared.get("runtime_argv")
+    group_argv = declared.get("reader_group_argv")
+    timeout_s = declared.get("timeout_s")
+    interval_s = declared.get("interval_s")
+    if not (
+        all(
+            isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv)
+            for argv in (runtime_argv, group_argv)
+        )
+        and all(
+            isinstance(n, int) and not isinstance(n, bool) and n > 0
+            for n in (timeout_s, interval_s)
+        )
+    ):
+        raise DevLedgerProofFailedError(
+            "work ledger readiness declaration is malformed"
+        )
+    assert isinstance(runtime_argv, list) and isinstance(group_argv, list)
+    assert isinstance(timeout_s, int) and isinstance(interval_s, int)
+    polls = max(1, timeout_s // interval_s)
+    waiting_on = "runtime readiness endpoint"
+    for poll in range(polls):
+        try:
+            runtime = execution._run(runtime_argv, timeout=interval_s + 5)
+            if runtime.returncode != 0:
+                waiting_on = "runtime readiness endpoint"
+            else:
+                group = execution._run(group_argv, timeout=interval_s + 5)
+                if group.returncode == 0 and _group_has_member(group.stdout):
+                    return
+                waiting_on = "ledger reader group member"
+        except (OSError, execution.subprocess.TimeoutExpired):
+            waiting_on = "runtime readiness endpoint"
+        if poll + 1 < polls:
+            _sleep(interval_s)
+    raise DevLedgerProofFailedError(
+        f"work ledger: not ready within {timeout_s}s (waiting on {waiting_on})"
+    )
+
+
 def _prove_work_ledger_answers(execution: ModuleType) -> float:
     """After a dev runtime recreate verified, prove one ledger read answers (OMN-25942).
 
@@ -366,7 +445,9 @@ def _prove_work_ledger_answers(execution: ModuleType) -> float:
     ``protect`` turns a failure into the previous image's restore.
     """
     contract = Path(execution.REPO_DIR) / WORK_LEDGER_CONTRACT
-    declared = yaml.safe_load(contract.read_text(encoding="utf-8"))["post_roll_proof"]
+    contract_data = yaml.safe_load(contract.read_text(encoding="utf-8"))
+    declared = contract_data["post_roll_proof"]
+    _await_proof_readiness(execution, contract_data.get("post_roll_readiness"))
     argv, bound, attempts = (
         declared["argv"],
         declared["timeout_s"],
@@ -381,7 +462,7 @@ def _prove_work_ledger_answers(execution: ModuleType) -> float:
         and isinstance(attempts, int)
         and attempts > 0
     ):
-        raise DevBootFailedError("work ledger proof declaration is malformed")
+        raise DevLedgerProofFailedError("work ledger proof declaration is malformed")
     command = [
         f"{execution.REPO_DIR}/{ONEX_ENTRY}",
         *argv,
@@ -404,16 +485,16 @@ def _prove_work_ledger_answers(execution: ModuleType) -> float:
                 bound,
             )
             if attempt == attempts:
-                raise DevBootFailedError(
+                raise DevLedgerProofFailedError(
                     f"work ledger: no answer within {bound}s on each of {attempts} attempts"
                 ) from exc
         except OSError as exc:
-            raise DevBootFailedError(
+            raise DevLedgerProofFailedError(
                 f"work ledger: {argv[0]} could not start: {_safe(str(exc))}"
             ) from exc
     answered_s = time.monotonic() - started
     if done.returncode != 0:
-        raise DevBootFailedError(
+        raise DevLedgerProofFailedError(
             f"work ledger: {argv[0]} exited {done.returncode}: "
             f"{_safe((done.stderr or done.stdout)[-PROOF_FAILURE_READ_CHARS:])[-PROOF_FAILURE_TAIL_CHARS:]}"
         )
@@ -422,7 +503,9 @@ def _prove_work_ledger_answers(execution: ModuleType) -> float:
     except ValueError:
         answer = None
     if not isinstance(answer, dict):
-        raise DevBootFailedError("work ledger: the answer is not one JSON object")
+        raise DevLedgerProofFailedError(
+            "work ledger: the answer is not one JSON object"
+        )
     logger.info(
         "work ledger proof answered in %.1fs on attempt %d of %d",
         answered_s,
@@ -1885,7 +1968,11 @@ class HandlerDevBootGuard:
                     left_running = kept_revision is None and isinstance(
                         exc, (DevOnexApiStepFailedError, DevProductCloneUnreadableError)
                     )
-                if kept_revision is not None:
+                if isinstance(exc, DevLedgerProofFailedError):
+                    # OMN-27233: the runtime is already serving; a recreate drops
+                    # the ledger reader's group member again. Report, never restore.
+                    incident["runtime_left_running"] = True
+                elif kept_revision is not None:
                     incident["runtime_kept_revision"] = kept_revision
                 elif left_running:
                     incident["runtime_left_running"] = True

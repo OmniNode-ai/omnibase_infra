@@ -24,7 +24,9 @@ pytestmark = pytest.mark.integration
 guard_mod = executor_mod.load_dev_boot_guard()
 REPO = Path(__file__).resolve().parents[2]
 CONTRACT = REPO / "src/omnibase_infra/contracts/work_ledger_query_client.contract.yaml"
-DECLARED = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))["post_roll_proof"]
+_CONTRACT = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+DECLARED = _CONTRACT["post_roll_proof"]
+_READINESS = _CONTRACT["post_roll_readiness"]
 
 
 def _execution(
@@ -33,6 +35,9 @@ def _execution(
     calls: list[list[str]] = []
 
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        if argv in (_READINESS["runtime_argv"], _READINESS["reader_group_argv"]):
+            # OMN-27233: the readiness wait is ready; only proof attempts are counted.
+            return subprocess.CompletedProcess(argv, 0, '{"members": [{}]}', "")
         calls.append(argv)
         outcome = outcomes[len(calls) - 1]
         if outcome is not None:

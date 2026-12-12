@@ -25,3 +25,15 @@ post_roll_proof:
   argv: [ledger, query, --query, rows, --limit, "1"]
   timeout_s: 30
   attempts: 3
+# The wait before the proof starts counting attempts (OMN-27233). A recreated runtime
+# takes longer to join the ledger reader's consumer group than the proof's window
+# (``timeout_s`` x ``attempts``), so asking at once counted a cold start as a failed
+# read. The proof first polls every ``interval_s`` seconds, for at most ``timeout_s``,
+# until ``runtime_argv`` exits 0 (the runtime readiness endpoint answers) and
+# ``reader_group_argv`` prints a group description JSON with at least one member.
+# ``timeout_s`` bounds the whole wait; it is a declared setting, not a code literal.
+post_roll_readiness:
+  timeout_s: 300
+  interval_s: 5
+  runtime_argv: [curl, -fsS, --max-time, "5", "http://localhost:8085/health"]
+  reader_group_argv: [docker, exec, redpanda, rpk, group, describe, onex-runtime-main, --format, json]
