@@ -633,7 +633,13 @@ def _window_admits(
         gate.unhealthy_image_revisions = unhealthy_image_revisions(
             Path(store.state_dir)
         )
-    if gate is None or bool(gate.allow(requested_by, observed, target_image_revision)):
+    if gate is None:
+        return True
+    # Only a lane build with a resolved target carries a revision to the gate.
+    args = (requested_by, observed) + (
+        (target_image_revision,) if target_image_revision else ()
+    )
+    if bool(gate.allow(*args)):
         return True
     if requested_by != IDLE_RESTORE_REQUESTER or store is None:
         return False
