@@ -81,3 +81,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_lane_not_rebuilt_by_merges_omn27238.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn27238-integration-lane-takes-merges
+    description: A dev merge rebuilds the integration lane of a pinned agent, judged on the revision it runs, and the idle build gate carries the integration follow.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_integration_lane_takes_merges_omn27238.py scripts/deploy-agent/tests/unit/test_dev_lane_not_rebuilt_by_merges_omn27238.py tests/integration/test_integration_lane_takes_merges_omn27238.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
