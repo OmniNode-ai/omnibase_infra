@@ -4,7 +4,7 @@
 
 The deploy agent loads this by file path (``load_dev_boot_guard``), like the other host
 composition roots of this node, and shares nothing with it but the job records it reads.
-It imports nothing from ``deploy_agent``: the agent hands in itself and the command
+It imports from ``deploy_agent`` only the lane enum, at call time: the agent hands in itself and the command
 factory, and every read goes through the agent's own idle seams.
 
 WHY THIS EXISTS
@@ -100,6 +100,21 @@ POST_FAILURE_CONVERGE_REQUESTER: Final = "agent/post-failure-converge"
 
 #: The runtime lane whose failures this rule answers, as a job record spells it.
 DEV_LANE: Final = "dev"
+
+
+def dev_lane_is_pinned(allowed_lanes: Collection[str]) -> bool:
+    """Whether no merge rebuilds the dev lane of an agent holding ``allowed_lanes`` (OMN-27238).
+
+    A lab dev agent that holds the integration lane, on a fence naming no prod lane, has the
+    merges of dev rebuild that lane; the dev lane itself is pinned.
+    """
+    from deploy_agent.events import EnumRuntimeLane  # the agent's own lane enum
+
+    return (
+        EnumRuntimeLane.STABILITY_TEST in allowed_lanes
+        and EnumRuntimeLane.PROD not in allowed_lanes
+    )
+
 
 #: The idle branch's check interval (``idle_converge.CHECK_INTERVAL_SECONDS``).
 CHECK_INTERVAL_SECONDS: Final = 60
@@ -272,7 +287,11 @@ class PostFailureConverge:
     def check(self) -> ModelPostFailureDecision | None:
         """One check per interval; starts the one rebuild when the rule says so."""
         host = self._host
-        if host._router is None or DEV_LANE not in host._allowed_lanes:
+        if (
+            host._router is None
+            or DEV_LANE not in host._allowed_lanes
+            or dev_lane_is_pinned(host._allowed_lanes)  # OMN-27238
+        ):
             return None
         tick = time.monotonic()
         if (
