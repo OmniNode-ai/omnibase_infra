@@ -197,7 +197,7 @@ _SETTINGS_STORE_NAMES = (
     "ONEX_SETTINGS_STORE_LOGIN",
     "ONEX_SETTINGS_STORE_PASSWORD",
 )
-_SETTINGS_STORE_SERVICES = ("omninode-runtime", "runtime-effects", "runtime-worker")
+_SETTINGS_STORE_SERVICES = ("omninode-runtime", "runtime-worker")
 
 
 def _http_url(authority: str) -> str:

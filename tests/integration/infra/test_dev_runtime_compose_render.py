@@ -2081,7 +2081,7 @@ def test_dev_lane_runtime_services_receive_the_settings_store_inputs() -> None:
     """OMN-27465: every runtime service renders the settings store it reads."""
     env = _render_env(DEV_REDPANDA_ADVERTISE_HOST=_OFF_HOST_ADVERTISE_HOST)
 
-    result = _run_compose_config(env, profile="runtime")
+    result = _run_compose_config(env, profile="runtime", with_dev_lane_overlay=True)
 
     assert result.returncode == 0, f"docker compose config failed:\n{result.stderr}"
     services = yaml.safe_load(result.stdout)["services"]
@@ -2100,7 +2100,7 @@ def test_dev_lane_render_refuses_an_absent_settings_store_input_by_name(
     env = _render_env(DEV_REDPANDA_ADVERTISE_HOST=_OFF_HOST_ADVERTISE_HOST)
     del env[name]
 
-    result = _run_compose_config(env, profile="runtime")
+    result = _run_compose_config(env, profile="runtime", with_dev_lane_overlay=True)
 
     assert result.returncode != 0
     assert name in result.stderr
