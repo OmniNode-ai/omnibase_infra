@@ -215,6 +215,17 @@ BASE_REQUIRED_ENV: dict[str, str] = {
 # asserting against any live LAN/Tailscale identity.
 _OFF_HOST_ADVERTISE_HOST = "198.51.100.50"
 
+_SETTINGS_STORE_NAMES = (
+    "ONEX_SETTINGS_STORE_KIND",
+    "ONEX_SETTINGS_STORE_ADDRESS",
+    "ONEX_SETTINGS_STORE_PORT",
+    "ONEX_SETTINGS_STORE_DATABASE",
+    "ONEX_SETTINGS_STORE_KEY_PREFIX",
+    "ONEX_SETTINGS_STORE_LOGIN",
+    "ONEX_SETTINGS_STORE_PASSWORD",
+)
+_SETTINGS_STORE_SERVICES = ("omninode-runtime", "runtime-effects", "runtime-worker")
+
 
 def _docker_compose_available() -> bool:
     if shutil.which("docker") is None:
@@ -2063,3 +2074,33 @@ def test_dev_settings_snapshot_root_defaults_to_the_host_home_store() -> None:
     assert mount["source"] == str(
         Path(os.environ["HOME"]) / _OVERLAY_SETTINGS_HOME_RELPATH
     )
+
+
+@pytest.mark.integration
+def test_dev_lane_runtime_services_receive_the_settings_store_inputs() -> None:
+    """OMN-27465: every runtime service renders the settings store it reads."""
+    env = _render_env(DEV_REDPANDA_ADVERTISE_HOST=_OFF_HOST_ADVERTISE_HOST)
+
+    result = _run_compose_config(env, profile="runtime")
+
+    assert result.returncode == 0, f"docker compose config failed:\n{result.stderr}"
+    services = yaml.safe_load(result.stdout)["services"]
+    for service in _SETTINGS_STORE_SERVICES:
+        rendered = services[service]["environment"]
+        for name in _SETTINGS_STORE_NAMES:
+            assert rendered.get(name) == BASE_REQUIRED_ENV[name], (service, name)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("name", _SETTINGS_STORE_NAMES)
+def test_dev_lane_render_refuses_an_absent_settings_store_input_by_name(
+    name: str,
+) -> None:
+    """OMN-27465 known bad: an absent store input is refused, and the refusal names it."""
+    env = _render_env(DEV_REDPANDA_ADVERTISE_HOST=_OFF_HOST_ADVERTISE_HOST)
+    del env[name]
+
+    result = _run_compose_config(env, profile="runtime")
+
+    assert result.returncode != 0
+    assert name in result.stderr
