@@ -74,10 +74,13 @@ _EXPECTED_GRANTS = [
     # the principal makes the OMN-18768 reverse arm of
     # scripts/validation/check_topology_grant_delivery.py hold it to account for
     # every relation a migration grants it, so these are declared with it.
+    # OMN-27016: read only since node_projection_delegation/0071 revoked the
+    # INSERT and UPDATE 0027 gave it (Jonah, 2026-12-12: the runtime writers own
+    # the event tables).
     {
         "object_type": "TABLE",
         "objects": ["generation_events"],
-        "privileges": ["INSERT", "SELECT", "UPDATE"],
+        "privileges": ["SELECT"],
         "schema": "public",
     },
     {
