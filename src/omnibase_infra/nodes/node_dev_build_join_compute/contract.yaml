@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_dev_build_join_compute
+contract_name: node_dev_build_join_compute
+node_name: node_dev_build_join_compute
+node_type: COMPUTE_GENERIC
+descriptor:
+  node_archetype: compute
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: >-
+  Every dispatch carries a per-repository monotonic merge sequence. This node decides, from the vector the dev lane runs and the vector a dispatch asks for, whether to deploy it (ahead everywhere it differs), refuse it (dominated: at or below the running vector in every repository) or rebuild at the join, the newest sequence of each repository (ahead in one repository and behind in another), so no merge is permanently missed. Pure: no clock, no I/O.
+input_model:
+  name: ModelDevBuildJoinRequest
+  module: omnibase_infra.models.model_dev_build_join_request
+  description: The running and incoming merge sequence vectors.
+output_model:
+  name: ModelDevBuildJoinDecision
+  module: omnibase_infra.models.model_dev_build_join_decision
+  description: Deploy, rebuild at the join or refuse as dominated, with the target vector.
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: dev_build_join.decide
+      handler:
+        name: HandlerDevBuildJoin
+        module: omnibase_infra.handlers.dev_build_join.handler_dev_build_join
+      event_model:
+        name: ModelDevBuildJoinRequest
+        module: omnibase_infra.models.model_dev_build_join_request
+capabilities:
+  - name: dev_build_join.decide
+    description: Join cross-repository merge sequence vectors and refuse a dominated build.
+metadata:
+  ticket: OMN-27318
+  author: OmniNode Team
+  description: Pure decision for the dev lane's non-promotion build paths.
+  tags: [compute, deployment, dev]
