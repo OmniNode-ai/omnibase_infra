@@ -52,7 +52,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import datetime
 from pathlib import Path
 from typing import Final
@@ -85,6 +85,24 @@ OVERDUE_REQUESTER: Final = "agent/overdue-dev-merge-build"
 
 #: Every requester this rule gates; a request a lane or the operator signed is none of them.
 GATED_REQUESTERS: Final = IDLE_REQUESTERS.union({OVERDUE_REQUESTER})
+
+#: The builds that follow a dev merge; the restore of a lane that is down follows none.
+FOLLOW_REQUESTERS: Final = GATED_REQUESTERS - {"agent/idle-restore"}
+
+
+def dev_lane_is_pinned(allowed_lanes: Collection[str]) -> bool:
+    """Whether no merge rebuilds the dev lane of an agent holding ``allowed_lanes`` (OMN-27238).
+
+    A lab dev agent that holds the integration lane, on a fence naming no prod lane, has the
+    merges of dev rebuild that lane; the dev lane itself is pinned.
+    """
+    from deploy_agent.events import EnumRuntimeLane  # the agent's own lane enum
+
+    return (
+        EnumRuntimeLane.STABILITY_TEST in allowed_lanes
+        and EnumRuntimeLane.PROD not in allowed_lanes
+    )
+
 
 #: The siblings whose staged tip is part of a head's identity.
 SIBLING_REPOSITORIES: Final = ("omnimarket",)
@@ -177,6 +195,12 @@ class FailedHeadGate:
         if cmd.requested_by not in GATED_REQUESTERS:
             return False
         host = self._host
+        if cmd.requested_by in FOLLOW_REQUESTERS and dev_lane_is_pinned(
+            host._allowed_lanes
+        ):
+            return (
+                True  # OMN-27238: the dev lane is pinned; a dev merge is never followed
+            )
         head = host._idle_read_head_ref(INFRA_REPOSITORY)
         if head is None:
             return False
