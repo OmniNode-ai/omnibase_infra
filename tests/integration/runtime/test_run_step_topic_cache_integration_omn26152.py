@@ -22,14 +22,26 @@ from omnibase_infra.runtime.runtime_local_ingress import (
     ModelRuntimeLocalIngressRoute,
 )
 
+_INSTALLED_CONTRACT_COUNT = 800
+
 
 @pytest.mark.integration
 def test_second_dispatch_over_the_real_contracts_parses_none(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     package_root = Path(omnibase_infra.__file__).parent
-    contracts = sorted(str(p) for p in package_root.rglob("contract.yaml"))
-    assert len(contracts) > 50
+    real = sorted(package_root.rglob("contract.yaml"))
+    assert len(real) > 50
+    # The dev runtime installs about 800 contracts, more than the old 256-entry
+    # cache held; copy the real files until this tree is as large, so a cache
+    # smaller than one full pass is evicted by it and the second pass re-reads.
+    contracts: list[str] = []
+    for index in range(_INSTALLED_CONTRACT_COUNT):
+        copy = tmp_path / f"c{index}" / "contract.yaml"
+        copy.parent.mkdir()
+        copy.write_text(real[index % len(real)].read_text(encoding="utf-8"))
+        contracts.append(str(copy))
     routes = {
         f"r{index}": ModelRuntimeLocalIngressRoute(
             node_name=f"node_n{index}",
