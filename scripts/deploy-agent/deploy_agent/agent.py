@@ -1370,7 +1370,7 @@ class DeployAgent:
         assert decision.head_ref is not None  # CONVERGE always names the head
         # OMN-19507: a converge waits for the load gate like any deploy; its head is
         # not marked attempted, so it runs once the gate opens (OMN-26431: row either way).
-        cmd = converge_command(released=decision.released)
+        cmd = self._idle_build_gate.follow(converge_command(released=decision.released))
         if self._idle_build_gate.refuses(cmd):
             return  # OMN-26493: that head's last dev job failed; one ledger row per head
         if not self._idle_converge_gate_open(cmd.requested_by):
