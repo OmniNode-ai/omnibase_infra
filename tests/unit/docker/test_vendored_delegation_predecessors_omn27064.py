@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+"""The vendored delegation predecessor migrations are declared with their real digests."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+FORWARD = ROOT / "docker" / "migrations" / "forward"
+LEDGER = FORWARD / "_ledger" / "application-migrations.tsv"
+CLASSES = ROOT / "config" / "migration_classes.yaml"
+
+PREDECESSORS = (
+    "nodes/node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql",
+    "nodes/node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql",
+)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("relative", PREDECESSORS)
+def test_predecessor_is_declared_with_its_sha256(relative: str) -> None:
+    digest = hashlib.sha256((FORWARD / relative).read_bytes()).hexdigest()
+    rows = [
+        line.split("\t")
+        for line in LEDGER.read_text().splitlines()
+        if line.startswith(relative + "\t")
+    ]
+    assert len(rows) == 1
+    assert rows[0][-1] == digest
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("relative", PREDECESSORS)
+def test_predecessor_is_classified_forward_only(relative: str) -> None:
+    line = next(
+        (
+            entry
+            for entry in CLASSES.read_text().splitlines()
+            if entry.strip().startswith(f"forward/{relative}:")
+        ),
+        "",
+    )
+    assert "forward-only" in line
