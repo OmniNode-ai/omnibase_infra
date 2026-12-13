@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Vendored work_ledger_latest pr subject migration (OMN-27462).
 
-omnimarket's Sibling Release Compatibility Gate refuses its 0014 migration until
+omnimarket's Sibling Release Compatibility Gate refuses its work_ledger_latest pr subject migration until
 this repository vendors it. The proof applies the vendored file through psql, the
 production apply path, on a throwaway cluster.
 """
@@ -21,7 +21,7 @@ _CHAIN = (
     Path(__file__).resolve().parents[3]
     / "docker/migrations/forward/nodes/node_projection_work_ledger"
 )
-_PR_SUBJECT = "0014_work_ledger_latest_pr_subject.sql"
+_PR_SUBJECT = "0015_work_ledger_latest_pr_subject.sql"
 _LATEST = "0011_work_ledger_latest.sql"
 
 
