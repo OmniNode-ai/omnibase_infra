@@ -71,6 +71,7 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_top
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_lane_mirror import (
     NodeLaneMirror,
+    compose_lane_mirror_block,
 )
 from omnibase_infra.runtime.models.model_secret_resolver_config import (
     ModelSecretResolverConfig,
@@ -521,7 +522,7 @@ def _materialize_contract_lane_mirror(
         for topic in topic_sets[name]:
             if topic not in topics:
                 topics.append(topic)
-    forwarder["lane_mirror"] = NodeLaneMirror.compose_block(
+    forwarder["lane_mirror"] = compose_lane_mirror_block(
         lane_mirror_object,
         selected_sets=selected_sets,
         source_lane=binding["source_lane"],
