@@ -57,8 +57,7 @@ class PublishCircuitBreaker:
     """Trips after too many consecutive failures or too much elapsed time on a single pending job.
 
     Once tripped, the caller must handle the stuck message (log CRITICAL, record
-    friction, remove from pending) rather than retrying indefinitely.
-    """
+    friction, remove from pending) rather than retrying indefinitely."""
 
     max_consecutive_failures: int = DEFAULT_CB_MAX_CONSECUTIVE_FAILURES
     max_age_seconds: float = DEFAULT_CB_MAX_AGE_SECONDS
@@ -136,13 +135,12 @@ def build_completion_payload(
     dependency left only a container timestamp, and a deploy's flags were
     readable only by sampling the host process table while the child ran.
 
-    OMN-18692 adds ``recreate_supervision``: what the deps-phase ceiling did.
-    A deferral taken before the lane was touched, and a wait held past the
-    ceiling rather than cancelling a live recreate, are both DECISIONS this
-    agent made about a production-shaped mutation, and until now neither left
-    any durable artifact. The 2026-09-18 kill had to be reconstructed from the
-    dockerd journal by a third lane, because the terminal event recorded only
-    that the phase failed.
+    OMN-18692 adds ``recreate_supervision``: what the deps-phase ceiling did. A deferral
+    taken before the lane was touched, and a wait held past the ceiling rather than
+    cancelling a live recreate, are both DECISIONS this agent made about a
+    production-shaped mutation, and until now neither left any durable artifact. The
+    2026-09-18 kill had to be reconstructed from the dockerd journal by a third lane,
+    because the terminal event recorded only that the phase failed.
 
     OMN-18572 adds ``onex_api_delivery``: what the onex-api pin delivery did
     on this job's tail. ``None`` says the delivery was never reached, which is
@@ -153,15 +151,13 @@ def build_completion_payload(
     it.
 
     OMN-18640 adds ``verify_recreate``: the runtime containers this deploy
-    force-recreated because their own post-deploy health probe failed, and
-    whether that repaired them. An empty list is the normal reading and is a
-    positive fact -- verification found nothing to repair -- which is what
-    makes the field's absence from an older event distinguishable from a
-    deploy that repaired nothing.
+    force-recreated because their own post-deploy health probe failed, and whether that
+    repaired them. An empty list is the normal reading and is a positive fact --
+    verification found nothing to repair -- which is what makes the field's absence from
+    an older event distinguishable from a deploy that repaired nothing.
 
-    OMN-19911 adds ``oneshot_reruns``: the control-plane one-shots a runtime
-    rebuild re-ran because their config hash moved, each with its exit code.
-    """
+    OMN-19911 adds ``oneshot_reruns``: the control-plane one-shots a runtime rebuild
+    re-ran because their config hash moved, each with its exit code."""
     started_at = job.accepted_at
     completed_at = job.completed_at or datetime.now(UTC)
     duration = (completed_at - started_at).total_seconds()
@@ -206,6 +202,8 @@ def build_completion_payload(
         onex_api_delivery=onex_api_delivery,
         lane_mirror=lane_mirror,
         not_started=job.not_started,
+        applied_revision=job.applied_revision,
+        proof=job.proof,
     )
     return completed.model_dump(mode="json")
 
