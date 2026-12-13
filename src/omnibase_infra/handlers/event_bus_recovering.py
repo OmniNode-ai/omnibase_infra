@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from collections.abc import Awaitable, Callable
 from uuid import uuid4
@@ -91,8 +92,16 @@ class EventBusRecovering(EventBusKafka):
         local_health_check: Callable[[], Awaitable[dict[str, object]]],
         alarm_topic: str,
         consumer_group: str,
+        clock: Callable[[], float] = time.monotonic,
+        exit_process: Callable[[int], object] = os._exit,
     ) -> None:
         super().__init__(config=config)
+        self._clock = clock
+        self._exit_process = exit_process
+        # OMN-27397: assignment supervisor state for the current episode.
+        self._assignment_supervisor_task: asyncio.Task[None] | None = None
+        self._unassigned_since: float | None = None
+        self._resubscribe_attempts = 0
         self._recovery_policy = recovery
         self._local_bus = local_bus
         self._local_start = local_start
@@ -154,6 +163,76 @@ class EventBusRecovering(EventBusKafka):
                     await super().start()
             except _CONNECT_ERRORS as exc:
                 await self._enter_fallback(exc)
+        self._start_assignment_supervisor()
+
+    def _start_assignment_supervisor(self) -> None:
+        """Run one supervisor per bus; it outlives transport replacement."""
+        task = self._assignment_supervisor_task
+        if task is None or task.done():
+            self._assignment_supervisor_task = asyncio.create_task(
+                self._supervise_assignments(), name="runtime-event-bus-assignments"
+            )
+
+    async def _supervise_assignments(self) -> None:
+        """Poll readiness for the life of the bus (OMN-27397)."""
+        while not self._recovery_closed:
+            await asyncio.sleep(self._recovery_policy.empty_assignment_check_seconds)
+            try:
+                await self._check_assignments()
+            except Exception:
+                logger.exception("Runtime event bus assignment check failed")
+
+    async def _check_assignments(self) -> None:
+        """Re-subscribe when a started bus holds no assignment past the window.
+
+        The dev runtime lost every subscription on 2026-12-13 with the broker
+        healthy, and stayed not ready until a container restart. A started bus
+        whose required topics have no partition assignment or no live consume
+        task for the declared window re-subscribes every retained
+        subscription; after the declared number of tries the process exits
+        non-zero so the container restart policy heals it.
+        """
+        readiness = await super().get_readiness_status()
+        unassigned = (
+            readiness.consumers_started
+            and bool(readiness.required_topics)
+            and not readiness.required_topics_ready
+        )
+        if not unassigned:
+            self._unassigned_since = None
+            self._resubscribe_attempts = 0
+            return
+        now = self._clock()
+        if self._unassigned_since is None:
+            self._unassigned_since = now
+            return
+        policy = self._recovery_policy
+        if now - self._unassigned_since < policy.empty_assignment_window_seconds:
+            return
+        if self._resubscribe_attempts >= policy.empty_assignment_max_resubscribes:
+            logger.critical(
+                "Runtime event bus required topics %s stayed without an "
+                "assignment after %d re-subscribe tries; exiting non-zero so "
+                "the container restart policy heals the runtime",
+                list(readiness.required_topics),
+                self._resubscribe_attempts,
+            )
+            self._exit_process(1)
+            return
+        self._resubscribe_attempts += 1
+        self._unassigned_since = now
+        logger.error(
+            "Runtime event bus required topics %s have had no assignment for "
+            "%.0fs; re-subscribing (try %d of %d)",
+            list(readiness.required_topics),
+            policy.empty_assignment_window_seconds,
+            self._resubscribe_attempts,
+            policy.empty_assignment_max_resubscribes,
+        )
+        async with self._transport_lock:
+            await self._enter_fallback(
+                InfraUnavailableError("required topics held no partition assignment")
+            )
 
     async def _enter_fallback(self, error: Exception) -> None:
         """Called under the transport lock; retain and signal one alarm per episode."""
@@ -685,6 +764,16 @@ class EventBusRecovering(EventBusKafka):
     async def close(self) -> None:
         """Cancel recovery before closing transports so shutdown cannot reconnect."""
         self._recovery_closed = True
+        supervisor, self._assignment_supervisor_task = (
+            self._assignment_supervisor_task,
+            None,
+        )
+        if supervisor is not None and not supervisor.done():
+            supervisor.cancel()
+            try:
+                await supervisor
+            except asyncio.CancelledError:
+                pass
         task, self._recovery_task = self._recovery_task, None
         if task is not None and not task.done():
             task.cancel()

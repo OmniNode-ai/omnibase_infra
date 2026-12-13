@@ -1407,3 +1407,54 @@ def test_refresh_script_hands_the_desired_state_to_the_gate_and_the_rollback_reg
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+# ─── per-topic partition ceiling [OMN-26724] ────────────────────────────────
+
+
+def test_partition_ceiling_names_a_broker_topic_above_it():
+    runner = MagicMock(
+        side_effect=[
+            _completed(stdout="15000\n"),
+            _completed(stdout=_topic_list_output([1, 6, 7, 12])),
+        ]
+    )
+    result = check_partition_headroom(
+        "redpanda-container", runner=runner, topic_ceiling=6
+    )
+    assert result.topic_ceiling == 6
+    assert result.topics_over_ceiling == ("topic-0002=7", "topic-0003=12")
+    assert result.error is None
+
+
+def test_partition_ceiling_known_good_at_the_ceiling_passes():
+    runner = MagicMock(
+        side_effect=[
+            _completed(stdout="15000\n"),
+            _completed(stdout=_topic_list_output([1, 6, 6])),
+        ]
+    )
+    result = check_partition_headroom(
+        "redpanda-container", runner=runner, topic_ceiling=6
+    )
+    assert result.topics_over_ceiling == ()
+
+
+def test_a_topic_above_the_ceiling_fails_the_report():
+    report = HealthGateReport(lane="unit")
+    report.partition_headroom = PartitionHeadroomCheck(
+        cap=15000,
+        total_partitions=7,
+        usage_ratio=0.0005,
+        warn_threshold=0.8,
+        at_or_over_cap=False,
+        crossed_warn_threshold=False,
+        detail="7/15000",
+        topic_ceiling=6,
+        topics_over_ceiling=("topic-0002=7",),
+    )
+    assert report.partition_headroom_ok is False
+
+
+def test_the_gate_reads_its_ceiling_from_the_runtime_policy_contract():
+    assert _mod.declared_topic_partitions(_mod._RUNTIME_POLICY_PATH).ceiling == 6
