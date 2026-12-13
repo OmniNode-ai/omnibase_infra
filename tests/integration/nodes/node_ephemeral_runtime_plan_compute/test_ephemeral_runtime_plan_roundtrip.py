@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from omnibase_infra.handlers.handler_ephemeral_runtime_plan import (
+from omnibase_infra.handlers.handler_ephemeral_runtime_plan.handler import (
     HandlerEphemeralRuntimePlan,
 )
 from omnibase_infra.lab_proof.model_lab_proof_subject import ModelLabProofSubject

@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import pytest
 
-from omnibase_infra.handlers.handler_ephemeral_runtime_plan import (
+from omnibase_infra.handlers.handler_ephemeral_runtime_plan.handler import (
     HandlerEphemeralRuntimePlan,
 )
-from omnibase_infra.handlers.handler_ephemeral_runtime_receipt import (
+from omnibase_infra.handlers.handler_ephemeral_runtime_receipt.handler import (
     HandlerEphemeralRuntimeReceipt,
 )
 from omnibase_infra.lab_proof.enum_lab_proof_step_id import EnumLabProofStepId
