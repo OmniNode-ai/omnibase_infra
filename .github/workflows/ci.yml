@@ -2003,6 +2003,9 @@ jobs:
       - name: No pull-request gate requires the staging plane (OMN-20112)
         run: uv run --frozen pytest tests/ci/test_no_staging_pr_gate_omn20112.py tests/ci/test_no_staging_pr_gate_wired_omn20112.py -q
 
+      - name: The five chain-canary checks run on any machine (OMN-26963)
+        run: uv run --frozen pytest tests/ci/test_canary_checks_run_on_any_machine_omn26963.py -q --no-cov
+
   plugin-env-service-completeness:
     name: "Plugin ENV->Service Completeness (OMN-4313)"
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest

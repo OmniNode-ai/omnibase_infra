@@ -910,6 +910,15 @@ repos:
         files: ^(\.github/workflows/.*\.ya?ml|tests/ci/test_no_staging_pr_gate_(wired_)?omn20112\.py|tests/ci/fixtures/no_staging_pr_gate_wiring_omn20112\.json)$
         pass_filenames: false
         stages: [pre-commit]
+      # OMN-26963: the five chain-canary checks name no host or literal endpoint.
+      # Mirrors the arch-invariants step in ci.yml.
+      - id: canary-checks-any-machine
+        name: The five chain-canary checks run on any machine (OMN-26963)
+        entry: uv run --frozen pytest tests/ci/test_canary_checks_run_on_any_machine_omn26963.py -q --no-cov
+        language: system
+        files: ^(src/omnibase_infra/(nodes/node_(c11_negative_paths|c12_provider_catalogue|c16_receipt_identity|c28_consumer_flow|chain_canary_check)_effect|handlers/handler_(c11_negative_paths|c12_provider_catalogue|c16_receipt_identity|c28_consumer_flow|chain_canary_check)|models/model_(c11_negative_paths|c12_provider_catalogue|c16_receipt_identity|c28_consumer_flow|chain_canary_check)_request)|deploy/c(16-receipt-identity|28-consumer-flow)/|tests/ci/test_canary_checks_run_on_any_machine_omn26963)
+        pass_filenames: false
+        stages: [pre-commit]
       # OMN-16367: per-run compose proof images must be evicted at source
       # (always() teardown with --volumes --rmi local) and labeled
       # org.omninode.retention=disposable. Mirrors the ci.yml step in the
