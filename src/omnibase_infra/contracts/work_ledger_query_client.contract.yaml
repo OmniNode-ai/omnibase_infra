@@ -54,7 +54,7 @@ post_roll_readiness:
     - sh
     - -c
     - >-
-      rpk group list --states Stable --user "$DEV_KAFKA_SASL_USERNAME" --password "$DEV_KAFKA_SASL_PASSWORD" --sasl-mechanism SCRAM-SHA-256
+      RPK_USER="$DEV_KAFKA_SASL_USERNAME" RPK_PASS="$DEV_KAFKA_SASL_PASSWORD" RPK_SASL_MECHANISM=SCRAM-SHA-256 rpk group list --states Stable
   reader_group_match:
     - work_ledger_query_effect.consume.
     - __i.runtime-main.__t.onex.cmd.omnimarket.work-ledger-query-requested.v1
