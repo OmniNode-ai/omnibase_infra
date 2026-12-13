@@ -55,3 +55,10 @@ dod_evidence:
       - check_type: command
         check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-27397 --kind test -- uv run --frozen pytest tests/integration/nodes/test_dev_member_redeploy_omn27397.py -q -n 0 --no-cov
         cwd: .
+  - id: dod-omn27397-assignment-supervisor
+    description: "The runtime event bus re-subscribes when a started bus holds a required topic without a partition assignment for the contract-declared window, and exits non-zero after the declared tries; a short-lived bus instance closing never cancels another instance's consume loops."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_runtime_bus_empty_assignment_supervisor_omn27397.py tests/unit/event_bus/test_short_lived_bus_isolation_omn27397.py -q --no-cov
+        cwd: .

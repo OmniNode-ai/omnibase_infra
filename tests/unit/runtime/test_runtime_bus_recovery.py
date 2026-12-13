@@ -35,6 +35,9 @@ def make_bus() -> EventBusRecovering:
             max_backoff_seconds=4,
             backoff_multiplier=2,
             attempt_timeout_seconds=1,
+            empty_assignment_window_seconds=30,
+            empty_assignment_check_seconds=5,
+            empty_assignment_max_resubscribes=2,
             # These tests exercise a runtime declared single-process.
             lost_broker_policy=EnumEventBusLostBrokerPolicy.LOCAL_FALLBACK,
         ),
@@ -218,6 +221,9 @@ def test_recovery_configuration_comes_from_contract_and_rejects_invalid_bounds()
             max_backoff_seconds=1,
             backoff_multiplier=2,
             attempt_timeout_seconds=1,
+            empty_assignment_window_seconds=30,
+            empty_assignment_check_seconds=5,
+            empty_assignment_max_resubscribes=2,
         )
 
 
@@ -488,6 +494,9 @@ def test_runtime_overlay_replaces_policy_and_nonfinite_delays_are_refused() -> N
         "max_backoff_seconds": 9,
         "backoff_multiplier": 3,
         "attempt_timeout_seconds": 10,
+        "empty_assignment_window_seconds": 30,
+        "empty_assignment_check_seconds": 5,
+        "empty_assignment_max_resubscribes": 2,
     }
     assert ModelEventBusConfig(recovery=override).recovery.model_dump() == {
         **override,

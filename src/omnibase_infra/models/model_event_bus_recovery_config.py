@@ -24,6 +24,25 @@ class ModelEventBusRecoveryConfig(BaseModel):
     max_backoff_seconds: float = Field(gt=0)
     backoff_multiplier: float = Field(ge=1)
     attempt_timeout_seconds: float = Field(gt=0)
+    empty_assignment_window_seconds: float = Field(
+        gt=0,
+        description=(
+            "How long a started bus may hold a required topic with no partition "
+            "assignment (or no live consume task) before the assignment "
+            "supervisor re-subscribes every retained subscription."
+        ),
+    )
+    empty_assignment_check_seconds: float = Field(
+        gt=0,
+        description="Interval between assignment supervisor readiness reads.",
+    )
+    empty_assignment_max_resubscribes: int = Field(
+        ge=1,
+        description=(
+            "Re-subscribe tries per episode before the process exits non-zero "
+            "so the container restart policy heals it."
+        ),
+    )
     lost_broker_policy: EnumEventBusLostBrokerPolicy = Field(
         default=EnumEventBusLostBrokerPolicy.REFUSE_READY,
         description=(
@@ -38,6 +57,11 @@ class ModelEventBusRecoveryConfig(BaseModel):
         """Reject a cap smaller than the initial delay."""
         if self.max_backoff_seconds < self.initial_backoff_seconds:
             raise ValueError("max_backoff_seconds must be >= initial_backoff_seconds")
+        if self.empty_assignment_check_seconds > self.empty_assignment_window_seconds:
+            raise ValueError(
+                "empty_assignment_check_seconds must be <= "
+                "empty_assignment_window_seconds"
+            )
         return self
 
     @classmethod
