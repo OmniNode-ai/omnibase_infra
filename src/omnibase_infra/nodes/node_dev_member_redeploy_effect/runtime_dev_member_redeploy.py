@@ -44,6 +44,7 @@ MemberRow = Mapping[str, object]
 MEMBER_COMPOSE_PROJECT: Final = (
     "dev-projection-member"  # contract setting compose_project
 )
+POLICY_ENV: Final = "runtime-policy.env"
 MEMBER_CONTAINER: Final = "omninode-dev-projection-member-runtime"
 DELEGATION_COMPOSE_PROJECT: Final = "dev-delegation-member"
 DELEGATION_CONTAINER: Final = "omninode-dev-delegation-member-runtime"
@@ -97,6 +98,7 @@ def redeploy_member(
     compose_file: Path,
     delegation_members: Mapping[str, MemberRow] | None = None,
     delegation_compose_file: Path | None = None,
+    agent_env: Mapping[str, str] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> dict[str, str]:
     """Build the member image from the dev build and recreate the named member.
@@ -159,10 +161,15 @@ def redeploy_member(
                 cast("Sequence[str]", row["nodes"])
             ),
         }
-    env = {**store_env(row), **owned}
+    env = {
+        **_compose_inputs(agent_env or {}, lane),
+        **store_env(row),
+        **owned,
+    }
     up = run(
         [
             "docker", "compose", "-p", project,
+            "--env-file", str(compose.parent / POLICY_ENV),
             "-f", str(compose),
             "up", "-d", "--no-build", "--pull", "never", "--force-recreate",
         ],
@@ -182,6 +189,30 @@ def redeploy_member(
     if running.returncode != 0 or seen != image_id:
         raise RuntimeError(f"member {cmd.member} runs {seen}, not the built {image_id}")
     return {"member": cmd.member, "image_digest": image_id}
+
+
+def _compose_inputs(agent_env: Mapping[str, str], lane: str) -> dict[str, str]:
+    """The variables the member compose files require that no host store row carries.
+
+    The agent unit declares the dev broker listener (``KAFKA_BOOTSTRAP_SERVERS``,
+    ``host:port``) and nothing else a member compose file interpolates, so the lane,
+    the broker allowlist, the delegation member's broker host, address and port are
+    derived from it and the lane. The listener host is its own address.
+    """
+    listener = agent_env.get("KAFKA_BOOTSTRAP_SERVERS", "")
+    host, _, port = listener.rpartition(":")
+    if not host or not port:
+        raise RuntimeError(
+            "a member redeploy needs KAFKA_BOOTSTRAP_SERVERS (host:port) in the agent environment"
+        )
+    return {
+        "ONEX_RUNTIME_LANE": lane,
+        "KAFKA_BOOTSTRAP_SERVERS": listener,
+        "KAFKA_BROKER_ALLOWLIST": f"{host}:",
+        "DEV_BROKER_HOST": host,
+        "DEV_BROKER_ADDRESS": host,
+        "DEV_BROKER_PORT": port,
+    }
 
 
 def _run(
@@ -298,6 +329,7 @@ def run_member_job(
             delegation_compose_file=repo
             / "docker"
             / "docker-compose.dev-delegation-member.yml",
+            agent_env=agent_env,
             agent_host=socket.gethostname().strip().lower().split(".")[0],
             build_image=build_image,
             store_env=lambda row: _store_env(row, agent_env),
