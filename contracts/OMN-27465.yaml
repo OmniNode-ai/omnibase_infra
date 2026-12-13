@@ -1,0 +1,54 @@
+schema_version: 1.0.0
+ticket_id: OMN-27465
+title: The dev and stability runtime services declare the settings store they read, from the deploy environment and the secret store
+summary: >-
+  The runtime services of the dev lane and the stability lane (omninode-runtime, runtime-effects, runtime-worker) carry the settings store bootstrap inputs (kind, address, port, database, key prefix, login, password) as required references to the deploy environment, and the lab dev agent reads the seven names from the settings store folder it already reads for the /mcp mount lists. Without them the delegation routing-tiers parser resolves no store and refuses every local rung.
+delivers: [AC4, AC5]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27465-runtime-declares-store
+    statement: Every runtime service that routes or runs delegation work in the dev and stability lane files declares the settings store it reads, by reference.
+    acceptance:
+      - id: AC4
+        statement: "AC4: a render-shape test refuses a runtime service of the dev or stability lane file that has no settings store bootstrap input, or that sets one as a literal -- falsifier: uv run --frozen pytest tests/unit/docker/test_runtime_settings_store_bootstrap_omn27465.py -q --no-cov fails on the base compose and passes on the fix"
+      - id: AC5
+        statement: "AC5: the deploy declarations name the seven inputs, so the lab dev agent reads them from the settings store and the dev lane manifest and env template list them -- falsifier: uv run --frozen python scripts/check_required_env_vars.py --compose-file docker/docker-compose.dev-lane.yml --manifest-file docker/dev-lane-required-env.manifest.txt exits non-zero when a name is undeclared"
+evidence_requirements:
+  - kind: tests
+    description: The runtime settings store declaration guard.
+    command: uv run --frozen pytest tests/unit/docker/test_runtime_settings_store_bootstrap_omn27465.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27465-runtime-services-declare-store
+    description: The guard renders the dev lane and stability lane files per runtime service and fails when a settings store input is absent, empty or a literal; twelve of its cases fail on the base compose.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_runtime_settings_store_bootstrap_omn27465.py -q --no-cov
+        cwd: .
+  - id: dod-omn27465-deploy-declarations-name-inputs
+    description: The dev lane required-env manifest equals the references of the dev lane file, and the dev and stability render tests supply the seven names.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: command
+        check_value: uv run --frozen python scripts/check_required_env_vars.py --compose-file docker/docker-compose.dev-lane.yml --manifest-file docker/dev-lane-required-env.manifest.txt
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/infra/test_dev_runtime_compose_render.py tests/integration/infra/test_stability_test_runtime_compose_render.py -q --no-cov
+        cwd: .
+  - id: dod-omn27465-deploy-anchor-on-dev
+    description: 'Post-merge probe: the dev branch carries the settings store inputs in the dev lane file, so the deploy reads them. It reads dev, which holds them only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it. The in-runtime proof (the code budget window and the delegation status row) is cited in the pull request comment.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-lane.yml?ref=dev --jq .content | base64 -d | grep -qF 'ONEX_SETTINGS_STORE_KIND:'
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: []

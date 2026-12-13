@@ -73,6 +73,13 @@ DEV_RUNTIME_EFFECTS_STORE_SECRET_RESOLVER_CONFIG_JSON
 # OMNINODE_INTERNAL_DB_URL, so this declares a name the dev lane already
 # needed -- it adds no new operator-supplied value on any host.
 OMNINODE_RUNTIME_PASSWORD
+ONEX_SETTINGS_STORE_ADDRESS
+ONEX_SETTINGS_STORE_DATABASE
+ONEX_SETTINGS_STORE_KEY_PREFIX
+ONEX_SETTINGS_STORE_KIND
+ONEX_SETTINGS_STORE_LOGIN
+ONEX_SETTINGS_STORE_PASSWORD
+ONEX_SETTINGS_STORE_PORT
 ROLE_OMNIDASH_PASSWORD
 # OMN-17454 provenance: the tenant projection DSN for the three split
 # standalone writers. The base compose already requires this password for

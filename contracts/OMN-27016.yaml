@@ -1,0 +1,33 @@
+schema_version: 1.0.0
+ticket_id: OMN-27016
+title: role_omnidash loses every write on generation_events and keeps read; the topology declares it read-only
+summary: >-
+  The runtime owner ruled on 2026-12-12 that role_omnidash should not keep write access to generation_events: the dashboard writes only consumer_flow_windows and projection_watermarks, and the runtime writers own the event tables. Node migration node_projection_delegation 0071 revokes INSERT, UPDATE, DELETE and TRUNCATE from role_omnidash, keeps SELECT, and fails rather than ledger a revoke that removed nothing; the three topology instances declare it read-only. The ticket's AC1 to AC5 are not part of this change.
+delivers: [AC6]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27016-role-omnidash-generation-events-read-only
+    statement: role_omnidash keeps only SELECT on generation_events on every database, and the topology declares no write for it other than consumer_flow_windows and projection_watermarks.
+    acceptance:
+      - id: AC6
+        statement: 'AC6: after node_projection_delegation 0071, role_omnidash cannot INSERT, UPDATE, DELETE or TRUNCATE generation_events and can still SELECT it, omninode_runtime keeps its write, the file fails when the runner cannot remove the grant, and every topology instance declares role_omnidash read-only on generation_events'
+evidence_requirements:
+  - kind: tests
+    description: The 0071 cases on a real Postgres through psql -v ON_ERROR_STOP=1 -f, and the topology declaration checks.
+    command: uv run --frozen pytest tests/integration/migrations/test_revoke_role_omnidash_generation_events_omn27016.py tests/unit/topology/test_role_omnidash_generation_events_read_only_omn27016.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27016-role-omnidash-read-only
+    description: 0071 removes every write and keeps read, fails closed when the runner cannot remove the grant, and the topology declares role_omnidash read-only on generation_events.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/migrations/test_revoke_role_omnidash_generation_events_omn27016.py tests/unit/topology/test_role_omnidash_generation_events_read_only_omn27016.py -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC6

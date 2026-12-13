@@ -153,6 +153,19 @@ x-gateway-database-env: &stability_test_gateway_env
 # anchor's ONEX_RUNTIME_INFISICAL_* are never a fallback: a stability runtime
 # holding a dev identity would read the dev store. The slug is a literal for the
 # same reason as ONEX_RUNTIME_LANE: an exported shell value must not re-point it.
+# OMN-27465: the settings store this lane's runtime reads (store kind, address, port, database,
+# key prefix, login) and the password by reference. The delegation routing-tiers parser reads the
+# code budget from the declared store alone, so a runtime with none of these resolves no store and
+# routing refuses every local rung. Every value is a reference to the deploy environment, which the
+# settings store render and the secret store fill; no value is written in this file.
+x-runtime-settings-store-env: &stability_settings_store_env
+  ONEX_SETTINGS_STORE_KIND: ${ONEX_SETTINGS_STORE_KIND:?ONEX_SETTINGS_STORE_KIND required - the store backend kind, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_ADDRESS: ${ONEX_SETTINGS_STORE_ADDRESS:?ONEX_SETTINGS_STORE_ADDRESS required - the store address, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_PORT: ${ONEX_SETTINGS_STORE_PORT:?ONEX_SETTINGS_STORE_PORT required - the store port, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_DATABASE: ${ONEX_SETTINGS_STORE_DATABASE:?ONEX_SETTINGS_STORE_DATABASE required - the store database index, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_KEY_PREFIX: ${ONEX_SETTINGS_STORE_KEY_PREFIX:?ONEX_SETTINGS_STORE_KEY_PREFIX required - the store key prefix, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_LOGIN: ${ONEX_SETTINGS_STORE_LOGIN:?ONEX_SETTINGS_STORE_LOGIN required - the store login, from the settings store render and the secret store (OMN-27465)}
+  ONEX_SETTINGS_STORE_PASSWORD: ${ONEX_SETTINGS_STORE_PASSWORD:?ONEX_SETTINGS_STORE_PASSWORD required - the store password, from the secret store, from the settings store render and the secret store (OMN-27465)}
 x-runtime-infisical-identity-env: &runtime_infisical_identity_env
   INFISICAL_ADDR: ${STABILITY_TEST_RUNTIME_INFISICAL_ADDR:?STABILITY_TEST_RUNTIME_INFISICAL_ADDR must be set - the stability runtime reads its secret store with its own identity (OMN-26121), never the dev lane's}
   INFISICAL_PROJECT_ID: ${STABILITY_TEST_RUNTIME_INFISICAL_PROJECT_ID:?STABILITY_TEST_RUNTIME_INFISICAL_PROJECT_ID must be set - the stability runtime reads its secret store with its own identity (OMN-26121), never the dev lane's}
@@ -450,7 +463,7 @@ services:
       redpanda-partition-cap:
         condition: service_completed_successfully
     environment:
-      !!merge <<: [*stability_test_strict_wiring_env, *stability_test_gateway_env, *stability_test_lane_identity_env, *stability_test_broker_sasl_env, *runtime_infisical_identity_env]
+      !!merge <<: [*stability_test_strict_wiring_env, *stability_test_gateway_env, *stability_test_lane_identity_env, *stability_test_broker_sasl_env, *runtime_infisical_identity_env, *stability_settings_store_env]
       KAFKA_SASL_USERNAME: "omninode-runtime"
       KAFKA_SASL_PASSWORD: ${STABILITY_TEST_KAFKA_SASL_PASSWORD_OMNINODE_RUNTIME:?STABILITY_TEST_KAFKA_SASL_PASSWORD_OMNINODE_RUNTIME must be set - the stability lane authenticates omninode-runtime to its own broker as principal omninode-runtime (OMN-25927); resolved from Infisical through the operator env, never inlined here}
       # OMN-21288: carried over unchanged from runtime-effects.
@@ -586,7 +599,7 @@ services:
     environment:
       # OMN-19812: effects names its lane too (lane-scoped effects contracts, OMN-19408).
       ONEX_RUNTIME_LANE: "stability-test"
-      !!merge <<: [*stability_test_strict_wiring_env, *runtime_infisical_identity_env]
+      !!merge <<: [*stability_test_strict_wiring_env, *runtime_infisical_identity_env, *stability_settings_store_env]
       OMNIMEMORY_ENABLED: ${STABILITY_TEST_RUNTIME_EFFECTS_OMNIMEMORY_ENABLED:?runtime policy contract must set STABILITY_TEST_RUNTIME_EFFECTS_OMNIMEMORY_ENABLED}
       OMNIMEMORY_MEMGRAPH_HOST: ${STABILITY_TEST_RUNTIME_EFFECTS_OMNIMEMORY_MEMGRAPH_HOST?runtime policy contract must set STABILITY_TEST_RUNTIME_EFFECTS_OMNIMEMORY_MEMGRAPH_HOST}
       ONEX_ENVIRONMENT: stability-test
@@ -697,7 +710,7 @@ services:
       migration-gate:
         condition: service_healthy
     environment:
-      !!merge <<: [*stability_test_strict_wiring_env, *stability_test_broker_sasl_env]
+      !!merge <<: [*stability_test_strict_wiring_env, *stability_test_broker_sasl_env, *stability_settings_store_env]
       KAFKA_SASL_USERNAME: "runtime-worker"
       KAFKA_SASL_PASSWORD: ${STABILITY_TEST_KAFKA_SASL_PASSWORD_RUNTIME_WORKER:?STABILITY_TEST_KAFKA_SASL_PASSWORD_RUNTIME_WORKER must be set - the stability lane authenticates runtime-worker to its own broker as principal runtime-worker (OMN-25927); resolved from Infisical through the operator env, never inlined here}
       OMNIMEMORY_ENABLED: ${STABILITY_TEST_RUNTIME_WORKER_OMNIMEMORY_ENABLED:?runtime policy contract must set STABILITY_TEST_RUNTIME_WORKER_OMNIMEMORY_ENABLED}
