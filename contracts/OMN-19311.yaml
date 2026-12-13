@@ -51,9 +51,3 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC2
-    ac_bindings:
-      - label: AC2
-        criterion_hash: 06a717259ab67e483a71fc0b2d7b9f524d8c8b7f89df3a51a070c8ed43f53477
-        proposed_by: lane=q-relgate-0640o
-        accepted_by: lane=q-relgate-0640o
-        accepted_at: '2026-12-13T06:30:00Z'
