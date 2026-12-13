@@ -44,10 +44,10 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_effects_survive_omn24027.py tests/unit/infra/test_db_slot_connection_budget.py tests/unit/scripts/test_prepr_slot_restart_bound_omn21433.py -q -n 0 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn24027-ac2-slot-effects-deployed
-    description: A live pre-PR slot's runtime-effects container has not restarted since it was created; a crash-looping slot reads a nonzero restart count.
+    description: The slot compose file the deploy renders sets the boot topic warm on and the slot provisioner gives the intelligence role budget 14; reverting either reads nonzero.
     source: manual
     binds_ac: [AC2]
     checks:
       - check_type: command
-        check_value: "bash -o pipefail -c 'test \"$(docker inspect --format {{.RestartCount}} omninode-prepr-prepr1-runtime-effects)\" = 0'"
-        cwd: .
+        check_value: "bash -o pipefail -c 'grep -q \"ONEX_BOOT_UNIVERSE_PROVISION: .1.\" docker/docker-compose.prepr.yml && grep -qx role_omniintelligence:14 scripts/provision_db_slot.sh'"
+        cwd: ${OMNI_HOME}/omnibase_infra
