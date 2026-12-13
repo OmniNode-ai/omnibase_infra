@@ -3,7 +3,7 @@ ticket_id: OMN-27462
 title: The DLQ replay group member stays joined between runs, so a trigger no longer rebalances the shared group
 summary: >-
   The onex-dlq-replay group rejoined about ten times a minute on the dev runtime host. Every DLQ record triggers a drain, a drain started the consumer of each topic that still had an undrained record, and the lease stopped that consumer at the end of the run, so each trigger was a join and a leave of the shared group. The member now stays joined and a run starts it only when it is not started. The work-ledger query handler and its row bound live in another repository and are not changed here.
-delivers: [AC5]
+delivers: [AC5, AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -13,6 +13,11 @@ requirements:
     acceptance:
       - id: AC5
         statement: "AC5: a unit test fails today because ten replay runs over a topic with a backlog join the replay group ten times and leave it ten times, and passes once the member joins once and never leaves -- falsifier: uv run pytest tests/unit/nodes/node_dlq_replay_effect -k group_member_joins_once -q"
+  - id: req-omn27462-pr-subject-migration-vendored
+    statement: The vendored work_ledger_latest pr subject migration admits the pr kind, backfills the newest row per pr and applies twice.
+    acceptance:
+      - id: AC6
+        statement: "AC6: the vendored 0015 migration is absent at the merge base, so its integration test fails there, and passes once the file is vendored -- falsifier: uv run --frozen pytest tests/integration/migrations/test_work_ledger_latest_pr_subject_vendor_omn27462.py -q --no-cov"
 evidence_requirements:
   - kind: tests
     description: The replay group member joins once across ten triggers.
@@ -50,7 +55,7 @@ dod_evidence:
   - id: dod-omn27462-pr-subject-migration-vendored
     description: The vendored work_ledger_latest pr subject migration, byte-equal to omnimarket's 0014, admits the pr kind, backfills the newest row per pr and applies twice.
     source: manual
-    binds_ac: []
+    binds_ac: [AC6]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/migrations/test_work_ledger_latest_pr_subject_vendor_omn27462.py -q --no-cov
