@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import pytest
 
-from omnibase_infra.handlers.handler_ephemeral_runtime_plan import (
-    HandlerEphemeralRuntimePlan,
-)
 from omnibase_infra.lab_proof.model_lab_proof_subject import ModelLabProofSubject
 from omnibase_infra.models.ephemeral_runtime.model_ephemeral_runtime_request import (
     ModelEphemeralRuntimeRequest,
+)
+from omnibase_infra.nodes.node_ephemeral_runtime_plan_compute.handler_ephemeral_runtime_plan import (
+    HandlerEphemeralRuntimePlan,
 )
 
 pytestmark = pytest.mark.integration

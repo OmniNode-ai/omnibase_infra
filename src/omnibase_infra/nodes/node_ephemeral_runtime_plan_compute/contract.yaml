@@ -50,7 +50,7 @@ handler_routing:
     - operation: "ephemeral_runtime.plan"
       handler:
         name: "HandlerEphemeralRuntimePlan"
-        module: "omnibase_infra.handlers.handler_ephemeral_runtime_plan"
+        module: "omnibase_infra.nodes.node_ephemeral_runtime_plan_compute.handler_ephemeral_runtime_plan"
       description: "Request to ordered argv steps"
       supported_operations:
         - "ephemeral_runtime.plan"
@@ -61,7 +61,7 @@ handler_routing:
     - operation: "ephemeral_runtime.receipt"
       handler:
         name: "HandlerEphemeralRuntimeReceipt"
-        module: "omnibase_infra.handlers.handler_ephemeral_runtime_receipt"
+        module: "omnibase_infra.nodes.node_ephemeral_runtime_plan_compute.handler_ephemeral_runtime_receipt"
       description: "Request, plan and run report to the receipt"
       supported_operations:
         - "ephemeral_runtime.receipt"
