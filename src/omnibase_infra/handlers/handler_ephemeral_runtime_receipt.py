@@ -56,7 +56,7 @@ class HandlerEphemeralRuntimeReceipt:
         residue_empty = all(ok(step_id) for step_id in _RESIDUE)
         passed = started and proven_up and torn_down and residue_empty
         return ModelEphemeralRuntimeReceipt(
-            proof_id=request.request.proof_id,
+            proof_slug=request.request.proof_slug,
             compose_project="onex-" + request.plan.run_key,
             candidate_digest=request.request.candidate_digest,
             host=request.plan.host,

@@ -26,7 +26,7 @@ node_version:
   patch: 0
 node_type: "COMPUTE_GENERIC"
 description: >
-  Compute node with two pure handlers. ephemeral_runtime.plan renders the argv steps that start one isolated runtime for one proof (project, container, network, volume and port names derived from the proof id alone), prove it is up with a positive control, tear it down with its volumes and read the project's containers, volumes and networks back as empty; it refuses a host that names a lab stable lane. ephemeral_runtime.receipt reads the run effect's report into a receipt naming the candidate digest, PASS only when it started, was proven up, was torn down and left no residue.
+  Compute node with two pure handlers. ephemeral_runtime.plan renders the argv steps that start one isolated runtime for one proof (project, container, network, volume and port names derived from the proof slug alone), prove it is up with a positive control, tear it down with its volumes and read the project's containers, volumes and networks back as empty; it refuses a host that names a lab stable lane. ephemeral_runtime.receipt reads the run effect's report into a receipt naming the candidate digest, PASS only when it started, was proven up, was torn down and left no residue.
 
 descriptor:
   node_archetype: "compute"
@@ -34,7 +34,7 @@ descriptor:
 input_model:
   name: "ModelEphemeralRuntimeRequest"
   module: "omnibase_infra.models.ephemeral_runtime.model_ephemeral_runtime_request"
-  description: "Proof id, host, candidate digest, subject commit, pinned infra commit, work root and compose file."
+  description: "Proof slug, host, candidate digest, subject commit, pinned infra commit, work root and compose file."
 output_model:
   name: "ModelLabProofPlan"
   module: "omnibase_infra.lab_proof.model_lab_proof_plan"

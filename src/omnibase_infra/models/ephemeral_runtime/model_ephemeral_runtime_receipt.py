@@ -16,7 +16,7 @@ class ModelEphemeralRuntimeReceipt(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    proof_id: str
+    proof_slug: str
     compose_project: str
     candidate_digest: str
     host: str
