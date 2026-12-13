@@ -158,7 +158,8 @@ on:
 
 concurrency:
   group: build-workspace-candidate-${{ github.ref }}
-  cancel-in-progress: true
+  # OMN-27468: queue behind the running build, never cancel it.
+  cancel-in-progress: false
 
 env:
   AWS_REGION: us-east-1
