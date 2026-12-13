@@ -10,6 +10,7 @@ import logging
 import shlex
 import subprocess
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from importlib.resources.abc import Traversable
 from pathlib import Path
 from types import ModuleType
@@ -289,6 +290,20 @@ async def _read_all(
     return {name: value for name in names if (value := await store.get_secret(name))}
 
 
+def _run_read(store: ProtocolSecretStore, names: tuple[str, ...]) -> dict[str, str]:
+    """Run :func:`_read_all` to completion from sync code, inside a running loop or not.
+
+    ``asyncio.run`` refuses on a thread that already runs an event loop (the deploy
+    agent's own), so there the read gets a one-shot worker thread with a loop of its own.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(_read_all(store, names))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, _read_all(store, names)).result()
+
+
 def deploy_store_env(
     execution: ModuleType, environ: Mapping[str, str]
 ) -> dict[str, str]:
@@ -347,7 +362,7 @@ def deploy_store_settings(
             environment_slug=environ["INFISICAL_ENVIRONMENT_SLUG"],
             secret_path=folder,
         )
-        values = asyncio.run(_read_all(store, names))
+        values = _run_read(store, names)
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         logger.warning(
             "HOST_STORE_READ_FAILED %s: %s", type(exc).__name__, str(exc)[:200]
