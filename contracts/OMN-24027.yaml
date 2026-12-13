@@ -3,7 +3,7 @@ ticket_id: OMN-24027
 title: A branch deploy of an omnimarket head runs on a pre-PR slot whose descriptor names that head
 summary: >-
   A branch deploy of an omnimarket pull request head runs on a pre-PR slot through the slot route's composed omnimarket layer, never on the shared dev lane, whose merged-ref fence and dev-tag staging stay as they are. The slot descriptor, the slot's build provenance, named omnimarket only at the dev-merge tag the infra image staged while every slot service ran the composed head. The descriptor now carries a composed block naming the repository, the commit the composed layer archived and built, and the composed image's id, which equals the running kernel's image digest; a slot that composed nothing records an empty block.
-delivers: [AC1]
+delivers: [AC1, AC2]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -13,6 +13,11 @@ requirements:
     acceptance:
       - id: AC1
         statement: "AC1: the slot descriptor's composed block names omnimarket at the commit the composed layer built and the composed image id equal to the running kernel's image digest, and is an empty object when nothing was composed -- falsifier: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_composed_provenance_omn24027.py fails on the base commit"
+  - id: req-omn24027-slot-effects-survive-boot
+    statement: A pre-PR slot's runtime-effects container survives its boot, because the slot render provisions the slot-prefixed topics its subscribed contracts declare and gives the slot's own intelligence role a budget past the one that refused it.
+    acceptance:
+      - id: AC2
+        statement: "AC2: the slot render sets the boot topic warm on for every slot kernel service and the slot's intelligence role budget is at least 14 -- falsifier: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_effects_survive_omn24027.py fails on the base commit"
 evidence_requirements:
   - kind: tests
     description: The slot provenance tests pass at the head and fail on the base commit; the composed slot route tests still pass.
@@ -29,4 +34,28 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_composed_provenance_omn24027.py tests/unit/scripts/test_prepr_slot_route_omn22863.py -q -n 0 --no-cov -k "descriptor or composed or layer"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24027-ac2-slot-effects-survive-boot
+    description: The slot render turns the boot topic warm on for the three kernel services, the slot's own intelligence role budget is 14, and the connection capacity and restart-bound tests still pass.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_effects_survive_omn24027.py tests/unit/infra/test_db_slot_connection_budget.py tests/unit/scripts/test_prepr_slot_restart_bound_omn21433.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24027-ac2-slot-effects-deployed
+    description: The slot compose file at the head sets the boot topic warm on and the slot provisioner at the head gives the intelligence role budget 14; reverting either reads nonzero.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.prepr.yml?ref=omn-24027-slot-boot-topics-conn-limit\" --jq .content | base64 -d | grep \"ONEX_BOOT_UNIVERSE_PROVISION: .1.\" >/dev/null && gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/provision_db_slot.sh?ref=omn-24027-slot-boot-topics-conn-limit\" --jq .content | base64 -d | grep -x role_omniintelligence:14 >/dev/null'"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24027-deploy-slot-render-boot-warm
+    description: The composed pre-PR slot render, read through docker compose config, sets the boot topic warm on for at least three slot services; the base render sets it for none.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: command
+        check_value: test "$(docker compose -p omn24027-render -f docker/docker-compose.infra.yml -f docker/docker-compose.dev-lane.yml -f docker/docker-compose.prepr.yml config --no-interpolate | grep -c 'ONEX_BOOT_UNIVERSE_PROVISION=1')" -ge 3
         cwd: ${OMNI_HOME}/omnibase_infra

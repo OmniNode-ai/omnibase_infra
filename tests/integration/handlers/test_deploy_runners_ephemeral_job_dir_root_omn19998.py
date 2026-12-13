@@ -19,6 +19,9 @@ import pytest
 
 from omnibase_infra.handlers.handler_deploy_runners import HandlerDeployRunners
 from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
+from omnibase_infra.models.model_runner_lab_host_table_result import (
+    ModelRunnerLabHostTableResult,
+)
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -77,8 +80,8 @@ class RecordingHostHandler(HandlerDeployRunners):
 
     async def _converge_lab_host_table(
         self, request: ModelDeployRunnersRequest, timeout: int
-    ) -> str | None:
-        return None
+    ) -> ModelRunnerLabHostTableResult:
+        return ModelRunnerLabHostTableResult(success=True)
 
     async def _remote(self, host: str, command: str, timeout: int) -> str:
         if "compose" in command and "config" in command:

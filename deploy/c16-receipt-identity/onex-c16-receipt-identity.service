@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# onex-c16-receipt-identity.service — the C16 receipt-identity check as a
+# scheduled node call on a lab host (OMN-26963).
+#
+# A systemd USER unit, one-shot, triggered by onex-c16-receipt-identity.timer.
+# It runs the packaged node node_c16_receipt_identity_effect through `onex node`;
+# the node's handler runs the C16 probe, the same one the
+# GitHub workflow runs, and its typed terminal event
+# (onex.evt.platform.c16-receipt-identity-checked.v1) is recorded in
+# $C16_STATE_ROOT/workflow_result.json.
+# Only a pass exits 0: a fail or a probe that could not look fails the unit.
+#
+# HOST-LOCAL CONFIGURATION (never committed): ~/.config/onex/c16-receipt-identity.env,
+# from deploy/c16-receipt-identity/c16-receipt-identity.env.example. A host with
+# no gateway resolved reads could_not_run, never a pass.
+#
+# ESCAPING. systemd expands $VAR and %-specifiers in ExecStart before bash sees
+# it, so the shell's own `$` and `%` are doubled below ($$ and %%).
+#
+# Install (user scope, no sudo; run from a clone of omnibase_infra):
+#   mkdir -p ~/.config/systemd/user ~/.config/onex
+#   cp deploy/c16-receipt-identity/onex-c16-receipt-identity.service deploy/c16-receipt-identity/onex-c16-receipt-identity.timer ~/.config/systemd/user/
+#   [ -e ~/.config/onex/c16-receipt-identity.env ] || install -m 600 deploy/c16-receipt-identity/c16-receipt-identity.env.example ~/.config/onex/c16-receipt-identity.env
+#   $EDITOR ~/.config/onex/c16-receipt-identity.env
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now onex-c16-receipt-identity.timer
+#
+# Run once by hand, then read the terminal event:
+#   systemctl --user start onex-c16-receipt-identity.service
+#   cat ~/.local/share/onex/c16-receipt-identity/workflow_result.json
+
+[Unit]
+Description=ONEX C16 receipt-identity check, scheduled node call (OMN-26963)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15min
+
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="C16_STATE_ROOT=%h/.local/share/onex/c16-receipt-identity"
+Environment="C16_INFRA_DIR="
+Environment="C16_CREDENTIAL_REF=CHAIN_CANARY_GATEWAY_API_KEY"
+Environment="C16_BASE_URL="
+Environment="C16_REPLAY_PATH="
+EnvironmentFile=-%h/.config/onex/c16-receipt-identity.env
+
+ExecStart=/bin/bash -c '\
+    mkdir -p "$$C16_STATE_ROOT" || exit 2; \
+    printf "{\\"replay_path\\": \\"%%s\\", \\"base_url\\": \\"%%s\\", \\"credential_ref\\": \\"%%s\\", \\"terminal_topic\\": \\"onex.evt.omnimarket.delegate-skill-completed.v1\\", \\"runner_identity\\": \\"lab-%%s\\", \\"record_path\\": \\"%%s\\", \\"timeout_seconds\\": 840}\\n" \
+        "$$C16_REPLAY_PATH" "$$C16_BASE_URL" "$$C16_CREDENTIAL_REF" "$$(date -u +%%Y%%m%%dT%%H%%M%%SZ)" "$$C16_STATE_ROOT/record.json" > "$$C16_STATE_ROOT/request.json"; \
+    cd "$$C16_INFRA_DIR" || exit 2; \
+    exec uv run --frozen --no-sync python -m omnibase_core.cli.cli_commands node node_c16_receipt_identity_effect \
+        --input "$$C16_STATE_ROOT/request.json" --backend event_bus=inmemory \
+        --state-root "$$C16_STATE_ROOT" --timeout 870'
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=onex-c16-receipt-identity
