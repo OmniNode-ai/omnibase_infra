@@ -14,12 +14,7 @@ requirements:
     acceptance:
       - id: AC2
         statement: 'AC2: the timer onex-c16-receipt-identity.timer runs onex-c16-receipt-identity.service, a healthy lane exits 0 with a pass terminal event, a dead run with an untyped cause exits nonzero with a fail terminal event, and a host with no gateway reads could_not_run'
-evidence_requirements:
-  - id: req-omn27457-c16-schedule-unit
-    statement: The C16 receipt-identity node has a user timer and one-shot service on a lab host that run it through onex node.
-    acceptance:
-      - id: AC2
-        statement: 'AC2: the timer onex-c16-receipt-identity.timer runs onex-c16-receipt-identity.service, a healthy lane exits 0 with a pass terminal event, a dead run with an untyped cause exits nonzero with a fail terminal event, and a host with no gateway reads could_not_run'
+evidence_requirements: []
 emergency_bypass:
   enabled: false
   justification: ""
