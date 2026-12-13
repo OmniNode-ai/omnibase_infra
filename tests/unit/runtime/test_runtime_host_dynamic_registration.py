@@ -66,6 +66,9 @@ def _recovery_config(
                 "max_backoff_seconds": maximum,
                 "backoff_multiplier": 2,
                 "attempt_timeout_seconds": attempt_timeout,
+                "empty_assignment_window_seconds": 30,
+                "empty_assignment_check_seconds": 5,
+                "empty_assignment_max_resubscribes": 2,
             },
         },
     }
