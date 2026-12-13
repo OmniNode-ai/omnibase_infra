@@ -34,6 +34,9 @@ def make_bus() -> EventBusRecovering:
             max_backoff_seconds=4,
             backoff_multiplier=2,
             attempt_timeout_seconds=1,
+            empty_assignment_window_seconds=30,
+            empty_assignment_check_seconds=5,
+            empty_assignment_max_resubscribes=2,
             # These tests exercise a runtime declared single-process.
             lost_broker_policy=EnumEventBusLostBrokerPolicy.LOCAL_FALLBACK,
         ),

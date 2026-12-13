@@ -3,7 +3,7 @@ ticket_id: OMN-27465
 title: The dev and stability runtime services declare the settings store they read, from the deploy environment and the secret store
 summary: >-
   The runtime services of the dev lane and the stability lane (omninode-runtime, runtime-effects, runtime-worker) carry the settings store bootstrap inputs (kind, address, port, database, key prefix, login, password) as required references to the deploy environment, and the lab dev agent reads the seven names from the settings store folder it already reads for the /mcp mount lists. Without them the delegation routing-tiers parser resolves no store and refuses every local rung.
-delivers: [AC4, AC5]
+delivers: [AC4, AC5, AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -15,6 +15,11 @@ requirements:
         statement: "AC4: a render-shape test refuses a runtime service of the dev or stability lane file that has no settings store bootstrap input, or that sets one as a literal -- falsifier: uv run --frozen pytest tests/unit/docker/test_runtime_settings_store_bootstrap_omn27465.py -q --no-cov fails on the base compose and passes on the fix"
       - id: AC5
         statement: "AC5: the deploy declarations name the seven inputs, so the lab dev agent reads them from the settings store and the dev lane manifest and env template list them -- falsifier: uv run --frozen python scripts/check_required_env_vars.py --compose-file docker/docker-compose.dev-lane.yml --manifest-file docker/dev-lane-required-env.manifest.txt exits non-zero when a name is undeclared"
+  - id: req-omn27465-store-read-inside-agent-loop
+    statement: The deploy agent reads the settings store from a thread that already runs an event loop.
+    acceptance:
+      - id: AC6
+        statement: "AC6: deploy_store_settings returns the declared store values when called from inside a running event loop, with no HOST_STORE_READ_FAILED logged -- falsifier: uv run --frozen pytest tests/integration/handlers/test_deploy_store_settings_in_loop_omn27465.py -q --no-cov fails on the base and passes on the fix"
 evidence_requirements:
   - kind: tests
     description: The runtime settings store declaration guard.
@@ -52,3 +57,11 @@ dod_evidence:
         check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-lane.yml?ref=dev --jq .content | base64 -d | grep -qF 'ONEX_SETTINGS_STORE_KIND:'
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: []
+  - id: dod-omn27465-store-read-inside-agent-loop
+    description: The deploy agent's settings store read runs on a one-shot worker thread when an event loop already runs; the in-loop case fails on the base.
+    source: manual
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_deploy_store_settings_in_loop_omn27465.py -q --no-cov
+        cwd: .

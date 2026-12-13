@@ -1401,32 +1401,61 @@ jobs:
       # verdict is always read and printed, whatever the receipts say.
       #
       # STATE-KEYED through the one workflow-verdict reader (OMN-18866): the
-      # newest completed run on omnimarket dev, fresh within 26 hours (a nightly
+      # newest completed run on the measurement repository's main, fresh within 26 hours (a nightly
       # plus slack). Scheduled runs and dispatches are both measurements, but a
       # dispatch counts only when its run title carries `lane=stability-test`
-      # (the nightly renders its lane into its run-name), so a green dispatch
+      # (the lab regression fixes its lane in its run-name), so a green dispatch
       # aimed at the dev lane cannot stand in for the governed measurement. No
       # force, skip or allow-list; tests/ci/test_workflow_verdict_omn_d11.py
       # asserts the wiring. The receiver (omninode_infra lab_pass_gate.py)
       # reads the same verdict independently.
       #
-      # The token is an App installation token with `actions: read` on
-      # omnimarket alone -- the same App the sibling read below uses -- because
-      # this repository's GITHUB_TOKEN is scoped to this repository. Absent App
-      # credentials fail the job; they do not skip the read.
-      - name: Obtain a read-only Actions token for omnimarket (D11, OMN-19311)
+      # WHERE THE MEASUREMENT RUNS (OMN-19311). omnimarket is public, and public
+      # repositories are off the internal runners (operator 2026-11-05), so
+      # omnimarket's own golden-task job queues forever. The same golden-task
+      # corpus, taken from omnimarket at its dev head on every run, runs from
+      # .github/workflows/delegation-regression-lab.yml in the private CI overlay
+      # repository (the org Actions variable OMNI_CI_OVERLAY_REPO, a bare
+      # repository name, the same overlay the lane-table reads use), with its lane
+      # fixed in its run title. The read below keeps every bound it had: newest
+      # completed run, success, 26 hours, schedule or a dispatch whose title
+      # names the governed lane.
+      #
+      # The token is an App installation token with `actions: read` on that
+      # repository alone -- the same App the sibling read below uses -- because
+      # this repository's GITHUB_TOKEN is scoped to this repository. An unset or
+      # malformed variable and absent App credentials fail the job; they do not
+      # skip the read.
+      - name: Resolve the repository that runs the D11 measurement (OMN-19311)
+        id: d11-repo
+        env:
+          CI_OVERLAY_REPO: ${{ vars.OMNI_CI_OVERLAY_REPO }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CI_OVERLAY_REPO}" ]; then
+            echo "::error::OMNI_CI_OVERLAY_REPO is unset, so no repository is named for the D11 golden-task measurement. That is red, not a skip."
+            exit 1
+          fi
+          if [[ ! "${CI_OVERLAY_REPO}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::OMNI_CI_OVERLAY_REPO must be a bare repository name, got '${CI_OVERLAY_REPO}'"
+            exit 1
+          fi
+          echo "name=${CI_OVERLAY_REPO}" >> "$GITHUB_OUTPUT"
+
+      - name: Obtain a read-only Actions token for the D11 measurement (OMN-19311)
         id: d11-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.ONEXBOT_OCC_APP_ID }}
           private-key: ${{ secrets.ONEXBOT_OCC_PRIVATE_KEY }}
           owner: OmniNode-ai
-          repositories: omnimarket
+          repositories: ${{ steps.d11-repo.outputs.name }}
           permission-actions: read
 
       - name: Require a fresh green D11 delegation regression verdict (OMN-19311)
         env:
           GH_TOKEN: ${{ steps.d11-token.outputs.token }}
+          D11_REPO: ${{ steps.d11-repo.outputs.name }}
           DRILL_RED_UNTIL: ${{ github.event.inputs.drill_red_until }}
           DRILL_TICKET: ${{ github.event.inputs.drill_ticket }}
         run: |
@@ -1440,9 +1469,9 @@ jobs:
           fi
           uv run --no-project --with pydantic \
             python3 scripts/ci/lab_pass_receipt.py workflow-verdict \
-            --repo OmniNode-ai/omnimarket \
-            --workflow delegation-regression-nightly.yml \
-            --branch dev \
+            --repo "OmniNode-ai/${D11_REPO}" \
+            --workflow delegation-regression-lab.yml \
+            --branch main \
             --max-age-hours 26 \
             --event schedule \
             --event workflow_dispatch \

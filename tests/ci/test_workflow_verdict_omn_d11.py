@@ -328,6 +328,11 @@ def test_recorded_d11_cli_replay_at_gh_boundary(
         assert "run 102 concluded success" in result.stdout
 
 
+def step_env_repo(step: dict[str, Any]) -> str:
+    env: dict[str, str] = step.get("env", {})
+    return env.get("D11_REPO", "")
+
+
 class TestWiring:
     """The verdict is only a gate if the delivery workflow runs it on every path."""
 
@@ -340,7 +345,7 @@ class TestWiring:
         matches = [
             s
             for s in self._gate_job()["steps"]
-            if "delegation-regression-nightly.yml" in str(s.get("run", ""))
+            if "delegation-regression-lab.yml" in str(s.get("run", ""))
         ]
         assert len(matches) == 1, "exactly one D11 verdict step is expected"
         step: dict[str, Any] = matches[0]
@@ -372,13 +377,56 @@ class TestWiring:
     def test_the_d11_read_names_the_governed_verdict(self) -> None:
         run = str(self._d11_step()["run"])
         assert "workflow-verdict" in run
-        assert "--repo OmniNode-ai/omnimarket" in run
-        assert "--branch dev" in run
+        assert '--repo "OmniNode-ai/${D11_REPO}"' in run
+        assert step_env_repo(self._d11_step()) == "${{ steps.d11-repo.outputs.name }}"
+        assert "--workflow delegation-regression-lab.yml" in run
+        assert "--branch main" in run
         assert "--max-age-hours 26" in run
         assert "--event schedule" in run
         assert "--event workflow_dispatch" in run
         assert '--dispatch-title-contains "lane=stability-test"' in run
         assert "set -euo pipefail" in run
+
+    def test_the_d11_token_reads_the_private_repository(self) -> None:
+        """OMN-19311: omnimarket is public and its golden-task job can no longer
+        reach a lab runner, so the measurement runs in the private CI overlay
+        repository and the read-only token is scoped to it alone."""
+        token_step = next(
+            s for s in self._gate_job()["steps"] if s.get("id") == "d11-token"
+        )
+        assert (
+            token_step["with"]["repositories"] == "${{ steps.d11-repo.outputs.name }}"
+        )
+        assert token_step["with"]["permission-actions"] == "read"
+        assert set(token_step["with"]) == {
+            "app-id",
+            "private-key",
+            "owner",
+            "repositories",
+            "permission-actions",
+        }
+
+    def test_the_d11_repository_resolves_fail_closed(self) -> None:
+        """An unset or malformed variable refuses; it never widens the token to
+        every installed repository or skips the read."""
+        steps = self._gate_job()["steps"]
+        ids = [s.get("id") for s in steps]
+        resolve = steps[ids.index("d11-repo")]
+        assert ids.index("d11-repo") < ids.index("d11-token")
+        assert "if" not in resolve
+        assert "continue-on-error" not in resolve
+        assert resolve["env"]["CI_OVERLAY_REPO"] == "${{ vars.OMNI_CI_OVERLAY_REPO }}"
+        run = str(resolve["run"])
+        assert "set -euo pipefail" in run
+        assert 'if [ -z "${CI_OVERLAY_REPO}" ]; then' in run
+        assert "^[A-Za-z0-9._-]+$" in run
+        assert run.count("exit 1") == 2
+
+    def test_the_old_public_source_is_not_read(self) -> None:
+        """The omnimarket nightly queues forever on a public repository; a gate
+        still reading it would refuse every delivery on a run that never ran."""
+        for step in self._gate_job()["steps"]:
+            assert "delegation-regression-nightly.yml" not in str(step.get("run", ""))
 
     def test_the_dispatch_still_needs_the_gate_job(self) -> None:
         workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
