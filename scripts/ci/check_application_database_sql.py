@@ -48,6 +48,19 @@ _LEGACY_DEFAULT_SCHEMA_SQL_EXACT_PATHS = frozenset(
             "docker/migrations/forward/nodes/node_projection_delegation/"
             "0029_delegation_terminal_failure_cause.sql"
         ),
+        # OMN-27064: the two predecessor migrations vendored verbatim from
+        # omnimarket (the Sibling Release Compatibility Gate requires identical
+        # bytes) drop or reshape legacy-default-schema delegation relations
+        # through EXECUTE format(...), the dynamic-SQL idiom the entries below
+        # already accept for node-owned reconciliation blocks.
+        Path(
+            "docker/migrations/forward/nodes/node_projection_delegation/"
+            "0009b_drop_stale_delegation_dashboard_views.sql"
+        ),
+        Path(
+            "docker/migrations/forward/nodes/node_projection_delegation_inference_response/"
+            "0000z_keep_tenant_rekeyed_shape_before_0001.sql"
+        ),
         # OMN-20613: 0056 creates delegation_budget_applied_events beside
         # delegation_budget_state in the same legacy-default-schema stream, and
         # 0057 forces its row-level security. Its OMN-15376 NOT NULL
