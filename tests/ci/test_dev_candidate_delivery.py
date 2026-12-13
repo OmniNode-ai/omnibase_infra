@@ -238,6 +238,19 @@ class TestDispatch:
         assert DISPATCH_EVENT_TYPE in deliver_text
         assert f"repos/{TARGET_REPO}/dispatches" in deliver_text
 
+    def test_does_not_claim_the_retired_receiver_rolls_the_cloud_dev(
+        self, deliver_text: str
+    ) -> None:
+        """The legacy push deploy the announcement used to wake is retired
+        (OMN-27468). The live cloud dev is synced by a GitOps controller from
+        committed image pins, so the receiver of this announcement opens the
+        pull request that moves them. The delivery summary must say that, not
+        that a deploy workflow rolls the plane, and the diagram must not describe
+        the retired roll-out as the receiver's job."""
+        assert "into its ephemeral checkout and rolls" not in deliver_text
+        assert " rolls " not in deliver_text.rsplit("Dev candidate delivered", 1)[1]
+        assert "merging it is the deploy" in deliver_text
+
     def test_payload_carries_both_refs_and_the_source_revision(
         self, deliver_text: str
     ) -> None:
