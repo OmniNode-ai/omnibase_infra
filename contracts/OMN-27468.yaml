@@ -3,6 +3,7 @@ ticket_id: OMN-27468
 title: The candidate boot gate boots the runtime family after the migration and the topic provisioner, and prints each unready pod's readiness answer
 summary: >-
   The staging deploy migrates and provisions the contract topics before it applies the runtime overlay; the candidate boot gate applied the overlay first. On delivery run 49024561532 omninode-runtime spent four of its five declared boots on a schema fingerprint mismatch while the migration Job ran, attached its fifth against a broker missing 2626 topics and answered /ready 503 for the whole wait. The gate now deletes the runtime-image pods after the migration and the topic provisioner, so they boot against the migrated, provisioned lane, and prints each Running-but-unready container's own readiness answer in the step log.
+delivers: [AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -28,6 +29,13 @@ requirements:
       - id: AC5
         statement: >-
           AC5: deliver-dev-candidate-to-staging.yml and build-workspace-candidate-runtime.yml set cancel-in-progress false on their release concurrency group -- falsifier: uv run pytest tests/ci/test_release_queue_never_cancelled_omn27468.py -q --no-cov fails at the merge base, where both groups set cancel-in-progress true
+  - id: req-omn27468-handoff-wording
+    statement: >-
+      The dev candidate delivery workflow does not say its retired receiver rolls a deploy workflow; it says the receiver opens the pin pull request.
+    acceptance:
+      - id: AC6
+        statement: >-
+          AC6: deliver-dev-candidate-to-staging.yml carries the pin-pull-request wording in its diagram comment and run summary -- falsifier: uv run pytest tests/ci/test_dev_candidate_delivery.py -q --no-cov -k retired_receiver fails at the merge base, where the text says the receiver rolls the deploy
 evidence_requirements:
   - kind: tests
     description: The committed reboot and readiness step scripts run against a recording kubectl stand-in.
@@ -63,4 +71,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_release_queue_never_cancelled_omn27468.py -q --no-cov
+        cwd: .
+  - id: dod-omn27468-ac6-handoff-wording
+    description: The delivery workflow's diagram and run summary say the receiver opens the pin pull request and no longer claim it rolls a deploy.
+    source: manual
+    binds_ac:
+      - AC6
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_dev_candidate_delivery.py -q --no-cov -k retired_receiver
         cwd: .

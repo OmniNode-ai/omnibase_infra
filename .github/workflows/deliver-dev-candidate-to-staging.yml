@@ -23,8 +23,10 @@
 #     ├─ build-runtime-candidate  (build-workspace-candidate-runtime.yml)
 #     ├─ build-migrate-bundle     (build-and-push-migrate-image.yml)
 #     └─ dispatch-to-staging      repository_dispatch -> omninode_infra
-#                                 (deploy-onex-staging.yml pins both digests
-#                                  into its ephemeral checkout and rolls)
+#                                 (its hand-off for the live cloud dev opens
+#                                  the pull request that moves the two image
+#                                  pins; merging that pull request is the
+#                                  deploy)
 #
 # SINGLE_SOURCE_REV_BUNDLE: both images are built from `github.sha`, this
 # merge's own commit -- not "dev HEAD at build time", which drifts the moment a
@@ -1810,5 +1812,5 @@ jobs:
             echo "| runtime image | \`${RUNTIME_IMAGE_REF}\` |"
             echo "| migrate image | \`${MIGRATE_IMAGE_REF}\` |"
             echo ""
-            echo "omninode_infra's deploy-onex-staging.yml rolls onex-dev to these digests."
+            echo "The receiving hand-off opens the pull request that moves the cloud dev's two image pins to these digests; merging it is the deploy."
           } >> "$GITHUB_STEP_SUMMARY"
