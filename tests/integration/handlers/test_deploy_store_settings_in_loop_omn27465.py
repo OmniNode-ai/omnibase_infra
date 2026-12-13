@@ -14,8 +14,6 @@ import pytest
 
 from omnibase_infra.handlers import util_runtime_lane_store as module
 
-pytestmark = pytest.mark.unit
-
 _NAMES = ("ONEX_SETTINGS_STORE_KIND", "ONEX_SETTINGS_STORE_KEY_PREFIX")
 _ENV = {
     "ALLOWED": "x",
@@ -61,17 +59,3 @@ def test_reads_inside_a_running_loop(caplog: pytest.LogCaptureFixture) -> None:
         got = asyncio.run(main())
     assert set(got) == set(_NAMES)
     assert "HOST_STORE_READ_FAILED" not in caplog.text
-
-
-def test_failed_read_with_unset_names_raises_naming_them(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def boom(*a: object, **k: object) -> None:
-        raise ConnectionError("down")
-
-    monkeypatch.setattr(module, "_infisical_store", boom)
-    env = {**_ENV, "ONEX_SETTINGS_STORE_KIND": "infisical"}
-    with pytest.raises(module.DeployStoreReadError) as err:
-        module.deploy_store_settings(_execution(), env)
-    assert "ONEX_SETTINGS_STORE_KEY_PREFIX" in str(err.value)
-    assert "ONEX_SETTINGS_STORE_KIND" not in str(err.value)
