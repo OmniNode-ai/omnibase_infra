@@ -109,6 +109,8 @@ def test_only_the_dev_compose_changes_the_switch() -> None:
         if SWITCH in path.read_text(encoding="utf-8")
     )
 
+    # The pre-PR slot compose (OMN-24027) turns the warm on: a slot's prefixed
+    # topic namespace is empty at bring-up, so it must provision what it reads.
     # The delegation member (OMN-27110) is a runtime that is not the dev
     # runtime: it must not provision the universe, so it pins the switch to off.
     # The pre-PR slot (OMN-24027) is the other runtime that sets the switch: it

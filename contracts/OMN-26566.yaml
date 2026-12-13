@@ -97,3 +97,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k gateway_reports -q --no-cov
         cwd: .
+  - id: dod-omn26566-stability-broker-memory-per-partition
+    description: The stability broker's memory default gives each declared partition at least 1.3 MB (12G over 9165 is 1.34 MB); the test fails on the base, where the default is 4G (0.45 MB). The roll is the governed recreate after merge, proved by the post-merge restart count.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_stability_redpanda_memory_per_partition_omn26566.py -q --no-cov
+        cwd: .
