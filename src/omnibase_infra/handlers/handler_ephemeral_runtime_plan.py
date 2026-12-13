@@ -47,9 +47,14 @@ _COMPOSE_LABEL: str = "com.docker.compose.project"
 _SERVICES: tuple[str, ...] = ("postgres", "redpanda", "valkey")
 
 # Port offsets into the digest bytes (one per service).
-_PG_OFFSET: int = 0
-_KAFKA_OFFSET: int = 1
-_VALKEY_OFFSET: int = 2
+_PORT_KEYS: tuple[str, ...] = (
+    "POSTGRES_PORT",
+    "KAFKA_PORT",
+    "VALKEY_PORT",
+    "REDPANDA_ADMIN_PORT",
+    "REDPANDA_SCHEMA_REGISTRY_PORT",
+    "REDPANDA_PANDAPROXY_PORT",
+)
 
 
 def _digest_hex(proof_id: str) -> str:
@@ -67,10 +72,18 @@ def _compose_project(runtime_id: str) -> str:
     return "onex-" + runtime_id
 
 
-def _derive_port(hex_digest: str, offset: int, port_min: int, span: int) -> int:
-    """Derive a deterministic port from the *offset*-th 32-bit word of *hex_digest*."""
-    word = int(hex_digest[offset * 8 : offset * 8 + 8], 16)
-    return port_min + word % span
+def _derive_ports(hex_digest: str, port_min: int, span: int) -> dict[str, int]:
+    """One distinct port per published service, from consecutive 32-bit digest words."""
+    taken: set[int] = set()
+    ports: dict[str, int] = {}
+    for offset, key in enumerate(_PORT_KEYS):
+        word = int(hex_digest[offset * 8 : offset * 8 + 8], 16)
+        port = word % span
+        while port in taken:
+            port = (port + 1) % span
+        taken.add(port)
+        ports[key] = port_min + port
+    return ports
 
 
 def _service_name(project: str, service: str) -> str:
@@ -138,12 +151,7 @@ class HandlerEphemeralRuntimePlan:
         project_label = _project_filter(project)
 
         # ---- derive ports ------------------------------------------------
-        pg_port = _derive_port(hex_digest, _PG_OFFSET, port_min, span)
-        kafka_port = _derive_port(hex_digest, _KAFKA_OFFSET, port_min, span)
-        valkey_port = _derive_port(hex_digest, _VALKEY_OFFSET, port_min, span)
-        if len({pg_port, kafka_port, valkey_port}) != len(_SERVICES):
-            kafka_port = port_min + (kafka_port - port_min + 1) % span
-            valkey_port = port_min + (valkey_port - port_min + 2) % span
+        ports = _derive_ports(hex_digest, port_min, span)
 
         # ---- UP step env -------------------------------------------------
         up_env: dict[str, str] = {
@@ -155,9 +163,7 @@ class HandlerEphemeralRuntimePlan:
             "OMNIBASE_INFRA_POSTGRES_VOLUME": _volume_name(project, "postgres"),
             "OMNIBASE_INFRA_REDPANDA_VOLUME": _volume_name(project, "redpanda"),
             "OMNIBASE_INFRA_VALKEY_VOLUME": _volume_name(project, "valkey"),
-            "POSTGRES_PORT": str(pg_port),
-            "KAFKA_PORT": str(kafka_port),
-            "VALKEY_PORT": str(valkey_port),
+            **{key: str(port) for key, port in ports.items()},
             "ONEX_CANDIDATE_DIGEST": request.candidate_digest,
         }
 

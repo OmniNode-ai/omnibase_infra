@@ -270,3 +270,22 @@ def test_teardown_carries_the_same_names_as_the_start() -> None:
     up = next(s for s in plan.steps if s.step_id is _ID.UP)
     down = next(s for s in plan.steps if s.step_id is _ID.DOWN)
     assert down.env == up.env
+
+
+PORT_KEYS = (
+    "POSTGRES_PORT",
+    "KAFKA_PORT",
+    "VALKEY_PORT",
+    "REDPANDA_ADMIN_PORT",
+    "REDPANDA_SCHEMA_REGISTRY_PORT",
+    "REDPANDA_PANDAPROXY_PORT",
+)
+
+
+@pytest.mark.parametrize("proof_id", [f"pr-{n}-head" for n in range(40)])
+def test_every_published_port_is_set_distinct_and_in_range(proof_id: str) -> None:
+    """A port left to the compose default collides: the broker admin port did on the lab."""
+    up = next(s for s in _plan(_request(proof_id)).steps if s.step_id is _ID.UP)
+    ports = [int(up.env[key]) for key in PORT_KEYS]
+    assert len(set(ports)) == len(PORT_KEYS)
+    assert all(41000 <= p <= 58999 for p in ports)
