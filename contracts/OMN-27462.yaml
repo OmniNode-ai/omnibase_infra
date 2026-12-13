@@ -50,7 +50,6 @@ dod_evidence:
   - id: dod-omn27462-pr-subject-migration-vendored
     description: The vendored work_ledger_latest pr subject migration, byte-equal to omnimarket's 0014, admits the pr kind, backfills the newest row per pr and applies twice.
     source: manual
-    execution_scope: local_done_gate
     binds_ac: []
     checks:
       - check_type: test_passes
