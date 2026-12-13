@@ -76,5 +76,8 @@ dod_evidence:
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py scripts/deploy-agent/tests/unit/test_applied_revision_on_failed_roll_omn27397.py -q -k "applied_revision"
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py tests/integration/handlers/test_dev_boot_guard_applied_revision_omn27397.py -q -n 0 --no-cov -k "applied_revision"
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_applied_revision_on_failed_roll_omn27397.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
