@@ -12,6 +12,12 @@ from __future__ import annotations
 
 import pytest
 
+from omnibase_infra.handlers.handler_ephemeral_runtime_plan import (
+    HandlerEphemeralRuntimePlan,
+)
+from omnibase_infra.handlers.handler_ephemeral_runtime_receipt import (
+    HandlerEphemeralRuntimeReceipt,
+)
 from omnibase_infra.lab_proof.enum_lab_proof_step_id import EnumLabProofStepId
 from omnibase_infra.lab_proof.enum_lab_proof_step_phase import EnumLabProofStepPhase
 from omnibase_infra.lab_proof.model_lab_proof_observation import (
@@ -35,12 +41,6 @@ from omnibase_infra.models.ephemeral_runtime.model_ephemeral_runtime_request imp
     ModelEphemeralRuntimeRequest,
 )
 from omnibase_infra.models.prepr_pool import PreprPoolTargetRefusedError
-from omnibase_infra.nodes.node_ephemeral_runtime_plan_compute.handler_ephemeral_runtime_plan import (
-    HandlerEphemeralRuntimePlan,
-)
-from omnibase_infra.nodes.node_ephemeral_runtime_plan_compute.handler_ephemeral_runtime_receipt import (
-    HandlerEphemeralRuntimeReceipt,
-)
 
 pytestmark = pytest.mark.unit
 
