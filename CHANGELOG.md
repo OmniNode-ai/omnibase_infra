@@ -1,3 +1,25 @@
+## v0.38.103 (2026-12-13)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.103 by the scheduled release train.
+- 13 release-relevant commit(s) merged since v0.38.102.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.102
+- : a DLQ replay run keeps its group member joined, so a trigger no longer rebalances the shared group (#6676)
+- : the member redeploy supplies the compose variables the host store does not (#6677)
+- fix: delegation routing 0004 applies when the provider column already exists (#6630)
+- : a host check judges each lab host's runtime digest and health against the lab stable pin (#6670)
+- : the dev member redeploy refreshes the delegation members and reads the image back (#6674)
+- : dev boot guard keeps a living runtime when a dependency is not ready, and writes a heal receipt (#6671)
+- : the dev build join rule refuses a dominated sequence vector and rebuilds at the join (#6668)
+- fix: revoke role_omnidash's write on generation_events; dashboard keeps read (#6667)
+- : the dev and stability runtime services declare the settings store they read (#6666)
+- : restore applied canary migration 0002 and carry the type-aware policy in forward 0006 (#6664)
+- : the run-step topic read parses each installed contract once, not once per dispatch (#6661)
+- : release cut writes no CHANGELOG.md into a repo whose removed-prose test lists it (#6370)
+- : warm the producer's metadata for the heartbeat topics as the bus starts (#6658)
+
 ## v0.38.102 (2026-12-12)
 
 ### Release

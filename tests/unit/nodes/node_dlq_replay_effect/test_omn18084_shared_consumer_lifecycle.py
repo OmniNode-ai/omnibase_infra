@@ -213,12 +213,12 @@ class TestSharedDlqConsumerLifecycle:
         assert consumer.not_started_errors == 0
 
     @pytest.mark.asyncio
-    async def test_every_started_consumer_is_stopped_exactly_once(self) -> None:
-        """Serialising must not leak a started consumer, which would be worse.
+    async def test_consumer_is_started_once_and_kept_joined_by_runs(self) -> None:
+        """Serialising must not double-start the shared consumer.
 
-        A run that returns without stopping what it started holds a broker
-        connection and a group membership open; the group then stalls at
-        ``max_poll_interval_ms`` rather than failing loudly.
+        OMN-27462: a run never stops the group member (a stop is a leave, a
+        rebalance of the shared group per trigger), so three overlapping runs
+        start it exactly once and leave it joined.
         """
         consumer = _consumer()
         producer = _ProducerDouble()
@@ -233,8 +233,8 @@ class TestSharedDlqConsumerLifecycle:
             timeout=10,
         )
 
-        assert consumer.start_calls == consumer.stop_calls, (
-            f"consumer started {consumer.start_calls} time(s) and stopped "
-            f"{consumer.stop_calls} time(s) — a leaked or double teardown"
+        assert consumer.start_calls == 1, (
+            f"consumer joined {consumer.start_calls} time(s) for three runs"
         )
-        assert consumer._started is False
+        assert consumer.stop_calls == 0
+        assert consumer._started is True

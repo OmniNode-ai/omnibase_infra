@@ -48,6 +48,12 @@ dev_recreate_window:
     - agent/overdue-dev-merge-build
     - agent/idle-converge-released
   released_min_gap_seconds: 1800
+# OMN-26724: a topic whose contract names no partition count gets `default`; no topic may
+# declare or hold more than `ceiling`. tests/ci pins the provisioner's default to this value
+# and the lab broker check names any live topic above the ceiling.
+topic_partitions:
+  default: 6
+  ceiling: 6
 profiles:
   dev:
     compose_project: omnibase-infra
