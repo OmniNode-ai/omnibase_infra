@@ -30,10 +30,21 @@ post_roll_proof:
 # (``timeout_s`` x ``attempts``), so asking at once counted a cold start as a failed
 # read. The proof first polls every ``interval_s`` seconds, for at most ``timeout_s``,
 # until ``runtime_argv`` exits 0 (the runtime readiness endpoint answers) and
-# ``reader_group_argv`` prints a group description JSON with at least one member.
+# ``reader_group_argv`` prints the reader group's description JSON with a member.
 # ``timeout_s`` bounds the whole wait; it is a declared setting, not a code literal.
+# Read on the dev runtime host: the broker container is ``omnibase-infra-redpanda``,
+# it requires SASL (the container's own ``DEV_KAFKA_SASL_*`` credentials), and the
+# reader's group is derived from its node, version and topic, so the script finds it
+# by node and topic, not by a version.
 post_roll_readiness:
   timeout_s: 300
   interval_s: 5
   runtime_argv: [curl, -fsS, --max-time, "5", "http://localhost:8085/health"]
-  reader_group_argv: [docker, exec, redpanda, rpk, group, describe, onex-runtime-main, --format, json]
+  reader_group_argv:
+    - docker
+    - exec
+    - omnibase-infra-redpanda
+    - sh
+    - -c
+    - >-
+      A="-X user=$DEV_KAFKA_SASL_USERNAME -X pass=$DEV_KAFKA_SASL_PASSWORD -X sasl.mechanism=SCRAM-SHA-256"; g=$(rpk group list $A | awk '/work_ledger_query_effect.*work-ledger-query-requested/ {print $2; exit}'); test -n "$g" && rpk group describe "$g" $A --format json

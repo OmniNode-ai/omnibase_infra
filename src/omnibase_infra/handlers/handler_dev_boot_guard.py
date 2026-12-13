@@ -374,6 +374,8 @@ def _group_has_member(stdout: str) -> bool:
         described = json.loads(stdout)
     except ValueError:
         return False
+    if isinstance(described, list) and len(described) == 1:
+        described = described[0]
     if not isinstance(described, dict):
         return False
     members = described.get("members")

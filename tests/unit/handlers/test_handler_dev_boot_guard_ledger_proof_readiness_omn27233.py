@@ -119,3 +119,27 @@ def test_failed_proof_reports_without_recreating_the_serving_runtime(
     incident = _incident(host, tmp_path)
     assert incident["status"] == "failed"
     assert incident["runtime_left_running"] is True
+
+
+@pytest.mark.parametrize(
+    ("described", "joined"),
+    [
+        # rpk 's own shape on the dev runtime host: a one-element list, members an int.
+        ('[{"group_name": "g", "state": "Stable", "members": 1}]', True),
+        ('[{"group_name": "g", "state": "Empty", "members": 0}]', False),
+        ("[]", False),
+        ("not json", False),
+    ],
+)
+def test_reader_group_description_as_rpk_prints_it(
+    described: str, joined: bool
+) -> None:
+    assert guard._group_has_member(described) is joined
+
+
+def test_group_probe_targets_the_broker_the_dev_host_runs() -> None:
+    script = GROUP[-1]
+    assert GROUP[:3] == ["docker", "exec", "omnibase-infra-redpanda"]
+    assert "DEV_KAFKA_SASL_USERNAME" in script, "the broker requires SASL"
+    assert "work_ledger_query_effect" in script
+    assert "onex-runtime-main" not in script, "no such consumer group exists"
