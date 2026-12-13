@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# onex-c16-receipt-identity.timer — trigger for onex-c16-receipt-identity.service
+# (OMN-26963). Same cadence as the GitHub workflow it replaces
+# (chain-canary-c16-receipt-identity.yml: 03:29, 09:29, 15:29, 21:29 UTC).
+# Install: see onex-c16-receipt-identity.service.
+#
+# Check:
+#   systemctl --user list-timers onex-c16-receipt-identity.timer
+
+[Unit]
+Description=ONEX C16 receipt-identity check timer (OMN-26963)
+
+[Timer]
+OnCalendar=*-*-* 03,09,15,21:29:00 UTC
+Persistent=true
+Unit=onex-c16-receipt-identity.service
+
+[Install]
+WantedBy=timers.target
