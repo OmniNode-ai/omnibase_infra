@@ -933,6 +933,69 @@ jobs:
             kubectl logs -n "${LAB_NAMESPACE}" "${POD}" --all-containers || true
           done
 
+      # OMN-27468. BOOT THE RUNTIME FAMILY THE WAY THE DEPLOY DOES.
+      #
+      # The staging deploy migrates and provisions the topics BEFORE it applies
+      # the runtime overlay, so every runtime pod's first boot meets the schema
+      # and the broker it will run against. This gate applied the overlay first
+      # and migrated and provisioned afterwards, so the pods it waited on had
+      # booted against neither. Run 49024561532: omninode-runtime spent four of
+      # its five declared boots on a schema fingerprint mismatch while the
+      # migration Job ran, attached its fifth against a broker missing 2626
+      # topics, ran out its bounded NOT_READY reconciliation while the
+      # provisioner Job was still creating them, and answered /ready 503 for the
+      # whole wait. Every red run since 2026-12-09 reads the same way, and each
+      # was reported as a candidate defect.
+      #
+      # The set is every Deployment whose pod runs the runtime image and that
+      # declares a replica -- derived from the cluster, the way the Apply step
+      # derives its kernel set, so a new runtime Deployment is covered with no
+      # edit here. A `command:` override still boots against the schema and the
+      # broker, so it is in the set. Deleting the pods (not `rollout restart`)
+      # leaves no earlier-boot pod for the wait to count Ready, and each
+      # replacement gets a fresh boot-failure ledger, which is keyed to the pod.
+      # The Deployments, their ReplicaSets and the applied render are unchanged.
+      # An empty set fails closed: rebooting nothing proves nothing.
+      - name: Reboot the runtime family on the migrated, provisioned lane (OMN-27468)
+        id: reboot-runtime-family
+        run: |
+          set -euo pipefail
+          FAMILY="${RUNNER_TEMP}/runtime-family.txt"
+          kubectl get deployments -n "${LAB_NAMESPACE}" -o json \
+            > "${RUNNER_TEMP}/runtime-family.json"
+          python3 - "${RUNNER_TEMP}/runtime-family.json" > "${FAMILY}" <<'RUNTIMEFAMILY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          for item in payload.get("items") or ():
+              spec = item.get("spec") or {}
+              if not spec.get("replicas", 1):
+                  continue
+              pod_spec = (spec.get("template") or {}).get("spec") or {}
+              repositories = {
+                  str(c.get("image") or "").split("@", 1)[0].rsplit(":", 1)[0].rsplit("/", 1)[-1]
+                  for c in pod_spec.get("containers") or ()
+              }
+              if "omninode-runtime" not in repositories:
+                  continue
+              labels = (spec.get("selector") or {}).get("matchLabels") or {}
+              if not labels:
+                  sys.exit(f"{item['metadata']['name']} declares no spec.selector.matchLabels")
+              selector = ",".join(f"{k}={v}" for k, v in sorted(labels.items()))
+              print(item["metadata"]["name"], selector)
+          RUNTIMEFAMILY
+          if [ ! -s "${FAMILY}" ]; then
+            echo "::error::no Deployment in ${LAB_NAMESPACE} runs the runtime image with a" \
+              "replica; there is nothing to reboot, and passing would hide it."
+            exit 1
+          fi
+          while read -r NAME SELECTOR; do
+            echo "rebooting ${NAME} (${SELECTOR})"
+            kubectl delete pods -n "${LAB_NAMESPACE}" -l "${SELECTOR}" --wait=false
+          done < "${FAMILY}"
+
       # OMN-17427. On a timeout the wait explains every Deployment that is not
       # ready in THIS step's log: its conditions, each pod's status and last
       # state, the events naming it, and the tail of the current and previous
@@ -948,6 +1011,65 @@ jobs:
             --namespace "${LAB_NAMESPACE}" \
             --timeout-seconds "${BOOT_WAIT_SECONDS}" \
             --diagnostics-dir /tmp/boot-gate-diagnostics/not-ready
+
+      # OMN-27468. A pod that is Running but not Ready says why only in the body
+      # of its own readiness answer, and the runtime logs the blocking term only
+      # when it changes, so it is in no log tail. Run 49024561532 printed
+      # `Readiness probe failed: HTTP probe failed with statuscode: 503` 392
+      # times and never the body. This reads each such container's own httpGet
+      # readiness endpoint from inside it (the runtime image carries python3)
+      # and prints the status and body here, in the step log a reader opens
+      # first. Evidence only: it never fails the job.
+      - name: Read each unready runtime pod's own readiness answer (OMN-27468)
+        id: readiness-answers
+        if: always()
+        run: |
+          set +e
+          kubectl get pods -n "${LAB_NAMESPACE}" -o json > "${RUNNER_TEMP}/pods.json"
+          python3 - "${RUNNER_TEMP}/pods.json" > "${RUNNER_TEMP}/unready.txt" <<'UNREADY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          for pod in payload.get("items") or ():
+              status = pod.get("status") or {}
+              if status.get("phase") != "Running":
+                  continue
+              unready = {
+                  cs.get("name")
+                  for cs in status.get("containerStatuses") or ()
+                  if not cs.get("ready") and "running" in (cs.get("state") or {})
+              }
+              for container in (pod.get("spec") or {}).get("containers") or ():
+                  probe = (container.get("readinessProbe") or {}).get("httpGet") or {}
+                  if container.get("name") not in unready or not probe:
+                      continue
+                  port = probe.get("port")
+                  if isinstance(port, str) and not port.isdigit():
+                      port = {
+                          p.get("name"): p.get("containerPort")
+                          for p in container.get("ports") or ()
+                      }.get(port)
+                  if port is not None:
+                      print(pod["metadata"]["name"], container["name"], port, probe.get("path", "/"))
+          UNREADY
+          READ_READY='import sys, urllib.error, urllib.request
+          url = "http://127.0.0.1:" + sys.argv[1] + sys.argv[2]
+          try:
+              response = urllib.request.urlopen(url, timeout=10)
+              print(response.status)
+              print(response.read().decode("utf-8", "replace"))
+          except urllib.error.HTTPError as error:
+              print(error.code)
+              print(error.read().decode("utf-8", "replace"))'
+          while read -r POD CONTAINER PORT READY_PATH; do
+            ANSWER="$(kubectl exec -n "${LAB_NAMESPACE}" "${POD}" -c "${CONTAINER}" -- \
+              python3 -c "${READ_READY}" "${PORT}" "${READY_PATH}" 2>&1)"
+            echo "===== ${POD} ${CONTAINER} GET :${PORT}${READY_PATH} -> $(printf '%s\n' "${ANSWER}" | head -1)"
+            printf '%s\n' "${ANSWER}" | tail -n +2
+          done < "${RUNNER_TEMP}/unready.txt"
+          exit 0
 
       # OMN-17530 follow-up, and OMN-18364. This step is THIS JOB'S Python
       # interpreter, not one step's private dependency, and it is placed
