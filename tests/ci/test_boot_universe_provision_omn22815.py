@@ -113,6 +113,8 @@ def test_only_the_dev_compose_changes_the_switch() -> None:
     # topic namespace is empty at bring-up, so it must provision what it reads.
     # The delegation member (OMN-27110) is a runtime that is not the dev
     # runtime: it must not provision the universe, so it pins the switch to off.
+    # The pre-PR slot (OMN-24027) is the other runtime that sets the switch: it
+    # inherits the dev anchor's off, so its slot bus env turns it back on.
     assert referencing == [
         "docker-compose.dev-delegation-member.yml",
         "docker-compose.infra.yml",
