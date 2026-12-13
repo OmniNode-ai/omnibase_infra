@@ -48,6 +48,14 @@ dod_evidence:
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k delegation
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC1]
+  - id: dod-omn27397-ac1-member-compose-inputs
+    description: "The member redeploy gives the recreate every variable its compose file requires that the host store does not: the lane, the broker allowlist and the delegation member's broker host, address and port derived from the agent's broker listener, and the runtime policy env file. The test reads the required variables from the shipped compose files."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k supplies_every_compose_variable
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
   - id: dod-omn27397-integration-proof-member-compose
     description: The redeploy against the shipped member table and compose file gives every declared member each variable the action owns, and the contract routes to a class the node module defines. The probe renders the shipped member compose file with the variables the action and the agent supply, so a variable the file requires that nothing supplies fails it.
     source: manual
