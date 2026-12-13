@@ -529,6 +529,7 @@ migrations:
   forward/nodes/node_projection_work_ledger/0012_grant_omninode_runtime_work_ledger_latest.sql: expand-only # additive GRANT
   forward/nodes/node_projection_work_ledger/0013_work_ledger_seq_provisional.sql: expand-only # ALTER TABLE ADD COLUMN IF NOT EXISTS with a constant default
   forward/nodes/node_projection_work_ledger/0014_grant_dashboard_reader_work_ledger_rows_omn27246.sql: forward-only # DO block with EXECUTE: the grantee is resolved, never named
+  forward/nodes/node_projection_work_ledger/0014_work_ledger_latest_pr_subject.sql: forward-only # drops and re-adds the subject_kind CHECK, then backfills pr subjects
   forward/nodes/node_projection_overlay_store/0000_create_overlay_store.sql: forward-only # CREATE TABLE IF NOT EXISTS and CREATE INDEX IF NOT EXISTS for the overlay store table
   forward/nodes/node_projection_overlay_store/0001_grant_omninode_runtime_overlay_store.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the overlay store table
   forward/nodes/node_projection_overlay_store/0002_add_operator_paths.sql: expand-only # ALTER TABLE ADD COLUMN IF NOT EXISTS operator_paths JSON NOT NULL DEFAULT, additive and defaulted
