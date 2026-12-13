@@ -12,13 +12,13 @@ from omnibase_infra.lab_proof.model_lab_proof_subject import ModelLabProofSubjec
 class ModelEphemeralRuntimeRequest(BaseModel):
     """What to start: the proof's identity, the digest it runs and where it runs.
 
-    The runtime's names and ports derive from ``proof_id`` alone, so the same
+    The runtime's names and ports derive from ``proof_slug`` alone, so the same
     proof always maps to the same project and two proofs never share one.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    proof_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")
+    proof_slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")
     host: str = Field(min_length=1)
     candidate_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     subject: ModelLabProofSubject

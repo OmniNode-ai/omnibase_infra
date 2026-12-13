@@ -9,7 +9,7 @@ mechanical expectation; the effect handler (``node_lab_proof_run_effect``)
 executes them on the host.
 
 ISOLATION RULES
-  * ``runtime_id`` and the compose project name derive from ``proof_id`` alone,
+  * ``runtime_id`` and the compose project name derive from ``proof_slug`` alone,
     so the same proof always maps to the same project and two proofs never
     share one;
   * every container, network and volume name carries the project prefix;
@@ -57,14 +57,14 @@ _PORT_KEYS: tuple[str, ...] = (
 )
 
 
-def _digest_hex(proof_id: str) -> str:
-    """Return the full SHA-256 hex digest of *proof_id*."""
-    return hashlib.sha256(proof_id.encode()).hexdigest()
+def _digest_hex(proof_slug: str) -> str:
+    """Return the full SHA-256 hex digest of *proof_slug*."""
+    return hashlib.sha256(proof_slug.encode()).hexdigest()
 
 
-def _runtime_id(proof_id: str) -> str:
-    """Derive a deterministic runtime identifier from *proof_id*."""
-    return "eph-" + _digest_hex(proof_id)[:10]
+def _runtime_id(proof_slug: str) -> str:
+    """Derive a deterministic runtime identifier from *proof_slug*."""
+    return "eph-" + _digest_hex(proof_slug)[:10]
 
 
 def _compose_project(runtime_id: str) -> str:
@@ -142,8 +142,8 @@ class HandlerEphemeralRuntimePlan:
 
         port_min = request.port_min
         span = request.port_max - request.port_min + 1
-        hex_digest = _digest_hex(request.proof_id)
-        rid = _runtime_id(request.proof_id)
+        hex_digest = _digest_hex(request.proof_slug)
+        rid = _runtime_id(request.proof_slug)
         project = _compose_project(rid)
         workdir = f"{request.workdir_root}/{rid}"
         log_dir = f"{workdir}/logs"

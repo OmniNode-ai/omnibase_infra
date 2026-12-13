@@ -52,10 +52,10 @@ E2E_DEFAULTS = ("omnibase-infra-e2e", "omnibase-infra-network")
 
 
 def _request(
-    proof_id: str = "pr-6700-head", host: str = "lab-host-a"
+    proof_slug: str = "pr-6700-head", host: str = "lab-host-a"
 ) -> ModelEphemeralRuntimeRequest:
     return ModelEphemeralRuntimeRequest(
-        proof_id=proof_id,
+        proof_slug=proof_slug,
         host=host,
         candidate_digest=DIGEST,
         subject=ModelLabProofSubject(
@@ -282,10 +282,10 @@ PORT_KEYS = (
 )
 
 
-@pytest.mark.parametrize("proof_id", [f"pr-{n}-head" for n in range(40)])
-def test_every_published_port_is_set_distinct_and_in_range(proof_id: str) -> None:
+@pytest.mark.parametrize("proof_slug", [f"pr-{n}-head" for n in range(40)])
+def test_every_published_port_is_set_distinct_and_in_range(proof_slug: str) -> None:
     """A port left to the compose default collides: the broker admin port did on the lab."""
-    up = next(s for s in _plan(_request(proof_id)).steps if s.step_id is _ID.UP)
+    up = next(s for s in _plan(_request(proof_slug)).steps if s.step_id is _ID.UP)
     ports = [int(up.env[key]) for key in PORT_KEYS]
     assert len(set(ports)) == len(PORT_KEYS)
     assert all(41000 <= p <= 58999 for p in ports)
