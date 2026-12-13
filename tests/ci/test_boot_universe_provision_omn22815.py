@@ -109,11 +109,14 @@ def test_only_the_dev_compose_changes_the_switch() -> None:
         if SWITCH in path.read_text(encoding="utf-8")
     )
 
+    # The pre-PR slot compose (OMN-24027) turns the warm on: a slot's prefixed
+    # topic namespace is empty at bring-up, so it must provision what it reads.
     # The delegation member (OMN-27110) is a runtime that is not the dev
     # runtime: it must not provision the universe, so it pins the switch to off.
     assert referencing == [
         "docker-compose.dev-delegation-member.yml",
         "docker-compose.infra.yml",
+        "docker-compose.prepr.yml",
     ]
     member = (DOCKER_DIR / "docker-compose.dev-delegation-member.yml").read_text(
         encoding="utf-8"

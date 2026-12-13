@@ -185,6 +185,10 @@ async def _health_handler(request: web.Request) -> web.Response:
             # tell a finished job from one whose post-terminal work is still
             # running on this agent's job thread.
             "settling": latest.settling_stage is not None,
+            # OMN-27397: a failed job whose runtime was replaced and kept names
+            # the revision it runs; ``status`` is unchanged.
+            "applied_revision": latest.applied_revision,
+            "proof": latest.proof,
             "settling_stage": (
                 latest.settling_stage.value if latest.settling_stage else None
             ),
@@ -227,10 +231,9 @@ async def _health_handler(request: web.Request) -> web.Response:
 def _accept_backlog_block(request: web.Request) -> dict[str, object]:
     """The watchdog's latest verdict, or an honest statement that there is none.
 
-    An absent watchdog is INDETERMINATE, never healthy: a payload that reported
-    a healthy accept queue on the strength of nobody having looked would assert
-    exactly the fact this block exists to establish.
-    """
+    An absent watchdog is INDETERMINATE, never healthy: a payload that reported a
+    healthy accept queue on the strength of nobody having looked would assert exactly
+    the fact this block exists to establish."""
     getter = request.app.get("get_accept_backlog")
     verdict = getter() if getter is not None else None
     if verdict is None:
@@ -258,12 +261,10 @@ def _accept_backlog_block(request: web.Request) -> dict[str, object]:
 async def _queue_handler(request: web.Request) -> web.Response:
     """Serve the queue snapshot (OMN-18144).
 
-    Always 200 with a body, including when a half is unreadable: the
-    unreadability IS the answer the caller needs, and an error status would be
-    indistinguishable to a CI reader from an agent too old to serve this route
-    at all -- which is a distinction that decides whether it falls back or
-    retries.
-    """
+    Always 200 with a body, including when a half is unreadable: the unreadability IS
+    the answer the caller needs, and an error status would be indistinguishable to a CI
+    reader from an agent too old to serve this route at all -- which is a distinction
+    that decides whether it falls back or retries."""
     store: JobStore = request.app["job_store"]
     getter = request.app.get("get_control_topic_lag")
     lag = (
