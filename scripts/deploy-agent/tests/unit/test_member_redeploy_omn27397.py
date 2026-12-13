@@ -174,6 +174,7 @@ def test_a_member_command_runs_the_member_job_and_nothing_of_the_main_rebuild(
         or {"member": cmd.member, "image_digest": BUILT},
     )
     monkeypatch.setattr(_handler(), "load_members", lambda path: MEMBERS)
+    monkeypatch.setattr(_handler(), "load_delegation_members", lambda path: {})
     monkeypatch.setattr(
         agent,
         "executor",
@@ -204,3 +205,78 @@ def test_a_member_command_runs_the_member_job_and_nothing_of_the_main_rebuild(
     assert seen == ["h051"]
     job = agent.job_store.load(cmd.correlation_id)
     assert job is not None and job.status == "success"
+
+
+DELEGATION_MEMBERS = {
+    "h053": {
+        "hostname": "z-h053-dev-delegation",
+        "store_keys": {"DEV_KAFKA_SASL_USERNAME": "H202_DEV_KAFKA_SASL_USERNAME"},
+    }
+}
+
+
+def _delegation(rec: _Recorder, cmd: ModelRebuildRequested, host: str = "h053") -> Any:
+    return _handler().redeploy_member(
+        cmd,
+        members={},
+        delegation_members=DELEGATION_MEMBERS,
+        agent_host=host,
+        build_image=rec.build,
+        store_env=lambda row: {"DEV_KAFKA_SASL_USERNAME": "from-the-store"},
+        run=rec.run,
+        compose_file=Path("docker/docker-compose.dev-projection-member.yml"),
+        delegation_compose_file=Path("docker/docker-compose.dev-delegation-member.yml"),
+    )
+
+
+def test_member_redeploy_delegation_recreates_the_delegation_project() -> None:
+    rec = _Recorder()
+
+    result = _delegation(rec, _cmd(member="delegation:h053"), "h053")
+
+    assert rec.builds == 1
+    up = next(c for c in rec.calls if "up" in c)
+    assert up[up.index("-p") + 1] == "dev-delegation-member"
+    assert "docker/docker-compose.dev-delegation-member.yml" in up
+    assert "--no-build" in up and "--force-recreate" in up
+    env = rec.envs[rec.calls.index(up)]
+    assert env["DEV_DELEGATION_MEMBER_RUNTIME_IMAGE"] == BUILT
+    assert env["DEV_DELEGATION_MEMBER_HOSTNAME"] == "z-h053-dev-delegation"
+    assert env["DEV_DELEGATION_MEMBER_HOST"] == "h053"
+    inspect = next(c for c in rec.calls if c[:2] == ["docker", "inspect"])
+    assert inspect[-1] == "omninode-dev-delegation-member-runtime"
+    assert result == {"member": "delegation:h053", "image_digest": BUILT}
+
+
+def test_member_redeploy_delegation_refuses_an_undeclared_host_before_any_build() -> (
+    None
+):
+    rec = _Recorder()
+    refusal = _handler().EnumMemberRedeployRefusal
+
+    with pytest.raises(_handler().MemberRedeployRefusedError) as undeclared:
+        _delegation(rec, _cmd(member="delegation:h999"), "h999")
+    with pytest.raises(_handler().MemberRedeployRefusedError) as projection_only:
+        _delegation(rec, _cmd(member="delegation:h051"), "h051")
+
+    assert undeclared.value.reason is refusal.UNDECLARED_MEMBER
+    assert projection_only.value.reason is refusal.UNDECLARED_MEMBER
+    assert rec.builds == 0 and rec.calls == []
+
+
+def test_member_redeploy_refuses_an_unknown_member_kind() -> None:
+    rec = _Recorder()
+
+    with pytest.raises(_handler().MemberRedeployRefusedError) as refused:
+        _redeploy(rec, _cmd(member="cache:h051"))
+
+    assert refused.value.reason is _handler().EnumMemberRedeployRefusal.UNKNOWN_KIND
+    assert rec.builds == 0 and rec.calls == []
+
+
+def test_declared_delegation_members_are_read_from_the_table() -> None:
+    members = _handler().load_delegation_members(
+        Path(__file__).resolve().parents[4] / "config" / "dev_member_hosts.yaml"
+    )
+    assert set(members) == {"h053", "h202", "h051"}
+    assert members["h053"]["hostname"] == "z-h053-dev-delegation"
