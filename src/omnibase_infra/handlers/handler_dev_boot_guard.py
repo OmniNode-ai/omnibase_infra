@@ -1381,6 +1381,68 @@ def _dev_lane_services(disabled_services: Collection[str]) -> tuple[str, ...]:
     )
 
 
+def _write_heal_receipt(
+    guard: HandlerDevBootGuard, job: str, commit: str, failed: str, action: str
+) -> str:
+    """Write the one receipt of a heal action: what failed, what it did, the reading after.
+
+    The reading after is the runtime's liveness and the revision it runs; a
+    restore also waits out the declared ledger ready window before the heal is
+    counted (OMN-27233). Best effort: a receipt that cannot be written is logged.
+    """
+    path = guard.root / f"heal-receipt-{job}.json"
+    try:
+        containers = _dev_containers(guard)
+        healthy = bool(containers) and all(_healthy(c) for c in containers)
+        revisions = sorted(
+            {
+                str(c["Config"]["Labels"].get("org.opencontainers.image.revision", ""))
+                for c in containers
+            }
+        )
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        KeyError,
+        guard.execution.subprocess.SubprocessError,
+    ):
+        healthy, revisions = False, []
+    ledger = "not_checked"
+    if action == "restored" and healthy:
+        try:
+            _prove_work_ledger_answers(guard.execution)
+            ledger = "ready"
+        except DevDependencyNotReadyError:
+            ledger = "not_ready"
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+            KeyError,
+            guard.execution.subprocess.SubprocessError,
+        ):
+            ledger = "unread"
+    receipt: dict[str, JsonValue] = {
+        "job": job,
+        "commit": commit,
+        "at": guard.execution._dev_boot_timestamp(),
+        "failed": failed,
+        "action": action,
+        "reading_after": {
+            "runtime_healthy": healthy,
+            "revision": revisions[0] if len(revisions) == 1 else "",
+            "ledger": ledger,
+        },
+    }
+    logger.info("Dev heal receipt job=%s action=%s ledger=%s", job, action, ledger)
+    try:
+        guard.execution._atomic_write_private_json(path, receipt)
+    except (OSError, RuntimeError):
+        logger.exception("Cannot write the dev heal receipt")
+    return str(path)
+
+
 class HandlerDevBootGuard:
     """Supervise only the selected DEV compose project under its caller's lock."""
 
@@ -1743,71 +1805,6 @@ class HandlerDevBootGuard:
         ):
             logger.warning("Cannot record recovered dev container ids", exc_info=True)
 
-    def _write_heal_receipt(
-        self, job: str, commit: str, failed: str, action: str
-    ) -> str:
-        """Write the one receipt of a heal action: what failed, what it did, the reading after.
-
-        The reading after is the runtime's liveness and the revision it runs; a
-        restore also waits out the declared ledger ready window before the heal is
-        counted (OMN-27233). Best effort: a receipt that cannot be written is logged.
-        """
-        path = self.root / f"heal-receipt-{job}.json"
-        try:
-            containers = _dev_containers(self)
-            healthy = bool(containers) and all(_healthy(c) for c in containers)
-            revisions = sorted(
-                {
-                    str(
-                        c["Config"]["Labels"].get(
-                            "org.opencontainers.image.revision", ""
-                        )
-                    )
-                    for c in containers
-                }
-            )
-        except (
-            OSError,
-            ValueError,
-            RuntimeError,
-            KeyError,
-            self.execution.subprocess.SubprocessError,
-        ):
-            healthy, revisions = False, []
-        ledger = "not_checked"
-        if action == "restored" and healthy:
-            try:
-                _prove_work_ledger_answers(self.execution)
-                ledger = "ready"
-            except DevDependencyNotReadyError:
-                ledger = "not_ready"
-            except (
-                OSError,
-                ValueError,
-                RuntimeError,
-                KeyError,
-                self.execution.subprocess.SubprocessError,
-            ):
-                ledger = "unread"
-        receipt: dict[str, JsonValue] = {
-            "job": job,
-            "commit": commit,
-            "at": self.execution._dev_boot_timestamp(),
-            "failed": failed,
-            "action": action,
-            "reading_after": {
-                "runtime_healthy": healthy,
-                "revision": revisions[0] if len(revisions) == 1 else "",
-                "ledger": ledger,
-            },
-        }
-        logger.info("Dev heal receipt job=%s action=%s ledger=%s", job, action, ledger)
-        try:
-            self.execution._atomic_write_private_json(path, receipt)
-        except (OSError, RuntimeError):
-            logger.exception("Cannot write the dev heal receipt")
-        return str(path)
-
     @contextlib.contextmanager
     def protect(
         self,
@@ -2001,8 +1998,8 @@ class HandlerDevBootGuard:
                 incident["recovery_error"] = _safe(str(recovery))
                 action = "recovery_failed"
                 logger.exception("Dev recovery failed for commit=%s", commit)
-            incident["heal_receipt"] = self._write_heal_receipt(
-                job, commit, reason, action
+            incident["heal_receipt"] = _write_heal_receipt(
+                self, job, commit, reason, action
             )
             try:
                 self.execution._atomic_write_private_json(path, incident)

@@ -3,7 +3,7 @@ ticket_id: OMN-27233
 title: The dev lane ledger append is refused while its bus binding reads healthy, which blocks every dev deploy
 summary: >-
   The healthy bus-binding line in the deploy agent's log is the append command's own tick on stderr, not its answer. The command answered exit 65, a ledger refusal on stdout, because the retried dev boot STATUS row was stamped anew on every pass under a stable request id, so the ledger held a different row under that id. The row is now stamped once and kept in the incident file, the log names the exit code, the receipt status and message, and the post-failure converge reads the lane's running revision and reports behind when it is an ancestor of the dev head.
-delivers: [AC1, AC2]
+delivers: [AC1, AC2, AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -18,6 +18,11 @@ requirements:
     acceptance:
       - id: AC2
         statement: "AC2: the deploy agent's post-failure converge reports behind, not up_to_date, when the running revision is an ancestor of the dev head -- falsifier: a test with running 95d8b3694 and head 2427bf912 asserts behind"
+  - id: req-omn27233-readiness-not-liveness
+    statement: A dependency that is not ready inside its declared window fails the job but never recreates a living runtime.
+    acceptance:
+      - id: AC3
+        statement: "AC3: a dev boot whose ledger proof gets no answer inside ready_wait_s raises DevDependencyNotReadyError and leaves a healthy runtime running, while an unhealthy runtime is still restored -- falsifier: tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py fails on the base commit"
 evidence_requirements:
   - kind: tests
     description: The retry and log tests pass at the head and fail on the base commit.
@@ -46,7 +51,7 @@ dod_evidence:
   - id: dod-omn27233-self-heal-readiness-not-liveness
     description: A dependency that is not ready inside its declared window fails the job but never recreates a living runtime; a dead runtime is still restored; every heal action writes one receipt naming what failed, what it did and the reading after.
     source: manual
-    binds_ac: []
+    binds_ac: [AC3]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py tests/integration/test_dev_boot_guard_ledger_proof_retry_omn25942.py -q --no-cov
