@@ -3,7 +3,7 @@ ticket_id: OMN-27397
 title: "The dev runtime member on each lab host is redeployed from a dev build through the deploy agent, like the main dev runtime"
 summary: >-
   A deploy-agent rebuild command may name a dev runtime member (member, a host key of config/dev_member_hosts.yaml). The agent rebuilds the member's image from the dev build it stages, recreates the member from that image with no build and no pull, and reads the running image back; a command for any lane but dev, an undeclared member, or a member of another host is refused with a typed error before any build.
-delivers: [AC1, AC2]
+delivers: [AC1, AC2, AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -15,6 +15,8 @@ requirements:
         statement: "AC1: a unit test of the deploy agent's member-redeploy action fails today because no such action exists, and passes once the action rebuilds a named dev runtime member from the current dev build and recreates it -- falsifier: uv run pytest tests/unit/deploy_agent -k member_redeploy"
       - id: AC2
         statement: "AC2: the action is dev-only and refuses a prod or stability target with a typed error -- falsifier: uv run pytest tests/unit/deploy_agent -k member_redeploy_refuses_non_dev"
+      - id: AC3
+        statement: "AC3: a dev roll that replaced the runtime and kept it running, but whose work-ledger proof raised DevDependencyNotReadyError, still reads failed and names the applied revision and proof=ledger_unproven on the guard's error, the deploy-result event and the agent health last_result, while a roll that restored names none -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py -k applied_revision"
 evidence_requirements:
   - kind: tests
     description: "The member-redeploy tests pass at the pushed head."
@@ -72,7 +74,7 @@ dod_evidence:
         check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-27397 --kind test -- uv run --frozen pytest tests/integration/nodes/test_dev_member_redeploy_omn27397.py -q -n 0 --no-cov
         cwd: .
   - id: dod-omn27397-failed-roll-names-applied-revision
-    description: A dev roll whose runtime was replaced and kept running, but whose work-ledger proof raised DevDependencyNotReadyError, still reads failed and now names the applied revision and proof=ledger_unproven on the guard's error and incident, the deploy-result event and the agent /health last_result. A roll that restored names none. Binds no acceptance criterion.
+    description: A dev roll whose runtime was replaced and kept running, but whose work-ledger proof raised DevDependencyNotReadyError, still reads failed and now names the applied revision and proof=ledger_unproven on the guard's error and incident, the deploy-result event and the agent /health last_result. A roll that restored names none.
     source: manual
     checks:
       - check_type: test_passes
@@ -81,3 +83,4 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_applied_revision_on_failed_roll_omn27397.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC3]
