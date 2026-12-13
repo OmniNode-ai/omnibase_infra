@@ -63,6 +63,41 @@ def test_dependency_not_ready_keeps_the_living_runtime(tmp_path: Path) -> None:
     assert receipt["reading_after"]["revision"] == NEW_REVISION
 
 
+def test_kept_runtime_error_names_the_applied_revision_and_unproven_ledger(
+    tmp_path: Path,
+) -> None:
+    """OMN-27397: one bit was carrying two facts; the error now names both."""
+    host = _Host()
+    guard = _guard(host, tmp_path)
+
+    with pytest.raises(guard_mod.DevBootRecoveryError) as raised:
+        with guard.protect("job-4", "c" * 40, lambda error: None):
+            _deploy_new_runtime_then(
+                host, guard_mod.DevDependencyNotReadyError(NOT_READY)
+            )
+
+    assert raised.value.applied_revision == NEW_REVISION
+    assert raised.value.proof == "ledger_unproven"
+    incident = next(
+        v for k, v in host.written.items() if k.name == "incident-job-4.json"
+    )
+    assert incident["applied_revision"] == NEW_REVISION
+    assert incident["proof"] == "ledger_unproven"
+
+
+def test_restored_runtime_error_names_no_applied_revision(tmp_path: Path) -> None:
+    host = _Host()
+    guard = _guard(host, tmp_path)
+
+    with pytest.raises(guard_mod.DevBootRecoveryError) as raised:
+        with guard.protect("job-5", "c" * 40, lambda error: None):
+            host.containers = _family(NEW_REVISION, health="unhealthy")
+            raise guard_mod.DevBootFailedError("compose up failed")
+
+    assert raised.value.applied_revision == ""
+    assert raised.value.proof == "failed"
+
+
 def test_dependency_not_ready_with_dead_runtime_is_still_restored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

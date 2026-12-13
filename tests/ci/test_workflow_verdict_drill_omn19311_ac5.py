@@ -243,7 +243,7 @@ class TestDrillWiring:
         matches = [
             s
             for s in job["steps"]
-            if "delegation-regression-nightly.yml" in str(s.get("run", ""))
+            if "delegation-regression-lab.yml" in str(s.get("run", ""))
         ]
         assert len(matches) == 1
         step: dict[str, Any] = matches[0]
@@ -272,8 +272,8 @@ class TestDrillWiring:
     def test_the_d11_step_still_names_every_existing_argument(self) -> None:
         """The drill wiring must not have displaced the ordinary arguments."""
         run = str(self._d11_step()["run"])
-        assert "--repo OmniNode-ai/omnimarket" in run
-        assert "--branch dev" in run
+        assert '--repo "OmniNode-ai/${D11_REPO}"' in run
+        assert "--branch main" in run
         assert "--max-age-hours 26" in run
         assert "--event schedule" in run
         assert "--event workflow_dispatch" in run
