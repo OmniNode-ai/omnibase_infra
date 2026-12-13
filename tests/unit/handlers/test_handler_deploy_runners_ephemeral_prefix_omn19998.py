@@ -17,6 +17,9 @@ import pytest
 
 from omnibase_infra.handlers.handler_deploy_runners import HandlerDeployRunners
 from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
+from omnibase_infra.models.model_runner_lab_host_table_result import (
+    ModelRunnerLabHostTableResult,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -52,8 +55,8 @@ class FakeHostHandler(HandlerDeployRunners):
 
     async def _converge_lab_host_table(
         self, request: ModelDeployRunnersRequest, timeout: int
-    ) -> str | None:
-        return None
+    ) -> ModelRunnerLabHostTableResult:
+        return ModelRunnerLabHostTableResult(success=True)
 
     async def _remote(self, host: str, command: str, timeout: int) -> str:
         self.commands.append(command)
