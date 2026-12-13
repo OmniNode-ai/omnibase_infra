@@ -3,6 +3,7 @@ ticket_id: OMN-26724
 title: The dev deploy agent runs the merged omnibase_infra code, so today's build fixes take effect
 summary: >-
   A queued build whose git_ref the deploy clone lacks (overdue dev builds published at 18:16Z on 2026-11-26 by the old agent process, carrying a sibling repository's sha) ended each window in "Could not parse object" and spent one stale record per window. node_build_repository_ref_compute decides, from what the clone holds before and after one fetch on a miss, whether a build may start; the consumer refuses a missing ref with the typed reason ref_not_in_clone and the next command runs in the same window. The agent restart (AC1), the hourly build readback (AC2) and the untouched stability and prod agents (AC3) are lab readings of the live agents' /health; each is bound by a dod_evidence item scoped to the local Done gate, because the hosted runner cannot reach the lab hosts.
+delivers: [AC5]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -210,6 +211,7 @@ dod_evidence:
   - id: dod-omn26724-topic-partition-ceiling-declared
     description: The runtime policy contract declares a default and a per-topic ceiling for partitions; the provisioner default equals the declared default, a contract topic above the ceiling is named and one at it passes, and the broker gate names a live topic above the ceiling and fails the report.
     source: manual
+    binds_ac: [AC5]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_topic_partition_ceiling_omn26724.py scripts/runtime_build/tests/test_verify_stability_refresh.py tests/unit/docker/test_stability_sasl_omn25927.py -q --no-cov -n 0 -p no:cacheprovider
