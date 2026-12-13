@@ -1,51 +1,41 @@
 schema_version: 1.0.0
 ticket_id: OMN-26609
-title: "an unsequenced live ledger row is dead-lettered once and never replayed"
+title: "dev work-ledger answerer times out at about 121 s, so the pr-create duplicate guard reads unchecked and every lane's PR create is refused"
 summary: >-
-  The dev runtime's work-ledger projection consumer refused 206 unsequenced adopt-merged STATUS rows (omnimarket's UnsequencedLiveRowError, OMN-23488), dead-lettered each as ProjectionWedgeExhaustedError, and the DLQ replay node replayed each dead letter up to 5 times, so the one-partition consumer stayed at about 7 s per record and STATUS rows were read 1902 s to 2154 s late. The non-retryable category enum now names UnsequencedLiveRowError, so the replay node skips every dead letter that carries it. The omnimarket refusal is not touched. The classifier half (dead-letter at once instead of 6 redeliveries) is not in this change, because the node-boundary import gate refuses an infra string naming the omnimarket node module. This change does not satisfy the ticket's own criteria (the work-ledger answerer, the reader exit 69, pr-create).
+  The ledger client published every query kind to the window topic, so a point query (open-claims, which the duplicate guard reads, and open-rulings, which the push guard reads) queued behind window reads on the node's one consumer. The client contract now declares point_command_topic and publishes a point kind to it and every other kind to the window topic, and the developer principal bindings grant produce on the point topic wherever they grant it on the window topic. This change does not record the cause comment (AC1), and does not satisfy AC3, AC4 or AC5.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+delivers: [AC2]
 requirements:
-  - id: req-omn26609-unsequenced-row-dead-lettered-once
-    statement: The DLQ replay node never replays a dead letter that names omnimarket's UnsequencedLiveRowError.
+  - id: req-omn26609-point-lane-producer
+    statement: A point-kind ledger query is published to the point lane topic and every other kind to the window topic, and the principal may produce on both.
     acceptance:
-      - id: AC6
-        statement: "AC6: the dead letter of an UnsequencedLiveRowError refusal is not replayed -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_omn26609_unsequenced_live_row_poison.py fails 4 of 5 at origin/dev d91c4be66 and passes 5 of 5 on the PR branch"
+      - id: AC2
+        statement: "AC2: the pr-duplicate-guard-claims reader run from h051 and from h053 prints status ok within 10 s on each host -- falsifier: run the reader under timeout 10 on each host; exit 69, a timeout or any status other than ok falsifies it"
 evidence_requirements:
   - kind: tests
-    description: The enum category and the replay decision for the real dead-letter text of the 2026-11-24 incident, with one positive control.
-    command: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn26609_unsequenced_live_row_poison.py -q --no-cov -n 0 -p no:randomly
-  - kind: tests
-    description: The real publisher, real replay-side reader and real eligibility decision composed over the incident's failure text, with one positive control.
-    command: uv run --frozen pytest tests/integration/dlq/test_omn26609_unsequenced_live_row_chain.py -q --no-cov -n 0 -p no:randomly
+    description: The client publishes point kinds to the point topic and window kinds to the window topic, and the bindings and derived grants give both topics the same produce grants.
+    command: uv run --frozen pytest tests/unit/handlers/test_handler_work_ledger_query_point_lane_omn26609.py -q --no-cov -n 0 -p no:randomly
 emergency_bypass:
   enabled: false
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
-  - id: dod-omn26609-ac6-unsequenced-row-poison
-    description: The real dead-letter text is non-retryable at retry counts 0, 1 and 2; a transient connection-error dead letter is still replayed.
+  - id: dod-omn26609-point-lane-routing
+    description: A holds, open-claims, inbox or open-rulings query is sent to the point topic; rows, newest-per-lane and rulings go to the window topic; the derived grants equal the bindings' output.
     source: manual
-    binds_ac: [AC6]
+    binds_ac: [AC2]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn26609_unsequenced_live_row_poison.py -q --no-cov -n 0 -p no:randomly
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_work_ledger_query_point_lane_omn26609.py -q --no-cov -n 0 -p no:randomly
         cwd: .
-  - id: dod-omn26609-ac6-integration-chain
-    description: The dead letter the real publisher writes for the incident's failure text is not replayed after the real replay-side reader parses it; a transient failure dead letter still is.
+  - id: dod-omn26609-point-lane-deploy
+    description: Hosted-runner probe that reads the committed client contract from GitHub at the checked-out commit and requires point_command_topic in it.
     source: manual
-    binds_ac: [AC6]
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/integration/dlq/test_omn26609_unsequenced_live_row_chain.py -q --no-cov -n 0 -p no:randomly
-        cwd: .
-  - id: dod-omn26609-deploy
-    description: Hosted-runner probe that reads the committed non-retryable enum from GitHub at the checked-out commit and requires the UnsequencedLiveRowError member in it. The reader is awk, which consumes the whole decoded stream, so base64 never takes SIGPIPE under pipefail; grep -q (and grep with output to /dev/null) exits at the first match and made the first head exit 141.
-    source: manual
-    binds_ac: [AC6]
+    binds_ac: [AC2]
     checks:
       - check_type: command
         check_value: >-
-          gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/enums/enum_non_retryable_error_category.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | awk 'index($0, "UnsequencedLiveRowError") { found = 1 } END { exit !found }'
+          gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/contracts/work_ledger_query_client.contract.yaml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | awk 'index($0, "point_command_topic:") { found = 1 } END { exit !found }'
         cwd: ${OMNI_HOME}/omnibase_infra
