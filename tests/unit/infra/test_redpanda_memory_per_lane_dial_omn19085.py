@@ -159,7 +159,7 @@ def test_stability_test_fully_overrides_the_base_command() -> None:
         "would merge rather than replace and the base file's value could leak in"
     )
     assert _memory_arg(_stability_file("-test.yml")) == (
-        "${STABILITY_TEST_REDPANDA_MEMORY:-4G}"
+        "${STABILITY_TEST_REDPANDA_MEMORY:-12G}"
     )
 
 
@@ -184,8 +184,8 @@ def test_dev_dial_needs_no_operator_env_edit() -> None:
 
 
 @pytest.mark.unit
-def test_stability_test_dial_is_4g_by_default_and_needs_no_env_edit() -> None:
-    """OMN-26924: the stability lane broker reserves 4G, down from 12G.
+def test_stability_test_dial_is_12g_by_default_and_needs_no_env_edit() -> None:
+    """OMN-26566: the stability lane broker reserves 12G (OMN-26924 had lowered it to 4G, 0.46 MB per partition; it crash-looped).
 
     Five co-hosted brokers reserved 40 GB of Seastar arena on h201 and about
     39 GB of its 71 GB swap sat behind them (reading 2026-12-04T22:01Z). The
@@ -194,7 +194,7 @@ def test_stability_test_dial_is_4g_by_default_and_needs_no_env_edit() -> None:
     """
     value = _memory_arg(_stability_file("-test.yml"))
 
-    assert value == "${STABILITY_TEST_REDPANDA_MEMORY:-4G}"
+    assert value == "${STABILITY_TEST_REDPANDA_MEMORY:-12G}"
     assert not value.startswith("${REDPANDA_MEMORY"), (
         "stability-test reads the shared variable again; the operator env's 24G "
         "would come back at the next recreate"
@@ -206,7 +206,7 @@ def test_stability_host_broker_default_matches_stability_test() -> None:
     """The host-broker layer repeats the dial and must not drift from the lane."""
     lane = _memory_arg(_stability_file("-test.yml"))
     layer = _memory_arg(_stability_file("-host-broker.yml"))
-    assert layer == lane == "${STABILITY_TEST_REDPANDA_MEMORY:-4G}"
+    assert layer == lane == "${STABILITY_TEST_REDPANDA_MEMORY:-12G}"
 
 
 @pytest.mark.unit
