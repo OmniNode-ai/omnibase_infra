@@ -39,3 +39,11 @@ dod_evidence:
         check_value: >-
           gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/contracts/work_ledger_query_client.contract.yaml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | awk 'index($0, "point_command_topic:") { found = 1 } END { exit !found }'
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26609-point-lane-integration
+    description: The topic the client picks for every point and window kind is declared in the real client contract and carries a produce binding and a derived WRITE grant on disk.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_work_ledger_query_point_lane_producer_omn26609.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
