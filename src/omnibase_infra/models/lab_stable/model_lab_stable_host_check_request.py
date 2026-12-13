@@ -23,4 +23,4 @@ class ModelLabStableHostCheckRequest(BaseModel):
     pin: ModelLabStablePin
     readings: tuple[ModelLabStableHostReading, ...]
     min_answering_hosts: int = Field(ge=1)
-    image_name: str = Field(default="omninode-runtime", min_length=1)
+    pinned_image: str = Field(default="omninode-runtime", min_length=1)

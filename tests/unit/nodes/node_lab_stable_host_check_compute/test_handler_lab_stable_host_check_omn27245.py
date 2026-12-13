@@ -95,7 +95,7 @@ def test_the_pin_must_name_the_runtime_image() -> None:
         pin=_pin(),
         readings=(_reading("host-a"),),
         min_answering_hosts=1,
-        image_name="not-an-image",
+        pinned_image="not-an-image",
     )
     with pytest.raises(ValueError, match="not-an-image"):
         HandlerLabStableHostCheck().handle(request)

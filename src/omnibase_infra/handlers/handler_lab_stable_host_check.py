@@ -42,9 +42,9 @@ class HandlerLabStableHostCheck:
     ) -> ModelLabStableHostCheckResult:
         """Return one verdict per reading and the overall result."""
         pinned = {image.name: image.current.digest for image in request.pin.images}
-        if request.image_name not in pinned:
-            raise ValueError(f"pin names no image {request.image_name}")
-        expected = pinned[request.image_name]
+        if request.pinned_image not in pinned:
+            raise ValueError(f"pin names no image {request.pinned_image}")
+        expected = pinned[request.pinned_image]
         verdicts = tuple(_judge(r, expected) for r in request.readings)
         answering = sum(1 for v in verdicts if v.state == "ok")
         ok = all(v.state == "ok" for v in verdicts) and (
