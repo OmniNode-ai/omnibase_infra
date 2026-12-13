@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 OmniNode Team
+#
+# ONEX Node Contract
+# Node: NodeLabStableHostCheckCompute
+#
+# Lab stable step 5, first slice (OMN-27245): a second lab host runs the same
+# pinned runtime digest as the first, and a health reading proves both answer.
+# The host work reads each host's digest and health at the address the settings
+# store names; this node decides.
+name: "node_lab_stable_host_check_compute"
+contract_name: "node_lab_stable_host_check_compute"
+node_name: "node_lab_stable_host_check_compute"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_type: "COMPUTE_GENERIC"
+description: >
+  Pure compute node. lab_stable.host_check judges one reading per lab host (the running digest of the runtime image and its health status) against the lab stable pin: a digest off the pin is drift, a host that does not answer is unhealthy, and the set is ok only when every host is ok and at least min_answering_hosts hosts answered.
+
+descriptor:
+  node_archetype: "compute"
+  purity: "pure"
+input_model:
+  name: "ModelLabStableHostCheckRequest"
+  module: "omnibase_infra.models.lab_stable.model_lab_stable_host_check_request"
+  description: "The pin, one reading per host and the number of hosts that must answer."
+output_model:
+  name: "ModelLabStableHostCheckResult"
+  module: "omnibase_infra.models.lab_stable.model_lab_stable_host_check_result"
+  description: "One verdict per host and the overall ok."
+capabilities:
+  - name: "lab_stable.host_check"
+    description: "Judge each lab host's digest and health against the pin"
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - operation: "lab_stable.host_check"
+      handler:
+        name: "HandlerLabStableHostCheck"
+        module: "omnibase_infra.handlers.handler_lab_stable_host_check.handler"
+      description: "Pin plus host readings to per-host verdicts"
+      supported_operations:
+        - "lab_stable.host_check"
+      input_model:
+        name: "ModelLabStableHostCheckRequest"
+        module: "omnibase_infra.models.lab_stable.model_lab_stable_host_check_request"
+        description: "Input for one host check."
+      output_model:
+        name: "ModelLabStableHostCheckResult"
+        module: "omnibase_infra.models.lab_stable.model_lab_stable_host_check_result"
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+  error_types:
+    - name: "ValueError"
+      description: "The pin names no image with the requested name"
+      recoverable: false
+health_check:
+  enabled: true
+  endpoint: "/health"
+  interval_seconds: 60
+  checks:
+    - name: "host_check_handler_loaded"
+      type: "handler"
+      critical: true
+metadata:
+  description: "Judges the lab hosts' runtime digests and health against the lab stable pin"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-12-12"
+  tags:
+    - "lab-stable"
+    - "compute"
