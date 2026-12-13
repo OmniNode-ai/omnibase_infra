@@ -147,11 +147,15 @@ on:
     types: [sibling-dev-candidate]
 
 concurrency:
-  # A candidate build runs up to 75 minutes. Under ordinary merge traffic,
-  # queueing one per merge would fall arbitrarily far behind, and every
-  # superseded run would be delivering code that is already stale. Collapsing
-  # the burst makes the delivered candidate dev HEAD by construction; the
-  # cancelled runs' commits are contained in the surviving one.
+  # A candidate build runs up to 75 minutes. OMN-27468: a newer dev push used
+  # to CANCEL the running delivery, and three runs in a row were cancelled at
+  # the smoke step so no candidate ever finished. The group is per target lane
+  # and never cancels: GitHub keeps the running run and holds only the newest
+  # pending one (an older pending run is replaced), so a burst of merges
+  # collapses to one queued run and the candidate that reaches the smoke step
+  # is the newest that has finished building. The queued run builds from its
+  # own `github.sha`, which SINGLE_SOURCE_REV_BUNDLE and the sha-keyed
+  # lab-pass receipt require.
   # OMN-17057: `github.ref` on a repository_dispatch resolves to the default
   # branch, so without the second segment an omnimarket-triggered delivery and
   # an ordinary omnibase_infra push delivery would share one group -- and the
@@ -160,7 +164,7 @@ concurrency:
   # deliveries of the SAME sibling still collapse, which is wanted: the later
   # revision contains the earlier one.
   group: deliver-dev-candidate-${{ github.ref }}-${{ github.event.client_payload.pinned_repo || 'self' }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read

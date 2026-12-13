@@ -2,7 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-27241
 title: Lab stable step 4, a proof never names a lab stable address as its target
 summary: >-
-  The pre-merge proof pool refuses a target that names a lab stable lane, with a typed refusal reason, before anything is leased. Slot isolation, the identity fence and the slot network fence (AC2 to AC4) are not delivered here.
+  The pre-merge proof pool refuses a target that names a lab stable lane, with a typed refusal reason, before anything is leased. A first-slice ephemeral runtime per proof (own compose project, containers, network, volumes, ports, database, broker and cache; torn down with a residue read-back and a receipt naming the candidate digest) is the first slice of AC2 as amended by the rings plan section 10.9; the cross-write check between two runtimes, the identity fence and the network egress fence (AC3, AC4) are not delivered here.
 delivers: [AC1]
 is_seam_ticket: false
 interface_change: false
@@ -13,10 +13,18 @@ requirements:
     acceptance:
       - id: AC1
         statement: "AC1: a lab proof naming a lab stable address as its target is refused with a typed reason -- falsifier: uv run pytest on the placement test passes a stable address and expects refusal"
+  - id: req-omn27241-ephemeral-runtime-per-proof
+    statement: Each proof runs in its own ephemeral runtime with its own database and broker, none is left afterwards, and a receipt names the candidate digest.
+    acceptance:
+      - id: AC2
+        statement: "AC2: two proofs on different branches run at once, each in its own ephemeral runtime with its own database and broker, and none is left afterwards -- falsifier: a write made by one proof is readable from the other, or a container of either project remains after the run"
 evidence_requirements:
   - kind: tests
     description: The placement refusal of a stable target.
     command: uv run --frozen pytest tests/unit/scripts/test_prepr_pool_stable_refusal_omn27241.py -q --no-cov -n 0
+  - kind: tests
+    description: The ephemeral runtime plan, its isolation and its receipt.
+    command: uv run --frozen pytest tests/unit/nodes/node_ephemeral_runtime_plan_compute -q --no-cov -n 0
 emergency_bypass:
   enabled: false
   justification: ""
@@ -32,4 +40,15 @@ dod_evidence:
         cwd: .
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/models/prepr_pool/test_prepr_pool_stable_refusal_omn27241.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn27241-ephemeral-runtime-per-proof
+    description: The plan gives each proof its own project, containers, network, volumes, ports, database, broker and cache, tears all of them down with a residue read-back, and the receipt names the candidate digest and fails on any failed step.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_ephemeral_runtime_plan_compute -q --no-cov -n 0
+        cwd: .
+      - check_type: command
+        check_value: docker info --format '{{.ServerVersion}}' && uv run --frozen pytest tests/unit/nodes/node_ephemeral_runtime_plan_compute -q --no-cov -n 0
         cwd: .

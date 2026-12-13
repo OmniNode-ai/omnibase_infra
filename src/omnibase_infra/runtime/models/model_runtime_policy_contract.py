@@ -12,6 +12,7 @@ from omnibase_infra.models.contracts.model_dev_broker_memory_policy import (
     ModelDevBrokerMemoryPolicy,
 )
 from omnibase_infra.models.model_dev_recreate_policy import ModelDevRecreatePolicy
+from omnibase_infra.models.model_topic_partitions import ModelTopicPartitions
 from omnibase_infra.runtime.models.model_runtime_profile_policy import (
     ModelRuntimeProfilePolicy,
 )
@@ -53,6 +54,8 @@ class ModelRuntimePolicyContract(BaseModel):
     auxiliary_services_omnimemory_enabled: bool
     # OMN-25912: the dev runtime recreate window the deploy agent reads from the rendered env.
     dev_recreate_window: ModelDevRecreatePolicy
+    # OMN-26724: the partitions a new topic gets and the most any topic may have.
+    topic_partitions: ModelTopicPartitions
     profiles: dict[RuntimeProfileName, ModelRuntimeProfilePolicy]
 
     @field_validator("active_runtime_packages")
@@ -78,8 +81,7 @@ class ModelRuntimePolicyContract(BaseModel):
                 raise ValueError(msg)
             normalized.append(host)
         if len(set(normalized)) != len(normalized):
-            msg = "llm cloud endpoint host allowlist entries must be unique"
-            raise ValueError(msg)
+            raise ValueError("llm cloud endpoint host allowlist entries must be unique")
         return tuple(normalized)
 
     @model_validator(mode="after")
@@ -93,8 +95,7 @@ class ModelRuntimePolicyContract(BaseModel):
     @model_validator(mode="after")
     def _requires_runtime_profiles(self) -> ModelRuntimePolicyContract:
         required = {"dev", "stability-test", "judge", "prod", "lakshman", "dogfood"}
-        observed = set(self.profiles)
-        if observed != required:
+        if (observed := set(self.profiles)) != required:
             msg = f"runtime policy profiles must be {sorted(required)}, got {sorted(observed)}"
             raise ValueError(msg)
 
