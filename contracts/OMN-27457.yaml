@@ -1,0 +1,24 @@
+schema_version: 1.0.0
+ticket_id: OMN-27457
+title: The C16 receipt-identity node has a scheduler on a lab host
+summary: >-
+  The C16 receipt-identity node (OMN-26963) merged with no schedule, so nothing called it. A hosted-runner-independent user timer and one-shot service now run it through onex node on the workflow's own cadence, as the C28 unit does. The sweep verifier cwd anchor (OMN-26650) runs only inside the hosted evidence autoclose sweep workflow and is classified CI-only. The ticket's own criterion, a dev runtime reading for each of ten changes, is not delivered by this change.
+delivers: []
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements: []
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27457-c16-schedule-unit
+    description: The C16 check has a scheduler. The user timer onex-c16-receipt-identity.timer runs onex-c16-receipt-identity.service, whose command runs node_c16_receipt_identity_effect through onex node; run as systemd hands it to bash, a recorded healthy lane exits 0 with a pass terminal event, a recorded dead run with an untyped cause exits nonzero with a fail terminal event, and a host with no gateway reads could_not_run. All four cases fail on the base, where the units are absent.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_c16_scheduled_unit_omn26963.py -q --no-cov
+        cwd: .
