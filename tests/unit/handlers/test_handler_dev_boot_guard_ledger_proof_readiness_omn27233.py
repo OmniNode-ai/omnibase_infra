@@ -33,6 +33,20 @@ DECLARED = guard.yaml.safe_load(
 )["post_roll_readiness"]
 RUNTIME = DECLARED["runtime_argv"]
 GROUP = DECLARED["reader_group_argv"]
+MATCH = DECLARED["reader_group_match"]
+# The group the dev runtime's ledger query answerer holds, read from the dev lane's
+# broker on 2026-12-13 (the node version rides in the name; the declaration matches
+# the parts that do not change with it).
+LIVE_READER_GROUP = (
+    "local.omnimarket.work_ledger_query_effect.consume.1.4.0."
+    "__i.runtime-main.__t.onex.cmd.omnimarket.work-ledger-query-requested.v1"
+)
+KERNEL_GROUP = "onex-runtime-main"
+
+
+def _listing(*groups: str) -> str:
+    rows = [f"0       {name}    Stable" for name in groups]
+    return "\n".join(["BROKER  GROUP    STATE", *rows]) + "\n"
 
 
 class _Cold:
@@ -67,12 +81,27 @@ class _Cold:
             code = 0 if self.polls > self.healthy_after else 22
             return subprocess.CompletedProcess(command, code, "", "")
         if command == GROUP:
-            members = "[{}]" if self.polls > self.joined_after else "[]"
-            return subprocess.CompletedProcess(
-                command, 0, f'{{"members": {members}}}', ""
+            groups = (
+                (KERNEL_GROUP, LIVE_READER_GROUP)
+                if self.polls > self.joined_after
+                else (KERNEL_GROUP,)
             )
+            return subprocess.CompletedProcess(command, 0, _listing(*groups), "")
         self.proof_runs += 1
         return subprocess.CompletedProcess(command, 0, "{}", "")
+
+
+def test_declared_wait_names_the_ledger_reader_group_not_the_kernel_group() -> None:
+    assert all(part in LIVE_READER_GROUP for part in MATCH)
+    assert not all(part in KERNEL_GROUP for part in MATCH)
+    assert KERNEL_GROUP not in " ".join(GROUP), "the kernel group never has the reader"
+    assert "--states Stable" in GROUP[-1]
+    assert "DEV_KAFKA_SASL_USERNAME" in GROUP[-1], "the broker needs SASL"
+
+
+def test_group_without_a_stable_reader_is_not_ready() -> None:
+    assert not guard._group_listing_has_reader(_listing(KERNEL_GROUP), MATCH)
+    assert guard._group_listing_has_reader(_listing(LIVE_READER_GROUP), MATCH)
 
 
 def test_proof_attempts_start_only_after_runtime_ready_and_group_joined(

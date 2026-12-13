@@ -37,7 +37,9 @@ def _execution(
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if argv in (_READINESS["runtime_argv"], _READINESS["reader_group_argv"]):
             # OMN-27233: the readiness wait is ready; only proof attempts are counted.
-            return subprocess.CompletedProcess(argv, 0, '{"members": [{}]}', "")
+            return subprocess.CompletedProcess(
+                argv, 0, " ".join(_READINESS["reader_group_match"]), ""
+            )
         calls.append(argv)
         outcome = outcomes[len(calls) - 1]
         if outcome is not None:

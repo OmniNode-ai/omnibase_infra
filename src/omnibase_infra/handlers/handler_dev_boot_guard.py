@@ -380,17 +380,13 @@ def _sleep(seconds: float) -> None:
     time.sleep(seconds)
 
 
-def _group_has_member(stdout: str) -> bool:
-    try:
-        described = json.loads(stdout)
-    except ValueError:
-        return False
-    if not isinstance(described, dict):
-        return False
-    members = described.get("members")
-    if isinstance(members, list):
-        return bool(members)
-    return isinstance(members, int) and not isinstance(members, bool) and members > 0
+def _group_listing_has_reader(stdout: str, match: list[str]) -> bool:
+    """True when a listed group's name holds every ``match`` string (OMN-27233).
+
+    The listing is filtered to Stable groups by its argv, so a name present is a group
+    with a member.
+    """
+    return any(all(part in line for part in match) for line in stdout.splitlines())
 
 
 def _await_proof_readiness(execution: ModuleType, declared: object) -> None:
@@ -406,12 +402,13 @@ def _await_proof_readiness(execution: ModuleType, declared: object) -> None:
         )
     runtime_argv = declared.get("runtime_argv")
     group_argv = declared.get("reader_group_argv")
+    group_match = declared.get("reader_group_match")
     timeout_s = declared.get("timeout_s")
     interval_s = declared.get("interval_s")
     if not (
         all(
             isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv)
-            for argv in (runtime_argv, group_argv)
+            for argv in (runtime_argv, group_argv, group_match)
         )
         and all(
             isinstance(n, int) and not isinstance(n, bool) and n > 0
@@ -422,6 +419,7 @@ def _await_proof_readiness(execution: ModuleType, declared: object) -> None:
             "work ledger readiness declaration is malformed"
         )
     assert isinstance(runtime_argv, list) and isinstance(group_argv, list)
+    assert isinstance(group_match, list)
     assert isinstance(timeout_s, int) and isinstance(interval_s, int)
     polls = max(1, timeout_s // interval_s)
     waiting_on = "runtime readiness endpoint"
@@ -432,7 +430,9 @@ def _await_proof_readiness(execution: ModuleType, declared: object) -> None:
                 waiting_on = "runtime readiness endpoint"
             else:
                 group = execution._run(group_argv, timeout=interval_s + 5)
-                if group.returncode == 0 and _group_has_member(group.stdout):
+                if group.returncode == 0 and _group_listing_has_reader(
+                    group.stdout, group_match
+                ):
                     return
                 waiting_on = "ledger reader group member"
         except (OSError, execution.subprocess.TimeoutExpired):

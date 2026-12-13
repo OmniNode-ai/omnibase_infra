@@ -68,7 +68,7 @@ dod_evidence:
         cwd: .
   - id: dod-omn27233-proof-waits-never-recreates
     description: >-
-      The post-roll ledger proof polls the declared runtime readiness probe and the reader group member probe within the declared timeout before it counts an attempt, and a failed proof leaves the serving runtime running instead of recreating it. It binds no acceptance criterion: AC3 is the next live dev deploy.
+      The post-roll ledger proof polls the declared runtime readiness probe and a Stable group of the work ledger query answerer on the query request topic (not the Dead kernel group onex-runtime-main) within the declared timeout before it counts an attempt, and a failed proof leaves the serving runtime running instead of recreating it. It binds no acceptance criterion: AC3 is the next live dev deploy.
     source: manual
     binds_ac: []
     checks:

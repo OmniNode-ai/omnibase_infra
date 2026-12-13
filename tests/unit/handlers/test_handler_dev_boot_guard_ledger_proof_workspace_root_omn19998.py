@@ -24,6 +24,8 @@ from omnibase_infra.handlers import handler_dev_boot_guard as guard
 
 pytestmark = pytest.mark.unit
 
+READER_TAIL = "__i.runtime-main.__t.onex.cmd.omnimarket.work-ledger-query-requested.v1"
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # The tail the failed job recorded (job 251d9328, errors[0]); no secret in it.
@@ -46,7 +48,9 @@ def _execution(tmp_path: Path, seen: list[list[str]]) -> types.SimpleNamespace:
         command: list[str], timeout: int, *, env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         if command[0] != "env":  # a readiness probe (OMN-27233), not the proof
-            return subprocess.CompletedProcess(command, 0, '{"members": [{}]}', "")
+            return subprocess.CompletedProcess(
+                command, 0, "work_ledger_query_effect.consume. " + READER_TAIL, ""
+            )
         seen.append(command)
         return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
 

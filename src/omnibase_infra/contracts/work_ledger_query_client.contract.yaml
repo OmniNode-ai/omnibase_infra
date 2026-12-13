@@ -36,10 +36,25 @@ post_roll_proof:
 # (``timeout_s`` x ``attempts``), so asking at once counted a cold start as a failed
 # read. The proof first polls every ``interval_s`` seconds, for at most ``timeout_s``,
 # until ``runtime_argv`` exits 0 (the runtime readiness endpoint answers) and
-# ``reader_group_argv`` prints a group description JSON with at least one member.
+# ``reader_group_argv`` lists a Stable group (one with a member) whose name holds every
+# string of ``reader_group_match``. The reader is the work ledger query answerer's group
+# on the query request topic, per the runtime instance; the kernel group
+# ``onex-runtime-main`` is Dead on the dev lane and is never the reader. The node
+# version rides in the group name, so the match holds the parts that do not change with
+# it. The broker needs SASL; the redpanda container carries the dev login.
 # ``timeout_s`` bounds the whole wait; it is a declared setting, not a code literal.
 post_roll_readiness:
   timeout_s: 300
   interval_s: 5
   runtime_argv: [curl, -fsS, --max-time, "5", "http://localhost:8085/health"]
-  reader_group_argv: [docker, exec, redpanda, rpk, group, describe, onex-runtime-main, --format, json]
+  reader_group_argv:
+    - docker
+    - exec
+    - omnibase-infra-redpanda
+    - sh
+    - -c
+    - >-
+      rpk group list --states Stable --user "$DEV_KAFKA_SASL_USERNAME" --password "$DEV_KAFKA_SASL_PASSWORD" --sasl-mechanism SCRAM-SHA-256
+  reader_group_match:
+    - work_ledger_query_effect.consume.
+    - __i.runtime-main.__t.onex.cmd.omnimarket.work-ledger-query-requested.v1
