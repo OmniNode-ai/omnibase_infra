@@ -463,8 +463,8 @@ services:
   #     NO slot running: 99 at 17:24:40Z, omninode-runtime climbing to 27 until
   #     refused, 176 refusals, all in omninode-runtime.
   # Sized from the budget in scripts/provision_db_slot.sh: dev lane 140 + 2
-  # slots x 118 (every slot principal carries a CONNECTION LIMIT, so a slot
-  # cannot exceed its share) + 3 superuser-reserved = 379. `--apply` refuses to
+  # slots x 128 (every slot principal carries a CONNECTION LIMIT, so a slot
+  # cannot exceed its share) + 3 superuser-reserved = 399. `--apply` refuses to
   # provision a slot on a server below that figure, and
   # tests/unit/infra/test_db_slot_connection_budget.py pins this value against
   # the same arithmetic.
