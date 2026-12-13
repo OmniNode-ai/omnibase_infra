@@ -27,9 +27,12 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     """OMN-26098: the declared source and the installer-owned copy of the lab host table.
 
     The declared source is the overlay projection on the runner host (owner-only, mode 0600, owned by the deploy user).
-    A runner container cannot read that file, so each deploy copies it to ``copy_home_relative`` and writes the
-    copy's absolute path to ``env_key`` in the host's ``docker/.env``; every runner compose mounts that path read-only
-    at ``/etc/onex/lab_run_hosts.yaml``.
+    A runner container cannot read that file, so each deploy copies it to ``copy_home_relative`` and exports the
+    copy's absolute path as ``env_key`` into the compose process (:meth:`export_prefix`); every runner compose mounts
+    that path read-only at ``/etc/onex/lab_run_hosts.yaml``. No host file carries the key (OMN-24239, operator rulings
+    2026-12-08T13:10:12Z and 13:15:15Z: a host keeps only its bootstrap file): a key a former deploy wrote into the
+    host's ``docker/.env`` is removed by :meth:`converge`. The settings the pool composes read from that file by hand
+    (:attr:`store_setting_names`) are read from the settings store at start instead (:meth:`store_read_fragment`).
 
     Both paths are relative to the home directory of the SSH user on the runner host, resolved on that host. The
     deploy request's ``lab_host_table_projection`` (``RUNNER_LAB_HOST_TABLE_PROJECTION`` in the deploying
@@ -50,6 +53,16 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         ".local/state/onex/overlay-store/lab_hosts/overlay.yaml"
     )
     env_file_home_relative: str = ".omnibase/runners/docker/.env"
+    #: Pool compose settings the host's ``docker/.env`` used to hold by hand; the installer reads them from the store.
+    store_setting_names: tuple[str, ...] = (
+        "GITHUB_ORG_URL",
+        "LLM_ENDPOINT_CIDR_ALLOWLIST",
+        "UV_HTTP_TIMEOUT",
+    )
+    store_reader_home_relative: str = ".omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
+    store_folder: str = "/shared/env"
+    store_timeout_seconds: int = Field(default=10, gt=0)
+    bootstrap_home_relative: str = ".omnibase/.env"
     copy_home_relative: str = ".omnibase/runners/lab-host-table/lab_run_hosts.yaml"
     reader_uid: int = Field(default=1001, ge=0)
     copy_mode: str = "440"
@@ -63,27 +76,43 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             return shlex.quote(value)
         return f'"$HOME"/{shlex.quote(value)}'
 
-    def with_env_value(self, content: str, value: str) -> str:
-        """``content`` with exactly one ``env_key=value`` line and every other byte untouched.
+    def without_env_value(self, content: str) -> str:
+        """``content`` with every ``env_key=`` line removed and every other byte untouched.
 
-        The first existing line is replaced in place, later ones are dropped, and a missing key is appended on its own
-        line. Lines are split on LF alone.
+        Lines are split on LF alone, so a last line with no newline keeps none.
         """
-        out: list[str] = []
-        placed = False
-        for line in re.findall(r"[^\n]*\n|[^\n]+", content):
-            if line.startswith(f"{self.env_key}="):
-                if not placed:
-                    ending = "\n" if line.endswith("\n") else ""
-                    out.append(f"{self.env_key}={value}{ending}")
-                    placed = True
-                continue
-            out.append(line)
-        if not placed:
-            if out and not out[-1].endswith("\n"):
-                out[-1] += "\n"
-            out.append(f"{self.env_key}={value}\n")
-        return "".join(out)
+        return "".join(
+            line
+            for line in re.findall(r"[^\n]*\n|[^\n]+", content)
+            if not line.startswith(f"{self.env_key}=")
+        )
+
+    def export_prefix(self) -> str:
+        """The shell fragment that exports the copy's path as ``env_key`` for the commands after it.
+
+        The path is where :meth:`copy_script` puts the copy, under the SSH user's home on the host, so a command that
+        runs after a converge needs nothing from it.
+        """
+        return f"export {self.env_key}={self.home_path(self.copy_home_relative)}; "
+
+    def compose_env_prefix(self) -> str:
+        """The store read and the key export a compose command of a pool that mounts the table starts with."""
+        return self.store_read_fragment() + self.export_prefix()
+
+    def store_read_fragment(self) -> str:
+        """The remote shell fragment that exports :attr:`store_setting_names` from the settings store.
+
+        A call of its own, apart from the signing-key read of ``deploy-runners.sh``: the reader is all or nothing, so a
+        setting the store does not hold yet never blanks the secret. A value the environment already sets is kept, and
+        before the first sync the reader is absent and this does nothing, so compose refuses the unset name, naming it.
+        """
+        reader = f'"$HOME"/{self.store_reader_home_relative}'
+        bootstrap = f'"$HOME"/{self.bootstrap_home_relative}'
+        names = " ".join(self.store_setting_names)
+        return (
+            f'r={reader}; if [ -f "$r" ]; then eval "$(python3 "$r" --folder {self.store_folder} '
+            f'--timeout-seconds {self.store_timeout_seconds} --only-unset {bootstrap} {names})"; fi; '
+        )
 
     def copy_script(self, projection: str) -> str:
         """The remote script that copies the projection for the runner user and prints ``COPIED:<path>``.
@@ -117,10 +146,11 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         run: RunOnHost,
         write: WriteOnHost,
     ) -> ModelRunnerLabHostTableResult:
-        """Copy the projection for the runner user, then make ``env_file`` name the copy.
+        """Copy the projection for the runner user, then take the key out of ``env_file``.
 
         ``env_file`` and ``projection`` are absolute or relative to the SSH user's home on ``host``. A missing or
-        empty projection refuses, naming the path; nothing is created and no stale value is kept.
+        empty projection refuses, naming the path; nothing is created. The result's path is what the caller exports
+        (:meth:`export_prefix`); the file is only ever cleaned, and an absent file is not an error.
         """
         timeout = self.timeout_seconds
         uid = self.reader_uid
@@ -147,8 +177,10 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             )
         env_word = self.home_path(env_file)
         try:
-            current = await run(host, f"cat -- {env_word}", timeout)
-            updated = self.with_env_value(current, path)
+            current = await run(
+                host, f"if [ -f {env_word} ]; then cat -- {env_word}; fi", timeout
+            )
+            updated = self.without_env_value(current)
             if updated != current:
                 await write(host, env_word, updated, timeout)
         except (OSError, TimeoutError, ValueError):

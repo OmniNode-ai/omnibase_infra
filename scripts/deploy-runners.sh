@@ -250,11 +250,18 @@
 #                                   from the process and the host's
 #                                   `docker/.env` needs no line for it. A
 #                                   value the remote environment already sets
-#                                   is kept. The host's `docker/.env` is
-#                                   deliberately absent from SYNC_PATHS below
-#                                   so an rsync from this repo can never
-#                                   overwrite or blank it -- the same rule the
-#                                   lab credentials directory follows.
+#                                   is kept. GITHUB_ORG_URL,
+#                                   LLM_ENDPOINT_CIDR_ALLOWLIST and
+#                                   UV_HTTP_TIMEOUT come from the store the same
+#                                   way (a second reader call, so a name the
+#                                   store lacks never blanks the key), and the
+#                                   lab host table copy's path is exported
+#                                   from where the deploy puts it, so a host
+#                                   keeps no `docker/.env`: an operator env
+#                                   file is a drift item (OMN-24239). The
+#                                   host's `docker/.env` is deliberately absent
+#                                   from SYNC_PATHS below so an rsync from this
+#                                   repo can never recreate it.
 # See knowledge-base-internal:runbooks/omnibase-infra-release-train-lab.md for the full recreate procedure.
 
 set -euo pipefail
@@ -676,7 +683,12 @@ REMOTE_READ_TOKEN='RUNNER_TOKEN=$(cat); if [ -z "${RUNNER_TOKEN}" ]; then echo "
 # all a host keeps) and leaves a value the remote environment already sets. Single-quoted
 # on purpose: the REMOTE shell expands it. Before the first sync the reader is absent and
 # this does nothing; compose then refuses the unset name, naming it.
-REMOTE_STORE_ENV='r="$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME/.omnibase/.env" LOCAL_LLM_SHARED_SECRET)"; fi; '
+# OMN-24239: the fragment's end is the other half of what the host's docker/.env used to hold. The pool settings the compose files
+# read (ModelRunnerLabHostTablePolicy.store_setting_names) come from the store in a read of their own, so a name the
+# store does not hold yet never blanks the signing key, and the lab host table copy's path is exported from where the
+# deploy puts it. The text is ModelRunnerLabHostTablePolicy.compose_env_prefix(), held equal by
+# tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py. No host file carries either.
+REMOTE_STORE_ENV='r="$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME/.omnibase/.env" LOCAL_LLM_SHARED_SECRET)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env GITHUB_ORG_URL LLM_ENDPOINT_CIDR_ALLOWLIST UV_HTTP_TIMEOUT)"; fi; export RUNNER_LAB_HOST_TABLE="$HOME"/.omnibase/runners/lab-host-table/lab_run_hosts.yaml; '
 
 # ssh_token_stdin <token> <remote script> [<prefix for the remote script>]
 ssh_token_stdin() {

@@ -49,13 +49,13 @@
 # (the refresh script is rsynced by deploy-runners.sh to ~/.omnibase/runners/docker/runners/git-mirror-refresh.sh).
 # Before the first recreate, on the host: create /data/scratch/runners/<N>/{work,tmp} and
 # /data/scratch/cache/runners/<N>/{pip,pre-commit,pnpm,ms-playwright,ci-envs,npm}, owned by uid 1001 (tmp mode 1777),
-# and put LOCAL_LLM_SHARED_SECRET and LLM_ENDPOINT_CIDR_ALLOWLIST in ~/.omnibase/runners/docker/.env (mode 600).
+# and have LOCAL_LLM_SHARED_SECRET and LLM_ENDPOINT_CIDR_ALLOWLIST in the settings store (folder /shared/env); the installer reads them at start and no host file holds them.
 # RUNNER_LAB_HOST_TABLE is not set by hand: every deploy copies the host's overlay projection for the runner user and writes the key (OMN-26098).
 # OMN-18829: the same host-owned declaration is read by native jobs and CI.
 # Refuse container creation when it is absent; never create an empty directory.
 x-lab-host-table: &lab-host-table
   type: bind
-  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (runner host docker/.env)}
+  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (settings store /shared/env, read by the installer)}
   target: /etc/onex/lab_run_hosts.yaml
   read_only: true
   bind:
@@ -93,8 +93,8 @@ x-runner-base: &runner-base
     RUNNER_LABELS: self-hosted,omnibase-ci-multiarch,hp-canary,linux,x64,arch-amd64
     GITHUB_ORG_URL: https://github.com/OmniNode-ai
     KUBECONFIG: ${RUNNER_USER_HOME:-/home/runner}/.lab-credentials/lab-ci-reader.kubeconfig
-    LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (runner host docker/.env, mode 600) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
-    LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (runner host docker/.env) - the LLM transport refuses to default its own trust boundary}
+    LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
+    LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - the LLM transport refuses to default its own trust boundary}
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: omnibase-ci
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
