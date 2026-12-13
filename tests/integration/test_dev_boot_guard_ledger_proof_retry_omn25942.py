@@ -60,9 +60,23 @@ def test_timeouts_before_the_last_declared_attempt_still_pass(tmp_path: Path) ->
     assert len(calls) == attempts
 
 
-def test_every_attempt_timing_out_fails_the_proof(tmp_path: Path) -> None:
+class _Clock:
+    now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def test_every_attempt_timing_out_fails_the_proof_after_the_ready_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(guard_mod, "time", _Clock())
     attempts = DECLARED["attempts"]
-    execution, calls = _execution(tmp_path, [_timeout()] * attempts)
-    with pytest.raises(guard_mod.DevBootFailedError):
+    execution, calls = _execution(tmp_path, [_timeout()] * 1000)
+    with pytest.raises(guard_mod.DevDependencyNotReadyError):
         guard_mod._prove_work_ledger_answers(execution)
-    assert len(calls) == attempts
+    window = DECLARED["ready_wait_s"] / DECLARED["retry_interval_s"]
+    assert attempts <= len(calls) <= window + 1
