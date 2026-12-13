@@ -58,5 +58,5 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers/test_deploy_store_settings_in_loop_omn27465.py -q --no-cov
+        check_value: uv run --frozen pytest tests/unit/handlers/test_deploy_store_settings_in_loop_omn27465.py tests/integration/handlers/test_deploy_store_settings_agent_loop_omn27465.py -q --no-cov
         cwd: .

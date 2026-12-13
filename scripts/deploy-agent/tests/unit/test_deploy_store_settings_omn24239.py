@@ -109,11 +109,26 @@ def test_any_other_agent_reads_nothing(
 def test_a_missing_bootstrap_name_reads_nothing_and_names_it(
     store: _Store, lane_store: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
-    environ = _lab()
+    environ = _lab(**STORED)
     del environ["INFISICAL_ENVIRONMENT_SLUG"]
     with caplog.at_level(logging.WARNING):
         assert lane_store.deploy_store_settings(executor_mod, environ) == {}
     assert store.asked == []
+    assert "INFISICAL_ENVIRONMENT_SLUG" in caplog.text
+
+
+def test_a_missing_bootstrap_name_with_unset_declared_names_raises_naming_them(
+    store: _Store, lane_store: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    environ = _lab()
+    del environ["INFISICAL_ENVIRONMENT_SLUG"]
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(lane_store.DeployStoreReadError) as err,
+    ):
+        lane_store.deploy_store_settings(executor_mod, environ)
+    assert store.asked == []
+    assert HOSTS in str(err.value)
     assert "INFISICAL_ENVIRONMENT_SLUG" in caplog.text
     assert "synthetic" not in caplog.text
 
