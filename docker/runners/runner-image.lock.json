@@ -1,12 +1,12 @@
 {
   "base_image_digest": "sha256:3ba65aa20f86a0fad9df2b2c259c613df006b2e6d0bfcc8a146afb8c525a9751",
   "gh_version": "2.67.0",
-  "identity_digest": "8fadfbb67b0b7df22920634ce3279ed6",
+  "identity_digest": "fc8f955be4ec17da2eba5e79a9bfdcd2",
   "image_version": 16,
   "kubectl_version": "1.32.1",
   "python_version": "3.12",
   "runner_version": "2.338.2",
-  "shared_env_digest": "3395024cd517693c8a60607c",
+  "shared_env_digest": "78fa56670b210b834a9ed01a",
   "shared_env_install_args": "--frozen --all-extras --all-groups --no-install-project",
   "trivy_version": "0.74.0",
   "uv_version": "0.6.14"
