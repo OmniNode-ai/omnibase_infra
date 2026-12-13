@@ -154,7 +154,22 @@ class DevBootSettingsDriftError(DevBootFailedError):
 
 
 class DevBootRecoveryError(RuntimeError):
-    """The candidate deploy failed, including when recovery succeeded."""
+    """The candidate deploy failed, including when recovery succeeded.
+
+    The status stays failed. ``applied_revision`` and ``proof`` carry the second
+    fact the failed bit used to hide (OMN-27397): whether the runtime was
+    replaced with the new revision and left running. ``applied_revision`` is
+    empty unless the heal action kept or left the new runtime running;
+    ``proof`` is ``ledger_unproven`` when the only unmet proof was the work
+    ledger's readiness, ``failed`` for every other failure.
+    """
+
+    def __init__(
+        self, message: str, *, applied_revision: str = "", proof: str = "failed"
+    ) -> None:
+        super().__init__(message)
+        self.applied_revision = applied_revision
+        self.proof = proof
 
 
 class DevCompanionLaneFailedError(RuntimeError):
@@ -1464,6 +1479,24 @@ def _dev_lane_services(disabled_services: Collection[str]) -> tuple[str, ...]:
     )
 
 
+def _running_revision(guard: HandlerDevBootGuard) -> str:
+    """The one revision every dev runtime container runs, or empty when unread or mixed."""
+    try:
+        revisions = {
+            str(c["Config"]["Labels"].get("org.opencontainers.image.revision", ""))
+            for c in _dev_containers(guard)
+        }
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        KeyError,
+        guard.execution.subprocess.SubprocessError,
+    ):
+        return ""
+    return next(iter(revisions)) if len(revisions) == 1 else ""
+
+
 def _write_heal_receipt(
     guard: HandlerDevBootGuard, job: str, commit: str, failed: str, action: str
 ) -> str:
@@ -1911,6 +1944,7 @@ class HandlerDevBootGuard:
             self.services = self._retained_services
             boot_causes: list[str] = []
             action = "recovery_failed"
+            applied_revision = ""
             # OMN-23431: recovery recreates the failed container, which destroys
             # Docker's probe history; keep it on the incident first.
             health_probes: list[JsonValue] = []
@@ -2077,6 +2111,8 @@ class HandlerDevBootGuard:
                     self._restore()
                 incident["recovery_skipped_healthy"] = unchanged
                 incident["recovery_verified"] = True
+                if action in ("kept_running", "left_running"):
+                    applied_revision = kept_revision or _running_revision(self)
             except (
                 OSError,
                 ValueError,
@@ -2086,6 +2122,13 @@ class HandlerDevBootGuard:
                 incident["recovery_error"] = _safe(str(recovery))
                 action = "recovery_failed"
                 logger.exception("Dev recovery failed for commit=%s", commit)
+            proof = (
+                "ledger_unproven"
+                if applied_revision and isinstance(exc, DevDependencyNotReadyError)
+                else "failed"
+            )
+            incident["applied_revision"] = applied_revision
+            incident["proof"] = proof
             incident["heal_receipt"] = _write_heal_receipt(
                 self, job, commit, reason, action
             )
@@ -2124,7 +2167,9 @@ class HandlerDevBootGuard:
                     )
             raise DevBootRecoveryError(
                 f"commit={commit}: {reason}; forward redeploy revision={self.point.current.revision} "
-                f"verified={incident['recovery_verified']}"
+                f"verified={incident['recovery_verified']}",
+                applied_revision=applied_revision,
+                proof=proof,
             ) from exc
 
 

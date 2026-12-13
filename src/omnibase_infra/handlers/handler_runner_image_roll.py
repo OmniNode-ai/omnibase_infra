@@ -411,6 +411,15 @@ class HandlerRunnerImageRoll:
         """
         await self._push(request, self._sync_files(request), _RUNNERS_RELATIVE)
 
+    def _compose_env(self, request: ModelRunnerImageRollRequest) -> str:
+        """OMN-24239: the store read and table export the pool's compose commands start with; empty for a pool whose
+        Compose file does not mount the lab host table. No host file carries either."""
+        table = ModelRunnerLabHostTablePolicy()
+        compose = request.repo_root / "docker" / self._layout(request)[0]
+        return (
+            table.compose_env_prefix() if table.env_key in compose.read_text() else ""
+        )
+
     def _compose(self, request: ModelRunnerImageRollRequest) -> str:
         compose_file, _ = self._layout(request)
         return f"docker compose -p {request.prefix} -f {compose_file}"
@@ -516,7 +525,7 @@ class HandlerRunnerImageRoll:
         rc, output = await self._remote(
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "
-            f"{exports} {self._compose(request)} config --format json | jq -r {shlex.quote(guard)}",
+            f"{self._compose_env(request)}{exports} {self._compose(request)} config --format json | jq -r {shlex.quote(guard)}",
         )
         if rc or not set(targets).issubset(output.splitlines()):
             raise RunnerRollError(
@@ -634,7 +643,7 @@ class HandlerRunnerImageRoll:
         rc, output = await self._remote(
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "
-            f"{exports} {self._compose(request)} config --format json | "
+            f"{self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
             f"jq -c --arg n {shlex.quote(_service(name, request.prefix, self._layout(request)[1]))} --argjson keys {keys} {shlex.quote(policy.RENDERED_FILTER)}; "
             f"docker inspect --type container {shlex.quote(container_id)} | "
             f"jq -c --argjson keys {keys} {shlex.quote(policy.RUNNING_FILTER)}",
@@ -685,7 +694,7 @@ if [ "$old_service" != {service} ]; then
     docker rename "$current" {retiring}
     set_aside=yes
 fi
-{exports}
+{self._compose_env(request)}{exports}
 if ! printf '%s\n' {shlex.quote(override)} |
     {self._compose(request)} -f - up -d --force-recreate --no-deps --no-build --pull never {service}; then
     if [ "$set_aside" = yes ]; then

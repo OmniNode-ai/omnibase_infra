@@ -135,6 +135,12 @@ x-prepr-slot-bus-env: &prepr_slot_bus_env
   # Shared server, per-slot logical index. VALKEY_DB is a recognised transport
   # config key (src/omnibase_infra/runtime/config_discovery/transport_config_map.py).
   VALKEY_DB: "${PREPR_VALKEY_DB_INDEX:?PREPR_VALKEY_DB_INDEX must be set}"
+  # OMN-24027: the dev anchor warms no topic at boot (OMN-22815), which is right
+  # for a lane whose broker already holds its topics and wrong for a slot, whose
+  # prefixed namespace is empty at bring-up. Without this a slot's runtime-effects
+  # consumers time out on prepr1.onex.evt.omniclaude.* and the container
+  # crash-loops. Teardown deletes every topic under the slot prefix.
+  ONEX_BOOT_UNIVERSE_PROVISION: "1"
 # Everything a slot service needs that is neither a DSN nor a bus address.
 x-prepr-slot-marker-env: &prepr_slot_marker_env
   # Read by nothing in the runtime; present so `docker inspect` on a container
