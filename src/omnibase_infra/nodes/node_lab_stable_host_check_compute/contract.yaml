@@ -44,7 +44,7 @@ handler_routing:
     - operation: "lab_stable.host_check"
       handler:
         name: "HandlerLabStableHostCheck"
-        module: "omnibase_infra.handlers.handler_lab_stable_host_check"
+        module: "omnibase_infra.handlers.handler_lab_stable_host_check.handler"
       description: "Pin plus host readings to per-host verdicts"
       supported_operations:
         - "lab_stable.host_check"

@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 import yaml
 
-from omnibase_infra.handlers.handler_lab_stable_host_check import (
+from omnibase_infra.handlers.handler_lab_stable_host_check.handler import (
     HandlerLabStableHostCheck,
 )
 from omnibase_infra.models.lab_stable import ModelLabStablePin
