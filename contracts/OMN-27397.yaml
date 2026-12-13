@@ -71,3 +71,10 @@ dod_evidence:
       - check_type: command
         check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-27397 --kind test -- uv run --frozen pytest tests/integration/nodes/test_dev_member_redeploy_omn27397.py -q -n 0 --no-cov
         cwd: .
+  - id: dod-omn27397-failed-roll-names-applied-revision
+    description: A dev roll whose runtime was replaced and kept running, but whose work-ledger proof raised DevDependencyNotReadyError, still reads failed and now names the applied revision and proof=ledger_unproven on the guard's error and incident, the deploy-result event and the agent /health last_result. A roll that restored names none. Binds no acceptance criterion.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py scripts/deploy-agent/tests/unit/test_applied_revision_on_failed_roll_omn27397.py -q -k "applied_revision"
+        cwd: ${OMNI_HOME}/omnibase_infra
