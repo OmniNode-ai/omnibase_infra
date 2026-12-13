@@ -750,7 +750,7 @@ rsync_artifacts() {
     log "Rsyncing runner artifacts to ${RUNNER_HOST}:${RUNNER_HOST_DIR}/ ..."
 
     # Ensure remote directory structure exists
-    run_ssh "mkdir -p ${RUNNER_HOST_DIR}/config ${RUNNER_HOST_DIR}/docker/runners ${RUNNER_HOST_DIR}/docker/runners/systemd ${RUNNER_HOST_DIR}/docker ${RUNNER_HOST_DIR}/scripts/ci ${RUNNER_HOST_DIR}/.github/actions/setup-python-uv"
+    run_ssh "mkdir -p ${RUNNER_HOST_DIR}/config ${RUNNER_HOST_DIR}/docker/runners ${RUNNER_HOST_DIR}/docker/runners/systemd ${RUNNER_HOST_DIR}/docker ${RUNNER_HOST_DIR}/scripts/ci ${RUNNER_HOST_DIR}/.github/actions/setup-python-uv ${RUNNER_HOST_DIR}/src/omnibase_infra/nodes/node_setup_local_provision_effect"
 
     if "${DRY_RUN}"; then
         log "[DRY RUN] rsync ${SYNC_PATHS[*]} -> ${RUNNER_HOST}:${RUNNER_HOST_DIR}/"
@@ -764,13 +764,14 @@ rsync_artifacts() {
         "${RUNNER_FLEET_CONFIG}" \
         "${RUNNER_HOST}:${RUNNER_HOST_DIR}/config/runner_fleet.yaml"
 
-    # OMN-24239: --relative keeps the settings store reader at its repository path on the
-    # host, where runner-monitor.sh and every remote compose command (REMOTE_STORE_ENV) run it.
-    rsync -av --checksum --relative \
-        "${REPO_ROOT}/./pyproject.toml" \
-        "${REPO_ROOT}/./uv.lock" \
-        "${REPO_ROOT}/./src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py" \
-        "${RUNNER_HOST}:${RUNNER_HOST_DIR}/"
+    # OMN-24239: the settings store reader lands at its repository path on the host, where
+    # runner-monitor.sh and every remote compose command (REMOTE_STORE_ENV) run it. Two plain
+    # copies with explicit destinations, not `rsync --relative` with a `/./` marker: the
+    # rsync that ships with macOS (openrsync) ignores the marker and recreates the operator's
+    # whole absolute path under the host directory, leaving pyproject.toml and uv.lock stale
+    # there and the reader missing, so the image build verified a stale shared-env digest.
+    rsync -av --checksum "${REPO_ROOT}/pyproject.toml" "${REPO_ROOT}/uv.lock" "${RUNNER_HOST}:${RUNNER_HOST_DIR}/"
+    rsync -av --checksum "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py" "${RUNNER_HOST}:${RUNNER_HOST_DIR}/src/omnibase_infra/nodes/node_setup_local_provision_effect/"
 
     rsync -av --checksum \
         "${REPO_ROOT}/.github/actions/setup-python-uv/action.yml" \
