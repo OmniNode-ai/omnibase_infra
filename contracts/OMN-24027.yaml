@@ -49,5 +49,5 @@ dod_evidence:
     binds_ac: [AC2]
     checks:
       - check_type: command
-        check_value: "bash -o pipefail -c 'grep -q \"ONEX_BOOT_UNIVERSE_PROVISION: .1.\" docker/docker-compose.prepr.yml && grep -qx role_omniintelligence:14 scripts/provision_db_slot.sh'"
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.prepr.yml?ref=omn-24027-slot-boot-topics-conn-limit\" --jq .content | base64 -d | grep -q \"ONEX_BOOT_UNIVERSE_PROVISION: .1.\" && gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/provision_db_slot.sh?ref=omn-24027-slot-boot-topics-conn-limit\" --jq .content | base64 -d | grep -qx role_omniintelligence:14'"
         cwd: ${OMNI_HOME}/omnibase_infra
