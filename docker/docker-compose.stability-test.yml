@@ -209,6 +209,11 @@ services:
     # dev pin move must never reach this broker by inheritance.
     image: redpandadata/redpanda:v24.2.7
     container_name: omnibase-infra-stability-test-redpanda
+    labels:
+      # OMN-26566: the partition count the --memory dial below is sized for;
+      # tests/unit/docker/test_stability_redpanda_memory_per_partition_omn26566.py
+      # fails when the default gives each one under 1.3 MB.
+      - "com.omninode.expected-partitions=9165"
     command: !override
       - redpanda
       - start
@@ -237,6 +242,12 @@ services:
       # watch this broker's restart count after the recreate; raise it back by
       # setting STABILITY_TEST_REDPANDA_MEMORY.
       #
+      # OMN-26566: raised 4G -> 12G. The 4G dial served 9165 partitions at
+      # 0.46 MB each; the broker segfaulted (exit 139, RestartCount 15 since
+      # 2026-12-13T07:18Z, about every 20 minutes) and every proof against the
+      # stability runtime read red. 12G is 1.34 MB per partition, above the 1.3
+      # MB floor the unit test holds under the declared partition count.
+      #
       # (Earlier note) 12G was the level the dev broker runs at. Sized against the judge broker
       # on the same host, which serves 1537 partitions on 2G (1.3 MB per
       # partition); this broker holds about 7200 partitions, so 12G is 1.7 MB
@@ -246,7 +257,7 @@ services:
       # broker (onex-runtime-deploy's broker warmup runs `up -d --no-deps redpanda`,
       # which recreates it when its rendered config changes). Raise it back by
       # setting STABILITY_TEST_REDPANDA_MEMORY.
-      - ${STABILITY_TEST_REDPANDA_MEMORY:-4G}
+      - ${STABILITY_TEST_REDPANDA_MEMORY:-12G}
       - --reserve-memory
       - "0M"
       - --node-id
@@ -406,7 +417,7 @@ services:
     # OMN-25927: it runs after the SASL flip and reads the Kafka API as its own principal.
     environment:
       REDPANDA_PARTITIONS_PER_SHARD: "15000"
-      REDPANDA_PROFILE_MEMORY: ${STABILITY_TEST_REDPANDA_MEMORY:-4G}
+      REDPANDA_PROFILE_MEMORY: ${STABILITY_TEST_REDPANDA_MEMORY:-12G}
       RPK_USER: "redpanda-partition-cap"
       RPK_PASS: ${STABILITY_TEST_KAFKA_SASL_PASSWORD_REDPANDA_PARTITION_CAP:?STABILITY_TEST_KAFKA_SASL_PASSWORD_REDPANDA_PARTITION_CAP must be set (OMN-25927)}
     depends_on:
