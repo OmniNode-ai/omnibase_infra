@@ -211,7 +211,7 @@ def test_stability_sasl_gate_principal_is_a_declared_superuser(
 
 
 READERS = [
-    ("_get_total_partitions", "NAME PARTITIONS REPLICAS\nt 1 1\n"),
+    ("_get_topic_partitions", "NAME PARTITIONS REPLICAS\nt 1 1\n"),
     ("list_consumer_groups", "BROKER GROUP STATE\n0 g Stable\n"),
     ("check_cluster_health", "Healthy: true\n"),
 ]

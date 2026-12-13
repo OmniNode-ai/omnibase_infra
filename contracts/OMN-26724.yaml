@@ -207,3 +207,10 @@ dod_evidence:
         reason: AC7 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
         retired_by: q-gpcloudrehearse-1820c
         retired_at: '2026-12-02T18:20:00Z'
+  - id: dod-omn26724-topic-partition-ceiling-declared
+    description: The runtime policy contract declares a default and a per-topic ceiling for partitions; the provisioner default equals the declared default, a contract topic above the ceiling is named and one at it passes, and the broker gate names a live topic above the ceiling and fails the report.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_topic_partition_ceiling_omn26724.py scripts/runtime_build/tests/test_verify_stability_refresh.py tests/unit/docker/test_stability_sasl_omn25927.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
