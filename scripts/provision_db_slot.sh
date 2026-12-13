@@ -175,7 +175,7 @@ gateway_runtime"
 # (EXIT_ROLE_WITHOUT_BUDGET): an unbudgeted principal is exactly the leak this
 # table exists to close.
 CONNECTION_BUDGET_MAP="role_omnibase:64
-role_omniintelligence:6
+role_omniintelligence:14
 role_omniclaude:4
 role_omnimemory:4
 role_omninode:6
@@ -185,6 +185,14 @@ tenant_projection_writer:4
 gateway_runtime:2
 chain_canary_reader:2"
 
+# OMN-24027: role_omniintelligence is 14, up from 6. At 6 the slot's
+# runtime-effects exited on "too many connections for role" (2026-12-13), because
+# several slot containers each open an intelligence pool of up to five. The role
+# is the slot's own, so the larger budget is the slot's share and never the dev
+# lane's. 14 is the most the declared server capacity (max_connections=400)
+# holds beside the dev lane's 140 and two slots: raising it further means
+# raising max_connections, which recreates the dev lane's Postgres.
+#
 # The dev lane is not fenced by this tool and carries no per-role limit; this is
 # the share of the server the capacity preflight RESERVES for it. Its
 # unconstrained post-redeploy peak is NOT known: at 17:24:40Z it hit the
