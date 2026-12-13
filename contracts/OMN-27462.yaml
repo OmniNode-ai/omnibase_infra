@@ -1,0 +1,40 @@
+schema_version: 1.0.0
+ticket_id: OMN-27462
+title: The DLQ replay group member stays joined between runs, so a trigger no longer rebalances the shared group
+summary: >-
+  The onex-dlq-replay group rejoined about ten times a minute on the dev runtime host. Every DLQ record triggers a drain, a drain started the consumer of each topic that still had an undrained record, and the lease stopped that consumer at the end of the run, so each trigger was a join and a leave of the shared group. The member now stays joined and a run starts it only when it is not started. The work-ledger query handler and its row bound live in another repository and are not changed here.
+delivers: [AC5]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27462-dlq-member-kept-joined
+    statement: A DLQ replay run never leaves the shared replay group, so ten triggers cost one join and no leave.
+    acceptance:
+      - id: AC5
+        statement: "AC5: a unit test fails today because ten replay runs over a topic with a backlog join the replay group ten times and leave it ten times, and passes once the member joins once and never leaves -- falsifier: uv run pytest tests/unit/nodes/node_dlq_replay_effect -k group_member_joins_once -q"
+evidence_requirements:
+  - kind: tests
+    description: The replay group member joins once across ten triggers.
+    command: uv run --frozen pytest tests/unit/nodes/node_dlq_replay_effect/test_omn27462_group_member_kept_between_runs.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27462-dlq-member-kept-joined
+    description: Ten replay runs over a topic that keeps a backlog join the group once and never leave it, and the shared-consumer lifecycle suite still passes.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_dlq_replay_effect/test_omn27462_group_member_kept_between_runs.py tests/unit/nodes/node_dlq_replay_effect/test_omn18084_shared_consumer_lifecycle.py -q --no-cov
+        cwd: .
+  - id: dod-omn27462-dlq-member-kept-joined-deployed
+    description: The replay lease release on the head holds the group member joined, read from GitHub at the head sha; the base has no such hold.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_dlq_replay_effect/handlers/handler_dlq_replay.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"keeps_group_membership\"'"
+        cwd: .
