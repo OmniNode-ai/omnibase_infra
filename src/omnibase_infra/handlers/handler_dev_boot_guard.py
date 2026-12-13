@@ -1416,6 +1416,7 @@ def _write_heal_receipt(
         except DevDependencyNotReadyError:
             ledger = "not_ready"
         except (
+            AttributeError,
             OSError,
             ValueError,
             RuntimeError,
