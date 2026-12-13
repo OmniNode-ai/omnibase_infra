@@ -7,4 +7,10 @@ initial_backoff_seconds: 1
 max_backoff_seconds: 30
 backoff_multiplier: 2
 attempt_timeout_seconds: 120
+# Assignment supervisor (OMN-27397): a started bus whose required topics stay
+# without a partition assignment for the window re-subscribes; after the tries
+# the process exits non-zero and the container restart policy heals it.
+empty_assignment_window_seconds: 90
+empty_assignment_check_seconds: 15
+empty_assignment_max_resubscribes: 3
 lost_broker_policy: refuse_ready
