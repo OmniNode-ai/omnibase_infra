@@ -449,12 +449,11 @@ def _new_settle_pool() -> Executor:
 class _TerminalFacts:
     """What the terminal event reports about the compose job, frozen at its end.
 
-    OMN-19501. The event is now published by the settle worker, possibly while
-    the NEXT job is running on the job thread -- and the executor's per-job
-    observations and ``_current_git_sha`` are reset by that next job. Reading
-    them at publish time would attach the next job's facts to this job's
-    event, so they are copied here, on the job thread, before it is released.
-    """
+    OMN-19501. The event is now published by the settle worker, possibly while the NEXT
+    job is running on the job thread -- and the executor's per-job observations and
+    ``_current_git_sha`` are reset by that next job. Reading them at publish time would
+    attach the next job's facts to this job's event, so they are copied here, on the job
+    thread, before it is released."""
 
     git_sha: str
     health_checks: list[Any]
@@ -682,11 +681,9 @@ class DeployAgent:
     def drain_settle(self, timeout: float | None = None) -> bool:
         """Wait for every settle submitted so far. True when none is in flight.
 
-        One FIFO worker, so the newest submission finishing means all have. A
-        settle's own exceptions are swallowed inside it, so a ``Future`` that
-        raised is a defect, logged here rather than re-raised into a boundary
-        that is about to re-exec.
-        """
+        One FIFO worker, so the newest submission finishing means all have. A settle's
+        own exceptions are swallowed inside it, so a ``Future`` that raised is a defect,
+        logged here rather than re-raised into a boundary that is about to re-exec."""
         with self._settle_guard:
             future = self._settle_future
         if future is None:
@@ -2167,6 +2164,10 @@ class DeployAgent:
                 settling_stage=EnumJobSettlingStage.PUBLISH,
                 verify_recreate=self.executor.verify_recreate,
                 oneshot_reruns=self.executor.oneshot_reruns,
+                # OMN-27397: the boot guard's recovery error says whether the
+                # new runtime was kept running; the verdict stays failed.
+                applied_revision=getattr(e, "applied_revision", ""),
+                proof=getattr(e, "proof", None),
             )
             # OMN-18545 -- THE REPAIR BUILD, AND WHY THE FAILING PATH NEEDED ONE
             # AT ALL.
