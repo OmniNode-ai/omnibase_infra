@@ -23,6 +23,7 @@ from deploy_agent.events import EnumRuntimeLane, ModelRebuildRequested, Scope
 pytestmark = pytest.mark.unit
 
 BUILT = "sha256:" + "b" * 64
+AGENT_ENV = {"KAFKA_BOOTSTRAP_SERVERS": "broker.example:19092"}
 MEMBERS = {
     "h051": {
         "hostname": "0-h051-dev-member",
@@ -74,6 +75,7 @@ def _redeploy(rec: _Recorder, cmd: ModelRebuildRequested, host: str = "h051") ->
         cmd,
         members=MEMBERS,
         agent_host=host,
+        agent_env=AGENT_ENV,
         build_image=rec.build,
         store_env=lambda row: {"DEV_KAFKA_SASL_USERNAME": "from-the-store"},
         run=rec.run,
@@ -221,6 +223,7 @@ def _delegation(rec: _Recorder, cmd: ModelRebuildRequested, host: str = "h053") 
         members={},
         delegation_members=DELEGATION_MEMBERS,
         agent_host=host,
+        agent_env=AGENT_ENV,
         build_image=rec.build,
         store_env=lambda row: {"DEV_KAFKA_SASL_USERNAME": "from-the-store"},
         run=rec.run,
@@ -280,3 +283,63 @@ def test_declared_delegation_members_are_read_from_the_table() -> None:
     )
     assert set(members) == {"h053", "h202", "h051"}
     assert members["h053"]["hostname"] == "z-h053-dev-delegation"
+
+
+REPO = Path(__file__).resolve().parents[4]
+
+
+@pytest.mark.parametrize(
+    ("member", "compose"),
+    [
+        ("h202", "docker-compose.dev-projection-member.yml"),
+        ("delegation:h202", "docker-compose.dev-delegation-member.yml"),
+    ],
+)
+def test_member_redeploy_supplies_every_compose_variable_nothing_else_does(
+    member: str, compose: str
+) -> None:
+    """The compose file requires variables the agent unit does not carry (ONEX_RUNTIME_LANE,
+    the broker allowlist, the active runtime packages); a recreate that omits them fails
+    on the first required interpolation, so the member keeps its old image."""
+    import re
+
+    handler = _handler()
+    table = REPO / "config" / "dev_member_hosts.yaml"
+    store = {
+        "DEV_KAFKA_SASL_USERNAME": "u",
+        "DEV_KAFKA_SASL_PASSWORD": "p",
+        "OMNINODE_INTERNAL_DB_URL": "postgresql://x",
+    }
+    rec = _Recorder()
+    handler.redeploy_member(
+        _cmd(member=member),
+        members=handler.load_members(table),
+        delegation_members=handler.load_delegation_members(table),
+        agent_host="h202",
+        agent_env=AGENT_ENV,
+        build_image=rec.build,
+        store_env=lambda row: store,
+        run=rec.run,
+        compose_file=REPO / "docker" / "docker-compose.dev-projection-member.yml",
+        delegation_compose_file=REPO / "docker" / compose,
+    )
+    required = set(
+        re.findall(r"\$\{([A-Z_]+):\?", (REPO / "docker" / compose).read_text("utf-8"))
+    )
+    up_env = rec.envs[0]
+    argv = rec.calls[0]
+    policy = (
+        dict(
+            line.split("=", 1)
+            for line in (REPO / "docker" / "runtime-policy.env")
+            .read_text("utf-8")
+            .splitlines()
+            if "=" in line and not line.startswith("#")
+        )
+        if "--env-file" in argv
+        else {}
+    )
+    assert required <= set(up_env) | set(policy), sorted(
+        required - set(up_env) - set(policy)
+    )
+    assert up_env["ONEX_RUNTIME_LANE"] == "dev"
