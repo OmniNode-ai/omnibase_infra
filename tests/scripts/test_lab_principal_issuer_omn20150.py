@@ -309,6 +309,7 @@ def test_only_the_commands_and_the_delegate_terminals_are_writable(
         "onex.cmd.omnibase-infra.delegation-request.v1",
         "onex.cmd.omnimarket.dod-closeout-sweep-decide-requested.v1",
         "onex.cmd.omnimarket.work-ledger-query-requested.v1",
+        "onex.cmd.omnimarket.work-ledger-point-query-requested.v1",
         "onex.evt.omnibase-infra.delegation-completed.v1",
         "onex.evt.omnibase-infra.delegation-failed.v1",
         "onex.evt.omniintelligence.llm-call-completed.v1",
