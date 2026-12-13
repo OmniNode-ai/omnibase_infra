@@ -25,3 +25,9 @@ post_roll_proof:
   argv: [ledger, query, --query, rows, --limit, "1"]
   timeout_s: 30
   attempts: 3
+  # Readiness is not liveness (OMN-27233): the ledger reader group joins after the
+  # runtime is healthy. A read that timed out is asked again every ``retry_interval_s``
+  # until ``ready_wait_s`` seconds have passed since the first ask, and only then is the
+  # dependency reported not ready. A runtime that is alive is never recreated for it.
+  ready_wait_s: 300
+  retry_interval_s: 10

@@ -54,12 +54,27 @@ def test_declaration_is_the_ticketed_command_and_bound() -> None:
         "argv": ["ledger", "query", "--query", "rows", "--limit", "1"],
         "timeout_s": 30,
         "attempts": 3,
+        "ready_wait_s": 300,
+        "retry_interval_s": 10,
     }
 
 
-def test_a_ledger_that_does_not_answer_in_time_fails_the_roll_and_restores(
-    tmp_path: Path, docker: dict
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def test_a_ledger_not_ready_in_its_window_fails_the_job_and_keeps_the_living_runtime(
+    tmp_path: Path, docker: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Readiness is not liveness (OMN-27233): the runtime is healthy, only the ledger is late."""
+    monkeypatch.setattr(boot_guard_tests.guard_mod, "time", _Clock())
     guard, mark_failed = _roll(tmp_path)
     docker["ledger_raises"] = subprocess.TimeoutExpired(
         cmd="onex", timeout=DECLARED["timeout_s"]
@@ -75,14 +90,10 @@ def test_a_ledger_that_does_not_answer_in_time_fails_the_roll_and_restores(
     assert f"work ledger: no answer within {DECLARED['timeout_s']}s" in str(
         mark_failed.call_args
     )
-    up = next(argv for argv in docker["commands"] if "up" in argv)
-    recovered = json.loads(Path(up[up.index("-f") + 1]).read_text())
-    assert all("boot-good" in s["image"] for s in recovered["services"].values()), (
-        "the previous image is kept"
+    assert not any("up" in argv for argv in docker["commands"]), (
+        "a runtime that is alive is not recreated for a late dependency"
     )
-    assert len(_ledger_commands(docker)) == DECLARED["attempts"], (
-        "every declared attempt is spent, and recovery is not asked for the proof"
-    )
+    assert len(_ledger_commands(docker)) >= DECLARED["attempts"]
 
 
 def test_a_timeout_is_retried_and_a_later_answer_keeps_the_roll(
@@ -199,4 +210,6 @@ def test_a_failed_roll_is_not_asked_for_a_ledger_proof(
         with guard.protect(JOB, COMMIT, mark_failed):
             docker["containers"] = boot_guard_tests._containers(healthy=False)
             raise RuntimeError("compose up failed")
-    assert _ledger_commands(docker) == []
+    assert len(_ledger_commands(docker)) == 1, (
+        "the roll is not gated on the ledger; the restore is read once, for its receipt"
+    )

@@ -10,7 +10,7 @@ runtime_profiles: [main]
 contract_version: {major: 1, minor: 0, patch: 0}
 node_version: {major: 1, minor: 0, patch: 0}
 description: >-
-  Host-local effect of the deploy agent, which cannot import omnimarket. A rebuild command that names a dev runtime member (a host key of config/dev_member_hosts.yaml) rebuilds the member's image from the dev build the agent stages, recreates the member from that image with no build and no pull, and reads the running image back. A command for any lane but dev, an undeclared member, or a member of another host is refused with a typed error before any build.
+  Host-local effect of the deploy agent, which cannot import omnimarket. A rebuild command that names a dev runtime member (a host key of config/dev_member_hosts.yaml, under members, or delegation:<host> for a row of delegation_members) rebuilds the member's image from the dev build the agent stages, recreates the member from that image with no build and no pull, and reads the running image back. A command for any lane but dev, an undeclared member, or a member of another host is refused with a typed error before any build.
 input_model:
   name: ModelDevMemberRedeployRequest
   module: omnibase_infra.models.model_dev_member_redeploy_request
@@ -24,6 +24,9 @@ settings:
   compose_file: docker/docker-compose.dev-projection-member.yml
   compose_project: dev-projection-member
   member_container: omninode-dev-projection-member-runtime
+  delegation_compose_file: docker/docker-compose.dev-delegation-member.yml
+  delegation_compose_project: dev-delegation-member
+  delegation_container: omninode-dev-delegation-member-runtime
   docker_timeout_seconds: 600
   store_folder: /shared/env
   store_timeout_seconds: 10

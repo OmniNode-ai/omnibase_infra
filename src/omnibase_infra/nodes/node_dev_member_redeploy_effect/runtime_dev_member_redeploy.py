@@ -44,7 +44,12 @@ MemberRow = Mapping[str, object]
 MEMBER_COMPOSE_PROJECT: Final = (
     "dev-projection-member"  # contract setting compose_project
 )
+POLICY_ENV: Final = "runtime-policy.env"
 MEMBER_CONTAINER: Final = "omninode-dev-projection-member-runtime"
+DELEGATION_COMPOSE_PROJECT: Final = "dev-delegation-member"
+DELEGATION_CONTAINER: Final = "omninode-dev-delegation-member-runtime"
+KIND_PROJECTION: Final = "projection"
+KIND_DELEGATION: Final = "delegation"
 DOCKER_SECONDS: Final = 600
 STORE_FOLDER: Final = "/shared/env"
 STORE_SECONDS: Final = 10.0
@@ -54,6 +59,7 @@ class EnumMemberRedeployRefusal(StrEnum):
     NOT_DEV_LANE = "not_dev_lane"
     UNDECLARED_MEMBER = "undeclared_member"
     FOREIGN_MEMBER = "foreign_member"
+    UNKNOWN_KIND = "unknown_kind"
 
 
 class MemberRedeployRefusedError(RuntimeError):
@@ -73,6 +79,15 @@ def load_members(path: Path) -> dict[str, MemberRow]:
     return {str(row["host"]): dict(row) for row in rows}
 
 
+def load_delegation_members(path: Path) -> dict[str, MemberRow]:
+    """Read the declared delegation members, keyed by host."""
+    loaded = yaml.safe_load(path.read_text("utf-8"))
+    rows = loaded["delegation_members"] if isinstance(loaded, dict) else None
+    if not isinstance(rows, list):
+        raise RuntimeError(f"{path} declares no delegation_members list")
+    return {str(row["host"]): dict(row) for row in rows}
+
+
 def redeploy_member(
     cmd: ProtocolMemberCommand,
     *,
@@ -81,9 +96,17 @@ def redeploy_member(
     build_image: Callable[[], str],
     store_env: Callable[[MemberRow], Mapping[str, str]],
     compose_file: Path,
+    delegation_members: Mapping[str, MemberRow] | None = None,
+    delegation_compose_file: Path | None = None,
+    agent_env: Mapping[str, str] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> dict[str, str]:
-    """Build the member image from the dev build and recreate the named member."""
+    """Build the member image from the dev build and recreate the named member.
+
+    ``cmd.member`` is a host key (a projection member) or ``delegation:<host>`` (a
+    delegation member: its own table, compose project and container); any other
+    prefix is refused as an unknown kind.
+    """
     run = run or _run
     lane = str(getattr(cmd.runtime_lane, "value", cmd.runtime_lane))
     if lane != "dev":
@@ -91,30 +114,63 @@ def redeploy_member(
             EnumMemberRedeployRefusal.NOT_DEV_LANE,
             f"lane {lane!r}; a member is redeployed on the dev lane only",
         )
-    row = members.get(cmd.member)
+    kind, _, host = cmd.member.rpartition(":")
+    kind = kind or KIND_PROJECTION
+    if kind not in (KIND_PROJECTION, KIND_DELEGATION):
+        raise MemberRedeployRefusedError(
+            EnumMemberRedeployRefusal.UNKNOWN_KIND,
+            f"member kind {kind!r} is neither {KIND_PROJECTION!r} nor {KIND_DELEGATION!r}",
+        )
+    delegation = kind == KIND_DELEGATION
+    table = (delegation_members or {}) if delegation else members
+    row = table.get(host)
     if row is None:
         raise MemberRedeployRefusedError(
             EnumMemberRedeployRefusal.UNDECLARED_MEMBER,
-            f"{cmd.member!r} is not in the dev member table",
+            f"{host!r} is not in the dev {kind} member table",
         )
-    if cmd.member != agent_host:
+    if host != agent_host:
         raise MemberRedeployRefusedError(
             EnumMemberRedeployRefusal.FOREIGN_MEMBER,
-            f"member {cmd.member!r} runs on its own host, not {agent_host!r}",
+            f"member {host!r} runs on its own host, not {agent_host!r}",
         )
     image_id = build_image()
+    if delegation:
+        if delegation_compose_file is None:
+            raise RuntimeError("a delegation member redeploy needs its compose file")
+        project, container, compose = (
+            DELEGATION_COMPOSE_PROJECT,
+            DELEGATION_CONTAINER,
+            delegation_compose_file,
+        )
+        owned = {
+            "DEV_DELEGATION_MEMBER_RUNTIME_IMAGE": image_id,
+            "DEV_DELEGATION_MEMBER_HOSTNAME": str(row["hostname"]),
+            "DEV_DELEGATION_MEMBER_HOST": host,
+        }
+    else:
+        project, container, compose = (
+            MEMBER_COMPOSE_PROJECT,
+            MEMBER_CONTAINER,
+            compose_file,
+        )
+        owned = {
+            "DEV_PROJECTION_MEMBER_RUNTIME_IMAGE": image_id,
+            "DEV_PROJECTION_MEMBER_HOSTNAME": str(row["hostname"]),
+            "DEV_PROJECTION_MEMBER_NODE_SELECTION": ",".join(
+                cast("Sequence[str]", row["nodes"])
+            ),
+        }
     env = {
+        **_compose_inputs(agent_env or {}, lane),
         **store_env(row),
-        "DEV_PROJECTION_MEMBER_RUNTIME_IMAGE": image_id,
-        "DEV_PROJECTION_MEMBER_HOSTNAME": str(row["hostname"]),
-        "DEV_PROJECTION_MEMBER_NODE_SELECTION": ",".join(
-            cast("Sequence[str]", row["nodes"])
-        ),
+        **owned,
     }
     up = run(
         [
-            "docker", "compose", "-p", MEMBER_COMPOSE_PROJECT,
-            "-f", str(compose_file),
+            "docker", "compose", "-p", project,
+            "--env-file", str(compose.parent / POLICY_ENV),
+            "-f", str(compose),
             "up", "-d", "--no-build", "--pull", "never", "--force-recreate",
         ],
         timeout=DOCKER_SECONDS,
@@ -125,7 +181,7 @@ def redeploy_member(
     running = run(
         [
             "docker", "inspect", "--format", "{{.Image}}",
-            MEMBER_CONTAINER,
+            container,
         ],
         timeout=DOCKER_SECONDS,
     )  # fmt: skip
@@ -133,6 +189,30 @@ def redeploy_member(
     if running.returncode != 0 or seen != image_id:
         raise RuntimeError(f"member {cmd.member} runs {seen}, not the built {image_id}")
     return {"member": cmd.member, "image_digest": image_id}
+
+
+def _compose_inputs(agent_env: Mapping[str, str], lane: str) -> dict[str, str]:
+    """The variables the member compose files require that no host store row carries.
+
+    The agent unit declares the dev broker listener (``KAFKA_BOOTSTRAP_SERVERS``,
+    ``host:port``) and nothing else a member compose file interpolates, so the lane,
+    the broker allowlist, the delegation member's broker host, address and port are
+    derived from it and the lane. The listener host is its own address.
+    """
+    listener = agent_env.get("KAFKA_BOOTSTRAP_SERVERS", "")
+    host, _, port = listener.rpartition(":")
+    if not host or not port:
+        raise RuntimeError(
+            "a member redeploy needs KAFKA_BOOTSTRAP_SERVERS (host:port) in the agent environment"
+        )
+    return {
+        "ONEX_RUNTIME_LANE": lane,
+        "KAFKA_BOOTSTRAP_SERVERS": listener,
+        "KAFKA_BROKER_ALLOWLIST": f"{host}:",
+        "DEV_BROKER_HOST": host,
+        "DEV_BROKER_ADDRESS": host,
+        "DEV_BROKER_PORT": port,
+    }
 
 
 def _run(
@@ -239,9 +319,17 @@ def run_member_job(
             )  # fmt: skip
             return str(built.stdout).strip()
 
+        table = repo / "config" / "dev_member_hosts.yaml"
+        members = load_members(table)
+        delegation_members = load_delegation_members(table)
         done = redeploy_member(
             cmd,
-            members=load_members(repo / "config" / "dev_member_hosts.yaml"),
+            members=members,
+            delegation_members=delegation_members,
+            delegation_compose_file=repo
+            / "docker"
+            / "docker-compose.dev-delegation-member.yml",
+            agent_env=agent_env,
             agent_host=socket.gethostname().strip().lower().split(".")[0],
             build_image=build_image,
             store_env=lambda row: _store_env(row, agent_env),
