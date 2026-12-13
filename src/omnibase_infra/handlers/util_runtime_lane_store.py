@@ -10,6 +10,7 @@ import logging
 import shlex
 import subprocess
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from importlib.resources.abc import Traversable
 from pathlib import Path
 from types import ModuleType
@@ -45,6 +46,10 @@ _PROVISION_CONTRACT = (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class DeployStoreReadError(RuntimeError):
+    """The settings store did not answer and a declared name is unset in the environment."""
 
 
 class OverlayHomeLaneEnvError(RuntimeError):
@@ -289,6 +294,20 @@ async def _read_all(
     return {name: value for name in names if (value := await store.get_secret(name))}
 
 
+def _run_read(store: ProtocolSecretStore, names: tuple[str, ...]) -> dict[str, str]:
+    """Run :func:`_read_all` to completion from sync code, inside a running loop or not.
+
+    ``asyncio.run`` refuses on a thread that already runs an event loop (the deploy
+    agent's own), so there the read gets a one-shot worker thread with a loop of its own.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(_read_all(store, names))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, _read_all(store, names)).result()
+
+
 def deploy_store_env(
     execution: ModuleType, environ: Mapping[str, str]
 ) -> dict[str, str]:
@@ -329,7 +348,9 @@ def deploy_store_settings(
     Any other agent reads nothing here: a prod or cloud agent never takes a lab setting.
 
     A store that does not answer leaves the names to the environment and logs which,
-    names only; compose then refuses a required name that nothing set, naming it.
+    names only. When it fails and a declared name is also unset in the environment this
+    raises :class:`DeployStoreReadError` naming the unset names, so compose never
+    refuses with a bare missing-variable text.
     """
     raw = environ.get(execution.ENV_ALLOWED_LANES, "").strip()
     if not (raw and execution.is_lab_dev_fence(execution.parse_allowed_lanes(raw))):
@@ -337,6 +358,7 @@ def deploy_store_settings(
     folder, names = deploy_store_declaration(execution)
     missing = [n for n in (*_HOST_STORE_ENV, *_IDENTITY_ENV) if not environ.get(n)]
     values: dict[str, str] = {}
+    failed = False
     try:
         if missing:
             raise RuntimeError(f"the deploy environment lacks: {', '.join(missing)}")
@@ -347,12 +369,20 @@ def deploy_store_settings(
             environment_slug=environ["INFISICAL_ENVIRONMENT_SLUG"],
             secret_path=folder,
         )
-        values = asyncio.run(_read_all(store, names))
+        values = _run_read(store, names)
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+        failed = True
         logger.warning(
             "HOST_STORE_READ_FAILED %s: %s", type(exc).__name__, str(exc)[:200]
         )
     unread = [name for name in names if name not in values]
+    if failed:
+        unset = [name for name in unread if not environ.get(name)]
+        if unset:
+            raise DeployStoreReadError(
+                f"the settings store {folder} did not answer and the environment "
+                f"leaves these declared names unset: {', '.join(unset)}"
+            )
     if unread:
         logger.warning(
             "HOST_STORE_READ settings store %s did not answer for %s; the "

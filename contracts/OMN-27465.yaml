@@ -52,3 +52,11 @@ dod_evidence:
         check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-lane.yml?ref=dev --jq .content | base64 -d | grep -qF 'ONEX_SETTINGS_STORE_KIND:'
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: []
+  - id: dod-omn27465-store-read-inside-agent-loop
+    description: The deploy agent's settings store read runs on a one-shot worker thread when an event loop already runs, and a failed read with a declared name unset raises a typed error naming it; two of the three cases fail on the base.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_deploy_store_settings_in_loop_omn27465.py -q --no-cov
+        cwd: .
