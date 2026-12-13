@@ -21,6 +21,13 @@ requirements:
       - id: AC2
         statement: >-
           AC2: the readiness step reads only Running, unready containers' readiness endpoints and prints the status and body -- falsifier: uv run pytest tests/ci/test_boot_gate_reboot_runtime_family_omn27468.py -q --no-cov fails at the merge base, where no readiness-answers step exists
+  - id: req-omn27468-release-queue
+    statement: >-
+      A release run queues behind the running one and is never cancelled by a newer push.
+    acceptance:
+      - id: AC5
+        statement: >-
+          AC5: deliver-dev-candidate-to-staging.yml and build-workspace-candidate-runtime.yml set cancel-in-progress false on their release concurrency group -- falsifier: uv run pytest tests/ci/test_release_queue_never_cancelled_omn27468.py -q --no-cov fails at the merge base, where both groups set cancel-in-progress true
 evidence_requirements:
   - kind: tests
     description: The committed reboot and readiness step scripts run against a recording kubectl stand-in.
@@ -47,4 +54,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_boot_gate_reboot_runtime_family_omn27468.py -q --no-cov
+        cwd: .
+  - id: dod-omn27468-ac5-release-queue
+    description: No release workflow group cancels the running run; the delivery group is keyed per target lane.
+    source: manual
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_release_queue_never_cancelled_omn27468.py -q --no-cov
         cwd: .
