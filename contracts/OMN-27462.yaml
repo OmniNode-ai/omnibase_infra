@@ -42,7 +42,7 @@ dod_evidence:
     description: The integration test runs ten replay triggers over the real consumer lifecycle and counts one join and no leave.
     source: manual
     execution_scope: local_done_gate
-    binds_ac: [AC5]
+    binds_ac: []
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/dlq/test_dlq_replay_group_member_kept_omn27462.py -q --no-cov
