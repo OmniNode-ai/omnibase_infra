@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import threading
 import time
 from collections.abc import Awaitable, Iterator
@@ -26,6 +27,9 @@ OTHER_PHASE: Final = "other"
 SAMPLE_INTERVAL_SECONDS: Final = 0.05
 """Length of the scheduled sleep; the gap is the time between two wake-ups."""
 
+DEFERRED_FULL_GC_THRESHOLD: Final = 1_000_000_000
+"""A generation 2 threshold no boot reaches: no full collection runs while it is set."""
+
 
 class BootClockState:
     def __init__(self) -> None:
@@ -37,6 +41,7 @@ class BootClockState:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.done = False
         self.kernel_started = time.monotonic()
+        self.gc_thresholds: tuple[int, int, int] | None = None
 
     def record(self, now: float) -> None:
         if self.last_wake is None:
@@ -121,6 +126,40 @@ class ModelBootClock(BaseModel):
         return time.time()
 
     @classmethod
+    def defer_full_gc(cls) -> None:
+        """Keep full garbage collections off the boot event loop until the heap is frozen (OMN-21279).
+
+        The heap grows through discovery and wiring, and CPython runs a full collection each time
+        the long-lived set has grown by a quarter. Near the end of wiring one walks over a million
+        objects: about a second on the dev runtime's one core, with the loop held and the gap
+        sampler unable to name the call because the collecting thread holds the interpreter lock.
+        Young generations keep collecting, so cyclic boot garbage does not pile up.
+        :meth:`freeze_gc_heap` puts the thresholds back. A second call changes nothing.
+        """
+        with _STATE.lock:
+            if _STATE.gc_thresholds is None:
+                _STATE.gc_thresholds = gc.get_threshold()
+                gc.set_threshold(
+                    _STATE.gc_thresholds[0],
+                    _STATE.gc_thresholds[1],
+                    DEFERRED_FULL_GC_THRESHOLD,
+                )
+
+    @classmethod
+    def freeze_gc_heap(cls) -> None:
+        """Move the heap to the permanent generation and end any :meth:`defer_full_gc`."""
+        gc.freeze()
+        cls.restore_gc()
+
+    @classmethod
+    def restore_gc(cls) -> None:
+        """Put back the thresholds :meth:`defer_full_gc` replaced; nothing when none were."""
+        with _STATE.lock:
+            if _STATE.gc_thresholds is not None:
+                gc.set_threshold(*_STATE.gc_thresholds)
+                _STATE.gc_thresholds = None
+
+    @classmethod
     def seconds_since_kernel_start(cls) -> float:
         return time.monotonic() - _STATE.kernel_started
 
@@ -138,6 +177,7 @@ class ModelBootClock(BaseModel):
     @classmethod
     def reset(cls) -> None:
         """Forget everything and stop the sampler (tests)."""
+        cls.restore_gc()
         with _STATE.lock:
             _STATE.stop_sampler()
             _STATE.active.clear()
@@ -147,4 +187,9 @@ class ModelBootClock(BaseModel):
             _STATE.done = False
 
 
-__all__ = ["OTHER_PHASE", "SAMPLE_INTERVAL_SECONDS", "ModelBootClock"]
+__all__ = [
+    "DEFERRED_FULL_GC_THRESHOLD",
+    "OTHER_PHASE",
+    "SAMPLE_INTERVAL_SECONDS",
+    "ModelBootClock",
+]
