@@ -38,3 +38,12 @@ dod_evidence:
       - check_type: command
         check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_dlq_replay_effect/handlers/handler_dlq_replay.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"keeps_group_membership\"'"
         cwd: .
+  - id: dod-omn27462-integration-proof
+    description: The integration test runs ten replay triggers over the real consumer lifecycle and counts one join and no leave.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/dlq/test_dlq_replay_group_member_kept_omn27462.py -q --no-cov
+        cwd: .
