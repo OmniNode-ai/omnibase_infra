@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 OmniNode Team
+#
+# ONEX Node Contract
+# Node: NodeEphemeralRuntimePlanCompute
+#
+# Lab stable step 4, first slice (rings plan section 10.8): every pull request
+# proof starts its own short-lived runtime (its own compose project, containers,
+# network, volumes, ports, database, broker and cache) and tears it down. This
+# node renders that run as a lab proof plan for node_lab_proof_run_effect and
+# reads the run's report into a receipt naming the candidate digest.
+#
+# Related tickets:
+#   - OMN-27241: lab stable step 4, an isolated runtime per proof
+name: "node_ephemeral_runtime_plan_compute"
+contract_name: "node_ephemeral_runtime_plan_compute"
+node_name: "node_ephemeral_runtime_plan_compute"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_type: "COMPUTE_GENERIC"
+description: >
+  Compute node with two pure handlers. ephemeral_runtime.plan renders the argv steps that start one isolated runtime for one proof (project, container, network, volume and port names derived from the proof id alone), prove it is up with a positive control, tear it down with its volumes and read the project's containers, volumes and networks back as empty; it refuses a host that names a lab stable lane. ephemeral_runtime.receipt reads the run effect's report into a receipt naming the candidate digest, PASS only when it started, was proven up, was torn down and left no residue.
+
+descriptor:
+  node_archetype: "compute"
+  purity: "pure"
+input_model:
+  name: "ModelEphemeralRuntimeRequest"
+  module: "omnibase_infra.models.ephemeral_runtime.model_ephemeral_runtime_request"
+  description: "Proof id, host, candidate digest, subject commit, pinned infra commit, work root and compose file."
+output_model:
+  name: "ModelLabProofPlan"
+  module: "omnibase_infra.lab_proof.model_lab_proof_plan"
+  description: "Ordered argv steps; the run effect executes them."
+capabilities:
+  - name: "ephemeral_runtime.plan"
+    description: "Render one ephemeral runtime run"
+  - name: "ephemeral_runtime.receipt"
+    description: "Read one ephemeral runtime run report into a receipt"
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - operation: "ephemeral_runtime.plan"
+      handler:
+        name: "HandlerEphemeralRuntimePlan"
+        module: "omnibase_infra.handlers.handler_ephemeral_runtime_plan.handler"
+      description: "Request to ordered argv steps"
+      supported_operations:
+        - "ephemeral_runtime.plan"
+      input_model:
+        name: "ModelEphemeralRuntimeRequest"
+        module: "omnibase_infra.models.ephemeral_runtime.model_ephemeral_runtime_request"
+        description: "Input for one plan."
+    - operation: "ephemeral_runtime.receipt"
+      handler:
+        name: "HandlerEphemeralRuntimeReceipt"
+        module: "omnibase_infra.handlers.handler_ephemeral_runtime_receipt.handler"
+      description: "Request, plan and run report to the receipt"
+      supported_operations:
+        - "ephemeral_runtime.receipt"
+      input_model:
+        name: "ModelEphemeralRuntimeReceiptRequest"
+        module: "omnibase_infra.models.ephemeral_runtime.model_ephemeral_runtime_receipt_request"
+        description: "Input for one receipt."
+      output_model:
+        name: "ModelEphemeralRuntimeReceipt"
+        module: "omnibase_infra.models.ephemeral_runtime.model_ephemeral_runtime_receipt"
+# The numbers a request carries (ModelEphemeralRuntimeRequest requires each one).
+# The handler holds none; the caller reads them from here. The up timeout is a
+# placeholder until the first-slice measurement (plan 10.8 AC-S4) sets
+# ephemeral_start_deadline_seconds.
+config:
+  port_min: 41000
+  port_max: 58999
+  up_timeout_seconds: 600
+  step_timeout_seconds: 60
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+  error_types:
+    - name: "PreprPoolTargetRefusedError"
+      description: "The host names a lab stable lane; no plan is rendered"
+      recoverable: false
+health_check:
+  enabled: true
+  endpoint: "/health"
+  interval_seconds: 60
+  checks:
+    - name: "plan_handler_loaded"
+      type: "handler"
+      critical: true
+metadata:
+  description: "Renders one ephemeral runtime per proof and records its receipt"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-12-13"
+  tags:
+    - "lab"
+    - "ephemeral-runtime"

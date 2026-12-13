@@ -922,6 +922,10 @@ class HandlerDlqReplay:
                 lease.holders -= 1
                 if lease.holders > 0 or not lease.owned:
                     continue
+                if getattr(dependency, "keeps_group_membership", False):
+                    # OMN-27462: a leave is a rebalance of the shared group.
+                    # The member stays joined; the next run finds it started.
+                    continue
                 lease.owned = False
                 stop = getattr(dependency, "stop", None)
                 if stop is None:

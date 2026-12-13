@@ -124,6 +124,12 @@ from manifest_fetch import (
     fetch_manifest_with_budget,
 )
 
+from omnibase_infra.handlers.topic_partition_table import (
+    declared_topic_partitions,
+    parse_topic_partitions,
+    topics_above_ceiling,
+)
+
 # OMN-19417: share the receipt's census probe, including its fail-closed transport.
 # The operational scripts are run from a checkout rather than installed modules.
 _LAB_PASS_SPEC = importlib.util.spec_from_file_location(
@@ -249,6 +255,10 @@ class PartitionHeadroomCheck:
     crossed_warn_threshold: bool
     detail: str
     error: str | None = None
+    #: OMN-26724: the declared most any one topic may hold, and every broker topic
+    #: above it as ``name=partitions``. A topic above it fails the gate.
+    topic_ceiling: int | None = None
+    topics_over_ceiling: tuple[str, ...] = ()
 
 
 @dataclass
@@ -355,10 +365,8 @@ class HealthGateReport:
         probe failure (``error is not None``) is surfaced via ``errors`` ->
         ``INFRA_ERROR`` instead, mirroring the manifest fetch.
         """
-        return (
-            self.partition_headroom is None
-            or not self.partition_headroom.at_or_over_cap
-        )
+        ph = self.partition_headroom
+        return ph is None or not (ph.at_or_over_cap or ph.topics_over_ceiling)
 
     @property
     def overall(self) -> str:
@@ -748,23 +756,18 @@ def _get_partition_cap(
     return int(match.group(1)), None
 
 
-def _get_total_partitions(
-    broker_container: str, *, runner: object | None = None
-) -> tuple[int | None, str | None]:
-    """Sum the PARTITIONS column of `rpk topic list` across every topic.
+_RUNTIME_POLICY_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "contracts/services/runtime_policy.contract.yaml"
+)
 
-    `rpk topic list` has no documented `-f json` mode verified against this
-    lane's rpk version (mirrors the same absence already noted for `rpk group
-    describe` above) -- parse the fixed-width plain-text table instead,
-    locating the PARTITIONS column by its header label rather than a
-    hardcoded position, since column position/order in rpk table output is
-    not guaranteed stable across subcommands or rpk versions.
-    """
+
+def _get_topic_partitions(
+    broker_container: str, *, runner: object | None = None
+) -> tuple[dict[str, int] | None, str | None]:
+    """Each topic's PARTITIONS value from `rpk topic list` (table parsed by header)."""
     try:
-        result = _run(
-            _rpk_exec(broker_container, "topic", "list"),
-            runner=runner,
-        )
+        result = _run(_rpk_exec(broker_container, "topic", "list"), runner=runner)
     except subprocess.TimeoutExpired:
         return None, f"timed out listing topics via {broker_container}"
     except FileNotFoundError:
@@ -774,24 +777,10 @@ def _get_total_partitions(
             None,
             f"rpk topic list failed (exit {result.returncode}): {(result.stderr or '').strip()}",
         )
-    lines = (result.stdout or "").splitlines()
-    if not lines:
-        return None, "rpk topic list produced no output"
-    header = lines[0].split()
     try:
-        partitions_idx = header.index("PARTITIONS")
-    except ValueError:
-        return None, f"rpk topic list header missing PARTITIONS column: {lines[0]!r}"
-    total = 0
-    for line in lines[1:]:
-        fields = line.split()
-        if len(fields) <= partitions_idx:
-            continue
-        try:
-            total += int(fields[partitions_idx])
-        except ValueError:
-            continue
-    return total, None
+        return parse_topic_partitions(result.stdout or ""), None
+    except ValueError as exc:
+        return None, str(exc)
 
 
 def check_partition_headroom(
@@ -799,10 +788,18 @@ def check_partition_headroom(
     *,
     runner: object | None = None,
     warn_threshold: float = DEFAULT_PARTITION_WARN_THRESHOLD,
+    topic_ceiling: int | None = None,
 ) -> PartitionHeadroomCheck:
-    """Live partition-allocation headroom vs. `topic_partitions_per_shard` (OMN-14013)."""
+    """Live partition-allocation headroom vs. `topic_partitions_per_shard` (OMN-14013).
+
+    With ``topic_ceiling`` (OMN-26724) it also names every broker topic holding more
+    partitions than the declared per-topic ceiling.
+    """
     cap, cap_err = _get_partition_cap(broker_container, runner=runner)
-    total, total_err = _get_total_partitions(broker_container, runner=runner)
+    topics, total_err = _get_topic_partitions(broker_container, runner=runner)
+    total = sum(topics.values()) if topics is not None else None
+    ceiling = topic_ceiling or declared_topic_partitions(_RUNTIME_POLICY_PATH).ceiling
+    over_ceiling = topics_above_ceiling(topics or {}, ceiling)
     error = cap_err or total_err
     if error is not None or cap is None or total is None or cap <= 0:
         detail = error or ("cap reported as <= 0" if cap is not None else "unknown")
@@ -831,6 +828,10 @@ def check_partition_headroom(
         )
     else:
         detail = f"{total}/{cap} partitions ({usage_ratio:.1%})"
+    if over_ceiling:
+        detail += (
+            f"; above the {ceiling}-partition ceiling: {', '.join(over_ceiling[:5])}"
+        )
     return PartitionHeadroomCheck(
         cap=cap,
         total_partitions=total,
@@ -840,6 +841,8 @@ def check_partition_headroom(
         crossed_warn_threshold=crossed_warn_threshold,
         detail=detail,
         error=None,
+        topic_ceiling=ceiling,
+        topics_over_ceiling=over_ceiling,
     )
 
 
@@ -1247,7 +1250,9 @@ def run_health_gate(
     report.cluster_detail = cluster_detail
 
     partition_headroom = check_partition_headroom(
-        broker_container, runner=runner, warn_threshold=partition_warn_threshold
+        broker_container,
+        runner=runner,
+        warn_threshold=partition_warn_threshold,
     )
     report.partition_headroom = partition_headroom
     if partition_headroom.error is not None:

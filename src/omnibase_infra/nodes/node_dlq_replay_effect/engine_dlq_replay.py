@@ -689,7 +689,16 @@ def _begin_member_close(
 
 
 class DLQConsumer:
-    """Reads and parses messages from a DLQ topic with a persistent group."""
+    """Reads and parses messages from a DLQ topic with a persistent group.
+
+    OMN-27462: a group member is kept joined between runs. ``start()`` is a join
+    of the shared ``onex-dlq-replay`` group and ``stop()`` a leave, and every DLQ
+    record triggers a run, so a start/stop per run rebalanced the group about ten
+    times a minute while a topic held a backlog. The handler starts a stopped
+    member and never stops one that has this flag set.
+    """
+
+    keeps_group_membership = True
 
     def __init__(self, config: ModelDlqReplayEngineConfig) -> None:
         self.config = config

@@ -161,13 +161,13 @@ class TestDeliveryTrigger:
     def test_keeps_a_manual_dispatch(self, deliver: dict[Any, Any]) -> None:
         assert "workflow_dispatch" in deliver[True]
 
-    def test_collapses_a_burst_of_merges(self, deliver: dict[Any, Any]) -> None:
-        """A 75-minute image build per merge would queue indefinitely under
-        normal merge traffic, and every superseded run delivers code that is
-        already stale. Cancel-in-progress makes the delivered candidate dev
-        HEAD by construction."""
+    def test_queues_a_burst_of_merges_without_cancelling(
+        self, deliver: dict[Any, Any]
+    ) -> None:
+        """OMN-27468: a newer merge queues behind the running delivery (only
+        the newest pending run is kept) and never cancels it."""
         concurrency = deliver["concurrency"]
-        assert concurrency["cancel-in-progress"] is True, concurrency
+        assert concurrency["cancel-in-progress"] is False, concurrency
 
 
 class TestSingleSourceRevBundle:
