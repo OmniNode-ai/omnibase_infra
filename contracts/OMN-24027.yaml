@@ -43,3 +43,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_slot_effects_survive_omn24027.py tests/unit/infra/test_db_slot_connection_budget.py tests/unit/scripts/test_prepr_slot_restart_bound_omn21433.py -q -n 0 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24027-deploy-slot-render-boot-warm
+    description: The composed pre-PR slot render, read through docker compose config, sets the boot topic warm on for at least three slot services; the base render sets it for none.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: command
+        check_value: test "$(docker compose -p omn24027-render -f docker/docker-compose.infra.yml -f docker/docker-compose.dev-lane.yml -f docker/docker-compose.prepr.yml config --no-interpolate | grep -c 'ONEX_BOOT_UNIVERSE_PROVISION=1')" -ge 3
+        cwd: ${OMNI_HOME}/omnibase_infra
