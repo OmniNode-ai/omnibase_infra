@@ -1,0 +1,28 @@
+schema_version: '1.0.0'
+ticket_id: OMN-27212
+title: 'One projection handler cannot hold the whole shared projection gate'
+summary: 'Cap each projection handler at a share of the runtime gate and let a single-loop adapter owner be admitted concurrently, so the hook-event writer batches and is not starved.'
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+evidence_requirements:
+  - kind: tests
+    description: The fair-share gate tests pass
+    command: uv run pytest tests/unit/runtime/auto_wiring/test_projection_handler_fair_share_omn27212.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-001
+    description: One handler holds no more than its share of the gate, a second handler starts at once, a plain adapter owner stays serial, a single-loop owner is admitted concurrently
+    source: generated
+    checks:
+      - check_type: command
+        check_value: 'uv run pytest tests/unit/runtime/auto_wiring/test_projection_handler_fair_share_omn27212.py -q'
+  - id: dod-002
+    description: The existing owner-lock and starved-executor tests still pass
+    source: generated
+    checks:
+      - check_type: command
+        check_value: 'uv run pytest tests/unit/runtime/auto_wiring/test_projection_starved_executor_omn27210.py tests/integration/runtime/test_omn26430_owned_database_gate_scope.py -q'
