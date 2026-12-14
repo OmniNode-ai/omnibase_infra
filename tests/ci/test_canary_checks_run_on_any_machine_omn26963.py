@@ -126,3 +126,13 @@ def test_timer_units_install_on_any_host(unit_dir: str) -> None:
         assert "Condition" not in unit.read_text(encoding="utf-8"), unit.name
     for unit in (_REPO / unit_dir).glob("*.service"):
         assert "Condition" not in unit.read_text(encoding="utf-8"), unit.name
+
+
+def test_gate_is_wired_into_ci_and_pre_commit() -> None:
+    ci = (_REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "tests/ci/test_canary_checks_run_on_any_machine_omn26963.py" in ci
+    hooks = yaml.safe_load(
+        (_REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    )
+    ids = {h["id"] for repo in hooks["repos"] for h in repo["hooks"]}
+    assert "canary-checks-any-machine" in ids
