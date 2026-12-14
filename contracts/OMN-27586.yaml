@@ -1,0 +1,61 @@
+schema_version: 1.0.0
+ticket_id: OMN-27586
+title: The dev idle converge is retried after a refusal and names why a dev head is unread
+summary: >-
+  The dev agent holds the integration lane, so its idle converge is a build of the stability project, and that project held a Created leftover beside the serving runtime container. Every rollback capture read "no unique container", the deploy was refused, and the head was then marked already attempted for good, with a later head_unreadable that named no cause. A leftover beside exactly one running container no longer makes the service ambiguous, a converge whose job failed on a refusal is tried again on the next idle check, and head_unreadable names the reader's cause for the omnimarket and omnibase_infra dev heads.
+delivers: [AC2, AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27586-refusal-retry
+    statement: An idle converge whose job failed on a refusal built nothing, so its head is converged on again.
+    acceptance:
+      - id: AC2
+        statement: "AC2: an already_attempted converge whose job failed on a refusal is retried once the cause is fixed -- falsifier: uv run pytest tests -k idle_converge already_attempted in omnibase_infra"
+  - id: req-omn27586-head-cause
+    statement: The agent log line of a head_unreadable verdict names why the head was unread.
+    acceptance:
+      - id: AC3
+        statement: "AC3: the head_unreadable cause for the omnimarket and omnibase_infra dev heads is named in the agent log line -- falsifier: uv run pytest tests -k head_unreadable in omnibase_infra"
+evidence_requirements:
+  - kind: tests
+    description: The refusal retry, the leftover-tolerant container lookup and the head_unreadable cause tests pass at the head.
+    command: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_idle_converge_refusal_omn27586.py -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27586-refusal-retry
+    description: A converge whose job failed on a refusal is converged on again, and one whose build ran and failed is still staged once per head.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_idle_converge_refusal_omn27586.py -k "idle_converge and already_attempted" -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn27586-refusal-retry-deployed
+    description: The deploy agent source on the head carries the refusal prefix the idle converge reads a failed job's error against.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/deploy-agent/deploy_agent/idle_converge.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"REFUSAL_PREFIX\"'"
+        cwd: .
+  - id: dod-omn27586-head-cause
+    description: The head readers return their cause, the decision carries it and the agent log line names it for both dev heads.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_idle_converge_refusal_omn27586.py -k head_unreadable -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn27586-head-cause-deployed
+    description: The deploy agent source on the head carries the cause-returning head reader.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/deploy-agent/deploy_agent/idle_converge.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"def read_dev_head_with_cause\"'"
+        cwd: .

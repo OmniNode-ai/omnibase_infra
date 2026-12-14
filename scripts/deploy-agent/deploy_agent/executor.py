@@ -7245,22 +7245,18 @@ class DeployExecutor:
         """Resolve one compose service on this lane to its container id, or ``""``.
 
         By compose's labels; only stability, whose targets are CONTAINER names,
-        also tries the exact name. More than one match reads as unresolved.
+        also tries the exact name. More than one match reads as unresolved, a Created
+        leftover beside one running container (OMN-27586) aside.
         """
-        label = "label=com.docker.compose"
-        project = f"{label}.project={lane_config_for(lane).compose_project}"
-        selectors = [f"{label}.service={service}"]
-        if lane is EnumRuntimeLane.STABILITY_TEST:
-            selectors.append(f"name=^/{re.escape(service)}$")
-        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            for selector in selectors:
-                argv = ["docker", "ps", "--all", "-q", "--no-trunc"]
-                argv += ["--filter", project, "--filter", selector]
-                result = _run(argv, timeout=RUNTIME_HEALTH_PROBE_TIMEOUT_SECONDS)
-                ids = result.stdout.split() if result.returncode == 0 else []
-                if ids:
-                    return ids[0] if len(ids) == 1 else ""
-        return ""
+        return load_dev_boot_guard(
+            "handler_stability_rollback_waiver"
+        ).compose_service_container(
+            lane_config_for(lane).compose_project,
+            service,
+            by_name=lane is EnumRuntimeLane.STABILITY_TEST,
+            run=_run,
+            timeout=RUNTIME_HEALTH_PROBE_TIMEOUT_SECONDS,
+        )
 
     def _force_recreate_and_reverify(
         self,

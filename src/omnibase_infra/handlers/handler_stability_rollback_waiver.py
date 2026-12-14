@@ -40,8 +40,10 @@ capture. The node path (``handle``) has the models and takes readings already re
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -70,6 +72,42 @@ _DOWN_STATES = frozenset({"unhealthy", "absent", "not-running"})
 
 _GUARDED_SCOPES = frozenset({"runtime", "full"})
 _UNGUARDED_LANES = frozenset({"prod", "dev"})
+
+
+def compose_service_container(
+    project: str,
+    service: str,
+    *,
+    by_name: bool,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+    timeout: int,
+) -> str:
+    """The one container of compose ``service`` in ``project``, or ``""`` (OMN-27586).
+
+    By compose's labels; ``by_name`` (stability, whose targets are CONTAINER names) also
+    tries the exact name. More than one match reads as unresolved, except that a
+    ``Created`` or exited leftover of a recreate beside exactly one running container
+    does not make the service ambiguous: the stability project held both, so every
+    rollback capture on it read "no unique container" and refused the deploy.
+    """
+    label = "label=com.docker.compose"
+    selectors = [f"{label}.service={service}"]
+    if by_name:
+        selectors.append(f"name=^/{re.escape(service)}$")
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        for selector in selectors:
+            for only_running in (False, True):
+                argv = ["docker", "ps", "--all", "-q", "--no-trunc"]
+                if only_running:
+                    argv.remove("--all")
+                argv += ["--filter", f"{label}.project={project}", "--filter", selector]
+                result = run(argv, timeout=timeout)
+                ids = result.stdout.split() if result.returncode == 0 else []
+                if len(ids) == 1:
+                    return ids[0]
+                if not ids:
+                    break
+    return ""
 
 
 def read_docker_state(container: str) -> str:

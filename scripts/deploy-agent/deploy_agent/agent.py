@@ -94,6 +94,7 @@ from deploy_agent.idle_converge import (
 )
 from deploy_agent.idle_converge import (
     DEV_TAG_HEARTBEAT_INTERVAL,
+    JOB_READING,
     EnumIdleConvergeVerdict,
     EnumIdleRestoreVerdict,
     EnumRuntimePresence,
@@ -110,8 +111,9 @@ from deploy_agent.idle_converge import (
     load_probe_windows,
     next_behind_since,
     probe_blocking,
-    read_dev_head,
+    read_dev_head_with_cause,
     read_dev_tags,
+    read_dev_tags_with_cause,
     read_lane_presence,
     read_running_image,
     read_running_ref,
@@ -253,27 +255,17 @@ def _read_running_ref(repository: str) -> str | None:
 
 
 def _read_dev_head(repository: str) -> str | None:
-    # A followed repository's dev head, read in the clone its build uses.
-    # OMN-19509: omnimarket's is the clone a workspace build stages from, under
-    # OMNI_HOME. OMN-20867: omnibase_infra's is the deploy-source clone the git
-    # phase pulls. OMN-19998: a tag-followed repository's head is its newest
-    # dev-* tag on origin, and its dev branch head only while origin carries no
-    # such tag. OMN-22808: the declared web source's is its branch on its url.
-    web = _web_source()
-    if web is not None and repository == web.repository:
-        ref: str | None = web.head_ref()
-        return ref
-    if repository == "omnibase_infra":
-        return read_dev_head(Path(REPO_DIR))
-    if (clone := _sibling_clone(repository)) is None:
-        return None
-    if repository in DEV_TAG_FOLLOWED_REPOSITORIES:
-        tags = read_dev_tags(clone, AGENT_CLONE_ROOT)
-        if tags is None:
-            return None
-        if tags:
-            return tags[-1].sha
-    return read_dev_head(clone)
+    # A followed repository's dev head, with the cause of an unread one kept for the
+    # idle converge's log line (OMN-27586); the rule is runtime_deploy_job_reading.followed_head.
+    return load_dev_boot_guard(JOB_READING).followed_head(
+        repository,
+        web=_web_source(),
+        infra_clone=Path(REPO_DIR),
+        sibling_clone=_sibling_clone(repository),
+        tag_followed=DEV_TAG_FOLLOWED_REPOSITORIES,
+        read_head=read_dev_head_with_cause,
+        read_tags=lambda clone: read_dev_tags_with_cause(clone, AGENT_CLONE_ROOT),
+    )
 
 
 #: OMN-19998: the lag and idle clocks. Not ``*.json``: the job store globs that suffix.
@@ -346,7 +338,6 @@ BRANCH_INSTALL_APPLY_TIMEOUT_SECONDS = 900
 #: tree the job just built), so a change to it needs no release of the omnibase_infra
 #: package the agent venv holds.
 BRANCH_INSTALL_ENTRY = f"{REPO_DIR}/src/omnibase_infra/nodes/node_dev_roll_events_effect/runtime_dev_branch_install_reapply.py"
-JOB_READING = "nodes.node_deploy_job_reading_effect.runtime_deploy_job_reading"
 DEV_ROLL_EVENTS = "nodes.node_dev_roll_events_effect.runtime_dev_roll_events"
 BRANCH_INSTALL_EXIT_NOT_WHOLE = 4
 
@@ -1377,6 +1368,9 @@ class DeployAgent:
         self._accept_idle_job("idle converge", logging.INFO, cmd, decision.detail)
         self._job_reading("record_queued", repository, decision, cmd, now)
         self._execute_command(cmd)
+        # OMN-27586: a refused deploy built nothing; its head is tried on the next idle check.
+        if load_dev_boot_guard(JOB_READING).refused(self.job_store, cmd.correlation_id):
+            self._idle_converge_attempted.discard(decision.head_ref)
 
     def _accept_idle_job(
         self, label: str, level: int, cmd: ModelRebuildRequested, detail: str
@@ -1484,6 +1478,9 @@ class DeployAgent:
             probe_blocker=probe_blocker,
             windows_error=windows_error,
             attempted_heads=frozenset(self._idle_converge_attempted),
+            head_unread_cause=load_dev_boot_guard(JOB_READING).head_unread_cause(
+                repository
+            ),
             frozen_reason=lane_flags.frozen_reason(now),
             behind_since=behind_since,
             max_lag=lane_flags.max_dev_lag(),
