@@ -6,6 +6,10 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+delivers:
+  - AC1
+  - AC2
+  - AC3
 requirements:
   - id: req-omn27565-shadow-roll
     statement: A successful dev roll is followed, off the Docker roll's path, by a recorded shadow roll of the same build into the lab Kubernetes lane.
