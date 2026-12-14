@@ -144,6 +144,8 @@ def _notice(
         EnumRejectionReason.NOT_A_MERGED_REF,
         # Lane flags: a frozen lane's refusal routes the same way.
         EnumRejectionReason.FROZEN,
+        # OMN-27442: a member command for another host routes the same way.
+        EnumRejectionReason.FOREIGN_MEMBER,
         # OMN-27442: a build the runtime already came up unhealthy on is a terminal refusal.
         EnumRejectionReason.IMAGE_UNHEALTHY,
     ],
@@ -287,6 +289,28 @@ def test_every_reason_the_consumer_resolves_reaches_the_hook() -> None:
         ):
             routed.add(node.args[0].attr)
 
+    # OMN-27442: the pre-gate fences (merged ref, member host) answer with the reason
+    # ``_refusal`` returns, and ``_process_message`` must route that name through
+    # ``_reject``; the members ``_refusal`` returns are routed by that one call.
+    assert any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "_reject"
+        and node.args
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == "refusal"
+        for node in ast.walk(tree)
+    ), "_process_message no longer routes the reason _refusal returns through _reject"
+    for node in ast.walk(
+        ast.parse(textwrap.dedent(inspect.getsource(DeployConsumer._refusal)))
+    ):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "EnumRejectionReason"
+        ):
+            routed.add(node.attr)
+
     assert routed, (
         "positive control failed: no _reject call naming an EnumRejectionReason member "
         "was parsed out of _process_message, so this test cannot see the refusal sites "
@@ -304,6 +328,7 @@ def test_every_reason_the_consumer_resolves_reaches_the_hook() -> None:
         "DIVERGENT_REF",
         "NOT_A_MERGED_REF",
         "FROZEN",
+        "FOREIGN_MEMBER",
         "IMAGE_UNHEALTHY",
     }
     assert routed == expected, (
