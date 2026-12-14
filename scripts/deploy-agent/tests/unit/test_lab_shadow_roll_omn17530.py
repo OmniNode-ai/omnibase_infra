@@ -16,6 +16,7 @@ reachable without Docker, a registry or a cluster.
 
 from __future__ import annotations
 
+import importlib
 import logging
 import subprocess
 from pathlib import Path
@@ -24,6 +25,7 @@ from typing import Any
 
 import pytest
 from deploy_agent import agent as agent_mod
+from deploy_agent.executor import load_dev_boot_guard
 from deploy_agent.lab_overlay import (
     LAB_LANE_VALUE,
     LabOverlayApplier,
@@ -33,24 +35,27 @@ from deploy_agent.lab_overlay import (
     record_path,
 )
 
-from omnibase_infra.handlers.handler_lab_shadow_roll import (
-    CHECK_COMPANION_IMAGES,
-    CHECK_IDENTITY,
-    CHECK_IMAGES_PUSHED,
-    CHECK_OVERLAY_APPLIED,
-    CHECK_PIN_READBACK,
-    CHECK_ROLL_FAILED,
-    newest_stamped_tag,
+# The agent runs from a venv whose released omnibase_infra predates this node, so the
+# node's modules are loaded from the checkout the way the agent loads them.
+_RUNTIME = load_dev_boot_guard(
+    "nodes.node_lab_shadow_roll_effect.runtime_lab_shadow_roll"
 )
-from omnibase_infra.handlers.handler_lab_shadow_roll_queue import (
-    HandlerLabShadowRollQueue,
-)
-from omnibase_infra.models.model_lab_shadow_roll_request import (
-    ModelLabShadowRollRequest,
-)
-from omnibase_infra.nodes.node_lab_shadow_roll_effect.runtime_lab_shadow_roll import (
-    LabShadowRollRuntime,
-)
+_RUNTIME.load_siblings()
+LabShadowRollRuntime = _RUNTIME.LabShadowRollRuntime
+_HANDLER = importlib.import_module("omnibase_infra.handlers.handler_lab_shadow_roll")
+CHECK_COMPANION_IMAGES = _HANDLER.CHECK_COMPANION_IMAGES
+CHECK_IDENTITY = _HANDLER.CHECK_IDENTITY
+CHECK_IMAGES_PUSHED = _HANDLER.CHECK_IMAGES_PUSHED
+CHECK_OVERLAY_APPLIED = _HANDLER.CHECK_OVERLAY_APPLIED
+CHECK_PIN_READBACK = _HANDLER.CHECK_PIN_READBACK
+CHECK_ROLL_FAILED = _HANDLER.CHECK_ROLL_FAILED
+newest_stamped_tag = _HANDLER.newest_stamped_tag
+HandlerLabShadowRollQueue = importlib.import_module(
+    "omnibase_infra.handlers.handler_lab_shadow_roll_queue"
+).HandlerLabShadowRollQueue
+ModelLabShadowRollRequest = importlib.import_module(
+    "omnibase_infra.models.model_lab_shadow_roll_request"
+).ModelLabShadowRollRequest
 
 pytestmark = pytest.mark.unit
 

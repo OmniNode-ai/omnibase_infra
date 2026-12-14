@@ -62,7 +62,7 @@ _SIBLINGS = (
 )
 
 
-def _load_siblings() -> None:
+def load_siblings() -> None:
     """Load this node's models and handlers from the checkout beside this file."""
     root = Path(__file__).resolve().parents[2]
     for relative in _SIBLINGS:
@@ -78,7 +78,7 @@ def _load_siblings() -> None:
 
 
 def _sibling(module: str, attribute: str) -> Any:
-    _load_siblings()
+    load_siblings()
     return getattr(sys.modules[f"omnibase_infra.{module}"], attribute)
 
 
