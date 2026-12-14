@@ -59,3 +59,16 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_shadow_roll_omn17530.py -k 'record or work_tree or pushes_applies' -q -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27565-ac2-queue-entrypoint
+    description: >-
+      The queue handler exposes the contract-dispatchable handle(request) entrypoint, the dispatch-entrypoint gate reports no new violation, and the queue still coalesces to the newest request so a roll never delays the Docker roll's terminal publish.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen python -m omnibase_infra.validators.handler_dispatch_entrypoint src/omnibase_infra
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_shadow_roll_omn17530.py -k 'Worker' -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra

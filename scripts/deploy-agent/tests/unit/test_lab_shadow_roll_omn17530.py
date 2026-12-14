@@ -624,10 +624,10 @@ class TestWorker:
         def req(sha: str) -> ModelLabShadowRollRequest:
             return _request().model_copy(update={"sha": sha})
 
-        worker.submit(req("a" * 40))
+        worker.handle(req("a" * 40))
         assert started.wait(5)
-        worker.submit(req("b" * 40))
-        worker.submit(req("c" * 40))  # replaces b before it started
+        worker.handle(req("b" * 40))
+        worker.handle(req("c" * 40))  # replaces b before it started
         release.set()
         assert worker.drain(5)
         assert seen == ["a" * 40, "c" * 40]
@@ -646,9 +646,9 @@ class TestWorker:
 
         worker = HandlerLabShadowRollQueue(run_one)
         with caplog.at_level(logging.ERROR):
-            worker.submit(_request().model_copy(update={"sha": "a" * 40}))
+            worker.handle(_request().model_copy(update={"sha": "a" * 40}))
             assert worker.drain(5)
-            worker.submit(_request().model_copy(update={"sha": "b" * 40}))
+            worker.handle(_request().model_copy(update={"sha": "b" * 40}))
             assert worker.drain(5)
         assert calls == ["a" * 40, "b" * 40]
         assert any("lab_shadow_roll_failed" in r.getMessage() for r in caplog.records)
@@ -737,7 +737,7 @@ class TestRuntime:
         runtime = self._runtime(
             tmp_path,
             {KUBECONFIG_ENV: "/x/deploy.kubeconfig", **SETTINGS_ENV},
-            SimpleNamespace(submit=submitted.append),
+            SimpleNamespace(handle=submitted.append),
         )
 
         runtime.submit("cid-9", SHA, _overlay_capture())
@@ -776,7 +776,7 @@ class TestRuntime:
                 "DEPLOY_AGENT_LAB_REGISTRY_PULL": "reg.lab:5000",
                 "DEPLOY_AGENT_LAB_SHADOW_BUDGET": "90",
             },
-            SimpleNamespace(submit=submitted.append),
+            SimpleNamespace(handle=submitted.append),
         )
 
         runtime.submit("c", SHA, _overlay_capture())
@@ -791,7 +791,7 @@ class TestRuntime:
         self, tmp_path: Path
     ) -> None:
         submitted: list[ModelLabShadowRollRequest] = []
-        runtime = self._runtime(tmp_path, {}, SimpleNamespace(submit=submitted.append))
+        runtime = self._runtime(tmp_path, {}, SimpleNamespace(handle=submitted.append))
 
         runtime.submit("c", SHA, _overlay_capture())
 
@@ -804,7 +804,7 @@ class TestRuntime:
             msg = "pool is shut down"
             raise RuntimeError(msg)
 
-        runtime = self._runtime(tmp_path, {}, SimpleNamespace(submit=submit))
+        runtime = self._runtime(tmp_path, {}, SimpleNamespace(handle=submit))
 
         with caplog.at_level(logging.ERROR):
             runtime.submit("c", SHA, _overlay_capture())
@@ -818,7 +818,7 @@ class TestRuntime:
         runtime = self._runtime(
             tmp_path,
             {"DEPLOY_AGENT_LAB_SHADOW_ROLL": "off"},
-            SimpleNamespace(submit=submitted.append),
+            SimpleNamespace(handle=submitted.append),
         )
 
         with caplog.at_level(logging.INFO):
@@ -855,7 +855,7 @@ class TestRuntime:
             state_dir=applier.state_dir,
             repo_root=REPO_ROOT,
             env={},
-            queue=SimpleNamespace(submit=submitted.append),
+            queue=SimpleNamespace(handle=submitted.append),
         )
 
         runtime.submit("c", SHA, _overlay_capture())
