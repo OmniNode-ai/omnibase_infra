@@ -1,0 +1,57 @@
+schema_version: 1.0.0
+ticket_id: OMN-27565
+title: After each successful dev roll the deploy agent shadow-rolls the same build to the lab Kubernetes lane and records it
+summary: >-
+  Merges deployed to the Compose dev lane and nothing deployed to the lab Kubernetes namespace after the cluster apply was deleted on 2026-11-10 (OMN-23521). After the terminal publish of a successful dev roll, a worker of its own pushes the roll's runtime and infra-migrate images to the lab registry, applies the archived overlay namespaced-only to the one configured namespace under the lab-deploy identity, waits for the rollout, reads the live runtime image back and writes one lab lane record naming the merge sha. A failed step is a failing check plus an error log line and never reaches the Docker roll. With the deploy identity or any lab name unset it records which variable is missing and runs nothing. The identity itself is declared in the overlay repository and created only on the operator's approval. The node, its handlers, models and protocols follow the OMN-23521 shape; agent.py, executor.py and lab_overlay.py do not grow.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27565-shadow-roll
+    statement: A successful dev roll is followed, off the Docker roll's path, by a recorded shadow roll of the same build into the lab Kubernetes lane.
+    acceptance:
+      - id: AC1
+        statement: "AC1: after a successful dev roll the agent pushes the roll's runtime and infra-migrate images to the lab registry and applies the overlay to the one configured namespace only, pinned to that tag, then waits for the rollout and reads the live image back -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_lab_shadow_roll_omn17530.py -q"
+      - id: AC2
+        statement: "AC2: a shadow roll that fails at any step writes a failing record naming the merge sha and the failing step, logs it at error level, and never raises into the Docker roll or delays its terminal publish -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_lab_shadow_roll_omn17530.py -q"
+      - id: AC3
+        statement: "AC3: a successful shadow roll writes a record whose checks name the merge sha, the pinned image tags and the rollout result, at the path the lab overlay reader serves -- falsifier: uv run pytest scripts/deploy-agent/tests/unit/test_lab_shadow_roll_omn17530.py -q"
+evidence_requirements:
+  - kind: tests
+    description: The shadow roll tests cover the successful roll, each failing step, the unconfigured cases, the settle ordering after the terminal publish and the queue's coalescing.
+    command: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_shadow_roll_omn17530.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27565-ac1-roll
+    description: >-
+      With a scripted runner the roll tags and pushes the two captured images, resolves the two companion images from the registry's newest stamped tags, runs the apply script namespaced-only against the one configured namespace with the four pinned images and the deploy kubeconfig in the child environment, then reads the live runtime image and compares it to the pin. No command names another namespace, the Compose project, or the broker or database.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_shadow_roll_omn17530.py -k 'SuccessfulRoll' -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27565-ac2-failure-contained
+    description: >-
+      Each of seven failing steps (tag, push, registry read, registry with no usable tag, apply exit, apply timeout, readback mismatch) writes exactly one failing check and an error line carrying the sha and friction_type; an unexpected exception and an unwritable record are logged and not raised; the settle publishes the terminal event before the roll is queued and a queue failure cannot fail the settle.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_shadow_roll_omn17530.py -k 'Failure or NoIdentity or AgentWiring or Runtime or Worker' -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27565-ac3-record
+    description: >-
+      The record lands at record_path(state_dir, sha), the file /lab-overlay/<sha> serves, under the lab lane value, with one check per step each naming the sha; the archived tree and the apply's work directory, which hold rendered credential files, are removed when the roll ends.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_shadow_roll_omn17530.py -k 'record or work_tree or pushes_applies' -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
