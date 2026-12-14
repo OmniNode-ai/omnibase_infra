@@ -80,11 +80,6 @@ DEPLOY_LABEL = ["self-hosted", "omnibase-deploy"]
 # acceptance criteria and in the authorising operator-consent row, plus the
 # five OMN-18602 moved when it took the follow-up decision OMN-18408 deferred.
 MOVED_JOBS = (
-    # Still host-pinned, knowingly (OMN-19894 residual): its AWS OIDC role trust
-    # is scoped to the dev branch, so no feature-branch run can prove it off
-    # this host, and the bastion's reachability from the other lab hosts is
-    # unmeasured. It moves when both are settled.
-    ("msk-bastion-canary.yml", "bastion-canary", "MSK bastion routing canary"),
     # --- OMN-18602 -------------------------------------------------------
     # The remainder OMN-18408 left on the deploy label. Every one of them is a
     # read-only probe: none writes to the lane, and none needs the private
@@ -158,6 +153,7 @@ PRIVATE_GUARDED_PREFIXES = (
     "baselines-scheduler",
     "r1-front-door-probe",
     "provider-rung-canary",
+    "msk-bastion-canary",
 )
 UNPINNED_JOBS = (
     ("chain-canary.yml", "chain-canary", POOL_RUNS_ON),
@@ -171,6 +167,9 @@ UNPINNED_JOBS = (
     ("chain-canary-c16-receipt-identity.yml", "c16-receipt-identity", POOL_RUNS_ON),
     ("chain-canary-c28-consumer-flow.yml", "resolve-lane", POOL_RUNS_ON),
     ("chain-canary-c28-consumer-flow.yml", "c28-consumer-flow", LANE_SIDE_RUNS_ON),
+    # OMN-26944: the bastion canary left the host label; the host is overlay
+    # configuration (OMN-20923), so a public workflow names only the pool variable.
+    ("msk-bastion-canary.yml", "bastion-canary", POOL_RUNS_ON),
     ("baselines-scheduler.yml", "baselines-compute", POOL_RUNS_ON),
     ("dlq-depth-monitor.yml", "dlq-depth-monitor", POOL_RUNS_ON),
     ("r1-front-door-probe.yml", "r1-front-door-probe", POOL_RUNS_ON),
