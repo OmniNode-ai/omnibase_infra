@@ -26,7 +26,7 @@
 #     (vars.LAB_PROBE_RUNS_ON_JSON), a variable no trusted-CI flip touches.
 #   * `source ~/.omnibase/.env` never supplied the address either: it is a
 #     no-op on a hosted runner, and on the deploy runner the operator env is
-#     mounted at <runner home>/.runner-creds/operator.env instead. No
+#     mounted under the runner credentials directory instead. No
 #     KAFKA_BOOTSTRAP_SERVERS secret exists at repo or org scope, so the
 #     literal fired unconditionally.
 #   * OMN-18012 Phase B enabled SASL/SCRAM-SHA-256 on that listener at
@@ -72,7 +72,7 @@ jobs:
     # (vars.LAB_PROBE_RUNS_ON_JSON): this job reads the lane over the network
     # only (the broker declared in the CI overlay lane table config/lab/ci_bus_lanes.yaml), and a
     # runner on any lab host reaches it. No host label is written here.
-    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
+    # OMN-26944: public repository jobs run on a hosted runner; the lab route is
     # taken only by a private caller (OMN-22867, public runner placement).
     runs-on: >-
       ${{

@@ -85,7 +85,7 @@ permissions:
 jobs:
   resolve-lane:
     name: Resolve the lab lane (chain of responders)
-    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
+    # OMN-26944: public repository jobs run on a hosted runner; the lab route is
     # taken only by a private caller (OMN-22867, public runner placement).
     runs-on: >-
       ${{
@@ -127,7 +127,7 @@ jobs:
     # `resolve-lane` picked from the overlay (vars.LAB_LANES_JSON, the first
     # lane of compose project omnibase-infra), on the runner labels that lane
     # declares. No host label is written here.
-    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
+    # OMN-26944: public repository jobs run on a hosted runner; the lab route is
     # taken only by a private caller (OMN-22867, public runner placement).
     runs-on: >-
       ${{

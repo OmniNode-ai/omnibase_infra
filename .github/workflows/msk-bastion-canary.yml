@@ -99,24 +99,18 @@ jobs:
     # queued behind it (12 queued + 1 in progress at 2026-09-15T20:00Z).
     # This job writes nothing and needs no private OMNI_HOME clone, so it
     # belongs on the read-only verify runner. Do not move it back.
-    # OMN-18408: `host-201` is REQUIRED alongside `omnibase-verify`, and is not
-    # decoration. `omnibase-verify` names a runner CLASS (read-only probe
-    # runner); it does not name a HOST. On 2026-09-16 a second verify-class
-    # runner, omninode-mini-runner-1, came online on another lab host carrying
-    # `self-hosted,omnibase-verify,arch-arm64` -- which makes it a legal match
-    # for a bare `[self-hosted, omnibase-verify]`. This job probes the .201
-    # lane's own docker daemon through that host's gateway alias, so a run
-    # placed anywhere else cannot see the lane and reports it unreachable: a
-    # permanently-red check is a disabled check. `host-201` is carried only by
-    # the .201 verify runner, so the pair fails SAFE -- if that runner is down
-    # the job queues rather than running somewhere it cannot observe anything.
-    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
-    # taken only by a private caller (OMN-22867, public runner placement), and the
-    # runner labels are the overlay's verify route, never a host label in this file.
+    # OMN-18408: the job needs a runner that can see the lane's own docker daemon
+    # through its gateway alias, so a bare verify-class match is unsafe: a run
+    # placed elsewhere reports the lane unreachable. The host scoping is the
+    # overlay's lab probe pool entry (see below), not a literal in this file.
+    # OMN-26944: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement). The
+    # private route is the overlay's lab probe pool: the host label is deployment
+    # configuration and stays out of a public workflow (OMN-20923).
     runs-on: >-
       ${{
         github.event.repository.private && (
-          fromJSON(vars.OMNI_ONEX_API_VERIFY_RUNS_ON_JSON)
+          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
         ) || fromJSON('["ubuntu-latest"]')
       }}
     timeout-minutes: 15

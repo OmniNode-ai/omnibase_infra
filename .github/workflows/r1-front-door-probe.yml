@@ -84,7 +84,7 @@ jobs:
     # (vars.LAB_PROBE_RUNS_ON_JSON): this job reads the lane over the network
     # only (the broker declared in the CI overlay lane table config/lab/ci_bus_lanes.yaml), and a
     # runner on any lab host reaches it. No host label is written here.
-    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
+    # OMN-26944: public repository jobs run on a hosted runner; the lab route is
     # taken only by a private caller (OMN-22867, public runner placement).
     runs-on: >-
       ${{

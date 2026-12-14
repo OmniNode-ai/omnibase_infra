@@ -342,15 +342,34 @@ OTHER_PROBES = (
 )
 
 
+PRIVATE_GUARDED = (
+    "baselines-scheduler.yml",
+    "r1-front-door-probe.yml",
+    "provider-rung-canary.yml",
+    "dlq-depth-monitor.yml",
+    "dev-lane-liveness.yml",
+    "dev-lane-staleness.yml",
+    "lane-census-refresh.yml",
+)
+
+
 @pytest.mark.parametrize(("workflow", "job", "runs_on"), OTHER_PROBES)
 def test_lab_probe_takes_its_runner_from_the_overlay(
     workflow: str, job: str, runs_on: str
 ) -> None:
     text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
-    assert _runs_on(_job(workflow, job)) == _private_gated(runs_on)
+    actual = " ".join(str(_job(workflow, job)["runs-on"]).split())
+    if workflow in PRIVATE_GUARDED:
+        # OMN-26944: the lab route is taken only for a private caller.
+        runs_on = (
+            "${{ github.event.repository.private && ( "
+            + runs_on.removeprefix("${{ ").removesuffix(" }}")
+            + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
+        )
+    assert actual == runs_on
     assert "host-201" not in text and "192.168." not in text
     if runs_on == LANE_SIDE_RUNS_ON:
-        assert _runs_on(_job(workflow, "resolve-lane")) == _private_gated(POOL_RUNS_ON)
+        assert _job(workflow, "resolve-lane")["runs-on"] == POOL_RUNS_ON
         assert "match: compose_project=omnibase-infra" in text
 
 

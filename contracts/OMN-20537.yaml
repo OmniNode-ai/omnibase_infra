@@ -1,0 +1,42 @@
+schema_version: "1.0.0"
+ticket_id: OMN-20537
+title: "A reviewed TLA model of ledger_seq, the synchronous serve emit and the writer spool, with three controls that must fail"
+summary: >-
+  The ledger bus append model moves to formal/ledger_bus_append, where the other formal models live, and gains the L9 extension: the invariants SeqMatchesEventOrder, PrincipalInterleavingSerial and GuardSeesAllPriorRows on the three adopted configurations, and the controls guard_lagging, relay_per_principal_order, relay_per_principal_seq and receipt_first_no_republish. a runner under tests/unit/formal writes the model and configuration digests into each result and compares each outcome with expected_results.txt; the results of all 18 configurations are committed beside the model. Not delivered here: AC3, the verdict of a reviewer lane that is neither the modelling lane nor the reviewer of the earlier model. The review note names what that lane must check.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20537-ledger-bus-append-model
+    statement: "The reviewed TLA model of ledger_seq, the synchronous serve emit and the writer spool passes its adopted configurations and each control fails on its named property."
+    acceptance:
+      - id: AC1
+        statement: "AC1: TLC passes the adopted configuration with every invariant above and no liveness violation -- falsifier: bash tla/ledger_bus_append/run_all.sh, with the results checked in under tla/ledger_bus_append/results/"
+      - id: AC2
+        statement: "AC2: each control fails on its named invariant: receipt before the row event violates EveryAcceptedRowProjected after a crash, seq assigned outside the lock violates SeqGapless, and spool replay under a new id violates NoDuplicateRow -- falsifier: bash tla/ledger_bus_append/run_all.sh output listing one counterexample per control naming that invariant"
+evidence_requirements:
+  - kind: tests
+    description: "The committed TLC results bind to the model and each configuration, and every outcome is the expected one."
+    command: uv run --frozen pytest tests/unit/formal/test_ledger_bus_append_model.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn20537-ac1-adopted-configurations-pass
+    description: "The three adopted configurations (adopted, adopted_refused, adopted_two_crashes) pass TLC with NoDuplicateRow, ReceiptTruth, SeqGapless, SeqMatchesFileOrder, EventTruth, SeqMatchesEventOrder, PrincipalInterleavingSerial and GuardSeesAllPriorRows and the liveness properties EveryRequestAnswered, EveryAcceptedRowProjected and EveryRequestCompleted. The falsifier path of the criterion line (tla/ledger_bus_append) is the model's earlier home; the model now lives in formal/ledger_bus_append and the test reads the committed results there."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/formal/test_ledger_bus_append_model.py -q --no-cov -k "adopted"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
+  - id: dod-omn20537-ac2-controls-fail-on-named-property
+    description: "Each control fails on its named property: receipt_first_no_republish violates EveryAcceptedRowProjected, seq_outside_lock violates SeqGapless, spool_new_id violates NoDuplicateRow, and the L9 controls guard_lagging, relay_per_principal_order and relay_per_principal_seq violate GuardSeesAllPriorRows, PrincipalInterleavingSerial and SeqMatchesEventOrder. The results carry the digests of the model and of each configuration."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/formal/test_ledger_bus_append_model.py -q --no-cov -k "outcome_is_the_expected_one or named_controls"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC2]

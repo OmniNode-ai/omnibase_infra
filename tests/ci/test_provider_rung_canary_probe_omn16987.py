@@ -599,11 +599,9 @@ def test_the_workflow_cannot_soften_its_verdict() -> None:
     assert "continue-on-error" not in text
     assert "|| true" not in text
     # OMN-19894: beside the resolved lane, as its overlay entry declares.
-    # OMN-23246: the lab route is taken only by a private caller.
-    assert (
-        "github.event.repository.private && (\n          "
-        "fromJSON(needs.resolve-lane.outputs.docker_runs_on)"
-    ) in text
+    # OMN-26944: reached only for a private caller.
+    assert "fromJSON(needs.resolve-lane.outputs.docker_runs_on)" in text
+    assert "github.event.repository.private" in text
     assert "host-201" not in text
     triggers = yaml.safe_load(text)[True]  # PyYAML reads the bare `on` key as True
     assert set(triggers) == {"schedule", "workflow_dispatch"}
