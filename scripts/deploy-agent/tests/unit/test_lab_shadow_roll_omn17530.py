@@ -684,7 +684,7 @@ class TestAgentWiring:
     def test_the_shadow_roll_is_queued_after_the_terminal_publish(self) -> None:
         order: list[str] = []
         shadow = SimpleNamespace(
-            submit=lambda cmd, sha, capture: order.append(f"shadow:{sha}")
+            submit=lambda correlation_id, sha, capture: order.append(f"shadow:{sha}")
         )
 
         self._settle(self._fake_agent(order, shadow))
@@ -740,7 +740,7 @@ class TestRuntime:
             SimpleNamespace(submit=submitted.append),
         )
 
-        runtime.submit(SimpleNamespace(correlation_id="cid-9"), SHA, _overlay_capture())
+        runtime.submit("cid-9", SHA, _overlay_capture())
 
         (request,) = submitted
         assert request.sha == SHA
@@ -779,7 +779,7 @@ class TestRuntime:
             SimpleNamespace(submit=submitted.append),
         )
 
-        runtime.submit(SimpleNamespace(correlation_id="c"), SHA, _overlay_capture())
+        runtime.submit("c", SHA, _overlay_capture())
 
         assert (submitted[0].push_registry, submitted[0].pull_registry) == (
             "push.lab:5000",
@@ -793,7 +793,7 @@ class TestRuntime:
         submitted: list[ModelLabShadowRollRequest] = []
         runtime = self._runtime(tmp_path, {}, SimpleNamespace(submit=submitted.append))
 
-        runtime.submit(SimpleNamespace(correlation_id="c"), SHA, _overlay_capture())
+        runtime.submit("c", SHA, _overlay_capture())
 
         assert [r.kubeconfig for r in submitted] == [None]
 
@@ -807,7 +807,7 @@ class TestRuntime:
         runtime = self._runtime(tmp_path, {}, SimpleNamespace(submit=submit))
 
         with caplog.at_level(logging.ERROR):
-            runtime.submit(SimpleNamespace(correlation_id="c"), SHA, _overlay_capture())
+            runtime.submit("c", SHA, _overlay_capture())
 
         assert any("lab_shadow_roll_failed" in r.getMessage() for r in caplog.records)
 
@@ -822,7 +822,7 @@ class TestRuntime:
         )
 
         with caplog.at_level(logging.INFO):
-            runtime.submit(SimpleNamespace(correlation_id="c"), SHA, _overlay_capture())
+            runtime.submit("c", SHA, _overlay_capture())
 
         assert submitted == []
         assert any("shadow roll disabled" in r.getMessage() for r in caplog.records)
@@ -858,7 +858,7 @@ class TestRuntime:
             queue=SimpleNamespace(submit=submitted.append),
         )
 
-        runtime.submit(SimpleNamespace(correlation_id="c"), SHA, _overlay_capture())
+        runtime.submit("c", SHA, _overlay_capture())
         runtime.run_one(submitted[0])
 
         assert runner.calls == []

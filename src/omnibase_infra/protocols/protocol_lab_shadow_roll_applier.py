@@ -7,7 +7,7 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 
 @runtime_checkable
@@ -15,7 +15,7 @@ class ProtocolLabShadowRollApplier(Protocol):
     """The three operations of the agent's applier the roll uses."""
 
     def _run(
-        self, argv: Sequence[str], *, check: bool = ..., **kwargs: Any
+        self, argv: Sequence[str], *, check: bool = ..., **kwargs: object
     ) -> subprocess.CompletedProcess[str]:
         """Run one host command through the applier's runner."""
         ...
@@ -24,7 +24,7 @@ class ProtocolLabShadowRollApplier(Protocol):
         """Archive the overlay source into ``destination``; the commit archived."""
         ...
 
-    def _write_at(self, path: Path, **kwargs: Any) -> Path:
+    def _write_at(self, path: Path, **kwargs: object) -> Path:
         """Write one lab lane record at ``path``."""
         ...
 

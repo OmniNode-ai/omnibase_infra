@@ -2323,7 +2323,7 @@ class DeployAgent:
         self._publish_terminal(cid, facts=facts, onex_api_delivery=delivery)
         # OMN-27565. After the terminal publish: the Docker roll's verdict is already
         # on the bus, so nothing the shadow roll does can fail or delay it.
-        self._shadow.submit(cmd, sha, capture)
+        self._shadow.submit(str(cmd.correlation_id), sha, capture)
 
     def _publish_terminal(
         self,

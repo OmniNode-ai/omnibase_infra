@@ -37,13 +37,22 @@ import os
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import yaml
 
 if TYPE_CHECKING:
+    import subprocess
+    from collections.abc import Sequence
+
+    from omnibase_infra.models.model_lab_shadow_roll_request import (
+        ModelLabShadowRollRequest,
+    )
     from omnibase_infra.protocols.protocol_lab_shadow_roll_applier import (
         ProtocolLabShadowRollApplier,
+    )
+    from omnibase_infra.protocols.protocol_lab_shadow_roll_capture import (
+        ProtocolLabShadowRollCapture,
     )
     from omnibase_infra.protocols.protocol_lab_shadow_roll_sink import (
         ProtocolLabShadowRollSink,
@@ -77,11 +86,6 @@ def load_siblings() -> None:
         spec.loader.exec_module(module)
 
 
-def _sibling(module: str, attribute: str) -> Any:
-    load_siblings()
-    return getattr(sys.modules[f"omnibase_infra.{module}"], attribute)
-
-
 class LabShadowRollRuntime:
     """One agent's shadow roll: its queue, its settings, its record writes."""
 
@@ -100,9 +104,14 @@ class LabShadowRollRuntime:
         self._settings = yaml.safe_load(
             (Path(repo_root) / NODE_CONTRACT).read_text(encoding="utf-8")
         )["settings"]
-        self._queue = queue or _sibling(
-            "handlers.handler_lab_shadow_roll_queue", "HandlerLabShadowRollQueue"
-        )(self.run_one)
+        if queue is None:
+            load_siblings()
+            from omnibase_infra.handlers.handler_lab_shadow_roll_queue import (
+                HandlerLabShadowRollQueue,
+            )
+
+            queue = HandlerLabShadowRollQueue(self.run_one)
+        self._queue = queue
 
     def _text(self, name: str) -> str:
         return (self._env.get(name) or "").strip()
@@ -110,14 +119,18 @@ class LabShadowRollRuntime:
     def enabled(self) -> bool:
         return self._env.get("DEPLOY_AGENT_LAB_SHADOW_ROLL", "on").lower() != "off"
 
-    def request_for(self, cmd: Any, sha: str, capture: Any) -> Any:
+    def request_for(
+        self, correlation_id: str, sha: str, capture: ProtocolLabShadowRollCapture
+    ) -> ModelLabShadowRollRequest:
         kubeconfig = (self._env.get("DEPLOY_AGENT_LAB_KUBECONFIG") or "").strip()
-        request_model = _sibling(
-            "models.model_lab_shadow_roll_request", "ModelLabShadowRollRequest"
+        load_siblings()
+        from omnibase_infra.models.model_lab_shadow_roll_request import (
+            ModelLabShadowRollRequest,
         )
-        return request_model(
+
+        return ModelLabShadowRollRequest(
             sha=sha,
-            correlation_id=str(cmd.correlation_id),
+            correlation_id=correlation_id,
             capture_sha=capture.sha,
             runtime_image=capture.runtime_image,
             infra_migrate_image=capture.infra_migrate_image,
@@ -142,7 +155,12 @@ class LabShadowRollRuntime:
             work_dir=self._state_dir / "lab-overlay" / "work",
         )
 
-    def submit(self, cmd: Any, sha: str, capture: Any) -> None:
+    def submit(
+        self,
+        correlation_id: str,
+        sha: str,
+        capture: ProtocolLabShadowRollCapture,
+    ) -> None:
         """Queue this merge's shadow roll. Never raises."""
         if not self.enabled():
             logger.info(
@@ -152,7 +170,7 @@ class LabShadowRollRuntime:
             )
             return
         try:
-            self._queue.submit(self.request_for(cmd, sha, capture))
+            self._queue.submit(self.request_for(correlation_id, sha, capture))
         except Exception:
             logger.exception(
                 "could not queue the lab shadow roll for %s "
@@ -160,7 +178,7 @@ class LabShadowRollRuntime:
                 sha,
             )
 
-    def run_one(self, request: Any) -> None:
+    def run_one(self, request: ModelLabShadowRollRequest) -> None:
         """One roll on the queue's thread. Never raises.
 
         The handler returns checks and raises nothing; this writes them as the
@@ -169,12 +187,21 @@ class LabShadowRollRuntime:
         try:
             applier = self._applier_factory()
 
-            def run(argv: Any, **kwargs: Any) -> Any:
+            load_siblings()
+            from omnibase_infra.handlers.handler_lab_shadow_roll import (
+                roll_lab_shadow,
+            )
+
+            def run_command(
+                argv: Sequence[str], **kwargs: object
+            ) -> subprocess.CompletedProcess[str]:
                 return applier._run(argv, check=False, **kwargs)
 
-            result = _sibling(
-                "handlers.handler_lab_shadow_roll", "HandlerLabShadowRoll"
-            )(run=run, archive_overlay=applier.archive_overlay).handle(request)
+            result = roll_lab_shadow(
+                run=run_command,
+                archive_overlay=applier.archive_overlay,
+                request=request,
+            )
             applier._write_at(
                 self._state_dir / "lab-overlay" / f"{result.sha}.json",
                 sha=result.sha,

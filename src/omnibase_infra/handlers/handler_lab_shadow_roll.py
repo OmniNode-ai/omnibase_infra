@@ -479,3 +479,22 @@ class HandlerLabShadowRoll:
             extra_env={"KUBECONFIG": str(request.kubeconfig)},
         )
         return out.strip()
+
+
+def build_lab_shadow_roll_handler(
+    *, run: RunCommand, archive_overlay: ArchiveOverlay
+) -> HandlerLabShadowRoll:
+    """The one place the handler is built from its two ports."""
+    return HandlerLabShadowRoll(run=run, archive_overlay=archive_overlay)
+
+
+def roll_lab_shadow(
+    *,
+    run: RunCommand,
+    archive_overlay: ArchiveOverlay,
+    request: ModelLabShadowRollRequest,
+) -> ModelLabShadowRollResult:
+    """The deploy agent's one entry: run one roll."""
+    return build_lab_shadow_roll_handler(
+        run=run, archive_overlay=archive_overlay
+    ).handle(request)

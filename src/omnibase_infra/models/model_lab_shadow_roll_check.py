@@ -21,6 +21,6 @@ class ModelLabShadowRollCheck(BaseModel):
     ok: bool = Field(description="Whether the step passed.")
     evidence: str = Field(min_length=1, description="What was read or done.")
 
-    def to_dict(self) -> dict[str, str | bool]:
+    def to_dict(self) -> dict[str, object]:
         """The record's check shape, so the agent's record writer takes it as is."""
         return {"name": self.name, "ok": self.ok, "evidence": self.evidence}
