@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
@@ -258,6 +258,63 @@ class ModelGatewayForwarderConfig(BaseModel):
             "topics": list(topics),
             "tenant_topics": tenant_topics,
         }
+
+    @staticmethod
+    def compose_https_legs(
+        forwarder: Mapping[str, object],
+        *,
+        contract_name: str,
+        load_contract_block: Callable[[], Mapping[str, object]],
+        resolve_ref: Callable[[str, str], str],
+    ) -> dict[str, object]:
+        """Resolve each HTTPS leg the deployment opted in to from the node contract.
+
+        The contract owns the refs, the bounds and the idempotency key; the
+        deployment only NAMES the contract, via ``https_ingest_set`` (outbound,
+        OMN-16459) and ``https_inbound_set`` (inbound, OMN-27600). It adds one
+        value of its own, the inbound ``runtime_id``. A leg with no selector is
+        absent and the deployment keeps its Kafka leg for that direction.
+
+        Both blocks are optional on this model, so a config round-tripped through
+        ``model_dump()`` carries them as null. Only a POPULATED inline block is a
+        redeclaration of contract-owned values.
+        """
+        composed = {str(key): value for key, value in forwarder.items()}
+        for leg, url_field in (
+            ("https_ingest", "ingest_url"),
+            ("https_inbound", "pull_url"),
+        ):
+            selector_key = f"{leg}_set"
+            if composed.pop(leg, None):
+                raise ValueError(
+                    f"resolved gateway config must name {selector_key} instead of "
+                    f"redeclaring the contract's {leg} refs and bounds"
+                )
+            selector = composed.pop(selector_key, None)
+            if selector is None:
+                continue
+            if selector != contract_name:
+                raise ValueError(
+                    f"{selector_key} must be {contract_name!r}, got {selector!r}"
+                )
+            declared = load_contract_block().get(leg)
+            if not isinstance(declared, Mapping):
+                raise ValueError(
+                    f"gateway node contract is missing config.gateway_forwarder.{leg} "
+                    f"but the resolved deployment opted in via {selector_key}"
+                )
+            url_ref = declared.get(f"{url_field}_ref")
+            if not isinstance(url_ref, str) or not url_ref.strip():
+                raise ValueError(
+                    f"gateway node contract {leg}.{url_field}_ref must be a "
+                    "non-empty string"
+                )
+            block = {str(key): value for key, value in declared.items()}
+            block[url_field] = resolve_ref(url_ref.strip(), f"{leg} url")
+            if leg == "https_inbound":
+                block["runtime_id"] = composed.pop("runtime_id", None)
+            composed[leg] = block
+        return composed
 
     @field_validator("dedupe_store_path")
     @classmethod

@@ -40,7 +40,6 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_for
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_inbound_source import (
     NodeGatewayHttpsInboundSource,
-    register_gateway_https_inbound_source,
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_pull_cursor_adapter import (
     NodeGatewayPullCursor,
@@ -406,8 +405,8 @@ async def test_gateway_https_inbound_cursor_credential_is_required_at_registrati
         return None
 
     with pytest.raises(ValueError, match=r"gateway\.cloud\.https\.gateway_token"):
-        await register_gateway_https_inbound_source(
-            ModelONEXContainer(), edge_config(tmp_path), resolve_secret=_none
+        await NodeGatewayDelivery.supply_https_inbound(
+            ModelONEXContainer(), _config(tmp_path), resolve_secret=_none
         )
 
 

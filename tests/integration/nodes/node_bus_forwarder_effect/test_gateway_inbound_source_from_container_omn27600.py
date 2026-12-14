@@ -30,9 +30,11 @@ from omnibase_infra.event_bus.models import ModelEventMessage
 from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayForwarderRuntimeConfig,
 )
+from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_delivery import (
+    NodeGatewayDelivery,
+)
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_inbound_source import (
     NodeGatewayHttpsInboundSource,
-    register_gateway_https_inbound_source,
     register_gateway_inbound_source,
     resolve_gateway_inbound_source,
 )
@@ -119,8 +121,11 @@ async def test_gateway_inbound_source_from_container_round_trip_on_the_machines_
     cloud = FakeCloud(record)
     container, bus = await _runtime_container()
     config = edge_config(tmp_path)
-    await register_gateway_https_inbound_source(
-        container, config, resolve_secret=resolve_token, client_factory=cloud.client
+    await NodeGatewayDelivery.supply_https_inbound(
+        container,
+        config.forwarder,
+        resolve_secret=resolve_token,
+        client_factory=cloud.client,
     )
     commands: list[ModelEventMessage] = []
 

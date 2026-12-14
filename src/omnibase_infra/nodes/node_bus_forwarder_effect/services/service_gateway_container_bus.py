@@ -20,10 +20,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from typing import cast
 
 from pydantic import ValidationError
 
 from omnibase_core.container import ModelONEXContainer
+from omnibase_core.protocols.event_bus.protocol_event_bus_headers import (
+    ProtocolEventBusHeaders,
+)
 from omnibase_core.protocols.event_bus.protocol_event_bus_publisher import (
     ProtocolEventBusPublisher,
 )
@@ -103,7 +107,15 @@ class NodeGatewayContainerBus(NodeLaneMirrorBusSource):
         if task is None:
             task = asyncio.create_task(
                 self._publisher.publish(
-                    topic, key, value, event_headers(topic, value, headers)
+                    topic,
+                    key,
+                    value,
+                    # The wire-typed headers every infra bus takes; the core
+                    # protocol types two of their fields more narrowly.
+                    cast(
+                        "ProtocolEventBusHeaders",
+                        event_headers(topic, value, headers),
+                    ),
                 ),
                 name="gateway-local-bus-publish",
             )
@@ -129,15 +141,16 @@ async def resolve_gateway_container_bus(
     container: ModelONEXContainer, config: ModelGatewayForwarderConfig
 ) -> NodeGatewayContainerBus:
     """The local leg over the bus the hosting runtime registered; no fallback."""
-    publisher: ProtocolEventBusPublisher = await container.get_service_async(
-        ProtocolEventBusPublisher
+    # The Protocols are the registry keys; the container never instantiates them.
+    publisher = await container.get_service_async(
+        cast("type[object]", ProtocolEventBusPublisher)
     )
-    subscriber: ProtocolEventBusSubscriber = await container.get_service_async(
-        ProtocolEventBusSubscriber
+    subscriber = await container.get_service_async(
+        cast("type[object]", ProtocolEventBusSubscriber)
     )
     return NodeGatewayContainerBus(
-        publisher=publisher,
-        subscriber=subscriber,
+        publisher=cast("ProtocolEventBusPublisher", publisher),
+        subscriber=cast("ProtocolEventBusSubscriber", subscriber),
         topics=config.declared_outbound_topics,
         node_identity=ModelNodeIdentity(
             env=config.tenant_identity.tenant_slug,

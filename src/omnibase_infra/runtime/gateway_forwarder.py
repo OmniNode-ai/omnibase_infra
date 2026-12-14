@@ -15,6 +15,7 @@ import random
 import signal
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -55,28 +56,13 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayPublishReceipt,
     ModelGatewayTenantIdentity,
 )
-from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_container_bus import (
-    resolve_gateway_container_bus,
-)
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_delivery import (
     NodeGatewayDelivery,
-    ProtocolGatewayConsumer,
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_forwarder import (
     GatewayEgressDeniedError,
     ProtocolGatewayPublisher,
     ServiceGatewayForwarder,
-)
-from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_config import (
-    GATEWAY_CONTRACT_NAME,
-    load_gateway_forwarder_config_block,
-    materialize_contract_https_inbound,
-    materialize_contract_https_ingest,
-)
-from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_inbound_source import (
-    register_gateway_https_inbound_source,
-    register_gateway_inbound_source,
-    resolve_gateway_inbound_source,
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_lane_mirror_health import (
     publish_lane_mirror_health,
@@ -105,8 +91,9 @@ from omnibase_infra.topics.topic_namespace import (
 
 logger = logging.getLogger(__name__)
 
+_GATEWAY_CONTRACT_NAME = "node_bus_forwarder_effect"
 _DEFAULT_GATEWAY_CONTRACT_PATH = (
-    Path(__file__).parents[1] / "nodes" / GATEWAY_CONTRACT_NAME / "contract.yaml"
+    Path(__file__).parents[1] / "nodes" / _GATEWAY_CONTRACT_NAME / "contract.yaml"
 )
 
 
@@ -227,14 +214,13 @@ def load_gateway_forwarder_runtime_config(
             "broker endpoint)"
         )
     _materialize_contract_mirror_topics(raw, contract_path)
-    pulls_over_https = materialize_contract_https_inbound(
+    pulls_over_https = _materialize_contract_https_legs(
         raw, contract_path, broker_ref_map_path
     )
     if not pulls_over_https:
         _materialize_contract_canary_config(raw, contract_path)
         _materialize_cloud_broker_ref(raw, contract_path, broker_ref_map_path)
     _materialize_contract_lane_mirror(raw, contract_path)
-    materialize_contract_https_ingest(raw, contract_path, broker_ref_map_path)
     _materialize_lane_broker_credentials(raw, lane_credential_map_path)
     return ModelGatewayForwarderRuntimeConfig.model_validate(raw)
 
@@ -284,6 +270,27 @@ def _refuse_cloud_selectors_without_cloud_bus(raw: dict[str, object]) -> None:
         )
 
 
+def _load_gateway_forwarder_config_block(
+    contract_path: Path, selector: object
+) -> dict[str, object]:
+    """Read and validate ``config.gateway_forwarder`` from the node contract."""
+    contract_object: object = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
+    if not isinstance(contract_object, dict):
+        raise ValueError("gateway node contract must be a YAML mapping")
+    contract: dict[str, object] = {
+        str(key): value for key, value in contract_object.items()
+    }
+    if contract.get("contract_name") != selector:
+        raise ValueError("gateway node contract does not match mirror_topic_set")
+    contract_config = contract.get("config")
+    if not isinstance(contract_config, dict):
+        raise ValueError("gateway node contract is missing config")
+    gateway_config = contract_config.get("gateway_forwarder")
+    if not isinstance(gateway_config, dict):
+        raise ValueError("gateway node contract is missing gateway_forwarder")
+    return {str(key): value for key, value in gateway_config.items()}
+
+
 def _materialize_contract_mirror_topics(
     raw: dict[str, object],
     contract_path: Path,
@@ -308,12 +315,12 @@ def _materialize_contract_mirror_topics(
             "redeclaring topic literals"
         )
     selector = forwarder.pop("mirror_topic_set", None)
-    if selector != GATEWAY_CONTRACT_NAME:
+    if selector != _GATEWAY_CONTRACT_NAME:
         raise ValueError(
-            f"mirror_topic_set must be {GATEWAY_CONTRACT_NAME!r}, got {selector!r}"
+            f"mirror_topic_set must be {_GATEWAY_CONTRACT_NAME!r}, got {selector!r}"
         )
 
-    gateway_config = load_gateway_forwarder_config_block(contract_path, selector)
+    gateway_config = _load_gateway_forwarder_config_block(contract_path, selector)
     mirror_topics_object = gateway_config.get("mirror_topics")
     if not isinstance(mirror_topics_object, dict):
         raise ValueError("gateway node contract mirror_topics must be a mapping")
@@ -380,12 +387,12 @@ def _materialize_contract_canary_config(
             "redeclaring the canary block"
         )
     selector = forwarder.pop("canary_topic_set", None)
-    if selector != GATEWAY_CONTRACT_NAME:
+    if selector != _GATEWAY_CONTRACT_NAME:
         raise ValueError(
-            f"canary_topic_set must be {GATEWAY_CONTRACT_NAME!r}, got {selector!r}"
+            f"canary_topic_set must be {_GATEWAY_CONTRACT_NAME!r}, got {selector!r}"
         )
 
-    gateway_config = load_gateway_forwarder_config_block(contract_path, selector)
+    gateway_config = _load_gateway_forwarder_config_block(contract_path, selector)
     canary_object = gateway_config.get("canary")
     if not isinstance(canary_object, dict):
         raise ValueError(
@@ -437,9 +444,9 @@ def _materialize_contract_lane_mirror(
                 "not name lane_mirror_set; the binding requires a node contract"
             )
         return
-    if selector != GATEWAY_CONTRACT_NAME:
+    if selector != _GATEWAY_CONTRACT_NAME:
         raise ValueError(
-            f"lane_mirror_set must be {GATEWAY_CONTRACT_NAME!r}, got {selector!r}"
+            f"lane_mirror_set must be {_GATEWAY_CONTRACT_NAME!r}, got {selector!r}"
         )
     if binding is None:
         raise ValueError(
@@ -485,7 +492,7 @@ def _materialize_contract_lane_mirror(
             "lane_mirror_binding.declared_lanes must be a non-empty list of strings"
         )
 
-    gateway_config = load_gateway_forwarder_config_block(contract_path, selector)
+    gateway_config = _load_gateway_forwarder_config_block(contract_path, selector)
     lane_mirror_object = gateway_config.get("lane_mirror")
     if not isinstance(lane_mirror_object, dict):
         raise ValueError(
@@ -811,6 +818,54 @@ def _materialize_cloud_broker_ref(
             f"entry for cloud_broker_ref={contract_ref!r}"
         )
     cloud_bus["bootstrap_servers"] = resolved.strip()
+
+
+def _materialize_contract_https_legs(
+    raw: dict[str, object],
+    contract_path: Path,
+    broker_ref_map_path: Path,
+) -> bool:
+    """Resolve the HTTPS legs the deployment opted in to from the node contract.
+
+    The one value this boundary resolves is each route's address, from the SAME
+    operator-supplied ref map that resolves ``cloud_broker_ref``. Returns whether
+    the INBOUND leg is one of them (OMN-27600): such an edge has no cloud broker.
+    """
+    forwarder = raw.get("forwarder")
+    if not isinstance(forwarder, dict):
+        raise ValueError("gateway forwarder config requires a forwarder mapping")
+    composed = ModelGatewayForwarderConfig.compose_https_legs(
+        forwarder,
+        contract_name=_GATEWAY_CONTRACT_NAME,
+        load_contract_block=partial(
+            _load_gateway_forwarder_config_block, contract_path, _GATEWAY_CONTRACT_NAME
+        ),
+        resolve_ref=partial(_resolve_ref_from_map, broker_ref_map_path),
+    )
+    raw["forwarder"] = composed
+    return "https_inbound" in composed
+
+
+def _resolve_ref_from_map(
+    broker_ref_map_path: Path, reference: str, description: str
+) -> str:
+    """Resolve one reference from the operator-supplied ref map, fail-closed."""
+    if not broker_ref_map_path.is_file():
+        raise ValueError(
+            f"no ref map was found at {broker_ref_map_path!s}; the gateway process "
+            f"refuses to start without a resolvable {description} (fail-closed -- "
+            "there is no hardcoded fallback endpoint)"
+        )
+    map_object: object = yaml.safe_load(broker_ref_map_path.read_text(encoding="utf-8"))
+    if not isinstance(map_object, dict):
+        raise ValueError(f"ref map at {broker_ref_map_path!s} must be a YAML mapping")
+    resolved = map_object.get(reference)
+    if not isinstance(resolved, str) or not resolved.strip():
+        raise ValueError(
+            f"ref map at {broker_ref_map_path!s} has no resolvable entry for "
+            f"{reference} ({description})"
+        )
+    return resolved.strip()
 
 
 class TransportGatewayHttpsIngest:
@@ -1247,7 +1302,7 @@ async def run_gateway_forwarder(
 
     ``container`` supplies the inbound source (OMN-27600): the Kafka cloud leg
     built here, or the HTTPS source the hosting process registered with
-    ``register_gateway_https_inbound_source``. It also supplies the machine's own
+    ``NodeGatewayDelivery.supply_https_inbound``. It also supplies the machine's own
     bus when the overlay selects ``local_bus: {source: container}``. A missing
     registration refuses to start.
 
@@ -1294,20 +1349,13 @@ async def run_gateway_forwarder(
     }
 
     identity = config.forwarder.tenant_identity
-    local_consumer: ProtocolGatewayConsumer
-    local_bus: ProtocolGatewayPublisher
-    if "local" in transports:
-        local_consumer = transports["local"]
-        local_bus = TransportGatewayBus(transports["local"], identity=identity)
-    else:
-        local_consumer = local_bus = await resolve_gateway_container_bus(
-            container, config.forwarder
-        )
-    cloud_kafka: ProtocolGatewayPublisher | None = None
-    if "cloud" in transports:
-        cloud_kafka = TransportGatewayBus(transports["cloud"], identity=identity)
-        await register_gateway_inbound_source(container, transports["cloud"])
-    inbound_source = await resolve_gateway_inbound_source(container)
+    legs = await NodeGatewayDelivery.open_legs(
+        container,
+        config.forwarder,
+        kafka_legs=transports,
+        publisher_for=partial(TransportGatewayBus, identity=identity),
+    )
+    local_consumer, local_bus, inbound_source, cloud_kafka = legs
     # OMN-16459: the OUTBOUND publish boundary is whatever the resolved contract
     # says it is, independently of where the inbound source pulls from.
     cloud_outbound, ingest_client = await select_outbound_publish_transport(
@@ -1951,8 +1999,8 @@ async def _async_main(args: argparse.Namespace) -> None:
     # forwarder passes its own container, which already holds its bus.
     container = ModelONEXContainer()
     if config.forwarder.https_inbound is not None:
-        await register_gateway_https_inbound_source(
-            container, config, resolve_secret=resolve_secret
+        await NodeGatewayDelivery.supply_https_inbound(
+            container, config.forwarder, resolve_secret=resolve_secret
         )
     shutdown_event = asyncio.Event()
     loop = asyncio.get_running_loop()

@@ -30,6 +30,7 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 from itertools import islice
+from typing import cast
 
 import httpx
 from pydantic import ValidationError
@@ -38,8 +39,8 @@ from omnibase_core.container import ModelONEXContainer
 from omnibase_core.enums.enum_injection_scope import EnumInjectionScope
 from omnibase_core.models.runtime.model_transport_message import ModelTransportMessage
 from omnibase_infra.errors import InfraUnavailableError
-from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_forwarder_runtime_config import (
-    ModelGatewayForwarderRuntimeConfig,
+from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_forwarder_config import (
+    ModelGatewayForwarderConfig,
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_https_inbound_config import (
     ModelGatewayHttpsInboundConfig,
@@ -62,6 +63,9 @@ PULLED_PARTITION = -1
 
 _MIN_EMPTY_PULL_SECONDS = 1.0
 """Floor on an empty answer, so a cloud that does not hold the wait is not spun on."""
+
+# The Protocol is the registry key; the container never instantiates it.
+_INBOUND_SOURCE = cast("type[object]", ProtocolGatewayConsumer)
 
 _REASON = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
@@ -255,7 +259,7 @@ async def register_gateway_inbound_source(
 ) -> None:
     """Supply the forwarder's inbound source through its container."""
     await container.service_registry.register_instance(
-        interface=ProtocolGatewayConsumer,
+        interface=_INBOUND_SOURCE,
         instance=source,
         scope=EnumInjectionScope.GLOBAL,
         metadata={"description": "gateway forwarder inbound source"},
@@ -266,26 +270,25 @@ async def resolve_gateway_inbound_source(
     container: ModelONEXContainer,
 ) -> ProtocolGatewayConsumer:
     """The inbound source this forwarder's container supplies; no fallback."""
-    source: ProtocolGatewayConsumer = await container.get_service_async(
-        ProtocolGatewayConsumer
+    return cast(
+        "ProtocolGatewayConsumer", await container.get_service_async(_INBOUND_SOURCE)
     )
-    return source
 
 
 async def register_gateway_https_inbound_source(
     container: ModelONEXContainer,
-    config: ModelGatewayForwarderRuntimeConfig,
+    config: ModelGatewayForwarderConfig,
     *,
     resolve_secret: Callable[[str], Awaitable[str | None]],
-    client_factory: Callable[[], httpx.AsyncClient] = httpx.AsyncClient,
+    client_factory: Callable[[], httpx.AsyncClient],
 ) -> None:
     """Register the HTTPS source the resolved config declares.
 
     The credential is the outbound leg's own reference. An unresolved one
     refuses to start: there is no unauthenticated pull and no Kafka fallback.
     """
-    inbound = config.forwarder.https_inbound
-    ingest = config.forwarder.https_ingest
+    inbound = config.https_inbound
+    ingest = config.https_ingest
     if inbound is None or ingest is None:
         raise ValueError("this forwarder config declares no https_inbound leg")
     if not await resolve_secret(ingest.ingest_auth_ref):
@@ -293,7 +296,7 @@ async def register_gateway_https_inbound_source(
             "gateway https inbound leg is declared but its credential reference "
             f"{ingest.ingest_auth_ref} did not resolve in the secret store"
         )
-    identity = config.forwarder.tenant_identity
+    identity = config.tenant_identity
     await register_gateway_inbound_source(
         container,
         NodeGatewayHttpsInboundSource(
@@ -301,7 +304,7 @@ async def register_gateway_https_inbound_source(
             tenant_slug=identity.tenant_slug,
             resolve_token=partial(resolve_secret, ingest.ingest_auth_ref),
             cursor_store=NodeGatewayPullCursor(
-                path=config.forwarder.dedupe_store_path,
+                path=config.dedupe_store_path,
                 scope=f"{inbound.pull_url}|{identity.tenant_id}|{inbound.runtime_id}",
             ),
             client_factory=client_factory,

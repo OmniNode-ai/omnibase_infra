@@ -8,12 +8,16 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol
 
+import httpx
+
+from omnibase_core.container import ModelONEXContainer
 from omnibase_core.models.runtime.model_transport_message import ModelTransportMessage
+from omnibase_infra.event_bus.kafka_transport import KafkaTransport
 from omnibase_infra.event_bus.topic_constants import (
     get_dlq_topic_for_original,
     is_dlq_topic,
@@ -209,6 +213,76 @@ class NodeGatewayDelivery:
             else float(config.max_silence_window_seconds)
         )
         self._watchdog_tick_seconds = min(self._watchdog_stale_seconds / 4, 30.0)
+
+    @staticmethod
+    async def supply_https_inbound(
+        container: ModelONEXContainer,
+        config: ModelGatewayForwarderConfig,
+        *,
+        resolve_secret: Callable[[str], Awaitable[str | None]],
+        client_factory: Callable[[], httpx.AsyncClient] = httpx.AsyncClient,
+    ) -> None:
+        """Put the declared HTTPS inbound source in the container (OMN-27600).
+
+        Called by whoever owns the container, before ``run_gateway_forwarder``.
+        Lives here, like ``NodeLaneMirror.open_source``, so the runtime entry point
+        reaches the source through the one node class it already imports.
+        """
+        # Local import: the source module imports this module's consumer surface.
+        from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_inbound_source import (
+            register_gateway_https_inbound_source,
+        )
+
+        await register_gateway_https_inbound_source(
+            container,
+            config,
+            resolve_secret=resolve_secret,
+            client_factory=client_factory,
+        )
+
+    @staticmethod
+    async def open_legs(
+        container: ModelONEXContainer,
+        config: ModelGatewayForwarderConfig,
+        *,
+        kafka_legs: Mapping[str, KafkaTransport],
+        publisher_for: Callable[[KafkaTransport], ProtocolGatewayPublisher],
+    ) -> tuple[
+        ProtocolGatewayConsumer,
+        ProtocolGatewayPublisher,
+        ProtocolGatewayConsumer,
+        ProtocolGatewayPublisher | None,
+    ]:
+        """The unstarted local source and publisher, inbound source, cloud publisher.
+
+        The inbound source always comes from the container (OMN-27600). A
+        deployment that pulls from the cloud broker has its Kafka leg registered
+        here; an HTTPS one must already hold the source. The local leg is the
+        resolved Kafka leg, or the machine's own bus from the container. The cloud
+        publisher is the broker's, and None for an edge that has no cloud broker.
+        """
+        # Local import, for the reason on ``supply_https_inbound``.
+        from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_container_bus import (
+            resolve_gateway_container_bus,
+        )
+        from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_inbound_source import (
+            register_gateway_inbound_source,
+            resolve_gateway_inbound_source,
+        )
+
+        kafka_local, kafka_cloud = kafka_legs.get("local"), kafka_legs.get("cloud")
+        local: ProtocolGatewayConsumer
+        publisher: ProtocolGatewayPublisher
+        if kafka_local is not None:
+            local, publisher = kafka_local, publisher_for(kafka_local)
+        else:
+            local = publisher = await resolve_gateway_container_bus(container, config)
+        cloud_publisher: ProtocolGatewayPublisher | None = None
+        if kafka_cloud is not None:
+            await register_gateway_inbound_source(container, kafka_cloud)
+            cloud_publisher = publisher_for(kafka_cloud)
+        inbound = await resolve_gateway_inbound_source(container)
+        return local, publisher, inbound, cloud_publisher
 
     async def start(self) -> None:
         """Start one bounded pull loop per direction."""
