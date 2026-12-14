@@ -2,8 +2,8 @@ schema_version: "1.0.0"
 ticket_id: OMN-27548
 title: "A user connects from any computer and calls any of their other connected machines through cloud dev"
 summary: >-
-  One-page design for registration, route and offline failure of a user's machines. The route handler and its test (AC2) and the cloud dev install (AC3) are not delivered here.
-delivers: [AC1]
+  One-page design for registration, route and offline failure of a user's machines. The route handler bound in the gateway attach node contract with its kernel wiring and tests (AC2) is delivered; the delegation path and the cloud dev install (AC3) are not delivered here.
+delivers: [AC1, AC2]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -15,6 +15,13 @@ requirements:
       - id: AC1
         statement: >-
           AC1: a one-page design names the registration of a machine to its user, the route from a call to the chosen machine and the failure when the machine is offline -- falsifier: uv run pytest tests/unit/test_machine_registry_design.py -q fails when the offline case is absent
+  - id: req-omn27548-route
+    statement: >-
+      A call from one machine reaches another machine of the same user and is refused for a different user.
+    acceptance:
+      - id: AC2
+        statement: >-
+          AC2: a failing-then-passing test shows a call from machine A reaches machine B of the same user and is refused for a different user -- falsifier: uv run pytest tests/unit/test_connect_any_machine.py -q
 evidence_requirements:
   - kind: tests
     description: >-
@@ -33,4 +40,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/test_machine_registry_design.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27548-route
+    description: >-
+      The route tests show the same user reached, another user refused, an offline machine refused at once, two machines told apart and a mid-call drop named; the boot gate wires the route handler from the real gateway contract with zero failures.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_connect_any_machine.py tests/unit/runtime/test_machine_route_boot_omn27548.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra

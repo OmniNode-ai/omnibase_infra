@@ -35,6 +35,7 @@ class EnumOmnibaseInfraTopic(str, Enum):
     CMD_GATEWAY_DETACH_REQUEST_V1 = contract_topic_value('nodes/node_gateway_attach_effect/contract.yaml', 'omnibase-infra', 'CMD_GATEWAY_DETACH_REQUEST_V1')  # onex.cmd.omnibase-infra.gateway-detach-request.v1
     CMD_GATEWAY_HEARTBEAT_REQUEST_V1 = contract_topic_value('nodes/node_gateway_attach_effect/contract.yaml', 'omnibase-infra', 'CMD_GATEWAY_HEARTBEAT_REQUEST_V1')  # onex.cmd.omnibase-infra.gateway-heartbeat-request.v1
     CMD_GATEWAY_LINK_HEALTH_UPSERT_V1 = contract_topic_value('nodes/node_gateway_link_health_write_effect/contract.yaml', 'omnibase-infra', 'CMD_GATEWAY_LINK_HEALTH_UPSERT_V1')  # onex.cmd.omnibase-infra.gateway-link-health-upsert.v1
+    CMD_GATEWAY_ROUTE_REQUEST_V1 = contract_topic_value('nodes/node_gateway_attach_effect/contract.yaml', 'omnibase-infra', 'CMD_GATEWAY_ROUTE_REQUEST_V1')  # onex.cmd.omnibase-infra.gateway-route-request.v1
     CMD_LANE_ENTRY_POINT_CENSUS_V1 = contract_topic_value('nodes/node_lane_entry_point_census_effect/contract.yaml', 'omnibase-infra', 'CMD_LANE_ENTRY_POINT_CENSUS_V1')  # onex.cmd.omnibase-infra.lane-entry-point-census.v1
     CMD_LLM_COMPLETION_REQUEST_V1 = contract_topic_value('nodes/node_llm_completion_effect/contract.yaml', 'omnibase-infra', 'CMD_LLM_COMPLETION_REQUEST_V1')  # onex.cmd.omnibase-infra.llm-completion-request.v1
     CMD_LLM_EMBEDDING_REQUEST_V1 = contract_topic_value('nodes/node_llm_embedding_effect/contract.yaml', 'omnibase-infra', 'CMD_LLM_EMBEDDING_REQUEST_V1')  # onex.cmd.omnibase-infra.llm-embedding-request.v1
