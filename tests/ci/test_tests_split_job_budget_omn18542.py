@@ -34,10 +34,21 @@ pytestmark = pytest.mark.unit
 
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 
-# The maximum completed Tests-split duration observed over the 40 ci.yml runs to
-# 2026-09-16T22:51Z, in minutes. The budget must exceed it: a budget at or below
-# the observed maximum cancels work that was going to pass.
-MEASURED_MAX_SHARD_MINUTES = 15.3
+# The longest Tests-split duration observed, in minutes. The budget must exceed
+# it with headroom: a budget at or below the observed maximum cancels work that
+# was going to pass.
+#
+# 15.3 was the maximum over the 40 ci.yml runs to 2026-09-16T22:51Z. OMN-21090
+# raises it to 20.1: dev push run 49383690088 (sha 6ff43fd96, 2026-12-14) ran
+# Tests (Split 3/12) from 20:24:46Z; pytest finished "4758 passed, 5 skipped in
+# 1132.55s" at 20:44:44Z and the 20-minute budget cancelled the job at 20:44:49Z
+# inside post-job cleanup, so CI Tests Gate and CI Summary went red on a shard
+# whose tests had all passed. 20.1 is the cancelled job's own duration, a floor
+# for what that shard needed.
+MEASURED_MAX_SHARD_MINUTES = 20.1
+# The budget keeps at least this fraction above the measured maximum, so the next
+# shard that grows past it is seen as a number in a test, not as a red dev tip.
+MIN_BUDGET_HEADROOM = 1.25
 TESTS_SPLIT_JOB = "test-parallel"
 DURATIONS_STEP = "Upload test durations (for split rebalancing)"
 
@@ -62,6 +73,17 @@ def test_shard_budget_exceeds_the_measured_maximum() -> None:
         f"of {MEASURED_MAX_SHARD_MINUTES} min; a budget inside its own observed "
         "distribution cancels shards that were going to pass -- which is the "
         "defect OMN-18542 opened on"
+    )
+
+
+def test_shard_budget_keeps_headroom_over_the_measured_maximum() -> None:
+    budget = _tests_split_job()["timeout-minutes"]
+    assert budget >= MEASURED_MAX_SHARD_MINUTES * MIN_BUDGET_HEADROOM, (
+        f"{TESTS_SPLIT_JOB} budget is {budget} min; a measured maximum of "
+        f"{MEASURED_MAX_SHARD_MINUTES} min needs at least "
+        f"{MEASURED_MAX_SHARD_MINUTES * MIN_BUDGET_HEADROOM:.1f} min -- a shard "
+        "that passes its tests inside the last minute is cancelled in post-job "
+        "cleanup, which is how dev run 49383690088 went red (OMN-21090)"
     )
 
 

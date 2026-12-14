@@ -1,7 +1,7 @@
 schema_version: "1.0.0"
 ticket_id: "OMN-21090"
 title: "Claude Code context service and delegation adapter (compaction mod)"
-delivers: ["AC9"]
+delivers: ["AC10"]
 summary: "This repository change vendors the per-session current-context projection's migrations ahead of its omnimarket writer node (TA.13, boundary algorithm step 5): node_projection_compaction_current_context/0000 creates omninode_internal.compaction_current_context and 0001 delivers the omninode_runtime grant on the table and its cursor sequence. omnimarket#4430 declares the relation and sequence in omnimarket's ownership manifest and carries no SQL, so these are interim vendored files, digest-pinned until the writer node carries them. Adds checksum-bound ledger rows and migration classes, one interim grant declaration named in the OMN-18863 expiry module, and the regenerated topology instances and rendered catalogs, the same shape the compaction_receipts vendor used. The epic criteria are read through the Linear API on child tickets and are not bound by this contract. A later change adds formal/compaction_replay_run, the TLA+ model of the replay-run lifecycle (plan task CM.0), with its committed TLC results and a test that binds them to the model digest."
 is_seam_ticket: false
 interface_change: false
@@ -46,6 +46,13 @@ requirements:
       - id: "AC9"
         statement: |-
           AC9: a replayed transcript with a compaction boundary prints each open ledger item with ticket and next step -- falsifier: `uv run pytest tests/unit/handlers/test_handler_compaction_active_work_omn21090.py -q -k replayed_boundary` fails
+  - id: "req-omn21090-tests-split-budget"
+    statement: |-
+      The Tests-split job of ci.yml keeps a timeout budget with at least 25 percent headroom over the longest shard measured, so a shard whose tests all pass is not cancelled in post-job cleanup and does not turn CI Tests Gate and CI Summary red on the dev tip.
+    acceptance:
+      - id: "AC10"
+        statement: |-
+          AC10: the Tests-split job budget exceeds the longest measured shard (20.1 minutes, dev run 49383690088, shard 3/12) by at least 25 percent -- falsifier: `uv run pytest tests/ci/test_tests_split_job_budget_omn18542.py -q` fails
 evidence_requirements:
   - kind: "tests"
     description: "Byte pins, ledger checksums, classes, absence of fences and the interim grant declaration."
@@ -161,3 +168,11 @@ dod_evidence:
         check_value: "env docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'from omnibase_infra.handlers.handler_compaction_active_work import has_compaction_boundary, print_active_work'"
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: []
+  - id: "dod-omn21090-ac10-tests-split-budget"
+    description: "The test-parallel job's timeout-minutes is at least 25.1 against the measured 20.1-minute shard. Fails at the merge base, where the budget is 20 (the same file at 77afa0f8b6 reads 20 and the headroom assertion fails)."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/ci/test_tests_split_job_budget_omn18542.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC10"]
