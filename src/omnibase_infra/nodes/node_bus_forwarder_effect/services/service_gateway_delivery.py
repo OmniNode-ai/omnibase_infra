@@ -31,6 +31,7 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_egr
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_forwarder import (
     GatewayEgressDeniedError,
     GatewayRecordRefusedError,
+    ProtocolGatewayPublisher,
     ServiceGatewayForwarder,
 )
 from omnibase_infra.utils import sanitize_error_message
@@ -151,11 +152,16 @@ class NodeGatewayDelivery:
         local_consumer: ProtocolGatewayConsumer,
         cloud_consumer: ProtocolGatewayConsumer,
         idempotency_store: ProtocolIdempotencyStore,
+        dead_letter: ProtocolGatewayPublisher | None,
         poll_timeout_ms: int = 1_000,
         watchdog_stale_seconds: float | None = None,
         egress_health_path: Path | None = None,
     ) -> None:
         self._config = config
+        # OMN-27600: where a record is quarantined when its source cannot publish
+        # (an HTTPS pull, the container's bus). Without it such a refusal would
+        # never be durable and one bad record would hold the direction forever.
+        self._dead_letter = dead_letter
         self._forwarder = forwarder
         self._local_consumer = local_consumer
         self._cloud_consumer = cloud_consumer
@@ -579,7 +585,11 @@ class NodeGatewayDelivery:
                 f" {key}={value}" for key, value in sorted((context or {}).items())
             ),
         )
-        sender = getattr(source, "send", None)
+        sender = getattr(
+            source,
+            "send",
+            None if self._dead_letter is None else self._dead_letter.publish,
+        )
         if callable(sender) and not is_dlq_topic(message.topic):
             # OMN-18084: a record consumed FROM a dead-letter sink resolves back
             # to its own topic, so quarantining it here would republish it onto

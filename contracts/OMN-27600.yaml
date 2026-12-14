@@ -1,0 +1,64 @@
+schema_version: 1.0.0
+ticket_id: OMN-27600
+title: The forwarder collects cloud commands over HTTPS through a source its container supplies, and publishes them on the machine's own bus
+summary: >-
+  An https_inbound deployment pulls its commands from the cloud's HTTPS entrance from a durable cursor and has no cloud Kafka client. The inbound source and, with local_bus {source: container}, the machine's own bus come from the forwarder's container.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27600-https-inbound
+    statement: The inbound leg is a source the container supplies; over HTTPS it keeps the delivery order, the tenant check and the refusals of the Kafka leg.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the inbound source is resolved from the container, and a forwarder configured for HTTPS builds no Kafka connection to the cloud -- falsifier: uv run pytest tests -q -k gateway_inbound_source_from_container fails at the merge base and passes on the change'
+      - id: AC2
+        statement: 'AC2: a command pulled over HTTPS is published on the local bus under its canonical topic, and the cursor moves only after that publish is confirmed, so a crash between the two delivers it again and loses nothing -- falsifier: uv run pytest tests -q -k gateway_https_inbound_cursor fails at the merge base and passes on the change'
+      - id: AC3
+        statement: 'AC3: a record for another tenant or an undeclared topic is refused by name and never reaches the local bus -- falsifier: uv run pytest tests -q -k gateway_https_inbound_refuses fails at the merge base and passes on the change'
+evidence_requirements:
+  - kind: tests
+    description: The HTTPS inbound unit suite and the whole-process run on the machine's in-memory bus.
+    command: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_https_inbound_omn27600.py tests/integration/nodes/node_bus_forwarder_effect/test_gateway_inbound_source_from_container_omn27600.py -q -n 0 --no-cov
+delivers: [AC1, AC2, AC3]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27600-integration-proof
+    description: The whole forwarder runs on a container holding the machine's in-memory bus. A pulled command reaches the subscribed node, its response leaves on the outbound leg, and any Kafka client built fails the test.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/nodes/node_bus_forwarder_effect/test_gateway_inbound_source_from_container_omn27600.py -k gateway_inbound_source_from_container -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn27600-cursor-after-publish
+    description: The stored cursor is unchanged while the local publish runs and after a crash before, during or after it; the record is delivered again and the durable marker stops a second run.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_https_inbound_omn27600.py -k gateway_https_inbound_cursor -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn27600-refused-by-name
+    description: A foreign tenant, a foreign topic prefix and an undeclared topic are each quarantined with the reason, the command topic stays empty, and the next good command is delivered.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_https_inbound_omn27600.py -k gateway_https_inbound_refuses -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn27600-deploy-inbound-smoke
+    description: The whole-process run in an isolated Python 3.12 container using the checkout and frozen dependencies.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/integration/nodes/node_bus_forwarder_effect/test_gateway_inbound_source_from_container_omn27600.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
