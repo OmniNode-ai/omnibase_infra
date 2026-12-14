@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27524"
+title: "The Keycloak client seed job completes in the shared lab namespace and the per-developer namespace on every apply"
+summary: "The roster copy in omnibase_infra now declares a lab block in onex-api's environmentOverrides that reads the client secret as secretEnv (variable name only, no value), so a fresh lab realm is seeded from the one value consumers hold instead of ending on client_secret_fingerprint_mismatch. The kube reads and the other roster copies belong to later lines."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers: ["AC4"]
+requirements:
+  - id: "req-omn27524-lab-onex-api-secret-env"
+    statement: "The omnibase_infra roster declares one source for the onex-api client secret in the lab, as a variable name with no secret value."
+    acceptance:
+      - id: "AC4"
+        statement: "AC4: no secret value is printed or stored -- falsifier: grep of the PR diff, job log excerpt and ticket comment for the secret patterns returns empty"
+evidence_requirements:
+  - kind: "tests"
+    description: "The roster override tests pass at the head; on dev's roster the lab tests fail."
+    command: "uv run --frozen pytest scripts/tests/test_seed_keycloak_environment_overrides.py -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27524-ac4"
+    description: "The lab override resolves onex-api to secretEnv naming a variable, with consumerSecretEnv removed; the roster holds no secret value. Fails on dev's roster (3 failed)."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest scripts/tests/test_seed_keycloak_environment_overrides.py -q"
+        cwd: "."
+    binds_ac: ["AC4"]

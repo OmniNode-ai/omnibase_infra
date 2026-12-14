@@ -98,6 +98,12 @@
       "defaultClientScopes": ["basic", "web-origins", "roles", "profile", "email"],
       "consumerSecretEnv": "ONEX_API_CONSUMER_CLIENT_SECRET",
       "environmentOverrides": {
+        "lab": {
+          "secretEnv": "ONEX_API_CONSUMER_CLIENT_SECRET",
+          "consumerSecretEnv": null,
+          "ticket": "OMN-27524",
+          "reason": "A fresh lab realm mints its own onex-api client secret, so the consumer-only fingerprint check ends the seed job on client_secret_fingerprint_mismatch. The lab pushes the one value consumers already hold, from the same variable, so the realm and the runtime credentials secret agree on every apply. Only the variable name is declared here; no value."
+        },
         "prod": {
           "bearerOnly": true,
           "serviceAccountsEnabled": false,
