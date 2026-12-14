@@ -140,11 +140,11 @@ dod_evidence:
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py -q -k omn20266
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn20266-mq-group-deploy-probe
-    description: Hosted-runner deploy check renders the hp051 merge-queue compose with docker compose config and reads the runner group from the MQ_RUNNER_GROUP value the deploy prefix now supplies from the settings store. It goes red if the compose stops consuming MQ_RUNNER_GROUP. It does not claim any host installation has changed.
+    description: Hosted-runner deploy check builds the deploy prefix for the hp051 merge-queue compose with the policy's pool_env_prefix, asserts it reads MQ_RUNNER_GROUP from the settings store, then renders that compose with docker compose config and reads the runner group from the MQ_RUNNER_GROUP value. It goes red at the merge base, which has no pool_env_prefix, and if the compose stops consuming MQ_RUNNER_GROUP. It does not claim any host installation has changed.
     source: manual
     binds_ac:
       - AC7
     checks:
       - check_type: command
-        check_value: 'env MQ_RUNNER_GROUP=probe-group-omn20266 LOCAL_LLM_SHARED_SECRET=x GITHUB_ORG_URL=u LLM_ENDPOINT_CIDR_ALLOWLIST=c UV_HTTP_TIMEOUT=1 RUNNER_LAB_HOST_TABLE=/tmp/t RUNNER_TOKEN=t docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config | grep -q "RUNNER_GROUP: probe-group-omn20266"'
+        check_value: 'uv run python -c "from pathlib import Path; from omnibase_infra.models.model_runner_lab_host_table_policy import ModelRunnerLabHostTablePolicy as P; t=Path(\"docker/docker-compose.runners-hp051-ci-mq-runner.yml\").read_text(); assert \"MQ_RUNNER_GROUP\" in P().pool_env_prefix(t)" && env MQ_RUNNER_GROUP=probe-group-omn20266 LOCAL_LLM_SHARED_SECRET=x GITHUB_ORG_URL=u LLM_ENDPOINT_CIDR_ALLOWLIST=c UV_HTTP_TIMEOUT=1 RUNNER_LAB_HOST_TABLE=/tmp/t RUNNER_TOKEN=t docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config | grep -q "RUNNER_GROUP: probe-group-omn20266"'
         cwd: ${OMNI_HOME}/omnibase_infra
