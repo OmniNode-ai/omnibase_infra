@@ -493,8 +493,15 @@ async def test_gateway_https_inbound_refuses_by_name_and_carries_on(
     [
         ({"https_ingest_set": None}, "requires mirror_topics and https_ingest"),
         (
-            {"canary": {"topic": "onex.evt.omnibase-infra.gateway-canary.v1"}},
-            "canary",
+            {
+                "canary": {
+                    "topic": "onex.evt.omnibase-infra.gateway-canary.v1",
+                    "cadence_seconds": 30,
+                    "produce_deadline_seconds": 8,
+                    "readback_deadline_seconds": 12,
+                }
+            },
+            "https_inbound replaces the cloud broker",
         ),
         ({"https_inbound": {"max_batch_records": 1}}, "must name https_inbound_set"),
         ({"runtime_id": ""}, "runtime_id"),
