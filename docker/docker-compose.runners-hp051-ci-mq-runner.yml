@@ -34,9 +34,9 @@
 # its environment or stdin, never on a command line:
 #   scripts/deploy-runners.sh --host=h051 --pool=hp051-ci-mq-runner [--limit=N]
 # --limit=1 is the canary step. Nothing registers until an org-admin registration token exists. GITHUB_ORG_URL and
-# UV_HTTP_TIMEOUT go in the host's ~/.omnibase/runners/docker/.env (mode 600) beside the keys already there.
+# UV_HTTP_TIMEOUT come from the settings store (folder /shared/env), read by the installer at start; no host file holds them.
 # OMN-18829: the same host-owned declaration is read by native jobs and CI.
-# Two values are read from the host's docker/.env here, GITHUB_ORG_URL (the organisation URL the runners register
+# Two values are read from the settings store here, GITHUB_ORG_URL (the organisation URL the runners register
 # against) and UV_HTTP_TIMEOUT (600 seconds on the other pools), because the hardcoded-config ratchet refuses a new file
 # that spells an organisation URL or an operational number.
 # Container paths use ${RUNNER_USER_HOME:-<runner image home>}, as docker-compose.runners.yml does, so no
@@ -44,7 +44,7 @@
 # Refuse container creation when it is absent; never create an empty directory.
 x-lab-host-table: &lab-host-table
   type: bind
-  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (runner host docker/.env)}
+  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (settings store /shared/env, read by the installer)}
   target: /etc/onex/lab_run_hosts.yaml
   read_only: true
   bind:
@@ -113,17 +113,17 @@ x-runner-base: &runner-base
     ONEX_LANE_HOST: h051
     ONEX_LAB_RUN_HOSTS: /etc/onex/lab_run_hosts.yaml
     RUNNER_LABELS: self-hosted,omnibase-ci-mq,linux,x64,arch-amd64
-    GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (runner host docker/.env)}
+    GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (settings store /shared/env, read by the installer)}
     KUBECONFIG: ${RUNNER_USER_HOME:-/home/runner}/.lab-credentials/lab-ci-reader.kubeconfig
-    LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (runner host docker/.env, mode 600) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
-    LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (runner host docker/.env) - the LLM transport refuses to default its own trust boundary}
+    LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
+    LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - the LLM transport refuses to default its own trust boundary}
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: ${MQ_RUNNER_GROUP:?MQ_RUNNER_GROUP must be set (runner host docker/.env) to the private-only merge-queue runner group the operator placed}
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
-    UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (runner host docker/.env)}
+    UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (settings store /shared/env, read by the installer)}
     # OMN-26893: the uv cache is a disk-backed named volume per runner, no longer inside the tmpfs job workspace, so its
     # pages (about 5 GiB grown) stop counting against the memory limit that killed validator shards. A cache on
     # its own mount cannot hardlink into the workspace venv, so uv copies (UV_LINK_MODE=copy states it, no warning). The mount point ~/.cache/uv is runner-owned in the image, so the
