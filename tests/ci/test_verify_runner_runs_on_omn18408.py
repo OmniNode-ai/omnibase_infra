@@ -154,6 +154,10 @@ PRIVATE_GUARDED_PREFIXES = (
     "r1-front-door-probe",
     "provider-rung-canary",
     "msk-bastion-canary",
+    "dlq-depth-monitor",
+    "dev-lane-liveness",
+    "dev-lane-staleness",
+    "lane-census-refresh",
 )
 UNPINNED_JOBS = (
     ("chain-canary.yml", "chain-canary", POOL_RUNS_ON),
