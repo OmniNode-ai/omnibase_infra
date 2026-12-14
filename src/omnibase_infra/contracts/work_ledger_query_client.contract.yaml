@@ -3,7 +3,9 @@
 name: work_ledger_query_client
 description: Dev-lane client of omnimarket node_work_ledger_query_effect (OMN-20740).
 event_bus:
-  publish_topics: [onex.cmd.omnimarket.work-ledger-query-requested.v1]
+  publish_topics:
+    - onex.cmd.omnimarket.work-ledger-query-requested.v1
+    - onex.cmd.omnimarket.work-ledger-point-query-requested.v1
   subscribe_topics: [onex.evt.omnimarket.work-ledger-query-completed.v1]
 client:
   lane: dev
@@ -12,6 +14,9 @@ client:
   # Answered from work_ledger_state with a status, a page size and a watermark
   # (omnimarket OMN-21948); they carry no freshness or parity.
   point_queries: [open-claims, holds, inbox, open-rulings]
+  # A point kind is published here and every other kind to publish_topics[0], the window
+  # topic (OMN-26609); the node serves the two from separate consumers.
+  point_command_topic: onex.cmd.omnimarket.work-ledger-point-query-requested.v1
 # The proof the dev deploy agent takes after every dev runtime recreate (OMN-25942):
 # one bounded read through the lab read node, run from the agent's own lab host. The
 # roll reports failed, and the previous image is kept, unless it answers in time.

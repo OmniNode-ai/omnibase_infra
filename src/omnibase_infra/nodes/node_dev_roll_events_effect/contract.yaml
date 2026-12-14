@@ -70,6 +70,9 @@ settings:
   # no-rollback clock are kept in the container reading state file beside the reading.
   build_health_limit_seconds: 300
   build_health_git_timeout_seconds: 30
+  # OMN-27442: an image revision is recorded as one the runtime comes up unhealthy on only after two
+  # unhealthy readings at least this far apart (a boot window), and is cleared by a healthy reading.
+  unhealthy_confirm_seconds: 180
   container_reading_state_file: dev-container-reading.json
   # OMN-26494: the deploy agent adopts a code ref only after its one-shot self-check exits 0, and
   # returns to the previous ref after this many restarts inside this many seconds. The agent

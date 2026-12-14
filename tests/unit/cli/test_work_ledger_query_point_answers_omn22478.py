@@ -179,6 +179,7 @@ def test_error_a_point_query_the_client_does_not_support_does_not_load() -> None
         ModelWorkLedgerQueryClientConfig(
             lane="dev",
             command_topic=declared.command_topic,
+            point_command_topic=declared.point_command_topic,
             completed_topic=declared.completed_topic,
             consumer_group_prefix="local.client.consume.v1.",
             queries=("rows",),

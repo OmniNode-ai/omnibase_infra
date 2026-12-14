@@ -1,0 +1,1 @@
+Live-contact exception: the change adds a static gate that reads the five chain-canary nodes, handlers, request models and two timer units as text and contacts no service; the first CI run of the arch-invariants step is the live contact, and its planted host-pinned samples are the recorded failing control (OMN-26963).

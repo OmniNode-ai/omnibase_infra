@@ -287,6 +287,12 @@ services:
       # rpk call completes) never bootstraps at the un-raised 7000 default.
       - --set
       - topic_partitions_per_shard=15000
+    # OMN-27121: the stability broker had no container limit and the dev host paged its cold arena out (2.8 GB of this broker in
+    # swap at 2026-12-13T20:26Z). The limit is the seastar arena (the --memory default above, 12G) plus 2G for the process
+    # outside it, and swap is refused (memswap_limit == mem_limit), the shape of the dev lane's broker and the HA member.
+    # Setting STABILITY_TEST_REDPANDA_MEMORY above 12G needs STABILITY_TEST_REDPANDA_MEM_LIMIT raised with it.
+    mem_limit: ${STABILITY_TEST_REDPANDA_MEM_LIMIT:-14g}
+    memswap_limit: ${STABILITY_TEST_REDPANDA_MEM_LIMIT:-14g}
     ports: !override
       - *stability_test_redpanda_kafka_port_publish
       - *stability_test_redpanda_kafka_lan_port_publish

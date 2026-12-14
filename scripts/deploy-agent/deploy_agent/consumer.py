@@ -765,12 +765,14 @@ class DeployConsumer:
         # wrong; it is taken, or coalesced past, once the host has room.
         if self.load_gate is not None:
             gate = self.load_gate.check(cmd)
+            if gate.verdict is EnumLoadGateVerdict.REFUSE:
+                # OMN-27442: a refusal time does not clear is terminal, not a pause: the
+                # gate wrote the job record; the rejection event and the commit follow.
+                self._commit_through(msg, replay_from=replay_from)
+                return None, self._reject(EnumRejectionReason.IMAGE_UNHEALTHY, cmd=cmd)
             if gate.verdict is EnumLoadGateVerdict.DEFER:
                 topic_partition = TopicPartition(msg.topic, msg.partition)
-                self.consumer.seek(
-                    topic_partition,
-                    replay_from.offset if replay_from is not None else msg.offset,
-                )
+                self.consumer.seek(topic_partition, (replay_from or msg).offset)
                 self.consumer.pause(topic_partition)
                 self.load_gate_paused = topic_partition
                 logger.info(
