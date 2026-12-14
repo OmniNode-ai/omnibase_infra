@@ -3,7 +3,7 @@ ticket_id: OMN-24239
 title: Host processes read their settings from the settings store at start, so no lab or runtime host env file holds them
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
-delivers: [AC5, AC6, AC7, AC8]
+delivers: [AC5, AC6, AC7, AC8, AC9]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -19,6 +19,11 @@ requirements:
         statement: "AC7: on a lab host a reader started without the host env file value reads it from the store (names and digest match only) -- falsifier: the PR body's Lab line names no host and run where the reader resolved the name from the store"
       - id: AC8
         statement: "AC8: the runner installer exports the lab host table path and reads pool settings from the store, so a runner host's docker/.env holds nothing -- falsifier: uv run --frozen pytest tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py fails when the installer writes a key to docker/.env"
+  - id: req-omn24239-infra-lab-runner-declaration
+    statement: The runner routing policy declares the lab runners for the private infra repository, so the live routing audit reports no drift for it.
+    acceptance:
+      - id: AC9
+        statement: "AC9: the routing audit accepts the lab runner value for the private infra repository and reports the hosted value as drift -- falsifier: uv run --frozen pytest tests/ci/test_runner_routing_audit.py tests/ci/test_check_probe_placement_drift.py fails when the hosted value passes or the lab value is drift"
 evidence_requirements:
   - kind: tests
     description: The host store reader and the deploy agent store settings.
@@ -68,4 +73,12 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py tests/unit/handlers/test_handler_deploy_runners_lab_host_table_omn26098.py tests/ci/test_runner_lab_host_table_installer_omn26098.py -n 0 --no-cov -q
+        cwd: .
+  - id: dod-omn24239-infra-lab-runner-declaration
+    description: The runner routing policy declares the lab runners the private infra repository's variables were moved to, so the live audit reports no drift for it; the hosted label and any other value stay drift.
+    source: manual
+    binds_ac: [AC9]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_runner_routing_audit.py tests/ci/test_check_probe_placement_drift.py -n 0 --no-cov -q
         cwd: .

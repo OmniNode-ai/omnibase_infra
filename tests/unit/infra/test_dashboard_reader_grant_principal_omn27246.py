@@ -101,9 +101,11 @@ def test_each_superseded_id_is_fenced_and_has_an_ordered_successor(
     assert successor_node == node
     path = NODES / successor
     assert path.is_file()
-    # Append-only: the successor is the highest ordinal in its node stream.
-    ordinals = sorted(p.name for p in path.parent.glob("*.sql"))
-    assert ordinals[-1] == successor_name
+    # Append-only: the successor holds a unique ordinal in its node stream, and a
+    # later migration may follow it.
+    prefix = successor_name.split("_")[0]
+    same_ordinal = [p.name for p in path.parent.glob(f"{prefix}_*.sql")]
+    assert same_ordinal == [successor_name]
     assert int(successor_name.split("_")[0]) > int(old_name.split("_")[0])
 
 
