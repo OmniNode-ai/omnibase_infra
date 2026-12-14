@@ -63,3 +63,13 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC2
+  - id: dod-omn19311-deploy-runner-store-mount-readback
+    description: Hosted deploy-scope readback of the h051 omnibase-ci pool compose at the evaluated commit; every service of it that mounts the lab host table also mounts the settings store reader and the runner-readable store identity copy.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: |-
+          bash -o pipefail -c 'curl --fail --silent --show-error "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/docker/docker-compose.runners-hp051-omnibase-ci-runner.yml" | python3 -c "import sys; t=sys.stdin.read(); n=t.count(\"- *store-bootstrap\"); r=t.count(\"- *store-reader\"); print(n, r); assert n == r == 17, (n, r)"'
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC2
