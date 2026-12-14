@@ -63,6 +63,6 @@ def test_the_agent_entry_reads_this_machines_first_hostname_label() -> None:
         str(ROOT / "src/omnibase_infra/handlers/member_command_fence/agent_entry.py")
     )
     fence = entry["MemberCommandFence"]()
-    with patch("platform.node", return_value="H202.lab.example"):
+    with patch("platform.node", return_value="BRAVO.lab.example"):
         assert fence("bravo").foreign is False
         assert fence("delegation:alpha").foreign is True
