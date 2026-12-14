@@ -62,6 +62,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/ci/test_c28_scheduled_unit_omn26963.py -q --no-cov
         cwd: .
+  - id: dod-omn26963-any-machine-gate
+    description: A gate holds the 2026-12-08T03:40:54Z ruling that the board checks run on any machine. The five canary nodes, their handlers, request models and the two host timers name no host, address or literal endpoint; C11 and C16 read the gateway from the CHAIN_CANARY_GATEWAY_URL setting; the timers carry no host condition. Planted host-pinned samples are flagged. It runs in the arch-invariants job and as a pre-commit hook.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_canary_checks_run_on_any_machine_omn26963.py -q --no-cov
+        cwd: .
   - id: dod-omn26963-deploy-c16-node-on-dev
     description: 'Post-deploy probe: the dev branch carries the C16 receipt-identity handler, so the lab can schedule the node. It reads dev, which holds the handler only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion (AC1 is bound by the node test).'
     source: manual

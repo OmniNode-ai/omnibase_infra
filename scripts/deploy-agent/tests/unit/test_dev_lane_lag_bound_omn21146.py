@@ -369,3 +369,49 @@ async def test_the_health_surface_serves_the_latest_drift(tmp_path: Path) -> Non
         response = await client.get("/dev-lane-drift")
         assert response.status == 200
         assert await response.json() == {"drift": drift}
+
+
+def _heartbeat_module() -> Any:
+    """The roll-events runtime module, loaded by path: the gate calls it on every paused re-check."""
+    import importlib.util
+
+    path = (
+        Path(__file__).resolve().parents[4]
+        / "src/omnibase_infra/nodes/node_dev_roll_events_effect/runtime_dev_roll_events.py"
+    )
+    spec = importlib.util.spec_from_file_location("roll_events_heartbeat", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestHeartbeatWhileCommandsWait:
+    """OMN-27442: a deferred command pauses the idle converge; the drift still counts."""
+
+    def test_a_head_behind_three_hours_with_a_held_head_reads_overdue(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        published: list[dict[str, Any]] = []
+        monkeypatch.setattr(
+            agent_mod,
+            "publish_dev_lane_drift",
+            lambda payload, config: published.append(payload) or True,
+        )
+        agent = _agent(tmp_path, monkeypatch, omnimarket_to_202=True)
+        agent._idle_probe_blocker = lambda at: None
+        agent._idle_read_running_image = lambda: "omnibase-infra-omninode-runtime"
+        agent._lane_flags = ModelLaneFlags(max_dev_lag_minutes=30)
+        agent._dev_lag_behind_since["omnimarket"] = MERGED
+        agent._idle_converge_now = lambda: MERGED + timedelta(minutes=1)
+        agent._maybe_idle_converge()  # the last idle tick before a command was held
+        assert agent._latest_dev_lane_drift()["omnimarket"]["overdue"] is False
+
+        later = MERGED + timedelta(hours=3)
+        agent._idle_converge_now = lambda: later
+        _heartbeat_module().heartbeat_dev_lane_drift(agent)
+
+        drift = agent._latest_dev_lane_drift()["omnimarket"]
+        assert drift["overdue"] is True
+        assert drift["lag_seconds"] == timedelta(hours=3).total_seconds()
+        assert drift["observed_at"].startswith(later.isoformat()[:19])

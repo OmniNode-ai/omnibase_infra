@@ -165,6 +165,11 @@ services:
       # Changing the recovery budget requires a measured replay and a code change.
       - --memory 4G
       - --default-log-level=warn
+    # OMN-27121: this broker had no container limit and the dev host paged its cold arena out (3.3 GB of it in swap at
+    # 2026-12-13T20:26Z, 2.2 GiB resident when measured). The limit is the 4G seastar arena above plus 2G for the process
+    # outside it, and swap is refused (memswap_limit == mem_limit): the shape of the dev lane's broker and the HA member.
+    mem_limit: ${CI_BUS_REDPANDA_MEM_LIMIT:-6g}
+    memswap_limit: ${CI_BUS_REDPANDA_MEM_LIMIT:-6g}
     ports:
       - "${CI_BUS_REDPANDA_EXTERNAL_PORT:-21092}:21092"
       # Admin API. `rpk security user` and `rpk cluster config` talk to this, and

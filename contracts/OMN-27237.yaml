@@ -1,31 +1,68 @@
 schema_version: 1.0.0
 ticket_id: OMN-27237
-title: Contract reconciliation keeps retrying after its bounded budget until every required contract attaches
-summary: >-
-  A runtime whose broker was down through boot and the five bounded reconciliation attempts stayed at /ready 503 for the life of the process. The kernel now schedules the reconciliation loop in persistent mode, which keeps retrying at a slow fixed interval after the budget is spent and folds each outcome into the readiness gate, so the runtime recovers when the broker returns.
-delivers: [AC2]
+title: Lab runtime tiers check, and contract reconciliation that keeps retrying until every required contract attaches
+summary: A CI step in the test-parallel job and a pre-commit hook run scripts/ci/check_lab_runtime_tiers.py, which refuses a lab stable pin record that does not validate, a merge trigger that maps a base branch to the dev lane, and a deploy agent that names a stability-follow-dev setting. The ledger link row naming this mechanism is appended after merge. A runtime whose broker was down through boot and the five bounded reconciliation attempts stayed at /ready 503 for the life of the process. The kernel now schedules the reconciliation loop in persistent mode, which keeps retrying at a slow fixed interval after the budget is spent and folds each outcome into the readiness gate, so the runtime recovers when the broker returns.
+delivers:
+  - AC1
+  - AC2
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
+  - id: req-omn27237-tier-check
+    statement: A merge can never rebuild a stable lab runtime without a required check failing.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: a resolved, wired mechanism enforces RULING 2026-12-10T18:24:08Z lane=orchestrator-31d9-swarm, linked to it by a CORRECTION row carrying mechanism=<repo path> -- falsifier: `python3 plugins/omni/skills/queue-status/scripts/ruling_mechanisms.py` no longer lists 2026-12-10T18:24:08Z as unmechanized'
   - id: req-omn27237-persistent-reconciliation
     statement: Contract reconciliation does not stop at its bounded budget when the kernel schedules it, and a late attach reaches the readiness gate.
     acceptance:
       - id: AC2
-        statement: "AC2: a unit test drops the broker for boot and every bounded retry, then restores it, and the persistent loop attaches the contract and reports it to the readiness hook -- falsifier: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_failed_attach_reconciliation_omn18110.py -k TestBrokerDropRecoversReadiness -q --no-cov"
+        statement: 'AC2: a unit test drops the broker for boot and every bounded retry, then restores it, and the persistent loop attaches the contract and reports it to the readiness hook -- falsifier: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_failed_attach_reconciliation_omn18110.py -k TestBrokerDropRecoversReadiness -q --no-cov'
 evidence_requirements:
+  - kind: tests
+    description: The tier check passes the real tree and refuses a tag in the pin, a dev-lane merge mapping and a follow setting in the agent unit.
+    command: uv run --frozen pytest tests/ci/test_check_lab_runtime_tiers_omn27237.py -q --no-cov
   - kind: tests
     description: The broker-drop recovery cases.
     command: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_failed_attach_reconciliation_omn18110.py -q --no-cov
 emergency_bypass:
   enabled: false
-  justification: ""
-  follow_up_ticket_id: ""
+  justification: ''
+  follow_up_ticket_id: ''
 dod_evidence:
+  - id: dod-omn27237-tier-check
+    description: The tier check passes the real tree and each negative control (tag in pin, dev-lane merge mapping, follow setting in the agent unit) is refused.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_check_lab_runtime_tiers_omn27237.py -q --no-cov
+        cwd: .
+  - id: dod-omn27237-tier-check-process
+    description: The tier check run as a process exits 0 on the real tree and 1 on a tree without the pin record.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_lab_runtime_tiers_cli_omn27237.py -q --no-cov
+        cwd: .
+  - id: dod-omn27237-recorded-pin
+    description: The recorded dev lane pin record passes the tier check's pin rule and the same record with a tag is refused.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_lab_runtime_tiers_recorded_pin_omn27237.py -q --no-cov
+        cwd: .
   - id: dod-omn27237-persistent-reconciliation
     description: The persistent loop attaches after the broker returns, the default loop still stops at its budget, and the kernel passes the persistent flag.
     source: manual
-    binds_ac: [AC2]
+    binds_ac:
+      - AC2
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_failed_attach_reconciliation_omn18110.py -q --no-cov
@@ -33,7 +70,8 @@ dod_evidence:
   - id: dod-omn27237-deploy-runtime-has-persistent-loop
     description: The deployed runtime's reconciliation loop accepts the persistent flag.
     source: manual
-    binds_ac: [AC2]
+    binds_ac:
+      - AC2
     checks:
       - check_type: command
         check_value: docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'import inspect; from omnibase_infra.runtime.auto_wiring.handler_wiring import run_not_ready_reconciliation_loop as f; assert "persist_until_attached" in inspect.signature(f).parameters'

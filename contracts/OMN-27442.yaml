@@ -70,3 +70,27 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_recreate_unhealthy_image_omn27442.py -q --no-cov
         cwd: .
+  - id: dod-omn27442-refused-image-is-terminal
+    description: A command the recreate window refuses with image_unhealthy is rejected with a terminal reason, its offset committed and its partition not paused, and the next command runs.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_load_gate_omn19507.py scripts/deploy-agent/tests/unit/test_every_rejection_reason_publishes_omn17079.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn27442-unhealthy-mark-clears
+    description: A revision is recorded unhealthy only after two unhealthy readings a boot window apart, a healthy reading removes it, and the gate answers REFUSE only for image_unhealthy.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_recreate_unhealthy_image_omn27442.py tests/integration/test_recreate_unhealthy_image_omn27442.py -q --no-cov
+        cwd: .
+  - id: dod-omn27442-drift-heartbeat
+    description: A dev head behind three hours with a held head reads overdue true on the agent heartbeat.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_lane_lag_bound_omn21146.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
