@@ -1,0 +1,43 @@
+{
+  "_provenance": {
+    "captured_utc": "2026-12-14T13:08:42.681561+00:00",
+    "source": "GET /health on the deploy agent listening at 127.0.0.1:61098 on lab host h202 (read-only), the surface read_deploy_agent reads"
+  },
+  "health": {
+    "accept_backlog": {
+      "bound_seconds": 30.0,
+      "evidence": "the accept queue for port 61098 is empty: every completed connection has been accepted",
+      "observed_at": "2026-12-14T13:08:42.583840+00:00",
+      "queue_depth": 0,
+      "status": "healthy",
+      "undrained_seconds": 0.0
+    },
+    "active_job": null,
+    "hmac_key_check": "9b0c12edb01c7b61",
+    "last_result": {
+      "applied_revision": "",
+      "completed_at": "2026-12-11T07:50:49.535746+00:00",
+      "correlation_id": "b03ffde3-3228-41c8-9aae-cccd6fa32882",
+      "phase_results": {
+        "compose_gen": "skipped",
+        "core": "skipped",
+        "git": "skipped",
+        "preflight": "success",
+        "publish": "success",
+        "runtime": "skipped",
+        "seed": "skipped",
+        "verification": "skipped"
+      },
+      "proof": null,
+      "runtime_lane": "dev",
+      "settling": false,
+      "settling_stage": null,
+      "status": "failed"
+    },
+    "loaded_code_sha": "c46e7078f404d55dbdd40085c4a1173fcdb363a6",
+    "pending_publish_count": 0,
+    "state": "idle",
+    "uptime_seconds": 2839,
+    "version": "0.1.0"
+  }
+}
