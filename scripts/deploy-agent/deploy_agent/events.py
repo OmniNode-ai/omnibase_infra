@@ -1054,6 +1054,11 @@ class EnumRejectionReason(StrEnum):
     #: The instance's ``flags.freeze`` is in force and the command is not a
     #: promotion (``deploy_agent.lane_flags``).
     FROZEN = "frozen"
+    #: OMN-27442. A dev member command (``member`` set) for a host other than this
+    #: agent's own. A member runs on its own host, so this agent can never serve it;
+    #: refused before the load gate so it does not spend the recreate window and
+    #: hold every command behind it for an hour.
+    FOREIGN_MEMBER = "foreign_member"
 
 
 class ModelRejectionNotice(_StrictFrozenModel):
@@ -1080,8 +1085,7 @@ class ModelRejectionNotice(_StrictFrozenModel):
     with a fabricated correlation id is worse than no rejection: it is a durable,
     queryable record pointing at a command that never existed, indistinguishable to a
     reader from a real one. The quarantine record already written on those paths is the
-    durable evidence instead.
-    """
+    durable evidence instead."""
 
     reason: EnumRejectionReason
     #: The refused command's correlation id, or ``None`` when the record was refused
