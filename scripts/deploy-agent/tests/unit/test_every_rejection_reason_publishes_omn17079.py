@@ -146,6 +146,8 @@ def _notice(
         EnumRejectionReason.FROZEN,
         # OMN-27442: a member command for another host routes the same way.
         EnumRejectionReason.FOREIGN_MEMBER,
+        # OMN-27442: a build the runtime already came up unhealthy on is a terminal refusal.
+        EnumRejectionReason.IMAGE_UNHEALTHY,
     ],
 )
 def test_a_fully_identified_rejection_publishes_for_every_reason(
@@ -327,6 +329,7 @@ def test_every_reason_the_consumer_resolves_reaches_the_hook() -> None:
         "NOT_A_MERGED_REF",
         "FROZEN",
         "FOREIGN_MEMBER",
+        "IMAGE_UNHEALTHY",
     }
     assert routed == expected, (
         f"_process_message routes {sorted(routed)} through the rejection hook; "

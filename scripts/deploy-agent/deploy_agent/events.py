@@ -290,9 +290,7 @@ DEV_LANE_ONLY_RUNTIME_SERVICES: tuple[str, ...] = (
 # OMN-21481 adds ``cost-estimator-web`` for the same reason: its image is built
 # out of the web front end's repository on the lab host and carries that
 # repository's revision (docker/docker-compose.dev-lane.yml spells the build).
-DEV_LANE_ONLY_TAG_REFERENCED_SERVICES: frozenset[str] = frozenset(
-    {"cost-estimator-web"}
-)
+DEV_LANE_ONLY_TAG_REFERENCED_SERVICES = frozenset({"cost-estimator-web"})
 
 # The subset ``docker compose build`` can be handed. Derived, never a second
 # hand-written list.
@@ -1059,6 +1057,9 @@ class EnumRejectionReason(StrEnum):
     #: refused before the load gate so it does not spend the recreate window and
     #: hold every command behind it for an hour.
     FOREIGN_MEMBER = "foreign_member"
+    #: OMN-27442. The dev recreate window refused the command's target build because the
+    #: runtime already came up unhealthy on it; time does not clear that, so it is terminal.
+    IMAGE_UNHEALTHY = "image_unhealthy"
 
 
 class ModelRejectionNotice(_StrictFrozenModel):
