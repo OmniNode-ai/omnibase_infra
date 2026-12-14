@@ -203,6 +203,13 @@
 # `onex.evt.omnimarket.host-job-claim-run-completed.v1` (its contract's topic) through the declared bus publisher
 # as the host's issued principal, so the principal produces it; nothing here reads it. Without the grant the broker
 # refuses the publish (TopicAuthorizationFailedError) and the tick exits 3 with emitted=false.
+# LANE WORK FROM A WORKER LANE (OMN-27556): a worker lane starts `node_lane_work_orchestrator` with
+# `onex run-node` and sends each outcome as one event. The principal produces the node's ingress
+# `onex.cmd.omnimarket.lane-work-event.v1` and reads the three topics its contract's `topic_roles`
+# publish, step-completed, transition and terminal, under the per-call run-node group the prefix
+# `local.omnibase_core.cli_run_node.consume.v1.` below already grants. The principal gets no write on
+# the three result topics, so it cannot answer for the node. Without these rows the broker refuses
+# topic metadata with TOPIC_AUTHORIZATION_FAILED.
 # Machine-only writes live in machine-principal-bindings.yaml (OMN-21622).
 principal: "{principal}"
 bindings:
@@ -316,6 +323,10 @@ bindings:
   - {broker: dev, physical_topic: onex.evt.omnimarket.pr-landing-tick-compared.v1, direction: produce}
   - {broker: dev, physical_topic: onex.evt.omnimarket.pr-landing-tick-compare-failed.v1, direction: produce}
   - {broker: dev, physical_topic: onex.evt.omnimarket.host-job-claim-run-completed.v1, direction: produce}
+  - {broker: dev, physical_topic: onex.cmd.omnimarket.lane-work-event.v1, direction: produce}
+  - {broker: dev, physical_topic: onex.evt.omnimarket.lane-work-step-completed.v1, direction: consume, consumer_group: local.omnibase_core.cli_run_node.consume.v1.call}
+  - {broker: dev, physical_topic: onex.evt.omnimarket.lane-work-transition.v1, direction: consume, consumer_group: local.omnibase_core.cli_run_node.consume.v1.call}
+  - {broker: dev, physical_topic: onex.evt.omnimarket.lane-work-terminal.v1, direction: consume, consumer_group: local.omnibase_core.cli_run_node.consume.v1.call}
 group_prefixes:
   - {broker: dev, prefix: local.omnibase_core.runtime_local_}
   - {broker: dev, prefix: local.omnimarket.work_ledger_append_client.consume.v1.}

@@ -1,0 +1,61 @@
+schema_version: 1.0.0
+ticket_id: OMN-27556
+title: A developer login that starts the lane work node from a worker lane is granted its lane-work topics, and a bus-unreachable boot is not counted toward the entrypoint restart bound
+summary: >-
+  The developer principal wire bindings declare the lane work orchestrator's ingress topic as a produce binding and its step-completed, transition and terminal topics as consume bindings under the run-node group prefix the file already grants; the derived grants file is regenerated from the derivation node. A test fails when a contract declaring the worker-lane topic roles has a topic with no binding. The entrypoint bounded restart no longer counts a boot that died on an unreachable bus; it waits with backoff until the bus answers. The grants take effect on the dev broker when the issuer applies the derived file; that step is the issuer's and is not claimed here.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+  - AC2
+  - AC3
+requirements:
+  - id: req-omn27556-lane-work-grants
+    statement: A developer principal's declared grants let a worker lane write the lane work ingress topic and read its three result topics, and a missing binding fails a test.
+    acceptance:
+      - id: AC1
+        statement: "AC1: developer-principal-bindings.yaml and the derived grants hold the worker-lane bindings (produce lane-work-event; consume step-completed, transition and terminal; the groups the node reads under), regenerated with the command the grants test prints -- falsifier: uv run pytest tests -q -k test_developer_principal_grants_omn19975"
+      - id: AC2
+        statement: "AC2: a test fails when a node contract declares a worker-lane producer with no developer binding covering its topics -- falsifier: uv run pytest tests -q -k worker_lane_binding_covered"
+  - id: req-omn27556-bus-unreachable-boot
+    statement: A boot that died because the bus was unreachable waits with backoff and does not count toward the restart bound.
+    acceptance:
+      - id: AC3
+        statement: "AC3: a bus-unreachable boot waits with backoff and does not count toward the bound of 5, or the parked state re-arms when the bus answers -- falsifier: uv run pytest tests -q -k entrypoint_preflight_bus_unreachable"
+evidence_requirements:
+  - kind: tests
+    description: The grants, worker-lane coverage and bus-unreachable boot tests.
+    command: uv run --frozen pytest tests/unit/nodes/node_broker_grant_derive_compute tests/unit/runtime/test_entrypoint_preflight_bus_unreachable_omn27556.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27556-ac1-bindings
+    description: The bindings declare the lane work ingress (WRITE, DESCRIBE) and the three result topics (READ, DESCRIBE); the committed derived grants are the derivation node's output.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_broker_grant_derive_compute/test_developer_principal_grants_omn19975.py -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27556-ac2-coverage
+    description: The coverage test fails when a worker-lane topic has no binding and passes on the shipped bindings.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_broker_grant_derive_compute/test_worker_lane_binding_covered_omn27556.py -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27556-ac3-bus-unreachable
+    description: A boot whose cause is an unreachable bus waits with backoff, writes nothing to the failure ledger and never parks; another cause still counts.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_entrypoint_preflight_bus_unreachable_omn27556.py tests/unit/runtime/test_entrypoint_boot_failure_omn18550.py -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
