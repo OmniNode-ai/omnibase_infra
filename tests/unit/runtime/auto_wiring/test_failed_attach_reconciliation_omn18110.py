@@ -460,6 +460,7 @@ class TestFailedAttachIsRetried:
             provisioner=AlwaysReadyProvisioner(),
             readiness_config=ModelTopicReadinessConfig(),
             max_attempts=max_attempts,
+            persist_until_attached=False,
             sleep=_sleep,
         )
 
@@ -512,6 +513,7 @@ class TestFailedAttachIsRetried:
                 provisioner=AlwaysReadyProvisioner(),
                 readiness_config=ModelTopicReadinessConfig(),
                 max_attempts=2,
+                persist_until_attached=False,
                 sleep=_sleep,
             )
 
@@ -600,3 +602,80 @@ class TestOneDefinitionOfUnattached:
             "service_kernel still filters the reconciliation input on "
             "NOT_READY alone — a FAILED attach would go unretried again"
         )
+
+
+class TestBrokerDropRecoversReadiness:
+    """OMN-27237: a broker down through the whole budget must still converge."""
+
+    @pytest.mark.asyncio
+    async def test_persistent_loop_keeps_retrying_past_exhaustion_until_attached(
+        self, tmp_path: Path
+    ) -> None:
+        """The broker is down for boot AND every bounded retry, then returns.
+
+        Without ``persist_until_attached`` the loop gives up after
+        ``max_attempts`` and the contract stays FAILED forever (the stuck
+        /ready 503). With it, the loop keeps going and folds the late
+        ATTACHED outcome into ``on_attempt`` — the hook that flips /ready.
+        """
+        max_attempts = 3
+        # boot + max_attempts bounded retries all fail (one subscribe call per
+        # attempt raises, failing the whole contract), then the broker is back.
+        manifest, engine, bus, attach_out = await _boot_with_timeout(
+            tmp_path, fail_first_n_calls=len(TOPICS) * (max_attempts + 1)
+        )
+        slept: list[float] = []
+
+        async def _sleep(seconds: float) -> None:
+            slept.append(seconds)
+
+        folded: list[tuple[ModelContractAttachResult, ...]] = []
+
+        results = await run_not_ready_reconciliation_loop(
+            manifest,
+            attach_out,
+            engine,
+            bus,
+            "test",
+            provisioner=AlwaysReadyProvisioner(),
+            readiness_config=ModelTopicReadinessConfig(),
+            max_attempts=max_attempts,
+            persistent_interval_seconds=7.0,
+            on_attempt=lambda _subscribed, rows: folded.append(rows),
+            sleep=_sleep,
+        )
+
+        by_name = {r.contract_name: r for r in results}
+        assert by_name[CONTRACT_NAME].status is EnumContractAttachStatus.ATTACHED
+        assert set(bus.attached_topics) == set(TOPICS)
+        assert len(folded) == max_attempts + 1
+        assert folded[-1][0].status is EnumContractAttachStatus.ATTACHED
+        assert slept[-1] == 7.0
+
+    @pytest.mark.asyncio
+    async def test_control_default_loop_still_gives_up_after_budget(
+        self, tmp_path: Path
+    ) -> None:
+        """Positive control: without the flag the same broker drop strands it."""
+        max_attempts = 3
+        manifest, engine, bus, attach_out = await _boot_with_timeout(
+            tmp_path, fail_first_n_calls=len(TOPICS) * (max_attempts + 1)
+        )
+
+        async def _sleep(seconds: float) -> None:
+            return None
+
+        results = await run_not_ready_reconciliation_loop(
+            manifest,
+            attach_out,
+            engine,
+            bus,
+            "test",
+            provisioner=AlwaysReadyProvisioner(),
+            readiness_config=ModelTopicReadinessConfig(),
+            max_attempts=max_attempts,
+            persist_until_attached=False,
+            sleep=_sleep,
+        )
+        by_name = {r.contract_name: r for r in results}
+        assert by_name[CONTRACT_NAME].status is EnumContractAttachStatus.FAILED
