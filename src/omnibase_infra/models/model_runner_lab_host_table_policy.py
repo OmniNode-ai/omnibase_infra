@@ -59,6 +59,10 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         "LLM_ENDPOINT_CIDR_ALLOWLIST",
         "UV_HTTP_TIMEOUT",
     )
+    #: The merge-queue pool's runner group name; read in a call of its own, only by a compose that names it.
+    group_setting_name: str = "MQ_RUNNER_GROUP"
+    #: The fleet's local LLM signing key; read in a call of its own, only by a compose that names it.
+    secret_setting_name: str = "LOCAL_LLM_SHARED_SECRET"
     store_reader_home_relative: str = ".omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
     store_folder: str = "/shared/env"
     store_timeout_seconds: int = Field(default=10, gt=0)
@@ -99,8 +103,25 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         """The store read and the key export a compose command of a pool that mounts the table starts with."""
         return self.store_read_fragment() + self.export_prefix()
 
-    def store_read_fragment(self) -> str:
-        """The remote shell fragment that exports :attr:`store_setting_names` from the settings store.
+    def pool_env_prefix(self, compose_text: str, *, signing_key: bool = True) -> str:
+        """Every store read and export the commands of the pool whose Compose file is ``compose_text`` start with.
+
+        The signing key and the merge-queue group are each read in a call of their own, and only when the file names
+        them (``signing_key=False`` leaves the key to a caller whose script must not name it); the shared settings and the table path follow when it mounts the table. Empty for a file that needs none.
+        """
+        prefix = ""
+        names = ((self.secret_setting_name,) if signing_key else ()) + (
+            self.group_setting_name,
+        )
+        for name in names:
+            if name in compose_text:
+                prefix += self.store_read_fragment((name,))
+        if self.env_key in compose_text:
+            prefix += self.compose_env_prefix()
+        return prefix
+
+    def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
+        """The remote shell fragment that exports ``names`` (default :attr:`store_setting_names`) from the settings store.
 
         A call of its own, apart from the signing-key read of ``deploy-runners.sh``: the reader is all or nothing, so a
         setting the store does not hold yet never blanks the secret. A value the environment already sets is kept, and
@@ -108,10 +129,10 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         """
         reader = f'"$HOME"/{self.store_reader_home_relative}'
         bootstrap = f'"$HOME"/{self.bootstrap_home_relative}'
-        names = " ".join(self.store_setting_names)
+        joined = " ".join(self.store_setting_names if names is None else names)
         return (
             f'r={reader}; if [ -f "$r" ]; then eval "$(python3 "$r" --folder {self.store_folder} '
-            f'--timeout-seconds {self.store_timeout_seconds} --only-unset {bootstrap} {names})"; fi; '
+            f'--timeout-seconds {self.store_timeout_seconds} --only-unset {bootstrap} {joined})"; fi; '
         )
 
     def copy_script(self, projection: str) -> str:

@@ -3,7 +3,7 @@ ticket_id: OMN-20266
 title: Dev broker alarms and canonical clone metadata reconciliation
 summary: >-
   Preserve the previously landed broker alarm evidence under this ticket ID and add the canonical clone origin/HEAD repair needed by host clone parity. AC4 and AC5 below are repository-local requirements for the clone repair and the runner-memory declaration; they do not claim completion of the live ticket's pool probe, placement admission or queue-status acceptance criteria.
-delivers: [AC6]
+delivers: [AC6, AC7]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -32,6 +32,11 @@ requirements:
     acceptance:
       - id: AC6
         statement: The real rsync_artifacts() passes no --relative or /./ marker and targets the host directory and the reader's repository path explicitly.
+  - id: req-omn20266-mq-group-from-store
+    statement: The merge-queue pools' runner group name and the fleet signing key reach every compose command of the deploy path from the settings store, never from a host file.
+    acceptance:
+      - id: AC7
+        statement: The deploy script's remote prefix reads MQ_RUNNER_GROUP in a call of its own, and the deploy effect's and the roll's compose commands start with the reads their Compose file names.
 evidence_requirements:
   - kind: tests
     description: The deployed shell function runs with controlled inspect and clock inputs on Linux without contacting Docker or Slack.
@@ -124,4 +129,13 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/scripts/test_deploy_runners_sync_paths.py -q -k explicit_destinations
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn20266-mq-group-from-store
+    description: Runs the policy, script-seam and deploy-preflight tests; the preflight of a merge-queue compose carries the key and group reads ahead of docker compose, and the script text equals the policy's fragment. It fails on the merge base, which reads neither.
+    source: manual
+    binds_ac:
+      - AC7
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py -q -k omn20266
         cwd: ${OMNI_HOME}/omnibase_infra
