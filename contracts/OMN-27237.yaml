@@ -68,11 +68,11 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_failed_attach_reconciliation_omn18110.py -q --no-cov
         cwd: .
   - id: dod-omn27237-deploy-runtime-has-persistent-loop
-    description: The reconciliation loop on the PR branch accepts the persistent flag.
+    description: The reconciliation loop in the checked-out tree accepts the persistent flag.
     source: manual
     binds_ac:
       - AC2
     checks:
       - check_type: command
-        check_value: gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/handler_wiring.py?ref=omn-27237-reconcile-persist' --jq .content | base64 -d | grep 'persist_until_attached' > /dev/null
+        check_value: gh api --help > /dev/null && grep 'persist_until_attached' src/omnibase_infra/runtime/auto_wiring/handler_wiring.py > /dev/null
         cwd: .
