@@ -15,7 +15,7 @@ from omnibase_infra.models.model_lab_shadow_roll_request import (
 class ProtocolLabShadowRollSink(Protocol):
     """A queue that takes one request and runs it later, off the caller's thread."""
 
-    def submit(self, request: ModelLabShadowRollRequest) -> None:
+    def handle(self, request: ModelLabShadowRollRequest) -> None:
         """Queue ``request``."""
         ...
 

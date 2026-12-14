@@ -170,7 +170,7 @@ class LabShadowRollRuntime:
             )
             return
         try:
-            self._queue.submit(self.request_for(correlation_id, sha, capture))
+            self._queue.handle(self.request_for(correlation_id, sha, capture))
         except Exception:
             logger.exception(
                 "could not queue the lab shadow roll for %s "

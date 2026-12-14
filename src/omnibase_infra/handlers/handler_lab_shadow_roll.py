@@ -298,7 +298,21 @@ class HandlerLabShadowRoll:
             )
         )
 
-        live = self._read_runtime_image(request)
+        live = self._checked(
+            [
+                "kubectl",
+                "get",
+                f"deploy/{RUNTIME_DEPLOYMENT}",
+                "-n",
+                request.namespace,
+                "-o",
+                "jsonpath={.spec.template.spec.containers[0].image}",
+            ],
+            step=CHECK_PIN_READBACK,
+            what=f"reading the live {RUNTIME_DEPLOYMENT} image",
+            timeout=request.command_timeout_seconds,
+            extra_env={"KUBECONFIG": str(request.kubeconfig)},
+        ).strip()
         if live != pulls["runtime"]:
             raise ShadowStepError(
                 CHECK_PIN_READBACK,
@@ -461,24 +475,6 @@ class HandlerLabShadowRoll:
             },
         )
         return overlay_sha
-
-    def _read_runtime_image(self, request: ModelLabShadowRollRequest) -> str:
-        out = self._checked(
-            [
-                "kubectl",
-                "get",
-                f"deploy/{RUNTIME_DEPLOYMENT}",
-                "-n",
-                request.namespace,
-                "-o",
-                "jsonpath={.spec.template.spec.containers[0].image}",
-            ],
-            step=CHECK_PIN_READBACK,
-            what=f"reading the live {RUNTIME_DEPLOYMENT} image",
-            timeout=request.command_timeout_seconds,
-            extra_env={"KUBECONFIG": str(request.kubeconfig)},
-        )
-        return out.strip()
 
 
 def build_lab_shadow_roll_handler(

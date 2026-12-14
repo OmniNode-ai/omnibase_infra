@@ -48,7 +48,7 @@ class HandlerLabShadowRollQueue:
     def __post_init__(self) -> None:
         self._idle.set()
 
-    def submit(self, request: ModelLabShadowRollRequest) -> None:
+    def handle(self, request: ModelLabShadowRollRequest) -> None:
         """Queue ``request``, replacing any request that has not started."""
         with self._lock:
             if self._pending is not None:
