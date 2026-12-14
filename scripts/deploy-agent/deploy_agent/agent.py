@@ -652,6 +652,16 @@ class DeployAgent:
         self._settle_pool = _new_settle_pool()
         self._settle_future: Future[None] | None = None
         self._settle_guard = threading.Lock()
+        # OMN-27565. The lab Kubernetes shadow roll: its own queue and thread, so a
+        # roll that takes most of an hour holds neither the job thread nor the
+        # settle worker that publishes the next job's terminal event.
+        self._shadow = load_dev_boot_guard(
+            "nodes.node_lab_shadow_roll_effect.runtime_lab_shadow_roll"
+        ).LabShadowRollRuntime(
+            self._lab_overlay_applier,
+            state_dir=STATE_DIR,
+            repo_root=Path(__file__).resolve().parents[3],
+        )
         # OMN-18636 AC4. Started once the socket is bound (see ``run``), stopped
         # in the same ``finally`` that tears the site down. It holds no handle on
         # the pool above and cannot curtail anything: it samples the listen
@@ -979,6 +989,7 @@ class DeployAgent:
             # the lab lane a record. Waited on like the job pool below, and
             # first, because nothing on the job pool waits for it.
             self._settle_pool.shutdown(wait=True)
+            self._shadow.shutdown()
             # Last, and waiting. The loop above only exits once its own awaited
             # offload has returned, so nothing of this agent's own work is in
             # flight here; the wait is for the publish-retry task, whose
@@ -2284,16 +2295,15 @@ class DeployAgent:
         capture: ModelLabOverlayCapture,
         facts: _TerminalFacts,
     ) -> None:
-        """The passing dev job's tail, on the settle worker (OMN-19501).
-
-        Overlay apply under its own surface lock, then the onex-api pin under a
-        RE-ACQUIRED dev lane lock, then the terminal publish. Every argument is
-        this job's own: nothing here reads a field the next job resets.
-
-        Swallows, because the publish at the bottom is the one step that must
-        always run: a job whose verdict is durable but never published has no
-        ``result_publish_pending`` either, so nothing would ever replay it.
-        """
+        # The passing dev job's tail, on the settle worker (OMN-19501).
+        #
+        # Overlay apply under its own surface lock, then the onex-api pin under a
+        # RE-ACQUIRED dev lane lock, then the terminal publish. Every argument is
+        # this job's own: nothing here reads a field the next job resets.
+        #
+        # Swallows, because the publish at the bottom is the one step that must
+        # always run: a job whose verdict is durable but never published has no
+        # ``result_publish_pending`` either, so nothing would ever replay it.
         cid = cmd.correlation_id
         delivery: ModelOnexApiDelivery | None = None
         try:
@@ -2311,6 +2321,9 @@ class DeployAgent:
                 cid,
             )
         self._publish_terminal(cid, facts=facts, onex_api_delivery=delivery)
+        # OMN-27565. After the terminal publish: the Docker roll's verdict is already
+        # on the bus, so nothing the shadow roll does can fail or delay it.
+        self._shadow.submit(cmd, sha, capture)
 
     def _publish_terminal(
         self,
@@ -2372,12 +2385,11 @@ class DeployAgent:
     def _capture_lab_overlay_inputs(
         self, *, sha: str, stamp: str
     ) -> ModelLabOverlayCapture:
-        """The overlay's compose-lane inputs, taken under the lane lock (OMN-19501).
-
-        The applier's capture never raises by contract. If it does anyway, the
-        failure is carried as a capture that pins nothing, so the record fails
-        ``images_pinned`` by name rather than the apply reading the lane late.
-        """
+        # The overlay's compose-lane inputs, taken under the lane lock (OMN-19501).
+        #
+        # The applier's capture never raises by contract. If it does anyway, the
+        # failure is carried as a capture that pins nothing, so the record fails
+        # ``images_pinned`` by name rather than the apply reading the lane late.
         try:
             return self._lab_overlay_applier().capture_compose_inputs(
                 sha=sha, stamp=stamp
