@@ -21,11 +21,10 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
 from urllib.parse import urlsplit
 
 
-def read_deploy_agent(url: str, timeout: float) -> dict[str, Any] | None:
+def read_deploy_agent(url: str, timeout: float) -> dict[str, object] | None:
     """``GET <url>/health`` as ``{"health": <object>}``; None on any failure."""
     parsed = urlsplit(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -55,17 +54,17 @@ class RetryPolicy:
     lane: str
     wait_seconds: float
     poll_seconds: float = 15.0
-    read_agent: Callable[[str, float], dict[str, Any] | None] = read_deploy_agent
+    read_agent: Callable[[str, float], dict[str, object] | None] = read_deploy_agent
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     sleep: Callable[[float], None] = time.sleep
 
 
-def _health(snapshot: Mapping[str, Any] | None) -> Mapping[str, Any]:
+def _health(snapshot: Mapping[str, object] | None) -> Mapping[str, object]:
     health = snapshot.get("health") if snapshot else None
     return health if isinstance(health, dict) else {}
 
 
-def _this_lanes(job: Any, lane: str) -> Mapping[str, Any]:
+def _this_lanes(job: object, lane: str) -> Mapping[str, object]:
     """The job when it is this lane's (or names no lane); a job of another lane is ignored."""
     if not isinstance(job, dict):
         return {}
@@ -73,7 +72,7 @@ def _this_lanes(job: Any, lane: str) -> Mapping[str, Any]:
     return {} if runtime_lane and lane and runtime_lane != lane else job
 
 
-def busy_reason(snapshot: Mapping[str, Any] | None, lane: str) -> str | None:
+def busy_reason(snapshot: Mapping[str, object] | None, lane: str) -> str | None:
     """Why the agent is mid-deploy for ``lane`` now, or None (the resolver's own test)."""
     health = _health(snapshot)
     last = health.get("last_result")
@@ -90,7 +89,7 @@ def busy_reason(snapshot: Mapping[str, Any] | None, lane: str) -> str | None:
 
 
 def finished_reason(
-    snapshot: Mapping[str, Any] | None, lane: str, submitted_at: datetime
+    snapshot: Mapping[str, object] | None, lane: str, submitted_at: datetime
 ) -> str | None:
     """A deploy of ``lane`` that finished at or after the submission, or None."""
     last = _this_lanes(_health(snapshot).get("last_result"), lane)

@@ -11,7 +11,6 @@ from __future__ import annotations
 import importlib
 import json
 import time
-from typing import Any
 
 
 def _kafka_error() -> type[Exception]:
@@ -31,7 +30,7 @@ async def scan_terminal(
     fetch_window_seconds: float,
     wait_seconds: float,
     max_records: int,
-) -> tuple[dict[str, Any] | None, str | None]:
+) -> tuple[dict[str, object] | None, str | None]:
     """Read ``topic`` for ``correlation_id`` and return ``(payload, error)``.
 
     ``(payload, None)`` is the terminal, ``(None, None)`` an absent one and
