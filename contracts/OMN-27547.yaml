@@ -55,6 +55,6 @@ dod_evidence:
     source: manual
     binds_ac: [AC2, AC3]
     checks:
-      - check_type: command_succeeds
+      - check_type: command
         check_value: docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'import omnibase_infra.handlers.handler_tenant_visible_runs, omnibase_infra.handlers.handler_tenant_copy_back'
         cwd: .
