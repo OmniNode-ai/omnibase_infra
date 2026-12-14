@@ -15,7 +15,10 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 
 
 class ReleasePrInputError(Exception):
@@ -312,6 +315,20 @@ class ReleasePrDecideRequest:
 
 class HandlerReleasePrDecide:
     """Decide the release PR action and the older release PRs it supersedes."""
+
+    @property
+    def handler_type(self) -> EnumHandlerType:
+        # Imported on demand: release_train.py loads this module by path on a
+        # bare python3, where omnibase_infra is not importable.
+        from omnibase_infra.enums import EnumHandlerType
+
+        return EnumHandlerType.INFRA_HANDLER
+
+    @property
+    def handler_category(self) -> EnumHandlerTypeCategory:
+        from omnibase_infra.enums import EnumHandlerTypeCategory
+
+        return EnumHandlerTypeCategory.COMPUTE
 
     def handle(self, request: ReleasePrDecideRequest) -> ReleasePrPlan:
         return decide_release_pr(
