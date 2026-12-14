@@ -49,8 +49,11 @@ if tool == "uv":
 state_path = Path(os.environ["TMP_HOST_STATE"])
 state = json.loads(state_path.read_text())
 # OMN-26098: the lab host table copy is not a TMPDIR bind; its sudo calls stay out of the bind counts.
+# OMN-19311: neither is the store identity copy the runners mount at ~/.omnibase/.env.
+COPY_PATHS = ("lab-host-table", "store-bootstrap")
 lab_table_call = (
-    tool == "sudo" and (args[1] in ("sh", "chown", "chmod") or "lab-host-table" in args[-1])
+    tool == "sudo"
+    and (args[1] in ("sh", "chown", "chmod") or any(p in args[-1] for p in COPY_PATHS))
 ) or (tool == "ssh" and "lab-host-table" in args[-1])
 if not lab_table_call:
     with open(os.environ["TMP_HOST_CALLS"], "a") as log:
@@ -76,10 +79,10 @@ elif tool == "sudo":
         sys.exit(0)
     if args[1] == "chmod":
         sys.exit(subprocess.run(["chmod", *args[2:]], check=False).returncode)
-    if state.get("install_error") and "lab-host-table" not in args[-1]:
+    if state.get("install_error") and not any(p in args[-1] for p in COPY_PATHS):
         sys.exit(19)
     assert args[1] == "install", args
-    if "lab-host-table" in args[-1]:
+    if any(p in args[-1] for p in COPY_PATHS):
         kept, skip = [], False
         for arg in args[2:]:
             if skip:

@@ -125,6 +125,9 @@ ALLOWED_BIND_TARGETS = {
     f"{RUNNER_HOME}/.onex-disk-admission-pause",
     f"{RUNNER_HOME}/.lab-credentials",
     "/etc/onex/lab_run_hosts.yaml",
+    # OMN-19311: the settings store reader and the runner-readable store identity copy, both read-only.
+    f"{RUNNER_HOME}/.omnibase/.env",
+    f"{RUNNER_HOME}/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py",
     "/usr/share/zoneinfo",
     f"{RUNNER_HOME}/.runner-creds",
     UV_CACHE_TARGET,
