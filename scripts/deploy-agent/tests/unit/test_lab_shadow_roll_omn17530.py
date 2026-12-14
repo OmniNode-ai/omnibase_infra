@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 from deploy_agent import agent as agent_mod
 from deploy_agent.executor import load_dev_boot_guard
 from deploy_agent.lab_overlay import (
@@ -60,12 +61,16 @@ ModelLabShadowRollRequest = importlib.import_module(
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+_CONTRACT = "src/omnibase_infra/nodes/node_lab_shadow_roll_effect/contract.yaml"
 SHA = "c" * 40
 OVERLAY_SHA = "d" * 40
 STAMP = "20261214T190000Z"
 TAG = f"{STAMP}-{SHA[:8]}"
-PUSH = "127.0.0.1:30500"
-PULL = "pull.registry:5000"
+_SETTINGS = yaml.safe_load((REPO_ROOT / _CONTRACT).read_text(encoding="utf-8"))[
+    "settings"
+]
+PUSH = _SETTINGS["push_registry"]
+PULL = _SETTINGS["pull_registry"]
 RUNTIME_PIN = f"{PULL}/team/omninode-runtime:{TAG}"
 API_TAG = "20261214T1345Z-06b13144"
 CLOUD_TAG = "20261214T1345Z-06b13144"
@@ -417,7 +422,11 @@ class TestFailureIsRecordedLoudlyAndContained:
             (
                 "registry has no usable tag",
                 CHECK_COMPANION_IMAGES,
-                {"answers": {"omnicloud-core/tags/list": '{"tags":["latest"]}'}},
+                {
+                    "answers": {
+                        "/v2/team/omnicloud-core/tags/list": '{"tags":["latest"]}'
+                    }
+                },
             ),
             (
                 "apply exits non-zero",
@@ -699,11 +708,10 @@ class TestAgentWiring:
     def test_the_agent_owns_one_runtime_over_its_own_applier_and_state_dir(
         self,
     ) -> None:
-        source = Path(agent_mod.__file__).read_text(encoding="utf-8")
-        assert (
-            "LabShadowRollRuntime(self._lab_overlay_applier, state_dir=STATE_DIR)"
-            in (" ".join(source.split()))
-        )
+        source = " ".join(Path(agent_mod.__file__).read_text(encoding="utf-8").split())
+        assert "LabShadowRollRuntime( self._lab_overlay_applier," in source
+        assert "state_dir=STATE_DIR," in source
+        assert "repo_root=Path(__file__).resolve().parents[3]," in source
         assert "self._shadow.shutdown()" in source
 
 

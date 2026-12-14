@@ -371,7 +371,7 @@ class HandlerLabShadowRoll:
         out = self._checked(
             ["curl", "-fsS", "--max-time", "20", url],
             step=CHECK_COMPANION_IMAGES,
-            what=f"reading the tags of {repository} at {url}",
+            what=f"omnibase_infra {request.sha}: reading the tags of {repository} at {url}",
             timeout=request.command_timeout_seconds,
         )
         try:
@@ -379,14 +379,16 @@ class HandlerLabShadowRoll:
         except (ValueError, AttributeError) as exc:
             raise ShadowStepError(
                 CHECK_COMPANION_IMAGES,
-                f"the tag list of {repository} is not JSON: {_truncate(out)}",
+                f"omnibase_infra {request.sha}: the tag list of {repository} is not "
+                f"JSON: {_truncate(out)}",
             ) from exc
         newest = newest_stamped_tag(tags)
         if newest is None:
             raise ShadowStepError(
                 CHECK_COMPANION_IMAGES,
-                f"{repository} has no <stamp>-<sha8> tag in the registry "
-                f"(tags: {tags}); a companion image is never guessed.",
+                f"omnibase_infra {request.sha}: {repository} has no <stamp>-<sha8> "
+                f"tag in the registry (tags: {tags}); a companion image is never "
+                "guessed.",
             )
         return newest
 
