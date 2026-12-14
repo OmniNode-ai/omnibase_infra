@@ -92,13 +92,14 @@ def test_hostnames_sort_after_every_container_id_and_are_distinct() -> None:
             assert hostname > first + "f" * 11, (hostname, first)
 
 
-def test_every_row_names_the_three_store_keys() -> None:
+def test_every_row_names_the_store_keys() -> None:
     for member in _members():
         keys = member["store_keys"]
         assert set(keys) == {
             "DEV_KAFKA_SASL_USERNAME",
             "DEV_KAFKA_SASL_PASSWORD",
             "OMNINODE_INTERNAL_DB_URL",
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
         }, member["host"]
 
 

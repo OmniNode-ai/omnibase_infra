@@ -80,6 +80,9 @@ services:
       ONEX_RUNTIME_LANE_HEALTH_SPEAKER: "false"
       ONEX_RUNTIME_SCHEDULER_ENABLED: "false"
       OTEL_SERVICE_NAME: omninode-dev-delegation-member-${DEV_DELEGATION_MEMBER_HOST:?set DEV_DELEGATION_MEMBER_HOST from config/dev_member_hosts.yaml}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:?OTEL_EXPORTER_OTLP_ENDPOINT comes from the settings store (OMN-26662)}
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_RESOURCE_ATTRIBUTES: "openinference.project.name=onex-runtime"
       ONEX_PROVENANCE_HOST: ${DEV_DELEGATION_MEMBER_HOST:?set DEV_DELEGATION_MEMBER_HOST from config/dev_member_hosts.yaml}
       KAFKA_INSTANCE_ID: runtime-main
       ONEX_GROUP_ID: onex-runtime-dev-delegation-member-${DEV_DELEGATION_MEMBER_HOST:?set DEV_DELEGATION_MEMBER_HOST from config/dev_member_hosts.yaml}
@@ -115,6 +118,8 @@ services:
       - /run/onex-runtime:uid=1000,gid=1000,mode=0770
     cpus: 4
     mem_limit: 8g
+    networks:
+      - omnibase-infra-network
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8085/health"]
       interval: 30s
@@ -129,3 +134,8 @@ services:
 volumes:
   dev_delegation_member_data:
   dev_delegation_member_logs:
+networks:
+  # OMN-26662: Phoenix runs on this network (docker-compose.infra.yml); the member joins it to export spans.
+  omnibase-infra-network:
+    name: omnibase-infra-network
+    external: true

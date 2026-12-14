@@ -306,7 +306,12 @@ class TestTheWiring:
         document = yaml.safe_load(STALENESS_WORKFLOW.read_text(encoding="utf-8"))
         runs_on = document["jobs"]["dev-lane-staleness"]["runs-on"]
         # OMN-19894: beside the lane the overlay resolves, never a host label.
-        assert runs_on == "${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}"
+        # OMN-23246: the lab route is taken only by a private caller.
+        assert " ".join(str(runs_on).split()) == (
+            "${{ github.event.repository.private && ( "
+            "fromJSON(needs.resolve-lane.outputs.docker_runs_on) ) || "
+            "fromJSON('[\"ubuntu-latest\"]') }}"
+        )
 
     def test_the_hourly_workflow_invokes_the_real_guard(self) -> None:
         body = STALENESS_WORKFLOW.read_text(encoding="utf-8")
