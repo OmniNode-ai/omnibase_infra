@@ -375,16 +375,38 @@ jobs:
             --head "${branch}" --state open --json number,body \
             >"${RUNNER_TEMP}/open-release-prs.json"
           remote_sha=$(git ls-remote --heads origin "refs/heads/${branch}" | cut -f1)
+          # Every open release PR of the repo, whatever its version: the branch
+          # above is named with this run's version, so an older candidate's PR is
+          # on another branch and the --head list never shows it.
+          gh pr list --repo "OmniNode-ai/${TARGET_REPO}" \
+            --state open --limit 200 --json number,headRefName \
+            >"${RUNNER_TEMP}/all-open-prs.json"
           plan=$(python3 "${GITHUB_WORKSPACE}/_train/scripts/ci/release_train.py" release-pr \
             --candidate-sha "${CANDIDATE_SHA}" \
             --open-prs-file "${RUNNER_TEMP}/open-release-prs.json" \
-            --remote-branch-sha "${remote_sha}")
+            --remote-branch-sha "${remote_sha}" \
+            --version "${VERSION}" \
+            --release-prs-file "${RUNNER_TEMP}/all-open-prs.json")
           action=$(jq -r .action <<<"${plan}")
           reason=$(jq -r .reason <<<"${plan}")
           pr_number=$(jq -r '.pr_number // empty' <<<"${plan}")
+
+          # begin close_superseded
+          # Close every open release PR of a lower version, naming the new one.
+          close_superseded() {
+            local new_pr="$1" old
+            while read -r old; do
+              [ -n "${old}" ] || continue
+              gh pr close "${old}" --repo "OmniNode-ai/${TARGET_REPO}" \
+                --comment "superseded by ${new_pr}"
+            done < <(jq -r '.supersede[].number' <<<"${plan}")
+          }
+          # end close_superseded
+
           case "${action}" in
             noop)
               echo "${reason}"
+              close_superseded "#${pr_number}"
               exit 0
               ;;
             refuse)
@@ -537,11 +559,13 @@ jobs:
             gh pr edit "${pr_number}" \
               --repo "OmniNode-ai/${TARGET_REPO}" \
               --body "${body}"
+            new_pr="#${pr_number}"
           else
-            gh pr create \
+            new_pr=$(gh pr create \
               --repo "OmniNode-ai/${TARGET_REPO}" \
               --title "chore: release ${TARGET_REPO} ${VERSION} (${TICKET})" \
               --body "${body}" \
               --head "${branch}" \
-              --base "${BASE_BRANCH}"
+              --base "${BASE_BRANCH}")
           fi
+          close_superseded "${new_pr}"
