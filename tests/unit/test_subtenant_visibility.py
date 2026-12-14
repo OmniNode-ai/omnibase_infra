@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 
-from omnibase_infra.handlers.handler_tenant_visible_runs import (
+from omnibase_infra.handlers.tenant_tree_visibility.handler_tenant_visible_runs import (
     HandlerTenantVisibleRuns,
 )
 

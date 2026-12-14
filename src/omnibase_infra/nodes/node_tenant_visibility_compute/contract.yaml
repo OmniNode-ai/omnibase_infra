@@ -24,7 +24,7 @@ handler_routing:
     - operation: tenant_visibility.visible_runs
       handler:
         name: HandlerTenantVisibleRuns
-        module: omnibase_infra.handlers.handler_tenant_visible_runs
+        module: omnibase_infra.handlers.tenant_tree_visibility.handler_tenant_visible_runs
       event_model:
         name: ModelVisibleRunsRequest
         module: omnibase_infra.models.tenant_tree.model_visible_runs_request
@@ -32,7 +32,7 @@ handler_routing:
     - operation: tenant_visibility.copy_back
       handler:
         name: HandlerTenantCopyBack
-        module: omnibase_infra.handlers.handler_tenant_copy_back
+        module: omnibase_infra.handlers.tenant_tree_visibility.handler_tenant_copy_back
       event_model:
         name: ModelCopyBackRequest
         module: omnibase_infra.models.tenant_tree.model_copy_back_request

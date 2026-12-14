@@ -8,8 +8,10 @@ from uuid import UUID
 
 import pytest
 
-from omnibase_infra.handlers.handler_tenant_copy_back import HandlerTenantCopyBack
-from omnibase_infra.handlers.handler_tenant_visible_runs import (
+from omnibase_infra.handlers.tenant_tree_visibility.handler_tenant_copy_back import (
+    HandlerTenantCopyBack,
+)
+from omnibase_infra.handlers.tenant_tree_visibility.handler_tenant_visible_runs import (
     HandlerTenantVisibleRuns,
 )
 from omnibase_infra.models.tenant_tree.model_copy_back_request import (
