@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict
 
 
 class ModelCopyBackResult(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
-    copied_run_ids: tuple[str, ...] = ()
+    copied_run_ids: tuple[UUID, ...] = ()

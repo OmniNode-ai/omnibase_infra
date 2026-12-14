@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict
 
 
 class ModelTenantRun(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
-    run_id: str
-    subtenant_id: str
-    machine_id: str
+    run_id: UUID
+    subtenant_id: UUID
+    machine_id: UUID

@@ -58,3 +58,12 @@ dod_evidence:
       - check_type: command
         check_value: docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'import omnibase_infra.handlers.handler_tenant_visible_runs, omnibase_infra.handlers.handler_tenant_copy_back'
         cwd: .
+  - id: dod-omn27547-integration-proof
+    description: Visible runs feed copy-back, which copies nothing until the user opts in.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: [AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_tenant_tree_visibility_copy_back.py -q --no-cov
+        cwd: .

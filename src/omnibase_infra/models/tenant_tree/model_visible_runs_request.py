@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict
 
 from omnibase_infra.models.tenant_tree.model_tenant_run import ModelTenantRun
@@ -15,4 +17,4 @@ class ModelVisibleRunsRequest(BaseModel):
 
     tree: ModelTenantTree
     runs: tuple[ModelTenantRun, ...]
-    viewer_tenant_id: str
+    viewer_tenant_id: UUID

@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from omnibase_infra.models.tenant_tree.model_tenant_tree_node import (
@@ -26,7 +28,7 @@ class ModelTenantTree(BaseModel):
         roots = [n for n in self.nodes if n.kind == "tenant"]
         if len(roots) != 1:
             raise ValueError("tenant tree needs exactly one root tenant")
-        if roots[0].parent_tenant_id:
+        if roots[0].parent_tenant_id is not None:
             raise ValueError("the root tenant has no parent")
         for node in self.nodes:
             if node.kind == "subtenant" and node.parent_tenant_id != roots[0].tenant_id:
@@ -35,10 +37,10 @@ class ModelTenantTree(BaseModel):
                 )
         return self
 
-    def root_id(self) -> str:
+    def root_id(self) -> UUID:
         return next(n.tenant_id for n in self.nodes if n.kind == "tenant")
 
-    def is_subtenant(self, tenant_id: str) -> bool:
+    def is_subtenant(self, tenant_id: UUID) -> bool:
         return any(
             n.tenant_id == tenant_id and n.kind == "subtenant" for n in self.nodes
         )
