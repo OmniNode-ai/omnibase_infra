@@ -159,6 +159,15 @@ PRIVATE_GUARDED_PREFIXES = (
     "dev-lane-staleness",
     "lane-census-refresh",
 )
+PUBLIC_GUARDED_MONITORS = frozenset(
+    {
+        "dev-lane-liveness.yml",
+        "dev-lane-staleness.yml",
+        "lane-census-refresh.yml",
+        "dlq-depth-monitor.yml",
+    }
+)
+
 UNPINNED_JOBS = (
     ("chain-canary.yml", "chain-canary", POOL_RUNS_ON),
     ("chain-canary-c11-negative-paths.yml", "c11-negative-paths", POOL_RUNS_ON),
@@ -196,8 +205,8 @@ def test_unpinned_job_runs_on_the_overlay_not_a_host(
     workflow: str, job_key: str, runs_on: str
 ) -> None:
     actual = " ".join(str(_jobs(workflow)[job_key]["runs-on"]).split())
-    if workflow.startswith(PRIVATE_GUARDED_PREFIXES):
-        # OMN-26940, OMN-26944: these take the lab route only for a private caller.
+    if workflow.startswith(PRIVATE_GUARDED_PREFIXES) or workflow in PUBLIC_GUARDED_MONITORS:
+        # OMN-26940, OMN-26941, OMN-26944: these take the lab route only for a private caller.
         inner = runs_on.removeprefix("${{ ").removesuffix(" }}")
         runs_on = (
             "${{ github.event.repository.private && ( "

@@ -291,6 +291,16 @@ def _private_gated(expr: str) -> str:
     )
 
 
+PUBLIC_GUARDED_MONITORS = frozenset(
+    {
+        "dev-lane-liveness.yml",
+        "dev-lane-staleness.yml",
+        "lane-census-refresh.yml",
+        "dlq-depth-monitor.yml",
+    }
+)
+
+
 def _runs_on(job: dict[str, Any]) -> str:
     return " ".join(str(job["runs-on"]).split())
 
@@ -358,18 +368,16 @@ def test_lab_probe_takes_its_runner_from_the_overlay(
     workflow: str, job: str, runs_on: str
 ) -> None:
     text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
-    actual = " ".join(str(_job(workflow, job)["runs-on"]).split())
-    if workflow in PRIVATE_GUARDED:
-        # OMN-26944: the lab route is taken only for a private caller.
-        runs_on = (
-            "${{ github.event.repository.private && ( "
-            + runs_on.removeprefix("${{ ").removesuffix(" }}")
-            + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
-        )
-    assert actual == runs_on
+    # OMN-26941, OMN-26944: these take the lab route only for a private caller.
+    expected = (
+        _private_gated
+        if workflow in PUBLIC_GUARDED_MONITORS or workflow in PRIVATE_GUARDED
+        else str
+    )
+    assert _runs_on(_job(workflow, job)) == expected(runs_on)
     assert "host-201" not in text and "192.168." not in text
     if runs_on == LANE_SIDE_RUNS_ON:
-        assert _job(workflow, "resolve-lane")["runs-on"] == POOL_RUNS_ON
+        assert _runs_on(_job(workflow, "resolve-lane")) == expected(POOL_RUNS_ON)
         assert "match: compose_project=omnibase-infra" in text
 
 
