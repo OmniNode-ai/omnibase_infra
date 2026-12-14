@@ -31,7 +31,9 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     copy's absolute path as ``env_key`` into the compose process (:meth:`export_prefix`); every runner compose mounts
     that path read-only at ``/etc/onex/lab_run_hosts.yaml``. No host file carries the key (OMN-24239, operator rulings
     2026-12-08T13:10:12Z and 13:15:15Z: a host keeps only its bootstrap file): a key a former deploy wrote into the
-    host's ``docker/.env`` is removed by :meth:`converge`. The settings the pool composes read from that file by hand
+    host's ``docker/.env`` is removed by :meth:`converge`, and the file itself is removed once every line it still
+    holds is a served name the store answers for (:meth:`held_names`, :meth:`store_answer_script`); a file holding any
+    other line is left alone. The settings the pool composes read from that file by hand
     (:attr:`store_setting_names`) are read from the settings store at start instead (:meth:`store_read_fragment`).
 
     Both paths are relative to the home directory of the SSH user on the runner host, resolved on that host. The
@@ -91,6 +93,28 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             if not line.startswith(f"{self.env_key}=")
         )
 
+    def held_names(self, content: str) -> tuple[str, ...] | None:
+        """The served names ``content`` assigns, or ``None`` when any line holds anything else.
+
+        A blank line and a comment are nothing; every other line must be an assignment (an ``export`` prefix is
+        allowed) of a name the store serves. Any other line is a hand-placed value the store does not serve, and the
+        file holding it is left alone. Only names are collected, never a value.
+        """
+        served = self.store_setting_names + (
+            self.mq_group_setting,
+            self.signing_key_setting,
+        )
+        held: set[str] = set()
+        for raw in content.split("\n"):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            found = re.match(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=", line)
+            if found is None or found.group(1) not in served:
+                return None
+            held.add(found.group(1))
+        return tuple(sorted(held))
+
     def export_prefix(self) -> str:
         """The shell fragment that exports the copy's path as ``env_key`` for the commands after it.
 
@@ -135,6 +159,25 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             f'--timeout-seconds {self.store_timeout_seconds} --only-unset {bootstrap} {joined})"; fi; '
         )
 
+    def store_answer_script(self, names: tuple[str, ...]) -> str:
+        """The remote shell fragment that tells whether the store answers for every name in ``names``.
+
+        Prints ``STORE-OK`` or ``STORE-NO`` and nothing else: the reader prints values on stdout, so its stdout goes
+        to ``/dev/null``, while its stderr (names only) is left alone. A reader file that is not installed yet is a
+        ``STORE-NO``. With no names nothing is asked and the answer is ``STORE-OK``.
+        """
+        if not names:
+            return "printf 'STORE-OK\\n'; "
+        reader = f'"$HOME"/{self.store_reader_home_relative}'
+        bootstrap = f'"$HOME"/{self.bootstrap_home_relative}'
+        joined = " ".join(names)
+        return (
+            f"r={reader}; b={bootstrap}; "
+            f'if [ -f "$r" ] && python3 "$r" --folder {self.store_folder} '
+            f'--timeout-seconds {self.store_timeout_seconds} "$b" {joined} >/dev/null; '
+            f"then printf 'STORE-OK\\n'; else printf 'STORE-NO\\n'; fi; "
+        )
+
     def copy_script(self, projection: str) -> str:
         """The remote script that copies the projection for the runner user and prints ``COPIED:<path>``.
 
@@ -171,7 +214,9 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
 
         ``env_file`` and ``projection`` are absolute or relative to the SSH user's home on ``host``. A missing or
         empty projection refuses, naming the path; nothing is created. The result's path is what the caller exports
-        (:meth:`export_prefix`); the file is only ever cleaned, and an absent file is not an error.
+        (:meth:`export_prefix`); the file is only ever cleaned, and an absent file is not an error. A file whose every
+        remaining line is a served name the store answers for is removed outright; a file holding anything else keeps
+        its bytes minus the key.
         """
         timeout = self.timeout_seconds
         uid = self.reader_uid
@@ -204,6 +249,24 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             updated = self.without_env_value(current)
             if updated != current:
                 await write(host, env_word, updated, timeout)
+            held = self.held_names(updated)
+            if held is not None and current != "":
+                answered = not held
+                if not answered:
+                    lines = (
+                        (await run(host, self.store_answer_script(held), timeout))
+                        .strip()
+                        .splitlines()
+                    )
+                    answered = lines[-1:] == ["STORE-OK"]
+                if answered:
+                    await run(host, f"rm -f -- {env_word}", timeout)
+                    _LOG.info(
+                        "RUNNER-ENV-FILE-REMOVED host=%s path=%s names=%s",
+                        host,
+                        env_file,
+                        held,
+                    )
         except (OSError, TimeoutError, ValueError):
             return self._refusal(
                 f"ENV host={host} path={env_file}: cannot update the key."

@@ -478,6 +478,7 @@ class TestReconciliationLoopIsBounded:
             provisioner=provisioner,
             readiness_config=ModelTopicReadinessConfig(),
             max_attempts=3,
+            persist_until_attached=False,
             sleep=_fake_sleep,
         )
 
