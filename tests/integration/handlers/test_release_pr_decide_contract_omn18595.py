@@ -23,16 +23,16 @@ def test_contract_declared_handler_plans_the_lower_version_supersede() -> None:
     module = importlib.import_module(spec["module"])
     handler = getattr(module, spec["name"])()
 
-    request = module.ModelReleasePrDecideRequest(
+    request = module.ReleasePrDecideRequest(
         candidate_sha="c" * 40,
         open_prs=(),
         remote_branch_sha="",
         version="0.4.350",
         release_prs=(
-            module.ModelReleaseBranchPr(
+            module.ReleaseBranchPr(
                 number=7242, branch="automation/release-0.4.333-omn-18595"
             ),
-            module.ModelReleaseBranchPr(
+            module.ReleaseBranchPr(
                 number=7730, branch="automation/release-0.4.350-omn-18595"
             ),
         ),

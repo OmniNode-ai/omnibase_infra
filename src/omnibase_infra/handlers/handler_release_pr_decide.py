@@ -33,7 +33,7 @@ _RECORDED_CANDIDATE_VALUE: Final[re.Pattern[str]] = re.compile(
 _FULL_SHA: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{40}$")
 
 
-class EnumReleasePrAction(StrEnum):
+class ReleasePrAction(StrEnum):
     """What the cut job does about the release PR for this run's branch."""
 
     # No open PR: build the branch from the candidate and open one.
@@ -48,7 +48,7 @@ class EnumReleasePrAction(StrEnum):
 
 
 @dataclass(frozen=True)
-class ModelOpenReleasePr:
+class OpenReleasePr:
     """One open PR whose head is the release branch: its number and body."""
 
     number: int
@@ -56,7 +56,7 @@ class ModelOpenReleasePr:
 
 
 @dataclass(frozen=True)
-class ModelReleaseBranchPr:
+class ReleaseBranchPr:
     """One open PR whose head is some ``automation/release-*`` branch."""
 
     number: int
@@ -75,8 +75,8 @@ def _version_key(version: str) -> tuple[int, int, int]:
 
 
 def superseded_release_prs(
-    *, version: str, release_prs: Sequence[ModelReleaseBranchPr]
-) -> tuple[ModelReleaseBranchPr, ...]:
+    *, version: str, release_prs: Sequence[ReleaseBranchPr]
+) -> tuple[ReleaseBranchPr, ...]:
     """The open release PRs whose branch version is lower than ``version``.
 
     A branch that is not ``automation/release-<x.y.z>-omn-18595`` is never
@@ -85,7 +85,7 @@ def superseded_release_prs(
     if not _VERSION_PARTS.match(version):
         return ()
     newest = _version_key(version)
-    older: list[ModelReleaseBranchPr] = []
+    older: list[ReleaseBranchPr] = []
     for pr in release_prs:
         match = _RELEASE_BRANCH.match(pr.branch)
         if match is not None and _version_key(match.group("version")) < newest:
@@ -94,10 +94,10 @@ def superseded_release_prs(
 
 
 @dataclass(frozen=True)
-class ModelReleasePrPlan:
+class ReleasePrPlan:
     """The cut job's decision about the release PR, with what the step needs."""
 
-    action: EnumReleasePrAction
+    action: ReleasePrAction
     reason: str
     pr_number: int | None = None
     previous_candidate: str = ""
@@ -105,7 +105,7 @@ class ModelReleasePrPlan:
     # when the branch is absent, which is the plain-push case.
     lease_sha: str = ""
     # Open release PRs of a lower version, to close once this run's PR exists.
-    supersede: tuple[ModelReleaseBranchPr, ...] = ()
+    supersede: tuple[ReleaseBranchPr, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -141,11 +141,11 @@ def parse_recorded_candidate(body: str) -> str | None:
 def decide_release_pr(
     *,
     candidate_sha: str,
-    open_prs: Sequence[ModelOpenReleasePr],
+    open_prs: Sequence[OpenReleasePr],
     remote_branch_sha: str,
     version: str = "",
-    release_prs: Sequence[ModelReleaseBranchPr] = (),
-) -> ModelReleasePrPlan:
+    release_prs: Sequence[ReleaseBranchPr] = (),
+) -> ReleasePrPlan:
     """Decide the release PR action and which older release PRs it supersedes.
 
     The action is :func:`_decide_branch_pr`'s. Unless it refuses, every open
@@ -157,7 +157,7 @@ def decide_release_pr(
         open_prs=open_prs,
         remote_branch_sha=remote_branch_sha,
     )
-    if plan.action == EnumReleasePrAction.REFUSE:
+    if plan.action == ReleasePrAction.REFUSE:
         return plan
     return replace(
         plan, supersede=superseded_release_prs(version=version, release_prs=release_prs)
@@ -167,9 +167,9 @@ def decide_release_pr(
 def _decide_branch_pr(
     *,
     candidate_sha: str,
-    open_prs: Sequence[ModelOpenReleasePr],
+    open_prs: Sequence[OpenReleasePr],
     remote_branch_sha: str,
-) -> ModelReleasePrPlan:
+) -> ReleasePrPlan:
     """Decide what to do about the release PR for this run's branch. Pure.
 
     ``remote_branch_sha`` is the release branch's sha on the remote as the step
@@ -181,8 +181,8 @@ def _decide_branch_pr(
     while dev moved on, and the train never replaced it.
     """
     if not _FULL_SHA.match(candidate_sha):
-        return ModelReleasePrPlan(
-            action=EnumReleasePrAction.REFUSE,
+        return ReleasePrPlan(
+            action=ReleasePrAction.REFUSE,
             reason=(
                 "the decision's candidate_sha is not a 40-hex sha, so the "
                 "release PR cannot be compared against it"
@@ -191,8 +191,8 @@ def _decide_branch_pr(
     candidate = candidate_sha.lower()
 
     if not open_prs:
-        return ModelReleasePrPlan(
-            action=EnumReleasePrAction.OPEN,
+        return ReleasePrPlan(
+            action=ReleasePrAction.OPEN,
             reason=(
                 "no open release PR for the branch; the branch is absent, "
                 "so a plain push opens it"
@@ -205,8 +205,8 @@ def _decide_branch_pr(
 
     if len(open_prs) > 1:
         numbers = ", ".join(f"#{pr.number}" for pr in open_prs)
-        return ModelReleasePrPlan(
-            action=EnumReleasePrAction.REFUSE,
+        return ReleasePrPlan(
+            action=ReleasePrAction.REFUSE,
             reason=(
                 f"{len(open_prs)} open PRs ({numbers}) share the release branch; "
                 "which one to refresh is not decidable"
@@ -216,8 +216,8 @@ def _decide_branch_pr(
     pr = open_prs[0]
     recorded = parse_recorded_candidate(pr.body)
     if recorded is None:
-        return ModelReleasePrPlan(
-            action=EnumReleasePrAction.REFUSE,
+        return ReleasePrPlan(
+            action=ReleasePrAction.REFUSE,
             reason=(
                 f"open release PR #{pr.number} carries no readable "
                 "'Candidate commit' line naming one 40-hex sha; refusing to "
@@ -226,8 +226,8 @@ def _decide_branch_pr(
             pr_number=pr.number,
         )
     if recorded == candidate:
-        return ModelReleasePrPlan(
-            action=EnumReleasePrAction.NOOP,
+        return ReleasePrPlan(
+            action=ReleasePrAction.NOOP,
             reason=(
                 f"release PR #{pr.number} is already open for candidate "
                 f"{candidate}; not opening a second"
@@ -235,8 +235,8 @@ def _decide_branch_pr(
             pr_number=pr.number,
             previous_candidate=recorded,
         )
-    return ModelReleasePrPlan(
-        action=EnumReleasePrAction.REFRESH,
+    return ReleasePrPlan(
+        action=ReleasePrAction.REFRESH,
         reason=(
             f"release PR #{pr.number} was cut from candidate {recorded}, "
             f"superseded by {candidate}; rebuilding it"
@@ -247,7 +247,7 @@ def _decide_branch_pr(
     )
 
 
-def load_open_prs(raw: str) -> list[ModelOpenReleasePr]:
+def load_open_prs(raw: str) -> list[OpenReleasePr]:
     """Parse ``gh pr list --json number,body`` output."""
     try:
         parsed = json.loads(raw)
@@ -257,7 +257,7 @@ def load_open_prs(raw: str) -> list[ModelOpenReleasePr]:
     if not isinstance(parsed, list):
         msg = "the open-PR list is not a JSON array"
         raise ReleasePrInputError(msg)
-    prs: list[ModelOpenReleasePr] = []
+    prs: list[OpenReleasePr] = []
     for entry in parsed:
         if (
             not isinstance(entry, dict)
@@ -268,14 +268,14 @@ def load_open_prs(raw: str) -> list[ModelOpenReleasePr]:
             raise ReleasePrInputError(msg)
         body = entry.get("body")
         prs.append(
-            ModelOpenReleasePr(
+            OpenReleasePr(
                 number=entry["number"], body=body if isinstance(body, str) else ""
             )
         )
     return prs
 
 
-def load_release_branch_prs(raw: str) -> list[ModelReleaseBranchPr]:
+def load_release_branch_prs(raw: str) -> list[ReleaseBranchPr]:
     """Parse ``gh pr list --json number,headRefName`` output."""
     try:
         parsed = json.loads(raw)
@@ -285,7 +285,7 @@ def load_release_branch_prs(raw: str) -> list[ModelReleaseBranchPr]:
     if not isinstance(parsed, list):
         msg = "the release PR list is not a JSON array"
         raise ReleasePrInputError(msg)
-    prs: list[ModelReleaseBranchPr] = []
+    prs: list[ReleaseBranchPr] = []
     for entry in parsed:
         if (
             not isinstance(entry, dict)
@@ -295,27 +295,25 @@ def load_release_branch_prs(raw: str) -> list[ModelReleaseBranchPr]:
         ):
             msg = f"a release PR entry has no number and headRefName: {entry!r}"
             raise ReleasePrInputError(msg)
-        prs.append(
-            ModelReleaseBranchPr(number=entry["number"], branch=entry["headRefName"])
-        )
+        prs.append(ReleaseBranchPr(number=entry["number"], branch=entry["headRefName"]))
     return prs
 
 
 @dataclass(frozen=True)
-class ModelReleasePrDecideRequest:
+class ReleasePrDecideRequest:
     """Everything one release-pr decision reads."""
 
     candidate_sha: str
-    open_prs: Sequence[ModelOpenReleasePr]
+    open_prs: Sequence[OpenReleasePr]
     remote_branch_sha: str
     version: str = ""
-    release_prs: Sequence[ModelReleaseBranchPr] = ()
+    release_prs: Sequence[ReleaseBranchPr] = ()
 
 
 class HandlerReleasePrDecide:
     """Decide the release PR action and the older release PRs it supersedes."""
 
-    def handle(self, request: ModelReleasePrDecideRequest) -> ModelReleasePrPlan:
+    def handle(self, request: ReleasePrDecideRequest) -> ReleasePrPlan:
         return decide_release_pr(
             candidate_sha=request.candidate_sha,
             open_prs=request.open_prs,

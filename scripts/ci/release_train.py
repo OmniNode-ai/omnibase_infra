@@ -2028,10 +2028,10 @@ _release_pr = _load_module_at(
     _REPO_ROOT / "src" / "omnibase_infra" / "handlers" / "handler_release_pr_decide.py",
     "handler_release_pr_decide",
 )
-ModelOpenReleasePr = _release_pr.ModelOpenReleasePr
-ModelReleaseBranchPr = _release_pr.ModelReleaseBranchPr
-ModelReleasePrPlan = _release_pr.ModelReleasePrPlan
-EnumReleasePrAction = _release_pr.EnumReleasePrAction
+OpenReleasePr = _release_pr.OpenReleasePr
+ReleaseBranchPr = _release_pr.ReleaseBranchPr
+ReleasePrPlan = _release_pr.ReleasePrPlan
+ReleasePrAction = _release_pr.ReleasePrAction
 ReleasePrInputError = _release_pr.ReleasePrInputError
 decide_release_pr = _release_pr.decide_release_pr
 load_open_prs = _release_pr.load_open_prs

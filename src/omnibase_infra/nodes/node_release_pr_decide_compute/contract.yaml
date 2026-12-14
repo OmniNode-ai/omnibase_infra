@@ -10,11 +10,11 @@ contract_version: {major: 1, minor: 0, patch: 0}
 node_version: "0.1.0"
 description: "OMN-18595: decide whether the nightly release train opens, refreshes, skips or refuses the release PR, and which open release PRs of a lower version it supersedes. Pure; no I/O."
 input_model:
-  name: ModelReleasePrDecideRequest
+  name: ReleasePrDecideRequest
   module: omnibase_infra.handlers.handler_release_pr_decide
   description: "This run's candidate sha and version, the open PRs on its branch, the remote branch sha and every open release PR."
 output_model:
-  name: ModelReleasePrPlan
+  name: ReleasePrPlan
   module: omnibase_infra.handlers.handler_release_pr_decide
   description: "The action, its reason, the PR it concerns and the lower-version release PRs to close."
 handler_routing:

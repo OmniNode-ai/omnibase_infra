@@ -50,7 +50,7 @@ rt = _load()
 
 
 def _branch_pr(number: int, version: str) -> Any:
-    return rt.ModelReleaseBranchPr(
+    return rt.ReleaseBranchPr(
         number=number, branch=f"automation/release-{version}-omn-18595"
     )
 
@@ -68,7 +68,7 @@ def _plan(version: str, release_prs: list[Any]) -> Any:
 def test_release_pr_supersede_closes_lower() -> None:
     """Two open release branches, the new one is 0.4.350: the lower one closes."""
     plan = _plan("0.4.350", [_branch_pr(7242, "0.4.333"), _branch_pr(7730, "0.4.350")])
-    assert plan.action == rt.EnumReleasePrAction.OPEN
+    assert plan.action == rt.ReleasePrAction.OPEN
     assert [(p.number, p.branch) for p in plan.supersede] == [
         (7242, "automation/release-0.4.333-omn-18595")
     ]
@@ -80,7 +80,7 @@ def test_release_pr_supersede_compares_versions_numerically() -> None:
 
 
 def test_release_pr_supersede_ignores_other_branches() -> None:
-    other = rt.ModelReleaseBranchPr(number=9, branch="automation/other-0.4.1")
+    other = rt.ReleaseBranchPr(number=9, branch="automation/other-0.4.1")
     assert _plan("0.4.350", [other]).supersede == ()
 
 
@@ -96,7 +96,7 @@ def test_release_pr_supersede_refuse_closes_nothing() -> None:
         version="0.4.350",
         release_prs=[_branch_pr(7242, "0.4.333")],
     )
-    assert plan.action == rt.EnumReleasePrAction.REFUSE
+    assert plan.action == rt.ReleasePrAction.REFUSE
     assert plan.supersede == ()
 
 

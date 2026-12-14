@@ -79,7 +79,7 @@ def _body(candidate_line: str) -> str:
 
 
 def _pr(number: int, candidate: str) -> Any:
-    return rt.ModelOpenReleasePr(
+    return rt.OpenReleasePr(
         number=number, body=_body(f"- Candidate commit: `{candidate}`")
     )
 
@@ -93,7 +93,7 @@ class TestReleasePrRefreshSupersededCandidate:
             open_prs=[_pr(7, _INCIDENT_OLD_CANDIDATE)],
             remote_branch_sha=_BRANCH_SHA,
         )
-        assert plan.action is rt.EnumReleasePrAction.REFRESH
+        assert plan.action is rt.ReleasePrAction.REFRESH
         assert plan.pr_number == 7
         assert plan.previous_candidate == _INCIDENT_OLD_CANDIDATE
         assert plan.lease_sha == _BRANCH_SHA
@@ -109,7 +109,7 @@ class TestReleasePrRefreshSupersededCandidate:
             open_prs=[_pr(_INCIDENT_PR, _INCIDENT_OLD_CANDIDATE)],
             remote_branch_sha=_BRANCH_SHA,
         )
-        assert plan.action is rt.EnumReleasePrAction.REFRESH
+        assert plan.action is rt.ReleasePrAction.REFRESH
         assert plan.pr_number == _INCIDENT_PR
         assert plan.previous_candidate == _INCIDENT_OLD_CANDIDATE
 
@@ -119,7 +119,7 @@ class TestReleasePrRefreshSupersededCandidate:
             open_prs=[_pr(7, _INCIDENT_OLD_CANDIDATE.upper())],
             remote_branch_sha=_BRANCH_SHA,
         )
-        assert plan.action is rt.EnumReleasePrAction.REFRESH
+        assert plan.action is rt.ReleasePrAction.REFRESH
         assert plan.previous_candidate == _INCIDENT_OLD_CANDIDATE
 
     def test_release_pr_refresh_superseded_candidate_shell_rebuilds_and_edits(
@@ -163,7 +163,7 @@ class TestReleasePrSameCandidateNoop:
             open_prs=[_pr(_INCIDENT_PR, _INCIDENT_OLD_CANDIDATE)],
             remote_branch_sha=_BRANCH_SHA,
         )
-        assert plan.action is rt.EnumReleasePrAction.NOOP
+        assert plan.action is rt.ReleasePrAction.NOOP
         assert plan.pr_number == _INCIDENT_PR
         assert "already open" in plan.reason
 
@@ -173,7 +173,7 @@ class TestReleasePrSameCandidateNoop:
             open_prs=[_pr(_INCIDENT_PR, _INCIDENT_OLD_CANDIDATE)],
             remote_branch_sha=_BRANCH_SHA,
         )
-        assert plan.action is rt.EnumReleasePrAction.NOOP
+        assert plan.action is rt.ReleasePrAction.NOOP
 
     def test_release_pr_same_candidate_noop_shell_stops_before_any_write(
         self, tmp_path: Path
@@ -200,7 +200,7 @@ class TestReleasePrOrphanBranchRebuilt:
         plan = rt.decide_release_pr(
             candidate_sha=_DEV_HEAD, open_prs=[], remote_branch_sha=_BRANCH_SHA
         )
-        assert plan.action is rt.EnumReleasePrAction.OPEN
+        assert plan.action is rt.ReleasePrAction.OPEN
         assert plan.pr_number is None
         assert plan.lease_sha == _BRANCH_SHA
 
@@ -211,7 +211,7 @@ class TestReleasePrOrphanBranchRebuilt:
         plan = rt.decide_release_pr(
             candidate_sha=_DEV_HEAD, open_prs=[], remote_branch_sha=""
         )
-        assert plan.action is rt.EnumReleasePrAction.OPEN
+        assert plan.action is rt.ReleasePrAction.OPEN
         assert plan.lease_sha == ""
 
     def test_release_pr_orphan_branch_rebuilt_shell_lease_pushes_and_creates(
@@ -271,10 +271,10 @@ class TestReleasePrUnreadableCandidateRefuses:
     def test_release_pr_unreadable_candidate_refuses(self, candidate_line: str) -> None:
         plan = rt.decide_release_pr(
             candidate_sha=_DEV_HEAD,
-            open_prs=[rt.ModelOpenReleasePr(number=9, body=_body(candidate_line))],
+            open_prs=[rt.OpenReleasePr(number=9, body=_body(candidate_line))],
             remote_branch_sha=_BRANCH_SHA,
         )
-        assert plan.action is rt.EnumReleasePrAction.REFUSE
+        assert plan.action is rt.ReleasePrAction.REFUSE
         assert "#9" in plan.reason
         assert "Candidate commit" in plan.reason
         assert plan.lease_sha == ""
@@ -288,10 +288,10 @@ class TestReleasePrUnreadableCandidateRefuses:
         )
         plan = rt.decide_release_pr(
             candidate_sha=_DEV_HEAD,
-            open_prs=[rt.ModelOpenReleasePr(number=9, body=body)],
+            open_prs=[rt.OpenReleasePr(number=9, body=body)],
             remote_branch_sha=_BRANCH_SHA,
         )
-        assert plan.action is rt.EnumReleasePrAction.REFUSE
+        assert plan.action is rt.ReleasePrAction.REFUSE
 
     def test_release_pr_unreadable_candidate_refuses_several_open_prs(self) -> None:
         plan = rt.decide_release_pr(
@@ -299,7 +299,7 @@ class TestReleasePrUnreadableCandidateRefuses:
             open_prs=[_pr(1, _OTHER_SHA), _pr(2, _OTHER_SHA)],
             remote_branch_sha=_BRANCH_SHA,
         )
-        assert plan.action is rt.EnumReleasePrAction.REFUSE
+        assert plan.action is rt.ReleasePrAction.REFUSE
         assert "#1" in plan.reason
         assert "#2" in plan.reason
 
@@ -311,7 +311,7 @@ class TestReleasePrUnreadableCandidateRefuses:
             open_prs=[_pr(1, _OTHER_SHA)],
             remote_branch_sha=_BRANCH_SHA,
         )
-        assert plan.action is rt.EnumReleasePrAction.REFUSE
+        assert plan.action is rt.ReleasePrAction.REFUSE
 
     def test_release_pr_unreadable_candidate_refuses_shell_fails_the_step(
         self, tmp_path: Path
