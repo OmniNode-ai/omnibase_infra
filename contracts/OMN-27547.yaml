@@ -1,0 +1,52 @@
+schema_version: 1.0.0
+ticket_id: OMN-27547
+title: Cloud dev combines every connected machine under one OmniNode tenant with a subtenant per teammate
+summary: >-
+  Adds the tenant tree (one OmniNode tenant, a subtenant per teammate and one for the operator, linked by parent_tenant_id), a pure visibility handler where the OmniNode tenant reads every subtenant's runs and a subtenant reads only its own, a copy-back setting that is off unless the user opts in, and the design section. The cloud dev install (AC4) is not delivered here.
+delivers: [AC1, AC2, AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27547-tenant-tree
+    statement: The tenant tree, subtenant visibility and copy-back opt-in are defined and tested.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a design section names the tenant tree (one OmniNode tenant, one subtenant per teammate and one for the operator) and the table or key that holds the parent link -- falsifier: uv run pytest tests/unit/test_tenant_tree_design.py -q fails when the subtenant parent link is absent"
+      - id: AC2
+        statement: "AC2: a failing-then-passing test shows a run from a connected machine of subtenant A is visible under the OmniNode tenant and not under subtenant B -- falsifier: uv run pytest tests/unit/test_subtenant_visibility.py -q"
+      - id: AC3
+        statement: "AC3: copy-back to local is off unless the user opts in, pinned by a test -- falsifier: uv run pytest tests/unit/test_copy_back_opt_in.py -q"
+evidence_requirements:
+  - kind: tests
+    description: The tenant tree design, visibility and copy-back tests.
+    command: uv run --frozen pytest tests/unit/test_tenant_tree_design.py tests/unit/test_subtenant_visibility.py tests/unit/test_copy_back_opt_in.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27547-tenant-tree-design
+    description: The design names the tree and parent_tenant_id, and the model rejects a subtenant with no parent link.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_tenant_tree_design.py -q --no-cov
+        cwd: .
+  - id: dod-omn27547-subtenant-visibility
+    description: A run of subtenant A reads under the OmniNode tenant and not under subtenant B.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_subtenant_visibility.py -q --no-cov
+        cwd: .
+  - id: dod-omn27547-copy-back-opt-in
+    description: Copy-back copies nothing unless the user opts in.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_copy_back_opt_in.py -q --no-cov
+        cwd: .

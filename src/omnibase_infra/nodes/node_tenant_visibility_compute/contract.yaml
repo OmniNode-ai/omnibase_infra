@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_tenant_visibility_compute
+contract_name: node_tenant_visibility_compute
+node_name: node_tenant_visibility_compute
+node_type: COMPUTE_GENERIC
+descriptor:
+  node_archetype: compute
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: "OMN-27547: the OmniNode tenant reads every subtenant's runs, a subtenant reads only its own, and copy-back to local is off unless the user opts in. Pure, no I/O."
+input_model:
+  name: ModelVisibleRunsRequest
+  module: omnibase_infra.models.tenant_tree.model_visible_runs_request
+  description: "Tenant tree, runs and the viewer tenant."
+output_model:
+  name: ModelVisibleRunsResult
+  module: omnibase_infra.models.tenant_tree.model_visible_runs_result
+  description: "The runs the viewer may read."
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: tenant_visibility.visible_runs
+      handler:
+        name: HandlerTenantVisibleRuns
+        module: omnibase_infra.handlers.handler_tenant_visible_runs
+      event_model:
+        name: ModelVisibleRunsRequest
+        module: omnibase_infra.models.tenant_tree.model_visible_runs_request
+      output_events: [ModelVisibleRunsResult]
+    - operation: tenant_visibility.copy_back
+      handler:
+        name: HandlerTenantCopyBack
+        module: omnibase_infra.handlers.handler_tenant_copy_back
+      event_model:
+        name: ModelCopyBackRequest
+        module: omnibase_infra.models.tenant_tree.model_copy_back_request
+      output_events: [ModelCopyBackResult]
+capabilities:
+  - name: tenant_visibility.visible_runs
+    description: "Runs a viewer tenant may read."
+  - name: tenant_visibility.copy_back
+    description: "Copy-back to local, off unless opted in."
+metadata:
+  ticket: OMN-27547
+  author: OmniNode Team
+  description: "Tenant tree visibility; the cloud dev install is a separate step."
+  tags: [compute, tenancy]
