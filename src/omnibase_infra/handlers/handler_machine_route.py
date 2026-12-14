@@ -15,7 +15,7 @@ registered in the container by the kernel.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.enums.enum_machine_route_outcome import (
@@ -68,15 +68,12 @@ class HandlerMachineRoute:
         return EnumHandlerTypeCategory.EFFECT
 
     async def _store(self) -> ProtocolMachineDirectory:
-        key: type[object] = ProtocolMachineDirectory
-        directory: ProtocolMachineDirectory = await self._container.get_service_async(
-            key
-        )
-        return directory
+        key = cast("type[ProtocolMachineDirectory]", ProtocolMachineDirectory)
+        return await self._container.get_service_async(key)
 
     async def _now(self) -> datetime:
-        key: type[object] = ProtocolClock
-        clock: ProtocolClock = await self._container.get_service_async(key)
+        key = cast("type[ProtocolClock]", ProtocolClock)
+        clock = await self._container.get_service_async(key)
         return clock.now()
 
     async def handle(
