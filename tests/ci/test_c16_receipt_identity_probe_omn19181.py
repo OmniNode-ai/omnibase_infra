@@ -629,3 +629,15 @@ def test_a_failed_healthy_run_records_its_receipt_failure_class_and_code() -> No
             == "ONEX_CORE_345_ENVELOPE_VALIDATION_FAILED"
         )
     assert record.verdict == "fail"
+
+
+@pytest.mark.unit
+def test_the_healthy_prompt_names_no_probe_and_leaves_room() -> None:
+    # OMN-27508: a prompt that names itself an automated probe, capped at 32
+    # tokens, was truncated then refused by the BYOK model, so the healthy run
+    # ended failed (ambiguous_unmarked_deliverable) on a healthy runtime.
+    prompt = str(probe.HEALTHY_PAYLOAD["prompt"]).lower()
+    assert "automated" not in prompt
+    assert "probe" not in prompt
+    assert "### answer" in prompt
+    assert int(probe.HEALTHY_PAYLOAD["max_tokens"]) >= 256
