@@ -15,7 +15,7 @@ class ModelMachineRouteRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
     caller_session_id: UUID
-    target_machine_id: str
+    target_edge_instance: str
 
 
 __all__ = ["ModelMachineRouteRequest"]

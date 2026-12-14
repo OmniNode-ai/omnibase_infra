@@ -77,7 +77,7 @@ async def _setup(
 
 def _req(caller: ModelGatewaySession, target: str) -> ModelMachineRouteRequest:
     return ModelMachineRouteRequest(
-        caller_session_id=caller.session_id, target_machine_id=target
+        caller_session_id=caller.session_id, target_edge_instance=target
     )
 
 
@@ -155,7 +155,7 @@ async def test_unknown_caller_session_is_refused() -> None:
     handler, _ = await _setup(b)
     out = await handler.handle(
         ModelMachineRouteRequest(
-            caller_session_id=uuid4(), target_machine_id="machine-b"
+            caller_session_id=uuid4(), target_edge_instance="machine-b"
         )
     )
     assert out.outcome is EnumMachineRouteOutcome.CALLER_NOT_ATTACHED

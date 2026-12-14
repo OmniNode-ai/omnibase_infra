@@ -9,32 +9,10 @@ node; the attach node's session store satisfies it as it is.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
-
-@runtime_checkable
-class ProtocolMachineSession(Protocol):
-    """The fields of an attached session the route reads."""
-
-    @property
-    def session_id(self) -> UUID: ...
-
-    @property
-    def tenant_id(self) -> UUID: ...
-
-    @property
-    def edge_instance_id(self) -> str: ...
-
-    @property
-    def status(self) -> str: ...
-
-    @property
-    def attached_at(self) -> datetime: ...
-
-    @property
-    def expires_at(self) -> datetime: ...
+from omnibase_infra.protocols.protocol_machine_session import ProtocolMachineSession
 
 
 @runtime_checkable
@@ -46,4 +24,4 @@ class ProtocolMachineDirectory(Protocol):
     async def list_by_tenant(self, tenant_id: UUID) -> list[ProtocolMachineSession]: ...
 
 
-__all__ = ["ProtocolMachineDirectory", "ProtocolMachineSession"]
+__all__ = ["ProtocolMachineDirectory"]

@@ -15,12 +15,14 @@ registered in the container by the kernel.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
+from omnibase_infra.enums.enum_infra_transport_type import EnumInfraTransportType
 from omnibase_infra.enums.enum_machine_route_outcome import (
     EnumMachineRouteOutcome,
 )
+from omnibase_infra.errors import ContainerWiringError, ModelInfraErrorContext
 from omnibase_infra.models.machine_route.model_machine_route_request import (
     ModelMachineRouteRequest,
 )
@@ -30,8 +32,8 @@ from omnibase_infra.models.machine_route.model_machine_route_response import (
 from omnibase_infra.protocols.protocol_clock import ProtocolClock
 from omnibase_infra.protocols.protocol_machine_directory import (
     ProtocolMachineDirectory,
-    ProtocolMachineSession,
 )
+from omnibase_infra.protocols.protocol_machine_session import ProtocolMachineSession
 
 if TYPE_CHECKING:
     from omnibase_core.models.container.model_onex_container import ModelONEXContainer
@@ -43,6 +45,16 @@ TARGET_UNAVAILABLE_REASON = "target machine is not available"
 # route imports nothing from the node.
 ACTIVE_STATUS = "ACTIVE"
 CALLER_NOT_ATTACHED_REASON = "caller has no active attached session"
+
+
+def _unwired(protocol_name: str) -> ContainerWiringError:
+    context = ModelInfraErrorContext.with_correlation(
+        transport_type=EnumInfraTransportType.RUNTIME,
+        operation="gateway.route",
+    )
+    return ContainerWiringError(
+        f"{protocol_name} is not registered in the container", context=context
+    )
 
 
 class MachineSessionDroppedError(Exception):
@@ -68,12 +80,17 @@ class HandlerMachineRoute:
         return EnumHandlerTypeCategory.EFFECT
 
     async def _store(self) -> ProtocolMachineDirectory:
-        key = cast("type[ProtocolMachineDirectory]", ProtocolMachineDirectory)
-        return await self._container.get_service_async(key)
+        key: type[object] = ProtocolMachineDirectory
+        store = await self._container.get_service_async(key)
+        if not isinstance(store, ProtocolMachineDirectory):
+            raise _unwired("ProtocolMachineDirectory")
+        return store
 
     async def _now(self) -> datetime:
-        key = cast("type[ProtocolClock]", ProtocolClock)
+        key: type[object] = ProtocolClock
         clock = await self._container.get_service_async(key)
+        if not isinstance(clock, ProtocolClock):
+            raise _unwired("ProtocolClock")
         return clock.now()
 
     async def handle(
@@ -90,7 +107,7 @@ class HandlerMachineRoute:
         candidates = [
             s
             for s in await store.list_by_tenant(caller.tenant_id)
-            if s.edge_instance_id == request.target_machine_id and _live(s, now)
+            if s.edge_instance_id == request.target_edge_instance and _live(s, now)
         ]
         if not candidates:
             return ModelMachineRouteResponse(

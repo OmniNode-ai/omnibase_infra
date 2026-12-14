@@ -50,6 +50,15 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/test_connect_any_machine.py tests/unit/runtime/test_machine_route_boot_omn27548.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27548-route-integration
+    description: >-
+      The integration test registers the session store and clock through the kernel's boot step, then routes through the handler that container yields: same user reached, another user's machine refused with no target session.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/gateway/test_omn27548_machine_route_boot.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn27548-deploy-anchor-on-dev
     description: >-
       Post-merge probe: the dev branch carries the route handler that names the mid-call drop error, so a deploy of dev serves the machine route. It reads dev, which holds the handler only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it. The cloud dev install (AC3) is not delivered here.

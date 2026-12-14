@@ -179,7 +179,7 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolMergeGroupRunReader": "nodes/node_merge_provenance_observe_effect/protocols/protocol_merge_group_run_reader.py",
     "ProtocolLedgerPersistence": "nodes/node_ledger_write_effect/protocols/protocol_ledger_persistence.py",
     "ProtocolMachineDirectory": "protocols/protocol_machine_directory.py",  # [DI] OMN-27548 read view of attached machines by id and tenant; lets the machine route handler read the gateway attach store without importing the node
-    "ProtocolMachineSession": "protocols/protocol_machine_directory.py",  # [DI] OMN-27548 the session fields the route reads, satisfied structurally by ModelGatewaySession
+    "ProtocolMachineSession": "protocols/protocol_machine_session.py",  # [DI] OMN-27548 the session fields the route reads, satisfied structurally by ModelGatewaySession
     "ProtocolGatewaySessionStore": "nodes/node_gateway_attach_effect/services/protocol_gateway_session_store.py",  # [NODE] OMN-15750 DI seam so the attach session-store backend (in-process for this slice, Valkey follow-on) is swappable without touching handlers
     "ProtocolHttpMountPrefixResolver": "protocols/protocol_http_mount_prefix_resolver.py",  # [NODE] OMN-15920 injected settings boundary for the runtime HTTP mount prefix; infra-internal, bound by the owning node contract
     "ProtocolHttpIngressIdentity": "protocols/protocol_http_ingress_identity.py",  # [DI] OMN-21288 tenant-id resolver the runtime HTTP ingress resolves lazily from request headers. Infra-local, not spi: it narrows this repo's ingress seam and is not a cross-repo contract
