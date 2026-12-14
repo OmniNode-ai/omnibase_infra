@@ -108,6 +108,9 @@ class ModelHostLoadReading(BaseModel):
 class EnumLoadGateVerdict(StrEnum):
     OPEN = "open"
     DEFER = "defer"
+    #: OMN-27442: time will not clear this refusal (the target build already came up
+    #: unhealthy), so the command is rejected with a terminal reason, not paused behind.
+    REFUSE = "refuse"
 
 
 class ModelLoadGateDecision(BaseModel):
@@ -215,14 +218,6 @@ def _run(argv: list[str]) -> str:
     return result.stdout
 
 
-def _default_loadavg() -> tuple[float, float, float]:
-    return os.getloadavg()
-
-
-def _default_cpu_count() -> int | None:
-    return os.cpu_count()
-
-
 def _default_memory_total_bytes() -> int:
     return int(_run(["sysctl", "-n", "hw.memsize"]).strip())
 
@@ -249,8 +244,8 @@ def _safe[T](reader: Callable[[], T], name: str) -> T | None:
 
 def probe_host_load(
     *,
-    read_loadavg: Callable[[], tuple[float, float, float]] = _default_loadavg,
-    read_cpu_count: Callable[[], int | None] = _default_cpu_count,
+    read_loadavg: Callable[[], tuple[float, float, float]] = os.getloadavg,
+    read_cpu_count: Callable[[], int | None] = os.cpu_count,
     read_memory_total_bytes: Callable[[], int] = _default_memory_total_bytes,
     read_memory_free_percent: Callable[[], float | None] = _default_memory_free_percent,
     read_gpu_in_use_bytes: Callable[[], int | None] = _default_gpu_in_use_bytes,
