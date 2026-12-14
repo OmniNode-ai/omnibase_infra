@@ -564,6 +564,15 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/handlers/http_ingress/test_http_ingress_omn21288.py -q --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC21288421]
+  - id: dod-omn21288-unit-drift-pinned-prod
+    description: >-
+      The deploy agent's unit-drift report reads a unit whose installed digest equals the sha256 recorded in the manifest as PINNED_PROD and does not set drift, a changed digest still reads DRIFT, an unpinned unit at the same bytes still reads DRIFT, and the shipped manifest pins only the prod agent unit. The PINNED_PROD status does not exist at the merge base.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_unit_drift.py scripts/deploy-agent/tests/unit/test_unit_installers_omn21288.py -q --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC5]
 context:
   ingress_remaining: "Milestone 1 is the omnibase_infra half. Owed: omnimarket removal of the github-webhook and tenant-savings http_app.py files and migration of their contract blocks to the one route shape, the other ten nodes, and the 46 private routes."
   remaining_after_this_change: "AC2 end state remains pending the remaining baselined workload folds; the stack-shape data and baseline are unchanged in this revision."
