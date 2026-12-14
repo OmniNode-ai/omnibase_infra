@@ -170,6 +170,8 @@ def observe(app_root: str) -> dict[str, Any]:
         # The shipped module's own models.dev list, read in code, not a row's claim.
         "catalogue_list": sorted(byok.load_byok_catalog_providers()),
         "customer_only": customer_only,
+        # Customer-only rows the shipped feature flags keep off (not offered), read in code.
+        "turned_off": [p for p in customer_only if byok.provider_turned_off(p)],
         "not_offered": not_offered,
         "rung_count": len(rungs),
         "house_keyed_slugs": house_slugs,
@@ -233,8 +235,7 @@ def observe(app_root: str) -> dict[str, Any]:
 
     # House-entry injections are built from REAL shipped values: the offered
     # row and a house rung that shares its slug.
-    target_row = None
-    target_rung = None
+    target_row = target_rung = None
     for row in rows:
         for rung in rungs:
             ref = rung.get("secret_ref")

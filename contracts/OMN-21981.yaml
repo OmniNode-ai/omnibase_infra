@@ -39,3 +39,10 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: 'gh api -H ''Accept: application/vnd.github.raw'' "repos/OmniNode-ai/omnibase_infra/contents/scripts/ci/c12_provider_catalogue_probe.py?ref=omn-21981-c12-openai-compatible-customer-only" | grep -Eq ''^CUSTOMER_ONLY_PROVIDERS: Final = \(.*"openai_compatible"'''
+  - id: dod-003-turned-off-provider
+    description: "Scheduled C12 run 49301521547 (2026-12-14T13:50Z) failed parity/customer_only_exemptions_are_declared_here on hopscotch, a customer-only backends row the shipped feature flags keep off, so it is neither listed nor offered. The observer now reports the providers the shipped flags turn off and the grader permits a customer-only row only when the shipped list names it, the flags turn it off, or it is declared here; an unflagged self-exemption and a house-rung-backed one still grade fail."
+    source: generated
+    binds_ac: [AC1, AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_c12_provider_catalogue_probe_omn19195.py -q -p no:cacheprovider
