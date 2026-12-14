@@ -1,0 +1,50 @@
+schema_version: 1.0.0
+ticket_id: OMN-27121
+title: A lab host that pages under memory pressure is drained in code, not reported again
+summary: >-
+  The CI bus and stability brokers carry a container memory limit (the seastar arena plus 2G) with swap refused, as the dev broker does. On the dev host they held 3.3 GB and 2.8 GB of cold arena in swap with no limit. AC1, AC2 and AC4 of the ticket are delivered by other changes and are not bound here.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27121-broker-limits
+    statement: The two uncapped brokers carry the dev broker's memory shape.
+    acceptance:
+      - id: AC3
+        statement: "AC3: the CI bus and stability broker containers carry a memory limit with swap refused, as the dev broker does -- falsifier: uv run pytest tests/unit/docker/test_broker_container_memory_limits_omn27121.py -q fails at the merge base and passes on the change, and after deploy docker inspect of each broker reads a nonzero HostConfig.Memory equal to its HostConfig.MemorySwap"
+evidence_requirements:
+  - kind: tests
+    description: Each broker declares mem_limit at least its arena plus 2G and memswap_limit equal to it; fails at the merge base, where neither key exists.
+    command: uv run pytest tests/unit/docker/test_broker_container_memory_limits_omn27121.py -q --no-cov
+delivers: [AC3]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27121-broker-limits-declared
+    description: Both brokers declare a limit over their arena with swap refused (6g for the 4G CI bus arena, 14g for the 12G stability arena); all three cases fail on the base, where the keys are absent.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/docker/test_broker_container_memory_limits_omn27121.py -q --no-cov
+        cwd: .
+  - id: dod-omn27121-deploy-ci-broker-limit-live
+    description: 'Post-deploy probe: the running CI bus broker holds a nonzero memory limit equal to its memory-plus-swap limit. It reads the live container, which carries the limit only after the governed recreate, so a pull request runner cannot pass it; only the local Done gate runs it.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: ssh "$DEPLOY_PROBE_HOST" 'for c in $(docker ps --format "{{.Names}}" | grep -E "ci.bus-redpanda$"); do m=$(docker inspect "$c" --format "{{.HostConfig.Memory}}"); test "$m" -gt 0 && test "$m" = "$(docker inspect "$c" --format "{{.HostConfig.MemorySwap}}")" || exit 1; done; docker ps --format "{{.Names}}" | grep -qE "ci.bus-redpanda$"'
+        cwd: .
+    binds_ac: []
+  - id: dod-omn27121-deploy-stability-broker-limit-live
+    description: 'Post-deploy probe: the running stability broker holds a nonzero memory limit equal to its memory-plus-swap limit, read after its governed recreate.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: ssh "$DEPLOY_PROBE_HOST" 'for c in $(docker ps --format "{{.Names}}" | grep -E "stability.test-redpanda$"); do m=$(docker inspect "$c" --format "{{.HostConfig.Memory}}"); test "$m" -gt 0 && test "$m" = "$(docker inspect "$c" --format "{{.HostConfig.MemorySwap}}")" || exit 1; done; docker ps --format "{{.Names}}" | grep -qE "stability.test-redpanda$"'
+        cwd: .
+    binds_ac: []

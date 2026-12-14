@@ -171,6 +171,13 @@ repos:
         files: ^(formal/lab_reconcile/|tests/ci/test_lab_reconcile_model\.py$|tests/ci/fixtures/lab_reconcile_ticket_omn19421\.json$|\.pre-commit-config\.yaml$|\.github/workflows/ci\.yml$)
         pass_filenames: false
         stages: [pre-commit]
+      - id: lab-runtime-tiers
+        name: Stable lab runtimes follow no merge (OMN-27237)
+        entry: uv run --frozen python -m omnibase_infra.validation.checker_lab_runtime_tiers
+        language: system
+        pass_filenames: false
+        files: ^(config/lab/lab-stable-pin\.yaml|scripts/trigger_rebuild_on_merge\.py|src/omnibase_infra/validation/checker_lab_runtime_tiers\.py|scripts/deploy-agent/(deploy_agent|deploy)/|src/omnibase_infra/models/lab_stable/|tests/ci/test_check_lab_runtime_tiers_omn27237\.py|\.pre-commit-config\.yaml|\.github/workflows/ci\.yml)
+        stages: [pre-commit]
       - id: lane-sync-receipt
         name: Lane sync refuses every census finding (OMN-19417)
         entry: uv run --frozen pytest tests/ci/test_lab_pass_receipt_integration_probes_omn18866.py -q
@@ -908,6 +915,15 @@ repos:
         entry: uv run --frozen pytest tests/ci/test_no_staging_pr_gate_omn20112.py tests/ci/test_no_staging_pr_gate_wired_omn20112.py -q
         language: system
         files: ^(\.github/workflows/.*\.ya?ml|tests/ci/test_no_staging_pr_gate_(wired_)?omn20112\.py|tests/ci/fixtures/no_staging_pr_gate_wiring_omn20112\.json)$
+        pass_filenames: false
+        stages: [pre-commit]
+      # OMN-26963: the five chain-canary checks name no host or literal endpoint.
+      # Mirrors the arch-invariants step in ci.yml.
+      - id: canary-checks-any-machine
+        name: The five chain-canary checks run on any machine (OMN-26963)
+        entry: uv run --frozen pytest tests/ci/test_canary_checks_run_on_any_machine_omn26963.py -q --no-cov
+        language: system
+        files: ^(src/omnibase_infra/(nodes/node_(c11_negative_paths|c12_provider_catalogue|c16_receipt_identity|c28_consumer_flow|chain_canary_check)_effect|handlers/handler_(c11_negative_paths|c12_provider_catalogue|c16_receipt_identity|c28_consumer_flow|chain_canary_check)|models/model_(c11_negative_paths|c12_provider_catalogue|c16_receipt_identity|c28_consumer_flow|chain_canary_check)_request)|deploy/c(16-receipt-identity|28-consumer-flow)/|tests/ci/test_canary_checks_run_on_any_machine_omn26963)
         pass_filenames: false
         stages: [pre-commit]
       # OMN-16367: per-run compose proof images must be evicted at source
