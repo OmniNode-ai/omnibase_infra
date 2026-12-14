@@ -412,51 +412,11 @@ trusted_runner_variable:
   # `repositories` list below, so a future edit to it becomes a reported drift
   # instead of an invisible one. No variable is written for omniweb by this
   # change.
-  # OMN-27462, 2026-12-14. The lab route a PRIVATE repository may carry as its
-  # shadow, declared once as a class. The operator ruled at 2026-12-13T17:37:00Z
-  # that the private infra repository's runner variables go back to the lab
-  # runners ("Move Cloud Infra's repos 3 runners back to the lab runners."),
-  # reversing the OMN-26287 hosted move, and its trusted and public-PR seams
-  # were written live to this value. The audit read it against the org value and
-  # failed runner-routing-audit / Runner Routing Audit, and so CI Summary, on
-  # every open pull request here. It is a class and not a named override because
-  # this public repository's hygiene gate refuses a private repository's name on
-  # any line a change adds. The audit accepts a shadow equal to this value only
-  # for a repository live-read as private and with no named override of its own;
-  # a public repository carrying it, or a private one carrying any other value,
-  # is still drift (tests/ci/test_runner_routing_audit.py, the lab-route tests).
-  # This declares a value this lane did not write.
-  private_repository_route:
-    expected_json: '["self-hosted","omnibase-ci","arch-amd64"]'
-    revert_when: >-
-      Revert to '["ubuntu-latest"]' only on a new operator ruling that moves private repositories' CI back to GitHub-hosted runners, in the same change as the repository-variable writes. Never restore the broad self-hosted,omnibase-ci route: it admits the runners of the other architecture.
-    activation_gate:
-      sustained_samples: >-
-        Declared after the fact: the variables were written by the operator's ruling of 2026-12-13T17:37:00Z and read back equal at 17:35Z, so the sample is the live readback of 2026-12-13 and the failing audit run of 22:35Z that read it.
-      sustained_min_span_seconds: 5400
-      capacity_budget: >-
-        Unchanged by this declaration, which writes no variable. A later flip must count affected job definitions from parsed runs-on on the default branch and keep the min_idle_runners floor of route below free at every sample.
-      maintenance_roll_convergence: >-
-        Unchanged by this declaration, which only names the value already live. A later flip records one completed maintenance roll, or the eligible pool returning inside the capacity budget.
-      evidence_companion_fate_isolation: >-
-        The OCC autobind and companion-effect publishers read OMNI_OCC_AUTOBIND_RUNS_ON_JSON, which this declaration leaves untouched, so no companion shares fate with the seam declared here.
-      positive_control_acceptance: >-
-        Acceptance is the audit itself: no finding for a private repository whose live trusted and public-PR variables read this value, and one for a public repository or a different value. tests/ci/test_runner_routing_audit.py holds both directions.
   repository_overrides:
-    # OMN-26287, 2026-11-20. The override that stood here for the private infra
-    # repository declared '["self-hosted","omnibase-ci"]' and is removed, not
-    # edited: that repository's CI moved to GitHub-hosted runners under the
-    # operator go-ahead of 2026-11-19 (RULING 2026-11-20T17:06:14Z, OMN-25674:
-    # "send it. we are on enterprise"; deploy and apply jobs stay self-hosted).
-    # Its repository variable now reads '["ubuntu-latest"]', which is the
-    # organisation value, so no divergence is declared and it inherits
-    # `expected_json` above. The hourly audit read the stale declaration as
-    # drift and failed runner-routing-audit / Runner Routing Audit on this
-    # repository's dev head and on every open pull request here, with one
-    # finding: the variable "drifted to '["ubuntu-latest"]'" against an expected
-    # fleet pair. The repository stays in `repositories` below, so a fleet-pair
-    # shadow set there again is reported as drift
-    # (tests/ci/test_runner_routing_audit.py, the two OMN-26287 tests).
+    # OMN-24239, 2026-12-14. The private infra repository's trusted-seam value is
+    # not declared in this mapping: it is the value of the fleet runner variable
+    # declared further down for that repository, and the audit derives its override
+    # from that declaration (revert_when and activation_gate included).
     omni_home:
       expected_json: '["self-hosted","omnibase-ci"]'
       revert_when: >-
@@ -771,9 +731,40 @@ omninode_infra_fleet_runner_variable:
   # Setting or changing it is its own single-owner claim under rule 14 (name
   # every scope live before the first PATCH) and must never be bundled with a
   # write to OMNI_TRUSTED_CI_RUNS_ON_JSON at any scope.
-  expected_json: '["ubuntu-latest"]'
+  # OMN-24239, 2026-12-14: RULING 2026-12-13T17:37:00Z moved this variable back to
+  # the lab runners (set 2026-12-13T17:35Z, read back equal to the trusted seam);
+  # the declared value follows it, and the comments above that describe the
+  # hosted placement of OMN-25674 are the history this replaces.
+  expected_json: '["self-hosted","omnibase-ci","arch-amd64"]'
   scope: repository
   owner: cloud-ci lane (OMN-18205)
+  # OMN-24239, 2026-12-14. RULING 2026-12-13T17:37:00Z (OMN-18031) moved the
+  # private infra repository's runner variables back to the lab runners: "Move
+  # Cloud Infra's repos 3 runners back to the lab runners." This reverses the
+  # hosted placement of RULING 2026-11-30T16:35:07Z (OMN-25674) and replaces
+  # the OMN-26287 removal of this entry. The live shadow of the trusted seam
+  # and of the public-PR seam read '["self-hosted","omnibase-ci","arch-amd64"]'
+  # from 2026-12-13T17:35Z, while this policy still declared the hosted label,
+  # so the hourly audit failed runner-routing-audit / Runner Routing Audit on
+  # every omnibase_infra pull request and merge-group run, which failed the
+  # required `CI Summary` and held every merge there (the dev head sat red
+  # from 2026-12-13T17:12Z). The public-PR shadow needs no entry of its own: a
+  # private repository's shadow equal to this override is accepted by
+  # `_private_fleet_shadow_check`.
+  revert_when: >-
+    Revert to '["ubuntu-latest"]' only on a new operator ruling that places this private repository's CI on GitHub-hosted runners again, in the same change that moves the variables and the declarations of the fleet runner variable and the probe placement map below.
+  activation_gate:
+    sustained_samples: >-
+      The variables were set 2026-12-13T17:35Z under RULING 2026-12-13T17:37:00Z; the sustained sample is this repository's own pull-request and merge-group traffic from that timestamp forward, read as the busy fraction of the omnibase-ci group.
+    sustained_min_span_seconds: 5400
+    capacity_budget: >-
+      The 54 job definitions that read the fleet variable plus the seam-driven jobs run on the omnibase-ci group again; the group must keep at least the `min_idle_runners` of `route` below free at every sample, the same floor as the other fleet shadows.
+    maintenance_roll_convergence: >-
+      Convergence is proven by the busy fraction staying inside the budget above across a maintenance roll, the same measure as the capacity budget above.
+    evidence_companion_fate_isolation: >-
+      This repository's evidence companion jobs read the dedicated OMNI_OCC_AUTOBIND_RUNS_ON_JSON knob, not this seam, so a drift or a queue here does not carry the companion with it.
+    positive_control_acceptance: >-
+      Acceptance is the next runner-routing-audit / Runner Routing Audit run on an omnibase_infra pull request reporting no finding for this repository, with tests/ci/test_runner_routing_audit.py holding the hosted value and any other value as drift.
   repositories:
     - omninode_infra
 public_pr_runner_variable:
@@ -1478,14 +1469,11 @@ probe_placement_variables:
     CUSTOMER_MACHINE_RUNS_ON_JSON: '["self-hosted","omnibase-verify"]'
     # OMN-27039, 2026-12-11: the chain canary probes that reach the dev host read this pool.
     LAB_PROBE_RUNS_ON_JSON: '["self-hosted","omnibase-verify"]'
-    # OMN-25674, 2026-11-30: both seams read the hosted label live. The fleet
-    # variable is set, never unset, because its 54 job definitions read it with
-    # no fallback; the entry above declares the same value. The trusted seam
-    # has resolved to the organisation value since its repository shadow was
-    # removed, which is the state OMN-26287 declared on 2026-11-20 and this map
-    # still recorded as the retired fleet pair.
-    OMNI_INFRA_FLEET_RUNS_ON_JSON: '["ubuntu-latest"]'
-    OMNI_TRUSTED_CI_RUNS_ON_JSON: '["ubuntu-latest"]'
+    # OMN-24239, 2026-12-14: RULING 2026-12-13T17:37:00Z moved both seams back to
+    # the lab runners on 2026-12-13T17:35Z (read back equal); this map follows
+    # the live values, replacing the hosted declaration of OMN-25674.
+    OMNI_INFRA_FLEET_RUNS_ON_JSON: '["self-hosted","omnibase-ci","arch-amd64"]'
+    OMNI_TRUSTED_CI_RUNS_ON_JSON: '["self-hosted","omnibase-ci","arch-amd64"]'
   omnimarket:
     OMNI_OCC_AUTOBIND_RUNS_ON_JSON: null
     OMNI_PUBLIC_PR_RUNS_ON_JSON: '["ubuntu-latest"]'
