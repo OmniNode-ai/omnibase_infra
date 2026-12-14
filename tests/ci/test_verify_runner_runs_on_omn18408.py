@@ -153,6 +153,12 @@ def _jobs(workflow: str) -> dict[str, Any]:
 # runner labels are that lane's overlay entry, never a literal in the workflow.
 POOL_RUNS_ON = "${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}"
 LANE_SIDE_RUNS_ON = "${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}"
+PRIVATE_GUARDED_PREFIXES = (
+    "chain-canary",
+    "baselines-scheduler",
+    "r1-front-door-probe",
+    "provider-rung-canary",
+)
 UNPINNED_JOBS = (
     ("chain-canary.yml", "chain-canary", POOL_RUNS_ON),
     ("chain-canary-c11-negative-paths.yml", "c11-negative-paths", POOL_RUNS_ON),
@@ -187,8 +193,8 @@ def test_unpinned_job_runs_on_the_overlay_not_a_host(
     workflow: str, job_key: str, runs_on: str
 ) -> None:
     actual = " ".join(str(_jobs(workflow)[job_key]["runs-on"]).split())
-    if workflow.startswith("chain-canary"):
-        # OMN-26940: the five canaries take the lab route only for a private caller.
+    if workflow.startswith(PRIVATE_GUARDED_PREFIXES):
+        # OMN-26940, OMN-26944: these take the lab route only for a private caller.
         inner = runs_on.removeprefix("${{ ").removesuffix(" }}")
         runs_on = (
             "${{ github.event.repository.private && ( "

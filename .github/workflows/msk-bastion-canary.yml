@@ -110,7 +110,16 @@ jobs:
     # permanently-red check is a disabled check. `host-201` is carried only by
     # the .201 verify runner, so the pair fails SAFE -- if that runner is down
     # the job queues rather than running somewhere it cannot observe anything.
-    runs-on: [self-hosted, omnibase-verify, host-201]
+    # OMN-26944: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement). The
+    # private route is the overlay's lab probe pool: the host label is deployment
+    # configuration and stays out of a public workflow (OMN-20923).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     timeout-minutes: 15
     steps:
       - name: Checkout repository

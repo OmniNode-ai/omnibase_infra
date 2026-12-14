@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-26944
+title: "Runner placement migration, part 5: the provider rung, front door, message service bastion and baselines workflows pass the public runner placement check"
+summary: "The provider rung canary, front door probe, bastion canary and baselines scheduler workflows reach lab runners only through the private-caller guard, so the public runner placement validator reports no error for them."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn26944-placement
+    statement: The four workflows pass the public runner placement check.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: validator_public_runner_placement at the newest omnibase_core dev-merge tag reports zero errors for these files -- falsifier: python -m omnibase_core.validation.validator_public_runner_placement over these files prints an error line'
+evidence_requirements:
+  - kind: tests
+    description: Every job of the four workflows resolves to the hosted fallback for a public caller.
+    command: uv run pytest tests/ci/test_public_placement_omn26944.py -q -o addopts=''
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26944-ac1-placement
+    description: Every job of the four workflows takes the lab route only behind the private-caller guard. New test file, fails at the merge base.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_public_placement_omn26944.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra
