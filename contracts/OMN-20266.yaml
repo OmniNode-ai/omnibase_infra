@@ -3,6 +3,7 @@ ticket_id: OMN-20266
 title: Dev broker alarms and canonical clone metadata reconciliation
 summary: >-
   Preserve the previously landed broker alarm evidence under this ticket ID and add the canonical clone origin/HEAD repair needed by host clone parity. AC4 and AC5 below are repository-local requirements for the clone repair and the runner-memory declaration; they do not claim completion of the live ticket's pool probe, placement admission or queue-status acceptance criteria.
+delivers: [AC6, AC7]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -26,6 +27,16 @@ requirements:
     acceptance:
       - id: AC5
         statement: The hp051-ci-mq-runner compose declares mem_limit and memswap_limit of 32g for each of its four runners.
+  - id: req-omn20266-runner-sync-destinations
+    statement: deploy-runners.sh copies pyproject.toml, uv.lock and the settings store reader with explicit destinations, not rsync --relative.
+    acceptance:
+      - id: AC6
+        statement: The real rsync_artifacts() passes no --relative or /./ marker and targets the host directory and the reader's repository path explicitly.
+  - id: req-omn20266-mq-group-from-store
+    statement: The merge-queue pools' runner group name and the fleet signing key reach every compose command of the deploy path from the settings store, never from a host file.
+    acceptance:
+      - id: AC7
+        statement: The deploy script's remote prefix reads MQ_RUNNER_GROUP in a call of its own, and the deploy effect's and the roll's compose commands start with the reads their Compose file names.
 evidence_requirements:
   - kind: tests
     description: The deployed shell function runs with controlled inspect and clock inputs on Linux without contacting Docker or Slack.
@@ -109,4 +120,31 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: "docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config --no-interpolate | grep -q 'mem_limit: 32g'"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn20266-runner-sync-destinations
+    description: Runs the real rsync_artifacts() against a stubbed rsync and asserts no --relative or /./ marker and the explicit host destinations. It fails on the merge base, which passes --relative.
+    source: manual
+    binds_ac:
+      - AC6
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/scripts/test_deploy_runners_sync_paths.py -q -k explicit_destinations
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn20266-mq-group-from-store
+    description: Runs the policy, script-seam and deploy-preflight tests; the preflight of a merge-queue compose carries the key and group reads ahead of docker compose, and the script text equals the policy's fragment. It fails on the merge base, which reads neither.
+    source: manual
+    binds_ac:
+      - AC7
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py -q -k omn20266
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn20266-mq-group-deploy-probe
+    description: Hosted-runner deploy check builds the deploy prefix for the hp051 merge-queue compose with the policy's pool_env_prefix, asserts it reads MQ_RUNNER_GROUP from the settings store, then renders that compose with docker compose config and reads the runner group from the MQ_RUNNER_GROUP value. It goes red at the merge base, which has no pool_env_prefix, and if the compose stops consuming MQ_RUNNER_GROUP. It does not claim any host installation has changed.
+    source: manual
+    binds_ac:
+      - AC7
+    checks:
+      - check_type: command
+        check_value: 'uv run python -c "from pathlib import Path; from omnibase_infra.models.model_runner_lab_host_table_policy import ModelRunnerLabHostTablePolicy as P; t=Path(\"docker/docker-compose.runners-hp051-ci-mq-runner.yml\").read_text(); assert \"MQ_RUNNER_GROUP\" in P().pool_env_prefix(t)" && env MQ_RUNNER_GROUP=probe-group-omn20266 LOCAL_LLM_SHARED_SECRET=x GITHUB_ORG_URL=u LLM_ENDPOINT_CIDR_ALLOWLIST=c UV_HTTP_TIMEOUT=1 RUNNER_LAB_HOST_TABLE=/tmp/t RUNNER_TOKEN=t docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config | grep -q "RUNNER_GROUP: probe-group-omn20266"'
         cwd: ${OMNI_HOME}/omnibase_infra

@@ -239,7 +239,7 @@ class HandlerDeployRunners:
             # OMN-24239: that compose's settings come from the store and the table path from the process
             # environment, so the host's docker/.env holds nothing.
             table = ModelRunnerLabHostTablePolicy()
-            env_prefix = ""
+            env_prefix = table.pool_env_prefix(compose_text)
             if table.env_key in compose_text:
                 converged = await self._converge_lab_host_table(
                     request, policy.timeout_seconds
@@ -248,7 +248,6 @@ class HandlerDeployRunners:
                     return ModelDeployRunnersResult(
                         success=False, error_message=converged.error_message
                     )
-                env_prefix = table.compose_env_prefix()
             exports = " ".join(f"export {name}=preflight;" for name in token_vars)
             compose = shlex.join(
                 [
