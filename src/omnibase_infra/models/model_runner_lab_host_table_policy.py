@@ -93,13 +93,6 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             if not line.startswith(f"{self.env_key}=")
         )
 
-    def served_names(self) -> tuple[str, ...]:
-        """Every name the settings store serves that a host's ``docker/.env`` may still hold."""
-        return self.store_setting_names + (
-            self.mq_group_setting,
-            self.signing_key_setting,
-        )
-
     def held_names(self, content: str) -> tuple[str, ...] | None:
         """The served names ``content`` assigns, or ``None`` when any line holds anything else.
 
@@ -107,13 +100,17 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         allowed) of a name the store serves. Any other line is a hand-placed value the store does not serve, and the
         file holding it is left alone. Only names are collected, never a value.
         """
+        served = self.store_setting_names + (
+            self.mq_group_setting,
+            self.signing_key_setting,
+        )
         held: set[str] = set()
         for raw in content.split("\n"):
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
             found = re.match(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=", line)
-            if found is None or found.group(1) not in self.served_names():
+            if found is None or found.group(1) not in served:
                 return None
             held.add(found.group(1))
         return tuple(sorted(held))
