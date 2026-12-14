@@ -117,12 +117,12 @@ WORKFLOW_TYPE: Final[str] = "delegate-skill"
 # than about a bespoke probe-only path.
 HEALTHY_PAYLOAD: Final[dict[str, Any]] = {
     "prompt": (
-        "Reply with the single word: alive. This is an automated C16 "
-        "receipt-identity probe of the delegation chain."
+        "Reply with the single word: alive. Put it on its own line "
+        "after the heading ### ANSWER."
     ),
     "task_type": "test",
     "source": "external-client",
-    "max_tokens": 32,
+    "max_tokens": 256,
 }
 
 # The dying run differs from the healthy one in exactly one field.
