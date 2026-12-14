@@ -85,6 +85,9 @@ services:
       ONEX_RUNTIME_LANE: ${ONEX_RUNTIME_LANE:?set ONEX_RUNTIME_LANE to the lane the dev runtime declares}
       ONEX_RUNTIME_LANE_HEALTH_SPEAKER: "false"
       OTEL_SERVICE_NAME: omninode-dev-member-runtime
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:?OTEL_EXPORTER_OTLP_ENDPOINT comes from the settings store (OMN-26662)}
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_RESOURCE_ATTRIBUTES: "openinference.project.name=onex-runtime"
       # The dev runtime's instance discriminator: the consumer groups are shared.
       KAFKA_INSTANCE_ID: runtime-main
       # The kernel's own consumers (registry, plugins) stay off the dev runtime's
@@ -114,6 +117,8 @@ services:
       - dev_member_runtime_logs:/app/logs
     tmpfs:
       - /run/onex-runtime:uid=1000,gid=1000,mode=0770
+    networks:
+      - omnibase-infra-network
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8085/health"]
       interval: 30s
@@ -128,3 +133,8 @@ services:
 volumes:
   dev_member_runtime_data:
   dev_member_runtime_logs:
+networks:
+  # OMN-26662: Phoenix runs on this network (docker-compose.infra.yml); the member joins it to export spans.
+  omnibase-infra-network:
+    name: omnibase-infra-network
+    external: true
