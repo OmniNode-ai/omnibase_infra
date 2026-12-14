@@ -160,3 +160,16 @@ def test_rsync_artifacts_actually_syncs_omni_curl(required_path: str) -> None:
         f"rsync_artifacts() never passed {full_path} to any rsync invocation "
         f"(argv captured: {argv_lines!r})"
     )
+
+
+def test_settings_store_files_copied_with_explicit_destinations_omn20266() -> None:
+    """pyproject.toml, uv.lock and the settings store reader are copied with plain
+    destinations, never ``--relative`` with a ``/./`` marker that openrsync ignores."""
+    argv_lines = _run_rsync_artifacts()
+    assert "--relative" not in argv_lines
+    assert not any("/./" in line for line in argv_lines)
+    reader = "src/omnibase_infra/nodes/node_setup_local_provision_effect/"
+    assert f"dummy-host:/dummy/runners/{reader}" in argv_lines
+    assert f"{REPO_ROOT}/{reader}runtime_host_store_env.py" in argv_lines
+    assert f"{REPO_ROOT}/pyproject.toml" in argv_lines
+    assert f"{REPO_ROOT}/uv.lock" in argv_lines

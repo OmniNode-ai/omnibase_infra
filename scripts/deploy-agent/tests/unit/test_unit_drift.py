@@ -11,6 +11,7 @@ installed bytes, and reports OK / DRIFT / MISSING. It only reads, except
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -498,3 +499,138 @@ def test_dev_agent_declares_and_protects_registry_binding() -> None:
         line for line in declarations if line.startswith("Environment=OMNI_HOME=")
     )
     assert root.split("=", 2)[2] != source.split("=", 2)[2]
+
+
+_PIN_BYTES = "ExecStart=/prod/pinned\n"
+_PIN_SHA256 = hashlib.sha256(_PIN_BYTES.encode()).hexdigest()
+
+
+def _pinned_entry(sha256: str = _PIN_SHA256) -> ModelUnitEntry:
+    return ModelUnitEntry(
+        name="x.service",
+        tracked="tracked/x.service",
+        installed="~/units/x.service",
+        hosts=[_HOST],
+        pinned="prod",
+        pinned_sha256=sha256,
+    )
+
+
+@pytest.mark.unit
+def test_installed_copy_at_the_recorded_prod_pin_reads_pinned_prod_not_drift(
+    tmp_path: Path,
+) -> None:
+    repo, home = _tree(tmp_path, "ExecStart=/tracked\n", _PIN_BYTES)
+    results = check_units([_pinned_entry()], repo_root=repo, hostname=_HOST, home=home)
+    assert [r.status for r in results] == [EnumUnitStatus.PINNED_PROD]
+    assert not has_drift(results)
+    assert unit_drift.report(results, _HOST)["drift"] is False
+
+
+@pytest.mark.unit
+def test_a_pinned_unit_whose_digest_changed_still_reads_drift(tmp_path: Path) -> None:
+    repo, home = _tree(tmp_path, "ExecStart=/tracked\n", "ExecStart=/hand-edited\n")
+    results = check_units([_pinned_entry()], repo_root=repo, hostname=_HOST, home=home)
+    assert [r.status for r in results] == [EnumUnitStatus.DRIFT]
+    assert has_drift(results)
+
+
+@pytest.mark.unit
+def test_an_unpinned_unit_at_the_same_bytes_still_reads_drift(tmp_path: Path) -> None:
+    repo, home = _tree(tmp_path, "ExecStart=/tracked\n", _PIN_BYTES)
+    results = check_units([_entry()], repo_root=repo, hostname=_HOST, home=home)
+    assert [r.status for r in results] == [EnumUnitStatus.DRIFT]
+
+
+@pytest.mark.unit
+def test_a_pinned_unit_matching_tracked_reads_ok_and_a_missing_one_reads_missing(
+    tmp_path: Path,
+) -> None:
+    repo, home = _tree(tmp_path, _PIN_BYTES, _PIN_BYTES)
+    ok = check_units([_pinned_entry()], repo_root=repo, hostname=_HOST, home=home)
+    assert [r.status for r in ok] == [EnumUnitStatus.OK]
+    (home / "units" / "x.service").unlink()
+    missing = check_units([_pinned_entry()], repo_root=repo, hostname=_HOST, home=home)
+    assert [r.status for r in missing] == [EnumUnitStatus.MISSING]
+
+
+@pytest.mark.unit
+def test_a_pin_needs_a_full_sha256_and_both_fields_together() -> None:
+    base = {
+        "name": "x.service",
+        "tracked": "t/x.service",
+        "installed": "~/x.service",
+        "hosts": [_HOST],
+    }
+    with pytest.raises(ValueError, match="pinned_sha256"):
+        ModelUnitEntry(**base, pinned="prod")
+    with pytest.raises(ValueError, match="pinned_sha256"):
+        ModelUnitEntry(**base, pinned="prod", pinned_sha256="fdeb07f61b6c")
+    with pytest.raises(ValueError, match="pinned"):
+        ModelUnitEntry(**base, pinned_sha256=_PIN_SHA256)
+
+
+@pytest.mark.unit
+def test_the_shipped_manifest_pins_only_the_prod_agent_unit() -> None:
+    entries = load_manifest(_REPO_ROOT / "deploy" / "unit-drift-manifest.yaml")
+    pinned = {e.name: e.pinned_sha256 for e in entries if e.pinned is not None}
+    assert pinned == {
+        "deploy-agent.service": (
+            "fdeb07f61b6c4feb18dee9008282102173aeefd47e797fb0ee5e36bc0b7a3430"
+        )
+    }
+
+
+@pytest.mark.unit
+def test_cli_text_report_shows_pinned_prod_and_exits_zero(tmp_path: Path) -> None:
+    repo, home = _tree(tmp_path, "ExecStart=/tracked\n", _PIN_BYTES)
+    manifest = repo / "manifest.yaml"
+    manifest.write_text(
+        "units:\n"
+        "  - name: x.service\n"
+        "    tracked: tracked/x.service\n"
+        "    installed: ~/units/x.service\n"
+        f"    hosts: [{_HOST}]\n"
+        "    pinned: prod\n"
+        f"    pinned_sha256: {_PIN_SHA256}\n"
+    )
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "deploy_agent.unit_drift",
+            "--manifest",
+            str(manifest),
+            "--repo-root",
+            str(repo),
+            "--hostname",
+            _HOST,
+            "--home",
+            str(home),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=Path(__file__).resolve().parents[2],
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "UNIT-DRIFT PINNED_PROD x.service" in proc.stdout
+    assert "pinned_prod=1" in proc.stdout
+
+
+@pytest.mark.unit
+def test_self_update_sync_leaves_a_pinned_prod_unit_alone(tmp_path: Path) -> None:
+    repo, home = _tree(tmp_path, "ExecStart=/tracked\n", _PIN_BYTES)
+    calls: list[list[str]] = []
+    changed = sync_own_unit(
+        [_pinned_entry()],
+        unit_name="x.service",
+        repo_root=repo,
+        hostname=_HOST,
+        home=home,
+        runner=lambda cmd: calls.append(cmd) or 0,
+        stamp="s",
+    )
+    assert changed is False
+    assert calls == []
+    assert (home / "units" / "x.service").read_text() == _PIN_BYTES

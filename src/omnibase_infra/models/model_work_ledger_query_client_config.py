@@ -20,6 +20,9 @@ class ModelWorkLedgerQueryClientConfig(BaseModel):
     #: Queries the node answers from work_ledger_state (omnimarket OMN-21948):
     #: a status, a page size and a watermark, and no freshness or parity.
     point_queries: tuple[str, ...] = ()
+    #: The topic the node's point lane consumes (omnimarket OMN-26609). A point query
+    #: published to ``command_topic`` queues behind window reads of up to 20000 rows.
+    point_command_topic: str = Field(min_length=1)
 
     @model_validator(mode="after")
     def _point_queries_are_queries(self) -> "ModelWorkLedgerQueryClientConfig":
@@ -29,6 +32,20 @@ class ModelWorkLedgerQueryClientConfig(BaseModel):
                 f"point_queries {sorted(unknown)} are not in the client's queries"
             )
         return self
+
+    @model_validator(mode="after")
+    def _point_lane_is_its_own_topic(self) -> "ModelWorkLedgerQueryClientConfig":
+        if self.point_command_topic == self.command_topic:
+            raise ValueError("point_command_topic must differ from the window topic")
+        return self
+
+    def command_topic_for(self, kind: str) -> str:
+        """The topic a query of this kind is published to."""
+        return (
+            self.point_command_topic
+            if kind in self.point_queries
+            else self.command_topic
+        )
 
     def answer_problem(
         self, kind: JsonValue, answer: dict[str, JsonValue]

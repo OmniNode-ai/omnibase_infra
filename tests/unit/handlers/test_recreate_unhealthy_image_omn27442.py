@@ -116,3 +116,36 @@ def test_unhealthy_image_record_is_idempotent_and_ignores_empty(tmp_path: Path) 
     record_unhealthy_image_revision(tmp_path, BAD)
     record_unhealthy_image_revision(tmp_path, BAD)
     assert unhealthy_image_revisions(tmp_path) == (BAD,)
+
+
+def test_unhealthy_then_healthy_reading_on_one_revision_leaves_the_file_without_it(
+    tmp_path: Path,
+) -> None:
+    from omnibase_infra.nodes.node_dev_roll_events_effect.runtime_dev_roll_events import (
+        observe_image_health,
+    )
+
+    t0 = datetime(2026, 12, 13, 20, 0, tzinfo=UTC)
+    observe_image_health(tmp_path, BAD, "unhealthy", t0, 180)
+    assert unhealthy_image_revisions(tmp_path) == (), "one reading condemns nothing"
+    observe_image_health(tmp_path, BAD, "unhealthy", t0 + timedelta(seconds=60), 180)
+    assert unhealthy_image_revisions(tmp_path) == (), "inside the boot window"
+    observe_image_health(tmp_path, BAD, "unhealthy", t0 + timedelta(seconds=200), 180)
+    assert unhealthy_image_revisions(tmp_path) == (BAD,)
+
+    observe_image_health(tmp_path, BAD, "healthy", t0 + timedelta(hours=4), 180)
+    assert unhealthy_image_revisions(tmp_path) == ()
+
+
+def test_a_healthy_reading_forgets_a_pending_first_unhealthy_reading(
+    tmp_path: Path,
+) -> None:
+    from omnibase_infra.nodes.node_dev_roll_events_effect.runtime_dev_roll_events import (
+        observe_image_health,
+    )
+
+    t0 = datetime(2026, 12, 13, 20, 0, tzinfo=UTC)
+    observe_image_health(tmp_path, BAD, "unhealthy", t0, 180)
+    observe_image_health(tmp_path, BAD, "healthy", t0 + timedelta(seconds=30), 180)
+    observe_image_health(tmp_path, BAD, "unhealthy", t0 + timedelta(seconds=400), 180)
+    assert unhealthy_image_revisions(tmp_path) == (), "the clock restarted"

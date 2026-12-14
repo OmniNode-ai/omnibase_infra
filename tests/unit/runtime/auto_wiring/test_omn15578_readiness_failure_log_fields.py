@@ -241,6 +241,7 @@ class TestReconciliationExhaustedWarningCarriesReasonAndDetail:
                 provisioner=provisioner,
                 readiness_config=ModelTopicReadinessConfig(),
                 max_attempts=2,
+                persist_until_attached=False,
                 sleep=_fake_sleep,
             )
 

@@ -46,6 +46,9 @@ MEMBER_COMPOSE_PROJECT: Final = (
 )
 POLICY_ENV: Final = "runtime-policy.env"
 MEMBER_CONTAINER: Final = "omninode-dev-projection-member-runtime"
+#: OMN-27110: the hand-started projection member the declared project replaces. A host
+#: that still holds it would run two members with one hostname beside each other.
+LEGACY_MEMBER_COMPOSE_PROJECT: Final = "dev-runtime-member"
 DELEGATION_COMPOSE_PROJECT: Final = "dev-delegation-member"
 DELEGATION_CONTAINER: Final = "omninode-dev-delegation-member-runtime"
 KIND_PROJECTION: Final = "projection"
@@ -60,6 +63,7 @@ class EnumMemberRedeployRefusal(StrEnum):
     UNDECLARED_MEMBER = "undeclared_member"
     FOREIGN_MEMBER = "foreign_member"
     UNKNOWN_KIND = "unknown_kind"
+    LEGACY_MEMBER_NOT_REMOVED = "legacy_member_not_removed"
 
 
 class MemberRedeployRefusedError(RuntimeError):
@@ -166,6 +170,8 @@ def redeploy_member(
         **store_env(row),
         **owned,
     }
+    if not delegation:
+        _remove_legacy_member(run)
     up = run(
         [
             "docker", "compose", "-p", project,
@@ -189,6 +195,42 @@ def redeploy_member(
     if running.returncode != 0 or seen != image_id:
         raise RuntimeError(f"member {cmd.member} runs {seen}, not the built {image_id}")
     return {"member": cmd.member, "image_digest": image_id}
+
+
+def _legacy_member_ids(
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> list[str]:
+    listed = run(
+        [
+            "docker", "ps", "-a", "-q",
+            "--filter", f"label=com.docker.compose.project={LEGACY_MEMBER_COMPOSE_PROJECT}",
+        ],
+        timeout=DOCKER_SECONDS,
+    )  # fmt: skip
+    if listed.returncode != 0:
+        raise MemberRedeployRefusedError(
+            EnumMemberRedeployRefusal.LEGACY_MEMBER_NOT_REMOVED,
+            f"could not list project {LEGACY_MEMBER_COMPOSE_PROJECT!r}: {listed.stderr[-200:]}",
+        )
+    return listed.stdout.split()
+
+
+def _remove_legacy_member(run: Callable[..., subprocess.CompletedProcess[str]]) -> None:
+    """Stop and remove any container of the hand-started ``dev-runtime-member`` project.
+
+    The declared member would otherwise start beside it with the same hostname.
+    Refused with a typed error when a legacy container is still present afterwards.
+    """
+    ids = _legacy_member_ids(run)
+    if not ids:
+        return
+    removed = run(["docker", "rm", "-f", *ids], timeout=DOCKER_SECONDS)
+    if removed.returncode != 0 or _legacy_member_ids(run):
+        raise MemberRedeployRefusedError(
+            EnumMemberRedeployRefusal.LEGACY_MEMBER_NOT_REMOVED,
+            f"container(s) {' '.join(ids)} of project "
+            f"{LEGACY_MEMBER_COMPOSE_PROJECT!r} could not be removed: {removed.stderr[-200:]}",
+        )
 
 
 def _compose_inputs(agent_env: Mapping[str, str], lane: str) -> dict[str, str]:

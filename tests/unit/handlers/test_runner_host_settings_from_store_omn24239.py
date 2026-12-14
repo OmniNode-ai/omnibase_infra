@@ -269,3 +269,62 @@ def test_no_runner_compose_sends_an_operator_to_docker_env_for_a_setting_the_ins
     for line in compose.read_text(encoding="utf-8").splitlines():
         if any(name in line for name in served):
             assert HAND_PLACED.search(line) is None, line
+
+
+MQ_COMPOSE = (
+    COMPOSE_WITH_TABLE
+    + "      LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?must be set}\n"
+    + "      RUNNER_GROUP: ${MQ_RUNNER_GROUP:?must be set}\n"
+)
+
+
+def test_omn20266_the_script_reads_the_merge_queue_group_between_the_key_and_the_shared_settings() -> (
+    None
+):
+    shell = _shell_store_env()
+    group = POLICY.store_read_fragment((POLICY.mq_group_setting,))
+    assert group + POLICY.compose_env_prefix() == shell[shell.index(group) :]
+    assert shell.index("LOCAL_LLM_SHARED_SECRET") < shell.index(group)
+    assert POLICY.mq_group_setting not in POLICY.store_setting_names
+    other = POLICY.store_read_fragment(("OTHER_SETTING",))
+    assert other not in shell  # failing control
+
+
+def test_omn20266_a_pool_prefix_reads_each_name_its_compose_names_in_a_call_of_its_own() -> (
+    None
+):
+    prefix = POLICY.pool_env_prefix(MQ_COMPOSE)
+    assert POLICY.store_read_fragment((POLICY.signing_key_setting,)) in prefix
+    assert POLICY.store_read_fragment((POLICY.mq_group_setting,)) in prefix
+    assert prefix.endswith(POLICY.compose_env_prefix())
+    assert POLICY.pool_env_prefix(COMPOSE_WITH_TABLE) == POLICY.compose_env_prefix()
+    assert POLICY.pool_env_prefix("services: {}\n") == ""
+
+
+def test_omn20266_both_merge_queue_composes_name_the_group_and_the_key_the_prefix_reads() -> (
+    None
+):
+    mq = sorted((ROOT / "docker").glob("docker-compose.runners-hp05*-ci-mq-runner.yml"))
+    assert len(mq) == 2
+    for path in mq:
+        prefix = POLICY.pool_env_prefix(path.read_text(encoding="utf-8"))
+        assert POLICY.mq_group_setting in prefix
+        assert POLICY.signing_key_setting in prefix
+
+
+def test_omn20266_the_deploy_preflight_of_the_merge_queue_pool_reads_the_key_and_the_group_first(
+    lab: LocalHostHandler,
+    tmp_path: Path,
+) -> None:
+    deploy = RecordingDeploy(lab.home, tmp_path / "shim")
+    compose = tmp_path / "mq.yml"
+    compose.write_text(MQ_COMPOSE, encoding="utf-8")
+    _projection(lab.home)
+
+    result = asyncio.run(deploy.handle(_request(lab.home, compose)))
+
+    assert result.success is True, result.error_message
+    (config,) = [c for c in deploy.seen if " config " in c and "docker compose" in c]
+    assert "LOCAL_LLM_SHARED_SECRET)" in config
+    assert "MQ_RUNNER_GROUP)" in config
+    assert config.index("MQ_RUNNER_GROUP)") < config.index("docker compose")

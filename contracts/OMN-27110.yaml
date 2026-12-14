@@ -3,7 +3,7 @@ ticket_id: OMN-27110
 title: "Dev delegation is served by runtime members on several lab hosts, declared in the dev member host list"
 summary: >-
   Adds a delegation member of the dev runtime for h051, h053 and h202: config/dev_member_hosts.yaml declares them and docker/docker-compose.dev-delegation-member.yml starts a member that joins only the delegate-skill group. Continues omnibase_infra#6620, which was filed under OMN-21430.
-delivers: [AC1]
+delivers: [AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -14,6 +14,15 @@ requirements:
       - id: AC1
         statement: |-
           AC1: the dev member host list declares a delegation member for h051, h053 and h202, and a compose file starts a member that joins only the delegate-skill group -- falsifier: uv run pytest tests/unit/test_dev_delegation_member_hosts_omn21430.py -q fails at the merge base and passes on the change
+      - id: AC2
+        statement: |-
+          AC2: the dev member redeploy removes every container of the legacy compose project dev-runtime-member before it starts dev-projection-member, and refuses with legacy_member_not_removed when it cannot -- falsifier: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k legacy fails at the merge base and passes on the change
+  - id: req-omn27110-hook-events-one-owner
+    statement: "The dev runtime owns the claude hook-events projection and no dev member selects it, so the single-partition capture topic has one consumer-group owner that a dev deploy can recreate."
+    acceptance:
+      - id: AC3
+        statement: |-
+          AC3: the dev profile attaches projection_claude_hook_events, its boot priority names it and no dev member row selects it -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_dev_hook_events_main_owner_omn27110.py -q fails at the merge base and passes on the change
 evidence_requirements:
   - kind: tests
     description: "Each declared lab host renders the delegation member on the effects role in the dev runtime's group, with no address or secret in the compose file."
@@ -33,3 +42,31 @@ dod_evidence:
         check_value: uv run pytest tests/unit/test_dev_delegation_member_hosts_omn21430.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC1]
+  - id: dod-omn27110-legacy-member-retired-on-redeploy
+    description: >-
+      The member redeploy stops and removes any container of compose project dev-runtime-member before starting the declared dev-projection-member project, and refuses with a typed error when it cannot.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k legacy
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC2]
+  - id: dod-omn27110-ac3-hook-events-one-owner
+    description: >-
+      The dev profile attaches projection_claude_hook_events, dev main's boot priority names it, and no member row in the dev member host list selects it.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/auto_wiring/test_dev_hook_events_main_owner_omn27110.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC3]
+  - id: dod-omn27110-integration-proof-legacy-absent
+    description: >-
+      Read on lab host h051 only after the deploy agent has run the merged member redeploy: no container of compose project dev-runtime-member remains. Hosted CI cannot reach the lab host, so only the local Done gate runs this unbound check; it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: |-
+          ssh h051 'test -z "$(docker ps -aq --filter label=com.docker.compose.project=dev-runtime-member)"'
+        cwd: .
