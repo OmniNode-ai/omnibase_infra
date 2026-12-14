@@ -6,13 +6,18 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers: [AC2]
+delivers: [AC2, AC5]
 requirements:
   - id: req-omn26609-point-lane-producer
     statement: A point-kind ledger query is published to the point lane topic and every other kind to the window topic, and the principal may produce on both.
     acceptance:
       - id: AC2
         statement: "AC2: the pr-duplicate-guard-claims reader run from h051 and from h053 prints status ok within 10 s on each host -- falsifier: run the reader under timeout 10 on each host; exit 69, a timeout or any status other than ok falsifies it"
+  - id: req-omn26609-developer-grant-audit
+    statement: The principal grant audit timer audits role developer as well as machine, so a developer grant the broker lacks fails it naming each MISSING grant.
+    acceptance:
+      - id: AC5
+        statement: "AC5: a regression test built from the recorded reader output of this incident (the exit 69 bus-session answers and the consumer or ACL reading, fixture path named in the pull request or the comment) fails on the broken state and passes on the fix, or, for a unit restart with no code change, one check names this class and alerts after the first lane that hits it -- falsifier: uv run pytest of that test or check over the recorded fixture fails when the fixture is replaced by a healthy answer"
 evidence_requirements:
   - kind: tests
     description: The client publishes point kinds to the point topic and window kinds to the window topic, and the bindings and derived grants give both topics the same produce grants.
@@ -46,4 +51,12 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/test_work_ledger_query_point_lane_producer_omn26609.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26609-developer-grant-audit
+    description: The audit unit runs audit-grants for role machine and role developer and exits non-zero if either drifts; a developer lacking the point-query produce grant fails naming it, and a developer holding every grant passes.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_lab_principal_issuer_developer_audit_omn26609.py -q --no-cov -n 0 -p no:randomly
         cwd: .
