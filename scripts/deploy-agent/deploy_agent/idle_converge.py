@@ -695,7 +695,13 @@ def read_dev_head_with_cause(
 ) -> tuple[str | None, str]:
     """The ``dev`` head on ``clone``'s remote, with why it is unread (OMN-27586)."""
     reading = load_dev_boot_guard(JOB_READING)
-    return reading.read_dev_head_with_cause(clone, run, READ_TIMEOUT_SECONDS)
+    head, cause = reading.read_dev_head_with_cause(clone, run, READ_TIMEOUT_SECONDS)
+    return head, cause
+
+
+def head_unread_cause(repository: str) -> str:
+    """Why ``repository``'s dev head was unread on its last read, or ``""``."""
+    return str(load_dev_boot_guard(JOB_READING).head_unread_cause(repository))
 
 
 def read_dev_head(clone: Path, *, run: Runner = _default_run) -> str | None:

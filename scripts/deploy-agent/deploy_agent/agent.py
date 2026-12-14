@@ -108,6 +108,7 @@ from deploy_agent.idle_converge import (
     dev_lane_drift,
     dev_tag_behind_since,
     dev_tag_heartbeat,
+    head_unread_cause,
     load_probe_windows,
     next_behind_since,
     probe_blocking,
@@ -257,7 +258,7 @@ def _read_running_ref(repository: str) -> str | None:
 def _read_dev_head(repository: str) -> str | None:
     # A followed repository's dev head, with the cause of an unread one kept for the
     # idle converge's log line (OMN-27586); the rule is runtime_deploy_job_reading.followed_head.
-    return load_dev_boot_guard(JOB_READING).followed_head(
+    head: str | None = load_dev_boot_guard(JOB_READING).followed_head(
         repository,
         web=_web_source(),
         infra_clone=Path(REPO_DIR),
@@ -266,6 +267,7 @@ def _read_dev_head(repository: str) -> str | None:
         read_head=read_dev_head_with_cause,
         read_tags=lambda clone: read_dev_tags_with_cause(clone, AGENT_CLONE_ROOT),
     )
+    return head
 
 
 #: OMN-19998: the lag and idle clocks. Not ``*.json``: the job store globs that suffix.
@@ -1478,9 +1480,7 @@ class DeployAgent:
             probe_blocker=probe_blocker,
             windows_error=windows_error,
             attempted_heads=frozenset(self._idle_converge_attempted),
-            head_unread_cause=load_dev_boot_guard(JOB_READING).head_unread_cause(
-                repository
-            ),
+            head_unread_cause=head_unread_cause(repository),
             frozen_reason=lane_flags.frozen_reason(now),
             behind_since=behind_since,
             max_lag=lane_flags.max_dev_lag(),

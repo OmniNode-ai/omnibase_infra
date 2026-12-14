@@ -7248,14 +7248,15 @@ class DeployExecutor:
         also tries the exact name. More than one match reads as unresolved, a Created
         leftover beside one running container (OMN-27586) aside.
         """
-        return load_dev_boot_guard(
-            "handler_stability_rollback_waiver"
-        ).compose_service_container(
-            lane_config_for(lane).compose_project,
-            service,
-            by_name=lane is EnumRuntimeLane.STABILITY_TEST,
-            run=_run,
-            timeout=RUNTIME_HEALTH_PROBE_TIMEOUT_SECONDS,
+        waiver = load_dev_boot_guard("handler_stability_rollback_waiver")
+        return str(
+            waiver.compose_service_container(
+                lane_config_for(lane).compose_project,
+                service,
+                by_name=lane is EnumRuntimeLane.STABILITY_TEST,
+                run=_run,
+                timeout=RUNTIME_HEALTH_PROBE_TIMEOUT_SECONDS,
+            )
         )
 
     def _force_recreate_and_reverify(
