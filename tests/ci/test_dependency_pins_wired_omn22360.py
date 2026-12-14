@@ -26,9 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CORE = "OmniNode-ai/omnibase_core"
 WORKFLOW = f"{CORE}/.github/workflows/dependency-pins.yml@"
 CONTEXT = "dependency-pins / Dependency Pins"
-# The one core hook block held at an earlier in-bound rev; see its comment in
-# .pre-commit-config.yaml. The validator itself bounds how far back it may sit.
-HELD_BACK_HOOK = "check-public-runner-placement"
+PLACEMENT_HOOK = "check-public-runner-placement"
 VALIDATOR_ENTRY_POINT = (
     "omnibase_core.nodes.node_dependency_pins_check_effect."
     "runtime_dependency_pins_check:main"
@@ -60,28 +58,23 @@ def test_dependency_pins_job_calls_the_core_workflow() -> None:
 
 
 def test_dependency_pins_job_uses_the_core_hook_tag() -> None:
+    """OMN-23246: every core hook, the placement hook included, rides the job's tag."""
     tag = str(_jobs()["dependency-pins"]["uses"]).removeprefix(WORKFLOW)
     revs = _core_hook_revs()
-    assert HELD_BACK_HOOK in revs, f"no omnibase_core block holds {HELD_BACK_HOOK}"
-    held_back = revs.pop(HELD_BACK_HOOK)
-    # Only an immutable commit may sit off the tag: a branch or moving ref would
-    # escape the release-count bound the required dependency-pins job applies.
-    assert re.fullmatch(r"[0-9a-f]{40}", held_back), held_back
-    assert held_back != tag
+    assert PLACEMENT_HOOK in revs, f"no omnibase_core block holds {PLACEMENT_HOOK}"
     assert set(revs.values()) == {tag}
 
 
-def test_held_back_block_holds_only_the_placement_hook() -> None:
-    """No other hook rides on the held-back rev."""
+def test_placement_hook_block_holds_only_the_placement_hook() -> None:
     config = yaml.safe_load(
         (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
     )
     blocks = [
         [str(hook["id"]) for hook in entry["hooks"]]
         for entry in config["repos"]
-        if any(hook["id"] == HELD_BACK_HOOK for hook in entry.get("hooks", []))
+        if any(hook["id"] == PLACEMENT_HOOK for hook in entry.get("hooks", []))
     ]
-    assert blocks == [[HELD_BACK_HOOK]]
+    assert blocks == [[PLACEMENT_HOOK]]
 
 
 def test_dependency_pins_job_is_unconditional() -> None:
