@@ -1,0 +1,26 @@
+schema_version: 1.0.0
+ticket_id: OMN-27534
+title: "The operator Mac login may publish the ledger point query, so ledger reads from the Mac stop exiting 69"
+summary: >-
+  The developer principal bindings give an issued developer login (the login a lane uses on a lab host) a consume binding on the two dev run event topics and the overlay settings setter's topics and consumer groups, and the derived grants file is regenerated from them. This change does not prove AC1, AC2 or AC3 of the ticket (the Mac login rows, the broker apply and the Mac reader run), so it binds none of them.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers: []
+requirements: []
+evidence_requirements:
+  - kind: tests
+    description: The bindings derive the run event read grants and the setter grants, and the committed derived grants file is the node's output.
+    command: uv run --frozen pytest tests/unit/nodes/node_broker_grant_derive_compute -q --no-cov -n 0 -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27534-lab-lane-run-event-and-setter-grants
+    description: The developer principal bindings derive READ and DESCRIBE on the schedule-run and schedule-run-reduced topics, the overlay setter's topic and group grants, no WRITE on a run event, and the committed derived file equals the derivation output.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_broker_grant_derive_compute/test_developer_principal_grants_omn19975.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

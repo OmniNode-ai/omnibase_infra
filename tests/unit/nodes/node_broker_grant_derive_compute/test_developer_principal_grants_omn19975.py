@@ -529,6 +529,47 @@ MACHINE_PROFILE_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = tupl
 )
 
 
+OVERLAY_STORE_SNAPSHOT = "onex.snapshot.projection.overlay-store.v1"
+# OMN-27534: a lab lane reads the dev run events and runs the overlay settings setter.
+RUN_EVENT_TOPICS: tuple[str, ...] = (
+    "onex.evt.omnimarket.schedule-run.v1",
+    "onex.evt.omnimarket.schedule-run-reduced.v1",
+)
+RUN_EVENT_GROUP_PREFIX = "local.omnimarket.schedule_run_read.consume.v1."
+OVERLAY_SETTER_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
+    (
+        "topic",
+        "onex.evt.omnimarket.overlay-store-loaded.v1",
+        "literal",
+        ("write", "describe"),
+    ),
+    (
+        "topic",
+        "onex.evt.omnimarket.overlay-store-write-reply.v1",
+        "literal",
+        ("read", "describe"),
+    ),
+    (
+        "topic",
+        "onex.snapshot.projection.overlay-store.v1",
+        "literal",
+        ("read", "describe"),
+    ),
+    (
+        "group",
+        "node_overlay_setting_set_effect.reply",
+        "prefixed",
+        ("read", "describe"),
+    ),
+    ("group", "node_overlay_setting_set_effect.live", "prefixed", ("read", "describe")),
+)
+RUN_EVENT_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
+    *(("topic", topic, "literal", ("read", "describe")) for topic in RUN_EVENT_TOPICS),
+    ("group", RUN_EVENT_GROUP_PREFIX, "prefixed", ("read", "describe")),
+    *OVERLAY_SETTER_GRANTS,
+)
+
+
 def typed_rows() -> set[tuple[str, str, str, str, str]]:
     return {
         (BROKER, resource.upper(), name, pattern.upper(), operation.upper())
@@ -542,6 +583,7 @@ def typed_rows() -> set[tuple[str, str, str, str, str]]:
             + TICKET_WRITE_GRANTS
             + FLOOR_PROJECTION_GRANTS
             + FLOOR_TASK_TICKET_GRANTS
+            + RUN_EVENT_GRANTS
             + HOOK_EDGE_GRANTS
         )
         for operation in operations
@@ -943,11 +985,39 @@ def test_the_floor_projection_grants_are_declared_and_nothing_wider() -> None:
     assert not any(
         resource_type == "TOPIC"
         and resource.startswith("onex.snapshot.projection.")
-        and resource not in (FLOOR_OWNER_MAP, FLOOR_OVERLAY_STORE_FLEET)
+        and resource
+        not in (FLOOR_OWNER_MAP, FLOOR_OVERLAY_STORE_FLEET, OVERLAY_STORE_SNAPSHOT)
         for _, resource_type, resource, _, _ in rows
     )
     runtime_group = "local.omnimarket.node_floor_projection_read_effect.consume.v1"
     assert not runtime_group.startswith(FLOOR_PROJECTION_GROUP_PREFIX)
+
+
+def test_the_lab_lane_run_event_and_overlay_setter_grants_are_read_only_where_a_lane_must_not_answer() -> (
+    None
+):
+    """A lane reads both run events and may run the setter, and writes no run event."""
+    rows = derive(shipped_bindings())
+    for topic in RUN_EVENT_TOPICS:
+        assert (BROKER, "TOPIC", topic, "LITERAL", "READ") in rows
+        assert (BROKER, "TOPIC", topic, "LITERAL", "DESCRIBE") in rows
+        assert (BROKER, "TOPIC", topic, "LITERAL", "WRITE") not in rows
+    assert (BROKER, "GROUP", RUN_EVENT_GROUP_PREFIX, "PREFIXED", "READ") in rows
+    # The setter's own groups: the live snapshot group of the GroupAuthorizationFailedError and its reply group.
+    for group in (
+        "node_overlay_setting_set_effect.live",
+        "node_overlay_setting_set_effect.reply",
+    ):
+        assert (BROKER, "GROUP", group, "PREFIXED", "READ") in rows
+        assert (BROKER, "GROUP", group, "PREFIXED", "DESCRIBE") in rows
+    # The store's own write topic is never granted for write beyond the setter's one publish.
+    assert (
+        BROKER,
+        "TOPIC",
+        "onex.snapshot.projection.overlay-store.v1",
+        "LITERAL",
+        "WRITE",
+    ) not in rows
 
 
 def test_committed_derived_grants_are_the_nodes_output() -> None:
