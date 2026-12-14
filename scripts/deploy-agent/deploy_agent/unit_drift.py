@@ -34,6 +34,8 @@ class EnumUnitStatus(StrEnum):
 
     OK = "OK"
     DRIFT = "DRIFT"
+    # Installed bytes equal the digest recorded for a unit only the prod gate may change.
+    PINNED_PROD = "PINNED_PROD"
     MISSING = "MISSING"
     NOT_APPLICABLE = "NOT_APPLICABLE"
 
@@ -54,6 +56,10 @@ class ModelUnitEntry(BaseModel):
     render_args: list[str] = Field(default_factory=list)
     # An installer that writes the registry root over this Environment= default.
     render_registry_root_env: str | None = None
+    # A deliberate pin: only the prod gate may change the installed copy, whose
+    # full sha256 is recorded here. Bytes equal to it are not drift.
+    pinned: str | None = Field(default=None, pattern=r"^prod$")
+    pinned_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("tracked", "render_script", "installer")
     @classmethod
@@ -67,7 +73,9 @@ class ModelUnitEntry(BaseModel):
 
     @model_validator(mode="after")
     def one_renderer(self) -> ModelUnitEntry:
-        """A unit is rendered by its script or by the registry root, never both."""
+        """One renderer at most; a pin and its sha256 are declared together."""
+        if (self.pinned is None) != (self.pinned_sha256 is None):
+            raise ValueError("pinned and pinned_sha256 are declared together")
         if self.render_script is not None and self.render_registry_root_env is not None:
             raise ValueError("render_script and render_registry_root_env are exclusive")
         return self
@@ -111,11 +119,7 @@ def _registry_root() -> str:
 
 
 def _render_registry_root(tracked: bytes, variable: str) -> bytes:
-    """Write the registry root over the variable's default, as its installer does.
-
-    The installer escapes the root for systemd's quoted Environment= value
-    (backslash, double quote) and for its percent specifiers (OMN-20210).
-    """
+    """Write the registry root over the variable's default, escaped as its installer does."""
     default = re.search(
         rb'^Environment="' + re.escape(variable.encode()) + rb'=([^"]+)"$',
         tracked,
@@ -170,10 +174,8 @@ def check_units(
     """Compare raw bytes on this host without modifying either copy."""
     results: list[ModelUnitResult] = []
     for entry in entries:
-        repair = (
-            shlex.join(["bash", entry.installer, *entry.installer_args])
-            if entry.installer is not None
-            else None
+        repair = entry.installer and shlex.join(
+            ["bash", entry.installer, *entry.installer_args]
         )
         applicable = _hostname(hostname) in {_hostname(host) for host in entry.hosts}
         installed = (overrides or {}).get(entry.name)
@@ -194,11 +196,14 @@ def check_units(
             actual = installed.read_bytes()
         except FileNotFoundError:
             actual = None
+        digest = None if actual is None else hashlib.sha256(actual).hexdigest()
         status = (
             EnumUnitStatus.MISSING
             if actual is None
             else EnumUnitStatus.OK
             if actual == tracked
+            else EnumUnitStatus.PINNED_PROD
+            if digest == entry.pinned_sha256
             else EnumUnitStatus.DRIFT
         )
         results.append(
@@ -208,18 +213,14 @@ def check_units(
                 installed_path=installed,
                 repair=repair,
                 tracked_sha256=hashlib.sha256(tracked).hexdigest()[:12],
-                installed_sha256=(
-                    hashlib.sha256(actual).hexdigest()[:12]
-                    if actual is not None
-                    else None
-                ),
+                installed_sha256=digest and digest[:12],
             )
         )
     return results
 
 
 def has_drift(results: Sequence[ModelUnitResult]) -> bool:
-    """Missing declared units are drift too."""
+    """Missing declared units are drift too; a unit at its prod pin is not."""
     return any(
         result.status in (EnumUnitStatus.DRIFT, EnumUnitStatus.MISSING)
         for result in results
@@ -333,7 +334,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         }
         print(
             f"UNIT-DRIFT-SUMMARY drift={counts[EnumUnitStatus.DRIFT]} "
-            f"missing={counts[EnumUnitStatus.MISSING]} ok={counts[EnumUnitStatus.OK]}"
+            f"missing={counts[EnumUnitStatus.MISSING]} ok={counts[EnumUnitStatus.OK]} "
+            f"pinned_prod={counts[EnumUnitStatus.PINNED_PROD]}"
         )
     return int(has_drift(results))
 

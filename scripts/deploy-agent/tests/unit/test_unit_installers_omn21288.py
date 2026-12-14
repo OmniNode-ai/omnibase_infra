@@ -11,6 +11,7 @@ verification checks deployed bytes and command ordering without touching the hos
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -363,9 +364,15 @@ def test_results_and_text_report_include_repair_only_when_needed(
     installer: str | None,
 ) -> None:
     (shipped_entry,) = _entries("omninode-git-mirror-daemon.service")
-    entry = shipped_entry.model_copy(update={"installer": installer})
+    pin = {}
+    if status is EnumUnitStatus.PINNED_PROD:
+        pin = {
+            "pinned": "prod",
+            "pinned_sha256": hashlib.sha256(b"stale unit\n").hexdigest(),
+        }
+    entry = shipped_entry.model_copy(update={"installer": installer, **pin})
     installed = tmp_path / entry.name
-    if status in (EnumUnitStatus.OK, EnumUnitStatus.DRIFT):
+    if status in (EnumUnitStatus.OK, EnumUnitStatus.DRIFT, EnumUnitStatus.PINNED_PROD):
         installed.write_bytes(
             (_REPO_ROOT / entry.tracked).read_bytes()
             if status is EnumUnitStatus.OK

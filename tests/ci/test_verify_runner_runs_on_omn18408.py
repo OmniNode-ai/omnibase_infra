@@ -80,11 +80,6 @@ DEPLOY_LABEL = ["self-hosted", "omnibase-deploy"]
 # acceptance criteria and in the authorising operator-consent row, plus the
 # five OMN-18602 moved when it took the follow-up decision OMN-18408 deferred.
 MOVED_JOBS = (
-    # Still host-pinned, knowingly (OMN-19894 residual): its AWS OIDC role trust
-    # is scoped to the dev branch, so no feature-branch run can prove it off
-    # this host, and the bastion's reachability from the other lab hosts is
-    # unmeasured. It moves when both are settled.
-    ("msk-bastion-canary.yml", "bastion-canary", "MSK bastion routing canary"),
     # --- OMN-18602 -------------------------------------------------------
     # The remainder OMN-18408 left on the deploy label. Every one of them is a
     # read-only probe: none writes to the lane, and none needs the private
@@ -153,6 +148,17 @@ def _jobs(workflow: str) -> dict[str, Any]:
 # runner labels are that lane's overlay entry, never a literal in the workflow.
 POOL_RUNS_ON = "${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}"
 LANE_SIDE_RUNS_ON = "${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}"
+PRIVATE_GUARDED_PREFIXES = (
+    "chain-canary",
+    "baselines-scheduler",
+    "r1-front-door-probe",
+    "provider-rung-canary",
+    "msk-bastion-canary",
+    "dlq-depth-monitor",
+    "dev-lane-liveness",
+    "dev-lane-staleness",
+    "lane-census-refresh",
+)
 UNPINNED_JOBS = (
     ("chain-canary.yml", "chain-canary", POOL_RUNS_ON),
     ("chain-canary-c11-negative-paths.yml", "c11-negative-paths", POOL_RUNS_ON),
@@ -165,6 +171,9 @@ UNPINNED_JOBS = (
     ("chain-canary-c16-receipt-identity.yml", "c16-receipt-identity", POOL_RUNS_ON),
     ("chain-canary-c28-consumer-flow.yml", "resolve-lane", POOL_RUNS_ON),
     ("chain-canary-c28-consumer-flow.yml", "c28-consumer-flow", LANE_SIDE_RUNS_ON),
+    # OMN-26944: the bastion canary left the host label; the host is overlay
+    # configuration (OMN-20923), so a public workflow names only the pool variable.
+    ("msk-bastion-canary.yml", "bastion-canary", POOL_RUNS_ON),
     ("baselines-scheduler.yml", "baselines-compute", POOL_RUNS_ON),
     ("dlq-depth-monitor.yml", "dlq-depth-monitor", POOL_RUNS_ON),
     ("r1-front-door-probe.yml", "r1-front-door-probe", POOL_RUNS_ON),
@@ -187,8 +196,8 @@ def test_unpinned_job_runs_on_the_overlay_not_a_host(
     workflow: str, job_key: str, runs_on: str
 ) -> None:
     actual = " ".join(str(_jobs(workflow)[job_key]["runs-on"]).split())
-    if workflow.startswith("chain-canary"):
-        # OMN-26940: the five canaries take the lab route only for a private caller.
+    if workflow.startswith(PRIVATE_GUARDED_PREFIXES):
+        # OMN-26940, OMN-26944: these take the lab route only for a private caller.
         inner = runs_on.removeprefix("${{ ").removesuffix(" }}")
         runs_on = (
             "${{ github.event.repository.private && ( "
