@@ -898,13 +898,7 @@ entries:
     content_sha1: f31ae2a91d998df269a7743b3a3afd1dcbee3e3b
   - path: scripts/ci/c16_receipt_identity_probe.py
     family: O
-    content_sha1: 0ef2f7f967238d3e0332df3dc8e08735f4732199
-  - path: scripts/ci/c16_receipt_identity_probe.py
-    family: O
     content_sha1: 3e20dc62c2b0cb55209dca539b9e55d2f0eba131
-  - path: scripts/ci/c16_receipt_identity_probe.py
-    family: O
-    content_sha1: f3e8fe052fd6906c6e341150685d9006f9f26187
   - path: scripts/ci/c28_consumer_flow_probe.py
     family: F
     content_sha1: 26b51e223c955ffe31c6d7664a349ff4ce92bcc0
