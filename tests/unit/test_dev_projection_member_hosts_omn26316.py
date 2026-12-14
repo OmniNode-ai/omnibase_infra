@@ -26,7 +26,6 @@ SERVICE = "omninode-runtime"
 FORBIDDEN_NODES = ("node_github_repo_gateway_effect",)
 EXPECTED = {
     "h051": (
-        "projection_claude_hook_events",
         "projection_savings",
         "projection_goal_trace",
     ),
