@@ -2025,7 +2025,12 @@ def bump_declared_version(clone: Path, version: str) -> list[str]:
 # The open-release-PR decision (OMN-18595) lives in the handler module, loaded
 # by path like the siblings above: this script runs on a bare python3.
 _release_pr = _load_module_at(
-    _REPO_ROOT / "src" / "omnibase_infra" / "handlers" / "handler_release_pr_decide.py",
+    _REPO_ROOT
+    / "src"
+    / "omnibase_infra"
+    / "handlers"
+    / "release_pr_decide"
+    / "handler.py",
     "handler_release_pr_decide",
 )
 OpenReleasePr = _release_pr.OpenReleasePr
