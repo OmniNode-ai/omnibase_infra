@@ -26,3 +26,9 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: 'uv run pytest tests/unit/runtime/auto_wiring/test_projection_starved_executor_omn27210.py tests/integration/runtime/test_omn26430_owned_database_gate_scope.py -q'
+  - id: dod-deploy
+    description: On the running dev lane the newest hook event row is within ten minutes of now (the writer keeps up), and the check fails with a division by zero when it does not
+    source: generated
+    checks:
+      - check_type: command
+        check_value: "docker exec omnibase-infra-postgres psql -U postgres -d omnidash_analytics -Atc \"select 1/(case when max(emitted_at) > now() - interval '10 minutes' then 1 else 0 end) from omninode_internal.claude_hook_events\""
