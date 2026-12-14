@@ -60,9 +60,9 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         "UV_HTTP_TIMEOUT",
     )
     #: The merge-queue pool's runner group name; read in a call of its own, only by a compose that names it.
-    group_setting_name: str = "MQ_RUNNER_GROUP"
+    mq_group_setting: str = "MQ_RUNNER_GROUP"
     #: The fleet's local LLM signing key; read in a call of its own, only by a compose that names it.
-    secret_setting_name: str = "LOCAL_LLM_SHARED_SECRET"
+    signing_key_setting: str = "LOCAL_LLM_SHARED_SECRET"
     store_reader_home_relative: str = ".omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
     store_folder: str = "/shared/env"
     store_timeout_seconds: int = Field(default=10, gt=0)
@@ -110,8 +110,8 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         them (``signing_key=False`` leaves the key to a caller whose script must not name it); the shared settings and the table path follow when it mounts the table. Empty for a file that needs none.
         """
         prefix = ""
-        names = ((self.secret_setting_name,) if signing_key else ()) + (
-            self.group_setting_name,
+        names = ((self.signing_key_setting,) if signing_key else ()) + (
+            self.mq_group_setting,
         )
         for name in names:
             if name in compose_text:

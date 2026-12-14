@@ -282,10 +282,10 @@ def test_omn20266_the_script_reads_the_merge_queue_group_between_the_key_and_the
     None
 ):
     shell = _shell_store_env()
-    group = POLICY.store_read_fragment((POLICY.group_setting_name,))
+    group = POLICY.store_read_fragment((POLICY.mq_group_setting,))
     assert group + POLICY.compose_env_prefix() == shell[shell.index(group) :]
     assert shell.index("LOCAL_LLM_SHARED_SECRET") < shell.index(group)
-    assert POLICY.group_setting_name not in POLICY.store_setting_names
+    assert POLICY.mq_group_setting not in POLICY.store_setting_names
     other = POLICY.store_read_fragment(("OTHER_SETTING",))
     assert other not in shell  # failing control
 
@@ -294,8 +294,8 @@ def test_omn20266_a_pool_prefix_reads_each_name_its_compose_names_in_a_call_of_i
     None
 ):
     prefix = POLICY.pool_env_prefix(MQ_COMPOSE)
-    assert POLICY.store_read_fragment((POLICY.secret_setting_name,)) in prefix
-    assert POLICY.store_read_fragment((POLICY.group_setting_name,)) in prefix
+    assert POLICY.store_read_fragment((POLICY.signing_key_setting,)) in prefix
+    assert POLICY.store_read_fragment((POLICY.mq_group_setting,)) in prefix
     assert prefix.endswith(POLICY.compose_env_prefix())
     assert POLICY.pool_env_prefix(COMPOSE_WITH_TABLE) == POLICY.compose_env_prefix()
     assert POLICY.pool_env_prefix("services: {}\n") == ""
@@ -308,8 +308,8 @@ def test_omn20266_both_merge_queue_composes_name_the_group_and_the_key_the_prefi
     assert len(mq) == 2
     for path in mq:
         prefix = POLICY.pool_env_prefix(path.read_text(encoding="utf-8"))
-        assert POLICY.group_setting_name in prefix
-        assert POLICY.secret_setting_name in prefix
+        assert POLICY.mq_group_setting in prefix
+        assert POLICY.signing_key_setting in prefix
 
 
 def test_omn20266_the_deploy_preflight_of_the_merge_queue_pool_reads_the_key_and_the_group_first(

@@ -139,3 +139,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py -q -k omn20266
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn20266-mq-group-deploy-probe
+    description: Hosted-runner deploy check renders the hp051 merge-queue compose with docker compose config and reads the runner group from the MQ_RUNNER_GROUP value the deploy prefix now supplies from the settings store. It goes red if the compose stops consuming MQ_RUNNER_GROUP. It does not claim any host installation has changed.
+    source: manual
+    binds_ac:
+      - AC7
+    checks:
+      - check_type: command
+        check_value: 'env MQ_RUNNER_GROUP=probe-group-omn20266 LOCAL_LLM_SHARED_SECRET=x GITHUB_ORG_URL=u LLM_ENDPOINT_CIDR_ALLOWLIST=c UV_HTTP_TIMEOUT=1 RUNNER_LAB_HOST_TABLE=/tmp/t RUNNER_TOKEN=t docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config | grep -q "RUNNER_GROUP: probe-group-omn20266"'
+        cwd: ${OMNI_HOME}/omnibase_infra
