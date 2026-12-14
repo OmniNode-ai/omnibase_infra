@@ -133,6 +133,14 @@ dod_evidence:
         check_value: "uv run pytest tests/unit/handlers/test_handler_compaction_active_work_omn21090.py -q"
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: ["AC9"]
+  - id: "dod-omn21090-ac9-compaction-cli-integration"
+    description: "The compaction active-work command started as a real python -m process with a real reader child process prints the open CLAIM with ticket and next step after a compact_boundary, prints nothing without one, and exits 3 when the reader refuses. Fails at the merge base, where the module does not exist."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/integration/handlers/test_compaction_active_work_cli_integration_omn21090.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC9"]
   - id: "dod-omn21090-ac9-compaction-active-work-import"
     description: "The compaction active-work handler imports from the checked-out tree, which CI has and a deployed container it has not. Fails at the merge base, where the module does not exist (ModuleNotFoundError on dev 6ff43fd96, h201, exit 1) and passes on the head (h051, exit 0); the readback records both lab runs and records the deployed omninode-runtime reading as pending until an image carrying this change is built, as docs/readbacks/OMN-26718_ac3_lab_proof.yaml records its lab reading."
     source: "manual"
