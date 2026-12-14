@@ -15,7 +15,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any, Final
+from typing import Final
 
 
 class ReleasePrInputError(Exception):
@@ -107,7 +107,7 @@ class ModelReleasePrPlan:
     # Open release PRs of a lower version, to close once this run's PR exists.
     supersede: tuple[ModelReleaseBranchPr, ...] = ()
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "action": self.action.value,
             "reason": self.reason,
