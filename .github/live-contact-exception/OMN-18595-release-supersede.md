@@ -1,0 +1,1 @@
+Live-contact exception: the change adds a plan that closes older release PRs by version and a gh pr close step; it is decided from a listing file and exercised on a fake gh, and contacts no service itself (OMN-18595).

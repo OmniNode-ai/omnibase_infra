@@ -190,7 +190,7 @@ class TestReleasePrSameCandidateNoop:
         assert head.git_calls == [
             ["ls-remote", "--heads", "origin", f"refs/heads/{_BRANCH}"]
         ]
-        assert [c[:2] for c in head.gh_calls] == [["pr", "list"]]
+        assert [c[:2] for c in head.gh_calls] == [["pr", "list"], ["pr", "list"]]
 
 
 class TestReleasePrOrphanBranchRebuilt:
@@ -424,6 +424,8 @@ def _write_fakes(bin_dir: Path) -> None:
         "    f.write(json.dumps(args) + '\\n')\n"
         "if tool == 'gh' and args[:2] == ['pr', 'list']:\n"
         "    prs = json.loads(os.environ['FAKE_OPEN_PRS'])\n"
+        "    if 'number,headRefName' in args:\n"
+        "        prs = []\n"
         "    print(len(prs) if '--jq' in args else json.dumps(prs))\n"
         "elif tool == 'git' and args[:1] == ['ls-remote']:\n"
         "    sha = os.environ.get('FAKE_REMOTE_SHA', '')\n"
@@ -506,8 +508,13 @@ def _run_step_tail(
     # Fresh logs: the head half's calls are asserted on separately.
     for name in ("git.log", "gh.log"):
         (tmp_path / name).unlink(missing_ok=True)
+    close_fn = run.split("# begin close_superseded", 1)[1].split(
+        "# end close_superseded", 1
+    )[0]
     prelude = (
         "set -euo pipefail\n"
+        "plan='{\"supersede\": []}'\n"
+        f"{close_fn}\n"
         f"branch={_BRANCH}\n"
         f"action={action}\n"
         f"pr_number={pr_number}\n"
