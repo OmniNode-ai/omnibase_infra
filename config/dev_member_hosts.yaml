@@ -27,12 +27,17 @@
 # its commands (node_hook_tool_outcome_compute sent 302 content-captured commands
 # to the DLQ on h202, 2026-12-05T20:26:37Z to 20:27:21Z).
 #
+# projection_claude_hook_events (OMN-27110) is not on a member: its topic has one partition,
+# and no deploy agent runs on h051 to recreate a member there (a member command for
+# another host is refused as foreign_member, OMN-27442), so a member that held the
+# partition could not be redeployed and the table went 3 days without a row. The dev
+# runtime owns it, with no second member in the group.
+#
 # The first label of the host's hostname is the key the deploy agent compares.
 members:
   - host: h051
     hostname: 0-h051-dev-member
     nodes:
-      - projection_claude_hook_events
       - projection_savings
       - projection_goal_trace
   - host: h202

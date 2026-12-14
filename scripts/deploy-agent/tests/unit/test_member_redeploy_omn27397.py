@@ -143,7 +143,9 @@ def test_declared_members_are_read_from_the_dev_member_hosts_table() -> None:
         Path(__file__).resolve().parents[4] / "config" / "dev_member_hosts.yaml"
     )
     assert members["h051"]["hostname"] == "0-h051-dev-member"
-    assert "projection_claude_hook_events" in members["h051"]["nodes"]
+    # OMN-27110: the hook-events projection is owned by dev main, not a member.
+    assert "projection_claude_hook_events" not in members["h051"]["nodes"]
+    assert "projection_savings" in members["h051"]["nodes"]
 
 
 def test_a_command_without_a_member_is_the_ordinary_rebuild() -> None:
