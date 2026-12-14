@@ -47,11 +47,6 @@ requirements:
     acceptance:
       - id: AC10
         statement: "AC10: the omnimarket contract pin, the sibling pin, every inline sibling ref and the contract title name omnimarket cf08ddcc0d1034d3a409aa9d7cfa67fe8803d908, whose ownership manifest declares work_state_panel_state and refresh_work_state_panel_state_updated_at (omnimarket#7483); the lane_work_workflow bridge the pin now covers is deleted -- falsifier: uv run --frozen pytest tests/ci/test_omnimarket_contract_pin_advance_omn17292.py -q --no-cov at the merge base with the test side overlaid fails on the pin, sibling pin, inline refs and contract title"
-  - id: req-omn18595-release-pr-supersede-lower-versions
-    statement: A release candidate's release PR supersedes the open release PRs of the same repository cut at a lower version, so older release bumps do not stay open and red after a newer one merged.
-    acceptance:
-      - id: AC11
-        statement: "AC11: release_train.py release-pr, given this run's version and the repository's open PRs, plans a close for each open automation/release-<lower version>-omn-18595 PR and for no other PR, and the nightly step closes each with the comment 'superseded by <new PR>' after the new PR is opened or refreshed -- falsifier: uv run --frozen pytest tests/scripts/test_release_pr_supersede_omn18595.py -k release_pr_supersede; two open branches, one closes"
 evidence_requirements:
   - kind: ci
     description: At a head that changes CHANGELOG.md, the top changelog heading names the pyproject version.
@@ -246,4 +241,4 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/scripts/test_release_pr_supersede_omn18595.py tests/scripts/test_release_pr_open_omn18595.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
-      - AC11
+      - AC5
