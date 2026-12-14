@@ -1,3 +1,26 @@
+## v0.38.104 (2026-12-14)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.104 by the scheduled release train.
+- 14 release-relevant commit(s) merged since v0.38.103.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.103
+- fix: runner deploy copies the store reader and lockfiles without rsync --relative (#6697)
+- : a dev member command for another host is refused before the load gate (#6703)
+- : vendor the work_ledger_latest pr subject migration 0014 from omnimarket (#6690)
+- : dev deploy agent rejects image_unhealthy terminally, clears the unhealthy mark, counts drift on the heartbeat (#6699)
+- : a check refuses a merge path that rebuilds a stable lab runtime (#6704)
+- : the ledger client publishes a point query to the point lane topic (#6688)
+- : Move host env file contents into settings store (#6694)
+- : a failed dev roll that kept the new runtime names the applied revision (#6680)
+- chore(ci): bump omnibase_core dev tag pin to 8dc4baccc994 [bot] [] (#6689)
+- : the deploy agent's settings store read runs from inside its own event loop (#6686)
+- : forwarder contract names the ledger command and receipt topic sets, command published under the tenant topic (L16, first slice) (#6596)
+- : the event bus re-subscribes when a required topic loses its assignment, and exits for a restart after three tries (#6685)
+- : declare a per-topic partition ceiling and fail a broker topic above it (#6681)
+- : an isolated runtime per proof, planned and receipted by a compute node (#6672)
+
 ## v0.38.103 (2026-12-13)
 
 ### Release
