@@ -412,6 +412,36 @@ trusted_runner_variable:
   # `repositories` list below, so a future edit to it becomes a reported drift
   # instead of an invisible one. No variable is written for omniweb by this
   # change.
+  # OMN-27462, 2026-12-14. The lab route a PRIVATE repository may carry as its
+  # shadow, declared once as a class. The operator ruled at 2026-12-13T17:37:00Z
+  # that the private infra repository's runner variables go back to the lab
+  # runners ("Move Cloud Infra's repos 3 runners back to the lab runners."),
+  # reversing the OMN-26287 hosted move, and its trusted and public-PR seams
+  # were written live to this value. The audit read it against the org value and
+  # failed runner-routing-audit / Runner Routing Audit, and so CI Summary, on
+  # every open pull request here. It is a class and not a named override because
+  # this public repository's hygiene gate refuses a private repository's name on
+  # any line a change adds. The audit accepts a shadow equal to this value only
+  # for a repository live-read as private and with no named override of its own;
+  # a public repository carrying it, or a private one carrying any other value,
+  # is still drift (tests/ci/test_runner_routing_audit.py, the lab-route tests).
+  # This declares a value this lane did not write.
+  private_repository_route:
+    expected_json: '["self-hosted","omnibase-ci","arch-amd64"]'
+    revert_when: >-
+      Revert to '["ubuntu-latest"]' only on a new operator ruling that moves private repositories' CI back to GitHub-hosted runners, in the same change as the repository-variable writes. Never restore the broad self-hosted,omnibase-ci route: it admits the runners of the other architecture.
+    activation_gate:
+      sustained_samples: >-
+        Declared after the fact: the variables were written by the operator's ruling of 2026-12-13T17:37:00Z and read back equal at 17:35Z, so the sample is the live readback of 2026-12-13 and the failing audit run of 22:35Z that read it.
+      sustained_min_span_seconds: 5400
+      capacity_budget: >-
+        Unchanged by this declaration, which writes no variable. A later flip must count affected job definitions from parsed runs-on on the default branch and keep the min_idle_runners floor of route below free at every sample.
+      maintenance_roll_convergence: >-
+        Unchanged by this declaration, which only names the value already live. A later flip records one completed maintenance roll, or the eligible pool returning inside the capacity budget.
+      evidence_companion_fate_isolation: >-
+        The OCC autobind and companion-effect publishers read OMNI_OCC_AUTOBIND_RUNS_ON_JSON, which this declaration leaves untouched, so no companion shares fate with the seam declared here.
+      positive_control_acceptance: >-
+        Acceptance is the audit itself: no finding for a private repository whose live trusted and public-PR variables read this value, and one for a public repository or a different value. tests/ci/test_runner_routing_audit.py holds both directions.
   repository_overrides:
     # OMN-26287, 2026-11-20. The override that stood here for the private infra
     # repository declared '["self-hosted","omnibase-ci"]' and is removed, not

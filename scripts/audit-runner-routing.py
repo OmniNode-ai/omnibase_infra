@@ -361,22 +361,28 @@ def _audit_trusted_style_variable(
     return findings
 
 
+# Accept a private repository's public-PR shadow equal to its trusted fleet value.
+#
+# OMN-20413: private repositories never run CI on GitHub-hosted runners
+# (RULING 2026-10-16T07:07:09Z), so a fork pull request in one -- opened by an
+# account that can already read it -- belongs on the same fleet as its trusted
+# jobs. A repo shadow of the public-PR variable that equals the trusted-seam
+# override the policy declares for that repository is that placement, not the
+# OMN-16683 drift this audit exists to catch. Without this, the audit and a
+# private repository's own placement gate demand opposite values of one
+# variable, and every flip turns one of them red for every pull request.
+#
+# OMN-27462: ``private_repository_route`` declares one lab route for private
+# repositories as a class, for a repository with no override of its own. It is a
+# class because the public-repo hygiene gate refuses a private repository's name
+# on any line a change adds, so a named override cannot be written here. It
+# applies to both variables, so it needs the same revert_when and activation
+# gate an override carries.
+#
+# Nothing else is accepted: a public repository, a repository with no declared
+# value, or any other value is still drift. Visibility is read live, once, and
+# only when a shadow would otherwise be reported.
 def _private_fleet_shadow_check(policy: dict[str, Any]) -> Callable[[str, str], bool]:
-    """Accept a private repository's public-PR shadow equal to its trusted fleet value.
-
-    OMN-20413: private repositories never run CI on GitHub-hosted runners
-    (RULING 2026-10-16T07:07:09Z), so a fork pull request in one -- opened by an
-    account that can already read it -- belongs on the same fleet as its trusted
-    jobs. A repo shadow of the public-PR variable that equals the trusted-seam
-    override the policy declares for that repository is that placement, not the
-    OMN-16683 drift this audit exists to catch. Without this, the audit and a
-    private repository's own placement gate demand opposite values of one
-    variable, and every flip turns one of them red for every pull request.
-
-    Nothing else is accepted: a public repository, a repository with no declared
-    trusted override, or any other value is still drift. Visibility is read live,
-    once, and only when a shadow would otherwise be reported.
-    """
     trusted = policy.get("trusted_runner_variable") or {}
     overrides = trusted.get("repository_overrides") or {}
     fleet_values = {
@@ -384,12 +390,19 @@ def _private_fleet_shadow_check(policy: dict[str, Any]) -> Callable[[str, str], 
         for repo, override in overrides.items()
         if isinstance(override, dict) and "expected_json" in override
     }
+    route = trusted.get("private_repository_route")
+    private_route = None
+    if route is not None:
+        if not str(route.get("revert_when", "")).strip():
+            raise ValueError("private_repository_route must carry a revert_when")
+        _require_override_activation_gate("private_repository_route", route)
+        private_route = _canonical_json(str(route["expected_json"]))
     private: set[str] = set()
     read = False
 
     def check(repo_name: str, normalized: str) -> bool:
         nonlocal read
-        if fleet_values.get(repo_name) != normalized:
+        if fleet_values.get(repo_name, private_route) != normalized:
             return False
         if not read:
             private.update(
@@ -403,8 +416,11 @@ def _private_fleet_shadow_check(policy: dict[str, Any]) -> Callable[[str, str], 
 
 def audit_github_variables(policy: dict[str, Any]) -> list[Finding]:
     repositories = policy.get("repositories", [])
+    shadow_check = _private_fleet_shadow_check(policy)
     findings = list(
-        _audit_trusted_style_variable(policy["trusted_runner_variable"], repositories)
+        _audit_trusted_style_variable(
+            policy["trusted_runner_variable"], repositories, shadow_check
+        )
     )
     # OMN-16684: the public-PR variable is audited on the SAME terms as the
     # trusted seam -- org value, per-repo overrides, drift -- rather than not
@@ -419,7 +435,7 @@ def audit_github_variables(policy: dict[str, Any]) -> list[Finding]:
             _audit_trusted_style_variable(
                 public_pr_variable,
                 repositories,
-                _private_fleet_shadow_check(policy),
+                shadow_check,
             )
         )
     return findings

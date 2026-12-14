@@ -2741,3 +2741,95 @@ def test_hosted_infra_fleet_pair_shadow_is_still_drift(
     )
     assert [f.scope for f in findings] == [repo], findings
     assert "OMNI_TRUSTED_CI_RUNS_ON_JSON drifted" in findings[0].message
+
+
+_LAB_ROUTE = '["self-hosted","omnibase-ci","arch-amd64"]'
+
+
+def _lab_route_variables(
+    policy: dict[str, Any], repo: str, trusted: str, public_pr: str
+) -> Callable[[list[str]], list[dict[str, str]]]:
+    org = policy["trusted_runner_variable"]["expected_json"]
+
+    def variables(args: list[str]) -> list[dict[str, str]]:
+        if args == ["--org", "OmniNode-ai"]:
+            return [
+                {"name": "OMNI_TRUSTED_CI_RUNS_ON_JSON", "value": org},
+                {"name": "OMNI_PUBLIC_PR_RUNS_ON_JSON", "value": org},
+            ]
+        if args == ["--repo", f"OmniNode-ai/{repo}"]:
+            return [
+                {"name": "OMNI_TRUSTED_CI_RUNS_ON_JSON", "value": trusted},
+                {"name": "OMNI_PUBLIC_PR_RUNS_ON_JSON", "value": public_pr},
+            ]
+        return []
+
+    return variables
+
+
+def _audit_lab_route(
+    monkeypatch: pytest.MonkeyPatch,
+    trusted: str,
+    public_pr: str,
+    private: bool,
+) -> tuple[str, list[Any]]:
+    module = _load_script()
+    policy = module._load_policy(POLICY)
+    repo = _hosted_infra_repository(policy)
+    monkeypatch.setattr(
+        module, "_variables", _lab_route_variables(policy, repo, trusted, public_pr)
+    )
+    monkeypatch.setattr(
+        module, "_live_repository_visibility", lambda: [(repo, private)]
+    )
+    findings = [f for f in module.audit_github_variables(policy) if f.scope == repo]
+    return repo, findings
+
+
+def test_private_repo_on_the_declared_lab_route_is_not_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OMN-27462: the operator moved the private infra repository's trusted and
+    public-PR seams back to the lab runners (RULING 2026-12-13T17:37:00Z). The
+    policy declares that route once for private repositories, so both variables
+    read as the declared state. Before the declaration the audit reported both as
+    drift and CI Summary was red on every pull request here.
+    """
+    _, findings = _audit_lab_route(monkeypatch, _LAB_ROUTE, _LAB_ROUTE, private=True)
+    assert findings == []
+
+
+def test_public_repo_on_the_lab_route_is_still_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Positive control: the declared lab route is a private-repository state;
+    a public repository carrying it is the OMN-16683 shape and is reported."""
+    repo, findings = _audit_lab_route(
+        monkeypatch, _LAB_ROUTE, _LAB_ROUTE, private=False
+    )
+    assert {f.scope for f in findings} == {repo}
+    assert len(findings) == 2, findings
+
+
+def test_private_repo_on_the_broad_fleet_route_is_still_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Positive control: the broad fleet pair admits the excluded runners and is
+    not the declared route, so it is reported for both variables."""
+    repo, findings = _audit_lab_route(
+        monkeypatch,
+        '["self-hosted","omnibase-ci"]',
+        '["self-hosted","omnibase-ci"]',
+        True,
+    )
+    assert {f.scope for f in findings} == {repo}
+    assert len(findings) == 2, findings
+
+
+def test_declared_private_lab_route_carries_its_own_gate() -> None:
+    module = _load_script()
+    policy = module._load_policy(POLICY)
+    block = policy["trusted_runner_variable"]["private_repository_route"]
+    assert block["expected_json"] == _LAB_ROUTE
+    assert str(block["revert_when"]).strip()
+    module._require_override_activation_gate("private_repository_route", block)
