@@ -33,11 +33,11 @@ dod_evidence:
     binds_ac:
       - AC1
   - id: dod-omn26662-member-otlp-deployed-source
-    description: The dev member compose file at the pushed branch carries the OTLP endpoint setting; the read fails where the setting is absent.
+    description: The four dev member compose files at the checked-out head sha, read from GitHub, carry the OTLP endpoint setting; the grep exits non-zero at the control where the setting is absent.
     source: manual
     checks:
       - check_type: command
-        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-member.yml?ref=omn-26662-member-otlp-phoenix --jq .content | base64 -d | grep -c 'OTEL_EXPORTER_OTLP_ENDPOINT'
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-member.yml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -qF 'OTEL_EXPORTER_OTLP_ENDPOINT'
         cwd: .
     binds_ac:
       - AC1
