@@ -76,8 +76,8 @@ dod_evidence:
     binds_ac: [AC1]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen --all-extras pytest tests/unit/test_load_gate_omn19507.py tests/unit/test_every_rejection_reason_publishes_omn17079.py -q --no-cov -p no:cacheprovider
-        cwd: scripts/deploy-agent
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_load_gate_omn19507.py scripts/deploy-agent/tests/unit/test_every_rejection_reason_publishes_omn17079.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
   - id: dod-omn27442-unhealthy-mark-clears
     description: A revision is recorded unhealthy only after two unhealthy readings a boot window apart, a healthy reading removes it, and the gate answers REFUSE only for image_unhealthy.
     source: manual
@@ -92,5 +92,5 @@ dod_evidence:
     binds_ac: [AC1]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen --all-extras pytest tests/unit/test_dev_lane_lag_bound_omn21146.py -q --no-cov -p no:cacheprovider
-        cwd: scripts/deploy-agent
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_lane_lag_bound_omn21146.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
