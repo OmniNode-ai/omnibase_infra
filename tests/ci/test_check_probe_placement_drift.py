@@ -234,29 +234,26 @@ def _hosted_seam_repository() -> str:
 
 
 HOSTED_LABEL = '["ubuntu-latest"]'
-RETIRED_FLEET_PAIR = '["self-hosted","omnibase-ci"]'
+LAB_FLEET_PAIR = '["self-hosted","omnibase-ci","arch-amd64"]'
 
 
-def test_hosted_infra_seams_are_declared_hosted_in_the_real_policy() -> None:
-    """OMN-25674: that private repository's CI runs on GitHub-hosted runners.
+def test_infra_seams_are_declared_on_the_lab_runners_in_the_real_policy() -> None:
+    """OMN-24239: that private repository's CI runs on the lab runners again.
 
-    The operator funded an Actions budget and ruled the move for this one
-    private repository (RULING 2026-11-30T16:35:07Z, amending
-    2026-09-14T11:38:53Z). Both routing seams it reads resolve to the hosted
-    label live, so the committed map must declare that and not the retired
-    fleet pair, which OMN-26287 already removed from the trusted-seam
-    expectation on 2026-11-20 without updating this map.
+    RULING 2026-12-13T17:37:00Z moved both routing seams it reads back to the lab
+    runners on 2026-12-13T17:35Z, reversing the hosted placement of OMN-25674, so
+    the committed map must declare the lab value and not the hosted label.
     """
     declared = probe_drift.load_declared(REAL_POLICY, _hosted_seam_repository())
-    assert declared["OMNI_INFRA_FLEET_RUNS_ON_JSON"] == HOSTED_LABEL
-    assert declared["OMNI_TRUSTED_CI_RUNS_ON_JSON"] == HOSTED_LABEL
+    assert declared["OMNI_INFRA_FLEET_RUNS_ON_JSON"] == LAB_FLEET_PAIR
+    assert declared["OMNI_TRUSTED_CI_RUNS_ON_JSON"] == LAB_FLEET_PAIR
 
 
-def test_a_fleet_pair_shadow_on_the_hosted_infra_seams_is_still_drift() -> None:
-    """Positive control: the check still catches a move back to the fleet."""
+def test_a_hosted_label_shadow_on_the_infra_seams_is_drift() -> None:
+    """Positive control: the check still catches a move back to the hosted label."""
     declared = probe_drift.load_declared(REAL_POLICY, _hosted_seam_repository())
     live = {
-        name: (RETIRED_FLEET_PAIR if name.endswith("RUNS_ON_JSON") else value)
+        name: (HOSTED_LABEL if name.endswith("RUNS_ON_JSON") else value)
         for name, value in declared.items()
         if value is not None
     }

@@ -98,11 +98,31 @@ class GitHubRateLimitError(GitHubReadError):
     """A live read refused by a GitHub API rate limit: the state was not read."""
 
 
+def _derive_fleet_overrides(policy: dict[str, Any]) -> dict[str, Any]:
+    # OMN-24239: a repository declared under the fleet runner variable runs its CI
+    # on the placement that declaration states, so its trusted-seam shadow equals
+    # the fleet value, with the declaration's revert_when and activation_gate as
+    # the override's own. The repository is named once, in that declaration; an
+    # explicit repository_overrides entry for it is a conflict, not a precedence.
+    trusted = policy.get("trusted_runner_variable") or {}
+    explicit = trusted.get("repository_overrides") or {}
+    fleet = policy.get("omninode_infra_fleet_runner_variable") or {}
+    keys = ("expected_json", "revert_when", "activation_gate")
+    derived = {
+        str(repo): {k: fleet[k] for k in keys if k in fleet}
+        for repo in fleet.get("repositories") or []
+    }
+    if clash := sorted(derived.keys() & explicit.keys()):
+        raise ValueError(f"repository_overrides{clash} duplicates the fleet variable")
+    trusted["repository_overrides"] = {**explicit, **derived}
+    return policy
+
+
 def _load_policy(path: Path) -> dict[str, Any]:
     loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(loaded, dict):
         raise ValueError(f"{path} must contain a YAML mapping")
-    return loaded
+    return _derive_fleet_overrides(loaded)
 
 
 def _canonical_json(value: str) -> str:
@@ -117,22 +137,14 @@ def _require_override_activation_gate(repo_name: str, override: dict[str, Any]) 
             "future flips need sustained sampling, a capacity budget, maintenance "
             "convergence, evidence-companion fate isolation, and a positive control"
         )
+    prefix = f"repository_overrides[{repo_name}].activation_gate"
     for key in REQUIRED_OVERRIDE_ACTIVATION_GATE_KEYS:
         if key not in gate:
-            raise ValueError(
-                f"repository_overrides[{repo_name}].activation_gate is missing "
-                f"required key {key!r}"
-            )
+            raise ValueError(f"{prefix} is missing required key {key!r}")
         value = gate[key]
-        if isinstance(value, str) and not value.strip():
+        if value is None or (isinstance(value, str) and not value.strip()):
             raise ValueError(
-                f"repository_overrides[{repo_name}].activation_gate[{key!r}] "
-                "must not be blank"
-            )
-        if value is None:
-            raise ValueError(
-                f"repository_overrides[{repo_name}].activation_gate[{key!r}] "
-                "must not be null"
+                f"{prefix}[{key!r}] must not be {'null' if value is None else 'blank'}"
             )
 
 
@@ -184,8 +196,6 @@ def _rate_limit_reset_note() -> str:
         resources = json.loads(result.stdout or "{}").get("resources", {})
     except (json.JSONDecodeError, AttributeError):
         return ""
-    if not isinstance(resources, dict):
-        return ""
     try:
         resets = [
             int(bucket["reset"])
@@ -197,7 +207,7 @@ def _rate_limit_reset_note() -> str:
         if not resets:
             return ""
         reset = datetime.fromtimestamp(max(resets), tz=UTC)
-    except (TypeError, ValueError, OverflowError, OSError):
+    except (AttributeError, TypeError, ValueError, OverflowError, OSError):
         return ""
     return f" (resets {reset:%Y-%m-%dT%H:%M:%SZ}; a rerun after that reads it)"
 
@@ -262,11 +272,8 @@ def _read_variables(args: list[str]) -> list[dict[str, Any]]:
 
 
 def _variable_value(values: list[dict[str, Any]], name: str) -> str | None:
-    for item in values:
-        if item.get("name") == name:
-            value = item.get("value")
-            return value if isinstance(value, str) else None
-    return None
+    value = next((i.get("value") for i in values if i.get("name") == name), None)
+    return value if isinstance(value, str) else None
 
 
 def _audit_trusted_style_variable(
