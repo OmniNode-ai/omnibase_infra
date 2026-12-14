@@ -2,12 +2,16 @@ schema_version: "1.0.0"
 ticket_id: "OMN-27508"
 title: "The C16 healthy probe prompt does not name itself an automated probe and leaves room to answer"
 summary: "The healthy C16 delegation ended failed on a healthy runtime: the probe prompt named itself an automated probe with max_tokens 32, the routed model cut the first attempt at 32 tokens and refused the second with no answer marker (ambiguous_unmarked_deliverable). The healthy payload now asks for the answer under the ### ANSWER heading with max_tokens 256, and no longer announces a probe. The dying payload derives from it and still differs only in task class."
+delivers: [AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
   - id: "req-omn27508-healthy-probe-prompt"
     statement: "The healthy C16 probe prompt does not announce a probe, asks for the answer marker, and leaves 256 tokens."
+    acceptance:
+      - id: AC4
+        statement: "The healthy payload of the C16 receipt identity probe names no probe, carries the ### ANSWER marker and max_tokens of at least 256. This repository-local criterion does not claim the live canary run (the ticket's AC3), the failed receipt report or the cause ticket."
 evidence_requirements:
   - kind: "tests"
     description: "The probe tests pass at the head, including the prompt test that fails on dev's payload."
@@ -24,3 +28,5 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -q"
         cwd: "."
+    binds_ac:
+      - AC4

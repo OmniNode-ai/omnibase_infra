@@ -641,3 +641,24 @@ def test_the_healthy_prompt_names_no_probe_and_leaves_room() -> None:
     assert "probe" not in prompt
     assert "### answer" in prompt
     assert int(probe.HEALTHY_PAYLOAD["max_tokens"]) >= 256
+
+
+def test_probe_prompt_evidence_binds_a_declared_criterion() -> None:
+    """dod-verify refuses an item with no ``binds_ac`` ("zero bound checks"): bind the declared AC4."""
+    import pathlib
+
+    import yaml
+
+    contract = (
+        pathlib.Path(__file__).resolve().parents[2] / "contracts" / "OMN-27508.yaml"
+    )
+    document = yaml.safe_load(contract.read_text(encoding="utf-8"))
+    declared = {
+        acceptance["id"]
+        for requirement in document["requirements"]
+        for acceptance in requirement["acceptance"]
+    }
+    assert "AC4" in declared
+    assert document["delivers"] == ["AC4"]
+    items = {item["id"]: item for item in document["dod_evidence"]}
+    assert items["dod-omn27508-healthy-prompt"]["binds_ac"] == ["AC4"]
