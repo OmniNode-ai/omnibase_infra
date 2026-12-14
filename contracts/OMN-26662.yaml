@@ -1,0 +1,30 @@
+schema_version: 1.0.0
+ticket_id: OMN-26662
+title: "The factory floor page works: why it stopped is measured, and it serves the live floor record again with its own freshness shown"
+summary: >-
+  The four dev member compose files (dev-member, dev-ledger-member, dev-projection-member, dev-delegation-member) set OTEL_SERVICE_NAME only, so Phoenix held no trace from a member. Each now reads OTEL_EXPORTER_OTLP_ENDPOINT from the settings store by reference (a required interpolation), names the otlp exporter and joins omnibase-infra-network, the network Phoenix runs on. This change proves one cause of the unseen stop; it does not deliver the page, its freshness or the alert.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26662-member-spans-reach-phoenix
+    statement: Every dev member runtime declares an OTLP endpoint read from the settings store, the otlp exporter and a network that reaches Phoenix.
+    acceptance:
+      - id: AC1
+        statement: "AC1: what the page shows, what it should show, and each cause down to the process that let it stop unseen, read live with times -- falsifier: a cause with no reading"
+evidence_requirements:
+  - kind: tests
+    description: The dev member OTLP tests pass at the pushed head.
+    command: uv run pytest tests/unit/docker/test_dev_member_otlp_phoenix_omn26662.py -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26662-member-otlp-declared
+    description: Each of the four dev member compose files declares OTEL_EXPORTER_OTLP_ENDPOINT as a required store interpolation, OTEL_TRACES_EXPORTER otlp and the omnibase-infra-network join; the test fails at origin/dev and passes at the head.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/docker/test_dev_member_otlp_phoenix_omn26662.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
