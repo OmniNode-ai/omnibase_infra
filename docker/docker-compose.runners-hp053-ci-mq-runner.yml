@@ -42,6 +42,22 @@ x-lab-host-table: &lab-host-table
   read_only: true
   bind:
     create_host_path: false
+# OMN-19311: the settings store reader and a runner-readable copy of the host's store identity, at the paths a job reads
+# (${HOME}/.omnibase/runners/src/.../runtime_host_store_env.py and ${HOME}/.omnibase/.env). The deploy exports both host paths.
+x-store-reader: &store-reader
+  type: bind
+  source: ${RUNNER_STORE_READER:?RUNNER_STORE_READER must name the host's settings store reader (exported by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py
+  read_only: true
+  bind:
+    create_host_path: false
+x-store-bootstrap: &store-bootstrap
+  type: bind
+  source: ${RUNNER_STORE_BOOTSTRAP:?RUNNER_STORE_BOOTSTRAP must name the runner-readable store identity copy (written by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/.env
+  read_only: true
+  bind:
+    create_host_path: false
 # Long-form bind mounts keep variable defaults out of Compose's short-volume parser.
 # This also lets `compose config --no-interpolate` validate the shipped declaration.
 x-runner-disk-admission-pause: &runner-disk-admission-pause
@@ -104,6 +120,8 @@ x-runner-base: &runner-base
     - *runner-disk-admission-pause
     - *runner-lab-credentials
     - *lab-host-table
+    - *store-reader
+    - *store-bootstrap
   group_add:
     - "988" # h053 docker group GID (getent group docker on the host, read 2026-11-02)
   healthcheck:
@@ -131,6 +149,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - *runner-host-zoneinfo
       - /data/scratch/cache/runners/mq-1/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /data/scratch/cache/runners/mq-1/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -154,6 +174,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - *runner-host-zoneinfo
       - /data/scratch/cache/runners/mq-2/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /data/scratch/cache/runners/mq-2/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -177,6 +199,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - *runner-host-zoneinfo
       - /data/scratch/cache/runners/mq-3/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /data/scratch/cache/runners/mq-3/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -200,6 +224,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - *runner-host-zoneinfo
       - /data/scratch/cache/runners/mq-4/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /data/scratch/cache/runners/mq-4/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit

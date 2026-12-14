@@ -70,6 +70,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     store_timeout_seconds: int = Field(default=10, gt=0)
     bootstrap_home_relative: str = ".omnibase/.env"
     copy_home_relative: str = ".omnibase/runners/lab-host-table/lab_run_hosts.yaml"
+    #: OMN-19311: the runner-readable copy of the bootstrap file's store identity, mounted at ``~/.omnibase/.env`` in a
+    #: runner container beside the store reader (``reader_env_key``), so a job can read its settings from the store.
+    bootstrap_copy_home_relative: str = (
+        ".omnibase/runners/store-bootstrap/bootstrap.env"
+    )
+    bootstrap_identity_prefix: str = "INFISICAL_"
+    reader_env_key: str = "RUNNER_STORE_READER"
+    bootstrap_env_key: str = "RUNNER_STORE_BOOTSTRAP"
     reader_uid: int = Field(default=1001, ge=0)
     copy_mode: str = "440"
     copy_dir_mode: str = "750"
@@ -121,7 +129,11 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         The path is where :meth:`copy_script` puts the copy, under the SSH user's home on the host, so a command that
         runs after a converge needs nothing from it.
         """
-        return f"export {self.env_key}={self.home_path(self.copy_home_relative)}; "
+        return (
+            f"export {self.env_key}={self.home_path(self.copy_home_relative)}; "
+            f"export {self.reader_env_key}={self.home_path(self.store_reader_home_relative)}; "
+            f"export {self.bootstrap_env_key}={self.home_path(self.bootstrap_copy_home_relative)}; "
+        )
 
     def compose_env_prefix(self) -> str:
         """The store read and the key export a compose command of a pool that mounts the table starts with."""
@@ -201,6 +213,31 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             ]
         )
 
+    def bootstrap_copy_script(self) -> str:
+        """The remote script that copies the bootstrap file's store identity for the runner user (OMN-19311).
+
+        Only the ``bootstrap_identity_prefix`` lines are copied, so no unrelated setting of the host file reaches a
+        runner container. Prints ``COPIED:<path>``; an absent or empty host file prints ``MISSING:<path>`` and creates
+        nothing.
+        """
+        uid = self.reader_uid
+        return "; ".join(
+            [
+                "set -eu",
+                f"src={self.home_path(self.bootstrap_home_relative)}",
+                f"dst={self.home_path(self.bootstrap_copy_home_relative)}",
+                'if [ ! -s "$src" ]; then printf "MISSING:%s\\n" "$src"; exit 0; fi',
+                'test ! -L "$dst"',
+                'grp="$(id -g)"',
+                f'sudo -n install -d -o {uid} -g "$grp" -m {self.copy_dir_mode} -- "$(dirname "$dst")"',
+                f'if [ ! -e "$dst" ]; then sudo -n install -o {uid} -g "$grp" -m {self.copy_mode} /dev/null "$dst"; fi',
+                f'sudo -n sh -c \'grep -- "^$1" "$2" > "$3" || true\' sh {shlex.quote(self.bootstrap_identity_prefix)} "$src" "$dst"',
+                f'sudo -n chown {uid}:"$grp" -- "$dst"',
+                f'sudo -n chmod {self.copy_mode} -- "$dst"',
+                'printf "COPIED:%s\\n" "$dst"',
+            ]
+        )
+
     async def converge(
         self,
         *,
@@ -241,6 +278,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             return self._refusal(
                 f"VERIFY host={host} path={path}: owner or mode readback failed."
             )
+        try:
+            bootstrap = (await run(host, self.bootstrap_copy_script(), timeout)).strip()
+        except (OSError, TimeoutError):
+            return self._refusal(
+                f"BOOTSTRAP host={host}: cannot copy the store identity."
+            )
+        if bootstrap.partition(":")[0] not in ("COPIED", "MISSING"):
+            return self._refusal(f"BOOTSTRAP host={host}: unreadable copy answer.")
         env_word = self.home_path(env_file)
         try:
             current = await run(
