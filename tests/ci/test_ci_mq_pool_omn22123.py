@@ -238,6 +238,23 @@ def test_every_merge_queue_job_directory_is_a_tmpfs_and_no_disk_path_is_bound(
         assert "/data/scratch" not in text and "/mq-" not in text, name
 
 
+STORE_MOUNT_TARGETS = {
+    f"{RUNNER_HOME}/.omnibase/.env",
+    f"{RUNNER_HOME}/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py",
+}
+
+
+@pytest.mark.parametrize("host", MEMORY_HOSTS)
+def test_every_merge_queue_runner_mounts_the_settings_store_reader_and_identity(
+    host: str,
+) -> None:
+    """OMN-19311: a queue runner job reads its settings from the store, so both store mounts are on every service."""
+    _, prefix, _ = POOLS[host]
+    for name, service in _compose(prefix)["services"].items():
+        mounts = {_target(v) for v in service["volumes"]}
+        assert mounts >= STORE_MOUNT_TARGETS, (name, STORE_MOUNT_TARGETS - mounts)
+
+
 @pytest.mark.parametrize("host", MEMORY_HOSTS)
 def test_every_in_memory_directory_allows_exec(host: str) -> None:
     """Docker mounts a tmpfs noexec unless ``exec`` is given, and the workspace holds interpreters and extensions.

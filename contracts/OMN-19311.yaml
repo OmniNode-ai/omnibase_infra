@@ -86,11 +86,11 @@ dod_evidence:
     binds_ac:
       - AC2
   - id: dod-omn19311-pool-suites-admit-store-mounts
-    description: 'AC2: the merge-queue pool bind allowlist and the deploy-runners install-call count admit the store reader and store identity mounts and copy, and still refuse any other disk bind or TMPDIR install. Fails at the merge base.'
+    description: 'AC2: every service of the merge-queue pool compose mounts the settings store reader and the store identity copy at the paths a job reads. Fails at the merge base, where the compose mounts neither.'
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_ci_mq_pool_omn22123.py -q --no-cov -n 0 -p no:randomly --noconftest
+        check_value: uv run --frozen pytest tests/ci/test_ci_mq_pool_omn22123.py::test_every_merge_queue_runner_mounts_the_settings_store_reader_and_identity -q --no-cov -n 0 -p no:randomly --noconftest
         cwd: .
     binds_ac:
       - AC2
