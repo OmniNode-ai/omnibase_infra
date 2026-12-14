@@ -50,3 +50,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/test_copy_back_opt_in.py -q --no-cov
         cwd: .
+  - id: dod-omn27547-deploy-import
+    description: The deployed runtime imports the visibility and copy-back handlers.
+    source: manual
+    binds_ac: [AC2, AC3]
+    checks:
+      - check_type: command_succeeds
+        check_value: docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'import omnibase_infra.handlers.handler_tenant_visible_runs, omnibase_infra.handlers.handler_tenant_copy_back'
+        cwd: .
