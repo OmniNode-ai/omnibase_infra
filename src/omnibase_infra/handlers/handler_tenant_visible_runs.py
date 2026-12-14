@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.tenant_tree.model_visible_runs_request import (
     ModelVisibleRunsRequest,
 )
@@ -14,6 +15,14 @@ from omnibase_infra.models.tenant_tree.model_visible_runs_result import (
 
 class HandlerTenantVisibleRuns:
     """Pure visibility rule over the tenant tree."""
+
+    @property
+    def handler_type(self) -> EnumHandlerType:
+        return EnumHandlerType.INFRA_HANDLER
+
+    @property
+    def handler_category(self) -> EnumHandlerTypeCategory:
+        return EnumHandlerTypeCategory.COMPUTE
 
     def handle(self, request: ModelVisibleRunsRequest) -> ModelVisibleRunsResult:
         tree = request.tree
