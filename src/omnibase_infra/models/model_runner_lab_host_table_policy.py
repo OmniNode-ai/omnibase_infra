@@ -213,31 +213,6 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             ]
         )
 
-    def bootstrap_copy_script(self) -> str:
-        """The remote script that copies the bootstrap file's store identity for the runner user (OMN-19311).
-
-        Only the ``bootstrap_identity_prefix`` lines are copied, so no unrelated setting of the host file reaches a
-        runner container. Prints ``COPIED:<path>``; an absent or empty host file prints ``MISSING:<path>`` and creates
-        nothing.
-        """
-        uid = self.reader_uid
-        return "; ".join(
-            [
-                "set -eu",
-                f"src={self.home_path(self.bootstrap_home_relative)}",
-                f"dst={self.home_path(self.bootstrap_copy_home_relative)}",
-                'if [ ! -s "$src" ]; then printf "MISSING:%s\\n" "$src"; exit 0; fi',
-                'test ! -L "$dst"',
-                'grp="$(id -g)"',
-                f'sudo -n install -d -o {uid} -g "$grp" -m {self.copy_dir_mode} -- "$(dirname "$dst")"',
-                f'if [ ! -e "$dst" ]; then sudo -n install -o {uid} -g "$grp" -m {self.copy_mode} /dev/null "$dst"; fi',
-                f'sudo -n sh -c \'grep -- "^$1" "$2" > "$3" || true\' sh {shlex.quote(self.bootstrap_identity_prefix)} "$src" "$dst"',
-                f'sudo -n chown {uid}:"$grp" -- "$dst"',
-                f'sudo -n chmod {self.copy_mode} -- "$dst"',
-                'printf "COPIED:%s\\n" "$dst"',
-            ]
-        )
-
     async def converge(
         self,
         *,
@@ -279,7 +254,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                 f"VERIFY host={host} path={path}: owner or mode readback failed."
             )
         try:
-            bootstrap = (await run(host, self.bootstrap_copy_script(), timeout)).strip()
+            bootstrap = (await run(host, bootstrap_copy_script(self), timeout)).strip()
         except (OSError, TimeoutError):
             return self._refusal(
                 f"BOOTSTRAP host={host}: cannot copy the store identity."
@@ -330,3 +305,29 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         return ModelRunnerLabHostTableResult(
             success=False, error_message=f"RUNNER-LAB-HOST-TABLE-{detail}"
         )
+
+
+def bootstrap_copy_script(policy: ModelRunnerLabHostTablePolicy) -> str:
+    """The remote script that copies the bootstrap file's store identity for the runner user (OMN-19311).
+
+    Only the ``bootstrap_identity_prefix`` lines are copied, so no unrelated setting of the host file reaches a
+    runner container. Prints ``COPIED:<path>``; an absent or empty host file prints ``MISSING:<path>`` and creates
+    nothing.
+    """
+    uid = policy.reader_uid
+    return "; ".join(
+        [
+            "set -eu",
+            f"src={policy.home_path(policy.bootstrap_home_relative)}",
+            f"dst={policy.home_path(policy.bootstrap_copy_home_relative)}",
+            'if [ ! -s "$src" ]; then printf "MISSING:%s\\n" "$src"; exit 0; fi',
+            'test ! -L "$dst"',
+            'grp="$(id -g)"',
+            f'sudo -n install -d -o {uid} -g "$grp" -m {policy.copy_dir_mode} -- "$(dirname "$dst")"',
+            f'if [ ! -e "$dst" ]; then sudo -n install -o {uid} -g "$grp" -m {policy.copy_mode} /dev/null "$dst"; fi',
+            f'sudo -n sh -c \'grep -- "^$1" "$2" > "$3" || true\' sh {shlex.quote(policy.bootstrap_identity_prefix)} "$src" "$dst"',
+            f'sudo -n chown {uid}:"$grp" -- "$dst"',
+            f'sudo -n chmod {policy.copy_mode} -- "$dst"',
+            'printf "COPIED:%s\\n" "$dst"',
+        ]
+    )

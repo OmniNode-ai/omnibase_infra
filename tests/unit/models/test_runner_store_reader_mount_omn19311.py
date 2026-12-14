@@ -23,6 +23,7 @@ import yaml
 
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
+    bootstrap_copy_script,
 )
 
 pytestmark = pytest.mark.unit
@@ -139,7 +140,7 @@ def test_bootstrap_copy_holds_only_the_store_identity_for_the_runner_user(
     )
     source.chmod(0o600)
 
-    answer = _run(POLICY.bootstrap_copy_script(), home, shim)
+    answer = _run(bootstrap_copy_script(POLICY), home, shim)
 
     copy = home / POLICY.bootstrap_copy_home_relative
     assert answer == f"COPIED:{copy}"
@@ -159,7 +160,7 @@ def test_bootstrap_copy_of_an_absent_host_file_creates_nothing(
     home = tmp_path / "home"
     home.mkdir()
 
-    answer = _run(POLICY.bootstrap_copy_script(), home, shim)
+    answer = _run(bootstrap_copy_script(POLICY), home, shim)
 
     assert answer.startswith("MISSING:")
     assert not (home / POLICY.bootstrap_copy_home_relative).exists()
