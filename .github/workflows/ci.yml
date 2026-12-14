@@ -4412,7 +4412,7 @@ jobs:
           set -u
           placement() {
             uv run --no-project --with "$RUNNER_PLACEMENT_CORE" \
-              python -m omnibase_core.handlers.handler_public_runner_placement_cli --repo omnibase_infra "$@"
+              python -m omnibase_core.validation.validator_public_runner_placement --repo omnibase_infra "$@"
           }
           printf 'on: push\njobs:\n  planted:\n    runs-on: [self-hosted, omnibase-ci]\n    steps:\n      - run: "true"\n' \
             > .github/workflows/zz-canary-planted.yml
@@ -4425,21 +4425,11 @@ jobs:
           git rm -q --cached .github/workflows/zz-canary-planted.yml
           rm .github/workflows/zz-canary-planted.yml
       - name: Refuse new self-hosted jobs in this public repository
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          MQ_BASE: ${{ github.event.merge_group.base_sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          base="${PR_BASE:-${MQ_BASE:-${PUSH_BEFORE:-}}}"
-          args=(--repo omnibase_infra --visibility public)
-          if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            args+=(--base-ref "$(git merge-base "$base" HEAD)")
-          else
-            echo "no base revision on this event; checking the tree against the baseline only"
-          fi
           uv run --no-project --with "$RUNNER_PLACEMENT_CORE" \
-            python -m omnibase_core.handlers.handler_public_runner_placement_cli "${args[@]}"
+            python -m omnibase_core.validation.validator_public_runner_placement \
+            --repo omnibase_infra --visibility public
       # OMN-19998: the same refusal as the check-public-lab-selection hook, at that
       # hook's rev. The job is registered in the CI Summary sweep, so this is required.
       - name: Read the core pin of the lab selection hook
@@ -4552,21 +4542,12 @@ jobs:
   # dev-merge tag as the core hooks in .pre-commit-config.yaml. Unconditional: no
   # needs/if. A CI Summary member through STRICT_GATE_JOBS in
   # scripts/ci/ci_summary_gate.py ("<caller job id> / <inner job name>").
-  # OMN-23246 (RULING 2026-11-09T01:57:48Z): the validator and policy are read from the
-  # omnibase_core dev-merge tag below (omnibase_core#2298), not from the tag the workflow
-  # file is called at. Its policy exempts the one check-public-runner-placement hook rev
-  # (1c9566e2c249) from the 14-tag bound until 2026-11-24 and nothing else; the migration
-  # ticket OMN-22867 bumps that rev and deletes this input in the same change.
-  # OMN-25506 (RULING 2026-11-18T01:29:21Z): the one-week extension merged in
-  # omnibase_core#2333 (dev-20261118030813-4f0a188ab62c). The second extension, to 2026-12-04, merged in
-  # omnibase_core#2367 (dev-20261125040409-050022962f2e). The third extension, to 2026-12-15
-  # (OPERATOR-CONSENT 2026-12-05T03:48:00Z, OMN-26939), merged in omnibase_core#2423
-  # (dev-20261205044737-0b3968d9b784); the input names that tag so this job reads the extended
-  # date, because the tag it replaced still held the date 2026-12-04.
+  # OMN-23246: the validator and policy are read from the same omnibase_core dev-merge
+  # tag as the workflow file is called at; no hook rev is exempt from the 14-tag bound.
   dependency-pins:
     uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261213081718-8dc4baccc994
     with:
-      omnibase-core-ref: dev-20261205044737-0b3968d9b784
+      omnibase-core-ref: dev-20261213081718-8dc4baccc994
     permissions:
       contents: read
 

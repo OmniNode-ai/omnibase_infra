@@ -346,6 +346,10 @@ PRIVATE_GUARDED = (
     "baselines-scheduler.yml",
     "r1-front-door-probe.yml",
     "provider-rung-canary.yml",
+    "dlq-depth-monitor.yml",
+    "dev-lane-liveness.yml",
+    "dev-lane-staleness.yml",
+    "lane-census-refresh.yml",
 )
 
 

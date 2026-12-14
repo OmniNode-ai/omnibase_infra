@@ -338,19 +338,11 @@ repos:
   # whose runs-on is, or can resolve to, a self-hosted label unless omnibase_core's
   # shrink-only baseline records it. CI twin job public-runner-placement in
   # .github/workflows/ci.yml reads this rev from here.
-  # OMN-22360: this is the one core hook rev that is not the dev-merge tag of the
-  # other core blocks. From omnibase_core#2072 (OMN-21280) the check runs with no
-  # baseline and refuses the computed runs-on of every job in this repository's
-  # workflows; adopting it requires the hosted-runner migration and the new CLI.
-  # This rev still enforces the existing placement ratchet. It is subject to the
-  # same hook_rev_max_releases_behind policy as every other core hook: the required
-  # dependency-pins job refuses it when more than 14 release tags are newer.
-  # OMN-23246 (RULING 2026-11-09T01:57:48Z): this one rev is past that bound (15 tags) and
-  # omnibase_core's policy exempts exactly it until 2026-11-16, after which the job fails
-  # on it; OMN-22867 moves the remaining self-hosted jobs off internal runners, bumps this
-  # rev to the dev-merge tag and deletes the exemption. No baseline is added.
+  # OMN-23246: the check runs with no baseline (omnibase_core#2072, OMN-21280) and
+  # refuses the computed runs-on of every public-repository job; this block is on the
+  # same dev-merge tag as the other core blocks.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: 1c9566e2c249fe54257a4b3ef3ff2e71de027b89
+    rev: dev-20261213081718-8dc4baccc994
     hooks:
       - id: check-public-runner-placement
         args: [--repo, omnibase_infra, --visibility, public]

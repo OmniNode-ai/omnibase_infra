@@ -60,6 +60,7 @@ def test_the_compose_file_takes_the_database_url_whole_from_the_store() -> None:
         "DEV_KAFKA_SASL_USERNAME",
         "DEV_KAFKA_SASL_PASSWORD",
         "OMNINODE_INTERNAL_DB_URL",
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
     }
 
 
@@ -69,6 +70,7 @@ def test_h202_names_a_store_key_for_every_store_credential() -> None:
         "DEV_KAFKA_SASL_USERNAME": "H202_DEV_KAFKA_SASL_USERNAME",
         "DEV_KAFKA_SASL_PASSWORD": "H202_DEV_KAFKA_SASL_PASSWORD",
         "OMNINODE_INTERNAL_DB_URL": "H202_OMNINODE_INTERNAL_DB_URL",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "H202_OTEL_EXPORTER_OTLP_ENDPOINT",
     }
 
 

@@ -78,7 +78,14 @@ jobs:
     # (vars.LANE_CENSUS_RUNS_ON_JSON), never by a label written here. The
     # placement fails SAFE: if that runner is down the job queues rather than
     # running somewhere it would observe a different docker daemon.
-    runs-on: ${{ fromJSON(vars.LANE_CENSUS_RUNS_ON_JSON) }}
+    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(vars.LANE_CENSUS_RUNS_ON_JSON)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     timeout-minutes: 20
 
     steps:

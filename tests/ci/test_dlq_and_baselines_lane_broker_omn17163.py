@@ -290,7 +290,7 @@ def test_runs_on_the_only_runner_in_the_lane_reachability_domain(
     workflow_path: Path,
 ) -> None:
     runs_on = " ".join(str(_sole_job(workflow_path)["runs-on"]).split())
-    if workflow_path.name == "baselines-scheduler.yml":
+    if workflow_path.name in ("baselines-scheduler.yml", "dlq-depth-monitor.yml"):
         # OMN-26944: the lab route is taken only for a private caller.
         runs_on = runs_on.removeprefix(
             "${{ github.event.repository.private && ( "

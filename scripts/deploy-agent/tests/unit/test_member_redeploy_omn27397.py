@@ -311,6 +311,7 @@ def test_member_redeploy_supplies_every_compose_variable_nothing_else_does(
         "DEV_KAFKA_SASL_USERNAME": "u",
         "DEV_KAFKA_SASL_PASSWORD": "p",
         "OMNINODE_INTERNAL_DB_URL": "postgresql://x",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://phoenix.example:4317",
     }
     rec = _Recorder()
     handler.redeploy_member(
