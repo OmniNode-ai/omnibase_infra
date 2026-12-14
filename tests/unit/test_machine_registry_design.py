@@ -10,7 +10,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-_DESIGN = Path(__file__).resolve().parents[2] / "docs/design/connect_any_machine.md"
+_DESIGN = Path(__file__).resolve().parents[2] / "docs/design/connect_any_machine.txt"
 
 
 def _text() -> str:
