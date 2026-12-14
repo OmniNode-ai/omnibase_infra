@@ -26,11 +26,15 @@ handler_routing:
       handler: {name: HandlerLedgerOpenClaims, module: omnibase_infra.handlers.handler_ledger_open_claims}
     - operation: ledger_rows.read
       handler: {name: HandlerLedgerRows, module: omnibase_infra.handlers.handler_ledger_rows}
+    - operation: compaction_active_work.print
+      handler: {name: HandlerCompactionActiveWork, module: omnibase_infra.handlers.handler_compaction_active_work}
 capabilities:
   - name: ledger.open_claims
     description: Open CLAIMs of a window from the ledger reader node, joined to their CLAIM rows.
   - name: ledger.rows
     description: The rows of named kinds of a window from the ledger reader node (OMN-26507, the pre-PR pool driver's HOLD and RELEASE read); its input is ModelLedgerRowsRequest and its output ModelLedgerRowsResult.
+  - name: ledger.compaction_active_work
+    description: After a compact_boundary record in a replayed transcript, the open CLAIMs (ticket and next step) from the ledger reader node (OMN-21090); input is ModelCompactionActiveWorkRequest and output ModelCompactionActiveWorkResult.
 metadata:
   ticket: OMN-20547
   author: OmniNode Team
