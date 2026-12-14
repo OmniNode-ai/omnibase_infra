@@ -818,10 +818,19 @@ class ServiceGatewayForwarder:
         so there is exactly one implementation of that transform.
         """
         identity = self._config.tenant_identity
-        canonical_topic = strip_topic_prefix(identity.tenant_slug, wire_topic)
+        try:
+            canonical_topic = strip_topic_prefix(identity.tenant_slug, wire_topic)
+        except ValueError as exc:
+            # OMN-27600: another tenant's prefix is a per-record verdict that
+            # never changes on redelivery, so it is refused (quarantined),
+            # never nacked into a redelivery loop.
+            raise GatewayRecordRefusedError(
+                f"wire_topic does not match attached tenant prefix: {wire_topic}"
+            ) from exc
         if canonical_topic not in self._config.declared_inbound_topics:
             raise GatewayRecordRefusedError(
-                "canonical_topic is not declared for inbound mirroring"
+                "canonical_topic is not declared for inbound mirroring: "
+                f"{canonical_topic}"
             )
 
         tags = envelope.metadata.tags

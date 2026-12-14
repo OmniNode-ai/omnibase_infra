@@ -25,6 +25,9 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_egress_
 from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_https_ingest_config import (
     ModelGatewayHttpsIngestConfig,
 )
+from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_https_pull_config import (
+    ModelGatewayHttpsPullConfig,
+)
 from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_lane_mirror_config import (
     ModelGatewayLaneMirrorConfig,
 )
@@ -145,6 +148,10 @@ class ModelGatewayForwarderConfig(BaseModel):
     # ModelGatewayHttpsIngestConfig's module docstring for why that means this
     # block alone does not retire the OMN-16449 bastion.
     https_ingest: ModelGatewayHttpsIngestConfig | None = None
+    # OMN-27600: the INBOUND transport. ``None`` keeps the cloud-broker pull;
+    # a block selects the HTTPS batch-pull route, which authenticates with the
+    # batch-ingest token, so it requires ``https_ingest`` (validator below).
+    https_pull: ModelGatewayHttpsPullConfig | None = None
     # OMN-16979: fail-closed admission gate for the capture topics this ticket
     # adds to ``mirror_topics.outbound``. Optional so every
     # deployment predating the widening keeps its exact behaviour; the
@@ -250,6 +257,17 @@ class ModelGatewayForwarderConfig(BaseModel):
                 "cannot depend on the container working directory"
             )
         return value
+
+    @model_validator(mode="after")
+    def _validate_https_pull_pairing(self) -> ModelGatewayForwarderConfig:
+        if self.https_pull is not None and (
+            self.https_ingest is None or self.cloud_bus is None
+        ):
+            raise ValueError(
+                "https_pull authenticates with the batch-ingest token, so it "
+                "requires https_ingest and a declared cloud_bus"
+            )
+        return self
 
     @model_validator(mode="after")
     def _validate_liveness_windows(self) -> ModelGatewayForwarderConfig:

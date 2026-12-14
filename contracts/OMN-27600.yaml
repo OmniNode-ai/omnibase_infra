@@ -1,0 +1,67 @@
+schema_version: 1.0.0
+ticket_id: OMN-27600
+title: "The forwarder collects cloud commands over HTTPS through a source its container supplies, and publishes them on the machine's own bus"
+summary: >-
+  A forwarder whose config declares https_pull builds no cloud Kafka leg; its inbound source is a NodeGatewayHttpsPullSource registered in and resolved from the container, behind the existing ProtocolGatewayConsumer seam. The stored cursor is written only after every record of a pulled batch is committed, which the delivery node does after the local publish returned. Refusals for another tenant, a foreign tenant prefix or an undeclared topic are named and never reach the local bus.
+delivers:
+  - AC1
+  - AC2
+  - AC3
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27600-https-inbound-source
+    statement: The inbound leg pulls over HTTPS from a container-supplied source, publishes on the local bus and advances its cursor only after that publish.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the inbound source is resolved from the container, and a forwarder configured for HTTPS builds no Kafka connection to the cloud -- falsifier: uv run pytest tests -q -k gateway_inbound_source_from_container fails at the merge base and passes on the change"
+      - id: AC2
+        statement: "AC2: a command pulled over HTTPS is published on the local bus under its canonical topic, and the cursor moves only after that publish is confirmed, so a crash between the two delivers it again and loses nothing -- falsifier: uv run pytest tests -q -k gateway_https_inbound_cursor fails at the merge base and passes on the change"
+      - id: AC3
+        statement: "AC3: a record for another tenant or an undeclared topic is refused by name and never reaches the local bus -- falsifier: uv run pytest tests -q -k gateway_https_inbound_refuses fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: The HTTPS inbound source tests pass at the pushed head.
+    command: uv run pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_https_inbound_omn27600.py -q --no-cov -n 0 -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27600-inbound-source-from-container
+    description: An https_pull forwarder builds no cloud transport or cloud binding, and its inbound source is the one registered in and resolved from a ModelONEXContainer; the test fails to collect at origin/dev and passes at the head.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_https_inbound_omn27600.py -q --no-cov -n 0 -p no:cacheprovider -k gateway_inbound_source_from_container
+        cwd: .
+    binds_ac:
+      - AC1
+  - id: dod-omn27600-https-inbound-cursor
+    description: A pulled command lands on the in-memory bus under its canonical topic, the cursor file is written only after that publish, a crash between publish and commit redelivers from the old cursor, and the inbound request to outbound response chain runs on one in-memory bus.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_https_inbound_omn27600.py -q --no-cov -n 0 -p no:cacheprovider -k gateway_https_inbound_cursor
+        cwd: .
+    binds_ac:
+      - AC2
+  - id: dod-omn27600-https-inbound-refuses
+    description: A record for another tenant, a foreign tenant prefix or an undeclared topic is refused with its reason and topic in the log, never reaches the in-memory bus, and without a dead-letter publisher the cursor is retained.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_https_inbound_omn27600.py -q --no-cov -n 0 -p no:cacheprovider -k gateway_https_inbound_refuses
+        cwd: .
+    binds_ac:
+      - AC3
+  - id: dod-omn27600-inbound-source-deployed-source
+    description: The gateway forwarder entry point at the checked-out head sha, read from GitHub, selects its inbound source through select_gateway_inbound_source; the grep exits non-zero at the control where that call is absent.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/gateway_forwarder.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F 'select_gateway_inbound_source(' > /dev/null
+        cwd: .
+    binds_ac:
+      - AC1

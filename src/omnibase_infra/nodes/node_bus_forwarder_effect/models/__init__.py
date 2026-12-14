@@ -13,6 +13,7 @@ from .model_gateway_forwarder_config import ModelGatewayForwarderConfig
 from .model_gateway_forwarder_runtime_config import ModelGatewayForwarderRuntimeConfig
 from .model_gateway_heartbeat import ModelGatewayHeartbeat
 from .model_gateway_https_ingest_config import ModelGatewayHttpsIngestConfig
+from .model_gateway_https_pull_config import ModelGatewayHttpsPullConfig
 from .model_gateway_lane_mirror_config import ModelGatewayLaneMirrorConfig
 from .model_gateway_lane_mirror_health import ModelGatewayLaneMirrorHealth
 from .model_gateway_mirror_topics import ModelGatewayMirrorTopics
@@ -31,6 +32,7 @@ __all__ = [
     "ModelGatewayForwarderRuntimeConfig",
     "ModelGatewayHeartbeat",
     "ModelGatewayHttpsIngestConfig",
+    "ModelGatewayHttpsPullConfig",
     "ModelGatewayLaneMirrorConfig",
     "ModelGatewayLaneMirrorHealth",
     "ModelGatewayMirrorTopics",

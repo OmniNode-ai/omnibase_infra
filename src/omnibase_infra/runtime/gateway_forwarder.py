@@ -1065,7 +1065,7 @@ class TransportGatewayHttpsIngest:
 async def select_outbound_publish_transport(
     config: ModelGatewayForwarderRuntimeConfig,
     *,
-    kafka_bus: ProtocolGatewayPublisher,
+    kafka_bus: ProtocolGatewayPublisher | None,
     resolve_secret: Callable[[str], Awaitable[str | None]],
     client_factory: Callable[[], httpx.AsyncClient] = httpx.AsyncClient,
 ) -> tuple[ProtocolGatewayPublisher, httpx.AsyncClient | None]:
@@ -1079,6 +1079,7 @@ async def select_outbound_publish_transport(
     """
     ingest = config.forwarder.https_ingest
     if ingest is None:
+        assert kafka_bus is not None  # OMN-27600: built unless https_pull is set
         return kafka_bus, None
     token = await resolve_secret(ingest.ingest_auth_ref)
     if not token:
@@ -1139,8 +1140,19 @@ def build_gateway_transports(
         cloud = forwarder.cloud_bus.cloud_broker_ref
         local_group = f"tenant-{slug}-gateway-forwarder-outbound"
         cloud_group = f"tenant-{slug}-gateway-forwarder-inbound"
+        inbound = forwarder.declared_inbound_topics
         legs["local"] = ("local", config.local_bus, local_group)
-        legs["cloud"] = (cloud, config.cloud_bus, cloud_group)
+        # OMN-27600: https_pull (which requires https_ingest) carries both
+        # directions over the door, so no cloud Kafka leg is built at all.
+        if forwarder.https_pull is None:
+            legs["cloud"] = (cloud, config.cloud_bus, cloud_group)
+            add(
+                cloud,
+                inbound,
+                EnumBusBindingDirection.CONSUME,
+                cloud_group,
+                tenant=True,
+            )
         add(
             "local",
             forwarder.declared_outbound_topics,
@@ -1157,13 +1169,6 @@ def build_gateway_transports(
             "local",
             (*forwarder.declared_inbound_topics, *heartbeat_topics),
             EnumBusBindingDirection.PRODUCE,
-        )
-        add(
-            cloud,
-            forwarder.declared_inbound_topics,
-            EnumBusBindingDirection.CONSUME,
-            cloud_group,
-            tenant=True,
         )
         if forwarder.https_ingest is None:
             add(
@@ -1317,6 +1322,10 @@ async def run_gateway_forwarder(
     # (resolve_lane_mirror_source_bus). Required exactly when the overlay
     # selects lane_mirror_source_bus {source: container}, refused otherwise.
     source_bus: ProtocolEventBus | None = None,
+    # OMN-27600: the hosting runtime's container. An https_pull inbound source
+    # is resolved from it, and its ProtocolEventBus, when registered, carries
+    # the local publish of inbound commands.
+    container: ModelONEXContainer | None = None,
 ) -> None:
     """Run the bridge until ``shutdown_event`` is set, then close both legs.
 
@@ -1340,9 +1349,6 @@ async def run_gateway_forwarder(
         )
         return
     assert config.local_bus is not None
-    assert config.cloud_bus is not None
-    mirror_topics = config.forwarder.mirror_topics
-    assert mirror_topics is not None
 
     bindings, transports = build_gateway_transports(config)
     # OMN-15629: every topic the contract binds on the local broker must exist
@@ -1359,7 +1365,6 @@ async def run_gateway_forwarder(
         ),
     )
     local_transport = transports["local"]
-    cloud_transport = transports["cloud"]
     lane_mirror_config = config.forwarder.lane_mirror
     lane_mirror_producers = {
         name.removeprefix("lane:"): transport
@@ -1368,16 +1373,23 @@ async def run_gateway_forwarder(
     }
 
     identity = config.forwarder.tenant_identity
-    local_bus = TransportGatewayBus(local_transport, identity=identity)
+    local_bus = await NodeGatewayDelivery.local_bus_publisher(
+        container, TransportGatewayBus(local_transport, identity=identity)
+    )
     # OMN-16459: the OUTBOUND publish boundary is whatever the resolved contract
-    # says it is. ``cloud_transport`` stays a KafkaTransport either way -- it is
-    # still the INBOUND consumer (mirror_topics.inbound is pulled from the cloud
-    # broker), which is why this ticket alone does not retire the OMN-16449
-    # bastion.
+    # says it is. OMN-27600: so is the INBOUND source -- the cloud Kafka
+    # transport, or with https_pull the container-supplied HTTPS pull source,
+    # in which case no cloud Kafka transport exists at all.
+    cloud_kafka: ProtocolGatewayPublisher | None = None
+    if cloud_transport := transports.get("cloud"):
+        cloud_kafka = TransportGatewayBus(cloud_transport, identity=identity)
     cloud_outbound, ingest_client = await select_outbound_publish_transport(
         config,
-        kafka_bus=TransportGatewayBus(cloud_transport, identity=identity),
+        kafka_bus=cloud_kafka,
         resolve_secret=resolve_secret,
+    )
+    inbound = await NodeGatewayDelivery.open_inbound_source(
+        config.forwarder, transports, container, cloud_outbound, resolve_secret
     )
     idempotency_store = StoreIdempotencySqlite(config.forwarder.dedupe_store_path)
     forwarder = ServiceGatewayForwarder(
@@ -1389,7 +1401,7 @@ async def run_gateway_forwarder(
         config=config.forwarder,
         forwarder=forwarder,
         local_consumer=local_transport,
-        cloud_consumer=cloud_transport,
+        cloud_consumer=inbound,
         idempotency_store=idempotency_store,
         # OMN-17201: where the container healthcheck reads the outbound
         # denial/delivery counters from. Passing no path still counts in
@@ -1411,8 +1423,8 @@ async def run_gateway_forwarder(
         store_started = True
         await local_transport.start()
         started_transports.push_async_callback(local_transport.close)
-        await cloud_transport.start()
-        started_transports.push_async_callback(cloud_transport.close)
+        await inbound.start()
+        started_transports.push_async_callback(inbound.close)
         if lane_mirror_config is not None:
             for lane_producer in lane_mirror_producers.values():
                 await lane_producer.start()
@@ -1437,7 +1449,6 @@ async def run_gateway_forwarder(
 
         if ready_path is not None:
             ready_path.write_text("ready\n", encoding="utf-8")
-        identity = config.forwarder.tenant_identity
         logger.info(
             "Gateway forwarder ready for tenant_id=%s tenant_slug=%s",
             identity.tenant_id,
@@ -1453,18 +1464,10 @@ async def run_gateway_forwarder(
     finally:
         if ready_path is not None:
             ready_path.unlink(missing_ok=True)
-        if lane_mirror_guard_task is not None and not lane_mirror_guard_task.done():
-            lane_mirror_guard_task.cancel()
-        if lane_mirror_guard_task is not None:
-            await asyncio.gather(lane_mirror_guard_task, return_exceptions=True)
-        if lane_mirror_task is not None and not lane_mirror_task.done():
-            lane_mirror_task.cancel()
-        if lane_mirror_task is not None:
-            await asyncio.gather(lane_mirror_task, return_exceptions=True)
-        if heartbeat_task is not None and not heartbeat_task.done():
-            heartbeat_task.cancel()
-        if heartbeat_task is not None:
-            await asyncio.gather(heartbeat_task, return_exceptions=True)
+        for task in (lane_mirror_guard_task, lane_mirror_task, heartbeat_task):
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
         if delivery_started:
             await delivery.stop()
         await started_transports.aclose()

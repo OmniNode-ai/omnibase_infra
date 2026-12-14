@@ -8,11 +8,15 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal, Protocol, cast
 
+import httpx
+
+from omnibase_core.container import ModelONEXContainer
+from omnibase_core.errors.error_service_resolution import ServiceResolutionError
 from omnibase_core.models.runtime.model_transport_message import ModelTransportMessage
 from omnibase_infra.event_bus.topic_constants import (
     get_dlq_topic_for_original,
@@ -31,6 +35,7 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_egr
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_forwarder import (
     GatewayEgressDeniedError,
     GatewayRecordRefusedError,
+    ProtocolGatewayPublisher,
     ServiceGatewayForwarder,
 )
 from omnibase_infra.utils import sanitize_error_message
@@ -203,6 +208,80 @@ class NodeGatewayDelivery:
             else float(config.max_silence_window_seconds)
         )
         self._watchdog_tick_seconds = min(self._watchdog_stale_seconds / 4, 30.0)
+
+    @staticmethod
+    async def open_inbound_source(
+        config: ModelGatewayForwarderConfig,
+        transports: Mapping[str, object],
+        container: ModelONEXContainer | None,
+        dead_letter: ProtocolGatewayPublisher,
+        resolve_secret: Callable[[str], Awaitable[str | None]],
+    ) -> ProtocolGatewayConsumer:
+        """The unstarted inbound leg the contract selected (OMN-27600).
+
+        Lives on the delivery node, as ``NodeLaneMirror.open_source`` does, so
+        the runtime entry point reaches the source through the one node class
+        it already imports. With ``https_pull`` the HTTPS pull source is
+        registered in the container (the hosting runtime's, else a new one) and
+        the leg is what the container then resolves; it authenticates with the
+        batch-ingest token and dead-letters through ``dead_letter``.
+        """
+        # Local import: the source module imports this module's protocol.
+        from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_pull_source import (
+            NodeGatewayHttpsPullSource,
+            register_gateway_inbound_source,
+            resolve_gateway_inbound_source,
+            select_gateway_inbound_source,
+        )
+
+        consumers = cast("Mapping[str, ProtocolGatewayConsumer]", transports)
+        pull, ingest = config.https_pull, config.https_ingest
+        if pull is None or ingest is None:
+            return select_gateway_inbound_source(config, consumers, None)
+        token = await resolve_secret(ingest.ingest_auth_ref)
+        if not token:
+            raise ValueError(
+                "gateway https pull leg is declared but its credential reference "
+                f"{ingest.ingest_auth_ref} did not resolve in the secret store"
+            )
+        container = container or ModelONEXContainer()
+        await register_gateway_inbound_source(
+            container,
+            NodeGatewayHttpsPullSource(
+                config=pull,
+                tenant_slug=config.tenant_identity.tenant_slug,
+                client=httpx.AsyncClient(),
+                auth_token=token,
+                dead_letter=dead_letter,
+            ),
+        )
+        source = await resolve_gateway_inbound_source(container)
+        return select_gateway_inbound_source(config, consumers, source)
+
+    @staticmethod
+    async def local_bus_publisher(
+        container: ModelONEXContainer | None,
+        fallback: ProtocolGatewayPublisher,
+    ) -> ProtocolGatewayPublisher:
+        """The local publish: the container's ``ProtocolEventBus`` when it has one.
+
+        Ruling 2026-12-14T22:11:18Z: the bus is supplied by dependency
+        injection. A forwarder hosted in a runtime publishes inbound commands on
+        that runtime's bus; the standalone entry point, which has no container,
+        keeps its local Kafka leg (``fallback``).
+        """
+        from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_event_bus_publisher import (
+            NodeGatewayEventBusPublisher,
+            resolve_gateway_local_bus,
+        )
+
+        if container is None:
+            return fallback
+        try:
+            bus = await resolve_gateway_local_bus(container)
+        except ServiceResolutionError:
+            return fallback
+        return NodeGatewayEventBusPublisher(event_bus=bus)
 
     async def start(self) -> None:
         """Start one bounded pull loop per direction."""
