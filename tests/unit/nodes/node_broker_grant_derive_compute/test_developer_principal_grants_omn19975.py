@@ -167,6 +167,12 @@ DECLARED_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ),
     (
         "topic",
+        "onex.cmd.omnimarket.work-ledger-point-query-requested.v1",
+        "literal",
+        ("write", "describe"),
+    ),
+    (
+        "topic",
         "onex.evt.omnimarket.work-ledger-query-completed.v1",
         "literal",
         ("read", "describe"),

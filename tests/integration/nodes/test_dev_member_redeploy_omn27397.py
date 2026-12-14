@@ -39,7 +39,8 @@ def test_every_declared_member_gets_the_compose_variables_the_action_owns() -> N
         envs: list[dict[str, str]] = []
 
         def run(argv, timeout, env=None, _envs=envs, _out=BUILT):
-            _envs.append(dict(env or {}))
+            if "up" in argv:
+                _envs.append(dict(env or {}))
             stdout = _out + "\n" if "inspect" in argv[:2] else ""
             return subprocess.CompletedProcess(argv, 0, stdout, "")
 

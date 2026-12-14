@@ -121,14 +121,14 @@ class HandlerWorkLedgerQuery:
                 "Request correlation_id must be a UUID string"
             ) from exc
         kind = request.get("query")
-        if kind not in self._contract.queries:
+        if not isinstance(kind, str) or kind not in self._contract.queries:
             raise WorkLedgerQueryError(
                 "Unsupported work-ledger query", correlation_id=correlation_id
             )
         if not math.isfinite(timeout_s) or timeout_s <= 0:
             raise ValueError("timeout_s must be finite and positive")
         payload = {**request, "correlation_id": str(correlation_id)}
-        command = self._contract.command_topic
+        command = self._contract.command_topic_for(kind)
         completed = self._contract.completed_topic
         parts = self._contract.command_topic.split(".")
         envelope = ModelEventEnvelope[dict[str, JsonValue]](

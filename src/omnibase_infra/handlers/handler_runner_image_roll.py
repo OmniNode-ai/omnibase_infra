@@ -416,9 +416,7 @@ class HandlerRunnerImageRoll:
         Compose file does not mount the lab host table. No host file carries either."""
         table = ModelRunnerLabHostTablePolicy()
         compose = request.repo_root / "docker" / self._layout(request)[0]
-        return (
-            table.compose_env_prefix() if table.env_key in compose.read_text() else ""
-        )
+        return table.pool_env_prefix(compose.read_text(), signing_key=False)
 
     def _compose(self, request: ModelRunnerImageRollRequest) -> str:
         compose_file, _ = self._layout(request)

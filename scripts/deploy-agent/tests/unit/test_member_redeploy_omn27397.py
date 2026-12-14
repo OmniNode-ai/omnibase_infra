@@ -143,7 +143,9 @@ def test_declared_members_are_read_from_the_dev_member_hosts_table() -> None:
         Path(__file__).resolve().parents[4] / "config" / "dev_member_hosts.yaml"
     )
     assert members["h051"]["hostname"] == "0-h051-dev-member"
-    assert "projection_claude_hook_events" in members["h051"]["nodes"]
+    # OMN-27110: the hook-events projection is owned by dev main, not a member.
+    assert "projection_claude_hook_events" not in members["h051"]["nodes"]
+    assert "projection_savings" in members["h051"]["nodes"]
 
 
 def test_a_command_without_a_member_is_the_ordinary_rebuild() -> None:
@@ -326,8 +328,9 @@ def test_member_redeploy_supplies_every_compose_variable_nothing_else_does(
     required = set(
         re.findall(r"\$\{([A-Z_]+):\?", (REPO / "docker" / compose).read_text("utf-8"))
     )
-    up_env = rec.envs[0]
-    argv = rec.calls[0]
+    at = next(i for i, c in enumerate(rec.calls) if "up" in c)
+    up_env = rec.envs[at]
+    argv = rec.calls[at]
     policy = (
         dict(
             line.split("=", 1)
@@ -343,3 +346,59 @@ def test_member_redeploy_supplies_every_compose_variable_nothing_else_does(
         required - set(up_env) - set(policy)
     )
     assert up_env["ONEX_RUNTIME_LANE"] == "dev"
+
+
+LEGACY_ID = "c0ffee123456"
+
+
+class _LegacyRecorder(_Recorder):
+    """A host that still holds the hand-started container of compose project dev-runtime-member."""
+
+    def __init__(self, *, rm_rc: int = 0) -> None:
+        super().__init__()
+        self.rm_rc = rm_rc
+        self.removed = False
+
+    def run(self, argv: list[str], timeout: int, **kw: Any) -> Any:
+        if argv[:2] == ["docker", "ps"]:
+            self.calls.append(argv)
+            out = "" if self.removed else LEGACY_ID + "\n"
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        if argv[:3] == ["docker", "rm", "-f"]:
+            self.calls.append(argv)
+            self.removed = self.rm_rc == 0
+            return subprocess.CompletedProcess(argv, self.rm_rc, "", "busy")
+        return super().run(argv, timeout, **kw)
+
+
+def test_member_redeploy_removes_the_legacy_dev_runtime_member_before_the_declared_one() -> (
+    None
+):
+    rec = _LegacyRecorder()
+
+    result = _redeploy(rec, _cmd())
+
+    removal = next(
+        i for i, c in enumerate(rec.calls) if c[:3] == ["docker", "rm", "-f"]
+    )
+    up = next(i for i, c in enumerate(rec.calls) if "up" in c)
+    assert rec.calls[removal][-1] == LEGACY_ID
+    assert removal < up
+    assert any(
+        "label=com.docker.compose.project=dev-runtime-member" in c for c in rec.calls[0]
+    )
+    assert result["image_digest"] == BUILT
+
+
+def test_member_redeploy_refuses_when_the_legacy_member_cannot_be_removed() -> None:
+    rec = _LegacyRecorder(rm_rc=1)
+    handler = _handler()
+
+    with pytest.raises(handler.MemberRedeployRefusedError) as raised:
+        _redeploy(rec, _cmd())
+
+    assert (
+        raised.value.reason
+        == handler.EnumMemberRedeployRefusal.LEGACY_MEMBER_NOT_REMOVED
+    )
+    assert not any("up" in c for c in rec.calls)

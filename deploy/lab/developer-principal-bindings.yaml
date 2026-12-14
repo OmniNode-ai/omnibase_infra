@@ -217,6 +217,7 @@ bindings:
   - {broker: dev, physical_topic: onex.evt.omnimarket.work-ledger-append-completed.v1, direction: consume, consumer_group: local.omnimarket.work_ledger_append_client.consume.v1.call}
   - {broker: dev, physical_topic: onex.evt.omnimarket.work-ledger-append-failed.v1, direction: consume, consumer_group: local.omnimarket.work_ledger_append_client.consume.v1.call}
   - {broker: dev, physical_topic: onex.cmd.omnimarket.work-ledger-query-requested.v1, direction: produce}
+  - {broker: dev, physical_topic: onex.cmd.omnimarket.work-ledger-point-query-requested.v1, direction: produce}
   - {broker: dev, physical_topic: onex.cmd.omnimarket.work-ledger-query-requested.v1, direction: consume, consumer_group: local.omnimarket.work_ledger_query_client.consume.v1.call}
   - {broker: dev, physical_topic: onex.evt.omnimarket.work-ledger-query-completed.v1, direction: consume, consumer_group: local.omnimarket.work_ledger_query_client.consume.v1.call}
   - {broker: dev, physical_topic: onex.cmd.omnimarket.pr-handoff-requested.v1, direction: produce}
