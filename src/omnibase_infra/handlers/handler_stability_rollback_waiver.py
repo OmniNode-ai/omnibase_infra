@@ -40,8 +40,10 @@ capture. The node path (``handle``) has the models and takes readings already re
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -209,6 +211,84 @@ def admit_rollback_point[Point](
             encoding="utf-8",
         )
     return None
+
+
+# OMN-24562: a ``created`` container (never started, left by a half-finished ``compose up``)
+# sat beside the running runtime on the stability lane, read as two ids and so as ambiguous;
+# the capture returned no point and every deploy was refused. The deploy agent passes its own
+# ``run`` so these commands keep its probe bound.
+Run = Callable[..., "subprocess.CompletedProcess[str]"]
+
+_LABEL = "label=com.docker.compose"
+
+
+def started_container_ids(run: Run, ids: list[str], timeout: int) -> list[str]:
+    """``ids`` without the containers that were created and never started.
+
+    An unreadable state keeps the id, so a real ambiguity still reads as unresolved.
+    """
+    result = run(
+        ["docker", "inspect", "--format", "{{.Id}} {{.State.Status}}", *ids],
+        timeout=timeout,
+    )
+    if result.returncode != 0:
+        return ids
+    created = {
+        parts[0]
+        for parts in (line.split() for line in result.stdout.splitlines())
+        if len(parts) == 2 and parts[1] == "created"
+    }
+    return [i for i in ids if i not in created]
+
+
+def resolve_service_container(
+    run: Run, project: str, service: str, *, by_name: bool, timeout: int
+) -> str:
+    """The one started container of ``service`` in compose ``project``, or ``""``.
+
+    By compose's labels; ``by_name`` (stability, whose targets are CONTAINER names) also
+    tries the exact name. More than one started match reads as unresolved.
+    """
+    selectors = [f"{_LABEL}.service={service}"]
+    if by_name:
+        selectors.append(f"name=^/{re.escape(service)}$")
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        for selector in selectors:
+            argv = ["docker", "ps", "--all", "-q", "--no-trunc"]
+            argv += ["--filter", f"{_LABEL}.project={project}", "--filter", selector]
+            result = run(argv, timeout=timeout)
+            ids = result.stdout.split() if result.returncode == 0 else []
+            if len(ids) > 1:
+                ids = started_container_ids(run, ids, timeout)
+            if ids:
+                return ids[0] if len(ids) == 1 else ""
+    return ""
+
+
+def remove_never_started(run: Run, project: str, timeout: int) -> list[str]:
+    """Remove ``project``'s ``created`` containers and return their ids.
+
+    Only the lane's own compose project and only state ``created`` (never started, no
+    data): a failed ``compose up`` leaves them and they hold the names a restore recreates.
+    A failed removal is logged and the rest are still tried.
+    """
+    argv = ["docker", "ps", "--all", "-q", "--no-trunc"]
+    argv += ["--filter", f"{_LABEL}.project={project}", "--filter", "status=created"]
+    removed: list[str] = []
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        listed = run(argv, timeout=timeout)
+        for container in listed.stdout.split() if listed.returncode == 0 else []:
+            done = run(["docker", "rm", container], timeout=timeout)
+            if done.returncode == 0:
+                removed.append(container)
+            else:
+                logger.warning(
+                    "never-started container %s of %s not removed: %s",
+                    container[:12],
+                    project,
+                    done.stderr.strip(),
+                )
+    return removed
 
 
 class HandlerStabilityRollbackWaiver:

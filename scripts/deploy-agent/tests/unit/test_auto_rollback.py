@@ -196,6 +196,12 @@ def test_restore_retags_distinct_refs_then_recreates_and_verifies(
     monkeypatch: pytest.MonkeyPatch, command_runner: Mock, verify_fails: bool
 ) -> None:
     executor = DeployExecutor()
+    # OMN-24562: the restore's leftover removal has its own tests; these hold the retag.
+    monkeypatch.setattr(
+        executor_mod.load_dev_boot_guard("handler_stability_rollback_waiver"),
+        "remove_never_started",
+        Mock(return_value=[]),
+    )
     point = _point(EnumRuntimeLane.STABILITY_TEST)
     order = Mock()
     order.attach_mock(command_runner, "run")
@@ -240,6 +246,12 @@ def test_restore_docker_failure_returns_outcome(
     monkeypatch: pytest.MonkeyPatch, command_runner: Mock, failure: str
 ) -> None:
     executor = DeployExecutor()
+    # OMN-24562: the restore's leftover removal has its own tests; these hold the retag.
+    monkeypatch.setattr(
+        executor_mod.load_dev_boot_guard("handler_stability_rollback_waiver"),
+        "remove_never_started",
+        Mock(return_value=[]),
+    )
     compose = Mock(
         side_effect=RuntimeError("compose failed") if failure == "compose" else None
     )
@@ -266,6 +278,12 @@ def test_restore_restores_each_separate_image_reference(
     monkeypatch: pytest.MonkeyPatch, command_runner: Mock
 ) -> None:
     executor = DeployExecutor()
+    # OMN-24562: the restore's leftover removal has its own tests; these hold the retag.
+    monkeypatch.setattr(
+        executor_mod.load_dev_boot_guard("handler_stability_rollback_waiver"),
+        "remove_never_started",
+        Mock(return_value=[]),
+    )
     monkeypatch.setattr(executor, "_compose_up", Mock())
     monkeypatch.setattr(executor, "verify", Mock())
     point = _point()
@@ -507,6 +525,14 @@ def test_capture_resolves_dev_effects_by_compose_labels(
                     )
             return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")
         if argv[:2] == ["docker", "inspect"]:
+            if "{{.Id}} {{.State.Status}}" in argv:
+                # OMN-24562: the state read of an ambiguous match; both read started.
+                return subprocess.CompletedProcess(
+                    argv,
+                    0,
+                    stdout="".join(f"{i} running\n" for i in argv[4:]),
+                    stderr="",
+                )
             # No object named runtime-effects exists. Only the resolved IDs work.
             assert argv[-1] in containers.values(), argv
             stdout = _IMAGE_ID if argv[3] == "{{.Image}}" else "runtime:latest"

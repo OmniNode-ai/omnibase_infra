@@ -7242,25 +7242,17 @@ class DeployExecutor:
         return check, timed_out
 
     def _compose_service_container(self, lane: EnumRuntimeLane, service: str) -> str:
-        """Resolve one compose service on this lane to its container id, or ``""``.
-
-        By compose's labels; only stability, whose targets are CONTAINER names,
-        also tries the exact name. More than one match reads as unresolved.
-        """
-        label = "label=com.docker.compose"
-        project = f"{label}.project={lane_config_for(lane).compose_project}"
-        selectors = [f"{label}.service={service}"]
-        if lane is EnumRuntimeLane.STABILITY_TEST:
-            selectors.append(f"name=^/{re.escape(service)}$")
-        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            for selector in selectors:
-                argv = ["docker", "ps", "--all", "-q", "--no-trunc"]
-                argv += ["--filter", project, "--filter", selector]
-                result = _run(argv, timeout=RUNTIME_HEALTH_PROBE_TIMEOUT_SECONDS)
-                ids = result.stdout.split() if result.returncode == 0 else []
-                if ids:
-                    return ids[0] if len(ids) == 1 else ""
-        return ""
+        """Resolve one compose service on this lane to its started container id, or ``""``."""
+        container: str = load_dev_boot_guard(
+            "handler_stability_rollback_waiver"
+        ).resolve_service_container(
+            _run,
+            lane_config_for(lane).compose_project,
+            service,
+            by_name=lane is EnumRuntimeLane.STABILITY_TEST,
+            timeout=RUNTIME_HEALTH_PROBE_TIMEOUT_SECONDS,
+        )
+        return container
 
     def _force_recreate_and_reverify(
         self,
@@ -7671,6 +7663,12 @@ def restore_rollback_point(
 ) -> ModelRollbackOutcome:
     """Restore retained references without building, then verify the lane again."""
     try:
+        # OMN-24562: a failed up's never-started containers hold the names the restore recreates.
+        load_dev_boot_guard("handler_stability_rollback_waiver").remove_never_started(
+            _run,
+            lane_config_for(point.lane).compose_project,
+            PHASE_TIMEOUTS[Phase.VERIFICATION],
+        )
         refs: dict[str, str] = {}
         for image in point.images:
             if image.image_ref in refs and refs[image.image_ref] != image.image_id:

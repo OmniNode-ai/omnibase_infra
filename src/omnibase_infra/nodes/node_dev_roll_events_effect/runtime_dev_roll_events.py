@@ -651,6 +651,44 @@ def window_admits(
     return admitted
 
 
+def _terminal_job_since(state_dir: Path, since: datetime) -> bool:
+    """Whether a job accepted at or after ``since`` has ended, from the job records."""
+    for path in state_dir.glob("*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data["status"] in ("success", "failed") and (
+                datetime.fromisoformat(data["accepted_at"]) >= since
+            ):
+                return True
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return False
+
+
+def unspend_unran_window(
+    gate: object, store: object, observed: datetime | None
+) -> bool:
+    """Give the gate back the stamp of an admission whose job ended with no runtime phase (OMN-24562).
+
+    The gate stamps ``last_recreate_at`` when it admits, before the job runs. A job the
+    rollback guard refuses (``no healthy, retained rollback point``) runs no runtime phase,
+    so it recreated nothing, yet its stamp held the next released ask for the whole gap.
+    ``observed`` is the newest job that did run the runtime phase: at or after the stamp it
+    means the admission was spent. Otherwise, with no job still active, a job accepted after
+    the stamp that ended is the admission's: its stamp is returned.
+    """
+    stamp = getattr(gate, "last_recreate_at", None)
+    unspend = getattr(gate, "unspend", None)
+    if stamp is None or not callable(unspend) or (observed and observed >= stamp):
+        return False
+    has_active = getattr(store, "has_active_job", None)
+    if callable(has_active) and has_active():
+        return False
+    if not _terminal_job_since(Path(operator.attrgetter("state_dir")(store)), stamp):
+        return False
+    return bool(unspend())
+
+
 def _window_admits(
     agent: object, requested_by: str, target_image_revision: str = ""
 ) -> bool:
@@ -692,6 +730,8 @@ def _window_admits(
         )
     if gate is None:
         return True
+    if store:
+        unspend_unran_window(gate, store, observed)
     # Only a lane build with a resolved target carries a revision to the gate.
     args = (requested_by, observed) + (
         (target_image_revision,) if target_image_revision else ()

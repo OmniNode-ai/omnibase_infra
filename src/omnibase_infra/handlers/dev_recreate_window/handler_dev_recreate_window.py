@@ -175,6 +175,8 @@ class DevRecreateWindowGate:
         self._announce = announce
         self._handler = HandlerDevRecreateWindow()
         self.last_recreate_at = last_recreate_at
+        #: OMN-24562: the stamp an admission replaced, until the job's runtime phase runs.
+        self._unspent: tuple[datetime | None] | None = None
         self.window_release: Callable[[datetime], datetime | None] | None = None
         self._last_announced_for: datetime | None = announced_for
         self.last_decision: ModelDevRecreateDecision | None = None
@@ -224,8 +226,23 @@ class DevRecreateWindowGate:
             if accepted:
                 self._last_announced_for = decision.next_recreate_at
         if immediate:
+            self._unspent = (self.last_recreate_at,)
             self.last_recreate_at = now
         return immediate
+
+    def unspend(self) -> bool:
+        """Give back the window the newest admission took, for a job that never recreated.
+
+        OMN-24562: an admission stamps ``last_recreate_at`` before the job runs. A job the
+        rollback guard refuses runs no runtime phase, so it recreated nothing and its
+        stamp restarted the released-build hold (1800 s) on every refused ask. True when
+        a stamp was given back.
+        """
+        if self._unspent is None:
+            return False
+        (self.last_recreate_at,) = self._unspent
+        self._unspent = None
+        return True
 
     def allow(
         self,
@@ -242,6 +259,7 @@ class DevRecreateWindowGate:
             self.last_recreate_at is None or observed_last > self.last_recreate_at
         ):
             self.last_recreate_at = observed_last
+            self._unspent = None
         try:
             return self.permit(requested_by, self._clock(), target_image_revision)
         except RecreateNotAnnouncedError:

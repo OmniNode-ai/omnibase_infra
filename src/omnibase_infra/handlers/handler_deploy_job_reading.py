@@ -114,7 +114,7 @@ def _pin_request_id(branch: str, expires_at: datetime, now: datetime) -> str:
     )
 
 
-def _failing_step(
+def failing_step(
     settings: Mapping[str, JsonValue], request: ModelDeployJobReadingRequest
 ) -> str:
     """The first phase that failed, else the first that did not succeed, else ``unknown``."""
@@ -130,6 +130,18 @@ def _failing_step(
     if request.not_started:
         return _token(f"not-started-{request.not_started}")
     return _UNKNOWN
+
+
+def _repeat_count(
+    settings: Mapping[str, JsonValue], step: str, earlier: tuple[str, ...]
+) -> int:
+    """How many failed jobs in a row, this one included, failed at ``step``."""
+    count = 1
+    for previous in earlier:
+        if previous != step:
+            break
+        count += 1
+    return count
 
 
 def _alarm_head(
@@ -250,7 +262,7 @@ class HandlerDeployJobReading:
         if request.job_outcome not in ("success", "failed"):
             return None
         failed = request.job_outcome == "failed"
-        step = _failing_step(self._settings, request) if failed else ""
+        step = failing_step(self._settings, request) if failed else ""
         completed = request.completed_at or request.published_at
         cells = [
             f"lane={_text(self._settings, 'row_lane')}",
@@ -287,15 +299,22 @@ class HandlerDeployJobReading:
             return None
         if request.job_outcome != "failed":
             return None
+        step = failing_step(self._settings, request)
+        # OMN-24562: the same step failing in a row names a live owner, not the unclaimed lane.
+        repeats = _repeat_count(self._settings, step, request.earlier_failing_steps)
+        threshold = self._settings["alarm_repeat_threshold"]
+        repeated = isinstance(threshold, int) and repeats >= threshold
         cells = _alarm_head(self._settings, "deploy-job-failed", request.published_at)
         cells += [
             f"deploy_lane={_token(request.runtime_lane)}",
             f"job={request.correlation_id}",
             f"kind={_token(request.scope)}",
-            f"failing_step={_failing_step(self._settings, request)}",
-            f"owner={_text(self._settings, 'alarm_owner')}",
-            f"owner_line={_text(self._settings, 'alarm_job_owner_line')}",
+            f"failing_step={step}",
+            f"owner={_text(self._settings, 'alarm_repeat_owner' if repeated else 'alarm_owner')}",
+            f"owner_line={_text(self._settings, 'alarm_repeat_owner_line' if repeated else 'alarm_job_owner_line')}",
         ]
+        if repeated:
+            cells.append(f"repeats={repeats}")
         return " | ".join(cells)
 
     def build_pin_alarm_row(

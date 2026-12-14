@@ -43,6 +43,9 @@ from omnibase_core.container import ModelONEXContainer
 from omnibase_core.utils.util_run_coro_sync import run_coro_sync
 
 if TYPE_CHECKING:
+    from omnibase_infra.models.model_deploy_job_reading_request import (
+        ModelDeployJobReadingRequest,
+    )
     from omnibase_infra.nodes.node_deploy_job_reading_effect.runtime_failed_head_gate import (
         FailedHeadGate,
     )
@@ -166,6 +169,57 @@ def _contract_settings(path: Path) -> dict[str, JsonValue]:
     return loaded
 
 
+def earlier_failing_steps(
+    request: ModelDeployJobReadingRequest,
+    settings: dict[str, JsonValue],
+    state_dir: Path,
+) -> tuple[str, ...]:
+    """The failing steps of the failed jobs that settled on the request's lane just before it.
+
+    Newest first, at most ``alarm_repeat_threshold`` minus one of them, ending at the first
+    earlier terminal job that succeeded (OMN-24562). Reads the agent's job records; an
+    unreadable record or directory ends the run, so a repeat is never claimed on a guess.
+    """
+    threshold = settings.get("alarm_repeat_threshold")
+    if not isinstance(threshold, int):
+        return ()
+    directory = state_dir
+    this = request.correlation_id
+    lane = request.runtime_lane
+    settled: list[tuple[datetime, ModelDeployJobReadingRequest]] = []
+    for path in directory.glob("*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data["command"]["runtime_lane"] != lane or str(
+                data["correlation_id"]
+            ) == str(this):
+                continue
+            if data["status"] not in ("success", "failed"):
+                continue
+            settled.append(
+                (
+                    datetime.fromisoformat(data["accepted_at"]),
+                    request_module.ModelDeployJobReadingRequest(
+                        correlation_id=data["correlation_id"],
+                        runtime_lane=lane,
+                        scope=data["command"]["scope"],
+                        job_outcome=data["status"],
+                        phase_results=data.get("phase_results") or {},
+                        not_started=data.get("not_started") or "",
+                        published_at=datetime.now(UTC),
+                    ),
+                )
+            )
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    steps: list[str] = []
+    for _, earlier in sorted(settled, key=lambda item: item[0], reverse=True):
+        if earlier.job_outcome != "failed" or len(steps) >= threshold - 1:
+            break
+        steps.append(handler_module.failing_step(settings, earlier))
+    return tuple(steps)
+
+
 def publish(job: BaseModel, execution: ModuleType) -> BaseModel | None:
     """Write the reading row of the deploy agent's settled ``job`` record; never raises.
 
@@ -186,8 +240,11 @@ def publish(job: BaseModel, execution: ModuleType) -> BaseModel | None:
             completed_at=record.get("completed_at"),
             published_at=datetime.now(UTC),
         )
+        settings = load_settings(execution)
+        earlier = earlier_failing_steps(request, settings, Path(execution.STATE_DIR))
+        request = request.model_copy(update={"earlier_failing_steps": earlier})
         handler = handler_module.HandlerDeployJobReading(
-            settings=load_settings(execution), environ=os.environ
+            settings=settings, environ=os.environ
         )
         result: BaseModel = handler.handle(request)
         return result

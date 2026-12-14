@@ -424,3 +424,76 @@ def test_the_alarm_owner_is_the_item_lane_and_names_no_host() -> None:
     settings = runtime_mod.load_settings(agent_mod)
     assert settings["alarm_owner"] == "swarm-item-lane-OMN-24562"
     assert "h201" not in str(settings["alarm_job_owner_line"])
+
+
+def _failed_at(
+    lane: str, step: str, accepted: datetime, status: str = "failed"
+) -> dict:
+    results = dict.fromkeys(DEPLOY_PHASE_ORDER, PhaseStatus.SUCCESS)
+    if status == "failed":
+        results[Phase(step)] = PhaseStatus.FAILED
+    job = JobState(
+        correlation_id=uuid4(),
+        command={"runtime_lane": lane, "scope": "runtime"},
+        status=status,
+        phase_results=results,
+        accepted_at=accepted,
+        completed_at=accepted,
+    )
+    return json.loads(job.model_dump_json())
+
+
+def _repeat_alarm(earlier: tuple[str, ...]) -> dict[str, str]:
+    request = _failed_request(STABILITY).model_copy(
+        update={"earlier_failing_steps": earlier}
+    )
+    row = _handler().build_alarm_row(request)
+    assert row is not None
+    return _cells(row)
+
+
+def test_a_step_failing_three_times_in_a_row_names_a_live_owner() -> None:
+    """OMN-24562: the same failing step on this job and the two before it."""
+    repeated = _cells_owner(("runtime", "runtime"))
+    assert repeated["owner"] == "orchestrator-31d9-swarm"
+    assert repeated["owner"] != "swarm-item-lane-OMN-24562"
+    assert repeated["repeats"] == "3"
+    assert "failing_step=runtime" in ",".join(f"{k}={v}" for k, v in repeated.items())
+
+
+def _cells_owner(earlier: tuple[str, ...]) -> dict[str, str]:
+    return _repeat_alarm(earlier)
+
+
+@pytest.mark.parametrize(
+    "earlier", [(), ("runtime",), ("runtime", "core"), ("core", "runtime")]
+)
+def test_fewer_than_three_in_a_row_keeps_the_item_lane_owner(
+    earlier: tuple[str, ...],
+) -> None:
+    cells = _repeat_alarm(earlier)
+    assert cells["owner"] == "swarm-item-lane-OMN-24562"
+    assert "repeats" not in cells
+
+
+def test_the_earlier_steps_are_read_from_the_lanes_failed_jobs_in_a_row(
+    tmp_path: Path,
+) -> None:
+    base = NOW
+    records = [
+        _failed_at(STABILITY, "runtime", base - timedelta(hours=4), "success"),
+        _failed_at(STABILITY, "runtime", base - timedelta(hours=3)),
+        _failed_at(STABILITY, "runtime", base - timedelta(hours=2)),
+        _failed_at(DEV, "core", base - timedelta(hours=1)),
+    ]
+    for record in records:
+        (tmp_path / f"{record['correlation_id']}.json").write_text(json.dumps(record))
+    request = _failed_request(STABILITY)
+    settings = runtime_mod.load_settings(agent_mod)
+    assert runtime_mod.earlier_failing_steps(request, settings, tmp_path) == (
+        "runtime",
+        "runtime",
+    )
+    assert runtime_mod.earlier_failing_steps(
+        _failed_request(DEV), settings, tmp_path
+    ) == ("core",)

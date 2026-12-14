@@ -5,6 +5,7 @@ summary: "Stacked on the job reading of OMN-24617 (omnibase_infra#6012, related,
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+delivers: [AC43, AC44, AC45, AC46]
 requirements:
   - id: req-omn24562-job-alarm
     statement: A failed dev or stability deploy job, and a live code-ref pin within six hours of its expiry, each write an alarm row that names an owner and the owner's action.
@@ -161,6 +162,17 @@ requirements:
     acceptance:
       - id: AC42
         statement: 'AC42: evaluate_projection_apply_flow does not list a projection whose consumed events were all reported refused by the writer, and still lists one whose consumed events were refused only in small part -- falsifier: uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py -q -k declined_on_purpose or unexplained_loss'
+  - id: req-omn24562-stability-created-leftovers
+    statement: A never-started (created) compose container neither makes a service ambiguous for the rollback capture nor survives a failed compose up on the stability lane, a job the rollback guard refused leaves the dev recreate window unspent, and a deploy-job-failed alarm whose failing step repeats three times in a row names a live owner.
+    acceptance:
+      - id: AC43
+        statement: 'AC43: a project with one running and one created container for a service resolves to the running one and capture_rollback_point returns a point, while two started containers stay ambiguous -- falsifier: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_created_containers_omn24562.py -q fails at the merge base'
+      - id: AC44
+        statement: 'AC44: the auto-rollback restore removes the lane project''s created containers, and only those, before it recreates -- falsifier: the removal and restore tests of test_created_containers_omn24562.py fail with the removal call deleted'
+      - id: AC45
+        statement: 'AC45: a job the rollback guard refused, which ran no runtime phase, gives the window gate back the stamp its admission took so the next released ask is admitted, while a job that ran the runtime phase or is still active stays spent -- falsifier: tests/unit/handlers/test_dev_recreate_unspend_omn24562.py fails at the merge base'
+      - id: AC46
+        statement: 'AC46: a deploy-job-failed alarm whose failing step repeats on three failed jobs in a row names orchestrator-31d9-swarm and the repeat count, and fewer repeats keep the item lane owner -- falsifier: the repeat tests of test_job_alarm_row.py fail at the merge base'
 evidence_requirements:
   - kind: tests
     description: The alarm row tests and the job reading tests.
@@ -563,4 +575,32 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/runtime/health/test_projection_apply_flow_omn18910.py tests/integration/test_projection_apply_flow_wiring_seam_omn18910.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac43-created-leftovers
+    description: 'AC43/AC44: the container lookup ignores created containers, the capture returns a point, and the restore removes the leftovers first.'
+    source: manual
+    binds_ac:
+      - AC43
+      - AC44
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_created_containers_omn24562.py scripts/deploy-agent/tests/unit/test_auto_rollback.py -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac45-window-unspent
+    description: 'AC45: a refused guard leaves the recreate window unspent.'
+    source: manual
+    binds_ac:
+      - AC45
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_dev_recreate_unspend_omn24562.py -q -p no:randomly --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24562-ac46-repeat-owner
+    description: 'AC46: three failures of one step in a row name a live owner.'
+    source: manual
+    binds_ac:
+      - AC46
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_job_alarm_row.py -q -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
