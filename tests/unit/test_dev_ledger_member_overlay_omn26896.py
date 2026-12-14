@@ -71,7 +71,8 @@ def test_overlay_declares_exactly_one_runtime_service() -> None:
     assert isinstance(services, dict)
     assert list(services) == [SERVICE]
     assert "depends_on" not in services[SERVICE]
-    assert "networks" not in services[SERVICE]
+    # OMN-26662: the one network it joins is the one Phoenix runs on.
+    assert services[SERVICE]["networks"] == ["omnibase-infra-network"]
     assert _load(OVERLAY)["name"] == "dev-ledger-member"
 
 

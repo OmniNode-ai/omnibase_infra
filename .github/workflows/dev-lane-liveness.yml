@@ -68,7 +68,14 @@ permissions:
 jobs:
   resolve-lane:
     name: Resolve the lab lane (chain of responders)
-    runs-on: ${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}
+    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     timeout-minutes: 5
     outputs:
       lane: ${{ steps.lane.outputs.name }}
@@ -103,7 +110,14 @@ jobs:
     # `resolve-lane` picked from the overlay (vars.LAB_LANES_JSON, the first
     # lane of compose project omnibase-infra), on the runner labels that lane
     # declares. No host label is written here.
-    runs-on: ${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}
+    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(needs.resolve-lane.outputs.docker_runs_on)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     timeout-minutes: 10
     steps:
       - name: Checkout (health gate script + rendered runtime policy)
@@ -169,12 +183,19 @@ jobs:
   # reason a 3-minute self-hosted job cannot start is that no runner is free.
   lab-load-probe:
     name: lab-load-probe
-    # Literal, not OMNI_RUNNER_SELECTOR_V1: this job's whole purpose is to
-    # execute ON a lab host, so a seam flip must never be able to relocate it
+    # The overlay's lab pool, not OMNI_RUNNER_SELECTOR_V1: this job's whole purpose is
+    # to execute ON a lab host, so a seam flip must never be able to relocate it
     # onto GitHub-hosted compute, where it would measure the wrong machine and
     # report it as the lab. Same reasoning the dev-lane-liveness job above
     # already applies to its own runs-on.
-    runs-on: [self-hosted, omnibase-ci]
+    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     # OMN-18253: `continue-on-error: true` used to sit here, on the stated
     # reasoning that "this job failing IS a data point, not an outage". The
     # reasoning was right and is preserved; the mechanism was wrong.

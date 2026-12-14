@@ -584,13 +584,23 @@ def test_lane_probe_runs_where_the_lane_is_reachable() -> None:
     # project omnibase-infra), on the runner labels that lane declares; the
     # resolver itself runs on the overlay's lab pool. No host label here.
     workflow = yaml.safe_load(LANE_WORKFLOW.read_text())
-    assert (
-        workflow["jobs"]["dev-lane-liveness"]["runs-on"]
-        == "${{ fromJSON(needs.resolve-lane.outputs.docker_runs_on) }}"
+
+    # OMN-23246: each lab route is taken only by a private caller.
+    def gated(expr: str) -> str:
+        return (
+            "${{ github.event.repository.private && ( "
+            + expr
+            + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
+        )
+
+    def flat(value: object) -> str:
+        return " ".join(str(value).split())
+
+    assert flat(workflow["jobs"]["dev-lane-liveness"]["runs-on"]) == gated(
+        "fromJSON(needs.resolve-lane.outputs.docker_runs_on)"
     )
-    assert (
-        workflow["jobs"]["resolve-lane"]["runs-on"]
-        == "${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}"
+    assert flat(workflow["jobs"]["resolve-lane"]["runs-on"]) == gated(
+        "fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)"
     )
     assert "host-201" not in LANE_WORKFLOW.read_text()
 
