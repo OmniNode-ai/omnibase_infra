@@ -137,7 +137,7 @@ class TestTheRosterDeclaresTheException:
             if "environmentOverrides" in c
         }
         assert declared == {
-            "onex-api": ["prod"],
+            "onex-api": ["lab", "prod"],
             LOGIN_CLIENT: ["staging"],
             "omnidash-spa": ["staging"],
             "omnidash": ["dev", "prod", "staging"],
@@ -197,10 +197,31 @@ class TestApplyingAnOverride:
         assert json.dumps(clients, sort_keys=True) == snapshot
 
     def test_an_environment_with_no_override_gets_the_base(self) -> None:
-        resolved = _mod().apply_environment_overrides(_roster_clients(), "lab")
+        resolved = _mod().apply_environment_overrides(_roster_clients(), "staging")
         spec = next(c for c in resolved if c["clientId"] == "onex-api")
         assert spec["bearerOnly"] is False
+        assert spec["consumerSecretEnv"] == "ONEX_API_CONSUMER_CLIENT_SECRET"
         assert "environmentOverrides" not in spec
+
+    def test_lab_pushes_the_onex_api_secret_instead_of_checking_it(self) -> None:
+        """OMN-27524: a fresh lab realm mints its own onex-api secret, so a
+        consumer-only check ends on client_secret_fingerprint_mismatch. The lab
+        block flips onex-api to ``secretEnv`` so the reconciler writes the one
+        value consumers hold; no value is in the roster, only the variable name."""
+        resolved = _mod().apply_environment_overrides(_roster_clients(), "lab")
+        spec = next(c for c in resolved if c["clientId"] == "onex-api")
+        assert spec["secretEnv"] == "ONEX_API_CONSUMER_CLIENT_SECRET"
+        assert "consumerSecretEnv" not in spec
+        assert spec["bearerOnly"] is False
+        assert spec["serviceAccountsEnabled"] is True
+        assert "environmentOverrides" not in spec
+
+    def test_the_lab_override_is_declared_with_a_reason_and_a_ticket(self) -> None:
+        lab = _onex_api()["environmentOverrides"]["lab"]
+        assert lab["secretEnv"] == "ONEX_API_CONSUMER_CLIENT_SECRET"
+        assert lab["consumerSecretEnv"] is None
+        assert lab.get("ticket") == "OMN-27524"
+        assert isinstance(lab.get("reason"), str) and lab["reason"].strip()
 
 
 @pytest.mark.unit
