@@ -3,6 +3,7 @@ ticket_id: OMN-20266
 title: Dev broker alarms and canonical clone metadata reconciliation
 summary: >-
   Preserve the previously landed broker alarm evidence under this ticket ID and add the canonical clone origin/HEAD repair needed by host clone parity. AC4 and AC5 below are repository-local requirements for the clone repair and the runner-memory declaration; they do not claim completion of the live ticket's pool probe, placement admission or queue-status acceptance criteria.
+delivers: [AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -26,6 +27,11 @@ requirements:
     acceptance:
       - id: AC5
         statement: The hp051-ci-mq-runner compose declares mem_limit and memswap_limit of 32g for each of its four runners.
+  - id: req-omn20266-runner-sync-destinations
+    statement: deploy-runners.sh copies pyproject.toml, uv.lock and the settings store reader with explicit destinations, not rsync --relative.
+    acceptance:
+      - id: AC6
+        statement: The real rsync_artifacts() passes no --relative or /./ marker and targets the host directory and the reader's repository path explicitly.
 evidence_requirements:
   - kind: tests
     description: The deployed shell function runs with controlled inspect and clock inputs on Linux without contacting Docker or Slack.
@@ -109,4 +115,13 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: "docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config --no-interpolate | grep -q 'mem_limit: 32g'"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn20266-runner-sync-destinations
+    description: Runs the real rsync_artifacts() against a stubbed rsync and asserts no --relative or /./ marker and the explicit host destinations. It fails on the merge base, which passes --relative.
+    source: manual
+    binds_ac:
+      - AC6
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run pytest tests/scripts/test_deploy_runners_sync_paths.py -q -k explicit_destinations
         cwd: ${OMNI_HOME}/omnibase_infra
