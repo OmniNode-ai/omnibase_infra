@@ -4552,21 +4552,12 @@ jobs:
   # dev-merge tag as the core hooks in .pre-commit-config.yaml. Unconditional: no
   # needs/if. A CI Summary member through STRICT_GATE_JOBS in
   # scripts/ci/ci_summary_gate.py ("<caller job id> / <inner job name>").
-  # OMN-23246 (RULING 2026-11-09T01:57:48Z): the validator and policy are read from the
-  # omnibase_core dev-merge tag below (omnibase_core#2298), not from the tag the workflow
-  # file is called at. Its policy exempts the one check-public-runner-placement hook rev
-  # (1c9566e2c249) from the 14-tag bound until 2026-11-24 and nothing else; the migration
-  # ticket OMN-22867 bumps that rev and deletes this input in the same change.
-  # OMN-25506 (RULING 2026-11-18T01:29:21Z): the one-week extension merged in
-  # omnibase_core#2333 (dev-20261118030813-4f0a188ab62c). The second extension, to 2026-12-04, merged in
-  # omnibase_core#2367 (dev-20261125040409-050022962f2e). The third extension, to 2026-12-15
-  # (OPERATOR-CONSENT 2026-12-05T03:48:00Z, OMN-26939), merged in omnibase_core#2423
-  # (dev-20261205044737-0b3968d9b784); the input names that tag so this job reads the extended
-  # date, because the tag it replaced still held the date 2026-12-04.
+  # OMN-23246: the validator and policy are read from the same omnibase_core dev-merge
+  # tag as the workflow file is called at; no hook rev is exempt from the 14-tag bound.
   dependency-pins:
     uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261213081718-8dc4baccc994
     with:
-      omnibase-core-ref: dev-20261205044737-0b3968d9b784
+      omnibase-core-ref: dev-20261213081718-8dc4baccc994
     permissions:
       contents: read
 

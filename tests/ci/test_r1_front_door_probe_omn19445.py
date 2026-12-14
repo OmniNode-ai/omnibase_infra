@@ -609,7 +609,11 @@ def test_workflow_runner_selection_is_unchanged() -> None:
     """The fix never touches the runner: the pool variable stays the only selector."""
     workflow = yaml.safe_load(_WORKFLOW.read_text())
     job = workflow["jobs"][_PROBE_JOB]
-    assert job["runs-on"] == "${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}"
+    # OMN-23246: the lab route is taken only by a private caller.
+    assert " ".join(str(job["runs-on"]).split()) == (
+        "${{ github.event.repository.private && ( "
+        "fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) ) || fromJSON('[\"ubuntu-latest\"]') }}"
+    )
 
 
 def test_workflow_checks_out_omnimarket_at_the_sibling_pin_as_a_workspace_root() -> (

@@ -289,8 +289,13 @@ def test_workflow_exists(workflow_path: Path) -> None:
 def test_runs_on_the_only_runner_in_the_lane_reachability_domain(
     workflow_path: Path,
 ) -> None:
-    runs_on = _sole_job(workflow_path)["runs-on"]
-    assert runs_on == _LANE_DOMAIN_RUNNER, (
+    runs_on = " ".join(str(_sole_job(workflow_path)["runs-on"]).split())
+    # OMN-23246: the lab route is taken only by a private caller.
+    assert runs_on == (
+        "${{ github.event.repository.private && ( "
+        + _LANE_DOMAIN_RUNNER.removeprefix("${{ ").removesuffix(" }}")
+        + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
+    ), (
         f"{workflow_path.name} must run on the overlay's lab pool "
         "(OMN-19894): any lab runner reaches the declared broker"
     )

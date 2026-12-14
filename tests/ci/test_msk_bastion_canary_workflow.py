@@ -63,8 +63,9 @@ def test_canary_runs_where_the_bastion_is_reachable() -> None:
 
     OMN-18408 moved this job from `omnibase-deploy` to `omnibase-verify`. Both labels resolve to a container on the same .201 lab host carrying docker.sock and the `host.docker.internal` host-gateway alias, so every reachability reason this pin was written for is unchanged. What changed is that `omnibase-deploy` has exactly one member which also runs the release-train deploy, and this job was queueing behind it. The third label, `host-201`, is required because `omnibase-verify` names a runner CLASS: a second verify-class runner came online on another lab host on 2026-09-16 and cannot see this lane.
     """
-    runs_on = _job()["runs-on"]
-    assert "self-hosted" in runs_on and "omnibase-verify" in runs_on, (
+    # OMN-23246: the overlay's verify route for a private caller, hosted otherwise.
+    runs_on = " ".join(str(_job()["runs-on"]).split())
+    assert "fromJSON(vars.OMNI_ONEX_API_VERIFY_RUNS_ON_JSON)" in runs_on, (
         f"runs-on is {runs_on!r}. The bastion is reachable only from the .201 "
         "tailnet, so any other runner can report only 'I cannot see it'."
     )

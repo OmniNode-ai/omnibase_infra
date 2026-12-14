@@ -187,14 +187,14 @@ def test_unpinned_job_runs_on_the_overlay_not_a_host(
     workflow: str, job_key: str, runs_on: str
 ) -> None:
     actual = " ".join(str(_jobs(workflow)[job_key]["runs-on"]).split())
-    if workflow.startswith("chain-canary"):
-        # OMN-26940: the five canaries take the lab route only for a private caller.
-        inner = runs_on.removeprefix("${{ ").removesuffix(" }}")
-        runs_on = (
-            "${{ github.event.repository.private && ( "
-            + inner
-            + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
-        )
+    # OMN-26940, OMN-23246: every lab-routed job takes the lab route only for a
+    # private caller.
+    inner = runs_on.removeprefix("${{ ").removesuffix(" }}")
+    runs_on = (
+        "${{ github.event.repository.private && ( "
+        + inner
+        + " ) || fromJSON('[\"ubuntu-latest\"]') }}"
+    )
     assert actual == runs_on
     assert HOST_LABEL not in (WORKFLOWS / workflow).read_text(encoding="utf-8")
 
@@ -211,7 +211,11 @@ ROUTED_RUNS_ON = "${{ fromJSON(needs.trigger-rebuild.outputs.verify_runs_on) }}"
 #: value is VERIFY_LABEL; the workflow only names the variable.
 OVERLAY_RUNS_ON = "${{ fromJSON(vars.OMNI_ONEX_API_VERIFY_RUNS_ON_JSON) }}"
 OVERLAY_JOBS = frozenset(
-    {("onex-api-lab-delivery-reusable.yml", "verify-onex-api-delivered")}
+    {
+        ("onex-api-lab-delivery-reusable.yml", "verify-onex-api-delivered"),
+        # OMN-23246: the bastion canary names the overlay variable, not a host label.
+        ("msk-bastion-canary.yml", "bastion-canary"),
+    }
 )
 ROUTED_JOBS = frozenset(
     {

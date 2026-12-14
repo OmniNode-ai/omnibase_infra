@@ -310,7 +310,11 @@ def test_the_workflow_runs_where_the_census_is_meaningful() -> None:
     body = _WORKFLOW.read_text(encoding="utf-8")
     # OMN-19894: beside the one host whose lanes it describes, named only by the
     # overlay variable, never by a host label written in the workflow.
-    assert "runs-on: ${{ fromJSON(vars.LANE_CENSUS_RUNS_ON_JSON) }}" in body
+    # OMN-23246: the lab route is taken only by a private caller.
+    assert (
+        "github.event.repository.private && (\n          fromJSON(vars.LANE_CENSUS_RUNS_ON_JSON)"
+        in body
+    )
     assert "host-201" not in body
 
 

@@ -382,7 +382,11 @@ def test_the_lab_probe_is_pinned_self_hosted_by_a_literal_not_the_seam() -> None
     job = _workflow("dev-lane-liveness.yml")["jobs"]["lab-load-probe"]
     assert "continue-on-error" not in job
     assert job["timeout-minutes"] <= 3
-    assert job["runs-on"] == ["self-hosted", "omnibase-ci"]
+    # OMN-23246: the overlay's lab pool for a private caller, hosted otherwise.
+    assert " ".join(str(job["runs-on"]).split()) == (
+        "${{ github.event.repository.private && ( "
+        "fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) ) || fromJSON('[\"ubuntu-latest\"]') }}"
+    )
     assert "OMNI_TRUSTED_CI_RUNS_ON_JSON" not in str(job["runs-on"])
 
 
