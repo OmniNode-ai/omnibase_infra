@@ -37,7 +37,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: command
-        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-member.yml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -qF 'OTEL_EXPORTER_OTLP_ENDPOINT'
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.dev-member.yml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F 'OTEL_EXPORTER_OTLP_ENDPOINT' > /dev/null
         cwd: .
     binds_ac:
       - AC1
