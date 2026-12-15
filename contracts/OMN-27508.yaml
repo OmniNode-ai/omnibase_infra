@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-27508"
 title: "The C16 healthy probe prompt does not name itself an automated probe and leaves room to answer"
 summary: "The healthy C16 delegation ended failed on a healthy runtime: the probe prompt named itself an automated probe with max_tokens 32, the routed model cut the first attempt at 32 tokens and refused the second with no answer marker (ambiguous_unmarked_deliverable). The healthy payload now asks for the answer under the ### ANSWER heading with max_tokens 256, and no longer announces a probe. The dying payload derives from it and still differs only in task class."
-delivers: [AC4]
+delivers: [AC4, AC5]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -12,6 +12,11 @@ requirements:
     acceptance:
       - id: AC4
         statement: "The healthy payload of the C16 receipt identity probe names no probe, carries the ### ANSWER marker and max_tokens of at least 256. This repository-local criterion does not claim the live canary run (the ticket's AC3), the failed receipt report or the cause ticket."
+  - id: "req-omn27508-credential-by-reference"
+    statement: "The C16 and C11 probes read an unset credential variable from the dev store by reference."
+    acceptance:
+      - id: AC5
+        statement: "With the credential variable unset and --credential-store-key given, the C16 and C11 probes read the key from the dev store folder through the host store reader and identity file without printing it, exit 2 naming variable, key and folder when unreadable, and exit 2 naming the by-reference option when no key is given. This repository-local criterion does not claim the live canary run."
 evidence_requirements:
   - kind: "tests"
     description: "The probe tests pass at the head, including the prompt test that fails on dev's payload."
@@ -30,3 +35,12 @@ dod_evidence:
         cwd: "."
     binds_ac:
       - AC4
+  - id: "dod-omn27508-credential-by-reference"
+    description: "The by-reference credential tests of the C16 and C11 probes pass."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py tests/ci/test_c11_negative_paths_probe_omn19175.py -q -k store"
+        cwd: "."
+    binds_ac:
+      - AC5

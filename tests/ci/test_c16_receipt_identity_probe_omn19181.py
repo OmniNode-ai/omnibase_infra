@@ -659,6 +659,103 @@ def test_probe_prompt_evidence_binds_a_declared_criterion() -> None:
         for acceptance in requirement["acceptance"]
     }
     assert "AC4" in declared
-    assert document["delivers"] == ["AC4"]
+    assert "AC5" in declared
+    assert document["delivers"] == ["AC4", "AC5"]
     items = {item["id"]: item for item in document["dod_evidence"]}
+    assert items["dod-omn27508-credential-by-reference"]["binds_ac"] == ["AC5"]
     assert items["dod-omn27508-healthy-prompt"]["binds_ac"] == ["AC4"]
+
+
+_STORE_IDENTITY = (
+    "INFISICAL_ADDR=http://store.invalid\n"
+    "INFISICAL_PROJECT_ID=p\n"
+    "INFISICAL_ENVIRONMENT_SLUG=dev\n"
+    "INFISICAL_CLIENT_ID=c\n"
+    "INFISICAL_CLIENT_SECRET=s\n"
+)
+_SECRET_VALUE = "SENTINEL-NOT-A-REAL-VALUE"
+
+
+def _live_args(tmp_path: Path, *extra: str) -> list[str]:
+    return [
+        "--base-url",
+        "http://127.0.0.1:9",
+        "--credential-env",
+        "OMN27508_TEST_UNSET",
+        "--terminal-topic",
+        "unused",
+        "--runner-identity",
+        "test",
+        "--record",
+        str(tmp_path / "record.json"),
+        *extra,
+    ]
+
+
+@pytest.mark.unit
+def test_an_unset_credential_is_read_from_the_dev_store_by_key_and_never_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from omnibase_infra.handlers import c16_credential_store as store
+
+    monkeypatch.delenv("OMN27508_TEST_UNSET", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".omnibase").mkdir()
+    (tmp_path / ".omnibase" / ".env").write_text(_STORE_IDENTITY, encoding="utf-8")
+    seen: dict[str, Any] = {}
+
+    def fake_read(
+        identity: Any, requests: Any, folder: str, timeout: float
+    ) -> dict[str, str]:
+        seen.update(identity=dict(identity), requests=dict(requests), folder=folder)
+        return dict.fromkeys(requests, _SECRET_VALUE)
+
+    monkeypatch.setattr(store, "read_host_store", fake_read)
+    seen_key: dict[str, str] = {}
+
+    def stop(**kwargs: Any) -> Any:
+        seen_key["api_key"] = kwargs["api_key"]
+        raise probe.ProbeInputError("stop after the credential resolved")
+
+    monkeypatch.setattr(probe, "observe_live", stop)
+    code = probe.main(_live_args(tmp_path, "--credential-store-key", "STORE_KEY_NAME"))
+    captured = capsys.readouterr()
+    assert code == probe.EXIT_INPUT
+    assert seen["folder"] == "/shared/env"
+    assert seen["requests"] == {"OMN27508_TEST_UNSET": "STORE_KEY_NAME"}
+    assert seen["identity"]["INFISICAL_ADDR"] == "http://store.invalid"
+    assert seen_key["api_key"] == _SECRET_VALUE
+    assert _SECRET_VALUE not in captured.out + captured.err
+    assert _SECRET_VALUE not in (tmp_path / "record.json").read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_an_unreadable_store_key_exits_2_naming_env_var_key_and_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from omnibase_infra.handlers import c16_credential_store as store
+
+    monkeypatch.delenv("OMN27508_TEST_UNSET", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".omnibase").mkdir()
+    (tmp_path / ".omnibase" / ".env").write_text(_STORE_IDENTITY, encoding="utf-8")
+
+    def refuse(*_: Any, **__: Any) -> dict[str, str]:
+        raise store.HostStoreError("/shared/env does not answer for: STORE_KEY_NAME")
+
+    monkeypatch.setattr(store, "read_host_store", refuse)
+    code = probe.main(_live_args(tmp_path, "--credential-store-key", "STORE_KEY_NAME"))
+    err = capsys.readouterr().err
+    assert code == probe.EXIT_INPUT == 2
+    for named in ("OMN27508_TEST_UNSET", "STORE_KEY_NAME", "/shared/env"):
+        assert named in err
+
+
+@pytest.mark.unit
+def test_an_unset_credential_with_no_store_key_names_the_by_reference_form(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("OMN27508_TEST_UNSET", raising=False)
+    code = probe.main(_live_args(tmp_path))
+    assert code == probe.EXIT_INPUT == 2
+    assert "--credential-store-key" in capsys.readouterr().err
