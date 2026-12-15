@@ -363,6 +363,7 @@ async def test_real_gateway_contract_wires_in_strict_mode(
     report = await wire_from_manifest(
         discover_contracts_from_paths([contract_path]),
         MessageDispatchEngine(),
+        container=MagicMock(),
         materialized_explicit_dependencies=_build_runtime_handler_dependencies(
             None,
             gateway_secret_resolver_config_path=config_path,
@@ -371,7 +372,7 @@ async def test_real_gateway_contract_wires_in_strict_mode(
 
     assert report.total_failed == 0
     assert report.total_wired == 1
-    assert len(report.results[0].wirings) == 3
+    assert len(report.results[0].wirings) == 4
 
 
 @pytest.mark.integration

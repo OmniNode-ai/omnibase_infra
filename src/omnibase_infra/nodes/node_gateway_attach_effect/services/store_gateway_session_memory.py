@@ -31,6 +31,10 @@ class StoreGatewaySessionMemory:
         async with self._lock:
             self._sessions.pop(session_id, None)
 
+    async def list_by_tenant(self, tenant_id: UUID) -> list[ModelGatewaySession]:
+        async with self._lock:
+            return [s for s in self._sessions.values() if s.tenant_id == tenant_id]
+
     async def put_if_present(self, session: ModelGatewaySession) -> bool:
         async with self._lock:
             if session.session_id not in self._sessions:

@@ -13,6 +13,7 @@ import pytest
 import yaml
 from pydantic import SecretStr
 
+from omnibase_core.container import ModelONEXContainer
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayCanaryConfig,
@@ -643,6 +644,7 @@ async def test_process_starts_both_legs_and_cleans_readiness(
 
     await gateway_forwarder.run_gateway_forwarder(
         _runtime_config(),
+        container=ModelONEXContainer(),
         shutdown_event=shutdown_event,
         resolve_secret=_no_secret,
         ready_path=ready_path,
