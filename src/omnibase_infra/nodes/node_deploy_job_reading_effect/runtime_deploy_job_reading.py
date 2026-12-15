@@ -1988,7 +1988,7 @@ def read_dev_head_with_cause(
     return None, f"origin of {clone} lists no refs/heads/dev"
 
 
-class _WebSource(Protocol):
+class WebSource(Protocol):
     """The declared web source a followed repository may name (OMN-22808)."""
 
     repository: str
@@ -1996,33 +1996,33 @@ class _WebSource(Protocol):
     def head_ref(self) -> str | None: ...
 
 
-class _TaggedSha(Protocol):
+class TaggedSha(Protocol):
     """A dev tag the tag-followed reader returns."""
 
     sha: str
 
 
-class _RecordedJob(Protocol):
+class RecordedJob(Protocol):
     """The part of a stored job :func:`refused` reads."""
 
     errors: Sequence[str]
 
 
-class _JobLoader(Protocol):
+class JobLoader(Protocol):
     """The job store's one read :func:`refused` uses."""
 
-    def load(self, correlation_id: UUID) -> _RecordedJob | None: ...
+    def load(self, correlation_id: UUID) -> RecordedJob | None: ...
 
 
 def followed_head(
     repository: str,
     *,
-    web: _WebSource | None,
+    web: WebSource | None,
     infra_clone: Path,
     sibling_clone: Path | None,
     tag_followed: Collection[str],
     read_head: Callable[[Path], tuple[str | None, str]],
-    read_tags: Callable[[Path], tuple[Sequence[_TaggedSha] | None, str]],
+    read_tags: Callable[[Path], tuple[Sequence[TaggedSha] | None, str]],
 ) -> str | None:
     """A followed repository's dev head, in the clone its build uses (OMN-19509, OMN-27586).
 
@@ -2055,7 +2055,7 @@ def followed_head(
     return head
 
 
-def refused(job_store: _JobLoader, correlation_id: UUID) -> bool:
+def refused(job_store: JobLoader, correlation_id: UUID) -> bool:
     """Whether the job ``correlation_id`` failed on a deploy refusal (OMN-27586)."""
     job = job_store.load(correlation_id)
     return job is not None and any(e.startswith(REFUSAL_PREFIX) for e in job.errors)
