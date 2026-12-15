@@ -23,6 +23,7 @@ from collections.abc import Callable
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 
+from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.model_lab_shadow_roll_request import (
     ModelLabShadowRollRequest,
 )
@@ -47,6 +48,16 @@ class HandlerLabShadowRollQueue:
 
     def __post_init__(self) -> None:
         self._idle.set()
+
+    @property
+    def handler_type(self) -> EnumHandlerType:
+        """Infrastructure handler: owns a worker thread that runs shadow rolls."""
+        return EnumHandlerType.INFRA_HANDLER
+
+    @property
+    def handler_category(self) -> EnumHandlerTypeCategory:
+        """Side-effecting: schedules rolls that push images and apply manifests."""
+        return EnumHandlerTypeCategory.EFFECT
 
     def handle(self, request: ModelLabShadowRollRequest) -> None:
         """Queue ``request``, replacing any request that has not started."""
