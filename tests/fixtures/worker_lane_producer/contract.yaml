@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# The worker-lane surface of the lane work orchestrator contract (OMN-27556): the four
+# topic_roles a worker lane touches, copied from the node's own contract. A node contract
+# that declares these roles is a worker-lane producer.
+node_type: ORCHESTRATOR_GENERIC
+descriptor:
+  node_archetype: orchestrator
+topic_roles:
+  ingress: onex.cmd.omnimarket.lane-work-event.v1
+  step_completed: onex.evt.omnimarket.lane-work-step-completed.v1
+  transition: onex.evt.omnimarket.lane-work-transition.v1
+  terminal: onex.evt.omnimarket.lane-work-terminal.v1

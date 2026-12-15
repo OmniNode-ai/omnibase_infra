@@ -63,10 +63,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from omnibase_infra.handlers import handler_contracts_revision_guard as guard
+from omnibase_infra.handlers.handler_boot_bus_wait import HandlerBootBusWait, park
 from omnibase_infra.handlers.handler_boot_failure_ledger import HandlerBootFailureLedger
 from omnibase_infra.handlers.handler_cloud_lab_guard import refuse_in_cloud_mode
 from omnibase_infra.models.health.model_boot_attempt_outcome import (
     ModelBootAttemptOutcome,
+)
+from omnibase_infra.models.health.model_boot_bus_wait_request import (
+    ModelBootBusWaitRequest,
 )
 from omnibase_infra.models.health.model_boot_identity import ModelBootIdentity
 from omnibase_infra.models.health.model_runtime_boot_failed_event import (
@@ -100,7 +104,6 @@ DEFAULT_HEALTHY_AFTER_SECONDS: float = 600.0
 _KERNEL_LOGGER_NAME: str = "omnibase_infra.runtime.service_kernel"
 _MAX_CAUSE_CHARS: int = 500
 _NO_KERNEL_ERROR = "no kernel error was logged before the exit; last dispatch error: "
-_PARK_SLEEP_SECONDS: float = 3600.0
 _PUBLISH_TIMEOUT_SECONDS: float = 8.0
 
 
@@ -395,28 +398,6 @@ def _publish_boot_failed(
         )
 
 
-def _park(event: ModelRuntimeBootFailedEvent) -> int:
-    """Stop retrying: report why, then idle so the restart policy has nothing to relaunch.
-
-    Exiting would hand the container straight back to its restart policy, which
-    relaunches on any exit under ``unless-stopped``. Idling leaves no health
-    endpoint, so the container reads unhealthy. ``SIGTERM`` ends it as usual; a
-    new image (new source hash) or removing the ledger lets the next start boot.
-    """
-    _echo_err(
-        "[entrypoint] RETRIES EXHAUSTED: "
-        f"{event.consecutive_failures} consecutive failing boots of "
-        f"{event.runtime_source_hash} (declared bound {event.max_consecutive_failures}); "
-        f"last exit {event.exit_code}; cause: {event.cause}"
-    )
-    _echo_err(
-        "[entrypoint] not booting again: recreate the container (a redeploy does), "
-        "or remove boot_failures/ from the state directory, to retry"
-    )
-    while True:
-        time.sleep(_PARK_SLEEP_SECONDS)
-
-
 def _record_failure(
     ledger: HandlerBootFailureLedger,
     identity: ModelBootIdentity,
@@ -473,7 +454,7 @@ def _supervised_start(cmd: list[str], env: MutableMapping[str, str]) -> int:
 
     exhausted = ledger.exhausted_event(identity)
     if exhausted is not None:
-        return _park(exhausted)
+        return park(exhausted)
 
     capture = KernelErrorCapture()
     kernel_logger = logging.getLogger(_KERNEL_LOGGER_NAME)
@@ -511,17 +492,22 @@ def _supervised_start(cmd: list[str], env: MutableMapping[str, str]) -> int:
         ledger.record_clean_exit(identity)
         return 0
 
+    cause = capture.cause or cause
+    bus_wait = HandlerBootBusWait()
+    if bus_wait.handle(ModelBootBusWaitRequest.from_env(cause, env)).bus_unreachable:
+        return rc  # OMN-27556: the bus was down, not the build; not counted
+
     event = _record_failure(
         ledger,
         identity,
         env,
         exit_code=rc,
-        cause=capture.cause or cause,
+        cause=cause,
         started=started,
         healthy_after=healthy_after,
     )
     if event.retries_exhausted:
-        return _park(event)
+        return park(event)
     return rc
 
 
