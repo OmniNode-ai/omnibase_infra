@@ -29,7 +29,7 @@ from omnibase_infra.observability.runner_health.model_runner_fleet_config import
 )
 
 
-class _RollHandler(Protocol):
+class ProtocolRunnerRoll(Protocol):
     async def handle(
         self, request: ModelRunnerImageRollRequest
     ) -> ModelRunnerImageRollResult: ...
@@ -93,7 +93,7 @@ def _format_row(
 
 
 async def _run_pass(
-    handler: _RollHandler,
+    handler: ProtocolRunnerRoll,
     pools: list[tuple[str, str]],
     repo_root: Path,
     fleet_config: Path,
@@ -210,7 +210,7 @@ async def _run_pass(
 def main(
     argv: list[str] | None = None,
     *,
-    handler: _RollHandler | None = None,
+    handler: ProtocolRunnerRoll | None = None,
     append_row: Callable[[str], None] | None = None,
 ) -> int:
     """Exit 0 when no pool failed, 1 when any failed."""
