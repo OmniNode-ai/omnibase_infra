@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.ci._service_memory_need import (
+from omnibase_infra.validation.validator_service_memory_need import (
     MemoryNeedError,
     check_memory_limit,
     compose_memory_limits,
