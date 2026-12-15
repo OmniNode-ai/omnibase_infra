@@ -250,6 +250,8 @@ jobs:
           # explicit dispatch override.
           GATEWAY_URL_OVERRIDE: ${{ github.event.inputs.gateway_url }}
           BUDGET_SECONDS: ${{ github.event.inputs.budget_seconds || '240' }}
+          # OMN-19181: the deploy-wait budget also bounds the one retry after a redeploy.
+          DEPLOY_WAIT_SECONDS: ${{ github.event.inputs.deploy_wait_seconds || '2400' }}
           RUNNER_IDENTITY: gha-${{ github.run_id }}-${{ github.run_attempt }}
           # The NAMES are what the probe is told; the VALUES reach it only
           # here, as environment. See the header note.
@@ -267,6 +269,9 @@ jobs:
             --credential-env CHAIN_CANARY_GATEWAY_API_KEY \
             --terminal-topic "${TERMINAL_TOPIC}" \
             --budget-seconds "${BUDGET_SECONDS}" \
+            --deploy-agent-url "${LANE_DEPLOY_AGENT_URL:-}" \
+            --deploy-lane "${LANE_BUS_LANE:-}" \
+            --deploy-wait-seconds "${DEPLOY_WAIT_SECONDS}" \
             --runner-identity "${RUNNER_IDENTITY}" \
             --record c16-receipt-identity.json \
             --summary "${GITHUB_STEP_SUMMARY}"

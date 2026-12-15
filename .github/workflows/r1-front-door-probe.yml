@@ -84,7 +84,14 @@ jobs:
     # (vars.LAB_PROBE_RUNS_ON_JSON): this job reads the lane over the network
     # only (the broker declared in the CI overlay lane table config/lab/ci_bus_lanes.yaml), and a
     # runner on any lab host reaches it. No host label is written here.
-    runs-on: ${{ fromJSON(vars.LAB_PROBE_RUNS_ON_JSON) }}
+    # OMN-26944: public repository jobs run on a hosted runner; the lab route is
+    # taken only by a private caller (OMN-22867, public runner placement).
+    runs-on: >-
+      ${{
+        github.event.repository.private && (
+          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
+        ) || fromJSON('["ubuntu-latest"]')
+      }}
     timeout-minutes: 15
 
     steps:

@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+ticket: OMN-20537
+subject: formal/ledger_bus_append/LedgerBusAppend.tla
+status: awaiting-review
+verdict: none
+note: >-
+  No reviewer has returned a verdict on this model. AC3 of the ticket stays unbound until a reviewer lane that is neither the modelling lane nor the 2026-10-04 reviewer of the earlier model returns one, with that lane's own CLAIM and TERMINAL rows in the work ledger.
+what_was_done:
+  - Moved the model from its earlier home, a data-only repository that refuses new files, to formal/ledger_bus_append here.
+  - Added the L9 extension: principals, a relay of row events, a guard snapshot, three invariants and four controls.
+  - Rebuilt the extension from the earlier model and the brief's list; the earlier lane's staged diff was not readable, so none of its text was reused.
+reviewer_must_check:
+  - id: R1
+    check: >-
+      The relay abstraction. RelayMode single appends the row event straight to one ordered log; per_principal puts it in a lane per principal and a relay moves lane heads in any order. Decide whether this is the right abstraction of the projection's accepted-row topic, which has one partition, and whether the adopted configurations should include the per-principal mode as an allowed behaviour that the invariants then refuse.
+  - id: R2
+    check: >-
+      The definition of SeqMatchesEventOrder and PrincipalInterleavingSerial. Both read the first event of each row, because a redelivered or replayed request republishes its event and a later duplicate may follow a later row. Check that comparing first events is the property the projection needs, and that a duplicate event arriving out of order is harmless to it.
+  - id: R3
+    check: >-
+      GuardSeesAllPriorRows. The guard's view is the ledger under the lock (GuardLagging FALSE) or a snapshot refreshed at any later time (TRUE). Check that the snapshot is the right model of a lagging reader, that the invariant is evaluated only for an admitted row, and that a refused or duplicate answer needs no such check.
+  - id: R4
+    check: >-
+      Each control fails for its named reason and only that one. The control configurations list the named property alone; read each counterexample in results/ and confirm the trace shows the named cause and not an artefact of the bounds. guard_lagging, relay_per_principal_order, relay_per_principal_seq and receipt_first_no_republish are new.
+  - id: R5
+    check: >-
+      The bounds. Two rows, one crash, one replay, one lost receipt in the adopted configurations; two crashes in adopted_two_crashes. Decide whether they cover a crash in every gap of the serve's steps, a replay racing a crash, and two principals interleaving, or name the bound that must grow.
+  - id: R6
+    check: >-
+      Model digest binding. Each result ends with the sha256 of the spec and of its configuration; the unit test recomputes both. Confirm no result was edited by hand and that the runner (tests/unit/formal/run_ledger_bus_append_model.py) exits 1 on any outcome that differs from expected_results.txt.
+  - id: R7
+    check: >-
+      What the model does not cover: the database transaction of the reducer path, the fence of the flip, and a second serve process. Say whether the builds that rest on this model (C8, C18, C21 of the plan) need those before they start.
+reviewer_lane_requirements:
+  - Neither the modelling lane of OMN-20537 nor the 2026-10-04 reviewer of the earlier model.
+  - Writes its own CLAIM and TERMINAL rows in the work ledger.
+  - Returns verdict approved, approved-with-changes or rejected, with each R item answered.

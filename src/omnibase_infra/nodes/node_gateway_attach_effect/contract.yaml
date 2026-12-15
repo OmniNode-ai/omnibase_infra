@@ -97,12 +97,14 @@ node_name: "node_gateway_attach_effect"
 node_type: "EFFECT_GENERIC"
 contract_version:
   major: 0
-  minor: 5
-  patch: 3
+  minor: 6
+  patch: 0
 node_version:
   major: 0
   minor: 4
   patch: 2
+descriptor:
+  node_archetype: "effect"
 runtime_profiles:
   - effects
   - canary
@@ -126,6 +128,7 @@ event_bus:
     - "onex.cmd.omnibase-infra.gateway-attach-request.v1"
     - "onex.cmd.omnibase-infra.gateway-heartbeat-request.v1"
     - "onex.cmd.omnibase-infra.gateway-detach-request.v1"
+    - "onex.cmd.omnibase-infra.gateway-route-request.v1"
   publish_topics:
     - "onex.evt.omnibase-infra.gateway-session.v1"
 config:
@@ -176,6 +179,15 @@ handler_routing:
         handler_type: "INFRA"
       description: >
         Explicit edge-initiated session teardown. Requires a signature-verified access token bound to the stored session's tenant/principal/client identity -- a caller cannot detach a session it does not hold the matching credential for. A session already past expires_at is removed and reported as expired rather than detached (OMN-16022): expiry is enforced on every session-consuming path, not only on heartbeat.
+
+    - operation: "gateway.route"
+      topic: "onex.cmd.omnibase-infra.gateway-route-request.v1"
+      handler:
+        name: "HandlerMachineRoute"
+        module: "omnibase_infra.handlers.handler_machine_route"
+        handler_type: "INFRA"
+      description: >
+        Route a call from one attached machine to another machine of the SAME user (OMN-27548). Reads the caller's own active session, lists only that tenant's sessions and answers ROUTED with the target machine's session id, or TARGET_UNAVAILABLE with one reason when the target is offline, never attached or belongs to another user, so a refusal never confirms another user's machine. A caller with no active session gets CALLER_NOT_ATTACHED. Takes only the container: the session store and the clock are registered in the container by the kernel's boot step.
 
 capabilities:
   - name: "client_credentials_attach"

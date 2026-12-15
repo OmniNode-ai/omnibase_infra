@@ -1,6 +1,7 @@
 schema_version: "1.0.0"
 ticket_id: "OMN-21090"
 title: "Claude Code context service and delegation adapter (compaction mod)"
+delivers: ["AC10"]
 summary: "This repository change vendors the per-session current-context projection's migrations ahead of its omnimarket writer node (TA.13, boundary algorithm step 5): node_projection_compaction_current_context/0000 creates omninode_internal.compaction_current_context and 0001 delivers the omninode_runtime grant on the table and its cursor sequence. omnimarket#4430 declares the relation and sequence in omnimarket's ownership manifest and carries no SQL, so these are interim vendored files, digest-pinned until the writer node carries them. Adds checksum-bound ledger rows and migration classes, one interim grant declaration named in the OMN-18863 expiry module, and the regenerated topology instances and rendered catalogs, the same shape the compaction_receipts vendor used. The epic criteria are read through the Linear API on child tickets and are not bound by this contract. A later change adds formal/compaction_replay_run, the TLA+ model of the replay-run lifecycle (plan task CM.0), with its committed TLC results and a test that binds them to the model digest."
 is_seam_ticket: false
 interface_change: false
@@ -38,6 +39,20 @@ requirements:
       - id: "AC8"
         statement: |-
           AC8: CM.10 and CM.16 are not ready until the CM.0 pull request is merged with those results -- falsifier: a CM.10 or CM.16 pull request opened before it
+  - id: "req-omn21090-compaction-active-work"
+    statement: |-
+      After a compact_boundary record in a replayed transcript, the open ledger CLAIMs are printed with their ticket and next step, read through the ledger reader node; a transcript with no boundary prints nothing and reads nothing, and a refused reader is a refusal, never an empty list.
+    acceptance:
+      - id: "AC9"
+        statement: |-
+          AC9: a replayed transcript with a compaction boundary prints each open ledger item with ticket and next step -- falsifier: `uv run pytest tests/unit/handlers/test_handler_compaction_active_work_omn21090.py -q -k replayed_boundary` fails
+  - id: "req-omn21090-tests-split-budget"
+    statement: |-
+      The Tests-split job of ci.yml keeps a timeout budget with at least 25 percent headroom over the longest shard measured, so a shard whose tests all pass is not cancelled in post-job cleanup and does not turn CI Tests Gate and CI Summary red on the dev tip.
+    acceptance:
+      - id: "AC10"
+        statement: |-
+          AC10: the Tests-split job budget exceeds the longest measured shard (20.1 minutes, dev run 49383690088, shard 3/12) by at least 25 percent -- falsifier: `uv run pytest tests/ci/test_tests_split_job_budget_omn18542.py -q` fails
 evidence_requirements:
   - kind: "tests"
     description: "Byte pins, ledger checksums, classes, absence of fences and the interim grant declaration."
@@ -117,3 +132,47 @@ dod_evidence:
         check_value: "uv run pytest tests/formal/test_compaction_replay_run_model.py -q -k 'verdict'"
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: ["AC8"]
+  - id: "dod-omn21090-ac9-compaction-active-work"
+    description: "A transcript replayed with a compact_boundary record makes the handler print the open ledger CLAIMs with ticket and next step; with no boundary it prints and reads nothing; a refused reader raises. Fails at the merge base, where the handler does not exist."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/handlers/test_handler_compaction_active_work_omn21090.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC9"]
+  - id: "dod-omn21090-ac9-compaction-cli-integration"
+    description: "The compaction active-work command started as a real python -m process with a real reader child process prints the open CLAIM with ticket and next step after a compact_boundary, prints nothing without one, and exits 3 when the reader refuses. Fails at the merge base, where the module does not exist."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/integration/handlers/test_compaction_active_work_cli_integration_omn21090.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC9"]
+  - id: "dod-omn21090-ac9-compaction-active-work-import"
+    description: "The compaction active-work handler imports from the checked-out tree, which CI has and a deployed container it has not. Fails at the merge base, where the module does not exist (ModuleNotFoundError on dev 6ff43fd96, h201, exit 1) and passes on the head (h051, exit 0); the readback records both lab runs and records the deployed omninode-runtime reading as pending until an image carrying this change is built, as docs/readbacks/OMN-26718_ac3_lab_proof.yaml records its lab reading."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "uv run --frozen python -c 'from omnibase_infra.handlers.handler_compaction_active_work import has_compaction_boundary, print_active_work'"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+      - check_type: "command"
+        check_value: "grep -c '^  status: pending_post_merge$' docs/readbacks/OMN-21090_ac9_compaction_active_work.yaml"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC9"]
+  - id: "dod-omn21090-ac9-compaction-active-work-deployed"
+    description: "Deploy probe: the deployed runtime image imports the compaction active-work handler. Fails on an image built before this change, where the module does not exist. Scoped to the local Done gate with no criterion bound: the hosted gate runs at a pull request head, where CI has no omninode-runtime container (No such container); AC9 stays bound to the unit test and the import check above, and the deployed reading is recorded as pending in docs/readbacks/OMN-21090_ac9_compaction_active_work.yaml until an image carrying this change is built."
+    source: "manual"
+    execution_scope: local_done_gate
+    checks:
+      - check_type: "command"
+        check_value: "env docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'from omnibase_infra.handlers.handler_compaction_active_work import has_compaction_boundary, print_active_work'"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: []
+  - id: "dod-omn21090-ac10-tests-split-budget"
+    description: "The test-parallel job's timeout-minutes is at least 25.1 against the measured 20.1-minute shard. Fails at the merge base, where the budget is 20 (the same file at 77afa0f8b6 reads 20 and the headroom assertion fails)."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/ci/test_tests_split_job_budget_omn18542.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC10"]

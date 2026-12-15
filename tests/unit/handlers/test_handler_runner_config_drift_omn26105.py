@@ -297,6 +297,10 @@ class _Roll:
                 return None
             return (self.recreated_ids.get(name, "before"), "sha256:declared")
 
+        async def stopped_container(_pool: object, name: str) -> tuple[str, str] | None:
+            # OMN-24239: every runner of this pool is running or busy; none is stopped.
+            return None
+
         async def container(_pool: object, name: str) -> tuple[str, str] | None:
             return (self.recreated_ids.get(name, "before"), "sha256:declared")
 
@@ -345,6 +349,7 @@ class _Roll:
         monkeypatch.setattr(handler, "_prepare_image", prepare)
         monkeypatch.setattr(handler, "_idle_container", idle)
         monkeypatch.setattr(handler, "_container", container)
+        monkeypatch.setattr(handler, "_stopped_container", stopped_container)
         monkeypatch.setattr(handler, "_config_drift", config_drift, raising=False)
         monkeypatch.setattr(handler, "_recreate", recreate)
         monkeypatch.setattr(handler, "_wait_online", online)

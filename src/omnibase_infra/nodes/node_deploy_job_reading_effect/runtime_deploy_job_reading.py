@@ -29,12 +29,13 @@ import subprocess
 import sys
 import time
 import urllib.parse
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from operator import attrgetter
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
+from uuid import UUID
 
 import yaml
 from pydantic import BaseModel, JsonValue, ValidationError
@@ -54,9 +55,12 @@ if TYPE_CHECKING:
         UntaggedHeadGate,
     )
     from omnibase_infra.protocols.protocol_command import ProtocolCommand
+    from omnibase_infra.protocols.protocol_dev_tag import ProtocolDevTag
+    from omnibase_infra.protocols.protocol_job_loader import ProtocolJobLoader
     from omnibase_infra.protocols.protocol_post_failure_host import (
         ProtocolPostFailureHost,
     )
+    from omnibase_infra.protocols.protocol_web_source import ProtocolWebSource
 
 logger = logging.getLogger(__name__)
 
@@ -1934,3 +1938,101 @@ def record_command(cmd: object) -> BaseModel | None:
         job=job,
         correlation=job,
     )
+
+
+#: OMN-27586: how a deploy refusal opens a failed job's error (the rollback waiver's
+#: ``Refusing <lane> <scope> deploy: ...``). A refusal comes before any build step, so
+#: a converge that ended on one changed nothing and its head is not spent.
+REFUSAL_PREFIX = "Refusing "
+
+_URL_CREDENTIALS = re.compile(r"(?<=://)[^/@\s]+@")
+_CAUSE_LIMIT = 200
+
+#: Why each followed repository's dev head was last unread; the idle converge reads
+#: heads through a seam that returns the head alone, so the reader leaves its cause here.
+_HEAD_UNREAD_CAUSES: dict[str, str] = {}
+
+
+def head_unread_cause(repository: str) -> str:
+    """Why ``repository``'s dev head was unread on its last read, or ``""``."""
+    return _HEAD_UNREAD_CAUSES.get(repository, "")
+
+
+def ls_remote(
+    clone: Path,
+    refs: list[str],
+    run: Callable[..., subprocess.CompletedProcess[str]],
+    timeout: int,
+) -> tuple[str | None, str]:
+    """``(stdout, "")`` of ``git ls-remote <refs>`` in ``clone``, else ``(None, cause)``."""
+    try:
+        result = run(["git", "-C", str(clone), "ls-remote", *refs], timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, f"git ls-remote timed out after {timeout}s in {clone}"
+    except OSError as exc:
+        return None, f"could not run git in {clone}: {exc}"
+    if result.returncode != 0:
+        lines = _URL_CREDENTIALS.sub("", result.stderr or "").strip().splitlines()
+        detail = f": {lines[0][:_CAUSE_LIMIT]}" if lines else ""
+        return None, f"git ls-remote exited {result.returncode} in {clone}{detail}"
+    return result.stdout, ""
+
+
+def read_dev_head_with_cause(
+    clone: Path, run: Callable[..., subprocess.CompletedProcess[str]], timeout: int
+) -> tuple[str | None, str]:
+    """The ``dev`` head on ``clone``'s remote, or ``(None, why it is unread)``."""
+    stdout, cause = ls_remote(clone, ["origin", "refs/heads/dev"], run, timeout)
+    if stdout is None:
+        return None, cause
+    first = (stdout.split() or [""])[0]
+    if len(first) == 40 and all(c in "0123456789abcdef" for c in first):
+        return first, ""
+    return None, f"origin of {clone} lists no refs/heads/dev"
+
+
+def followed_head(
+    repository: str,
+    *,
+    web: ProtocolWebSource | None,
+    infra_clone: Path,
+    sibling_clone: Path | None,
+    tag_followed: Collection[str],
+    read_head: Callable[[Path], tuple[str | None, str]],
+    read_tags: Callable[[Path], tuple[Sequence[ProtocolDevTag] | None, str]],
+) -> str | None:
+    """A followed repository's dev head, in the clone its build uses (OMN-19509, OMN-27586).
+
+    The declared web source's is its branch on its url (OMN-22808); omnibase_infra's is the
+    deploy-source clone's; a sibling's is the clone a workspace build stages from, or, for a
+    tag-followed repository (OMN-19998), its newest dev-* tag on origin while origin carries
+    one. An unread head records why (:func:`head_unread_cause`), a read one clears it.
+    """
+    head: str | None
+    if web is not None and repository == web.repository:
+        head, cause = web.head_ref(), "the declared web source named no dev head"
+    elif repository == "omnibase_infra":
+        head, cause = read_head(infra_clone)
+    elif sibling_clone is None:
+        head, cause = None, "OMNI_HOME is not set, so there is no clone to read from"
+    else:
+        tags, cause = (
+            read_tags(sibling_clone) if repository in tag_followed else ((), "")
+        )
+        if tags:
+            head = tags[-1].sha
+        elif tags is None:
+            head = None
+        else:
+            head, cause = read_head(sibling_clone)
+    if head is None:
+        _HEAD_UNREAD_CAUSES[repository] = cause or "no reader answered"
+    else:
+        _HEAD_UNREAD_CAUSES.pop(repository, None)
+    return head
+
+
+def refused(job_store: ProtocolJobLoader, correlation_id: UUID) -> bool:
+    """Whether the job ``correlation_id`` failed on a deploy refusal (OMN-27586)."""
+    job = job_store.load(correlation_id)
+    return job is not None and any(e.startswith(REFUSAL_PREFIX) for e in job.errors)

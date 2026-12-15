@@ -161,6 +161,10 @@ topics:
   - onex.cmd.omnibase-infra.gateway-attach-request.v1
   - onex.cmd.omnibase-infra.gateway-heartbeat-request.v1
   - onex.cmd.omnibase-infra.gateway-detach-request.v1
+  # gateway-route-request (OMN-27548): the machine-to-machine call is published by the
+  # same door once it forwards a caller's route call; no in-repo contract emits it, and
+  # the door's producer for this topic is not yet landed.
+  - onex.cmd.omnibase-infra.gateway-route-request.v1
   # omnimarket node_llm_delegation_call_effect/contract.yaml:213,
   # node_delegation_quality_gate_reducer/contract.yaml:50 and
   # node_delegation_routing_reducer/contract.yaml:49 (publish_topics).

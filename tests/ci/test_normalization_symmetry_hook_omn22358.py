@@ -95,8 +95,12 @@ def test_normalization_symmetry_hook_is_core_hook_id_with_no_local_entry() -> No
         f"{HOOK_ID} must be declared once, under {CORE_REPO}: {declarations}"
     )
     hook = declarations[0][1]
-    for key in ("entry", "language", "files", "exclude", "pass_filenames"):
+    for key in ("entry", "language", "exclude", "pass_filenames"):
         assert key not in hook, f"core's {key} must not be overridden: {hook}"
+    # OMN-26925: the check reads src/**/*.py only, so the hook names that tree
+    # (always_run would otherwise ignore `files`).
+    assert hook.get("always_run") is False
+    assert hook.get("files") == r"^src/.*\.py$"
 
 
 def test_normalization_symmetry_hook_is_not_manual_only() -> None:

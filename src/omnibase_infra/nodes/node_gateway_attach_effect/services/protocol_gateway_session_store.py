@@ -28,6 +28,10 @@ class ProtocolGatewaySessionStore(Protocol):
 
     async def delete(self, session_id: UUID) -> None: ...
 
+    async def list_by_tenant(self, tenant_id: UUID) -> list[ModelGatewaySession]:
+        """Every stored session of one tenant (user), in no particular order."""
+        ...
+
     async def put_if_present(self, session: ModelGatewaySession) -> bool:
         """Atomically overwrite a session iff it is still present.
 
