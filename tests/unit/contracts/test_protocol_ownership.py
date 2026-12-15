@@ -320,6 +320,14 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolBrokerPrincipalSession": "protocols/protocol_broker_principal_session.py",
     "ProtocolBrokerPrincipalKafkaAdmin": "protocols/protocol_broker_principal_kafka_admin.py",
     "ProtocolBrokerPrincipalTopicLister": "protocols/protocol_broker_principal_topic_lister.py",
+    # [DI] OMN-27565 lab shadow roll: the seams the roll's handler and the deploy agent's
+    # seam call, so the unit tests inject fakes instead of a registry, a cluster or a
+    # thread. Infra-local, not spi: they describe the deploy agent's applier, its job
+    # capture and the roll's queue as this one effect uses them, and no other
+    # repository implements them.
+    "ProtocolLabShadowRollSink": "protocols/protocol_lab_shadow_roll_sink.py",
+    "ProtocolLabShadowRollCapture": "protocols/protocol_lab_shadow_roll_capture.py",
+    "ProtocolLabShadowRollApplier": "protocols/protocol_lab_shadow_roll_applier.py",
 }
 
 # Duplicate protocol names that appear in multiple files (node-internal
