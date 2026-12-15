@@ -27,7 +27,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from omnibase_infra.models.model_lab_build_attest_result import (
@@ -48,10 +48,6 @@ _SIBLINGS = (
 )
 
 RunCommand = Callable[..., "subprocess.CompletedProcess[str]"]
-
-
-class LaneConfig(Protocol):
-    runtime_health_targets: Sequence[tuple[str, int]]
 
 
 class LabBuildAttestIdentityAbsentError(RuntimeError):
@@ -145,7 +141,7 @@ class LabBuildAttestRuntime:
     def attest_merge_build(
         self,
         cmd: object,
-        lane_config_for: Callable[..., LaneConfig],
+        lane_config_for: Callable[..., Any],
     ) -> None:
         """Attest the merge build the lane's containers run. Never raises.
 

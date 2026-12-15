@@ -38,16 +38,13 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
 if TYPE_CHECKING:
     from omnibase_infra.models.model_lab_shadow_roll_request import (
         ModelLabShadowRollRequest,
-    )
-    from omnibase_infra.nodes.node_lab_shadow_roll_effect.runtime_lab_build_attest import (
-        LaneConfig,
     )
     from omnibase_infra.protocols.protocol_lab_shadow_roll_applier import (
         ProtocolLabShadowRollApplier,
@@ -222,7 +219,7 @@ class LabShadowRollRuntime:
     def attest_build(
         self,
         cmd: object,
-        lane_config_for: Callable[..., LaneConfig],
+        lane_config_for: Callable[..., Any],
     ) -> None:
         """Push this merge build's images and write its one attestation (OMN-27641).
 
