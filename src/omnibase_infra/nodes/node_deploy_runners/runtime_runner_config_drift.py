@@ -70,14 +70,14 @@ def _default_append_row(ledger_append_cmd: str) -> Callable[[str], None]:
 
 
 def _format_row(
-    lane: str,
-    ticket: str,
+    lane_ticket: tuple[str, str],
     prefix: str,
     installed: str,
     observed: str,
     text: str,
 ) -> str:
     """Format a single STATUS ledger row."""
+    lane, ticket = lane_ticket
     ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     parts = [
         ts,
@@ -120,8 +120,7 @@ async def _run_pass(
             error_text = reading.error_message or "unreadable"
             append_row(
                 _format_row(
-                    lane=lane,
-                    ticket=ticket,
+                    lane_ticket=(lane, ticket),
                     prefix=prefix,
                     installed="none",
                     observed="unreadable",
@@ -153,8 +152,7 @@ async def _run_pass(
             error_text = roll.error_message or ""
             append_row(
                 _format_row(
-                    lane=lane,
-                    ticket=ticket,
+                    lane_ticket=(lane, ticket),
                     prefix=prefix,
                     installed="none",
                     observed=first_drifted,
@@ -195,8 +193,7 @@ async def _run_pass(
 
         append_row(
             _format_row(
-                lane=lane,
-                ticket=ticket,
+                lane_ticket=(lane, ticket),
                 prefix=prefix,
                 installed=installed,
                 observed=observed_str,
