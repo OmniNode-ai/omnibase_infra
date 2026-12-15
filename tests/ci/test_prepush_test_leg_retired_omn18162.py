@@ -59,10 +59,9 @@ PRE_PUSH_STAGE = "pre-push"
 # records the post-change count for this repo as 3.
 # OMN-17427 moved the two whole-repo scans that ci.yml and direct-model-call.yml
 # already run on every PR (node-boundary imports, direct model call) from every
-# commit to every push; neither runs a test runner.
+# commit to every push; neither runs a test runner. OMN-26925 moved both on to the
+# manual stage: CI runs the same module and baseline as a strict CI Summary row.
 EXPECTED_PRE_PUSH_HOOK_IDS: tuple[str, ...] = (
-    "check-node-boundary-imports",
-    "check-direct-model-call",
     "mypy-type-check",
     "onex-validate-architecture-layers",
     "prepush-deploy-scope-dod",

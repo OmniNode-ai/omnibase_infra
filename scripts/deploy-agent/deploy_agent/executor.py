@@ -167,7 +167,7 @@ for package in os.environ.get("ONEX_ACTIVE_RUNTIME_PACKAGES", "").split(","):
 
 
 def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
-    """Load host-effect modules from the standalone agent's own checkout."""
+    # Load host-effect modules from the standalone agent's own checkout.
     name = ("omnibase_infra." if "." in effect else "omnibase_infra.handlers.") + effect
     if name in sys.modules:
         return sys.modules[name]
@@ -207,6 +207,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/model_onex_api_image_build_request.py",
         "models/model_onex_api_image_build_result.py",
         "handlers/handler_onex_api_image_build.py",
+        "nodes/node_lab_shadow_roll_effect/runtime_lab_shadow_roll.py",
         "models/model_dev_lane_pin_staleness.py",
         "handlers/handler_dev_lane_pin_compose_guard.py",
         "handlers/handler_stability_rollback_waiver.py",

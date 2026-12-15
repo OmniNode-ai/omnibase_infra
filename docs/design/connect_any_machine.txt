@@ -12,7 +12,7 @@ detach, revocation, expiry and quarantine end it. The store gains
 
 ## Route
 
-A call names the caller's own session and a `target_machine_id`
+A call names the caller's own session and a `target_edge_instance`
 (`ModelMachineRouteRequest`). `HandlerMachineRoute` reads the caller's session,
 requires it ACTIVE and unexpired, lists that tenant's sessions only, and picks
 the ACTIVE, unexpired session whose `edge_instance_id` equals the target (latest
