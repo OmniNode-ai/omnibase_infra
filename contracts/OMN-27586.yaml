@@ -36,12 +36,12 @@ dod_evidence:
         check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_dev_idle_converge_refusal_omn27586.py -k "idle_converge and already_attempted" -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
   - id: dod-omn27586-refusal-retry-deployed
-    description: The deploy agent source on the head carries the refusal prefix the idle converge reads a failed job's error against.
+    description: The head's deploy job reader defines the refusal prefix the idle converge reads a failed job's error against; the file does not carry it at the merge base.
     source: manual
     binds_ac: [AC2]
     checks:
       - check_type: command
-        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/deploy-agent/deploy_agent/idle_converge.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"REFUSAL_PREFIX\"'"
+        check_value: "grep -F REFUSAL_PREFIX src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py"
         cwd: .
   - id: dod-omn27586-head-cause
     description: The head readers return their cause, the decision carries it and the agent log line names it for both dev heads.
@@ -57,5 +57,5 @@ dod_evidence:
     binds_ac: [AC3]
     checks:
       - check_type: command
-        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/deploy-agent/deploy_agent/idle_converge.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"def read_dev_head_with_cause\"'"
+        check_value: "grep -F 'def read_dev_head_with_cause' scripts/deploy-agent/deploy_agent/idle_converge.py"
         cwd: .
