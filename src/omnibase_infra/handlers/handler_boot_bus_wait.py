@@ -18,6 +18,7 @@ import sys
 import time
 from collections.abc import Callable
 
+from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.health.model_boot_bus_wait_request import (
     ModelBootBusWaitRequest,
 )
@@ -77,6 +78,14 @@ class HandlerBootBusWait:
 
     sleep: Callable[[float], None] | None = None
     probe: Callable[[str, int, float], bool] = staticmethod(_tcp_answers)
+
+    @property
+    def handler_type(self) -> EnumHandlerType:
+        return EnumHandlerType.INFRA_HANDLER
+
+    @property
+    def handler_category(self) -> EnumHandlerTypeCategory:
+        return EnumHandlerTypeCategory.EFFECT
 
     def handle(self, request: ModelBootBusWaitRequest) -> ModelBootBusWaitResult:
         if not any(marker in request.cause for marker in BUS_UNREACHABLE_MARKERS):
