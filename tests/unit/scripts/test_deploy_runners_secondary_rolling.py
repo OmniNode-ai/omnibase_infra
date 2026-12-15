@@ -171,6 +171,10 @@ async def test_roll_waits_for_readback_before_touching_next_runner(
             else ("before", "sha256:old")
         )
 
+    async def stopped_container(_pool: object, _name: str) -> tuple[str, str] | None:
+        # OMN-24239: a busy runner here is running, never stopped.
+        return None
+
     async def recreate(
         _pool: object,
         name: str,
@@ -198,6 +202,7 @@ async def test_roll_waits_for_readback_before_touching_next_runner(
 
     monkeypatch.setattr(handler, "_prepare_image", prepare)
     monkeypatch.setattr(handler, "_idle_container", idle)
+    monkeypatch.setattr(handler, "_stopped_container", stopped_container)
     monkeypatch.setattr(handler, "_recreate", recreate)
     monkeypatch.setattr(handler, "_wait_online", online)
     monkeypatch.setattr(handler, "_retry_pause", retry)
