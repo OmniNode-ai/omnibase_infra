@@ -8,6 +8,7 @@ import asyncio
 import base64
 import json
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -33,6 +34,11 @@ COMMAND_TOPIC = "onex.cmd.omnibase-infra.delegation-inference-request.v1"
 RESPONSE_TOPIC = "onex.evt.omnibase-infra.inference-response.v1"
 PULL_URL = "https://cloud.example.test/v1/gateway/batch-pull"
 INGEST_URL = "https://cloud.example.test/v1/gateway/batch-ingest"
+ATTACH_PATH = "/v1/gateway/attach"
+HEARTBEAT_PATH = "/v1/gateway/heartbeat"
+DETACH_PATH = "/v1/gateway/detach"
+HEARTBEAT_INTERVAL_SECONDS = 1
+SESSION_TTL_SECONDS = 3600
 
 KAFKA_LOCAL_BUS: dict[str, object] = {
     "bootstrap_servers": "redpanda:9092",
@@ -134,16 +140,39 @@ class FakeCloud:
         self,
         *commands: dict[str, object],
         answer: Callable[[httpx.Request], Awaitable[httpx.Response]] | None = None,
+        require_attach: bool = True,
     ) -> None:
-        self._handler = answer or self._answer
+        self._pull_answer = answer or self._answer
         self.commands = list(commands)
         self.cursors_seen: list[str | None] = []
         self.pulls: list[httpx.Request] = []
         self.ingested: list[dict[str, object]] = []
         self.fail_next: list[int | httpx.HTTPError] = []
+        # The cloud admits a pull only for a runtime whose session is attached
+        # for the token's tenant. ``require_attach=False`` is the cloud as it
+        # stood before OMN-27599's attach leg, for the tests of the pull alone.
+        self._expires_at = datetime.now(UTC)
+        self.require_attach = require_attach
+        self.session_id: UUID | None = None
+        self.attached_runtimes: set[str] = set()
+        self.attach_calls: list[dict[str, object]] = []
+        self.heartbeats: list[str] = []
+        self.detaches: list[str] = []
+        self.refuse_heartbeat: int | None = None
+        self.pull_statuses: list[int] = []
 
     def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(self._handler))
+        return httpx.AsyncClient(transport=httpx.MockTransport(self._route))
+
+    async def _route(self, request: httpx.Request) -> httpx.Response:
+        """The session routes are always the cloud's own; a test's ``answer`` serves the rest."""
+        if request.url.path == ATTACH_PATH:
+            return self._attach(request)
+        if request.url.path == HEARTBEAT_PATH:
+            return self._heartbeat(request)
+        if request.url.path == DETACH_PATH:
+            return self._detach(request)
+        return await self._pull_answer(request)
 
     async def _answer(self, request: httpx.Request) -> httpx.Response:
         if request.headers["authorization"] != f"Bearer {TOKEN}":
@@ -152,6 +181,12 @@ class FakeCloud:
             self.ingested.extend(json.loads(request.content)["records"])
             return httpx.Response(200, json={})
         self.pulls.append(request)
+        if (
+            self.require_attach
+            and request.url.params.get("runtime_id") not in self.attached_runtimes
+        ):
+            self.pull_statuses.append(403)
+            return httpx.Response(403, json={"error": "runtime-not-in-tenant"})
         if self.fail_next:
             failure = self.fail_next.pop(0)
             if isinstance(failure, int):
@@ -163,14 +198,78 @@ class FakeCloud:
         end = min(start + int(request.url.params["max_records"]), len(self.commands))
         if start == end:
             await asyncio.sleep(0.02)
+            self.pull_statuses.append(204)
             return httpx.Response(204)
+        self.pull_statuses.append(200)
         return httpx.Response(
             200,
             json={"records": self.commands[start:end], "next_cursor": str(end)},
         )
 
+    def _session(self) -> dict[str, object]:
+        now = datetime.now(UTC)
+        return {
+            "session_id": str(self.session_id),
+            "tenant_id": str(TENANT_ID),
+            "tenant_slug": TENANT_SLUG,
+            "principal_id": PRINCIPAL_ID,
+            "keycloak_client_id": "ga-test",
+            "edge_instance_id": RUNTIME_ID,
+            "status": "ACTIVE",
+            "attached_at": now.isoformat(),
+            "last_heartbeat_at": now.isoformat(),
+            "expires_at": self._expires_at.isoformat(),
+        }
+
+    def _attach(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.attach_calls.append(body)
+        now = datetime.now(UTC)
+        self._expires_at = now + timedelta(seconds=SESSION_TTL_SECONDS)
+        self.session_id = uuid4()
+        self.attached_runtimes.add(str(body["edge_instance_id"]))
+        margin = 300
+        return httpx.Response(
+            200,
+            json={
+                "session": self._session(),
+                "heartbeat_interval_seconds": HEARTBEAT_INTERVAL_SECONDS,
+                "renewal": {
+                    "mode": "RE_ATTACH",
+                    "session_expires_at": self._expires_at.isoformat(),
+                    "renew_not_before": (
+                        self._expires_at - timedelta(seconds=margin + 30)
+                    ).isoformat(),
+                    "renew_at": (
+                        self._expires_at - timedelta(seconds=margin)
+                    ).isoformat(),
+                    "margin_seconds": margin,
+                    "jitter_seconds": 30,
+                },
+            },
+        )
+
+    def _heartbeat(self, request: httpx.Request) -> httpx.Response:
+        if self.refuse_heartbeat is not None:
+            return httpx.Response(self.refuse_heartbeat, json={"error": "session-lost"})
+        session_id = json.loads(request.content)["session_id"]
+        if session_id != str(self.session_id):
+            return httpx.Response(404, json={"error": "session-not-found"})
+        self.heartbeats.append(session_id)
+        return httpx.Response(200, json={"session": self._session()})
+
+    def _detach(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.detaches.append(str(body["reason"]))
+        self.attached_runtimes.clear()
+        return httpx.Response(200, json={})
+
 
 __all__ = [
+    "ATTACH_PATH",
+    "DETACH_PATH",
+    "HEARTBEAT_INTERVAL_SECONDS",
+    "HEARTBEAT_PATH",
     "COMMAND_TOPIC",
     "INGEST_URL",
     "KAFKA_LOCAL_BUS",

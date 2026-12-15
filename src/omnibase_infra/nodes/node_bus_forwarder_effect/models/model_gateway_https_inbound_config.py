@@ -65,6 +65,16 @@ class ModelGatewayHttpsInboundConfig(BaseModel):
             )
         return self
 
+    def session_url(self, route: str) -> str:
+        """A session route (``attach``, ``heartbeat``, ``detach``) beside the pull route.
+
+        The cloud serves the session routes under the same prefix and host as
+        ``batch-pull``, so the one declared and validated pull URL names them
+        all; no second URL is configured that could point at another host.
+        """
+        prefix, _, _ = self.pull_url.rpartition("/")
+        return f"{prefix}/{route}"
+
     @property
     def pull_netloc(self) -> str:
         """Host and port of the resolved pull route."""

@@ -548,7 +548,7 @@ def test_staging_canary_resolves_topics_from_node_contract(tmp_path: Path) -> No
     # terminals. The governance half is asserted in
     # tests/unit/nodes/node_bus_forwarder_effect/test_egress_redaction_omn16979.py
     # and test_delegate_skill_metadata_scrub_omn19439.py.
-    assert len(loaded.forwarder.mirror_topics.outbound) == 15
+    assert len(loaded.forwarder.mirror_topics.outbound) == 16
     scrub = loaded.forwarder.egress_metadata_scrub
     assert scrub is not None
     assert scrub.governs("onex.evt.omnimarket.delegate-skill-completed.v1")

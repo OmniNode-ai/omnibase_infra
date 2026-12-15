@@ -72,6 +72,9 @@ config:
         - "onex.cmd.github.webhook-delivery.v1"
       outbound:
         - "onex.evt.omnibase-infra.inference-response.v1"
+        # OMN-27599: a failed model call reaches the cloud, so the caller does
+        # not wait forever on a response that will never come.
+        - "onex.evt.omnibase-infra.inference-response-failed.v1"
         - "onex.evt.omnibase-infra.delegation-completed.v1"
         - "onex.evt.omnibase-infra.delegation-failed.v1"
         - "onex.evt.omniintelligence.llm-call-completed.v1"

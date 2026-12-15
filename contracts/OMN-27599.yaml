@@ -1,0 +1,27 @@
+schema_version: 1.0.0
+ticket_id: OMN-27599
+title: A delegation sent to the cloud is answered by a model on the user's own connected machine, and the receipt names that model
+summary: >-
+  The hop before the delegation: a forwarder that pulls its commands over HTTPS attaches its runtime id to the cloud gateway, keeps it attached with heartbeats, detaches when it stops, and sends a failed model call to the cloud. This change does not deliver any of the ticket's four criteria; they stay unbound.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements: []
+evidence_requirements:
+  - kind: tests
+    description: The attach, heartbeat and detach unit suite.
+    command: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov
+delivers: []
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27599-attach-heartbeat-detach
+    description: A forwarder with a token attaches its runtime id, a pull answers 200 or 204 instead of 403, heartbeats keep the session, and the attach lapses when the forwarder stops; a failed model call is on the outbound topic list.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov
+        cwd: .

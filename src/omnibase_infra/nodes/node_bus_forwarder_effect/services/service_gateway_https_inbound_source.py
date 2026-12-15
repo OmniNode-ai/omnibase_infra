@@ -48,6 +48,9 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_https_i
 from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_pull_batch import (
     ModelGatewayPullBatch,
 )
+from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_attach_keeper import (
+    NodeGatewayAttachKeeper,
+)
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_delivery import (
     ProtocolGatewayConsumer,
 )
@@ -93,6 +96,7 @@ class NodeGatewayHttpsInboundSource:
         resolve_token: Callable[[], Awaitable[str | None]],
         cursor_store: NodeGatewayPullCursor,
         client_factory: Callable[[], httpx.AsyncClient],
+        attach: NodeGatewayAttachKeeper,
     ) -> None:
         self._config = config
         self._tenant_slug = tenant_slug
@@ -100,6 +104,7 @@ class NodeGatewayHttpsInboundSource:
         self._cursor_store = cursor_store
         self._client_factory = client_factory
         self._client: httpx.AsyncClient | None = None
+        self._attach = attach
         self._request: asyncio.Task[ModelGatewayPullBatch | None] | None = None
         self._pending: dict[int, ModelTransportMessage] = {}
         self._next_cursor = ""
@@ -109,6 +114,7 @@ class NodeGatewayHttpsInboundSource:
         """Open the client. The first request is made by the first poll."""
         if self._client is None:
             self._client = self._client_factory()
+        await self._attach.start()
 
     async def close(self) -> None:
         """Drop the open request and the client; pending records stay uncommitted."""
@@ -120,6 +126,8 @@ class NodeGatewayHttpsInboundSource:
         client, self._client = self._client, None
         if client is not None:
             await client.aclose()
+        # Last: the machine stays attached for as long as it can still pull.
+        await self._attach.close()
 
     async def poll(
         self,
@@ -194,6 +202,12 @@ class NodeGatewayHttpsInboundSource:
             raise RuntimeError("the HTTPS inbound source is not started")
         loop = asyncio.get_running_loop()
         began = loop.time()
+        # The cloud answers 403 runtime-not-in-tenant to a runtime it has no
+        # attached session for, so a pull never goes out before the attach.
+        if not await self._attach.wait_attached(self._config.request_timeout_seconds):
+            raise InfraUnavailableError(
+                "gateway session is not attached; the pull was not sent"
+            )
         cursor = await self._cursor_store.load()
         # Resolved per pull: the bearer token expires, and a source that kept the
         # one it started with would answer 401 until the process restarted.
@@ -308,6 +322,11 @@ async def register_gateway_https_inbound_source(
                 scope=f"{inbound.pull_url}|{identity.tenant_id}|{inbound.edge_instance}",
             ),
             client_factory=client_factory,
+            attach=NodeGatewayAttachKeeper(
+                config=inbound,
+                resolve_token=partial(resolve_secret, ingest.ingest_auth_ref),
+                client_factory=client_factory,
+            ),
         ),
     )
 
