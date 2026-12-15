@@ -39,6 +39,16 @@ STORE_ANSWERS = "import sys\nsys.exit(0)\n"
 STORE_REFUSES = "import sys\nsys.exit(1)\n"
 
 
+@pytest.fixture(autouse=True)
+def _no_clone_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The node's action-archive cache fill reads ``OMNI_HOME`` as its clone root and fetches from GitHub.
+
+    The dod-verify runner sets it, so without this the test waited on the network and hit the 120 s subprocess limit
+    (head 67eb6b8f0). The fill is not the seam under test; with no clone root the node skips it.
+    """
+    monkeypatch.delenv("OMNI_HOME", raising=False)
+
+
 def _arrange(host, *, reader: str | None, env_text: str = HELD) -> Path:
     _, state, _ = host
     home = state.parent
