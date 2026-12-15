@@ -242,3 +242,12 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC5
+  - id: dod-omn-18595-release-pr-decide-node-integration
+    description: The release-PR decide node's contract-declared handler resolves and supersedes only the lower-version release PR, and refuses an unreadable candidate without closing anything.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_release_pr_decide_node_omn18595.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC5
