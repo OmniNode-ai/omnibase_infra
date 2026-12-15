@@ -1,0 +1,1 @@
+Live-contact exception: the changed ci.yml step runs the lab runtime tier checker and its sample test on files in the checkout for OMN-27237; it contacts no service, and the test feeds known-good and known-bad recorded digest readings and plan text to the checker.
