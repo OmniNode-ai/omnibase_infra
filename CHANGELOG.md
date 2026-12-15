@@ -1,3 +1,20 @@
+## v0.38.105 (2026-12-15)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.105 by the scheduled release train.
+- 8 release-relevant commit(s) merged since v0.38.104.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.104
+- : the deploy agent shadow-rolls each successful dev roll to the lab Kubernetes lane and records it (#6727)
+- feat: vendor the credential key slot and revision migration 0011 (#6737)
+- : route a call to another connected machine of the same user (AC2) (#6730)
+- : the forwarder pulls cloud commands over HTTPS through a source its container supplies (#6732)
+- : tenant tree with subtenant visibility and opt-in copy-back (#6722)
+- : a projection handler holds at most half of the shared gate; a single-loop adapter owner is admitted concurrently (#6729)
+- : print open ledger items after a compaction boundary (#6700)
+- : C16 resubmits its healthy delegation once after a lane redeploy (#6714)
+
 ## v0.38.104 (2026-12-14)
 
 ### Release
