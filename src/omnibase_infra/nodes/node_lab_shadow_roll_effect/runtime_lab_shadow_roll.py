@@ -42,7 +42,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import yaml
 
@@ -56,6 +56,12 @@ if TYPE_CHECKING:
     )
     from omnibase_infra.models.model_lab_shadow_roll_request import (
         ModelLabShadowRollRequest,
+    )
+    from omnibase_infra.protocols.protocol_build_push_agent import (
+        ProtocolBuildPushAgent,
+    )
+    from omnibase_infra.protocols.protocol_build_push_command import (
+        ProtocolBuildPushCommand,
     )
     from omnibase_infra.protocols.protocol_lab_shadow_roll_applier import (
         ProtocolLabShadowRollApplier,
@@ -96,25 +102,6 @@ def load_siblings() -> None:
             raise RuntimeError(msg)
         module = sys.modules[name] = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-
-
-class ProtocolBuildPushCommand(Protocol):
-    """The slice of a deploy command the build-step push reads."""
-
-    pinned_images: object
-    correlation_id: object
-
-
-class ProtocolBuildPushAgent(Protocol):
-    """The slice of the deploy agent the build-step push calls."""
-
-    _current_git_sha: str
-
-    def _resolve_lab_overlay_sha(
-        self, cmd: ProtocolBuildPushCommand, *, action: str, sha: str
-    ) -> str | None: ...
-
-    def _lab_overlay_applier(self) -> ProtocolLabShadowRollApplier: ...
 
 
 class LabShadowRollRuntime:
