@@ -121,6 +121,16 @@ MOVED: Mapping[str, Home] = {
         *LINT,
         ("omnibase_infra.validators.contract_topic_category --scope omnibase_infra",),
     ),
+    "check-direct-model-call": Home(
+        "direct-model-call.yml",
+        "direct-model-call",
+        ("--baseline .onex_ratchets/direct_model_call_baseline.yaml",),
+    ),
+    "check-node-boundary-imports": Home(
+        "ci.yml",
+        "node-boundary-imports",
+        ("runtime_node_boundary_import_check --root . --base",),
+    ),
     "onex-validate-architecture": Home(*VALIDATORS, ("scripts/validate.py all",)),
     "onex-validate-clean-root": Home(*VALIDATORS, ("scripts/validate.py all",)),
     "onex-validate-contracts": Home(*VALIDATORS, ("scripts/validate.py all",)),

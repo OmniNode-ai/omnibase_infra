@@ -726,6 +726,7 @@ node_k3s_lab_preflight_effect = "omnibase_infra.nodes.node_k3s_lab_preflight_eff
 node_kafka_replay_compute = "omnibase_infra.nodes.node_kafka_replay_compute"
 node_lab_proof_plan_compute = "omnibase_infra.nodes.node_lab_proof_plan_compute"
 node_lab_proof_run_effect = "omnibase_infra.nodes.node_lab_proof_run_effect"
+node_lab_shadow_roll_effect = "omnibase_infra.nodes.node_lab_shadow_roll_effect"
 node_lab_stable_host_check_compute = "omnibase_infra.nodes.node_lab_stable_host_check_compute"
 node_lane_entry_point_census_effect = "omnibase_infra.nodes.node_lane_entry_point_census_effect"
 node_lazy_start_ingress = "omnibase_infra.nodes.node_lazy_start_ingress"

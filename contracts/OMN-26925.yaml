@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: "OMN-26925"
+title: "Commit hooks on a loaded lab host run to completion instead of being killed and restarted at the 480 s budget"
+summary: >-
+  The omnibase_infra slice found while measuring a one-file commit on a loaded lab host: two whole-repository scans leave the push stage for the strict CI job that runs the same module and baseline, two hooks run only for the files they read, a new worktree starts the type check from the clone's last passing cache, and the contract id gate reads contracts with libyaml. The hook-preflight detach (AC1, AC2) is a change in another repository and is not delivered here.
+delivers: [AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn26925-commit-hook-scope"
+    statement: "A commit of one file runs the checks of that file, and a whole-repository scan leaves the local stages only for a strict CI job that runs the same module and baseline."
+    acceptance:
+      - id: "AC3"
+        statement: "AC3: on a loaded lab host a lane's commit completes once the hook finishes -- falsifier: a lane on a lab host at load above 40 still loops on the same hook"
+evidence_requirements: []
+context:
+  ac_binding_provenance:
+    dod-omn26925-commit-hook-scope:
+      - label: AC3
+        criterion_hash: 47d476c60e06bf2724b73047d0276c027b8807c8962601aa110162c5897f8b33
+        proposed_by: lane=q-infrahookscope-0320c
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn26925-commit-hook-scope"
+    description: >-
+      A commit or push of one file runs that file's checks. The two whole-repository scans that left the push stage are strict CI Summary contexts running the same module and baseline, normalization-symmetry and the naming check run for the files they read, the contract id gate reads contracts with libyaml, and a new worktree starts the type check from the last passing cache. Every case fails at the merge base.
+    source: "manual"
+    binds_ac: [AC3]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_commit_hook_scope_omn26925.py -q -n 0 --no-cov -p no:randomly"
+        cwd: "."
