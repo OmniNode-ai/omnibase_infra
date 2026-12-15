@@ -50,6 +50,11 @@
 #
 # --artifacts-only mode (OMN-19998; the runner hook directory only):
 #   1. Rsync runner artifacts to the host, or the --host host
+#   2. On a --host host, run the host-settings convergence the stand-up runs (OMN-24239): the preparation
+#      effect copies the lab host table and the store identity, strips the table key from the host's
+#      docker/.env and removes that file once the settings store serves every name left in it, so a host
+#      whose pool is not rolled stops reporting the file as drift. No token is read.
+#   (The host's own copy of the pool's Compose file is the one rendered; a stand-up or roll syncs it.)
 #   Touches no container, image, token or cron. A runner reads the hook file from
 #   its bind mount at each job start, so a hook change is live at the next job.
 #   Rollback: rerun from the previous revision. Wins over every other mode flag.
@@ -2603,7 +2608,8 @@ main() {
         return
     fi
 
-    if "${ARTIFACTS_ONLY}"; then rsync_artifacts; return 0; fi
+    # OMN-24239: the preparation runs as a plain call inside the branch, never in a `||` or `if` condition (errexit would be suspended).
+    if "${ARTIFACTS_ONLY}"; then rsync_artifacts; if "${SECONDARY_HOST}"; then ensure_runner_tmp_dirs; fi; return 0; fi
 
     if "${RELABEL_ROLL}"; then
         if "${SOFT_DEPLOY}" || "${ROLLING_DEPLOY}" || "${RETIRE_SURPLUS}" || [[ -n "${ADD_SERVICES}" ]]; then
