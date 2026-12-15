@@ -1,0 +1,43 @@
+schema_version: 1.0.0
+ticket_id: OMN-27559
+title: A validator refuses a container or lane memory limit of 8 GB on a service that needs more
+summary: >-
+  A ci test reads the declared memory need of each compose service from config/service_memory_needs.yaml and fails when a compose memory limit is below it, 8g included; a service that declares a limit and has no declared need fails by name.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27559-memory-need
+    statement: A compose memory limit below the service's declared need is refused.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a validator in one of omnibase_core, omnimarket or omnibase_infra refuses a container or lane memory limit of 8 GB on a service declared to need more -- falsifier: uv run pytest tests -q -k memory_limit_8gb_refused, which fails at the merge base"
+      - id: AC2
+        statement: "AC2: a limit at or above the declared need passes the same validator -- falsifier: uv run pytest tests -q -k memory_limit_sufficient_passes"
+evidence_requirements:
+  - kind: tests
+    description: The refusal, the pass, the fail-closed case and the live scan of every compose memory limit.
+    command: uv run --frozen pytest tests/ci/test_service_memory_need_omn27559.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27559-8gb-refused
+    description: A limit of 8g on a service declared to need 16g is refused; the test module does not exist at the merge base.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_service_memory_need_omn27559.py -k memory_limit_8gb_refused -q --no-cov
+        cwd: .
+  - id: dod-omn27559-sufficient-passes
+    description: A limit at or above the declared need passes, and every live compose limit covers its declared need.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_service_memory_need_omn27559.py -k "memory_limit_sufficient_passes or covers_its_declared_need" -q --no-cov
+        cwd: .
+ac_bindings: []
