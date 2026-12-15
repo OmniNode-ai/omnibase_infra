@@ -219,6 +219,7 @@ def _delivery(
     )
     return (
         NodeGatewayDelivery(
+            dead_letter=None,
             config=_config(),
             forwarder=forwarder,
             local_consumer=source,  # type: ignore[arg-type]
@@ -293,6 +294,7 @@ async def test_concurrent_duplicate_is_published_once() -> None:
     cloud_bus = _BlockingBus(events)
     config = _config()
     delivery = NodeGatewayDelivery(
+        dead_letter=None,
         config=config,
         forwarder=ServiceGatewayForwarder(
             config=config,
@@ -374,6 +376,7 @@ async def test_https_batch_duplicate_envelope_id_falls_back_to_local_dedupe() ->
         cloud_bus=cloud_bus,  # type: ignore[arg-type]
     )
     delivery = NodeGatewayDelivery(
+        dead_letter=None,
         config=config,
         forwarder=forwarder,
         local_consumer=source,  # type: ignore[arg-type]
@@ -497,6 +500,7 @@ async def test_real_outbound_consumer_loop_does_not_reforward_degraded_status() 
         cloud_bus=cloud_bus,  # type: ignore[arg-type]
     )
     delivery = NodeGatewayDelivery(
+        dead_letter=None,
         config=config,
         forwarder=forwarder,
         local_consumer=shared_local_transport,  # type: ignore[arg-type]
@@ -679,6 +683,7 @@ async def test_membership_loss_watchdog_recreates_and_recovers() -> None:
     stalled_outbound = _StallThenRecoverSource()
     idle_inbound = _Source([])
     delivery = NodeGatewayDelivery(
+        dead_letter=None,
         config=config,
         forwarder=forwarder,
         local_consumer=stalled_outbound,  # type: ignore[arg-type]
@@ -801,6 +806,7 @@ async def test_watchdog_replacement_task_failure_still_reaches_wait() -> None:
     stalled_outbound = _StallThenFailSource()
     idle_inbound = _Source([])
     delivery = NodeGatewayDelivery(
+        dead_letter=None,
         config=config,
         forwarder=forwarder,
         local_consumer=stalled_outbound,  # type: ignore[arg-type]
@@ -929,6 +935,7 @@ async def test_a_transport_fault_still_nacks_and_raises() -> None:
         retry_sleep=_no_sleep,
     )
     delivery = NodeGatewayDelivery(
+        dead_letter=None,
         config=_config(),
         forwarder=forwarder,
         local_consumer=source,  # type: ignore[arg-type]

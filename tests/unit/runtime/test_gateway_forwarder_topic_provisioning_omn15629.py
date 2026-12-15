@@ -27,6 +27,7 @@ from aiokafka.errors import (
     TopicAuthorizationFailedError,
 )
 
+from omnibase_core.container import ModelONEXContainer
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.runtime import gateway_forwarder
 
@@ -231,6 +232,7 @@ async def test_process_provisions_contract_topics_before_any_consumer_starts(
 
     await gateway_forwarder.run_gateway_forwarder(
         config,
+        container=ModelONEXContainer(),
         shutdown_event=shutdown_event,
         resolve_secret=_no_secret,
     )

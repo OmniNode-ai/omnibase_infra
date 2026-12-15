@@ -38,6 +38,9 @@ from typing import cast
 from omnibase_core.container import ModelONEXContainer
 from omnibase_core.models.runtime.model_transport_message import ModelTransportMessage
 from omnibase_core.protocols.event_bus.protocol_event_bus import ProtocolEventBus
+from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
+    ProtocolEventBusSubscriber,
+)
 from omnibase_core.protocols.event_bus.protocol_event_message import (
     ProtocolEventMessage,
 )
@@ -85,7 +88,7 @@ class NodeLaneMirrorBusSource:
     def __init__(
         self,
         *,
-        event_bus: ProtocolEventBus,
+        event_bus: ProtocolEventBusSubscriber,
         topics: Sequence[str],
         node_identity: ProtocolNodeIdentity,
     ) -> None:

@@ -147,6 +147,7 @@ async def test_untyped_record_is_quarantined_without_blocking_typed_record(
     )
     store = StoreIdempotencySqlite(config.dedupe_store_path)
     delivery = NodeGatewayDelivery(
+        dead_letter=None,
         config=config,
         forwarder=forwarder,
         local_consumer=_MemoryConsumer(),

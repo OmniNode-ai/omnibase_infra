@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 import pytest
 import yaml
 
+from omnibase_core.container import ModelONEXContainer
 from omnibase_core.models.runtime.model_transport_message import ModelTransportMessage
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.runtime import gateway_forwarder
@@ -403,6 +404,7 @@ async def test_mirror_only_process_republishes_the_selected_set_and_nothing_else
     task = asyncio.create_task(
         gateway_forwarder.run_gateway_forwarder(
             config,
+            container=ModelONEXContainer(),
             shutdown_event=shutdown_event,
             resolve_secret=_no_secret,
             ready_path=ready_path,
@@ -467,6 +469,7 @@ async def test_mirror_only_process_fails_loudly_when_the_mirror_loop_dies(
             await asyncio.wait_for(
                 gateway_forwarder.run_gateway_forwarder(
                     config,
+                    container=ModelONEXContainer(),
                     shutdown_event=shutdown_event,
                     resolve_secret=_no_secret,
                 ),
