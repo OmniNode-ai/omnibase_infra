@@ -83,6 +83,9 @@ _CONTAINER_FORMAT = (
     '{{index .Config.Labels "com.docker.compose.project"}} '
     '{{index .Config.Labels "com.docker.compose.service"}}'
 )
+# OMN-24239: a container in a stopped state runs no job, so a roll may replace it without a busy check.
+_RUNNING_STATES = frozenset({"running"})
+_STOPPED_STATES = frozenset({"exited", "created"})
 _RETRY_PASSES = 3
 _ONLINE_POLLS = 20
 _BUSY = 42
@@ -595,6 +598,20 @@ class HandlerRunnerImageRoll:
     async def _container(
         self, request: ModelRunnerImageRollRequest, name: str
     ) -> tuple[str, str] | None:
+        return await self._container_in(request, name, _RUNNING_STATES)
+
+    async def _stopped_container(
+        self, request: ModelRunnerImageRollRequest, name: str
+    ) -> tuple[str, str] | None:
+        """OMN-24239: the runner's container id and image id when the container is stopped (exited or created)."""
+        return await self._container_in(request, name, _STOPPED_STATES)
+
+    async def _container_in(
+        self,
+        request: ModelRunnerImageRollRequest,
+        name: str,
+        states: frozenset[str],
+    ) -> tuple[str, str] | None:
         rc, output = await self._remote(
             request.host,
             f"docker inspect --type container --format {shlex.quote(_CONTAINER_FORMAT)} {name}",
@@ -605,7 +622,8 @@ class HandlerRunnerImageRoll:
         if (
             rc
             or len(fields) != 5
-            or fields[2:4] != ["running", request.prefix]
+            or fields[2] not in states
+            or fields[3] != request.prefix
             or fields[4] not in {service, name}
         ):
             return None
@@ -664,6 +682,8 @@ class HandlerRunnerImageRoll:
         token: bytes,
         image_tag: str,
         token_vars: tuple[str, ...],
+        *,
+        stopped: bool = False,
     ) -> bool:
         # Do the process check and stop back-to-back on the host. Use the inspected
         # ID so a concurrent replacement cannot cause us to stop a different runner.
@@ -671,6 +691,20 @@ class HandlerRunnerImageRoll:
         service = _service(name, request.prefix, self._layout(request)[1])
         override = json.dumps({"services": {service: {"image": image_tag}}})
         retiring = f"{name}-retiring-{previous_id[:12]}"
+        if stopped:
+            # OMN-24239: no process to check and nothing to stop; a container that started since it was read is busy.
+            guard = (
+                "state=$(docker inspect --type container --format '{{.State.Status}}' \"$current\") "
+                f"|| exit {_BUSY}\n"
+                f'case "$state" in exited|created) ;; *) exit {_BUSY} ;; esac'
+            )
+            stop = "true"
+        else:
+            guard = (
+                f'processes=$(docker top "$current") || exit {_BUSY}\n'
+                f'[[ "$processes" == *Runner.Listener* && "$processes" != *Runner.Worker* ]] || exit {_BUSY}'
+            )
+            stop = 'docker stop -t 30 "$current"'
         script = f"""
 set +x
 set -euo pipefail
@@ -681,10 +715,9 @@ dead=$(docker ps -a --filter 'name=^/{request.prefix}-[0-9]+$' --filter status=d
 test -z "$dead" || exit {_BUSY}
 current=$(docker inspect --type container --format '{{{{.Id}}}}' {name}) || exit {_BUSY}
 test "$current" = {shlex.quote(previous_id)} || exit {_BUSY}
-processes=$(docker top "$current") || exit {_BUSY}
-[[ "$processes" == *Runner.Listener* && "$processes" != *Runner.Worker* ]] || exit {_BUSY}
+{guard}
 old_service=$(docker inspect --type container --format '{{{{index .Config.Labels "com.docker.compose.service"}}}}' "$current")
-docker stop -t 30 "$current"
+{stop}
 set_aside=no
 if [ "$old_service" != {service} ]; then
     # The renamed service keeps container_name, so the old container must free the name for the new one. It is only
@@ -795,12 +828,21 @@ fi
             for name in pending:
                 try:
                     container = await self._idle_container(request, name, org)
+                    # OMN-24239: a stopped container runs no job, so it is idle by construction and is judged without a
+                    # registry read (GitHub drops a runner that was offline for two weeks).
+                    stopped = False
+                    if container is None:
+                        container = await self._stopped_container(request, name)
+                        stopped = container is not None
                     if container is None:
                         retry.append(name)
                         continue
                     previous_id, current_image = container
                     drift: tuple[str, ...] = ()
-                    if current_image == image:
+                    if stopped:
+                        # OMN-24239: a stopped container is always replaced, whatever image it holds.
+                        _LOG.info("%s: stopped container, recreating", name)
+                    elif current_image == image:
                         drift = await self._config_drift(
                             request, name, previous_id, token_vars
                         )
@@ -816,7 +858,13 @@ fi
                             ", ".join(drift),
                         )
                     if not await self._recreate(
-                        request, name, previous_id, token, image_tag, token_vars
+                        request,
+                        name,
+                        previous_id,
+                        token,
+                        image_tag,
+                        token_vars,
+                        **({"stopped": True} if stopped else {}),
                     ):
                         retry.append(name)
                         continue
