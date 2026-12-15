@@ -15,7 +15,6 @@ import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timezone
 from pathlib import Path
-from typing import Protocol
 
 from omnibase_infra.handlers.handler_runner_image_roll import HandlerRunnerImageRoll
 from omnibase_infra.models.model_runner_image_roll_request import (
@@ -27,12 +26,6 @@ from omnibase_infra.models.model_runner_image_roll_result import (
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
-
-
-class ProtocolRunnerRoll(Protocol):
-    async def handle(
-        self, request: ModelRunnerImageRollRequest
-    ) -> ModelRunnerImageRollResult: ...
 
 
 def _sanitize(value: str) -> str:
@@ -93,7 +86,7 @@ def _format_row(
 
 
 async def _run_pass(
-    handler: ProtocolRunnerRoll,
+    handler: HandlerRunnerImageRoll,
     pools: list[tuple[str, str]],
     repo_root: Path,
     fleet_config: Path,
@@ -207,7 +200,7 @@ async def _run_pass(
 def main(
     argv: list[str] | None = None,
     *,
-    handler: ProtocolRunnerRoll | None = None,
+    handler: HandlerRunnerImageRoll | None = None,
     append_row: Callable[[str], None] | None = None,
 ) -> int:
     """Exit 0 when no pool failed, 1 when any failed."""
