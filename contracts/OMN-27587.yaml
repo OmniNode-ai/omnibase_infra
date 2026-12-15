@@ -1,0 +1,32 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27587"
+title: "An omnimarket merge routes to the dev stack that is kept current: the second Docker dev stack is declared unavailable"
+summary: "The second Docker dev stack's runtime last booted on 2026-11-14 and failed all five boot retries, and every job its deploy agent holds from 2026-11-14 to 2026-12-11 failed with no last healthy dev revision. The default instance rolled the dev head 181 times in the same window. The routing table named the dead stack for omnimarket, so the route sent an omnimarket merge to a lane that cannot take it. The instance is declared unavailable (OMN-21402), the route row stays so that restoring it is one value change, and a merge resolves to the default instance in the deploy agent router and the CI verify-route resolver alike."
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn27587-omnimarket-route-default-instance"
+    statement: "An omnimarket dev merge resolves to the default instance because the route's instance is declared unavailable, and the route row is kept."
+    acceptance:
+      - id: AC1
+        statement: "AC1: the committed routing table declares the omnimarket route's instance unavailable, keeps its route row, and an omnimarket requester resolves to the default instance with that instance's receipt lane and agent URL -- falsifier: the new routing test of omnibase_infra#6726 fails on dev's routing table and passes on the change"
+evidence_requirements:
+  - kind: "tests"
+    description: "The routing tests pass at the head, including the new test that fails on dev's table."
+    command: "uv run --frozen pytest tests/ci/test_dev_202_unavailable_omn27587.py tests/ci/test_deploy_lane_verify_route_omn19507.py -q --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27587-route-default-instance"
+    description: "The omnimarket route's instance is unavailable, its row is kept, and an omnimarket merge resolves to the default instance."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_dev_202_unavailable_omn27587.py -q --no-cov"
+        cwd: "."
+    binds_ac:
+      - AC1
