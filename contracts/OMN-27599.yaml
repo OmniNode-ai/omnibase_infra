@@ -25,3 +25,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov
         cwd: .
+  - id: dod-omn27599-deploy-attach-keeper-in-container
+    description: The attach, heartbeat and detach suite runs in a clean container against the forwarder source as shipped.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .

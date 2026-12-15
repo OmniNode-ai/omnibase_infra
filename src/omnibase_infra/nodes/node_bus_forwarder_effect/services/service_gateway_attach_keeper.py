@@ -140,7 +140,7 @@ class NodeGatewayAttachKeeper:
 
     async def _attach(self, client: httpx.AsyncClient) -> ModelGatewayAttachment:
         response = await self._post(
-            client, _ATTACH, {"edge_instance_id": self._config.runtime_id}
+            client, _ATTACH, {"edge_instance_id": self._config.edge_instance}
         )
         try:
             return ModelGatewayAttachment.model_validate_json(response.content)
