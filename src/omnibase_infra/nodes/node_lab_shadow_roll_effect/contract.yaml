@@ -88,6 +88,8 @@ settings:
   budget_seconds: 3600
   command_timeout_seconds: 120
   push_timeout_seconds: 900
+  # Where the merge build's image holds its build provenance (OMN-27641).
+  build_provenance_path: "/app/build-provenance.json"
 error_handling:
   retry_policy:
     max_retries: 0

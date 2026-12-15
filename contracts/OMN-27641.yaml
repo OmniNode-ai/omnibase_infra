@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: OMN-27641
 title: "Lab rings K2: every merge build reaches the lab registry from the build step with a build attestation"
 summary: >-
-  The push-and-attest handler for one merge build: pushes each image under the configured repository prefix with the merge tag, writes one attestation of the tag, the revision vector from build-provenance.json, the digests and the build time, refuses an existing tag with a different digest and records an existing tag with the same digest as a no-op (AC4). The build-step wiring, the registry push identities, the dev-tail submit removal and the real build push are not delivered here.
+  The push-and-attest handler for one merge build: pushes each image under the configured repository prefix with the merge tag, writes one attestation of the tag, the revision vector from build-provenance.json, the digests and the build time, refuses an existing tag with a different digest and records an existing tag with the same digest as a no-op (AC4). The deploy agent calls the handler through one seam after the build step succeeds and before the lane's health check, reading the push identity from the unit's settings and refusing with a typed error when it is absent (AC4 at the agent seam; AC1's own line names the lab registry namespace and cannot be carried in a public contract). The registry push identities, the 60-minute coverage proof, the checker and the real build push read back by tag are not delivered here.
 delivers: [AC4]
 is_seam_ticket: false
 interface_change: false
@@ -33,6 +33,15 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_lab_build_attest_omn27641.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-wired-push
+    description: >-
+      The seam test pushes both images and writes one attestation with a failing lane health result, records a same-digest second call as a no-op, and refuses with a typed error naming the unset push identity settings before running any command; the agent calls the seam after the build step and before verify.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_omn27641.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn27641-deploy-handler-on-dev
     description: >-

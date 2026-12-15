@@ -2003,10 +2003,10 @@ class DeployAgent:
 
                     # OMN-26300: a registered install goes into this build BEFORE the
                     # boot guard and the health gate judge it; neither is skipped or relaxed.
+                    self._shadow.attest_build(cmd, lane_config_for)
                     self._apply_branch_installs_in_job(cmd.runtime_lane)
 
-                    if dev_guard is not None:
-                        dev_guard.wait(deployed_generation=True)
+                    dev_guard and dev_guard.wait(deployed_generation=True)
 
                     # prod must serve exactly the pinned digest: verify the running
                     # container image digest equals the requested digest BEFORE any

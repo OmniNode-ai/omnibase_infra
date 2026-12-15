@@ -34,17 +34,15 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
+import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
 if TYPE_CHECKING:
-    import subprocess
-    from collections.abc import Sequence
-
     from omnibase_infra.models.model_lab_shadow_roll_request import (
         ModelLabShadowRollRequest,
     )
@@ -68,6 +66,7 @@ _SIBLINGS = (
     "models/model_lab_shadow_roll_result.py",
     "handlers/handler_lab_shadow_roll.py",
     "handlers/handler_lab_shadow_roll_queue.py",
+    "nodes/node_lab_shadow_roll_effect/runtime_lab_build_attest.py",
 )
 
 
@@ -216,6 +215,45 @@ class LabShadowRollRuntime:
                 "friction_type=lab_shadow_roll_failed",
                 request.sha,
             )
+
+    def attest_build(
+        self,
+        cmd: object,
+        lane_config_for: Callable[..., Any],
+    ) -> None:
+        """Push this merge build's images and write its one attestation (OMN-27641).
+
+        Runs on the job thread between the build step and the health check. Never raises.
+        A pinned restore builds nothing and is not attested.
+        """
+        if getattr(cmd, "pinned_images", None):
+            return
+        load_siblings()
+        from omnibase_infra.nodes.node_lab_shadow_roll_effect.runtime_lab_build_attest import (
+            LabBuildAttestRuntime,
+        )
+
+        def run_command(
+            argv: Sequence[str],
+            *,
+            timeout: float | None = None,
+            env: Mapping[str, str] | None = None,
+        ) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                list(argv),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=timeout,
+                env=env,
+            )
+
+        LabBuildAttestRuntime(
+            run_command,
+            state_dir=self._state_dir,
+            settings=self._settings,
+            env=self._env,
+        ).attest_merge_build(cmd, lane_config_for)
 
     def shutdown(self) -> None:
         """Stop taking work. A roll in flight is not waited on (the apply is idempotent)."""
