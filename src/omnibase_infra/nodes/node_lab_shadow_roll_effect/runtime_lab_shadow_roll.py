@@ -25,6 +25,8 @@ Settings are read from the environment at call time, never at import:
   ``DEPLOY_AGENT_LAB_SHADOW_CLOUD_MIGRATE_REPOSITORY`` (the lab names, which live in
   the host's environment and never in this repository; an unset one is a recorded
   failure naming the variable),
+* ``DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX`` (the registry namespace a merge build is pushed
+  under; unset is a recorded failure) and ``DEPLOY_AGENT_LAB_ATTESTATION_DIR``,
 * ``DEPLOY_AGENT_LAB_REGISTRY_PUSH`` / ``DEPLOY_AGENT_LAB_REGISTRY_PULL`` /
   ``DEPLOY_AGENT_LAB_SHADOW_BUDGET`` (overriding the contract's settings).
 """
@@ -32,12 +34,15 @@ Settings are read from the environment at call time, never at import:
 from __future__ import annotations
 
 import importlib.util
+import json
 import logging
 import os
 import sys
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -45,6 +50,10 @@ if TYPE_CHECKING:
     import subprocess
     from collections.abc import Sequence
 
+    from omnibase_infra.handlers.handler_lab_build_attest import HandlerLabBuildAttest
+    from omnibase_infra.models.model_lab_build_attest_request import (
+        ModelLabBuildAttestRequest,
+    )
     from omnibase_infra.models.model_lab_shadow_roll_request import (
         ModelLabShadowRollRequest,
     )
@@ -63,6 +72,9 @@ logger = logging.getLogger(__name__)
 NODE_CONTRACT = "src/omnibase_infra/nodes/node_lab_shadow_roll_effect/contract.yaml"
 
 _SIBLINGS = (
+    "models/model_lab_build_attest_request.py",
+    "models/model_lab_build_attest_result.py",
+    "handlers/handler_lab_build_attest.py",
     "models/model_lab_shadow_roll_check.py",
     "models/model_lab_shadow_roll_request.py",
     "models/model_lab_shadow_roll_result.py",
@@ -112,6 +124,12 @@ class LabShadowRollRuntime:
 
             queue = HandlerLabShadowRollQueue(self.run_one)
         self._queue = queue
+        # OMN-27641. The merge-build push has a thread of its own: it is not a roll, and
+        # a push that waits behind a roll that takes most of an hour is the staleness
+        # this exists to end.
+        self._attest_pool = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="deploy-agent-attest"
+        )
 
     def _text(self, name: str) -> str:
         return (self._env.get(name) or "").strip()
@@ -178,6 +196,127 @@ class LabShadowRollRuntime:
                 sha,
             )
 
+    def build_pushed(self, agent: Any, cmd: Any) -> None:
+        """The agent's one call after the build step: push and attest this build.
+
+        Dev lane only, and never for a pinned-image restore, which builds nothing.
+        Never raises.
+        """
+        try:
+            if cmd.pinned_images:
+                return
+            sha = agent._resolve_lab_overlay_sha(
+                cmd, action="merge-build push", sha=agent._current_git_sha
+            )
+            if sha is None:
+                return
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            self.push_attest(sha, stamp, agent._lab_overlay_applier())
+        except Exception:
+            logger.exception(
+                "the merge-build push for %s could not start "
+                "friction_type=lab_build_attest_failed",
+                cmd.correlation_id,
+            )
+
+    def push_attest(
+        self, sha: str, stamp: str, applier: ProtocolLabShadowRollApplier | None = None
+    ) -> None:
+        """Push this merge build's runtime image and attest it, from the build step.
+
+        OMN-27641. Called once the build step has produced the image, before and
+        independent of the lane's health verdict. The two quick reads (the unique tag and
+        the image's ``build-provenance.json``) run here, on the caller's thread, because
+        the next job overwrites ``:latest``; the push runs on its own thread. Never raises.
+        """
+        if not self.enabled():
+            logger.info("lab merge-build push disabled; no attestation for %s", sha)
+            return
+        try:
+            applier = applier or self._applier_factory()
+            load_siblings()
+
+            def run_command(
+                argv: Sequence[str], **kwargs: object
+            ) -> subprocess.CompletedProcess[str]:
+                return applier._run(argv, check=False, **kwargs)
+
+            short = int(self._settings["command_timeout_seconds"])
+            tag = f"{stamp}-{sha[:8]}"
+            source = (
+                self._text("LAB_RUNTIME_SOURCE_IMAGE")
+                or "omnibase-infra-omninode-runtime:latest"
+            )
+            local = f"omnibase-infra-omninode-runtime:{tag}"
+            tagged = run_command(["docker", "tag", source, local], timeout=short)
+            if tagged.returncode != 0:
+                raise RuntimeError(f"docker tag {source} failed: {tagged.stderr}")
+            read = run_command(
+                [
+                    "docker",
+                    "run",
+                    "--rm",
+                    "--entrypoint",
+                    "cat",
+                    local,
+                    "/app/build-provenance.json",
+                ],
+                timeout=short,
+            )
+            if read.returncode != 0:
+                raise RuntimeError(f"build-provenance.json unreadable: {read.stderr}")
+            provenance = json.loads(read.stdout)
+            prefix = self._text("DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX")
+            if not prefix:
+                raise RuntimeError(
+                    "DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX is not set; "
+                    "the registry namespace lives in the host's environment"
+                )
+            from omnibase_infra.models.model_lab_build_attest_request import (
+                ModelLabBuildAttestRequest,
+            )
+
+            request = ModelLabBuildAttestRequest(
+                tag=tag,
+                images={"omninode-runtime": local},
+                provenance=provenance,
+                push_registry=self._env.get("DEPLOY_AGENT_LAB_REGISTRY_PUSH")
+                or self._settings["push_registry"],
+                repository_prefix=prefix,
+                attestation_dir=Path(
+                    self._env.get("DEPLOY_AGENT_LAB_ATTESTATION_DIR")
+                    or self._state_dir / "lab-attestations"
+                ),
+                command_timeout_seconds=int(self._settings["command_timeout_seconds"]),
+                push_timeout_seconds=int(self._settings["push_timeout_seconds"]),
+            )
+            from omnibase_infra.handlers.handler_lab_build_attest import (
+                HandlerLabBuildAttest,
+            )
+
+            handler = HandlerLabBuildAttest(run=run_command)
+            self._attest_pool.submit(self._attest_one, handler, request)
+        except Exception:
+            logger.exception(
+                "could not queue the merge-build push for %s "
+                "friction_type=lab_build_attest_failed",
+                sha,
+            )
+
+    @staticmethod
+    def _attest_one(
+        handler: HandlerLabBuildAttest, request: ModelLabBuildAttestRequest
+    ) -> None:
+        result = handler.handle(request)
+        if result.ok:
+            logger.info("lab build attest %s: %s", request.tag, result.evidence)
+        else:
+            logger.error(
+                "lab build attest %s refused: %s friction_type=lab_build_attest_failed",
+                request.tag,
+                result.evidence,
+            )
+
     def run_one(self, request: ModelLabShadowRollRequest) -> None:
         """One roll on the queue's thread. Never raises.
 
@@ -220,3 +359,4 @@ class LabShadowRollRuntime:
     def shutdown(self) -> None:
         """Stop taking work. A roll in flight is not waited on (the apply is idempotent)."""
         self._queue.shutdown()
+        self._attest_pool.shutdown(wait=False)
