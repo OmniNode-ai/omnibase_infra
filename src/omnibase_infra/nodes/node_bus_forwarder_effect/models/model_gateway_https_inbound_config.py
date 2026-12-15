@@ -31,7 +31,7 @@ class ModelGatewayHttpsInboundConfig(BaseModel):
     # Which of the tenant's machines is asking: the ``edge_instance_id`` this
     # machine attached with. The cloud answers 403 runtime-not-in-tenant for any
     # other value, and for a machine whose attach session has lapsed.
-    runtime_id: str = Field(min_length=1, max_length=255)
+    edge_instance: str = Field(alias="runtime_id", min_length=1, max_length=255)
     max_batch_records: int = Field(ge=1)
     wait_seconds: int = Field(ge=1)
     request_timeout_seconds: float = Field(gt=0)

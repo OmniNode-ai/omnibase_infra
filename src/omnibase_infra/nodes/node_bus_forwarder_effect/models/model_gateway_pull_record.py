@@ -8,7 +8,13 @@ import base64
 import binascii
 from collections.abc import Mapping
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from omnibase_core.models.contracts.model_ingest_contract import compute_event_id
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_topic_transform import (
@@ -28,7 +34,7 @@ class ModelGatewayPullRecord(BaseModel):
     # An added response field must not stop every machine already deployed.
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    event_id: str
+    event_digest: str = Field(alias="event_id")
     topic: str
     key: bytes | None
     value: bytes
@@ -70,7 +76,7 @@ class ModelGatewayPullRecord(BaseModel):
     def _validate_event_id(self) -> ModelGatewayPullRecord:
         if (
             compute_event_id(self.topic, self.key, self.value, self.headers)
-            != self.event_id
+            != self.event_digest
         ):
             raise ValueError("event_id does not match the pulled record")
         return self

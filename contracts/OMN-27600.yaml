@@ -62,3 +62,11 @@ dod_evidence:
         check_value: >-
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/integration/nodes/node_bus_forwarder_effect/test_gateway_inbound_source_from_container_omn27600.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn27600-forwarder-models-pass-patterns
+    description: The forwarder models pass the infra pattern validator with the exemption list unchanged.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_forwarder_models_pass_patterns_validator.py -q -n 0 --no-cov
+        cwd: .

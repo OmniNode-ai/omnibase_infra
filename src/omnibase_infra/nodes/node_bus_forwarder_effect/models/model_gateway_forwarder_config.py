@@ -401,7 +401,25 @@ class ModelGatewayForwarderConfig(BaseModel):
         outbound route beside it would put a cloud Kafka client back.
         """
         if self.https_inbound is not None:
-            self._validate_https_edge(self.https_inbound)
+            if self.cloud_bus is not None or self.canary is not None:
+                raise ValueError(
+                    "https_inbound replaces the cloud broker: it must not be "
+                    "declared with cloud_bus or with the Kafka round-trip canary"
+                )
+            if self.mirror_topics is None or self.https_ingest is None:
+                raise ValueError(
+                    "https_inbound requires mirror_topics and https_ingest; without "
+                    "the HTTPS outbound route the answers would need a cloud broker"
+                )
+            if (
+                self.https_inbound.pull_netloc
+                != urlparse(self.https_ingest.ingest_url).netloc
+            ):
+                raise ValueError(
+                    "https_inbound.pull_url must be on the https_ingest.ingest_url "
+                    "host; both legs present the same bearer token, so it goes to "
+                    "one entrance"
+                )
             return
         cloud_fields = {
             "cloud_bus": self.cloud_bus,
@@ -422,24 +440,6 @@ class ModelGatewayForwarderConfig(BaseModel):
                 "trust-boundary legs (cloud_bus + mirror_topics + canary) or a "
                 "lane_mirror. A process with neither forwards nothing while "
                 "reporting healthy"
-            )
-
-    def _validate_https_edge(self, inbound: ModelGatewayHttpsInboundConfig) -> None:
-        """OMN-27600: an HTTPS edge reaches the cloud through one entrance only."""
-        if self.cloud_bus is not None or self.canary is not None:
-            raise ValueError(
-                "https_inbound replaces the cloud broker: it must not be declared "
-                "with cloud_bus or with the Kafka round-trip canary"
-            )
-        if self.mirror_topics is None or self.https_ingest is None:
-            raise ValueError(
-                "https_inbound requires mirror_topics and https_ingest; without the "
-                "HTTPS outbound route the answers would need a cloud broker"
-            )
-        if inbound.pull_netloc != urlparse(self.https_ingest.ingest_url).netloc:
-            raise ValueError(
-                "https_inbound.pull_url must be on the https_ingest.ingest_url host; "
-                "both legs present the same bearer token, so it goes to one entrance"
             )
 
     def _validate_egress_redaction_pairing(self) -> None:

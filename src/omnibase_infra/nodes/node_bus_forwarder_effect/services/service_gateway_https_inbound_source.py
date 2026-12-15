@@ -203,7 +203,7 @@ class NodeGatewayHttpsInboundSource:
                 "gateway https pull credential did not resolve; the cursor is unchanged"
             )
         params: dict[str, str] = {
-            "runtime_id": self._config.runtime_id,
+            "runtime_id": self._config.edge_instance,
             "max_records": str(self._config.max_batch_records),
             "wait": str(self._config.wait_seconds),
         }
@@ -305,7 +305,7 @@ async def register_gateway_https_inbound_source(
             resolve_token=partial(resolve_secret, ingest.ingest_auth_ref),
             cursor_store=NodeGatewayPullCursor(
                 path=config.dedupe_store_path,
-                scope=f"{inbound.pull_url}|{identity.tenant_id}|{inbound.runtime_id}",
+                scope=f"{inbound.pull_url}|{identity.tenant_id}|{inbound.edge_instance}",
             ),
             client_factory=client_factory,
         ),
