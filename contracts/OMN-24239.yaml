@@ -93,3 +93,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_stopped_runner_omn24239.py tests/unit/handlers/test_handler_runner_image_roll_sync_rename_omn19998.py -n 0 --no-cov -q
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_runner_image_roll_stopped_container_read_omn24239.py -n 0 --no-cov -q
+        cwd: .
