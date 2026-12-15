@@ -33,7 +33,7 @@ POLICY = ModelRunnerLabHostTablePolicy()
 COMPOSES = sorted(
     path
     for path in (ROOT / "docker").glob("docker-compose.runners-*.yml")
-    if POLICY.env_key in path.read_text(encoding="utf-8")
+    if "&lab-host-table" in path.read_text(encoding="utf-8")
 )
 CONTAINER_HOME = "${RUNNER_USER_HOME:-/home/runner}"
 BOOTSTRAP_TARGET = f"{CONTAINER_HOME}/.omnibase/.env"
