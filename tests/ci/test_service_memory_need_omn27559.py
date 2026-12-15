@@ -82,3 +82,12 @@ def test_every_declared_need_belongs_to_a_service_with_a_limit() -> None:
         )
     ]
     assert not unused, unused
+
+
+def test_ticket_contract_loads_under_the_core_ticket_model() -> None:
+    """The hosted contract-validation gate loads the contract with ModelTicketContract; a stray key fails it."""
+    from omnibase_core.models.ticket.model_ticket_contract import ModelTicketContract
+
+    text = (REPO_ROOT / "contracts" / "OMN-27559.yaml").read_text(encoding="utf-8")
+    contract = ModelTicketContract.from_yaml(text)
+    assert contract.ticket_id == "OMN-27559"

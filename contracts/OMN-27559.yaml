@@ -40,4 +40,3 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_service_memory_need_omn27559.py -k "memory_limit_sufficient_passes or covers_its_declared_need" -q --no-cov
         cwd: .
-ac_bindings: []
