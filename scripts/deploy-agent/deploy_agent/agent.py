@@ -1977,12 +1977,10 @@ class DeployAgent:
                         ),
                     )
                     if cmd.pinned_images:
+                        target = (Phase.RUNTIME, Scope.RUNTIME)
                         services_restarted = (
                             load_dev_boot_guard().restore_pinned_images(
-                                cmd,
-                                self.executor._compose_up,
-                                (Phase.RUNTIME, Scope.RUNTIME),
-                                on_phase_update,
+                                cmd, self.executor._compose_up, target, on_phase_update
                             )
                         )
                     else:
@@ -2006,7 +2004,8 @@ class DeployAgent:
                     self._shadow.attest_build(cmd, lane_config_for)
                     self._apply_branch_installs_in_job(cmd.runtime_lane)
 
-                    dev_guard and dev_guard.wait(deployed_generation=True)
+                    if dev_guard is not None:
+                        dev_guard.wait(deployed_generation=True)
 
                     # prod must serve exactly the pinned digest: verify the running
                     # container image digest equals the requested digest BEFORE any
