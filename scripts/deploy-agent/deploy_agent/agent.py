@@ -2001,6 +2001,10 @@ class DeployAgent:
                             sibling_tags=cmd.sibling_tags,
                         )
 
+                    # OMN-27641: the build step succeeded; push its image and attest it
+                    # now, whatever the health gate below says of the lane.
+                    self._shadow.build_pushed(self, cmd)
+
                     # OMN-26300: a registered install goes into this build BEFORE the
                     # boot guard and the health gate judge it; neither is skipped or relaxed.
                     self._apply_branch_installs_in_job(cmd.runtime_lane)
@@ -2318,9 +2322,8 @@ class DeployAgent:
                 cid,
             )
         self._publish_terminal(cid, facts=facts, onex_api_delivery=delivery)
-        # OMN-27565. After the terminal publish: the Docker roll's verdict is already
-        # on the bus, so nothing the shadow roll does can fail or delay it.
-        self._shadow.submit(str(cmd.correlation_id), sha, capture)
+        # OMN-27641. No shadow roll here: the merge build's push and attestation run from
+        # the build step (``build_pushed``), and the roll moves to the rollers.
 
     def _publish_terminal(
         self,
