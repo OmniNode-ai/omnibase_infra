@@ -29,6 +29,9 @@ from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayForwarderConfig,
 )
+from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_attach_keeper import (
+    NodeGatewayAttachKeeper,
+)
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_container_bus import (
     NodeGatewayContainerBus,
 )
@@ -86,6 +89,11 @@ class _Edge:
             resolve_token=resolve_token,
             cursor_store=self.cursor,
             client_factory=cloud.client,
+            attach=NodeGatewayAttachKeeper(
+                config=config.https_inbound,
+                resolve_token=resolve_token,
+                client_factory=cloud.client,
+            ),
         )
         self.markers = StoreIdempotencySqlite(config.dedupe_store_path)
         self.delivery = NodeGatewayDelivery(
