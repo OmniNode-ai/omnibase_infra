@@ -85,3 +85,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_runner_routing_audit.py tests/ci/test_check_probe_placement_drift.py -n 0 --no-cov -q
         cwd: .
+  - id: dod-omn24239-runner-roll-stopped-runner
+    description: 'Drift cause host-drift:h051:runner-pool:h051/hp051-omnibase-ci-runner: the image roll recreates a runner whose container is exited or created, without a registry read or a process check, so the declared pool count is restored; a running busy runner and a container in any other state stay untouched. It binds no acceptance criterion of this ticket, which the change does not prove.'
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_stopped_runner_omn24239.py tests/unit/handlers/test_handler_runner_image_roll_sync_rename_omn19998.py -n 0 --no-cov -q
+        cwd: .
