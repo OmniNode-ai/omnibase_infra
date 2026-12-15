@@ -276,7 +276,7 @@ async def run_canary_check(
     # which need no broker round trip. Refused rather than skipped: a canary
     # that silently reports nothing is indistinguishable from one that passed.
     canary = config.forwarder.canary
-    if canary is None or config.local_bus is None or config.cloud_bus is None:
+    if canary is None or config.local_kafka_bus is None or config.cloud_bus is None:
         raise ValueError(
             "the gateway canary probes the cloud round trip and requires a "
             "declared canary plus both resolved trust-boundary legs; this "
@@ -286,7 +286,7 @@ async def run_canary_check(
     local_result, cloud_result = await asyncio.gather(
         check_canary_leg(
             leg="local",
-            bus_config=config.local_bus,
+            bus_config=config.local_kafka_bus,
             topic=canary.topic,
             canary=canary,
         ),

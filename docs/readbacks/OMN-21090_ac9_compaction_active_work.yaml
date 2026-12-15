@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# AC9 of OMN-21090: the compaction active-work handler imports. Read by
+# contracts/OMN-21090.yaml (dod-omn21090-ac9-compaction-active-work-import). The same
+# import against the deployed omninode-runtime container needs an image built after this
+# change merges, so that reading is recorded below as pending and is taken after the merge.
+ticket_id: OMN-21090
+measured_by_lane: q-dod6700-2230c
+check: uv run --frozen python -c 'from omnibase_infra.handlers.handler_compaction_active_work import has_compaction_boundary, print_active_work'
+base_ref:
+  ref: dev
+  commit: 6ff43fd96b7f9df40ea36d436a4e444f0e3e967f
+  host: h201
+  work_unit: lw-adc819efcc4d4833
+  exit_code: 1
+  observed: ModuleNotFoundError, no module named omnibase_infra.handlers.handler_compaction_active_work
+head_ref:
+  ref: omn-21090-compaction-active-work
+  commit: 2d37789ff4db2cb5b3ddd5ac3448b1e276d12f4a
+  host: h051
+  work_unit: lw-34b9179e5b4741f4
+  exit_code: 0
+deployed_container_reading:
+  check: docker exec omninode-runtime python -c 'from omnibase_infra.handlers.handler_compaction_active_work import has_compaction_boundary, print_active_work'
+  status: pending_post_merge

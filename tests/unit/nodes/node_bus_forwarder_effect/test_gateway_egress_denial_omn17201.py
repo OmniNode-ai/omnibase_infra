@@ -213,6 +213,7 @@ def _delivery(
         retry_sleep=_no_sleep,
     )
     return NodeGatewayDelivery(
+        dead_letter=None,
         config=_config(),
         forwarder=forwarder,
         local_consumer=source,  # type: ignore[arg-type]

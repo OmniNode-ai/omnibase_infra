@@ -35,6 +35,7 @@ from pathlib import Path
 
 import yaml
 
+from omnibase_core.container import ModelONEXContainer
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.runtime import gateway_forwarder
 from omnibase_infra.secret_stores.adapter_env_secret_store import (
@@ -96,6 +97,7 @@ async def _run(argv: list[str]) -> None:
         loop.add_signal_handler(sig, shutdown_event.set)
     await gateway_forwarder.run_gateway_forwarder(
         config,
+        container=ModelONEXContainer(),
         shutdown_event=shutdown_event,
         resolve_secret=resolve_secret,
         ready_path=args.ready_file,
