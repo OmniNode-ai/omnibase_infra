@@ -54,7 +54,7 @@ COPY_PATHS = ("lab-host-table", "store-bootstrap")
 lab_table_call = (
     tool == "sudo"
     and (args[1] in ("sh", "chown", "chmod") or any(p in args[-1] for p in COPY_PATHS))
-) or (tool == "ssh" and "lab-host-table" in args[-1])
+) or (tool == "ssh" and any(p in args[-1] for p in COPY_PATHS))
 if not lab_table_call:
     with open(os.environ["TMP_HOST_CALLS"], "a") as log:
         log.write(tool + " " + " ".join(args) + "\n")
