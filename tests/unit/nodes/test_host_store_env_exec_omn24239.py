@@ -220,6 +220,12 @@ def test_the_dev_agent_unit_starts_its_program_through_the_reader() -> None:
     assert program[0].endswith("/deploy-agent-launch.sh")
 
 
+_MERGE_BUILD_NAMES = (
+    "DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX",
+    "DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES",
+)
+
+
 def test_the_dev_agent_unit_starts_with_the_store_key_and_starts_nothing_without_it(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -234,10 +240,15 @@ def test_the_dev_agent_unit_starts_with_the_store_key_and_starts_nothing_without
 
     monkeypatch.setattr(host_store, "_call", _fake_call)
     monkeypatch.setitem(HELD, _SIGNING_KEY, "synthetic-dev-signing")
+    # OMN-27641: the merge build's prefix and per-lane images are read the same way.
+    for name in _MERGE_BUILD_NAMES:
+        monkeypatch.setitem(HELD, name, f"synthetic-{name.lower()}")
     assert host_store.main(argv, environ={"HOME": "/home/lab"}) == 0
     ((started, environ),) = fake.calls
     assert started[0].endswith("/deploy-agent-launch.sh")
     assert environ[_SIGNING_NAME] == "synthetic-dev-signing"
+    for name in _MERGE_BUILD_NAMES:
+        assert environ[name] == f"synthetic-{name.lower()}"
     assert "synthetic" not in capsys.readouterr().err
 
     fake.calls.clear()
