@@ -360,6 +360,7 @@ databases:
             schema: public
           - object_type: TABLE
             objects:
+              - agent_message_board
               - projection_cost_savings_overview
               - projection_delegation_daily
               - projection_delegation_model_routing
@@ -559,5 +560,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: 45de99829064fd5cf81f3d8f30e22921013bf60b3605f23c8349da4431ebbc7e
+  sha256: 622a86a3cea19db6de083a32ddf5b2cf8abff56cd7713a0fbff9baa7b73de4b8
 topology_instance: onex-dev

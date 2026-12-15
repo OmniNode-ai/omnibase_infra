@@ -15,6 +15,7 @@ $require_tenant_projection_writer$;
 
 GRANT USAGE ON SCHEMA public TO tenant_projection_writer;
 GRANT SELECT, INSERT, UPDATE ON public.agent_messages TO tenant_projection_writer;
+GRANT SELECT ON public.agent_message_board TO tenant_projection_writer;
 DO $grant_projection_cursor_sequence$
 DECLARE
     v_seq TEXT;
