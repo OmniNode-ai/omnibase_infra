@@ -125,6 +125,7 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "gate_store_safety": "omnimarket OMN-23055 writer half (node_gate_store_effect)",
     "gate_store_state": "omnimarket OMN-23055 writer half (node_gate_store_effect)",
     "gate_store_steps": "omnimarket OMN-23055 writer half (node_gate_store_effect)",
+    "agent_messages": "omnimarket OMN-26677 (node_projection_agent_message)",
     "experiment_arm_results": "omnimarket OMN-24286 (node_projection_experiment_result)",
     "lab_alerts": "omnimarket OMN-26663 (node_projection_lab_alerts)",
     "savings_priced_models": "omnimarket OMN-26444 (node_projection_metering_summary)",

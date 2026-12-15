@@ -1,0 +1,39 @@
+schema_version: '1.0.0'
+ticket_id: OMN-26677
+title: 'The agent_messages vendor grant moves to omnibase_infra so omnimarket#7815 goes green'
+summary: 'omnibase_infra vendors the node_projection_agent_message migrations and grants tenant_projection_writer SELECT, INSERT and UPDATE on public.agent_messages, declared in the instances and the rendered catalogs.'
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers: [AC26677101, AC26677102]
+requirements:
+  - id: req-26677-infra-1
+    statement: The topology instances and rendered catalogs grant tenant_projection_writer SELECT, INSERT and UPDATE on public.agent_messages.
+    acceptance:
+      - id: AC26677101
+        statement: Every topology instance and database topology catalog carries exactly one agent_messages grant for tenant_projection_writer with SELECT, INSERT and UPDATE.
+      - id: AC26677102
+        statement: With the base branch's dev topology instance put back, the grant test fails.
+evidence_requirements:
+  - kind: tests
+    description: The grant test passes on the branch.
+    command: uv run --frozen pytest tests/unit/test_agent_messages_grant.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-001
+    description: Every instance and catalog carries the agent_messages grant
+    source: generated
+    binds_ac: [AC26677101]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/test_agent_messages_grant.py -q --no-cov
+  - id: dod-002
+    description: The grant test reads the instance files, so a dev instance without the grant fails it
+    source: generated
+    binds_ac: [AC26677102]
+    checks:
+      - check_type: command
+        check_value: 'grep -rq agent_messages src/omnibase_infra/topology/instances'
