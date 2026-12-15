@@ -45,9 +45,23 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn27641-deploy-handler-on-dev
     description: >-
-      The handler file at the PR head holds the push-and-attest class; this is a compute-only change with no live deploy of its own.
+      Deploy scope: the pushed head holds the push-and-attest class and the build_pushed entry point, read from GitHub at the checked-out revision so the hosted runner can run it.
     source: manual
     binds_ac: [AC4]
     checks:
       - check_type: command
-        check_value: grep -q 'class HandlerLabBuildAttest' src/omnibase_infra/handlers/handler_lab_build_attest.py
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_lab_build_attest.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"class HandlerLabBuildAttest\" >/dev/null'"
+        cwd: "."
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_lab_shadow_roll_effect/runtime_lab_shadow_roll.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"def build_pushed\" >/dev/null'"
+        cwd: "."
+  - id: dod-omn27641-integration-proof-build-pushed
+    description: >-
+      The build-step tests run build_pushed against the deploy agent's build step with the real handler and show one push and one attestation before the health verdict.
+    source: manual
+    binds_ac: []
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q
+        cwd: "."

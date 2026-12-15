@@ -98,20 +98,20 @@ def load_siblings() -> None:
         spec.loader.exec_module(module)
 
 
-class _BuildPushCommand(Protocol):
+class ProtocolBuildPushCommand(Protocol):
     """The slice of a deploy command the build-step push reads."""
 
     pinned_images: object
     correlation_id: object
 
 
-class _BuildPushAgent(Protocol):
+class ProtocolBuildPushAgent(Protocol):
     """The slice of the deploy agent the build-step push calls."""
 
     _current_git_sha: str
 
     def _resolve_lab_overlay_sha(
-        self, cmd: _BuildPushCommand, *, action: str, sha: str
+        self, cmd: ProtocolBuildPushCommand, *, action: str, sha: str
     ) -> str | None: ...
 
     def _lab_overlay_applier(self) -> ProtocolLabShadowRollApplier: ...
@@ -215,7 +215,9 @@ class LabShadowRollRuntime:
                 sha,
             )
 
-    def build_pushed(self, agent: _BuildPushAgent, cmd: _BuildPushCommand) -> None:
+    def build_pushed(
+        self, agent: ProtocolBuildPushAgent, cmd: ProtocolBuildPushCommand
+    ) -> None:
         """The agent's one call after the build step: push and attest this build.
 
         Dev lane only, and never for a pinned-image restore, which builds nothing.
