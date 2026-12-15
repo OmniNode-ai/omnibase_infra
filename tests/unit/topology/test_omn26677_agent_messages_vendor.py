@@ -49,7 +49,7 @@ _TABLE = "agent_messages"
 _WRITE = {"INSERT", "SELECT", "UPDATE"}
 _EXPECTED_SHAS: dict[str, str] = {
     "0000_create_agent_messages.sql": (
-        "d14af72d0b6a6c042dda635a28050bd5526f996d8067fbe41422582e5e37976d"
+        "ad21b0f9343bfe289771700c4b31e2201fd5088e1d74312a845ede4e0279f581"
     ),
     "0001_grant_tenant_projection_writer_agent_messages.sql": (
         "96c4d5a869fe52d3dc414c947104acf6b4d5486b699180e96bf165b84e83a8c1"

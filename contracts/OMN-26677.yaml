@@ -39,3 +39,11 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/unit/topology/test_omn26677_agent_messages_vendor.py -k 'vendored or expiry' -q --no-cov"
         cwd: "."
     binds_ac: ["AC2667702"]
+  - id: "dod-omn26677-infra-shape-reconciled"
+    description: "The vendored agent_messages create reconciles every declared column with a guarded ADD COLUMN, so a drifted pre-existing table converges instead of failing the deploy at the first column-dependent statement; the shape gate fails on the previous bytes of the file."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_node_migration_shape_reconciliation.py -k node_projection_agent_message -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2667702"]
