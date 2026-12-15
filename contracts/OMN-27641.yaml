@@ -1,0 +1,44 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27641
+title: "Lab rings K2: every merge build reaches the lab registry from the build step with a build attestation"
+summary: >-
+  The push-and-attest handler for one merge build: pushes each image under the configured repository prefix with the merge tag, writes one attestation of the tag, the revision vector from build-provenance.json, the digests and the build time, refuses an existing tag with a different digest and records an existing tag with the same digest as a no-op (AC4). The build-step wiring, the registry push identities, the dev-tail submit removal and the real build push are not delivered here.
+delivers: [AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27641-push-attest
+    statement: >-
+      An existing tag with a different digest is refused and one with the same digest is a recorded no-op.
+    acceptance:
+      - id: AC4
+        statement: >-
+          AC4: pushing an existing tag with a different digest is refused and an existing tag with the same digest is a recorded no-op -- falsifier: the handler test overwrites a digest or records two pushes.
+evidence_requirements:
+  - kind: tests
+    description: >-
+      The handler tests pass.
+    command: uv run --frozen pytest tests/unit/handlers/test_handler_lab_build_attest_omn27641.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27641-push-attest
+    description: >-
+      The handler tests show one push and one attestation whatever the lane health result, a same-digest tag as a no-op with no push, and a different-digest tag refused with no push and no attestation.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_lab_build_attest_omn27641.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-deploy-handler-on-dev
+    description: >-
+      After the merge, the handler file on the dev branch holds the push-and-attest class; this is a compute-only change with no live deploy of its own.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_lab_build_attest.py?ref=dev" --jq .content | base64 -d | grep -q 'class HandlerLabBuildAttest'
