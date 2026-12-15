@@ -41,7 +41,8 @@ def test_every_contract_dod_evidence_id_fits_core_limit() -> None:
     assert paths, f"no contract under {CONTRACTS}"
     offenders: list[tuple[str, str, int]] = []
     for path in paths:
-        contract = yaml.safe_load(path.read_text(encoding="utf-8"))
+        # OMN-26925: the libyaml loader; the pure-Python one took 25 s of a preflight.
+        contract = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.CSafeLoader)
         if not isinstance(contract, dict):
             continue
         items = contract.get("dod_evidence")
