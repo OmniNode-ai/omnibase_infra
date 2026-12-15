@@ -818,7 +818,13 @@ class ServiceGatewayForwarder:
         so there is exactly one implementation of that transform.
         """
         identity = self._config.tenant_identity
-        canonical_topic = strip_topic_prefix(identity.tenant_slug, wire_topic)
+        try:
+            canonical_topic = strip_topic_prefix(identity.tenant_slug, wire_topic)
+        except ValueError as exc:
+            # OMN-27600: a Kafka source subscribes to this tenant's topics only,
+            # so this could not fail there. A pulled record names its own topic,
+            # and another tenant's is a verdict about the record, never a fault.
+            raise GatewayRecordRefusedError(str(exc)) from exc
         if canonical_topic not in self._config.declared_inbound_topics:
             raise GatewayRecordRefusedError(
                 "canonical_topic is not declared for inbound mirroring"
