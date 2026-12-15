@@ -2,9 +2,17 @@ schema_version: '1.0.0'
 ticket_id: OMN-27212
 title: 'One projection handler cannot hold the whole shared projection gate'
 summary: 'Cap each projection handler at a share of the runtime gate and let a single-loop adapter owner be admitted concurrently, so the hook-event writer batches and is not starved.'
+delivers: [AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+requirements:
+  - id: req-omn27212-projection-fair-share
+    statement: "One projection handler holds at most half of the shared projection gate, and a handler that declares one database loop is admitted concurrently, so a slow handler cannot starve the hook-event writer."
+    acceptance:
+      - id: AC4
+        statement: |-
+          AC4: one projection handler holds at most half of the shared projection gate, a second handler starts at once, a plain adapter owner stays serial and a single-loop owner is admitted concurrently -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_projection_handler_fair_share_omn27212.py -q fails at the merge base and passes on the change
 evidence_requirements:
   - kind: tests
     description: The fair-share gate tests pass
@@ -18,10 +26,12 @@ dod_evidence:
     description: One handler holds no more than its share of the gate, a second handler starts at once, a plain adapter owner stays serial, a single-loop owner is admitted concurrently
     source: generated
     checks:
-      - check_type: command
+      - check_type: test_passes
         check_value: 'uv run pytest tests/unit/runtime/auto_wiring/test_projection_handler_fair_share_omn27212.py -q'
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC4]
   - id: dod-002
-    description: The existing owner-lock and starved-executor tests still pass
+    description: The existing owner-lock and starved-executor tests still pass (a guard, bound to no criterion)
     source: generated
     checks:
       - check_type: command
