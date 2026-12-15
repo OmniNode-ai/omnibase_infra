@@ -3,7 +3,8 @@
 """OMN-27641 -- the build step pushes and attests, whatever the lane's health says.
 
 AC1: with the build succeeded the image is pushed once under the configured prefix and one
-attestation is written, and the call comes before the health verdict can matter.
+attestation is written, and the call comes before the health verdict can matter. The build
+pushed is any lab lane's, the integration lane's included, and it is the image that lane built.
 AC6: a passing Docker dev job submits no shadow roll.
 """
 
@@ -32,6 +33,8 @@ SHA = "0a1b2c3d" + "e" * 32
 STAMP = "20261215T150000Z"
 TAG = f"{STAMP}-{SHA[:8]}"
 PREFIX = "merge-builds"
+SOURCE = "lane-b-runtime:latest"
+SOURCES = f"lane-a=lane-a-runtime:latest, lane-b={SOURCE}"
 DIGEST = "sha256:" + "a" * 64
 PROVENANCE = {
     "build_time": "2026-12-15T15:00:00Z",
@@ -79,7 +82,10 @@ def _runtime(tmp_path: Path, applier: Applier) -> Any:
         lambda: applier,
         state_dir=tmp_path,
         repo_root=REPO_ROOT,
-        env={"DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX": PREFIX},
+        env={
+            "DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX": PREFIX,
+            "DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES": SOURCES,
+        },
         queue=SimpleNamespace(handle=lambda r: None, shutdown=lambda: None),
     )
     runtime._attest_pool = SyncPool()
@@ -147,26 +153,54 @@ def test_the_agent_hands_the_build_to_the_push_with_the_dev_sha(
     applier = Applier()
     agent = SimpleNamespace(
         _current_git_sha=SHA,
-        _resolve_lab_overlay_sha=lambda cmd, **kw: kw["sha"],
         _lab_overlay_applier=lambda: applier,
     )
-    cmd = SimpleNamespace(correlation_id="cid-1", pinned_images=None)
+    cmd = SimpleNamespace(
+        correlation_id="cid-1", pinned_images=None, runtime_lane="lane-b"
+    )
 
     _runtime(tmp_path, applier).build_pushed(agent, cmd)
 
     pushes = [c for c in applier.calls if c[:2] == ["docker", "push"]]
     assert len(pushes) == 1
     assert SHA[:8] in pushes[0][2]
+    tags = [c for c in applier.calls if c[:2] == ["docker", "tag"]]
+    assert tags[0][2] == SOURCE
+
+
+def test_each_named_lane_pushes_the_image_it_built(tmp_path: Path) -> None:
+    """OMN-27238 sends every dev merge to the integration lane; that build is pushed."""
+    runtime = _runtime(tmp_path, Applier())
+
+    assert runtime.merge_build_source("lane-b", SHA) == (SHA, SOURCE)
+    assert runtime.merge_build_source("lane-a", SHA) == (SHA, "lane-a-runtime:latest")
+
+
+def test_an_unnamed_lane_a_short_sha_and_the_kill_switch_push_nothing(
+    tmp_path: Path,
+) -> None:
+    runtime = _runtime(tmp_path, Applier())
+
+    assert runtime.merge_build_source("prod", SHA) is None
+    assert runtime.merge_build_source("lane-b", SHA[:12]) is None
+    runtime._env = {
+        "DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES": SOURCES,
+        "DEPLOY_AGENT_LAB_OVERLAY": "off",
+    }
+    assert runtime.merge_build_source("lane-b", SHA) is None
+    runtime._env = {}
+    assert runtime.merge_build_source("lane-b", SHA) is None
 
 
 def test_a_pinned_image_restore_pushes_nothing(tmp_path: Path) -> None:
     applier = Applier()
     agent = SimpleNamespace(
         _current_git_sha=SHA,
-        _resolve_lab_overlay_sha=lambda cmd, **kw: kw["sha"],
         _lab_overlay_applier=lambda: applier,
     )
-    cmd = SimpleNamespace(correlation_id="cid-1", pinned_images={"a": "b"})
+    cmd = SimpleNamespace(
+        correlation_id="cid-1", pinned_images={"a": "b"}, runtime_lane="dev"
+    )
 
     _runtime(tmp_path, applier).build_pushed(agent, cmd)
 

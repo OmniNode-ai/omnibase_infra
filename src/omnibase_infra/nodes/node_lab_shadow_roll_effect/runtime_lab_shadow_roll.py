@@ -26,7 +26,9 @@ Settings are read from the environment at call time, never at import:
   the host's environment and never in this repository; an unset one is a recorded
   failure naming the variable),
 * ``DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX`` (the registry namespace a merge build is pushed
-  under; unset is a recorded failure) and ``DEPLOY_AGENT_LAB_ATTESTATION_DIR``,
+  under; unset is a recorded failure), ``DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES`` (per lane,
+  the runtime image that lane's build leaves; a lane it does not name pushes nothing) and
+  ``DEPLOY_AGENT_LAB_ATTESTATION_DIR``,
 * ``DEPLOY_AGENT_LAB_REGISTRY_PUSH`` / ``DEPLOY_AGENT_LAB_REGISTRY_PULL`` /
   ``DEPLOY_AGENT_LAB_SHADOW_BUDGET`` (overriding the contract's settings).
 """
@@ -202,21 +204,24 @@ class LabShadowRollRuntime:
 
         ``agent`` is the deploy agent and ``cmd`` its rebuild request; both live in
         ``scripts/deploy-agent``, which this package cannot import, so the few members
-        read here are fetched by name. Dev lane only, and never for a pinned-image
-        restore, which builds nothing. Never raises.
+        read here are fetched by name. A lab lane's build only (``merge_build_source``
+        names the image that lane built), and never for a pinned-image restore, which
+        builds nothing. Never raises.
         """
         try:
             if attrgetter("pinned_images")(cmd):
                 return
-            sha = attrgetter("_resolve_lab_overlay_sha")(agent)(
-                cmd,
-                action="merge-build push",
-                sha=attrgetter("_current_git_sha")(agent),
+            pushed = self.merge_build_source(
+                str(attrgetter("runtime_lane")(cmd)),
+                str(attrgetter("_current_git_sha")(agent)),
             )
-            if sha is None:
+            if pushed is None:
                 return
+            sha, source = pushed
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-            self.push_attest(sha, stamp, attrgetter("_lab_overlay_applier")(agent)())
+            self.push_attest(
+                sha, stamp, attrgetter("_lab_overlay_applier")(agent)(), source=source
+            )
         except Exception:
             logger.exception(
                 "the merge-build push for %s could not start "
@@ -224,8 +229,47 @@ class LabShadowRollRuntime:
                 getattr(cmd, "correlation_id", None),
             )
 
+    def merge_build_source(self, lane: str, sha: str) -> tuple[str, str] | None:
+        """The sha and the runtime image a lane's merge build pushes, or ``None``.
+
+        OMN-27641. ``DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES`` names, per lane, the image
+        that lane's build step leaves (``lane=image,lane=image``); the lane and image
+        names are the host's and never this repository's. Every lane it names pushes,
+        not the dev lane alone: under OMN-27238 a merge to dev rebuilds the integration
+        lane and the dev lane runs only a promoted build, so a dev-only fence pushed
+        nothing. A lane it does not name, ``DEPLOY_AGENT_LAB_OVERLAY=off`` and a sha
+        that is not an exact 40-character commit push nothing.
+        """
+        sources = dict(
+            item.strip().split("=", 1)
+            for item in self._text("DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES").split(",")
+            if "=" in item
+        )
+        source = sources.get(lane, "").strip()
+        if not source:
+            logger.info(
+                "merge-build push skipped: lane %s has no image in "
+                "DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES",
+                lane,
+            )
+            return None
+        if self._env.get("DEPLOY_AGENT_LAB_OVERLAY", "on").lower() == "off":
+            logger.info("merge-build push DISABLED by DEPLOY_AGENT_LAB_OVERLAY=off")
+            return None
+        if len(sha) != 40:
+            logger.warning(
+                "merge-build push skipped: build sha %r is not 40 chars", sha
+            )
+            return None
+        return sha, source
+
     def push_attest(
-        self, sha: str, stamp: str, applier: ProtocolLabShadowRollApplier | None = None
+        self,
+        sha: str,
+        stamp: str,
+        applier: ProtocolLabShadowRollApplier | None = None,
+        *,
+        source: str = "omnibase-infra-omninode-runtime:latest",
     ) -> None:
         """Push this merge build's runtime image and attest it, from the build step.
 
@@ -248,10 +292,6 @@ class LabShadowRollRuntime:
 
             short = int(self._settings["command_timeout_seconds"])
             tag = f"{stamp}-{sha[:8]}"
-            source = (
-                self._text("LAB_RUNTIME_SOURCE_IMAGE")
-                or "omnibase-infra-omninode-runtime:latest"
-            )
             local = f"omnibase-infra-omninode-runtime:{tag}"
             tagged = run_command(["docker", "tag", source, local], timeout=short)
             if tagged.returncode != 0:
