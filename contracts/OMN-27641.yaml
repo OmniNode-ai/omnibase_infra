@@ -65,3 +65,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q
         cwd: "."
+  - id: dod-omn27641-integration-lane-push
+    description: >-
+      An integration-lane merge build is pushed and attested with the image that lane built, under the merge-build prefix, and a lane the host names no image for pushes nothing and writes no attestation.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_lab_merge_build_push_omn27641.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
