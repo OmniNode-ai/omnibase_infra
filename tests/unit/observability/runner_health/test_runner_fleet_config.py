@@ -631,13 +631,21 @@ def test_runner_compose_reconciled_to_the_spread_60_fleet() -> None:
             assert hc_mount in definition["volumes"], (
                 f"{name} missing healthcheck mount"
             )
-            assert definition["volumes"][-1] == (
-                f"{volume_prefix}-{name.rsplit('-', 1)[1]}-creds:{RUNNER_HOME}/.runner-creds"
+            index = name.rsplit("-", 1)[1]
+            host_volume = f"{volume_prefix}-{index}-creds"
+            # OMN-26105: a pool compose may key the volume ``creds-<n>`` and keep the host volume through its
+            # explicit ``name``, so editing the file leaves no pool name on a changed line.
+            source = (
+                host_volume if host_volume in compose["volumes"] else f"creds-{index}"
             )
+            assert compose["volumes"][source].get("name", source) == host_volume
+            assert definition["volumes"][-1] == f"{source}:{RUNNER_HOME}/.runner-creds"
         volume_names = {
             name
-            for name in compose["volumes"]
-            if re.fullmatch(rf"{volume_prefix}-\d+-creds", name)
+            for name, declared in compose["volumes"].items()
+            if re.fullmatch(
+                rf"{volume_prefix}-\d+-creds", (declared or {}).get("name", name)
+            )
         }
         assert len(volume_names) == count
         total += count

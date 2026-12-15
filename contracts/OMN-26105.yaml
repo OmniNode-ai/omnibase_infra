@@ -4,6 +4,8 @@ title: "The runner roll recreates an idle runner whose mounts or env differ from
 summary: >-
   The secondary pool image roll (HandlerRunnerImageRoll) skipped a runner that was online on the declared image, so a Compose change to binds or env never reached a running container (the h053 pool still ran on tmpfs after the NVMe change). It now reads each idle runner's running mounts and a declared set of non-secret env keys (ModelRunnerConfigDriftPolicy) against the synced Compose and recreates one idle runner at a time when they differ, never comparing the registration token. A new node, node_runner_pool_retire (HandlerRunnerPoolRetire), drains, deregisters and removes a whole declared CI pool on one registry host, selected by its exact prefix followed by -<digits>, idle only and one runner at a time; scripts/deploy-runners.sh --retire-pool dispatches it with no token and a dry run that prints the plan and writes nothing. The branch is stacked on the head branch of omnibase_infra#6097.
 is_seam_ticket: false
+delivers:
+  - AC1
 interface_change: false
 interfaces_touched: []
 requirements:
@@ -37,6 +39,14 @@ dod_evidence:
     checks:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/unit/handlers/ -q -n 0 --no-cov -k runner_config_drift"
+        cwd: "."
+  - id: "dod-omn26105-ac1-tokenless-drift-cron"
+    description: "AC1: a rolling roll of a pool whose runners all hold cached credentials plans and runs with no token while a runner without them is refused naming --token-file; a per-pool drift reading recreates nothing; the 15-minute pass rolls one idle runner of a pool that differs and writes one STATUS with installed= and observed=; the second host CI pool compose carries the two store mounts. These tests fail at the merge base."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_tokenless_omn26105.py tests/unit/handlers/test_handler_runner_image_roll_drift_report_omn26105.py tests/unit/handlers/test_runtime_runner_config_drift_cron_omn26105.py tests/unit/models/test_runner_store_reader_mount_omn19311.py -q -n 0 --no-cov"
         cwd: "."
   - id: "dod-omn26105-ac2-retire-pool"
     description: "AC2: the retire verb stops, deregisters and removes one idle runner at a time, never a busy or unreadable one, and a dry run reads container evidence only and issues no stop, remove or registry delete."
