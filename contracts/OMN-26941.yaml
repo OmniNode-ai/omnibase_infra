@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-26941
+title: "Runner placement migration, part 2: the dev lane liveness, staleness, census and dead-letter monitor workflows pass the public runner placement check"
+summary: "omnibase_core's public runner placement validator reports no error for the four monitor workflows, and a test runs it over them with a planted self-hosted job as the positive control."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn26941-monitor-placement
+    statement: The dev lane liveness, staleness, census and dead-letter monitor workflows pass the public runner placement check.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: validator_public_runner_placement at the newest omnibase_core dev-merge tag reports zero errors for these files -- falsifier: python -m omnibase_core.validation.validator_public_runner_placement over these files prints an error line'
+evidence_requirements:
+  - kind: tests
+    description: The validator reports no error over the four workflows and refuses a self-hosted job planted in each.
+    command: uv run pytest tests/ci/test_monitor_public_placement_omn26941.py -q -o addopts=''
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26941-ac1-monitor-placement
+    description: The real validator run over the four monitor workflows exits 0, and a self-hosted label planted in each, or in a bare file, is refused. New test file.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_monitor_public_placement_omn26941.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra
