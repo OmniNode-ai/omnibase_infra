@@ -24,6 +24,7 @@ _EXPECTED_OPERATION_TOPICS = {
     "gateway.attach": "onex.cmd.omnibase-infra.gateway-attach-request.v1",
     "gateway.heartbeat": "onex.cmd.omnibase-infra.gateway-heartbeat-request.v1",
     "gateway.detach": "onex.cmd.omnibase-infra.gateway-detach-request.v1",
+    "gateway.route": "onex.cmd.omnibase-infra.gateway-route-request.v1",
 }
 
 
