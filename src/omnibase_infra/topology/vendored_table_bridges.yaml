@@ -65,3 +65,14 @@
   prefix: ""
   opts: {}
   tables: [ticket_hand_edit_written, ticket_hand_edit_cursor, ticket_hand_edit_open_findings]
+# OMN-26677: infra vendors agent_messages (node_projection_agent_message 0000-0001)
+# ahead of the omnimarket node contract (omnimarket#7815); the node declares the
+# table access write, role agent_messages, and writes through the tenant projection
+# binding. 0001 grants tenant_projection_writer SELECT, INSERT, UPDATE and USAGE on
+# the projection_cursor sequence. Retired when the omnimarket pin carries the node.
+- ticket: OMN-26677 # omnimarket#7815
+  node: node_projection_agent_message
+  create: 0000_create_agent_messages.sql
+  prefix: ""
+  opts: {schema: public, access: write, role: agent_messages}
+  tables: [agent_messages]
