@@ -328,6 +328,12 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolLabShadowRollSink": "protocols/protocol_lab_shadow_roll_sink.py",
     "ProtocolLabShadowRollCapture": "protocols/protocol_lab_shadow_roll_capture.py",
     "ProtocolLabShadowRollApplier": "protocols/protocol_lab_shadow_roll_applier.py",
+    # OMN-27586: the narrow shapes the deploy-job reading effect's refusal read and
+    # followed-head reader take, so it names no deploy-agent class; no other
+    # repository implements them.
+    "ProtocolJobLoader": "protocols/protocol_job_loader.py",
+    "ProtocolRecordedJob": "protocols/protocol_recorded_job.py",
+    "ProtocolWebSource": "protocols/protocol_web_source.py",
 }
 
 # Duplicate protocol names that appear in multiple files (node-internal
