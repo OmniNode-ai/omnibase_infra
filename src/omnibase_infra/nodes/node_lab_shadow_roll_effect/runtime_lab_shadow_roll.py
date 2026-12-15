@@ -42,7 +42,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Protocol
 
 import yaml
 
@@ -96,6 +96,25 @@ def load_siblings() -> None:
             raise RuntimeError(msg)
         module = sys.modules[name] = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+
+
+class _BuildPushCommand(Protocol):
+    """The slice of a deploy command the build-step push reads."""
+
+    pinned_images: object
+    correlation_id: object
+
+
+class _BuildPushAgent(Protocol):
+    """The slice of the deploy agent the build-step push calls."""
+
+    _current_git_sha: str
+
+    def _resolve_lab_overlay_sha(
+        self, cmd: _BuildPushCommand, *, action: str, sha: str
+    ) -> str | None: ...
+
+    def _lab_overlay_applier(self) -> ProtocolLabShadowRollApplier: ...
 
 
 class LabShadowRollRuntime:
@@ -196,7 +215,7 @@ class LabShadowRollRuntime:
                 sha,
             )
 
-    def build_pushed(self, agent: Any, cmd: Any) -> None:
+    def build_pushed(self, agent: _BuildPushAgent, cmd: _BuildPushCommand) -> None:
         """The agent's one call after the build step: push and attest this build.
 
         Dev lane only, and never for a pinned-image restore, which builds nothing.
