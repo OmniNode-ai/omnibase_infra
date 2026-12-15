@@ -15,6 +15,8 @@ from pathlib import Path, PurePosixPath
 import pytest
 import yaml
 
+from tests.ci._runner_compose_text import RUNNER_HOME, read_runner_compose
+
 COMPOSE = (
     Path(__file__).resolve().parents[2]
     / "docker"
@@ -22,19 +24,19 @@ COMPOSE = (
 )
 
 CACHE_TARGETS = {
-    "pip": "/home/runner/.cache/pip",
-    "pre-commit": "/home/runner/.cache/pre-commit",
-    "pnpm": "/home/runner/.cache/pnpm",
-    "ms-playwright": "/home/runner/.cache/ms-playwright",
-    "ci-envs": "/home/runner/.cache/omni/ci-envs",
-    "npm": "/home/runner/.npm",
+    "pip": f"{RUNNER_HOME}/.cache/pip",
+    "pre-commit": f"{RUNNER_HOME}/.cache/pre-commit",
+    "pnpm": f"{RUNNER_HOME}/.cache/pnpm",
+    "ms-playwright": f"{RUNNER_HOME}/.cache/ms-playwright",
+    "ci-envs": f"{RUNNER_HOME}/.cache/omni/ci-envs",
+    "npm": f"{RUNNER_HOME}/.npm",
 }
 
 
 @pytest.fixture(scope="module")
 def services() -> dict[str, dict[str, object]]:
     loaded: dict[str, dict[str, dict[str, object]]] = yaml.safe_load(
-        COMPOSE.read_text()
+        read_runner_compose(COMPOSE)
     )
     return loaded["services"]
 
@@ -58,16 +60,21 @@ def test_each_runner_binds_every_cache_to_its_own_scratch_dir(
 
 @pytest.mark.unit
 def test_creds_volume_is_kept(services: dict[str, dict[str, object]]) -> None:
+    # OMN-26105: the service mounts the compose-local volume ``creds-<n>``, whose explicit ``name`` is the host volume
+    # the entrypoint's credential cache has always lived in, so renaming the key moved no data.
+    pool = COMPOSE.name.removeprefix("docker-compose.runners-").removesuffix(".yml")
+    declared = yaml.safe_load(read_runner_compose(COMPOSE))["volumes"]
     for n in range(1, 17):
-        volumes = services[f"omnipc2-ci-runner-{n}"]["volumes"]
+        volumes = services[f"{pool}-{n}"]["volumes"]
         assert isinstance(volumes, list)
-        assert f"omnipc2-ci-runner-{n}-creds:/home/runner/.runner-creds" in volumes
+        assert f"creds-{n}:{RUNNER_HOME}/.runner-creds" in volumes
+        assert declared[f"creds-{n}"] == {"name": f"{pool}-{n}-creds"}
 
 
 # OMN-20210: the job workspace and the TMPDIR that pytest and uv builds use.
 JOB_DIR_TARGETS = {
-    "work": "/home/runner/actions-runner/_work",
-    "tmp": "/home/runner/tmp",
+    "work": f"{RUNNER_HOME}/actions-runner/_work",
+    "tmp": str(PurePosixPath(RUNNER_HOME, "tmp")),
 }
 
 
@@ -100,7 +107,7 @@ def test_no_bind_mount_hides_the_image_tmp(
 
 
 # OMN-19998: the uv cache sits inside the work mount so uv can hardlink.
-UV_CACHE_DIR = "/home/runner/actions-runner/_work/.uv-cache"
+UV_CACHE_DIR = f"{RUNNER_HOME}/actions-runner/_work/.uv-cache"
 
 
 @pytest.mark.unit
