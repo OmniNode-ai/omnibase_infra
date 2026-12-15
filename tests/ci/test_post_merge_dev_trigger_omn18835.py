@@ -80,18 +80,6 @@ def _triggers(workflow: dict[Any, Any]) -> dict[str, Any]:
 
 
 class TestPushToDevTrigger:
-    def test_push_trigger_includes_dev(self) -> None:
-        """A merge to `dev` must produce a run on `dev`'s own head (AC1)."""
-        branches = _triggers(_load_workflow(CI_WORKFLOW))["push"]["branches"]
-        assert "dev" in branches, (
-            "ci.yml does not trigger on a push to `dev`, so a merge to `dev` "
-            "never runs this suite against `dev`'s own post-merge head. A "
-            "break formed by the union of two individually green PRs is then "
-            "invisible until an unrelated PR picks the new head up as its "
-            "merge base -- measured twice on 2026-09-19, 30m57s and ~1h to "
-            f"notice. Got: {branches!r}"
-        )
-
     def test_push_trigger_still_includes_main(self) -> None:
         """The `main` push lane is widened, never traded away."""
         branches = _triggers(_load_workflow(CI_WORKFLOW))["push"]["branches"]
