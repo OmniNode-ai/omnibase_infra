@@ -62,11 +62,11 @@ EXPECTED_MOUNT_SOURCE_EXPR = (
     + RUNNER_HOST_HOME
     + "/.omnibase/runners/lab-credentials}"
 )
-# The second-host pool compose keeps its own absolute host default: editing that
-# file would put every container path in it under the local-path gate. The test
-# pins the variable and the credentials directory it points at, not the host home.
+# The second-host pool compose names the host default either absolute or as ~ (OMN-26105 moved it to ~, as
+# every other pool compose has it, so the file passes the local-path gate). The test pins the variable and the
+# credentials directory it points at, not the host home.
 POOL_MOUNT_SOURCE_PATTERN = re.compile(
-    r"^\$\{RUNNER_LAB_CREDENTIALS_HOST_DIR:-/[^}]*/\.omnibase/runners/lab-credentials\}:"
+    r"^\$\{RUNNER_LAB_CREDENTIALS_HOST_DIR:-(?:/[^}]*|~)/\.omnibase/runners/lab-credentials\}:"
 )
 EXPECTED_KUBECONFIG_ENV = EXPECTED_MOUNT_TARGET + "/lab-ci-reader.kubeconfig"
 # OMN-18411: fleet capped 88 -> 60 (CI burst drove one-minute load to 100.9 on
@@ -90,7 +90,7 @@ def _load_compose() -> dict[str, Any]:
     """
     loaded = yaml.safe_load(read_runner_compose(COMPOSE_FILE))
     assert isinstance(loaded, dict)
-    pool = yaml.safe_load(POOL_COMPOSE_FILE.read_text(encoding="utf-8"))
+    pool = yaml.safe_load(read_runner_compose(POOL_COMPOSE_FILE))
     assert isinstance(pool, dict)
     overlap = set(loaded["services"]) & set(pool["services"])
     assert not overlap, f"service names defined in both files: {sorted(overlap)}"
