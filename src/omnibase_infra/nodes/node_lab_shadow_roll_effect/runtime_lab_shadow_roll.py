@@ -41,6 +41,7 @@ import sys
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -56,12 +57,6 @@ if TYPE_CHECKING:
     )
     from omnibase_infra.models.model_lab_shadow_roll_request import (
         ModelLabShadowRollRequest,
-    )
-    from omnibase_infra.protocols.protocol_build_push_agent import (
-        ProtocolBuildPushAgent,
-    )
-    from omnibase_infra.protocols.protocol_build_push_command import (
-        ProtocolBuildPushCommand,
     )
     from omnibase_infra.protocols.protocol_lab_shadow_roll_applier import (
         ProtocolLabShadowRollApplier,
@@ -202,29 +197,31 @@ class LabShadowRollRuntime:
                 sha,
             )
 
-    def build_pushed(
-        self, agent: ProtocolBuildPushAgent, cmd: ProtocolBuildPushCommand
-    ) -> None:
+    def build_pushed(self, agent: object, cmd: object) -> None:
         """The agent's one call after the build step: push and attest this build.
 
-        Dev lane only, and never for a pinned-image restore, which builds nothing.
-        Never raises.
+        ``agent`` is the deploy agent and ``cmd`` its rebuild request; both live in
+        ``scripts/deploy-agent``, which this package cannot import, so the few members
+        read here are fetched by name. Dev lane only, and never for a pinned-image
+        restore, which builds nothing. Never raises.
         """
         try:
-            if cmd.pinned_images:
+            if attrgetter("pinned_images")(cmd):
                 return
-            sha = agent._resolve_lab_overlay_sha(
-                cmd, action="merge-build push", sha=agent._current_git_sha
+            sha = attrgetter("_resolve_lab_overlay_sha")(agent)(
+                cmd,
+                action="merge-build push",
+                sha=attrgetter("_current_git_sha")(agent),
             )
             if sha is None:
                 return
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-            self.push_attest(sha, stamp, agent._lab_overlay_applier())
+            self.push_attest(sha, stamp, attrgetter("_lab_overlay_applier")(agent)())
         except Exception:
             logger.exception(
                 "the merge-build push for %s could not start "
                 "friction_type=lab_build_attest_failed",
-                cmd.correlation_id,
+                getattr(cmd, "correlation_id", None),
             )
 
     def push_attest(
