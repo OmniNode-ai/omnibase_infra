@@ -26,8 +26,9 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from operator import attrgetter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from omnibase_infra.models.model_lab_build_attest_result import (
@@ -141,7 +142,7 @@ class LabBuildAttestRuntime:
     def attest_merge_build(
         self,
         cmd: object,
-        lane_config_for: Callable[..., Any],
+        lane_config_for: Callable[..., object],
     ) -> None:
         """Attest the merge build the lane's containers run. Never raises.
 
@@ -162,7 +163,10 @@ class LabBuildAttestRuntime:
                     ", ".join(missing),
                 )
                 return
-            targets = lane_config_for(lane).runtime_health_targets
+            lane_config = lane_config_for(lane)
+            targets: Sequence[tuple[str, int]] = attrgetter("runtime_health_targets")(
+                lane_config
+            )
             containers = [name for name, _port in targets]
             timeout = int(str(self._settings["command_timeout_seconds"]))
             images = {

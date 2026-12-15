@@ -38,7 +38,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import yaml
 
@@ -219,7 +219,7 @@ class LabShadowRollRuntime:
     def attest_build(
         self,
         cmd: object,
-        lane_config_for: Callable[..., Any],
+        lane_config_for: Callable[..., object],
     ) -> None:
         """Push this merge build's images and write its one attestation (OMN-27641).
 
