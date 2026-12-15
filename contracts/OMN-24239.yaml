@@ -3,7 +3,7 @@ ticket_id: OMN-24239
 title: Host processes read their settings from the settings store at start, so no lab or runtime host env file holds them
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
-delivers: [AC5, AC6, AC7, AC8, AC9]
+delivers: [AC5, AC6, AC7, AC8, AC9, AC10]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -24,6 +24,11 @@ requirements:
     acceptance:
       - id: AC9
         statement: "AC9: the routing audit accepts the lab runner value for the private infra repository and reports the hosted value as drift -- falsifier: uv run --frozen pytest tests/ci/test_runner_routing_audit.py tests/ci/test_check_probe_placement_drift.py fails when the hosted value passes or the lab value is drift"
+  - id: req-omn24239-roll-stopped-runner
+    statement: The runner image roll restores the declared pool count when a runner container is stopped.
+    acceptance:
+      - id: AC10
+        statement: "AC10: the image roll recreates a runner whose container is exited or created without a registry read, and leaves a running busy runner and any other state untouched -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_stopped_runner_omn24239.py fails when a stopped runner is not recreated or a busy runner is touched"
 evidence_requirements:
   - kind: tests
     description: The host store reader and the deploy agent store settings.
@@ -86,9 +91,9 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/ci/test_runner_routing_audit.py tests/ci/test_check_probe_placement_drift.py -n 0 --no-cov -q
         cwd: .
   - id: dod-omn24239-runner-roll-stopped-runner
-    description: 'Drift cause host-drift:h051:runner-pool:h051/hp051-omnibase-ci-runner: the image roll recreates a runner whose container is exited or created, without a registry read or a process check, so the declared pool count is restored; a running busy runner and a container in any other state stay untouched. It binds no acceptance criterion of this ticket, which the change does not prove.'
+    description: 'Drift cause host-drift:h051:runner-pool:h051/hp051-omnibase-ci-runner: the image roll recreates a runner whose container is exited or created, without a registry read or a process check, so the declared pool count is restored; a running busy runner and a container in any other state stay untouched.'
     source: manual
-    binds_ac: []
+    binds_ac: [AC10]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_stopped_runner_omn24239.py tests/unit/handlers/test_handler_runner_image_roll_sync_rename_omn19998.py -n 0 --no-cov -q
