@@ -50,7 +50,7 @@ _SIBLINGS = (
 RunCommand = Callable[..., "subprocess.CompletedProcess[str]"]
 
 
-class _LaneConfig(Protocol):
+class LaneConfig(Protocol):
     runtime_health_targets: Sequence[tuple[str, int]]
 
 
@@ -145,7 +145,7 @@ class LabBuildAttestRuntime:
     def attest_merge_build(
         self,
         cmd: object,
-        lane_config_for: Callable[..., _LaneConfig],
+        lane_config_for: Callable[..., LaneConfig],
     ) -> None:
         """Attest the merge build the lane's containers run. Never raises.
 
