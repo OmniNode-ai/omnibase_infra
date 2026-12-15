@@ -29,7 +29,16 @@ on:
   # external context and cannot acquire the OMN-17181 shape that made omniweb's
   # push CI permanently red.
   push:
-    branches: [main, dev]
+    branches: [main]
+  # OMN-26826: `dev` is no longer a push trigger. Every commit on `dev` has
+  # already passed the merge queue's full `merge_group` run, so a push run of
+  # the same matrix re-tested it (14,400 runner minutes measured by the CI
+  # review). One daily run keeps a proof of dev's own head, and fires at 05:37
+  # UTC so it has finished before the 07:11 UTC release cut. omnibase_core's
+  # 07:13 cron is after that cut; do not copy it. A job gated on `push` below
+  # also admits `schedule` (tests/ci/test_ci_schedule_replaces_dev_push_omn26826.py).
+  schedule:
+    - cron: "37 5 * * *"
   pull_request:
     branches: [main, dev]
     # OMN-16171: `edited` is NOT in this list, and must not be re-added. A
@@ -2277,7 +2286,7 @@ jobs:
     # step below decides whether that push may skip tests at all. On every
     # other event the condition is the implicit success() it replaces: all
     # needs succeeded, none skipped.
-    if: ${{ !cancelled() && !failure() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || !contains(needs.*.result, 'skipped')) }}
+    if: ${{ !cancelled() && !failure() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || !contains(needs.*.result, 'skipped')) }}
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
     # OMN-19927: the provenance step reads this repository's Actions runs.
