@@ -88,7 +88,16 @@ dod_evidence:
     binds_ac: [AC8]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_artifacts_only_env_file_omn24239.py -n 0 --no-cov -q
+        check_value: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_artifacts_only_env_file_omn24239.py -n 0 --no-cov -q -k "test_artifacts_only_removes_the_env_file_the_store_serves"
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_artifacts_only_env_file_omn24239.py -n 0 --no-cov -q -k "test_artifacts_only_leaves_the_file_when_the_store_does_not_answer"
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_artifacts_only_env_file_omn24239.py -n 0 --no-cov -q -k "test_artifacts_only_leaves_a_file_holding_an_unserved_line"
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_artifacts_only_env_file_omn24239.py -n 0 --no-cov -q -k "test_artifacts_only_dry_run_touches_nothing or test_the_script_branch_calls"
         cwd: .
   - id: dod-omn24239-infra-lab-runner-declaration
     description: The runner routing policy declares the lab runners the private infra repository's variables were moved to, so the live audit reports no drift for it; the hosted label and any other value stay drift.
