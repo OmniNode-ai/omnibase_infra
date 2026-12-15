@@ -2,16 +2,21 @@ schema_version: 1.0.0
 ticket_id: OMN-27599
 title: A delegation sent to the cloud is answered by a model on the user's own connected machine, and the receipt names that model
 summary: >-
-  The hop before the delegation: a forwarder that pulls its commands over HTTPS attaches its runtime id to the cloud gateway, keeps it attached with heartbeats, detaches when it stops, and sends a failed model call to the cloud. This change does not deliver any of the ticket's four criteria; they stay unbound.
+  The hop before the delegation: a forwarder that pulls its commands over HTTPS attaches its runtime id to the cloud gateway, keeps it attached with heartbeats, detaches when it stops, and sends a failed model call to the cloud. It delivers one criterion of its own, AC27599001; the ticket's four criteria stay unbound.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-requirements: []
+requirements:
+  - id: req-omn27599-attach-keeper
+    statement: The forwarder's HTTPS inbound source keeps its runtime attached to the cloud gateway before it pulls.
+    acceptance:
+      - id: AC27599001
+        statement: "AC27599001: the source attaches its runtime id, heartbeats, and detaches on close, and no pull is sent before the attach is held -- falsifier: the attach unit suite and the wired integration test fail on dev, where the keeper module does not exist"
 evidence_requirements:
   - kind: tests
     description: The attach, heartbeat and detach unit suite.
     command: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov
-delivers: []
+delivers: [AC27599001]
 emergency_bypass:
   enabled: false
   justification: ''
@@ -25,6 +30,7 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov
         cwd: .
+    binds_ac: [AC27599001]
   - id: dod-omn27599-deploy-attach-keeper-in-container
     description: The attach, heartbeat and detach suite runs in a clean container against the forwarder source as shipped.
     source: manual
@@ -34,6 +40,7 @@ dod_evidence:
         check_value: >-
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
+    binds_ac: [AC27599001]
   - id: dod-omn27599-attach-integration
     description: The attach keeper wired into the HTTPS inbound source keeps the runtime attached for a pull that answers 200 and detaches on close.
     source: manual
@@ -42,3 +49,4 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/gateway/test_gateway_attach_omn27599.py -q -n 0 --no-cov
         cwd: .
+    binds_ac: [AC27599001]
