@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26992"
+title: "Vendor the credential key slot and revision migration"
+summary: >-
+  Deployment component of AC16: carry omnimarket's node_projection_tenant_credentials migration 0011 (nullable key_slot, member_id and winner_revision on tenant_inference_credentials) byte for byte, with its exact tenant ledger binding and expand-only classification. This identity check does not prove the selector, the projection writer or the onex-api writer, which are omnimarket#7851 and the onex-api writer change.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-credential-key-slot-revision-deployment"
+    statement: "The deployment artifact must carry the same key slot and revision migration as the credentials projection writer."
+    acceptance:
+      - id: "AC16"
+        statement: "Key use picks only the newest committed revision of each key slot and still pools across slots -- falsifier: omnimarket's key slot revision selector and projection tests fail on omnimarket dev before the change"
+evidence_requirements:
+  - kind: "tests"
+    description: "Exact migration source bytes, unique tenant ledger binding and expand-only classification."
+    command: "uv run pytest tests/unit/migrations/test_omn26992_key_slot_revision_vendor.py -q -n 0 --no-cov"
+dod_evidence:
+  - id: "dod-omn26992-key-slot-revision-migration-vendor"
+    description: "AC16 deployment identity only: a missing or altered 0011, a wrong ledger binding or a wrong classification fails."
+    source: "manual"
+    binds_ac: ["AC16"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/migrations/test_omn26992_key_slot_revision_vendor.py -q -n 0 --no-cov"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
