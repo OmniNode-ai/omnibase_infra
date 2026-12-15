@@ -84,11 +84,16 @@ def _installer(
     return result, probe.read_text() if probe.exists() else ""
 
 
-def test_secondary_requires_token_file_before_remote_calls(tmp_path: Path) -> None:
+def test_secondary_without_token_file_refuses_a_pool_it_cannot_read_credentials_for(
+    tmp_path: Path,
+) -> None:
+    # OMN-26105: no token file is allowed, but a runner whose cached credentials cannot be confirmed (every ssh here
+    # fails) is refused naming --token-file, and nothing is recreated.
     result, effects = _installer(tmp_path, "--host=h053")
     assert result.returncode != 0
     assert "--token-file" in result.stdout + result.stderr
-    assert effects == ""
+    assert "ssh" in effects
+    assert "docker" not in effects
 
 
 @pytest.mark.parametrize(
