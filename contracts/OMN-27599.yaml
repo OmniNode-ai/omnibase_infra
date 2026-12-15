@@ -34,3 +34,11 @@ dod_evidence:
         check_value: >-
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn27599-attach-integration
+    description: The attach keeper wired into the HTTPS inbound source keeps the runtime attached for a pull that answers 200 and detaches on close.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/gateway/test_gateway_attach_omn27599.py -q -n 0 --no-cov
+        cwd: .
