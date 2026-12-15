@@ -59,3 +59,11 @@ dod_evidence:
       - check_type: command
         check_value: "grep -F 'def read_dev_head_with_cause' scripts/deploy-agent/deploy_agent/idle_converge.py"
         cwd: .
+  - id: dod-omn27586-refusal-cause-fixed
+    description: The rollback capture the recorded refusal came from resolves the serving runtime beside a Created leftover, so the retried converge no longer meets that refusal.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_dev_idle_converge_rollback_capture_omn27586.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
