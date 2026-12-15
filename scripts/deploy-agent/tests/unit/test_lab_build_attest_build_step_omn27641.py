@@ -172,8 +172,11 @@ def test_each_named_lane_pushes_the_image_it_built(tmp_path: Path) -> None:
     """OMN-27238 sends every dev merge to the integration lane; that build is pushed."""
     runtime = _runtime(tmp_path, Applier())
 
-    assert runtime.merge_build_source("lane-b", SHA) == (SHA, SOURCE)
-    assert runtime.merge_build_source("lane-a", SHA) == (SHA, "lane-a-runtime:latest")
+    assert _RUNTIME.merge_build_source(runtime._env, "lane-b", SHA) == (SHA, SOURCE)
+    assert _RUNTIME.merge_build_source(runtime._env, "lane-a", SHA) == (
+        SHA,
+        "lane-a-runtime:latest",
+    )
 
 
 def test_an_unnamed_lane_a_short_sha_and_the_kill_switch_push_nothing(
@@ -181,15 +184,15 @@ def test_an_unnamed_lane_a_short_sha_and_the_kill_switch_push_nothing(
 ) -> None:
     runtime = _runtime(tmp_path, Applier())
 
-    assert runtime.merge_build_source("prod", SHA) is None
-    assert runtime.merge_build_source("lane-b", SHA[:12]) is None
+    assert _RUNTIME.merge_build_source(runtime._env, "prod", SHA) is None
+    assert _RUNTIME.merge_build_source(runtime._env, "lane-b", SHA[:12]) is None
     runtime._env = {
         "DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES": SOURCES,
         "DEPLOY_AGENT_LAB_OVERLAY": "off",
     }
-    assert runtime.merge_build_source("lane-b", SHA) is None
+    assert _RUNTIME.merge_build_source(runtime._env, "lane-b", SHA) is None
     runtime._env = {}
-    assert runtime.merge_build_source("lane-b", SHA) is None
+    assert _RUNTIME.merge_build_source(runtime._env, "lane-b", SHA) is None
 
 
 def test_a_pinned_image_restore_pushes_nothing(tmp_path: Path) -> None:

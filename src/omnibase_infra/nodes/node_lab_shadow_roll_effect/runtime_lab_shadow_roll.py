@@ -101,6 +101,41 @@ def load_siblings() -> None:
         spec.loader.exec_module(module)
 
 
+def merge_build_source(
+    env: Mapping[str, str], lane: str, sha: str
+) -> tuple[str, str] | None:
+    """The sha and the runtime image a lane's merge build pushes, or ``None``.
+
+    OMN-27641. ``DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES`` names, per lane, the image
+    that lane's build step leaves (``lane=image,lane=image``); the lane and image
+    names are the host's and never this repository's. Every lane it names pushes,
+    not the dev lane alone: under OMN-27238 a merge to dev rebuilds the integration
+    lane and the dev lane runs only a promoted build, so a dev-only fence pushed
+    nothing. A lane it does not name, ``DEPLOY_AGENT_LAB_OVERLAY=off`` and a sha
+    that is not an exact 40-character commit push nothing.
+    """
+    sources = dict(
+        item.strip().split("=", 1)
+        for item in (env.get("DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES") or "").split(",")
+        if "=" in item
+    )
+    source = sources.get(lane, "").strip()
+    if not source:
+        logger.info(
+            "merge-build push skipped: lane %s has no image in "
+            "DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES",
+            lane,
+        )
+        return None
+    if env.get("DEPLOY_AGENT_LAB_OVERLAY", "on").lower() == "off":
+        logger.info("merge-build push DISABLED by DEPLOY_AGENT_LAB_OVERLAY=off")
+        return None
+    if len(sha) != 40:
+        logger.warning("merge-build push skipped: build sha %r is not 40 chars", sha)
+        return None
+    return sha, source
+
+
 class LabShadowRollRuntime:
     """One agent's shadow roll: its queue, its settings, its record writes."""
 
@@ -211,7 +246,8 @@ class LabShadowRollRuntime:
         try:
             if attrgetter("pinned_images")(cmd):
                 return
-            pushed = self.merge_build_source(
+            pushed = merge_build_source(
+                self._env,
                 str(attrgetter("runtime_lane")(cmd)),
                 str(attrgetter("_current_git_sha")(agent)),
             )
@@ -228,40 +264,6 @@ class LabShadowRollRuntime:
                 "friction_type=lab_build_attest_failed",
                 getattr(cmd, "correlation_id", None),
             )
-
-    def merge_build_source(self, lane: str, sha: str) -> tuple[str, str] | None:
-        """The sha and the runtime image a lane's merge build pushes, or ``None``.
-
-        OMN-27641. ``DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES`` names, per lane, the image
-        that lane's build step leaves (``lane=image,lane=image``); the lane and image
-        names are the host's and never this repository's. Every lane it names pushes,
-        not the dev lane alone: under OMN-27238 a merge to dev rebuilds the integration
-        lane and the dev lane runs only a promoted build, so a dev-only fence pushed
-        nothing. A lane it does not name, ``DEPLOY_AGENT_LAB_OVERLAY=off`` and a sha
-        that is not an exact 40-character commit push nothing.
-        """
-        sources = dict(
-            item.strip().split("=", 1)
-            for item in self._text("DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES").split(",")
-            if "=" in item
-        )
-        source = sources.get(lane, "").strip()
-        if not source:
-            logger.info(
-                "merge-build push skipped: lane %s has no image in "
-                "DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES",
-                lane,
-            )
-            return None
-        if self._env.get("DEPLOY_AGENT_LAB_OVERLAY", "on").lower() == "off":
-            logger.info("merge-build push DISABLED by DEPLOY_AGENT_LAB_OVERLAY=off")
-            return None
-        if len(sha) != 40:
-            logger.warning(
-                "merge-build push skipped: build sha %r is not 40 chars", sha
-            )
-            return None
-        return sha, source
 
     def push_attest(
         self,
