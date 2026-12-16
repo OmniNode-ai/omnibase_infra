@@ -1,0 +1,35 @@
+schema_version: 1.0.0
+ticket_id: OMN-27595
+title: The dev deploy agent unit reads the lab shadow roll names from the store
+summary: >-
+  The dev deploy agent unit starts through the host store reader, and the reader's name list did not include the names the lab shadow roll reads from the agent environment (the lab-deploy kubeconfig path, the namespace, the apply script and the two lab repository names). With them absent the roll recorded a missing variable and ran nothing. The unit now asks the store for the five names; the values live in the dev store at /shared/env.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn27595-unit-names
+    statement: The dev deploy agent unit starts the agent with the five lab shadow roll names read from the store.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the unit's ExecStart asks the host store reader for DEPLOY_AGENT_LAB_KUBECONFIG and the four DEPLOY_AGENT_LAB_SHADOW names the roll reads, and the agent still starts with them held and refuses to start without them -- falsifier: uv run pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q"
+evidence_requirements:
+  - kind: tests
+    description: The unit test reads the unit file, asserts the five names are in the reader's argument list and starts the unit's command against a held store and an empty one.
+    command: uv run pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27595-ac1-unit-names
+    description: >-
+      The unit's ExecStart names the five lab shadow roll variables to the host store reader, and the reader starts the command with them added to its environment.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/nodes/test_host_store_env_exec_omn24239.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
