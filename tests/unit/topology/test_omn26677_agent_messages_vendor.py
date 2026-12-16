@@ -52,7 +52,7 @@ _EXPECTED_SHAS: dict[str, str] = {
         "e339df714fec029b6185a24e052b219bc7e522afc43c096a54b31e3a61d2f4bf"
     ),
     "0001_grant_tenant_projection_writer_agent_messages.sql": (
-        "2a615e04fa190ab9f4ab0398f13f2225ca9c685fde85dc9cae175ae126bfebf8"
+        "bc28a47d1eb7f5651334c6db9acf02e0d2a3ebb7372d269ed5e5b33d4e1a17b7"
     ),
 }
 _INSTANCES = tuple(sorted(p.stem for p in _INSTANCE_DIR.glob("*.yaml")))
