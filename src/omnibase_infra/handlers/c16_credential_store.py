@@ -14,15 +14,45 @@ returned to the caller and never printed or logged; messages carry names only.
 from __future__ import annotations
 
 import argparse
+import importlib.util
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 
-from omnibase_infra.nodes.node_setup_local_provision_effect.runtime_host_store_env import (
-    HostStoreError,
-    parse_identity,
-    read_host_store,
+_READER_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "nodes"
+    / "node_setup_local_provision_effect"
+    / "runtime_host_store_env.py"
 )
+_READER_MODULE = "omnibase_infra_c16_host_store_reader"
+
+
+def _load_reader() -> ModuleType:
+    """Load the standalone host store reader by file path.
+
+    The reader is a node-owned script that also runs on hosts without this
+    package, so it is loaded as a file rather than imported across the node
+    boundary.
+    """
+    cached = sys.modules.get(_READER_MODULE)
+    if cached is not None:
+        return cached
+    spec = importlib.util.spec_from_file_location(_READER_MODULE, _READER_PATH)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load the host store reader at {_READER_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[_READER_MODULE] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_reader = _load_reader()
+HostStoreError = _reader.HostStoreError
+parse_identity = _reader.parse_identity
+read_host_store = _reader.read_host_store
 
 __all__ = [
     "DEV_STORE_FOLDER",
