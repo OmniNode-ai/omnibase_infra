@@ -129,3 +129,37 @@ def test_dirty_vendored_sibling_is_refused(tmp_path: Path) -> None:
     result = HandlerLabBuildAttest(run=run).handle(request)
     assert not result.ok
     assert run.pushes() == []
+
+
+class OciRegistry(FakeRegistry):
+    """A registry holding OCI manifests: a read that does not accept the OCI type is a 404."""
+
+    def __call__(
+        self, argv: list[str], **kw: object
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "curl" and (
+            "Accept: application/vnd.oci.image.manifest.v1+json" not in argv
+        ):
+            self.calls.append(list(argv))
+            return subprocess.CompletedProcess(argv, 22, "", "404")
+        return super().__call__(argv, **kw)
+
+
+@pytest.mark.unit
+def test_ac4_an_existing_oci_tag_with_another_digest_is_refused(tmp_path: Path) -> None:
+    """The containerd image store pushes OCI manifests; the digest read must accept them."""
+    run = OciRegistry(existing=OTHER)
+    result = HandlerLabBuildAttest(run=run).handle(_request(tmp_path))
+    assert not result.ok
+    assert run.pushes() == []
+    assert list(tmp_path.glob("*.json")) == []
+
+
+@pytest.mark.unit
+def test_ac1_an_oci_push_is_attested_with_its_digest(tmp_path: Path) -> None:
+    run = OciRegistry()
+    result = HandlerLabBuildAttest(run=run).handle(_request(tmp_path))
+    assert result.ok, result.evidence
+    assert len(run.pushes()) == 1
+    record = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert record["digests"] == {"omninode-runtime": DIGEST}
