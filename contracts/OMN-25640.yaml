@@ -2,8 +2,15 @@ schema_version: "1.0.0"
 ticket_id: OMN-25640
 title: "hp053-ci-runner pool declared at 12 runners with its memory slice sized to fit"
 summary: >-
-  Raises the h053 general CI pool hp053-ci-runner from 5 to 12 runners (config/runner_fleet.yaml, the compose file's twelve services, and the pool slice's MemoryHigh 90G and MemoryMax 92G for twelve 6 GiB runners plus four 4 GiB merge-queue runners). None of the review-policy criteria AC1 to AC6 of the ticket is delivered here; they stay unbound.
-delivers: []
+  Raises the h053 general CI pool hp053-ci-runner from 5 to 12 runners (config/runner_fleet.yaml, the compose file's twelve services, and the pool slice's MemoryHigh 90G and MemoryMax 92G for twelve 6 GiB runners plus four 4 GiB merge-queue runners). Delivers AC25640001 only; the review-policy criteria AC1 to AC6 of the ticket stay unbound.
+delivers:
+  - AC25640001
+requirements:
+  - id: req-omn25640-twelve
+    statement: The h053 hp053-ci-runner pool is declared at twelve runners with the slice and the pinned fleet totals following.
+    acceptance:
+      - id: AC25640001
+        statement: "AC25640001: the fleet row for h053 declares 12 hp053-ci-runner runners and the pool tests pass against it -- falsifier: uv run --frozen pytest tests/ci/test_hp053_pool_omn22111.py tests/ci/test_hp053_pool_in_memory_omn19998.py -q --no-cov -n 0"
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -21,7 +28,8 @@ dod_evidence:
     description: >-
       The fleet row for h053 declares 12 hp053-ci-runner runners, the compose file holds twelve services, and the slice's limits admit twelve 6 GiB runners plus the four merge-queue runners. At the merge base the row declares 5.
     source: manual
-    binds_ac: []
+    binds_ac:
+      - AC25640001
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_hp053_pool_omn22111.py tests/ci/test_hp053_pool_in_memory_omn19998.py tests/ci/test_ci_mq_pool_omn22123.py -q --no-cov -n 0
