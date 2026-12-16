@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from omnibase_infra.nodes.node_setup_local_provision_effect.runtime_c16_credential_store import (
+from omnibase_infra.handlers.c16_credential_store import (
     DEV_STORE_FOLDER,
     CredentialStoreRef,
     ProbeInputError,

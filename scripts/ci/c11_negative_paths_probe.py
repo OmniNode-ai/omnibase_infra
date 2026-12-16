@@ -74,7 +74,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
-from omnibase_infra.nodes.node_setup_local_provision_effect.runtime_c16_credential_store import (
+from omnibase_infra.handlers.c16_credential_store import (
     ProbeInputError,
     add_store_arguments,
     resolve_credential,
