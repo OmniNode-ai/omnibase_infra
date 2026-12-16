@@ -68,8 +68,15 @@ _MANIFEST_ACCEPT: tuple[str, ...] = (
 class HandlerLabBuildAttest:
     """Push images and write one attestation per merge tag. ``handle`` never raises."""
 
-    def __init__(self, *, run: RunCommand) -> None:
+    def __init__(
+        self,
+        *,
+        run: RunCommand,
+        read_secret: Callable[[str], str] | None = None,
+    ) -> None:
         self._run = run
+        self._read_secret = read_secret
+        self._read_config = ""
 
     @property
     def handler_type(self) -> EnumHandlerType:
@@ -112,6 +119,10 @@ class HandlerLabBuildAttest:
                     evidence=f"sibling {name} has empty vcs_ref",
                 )
             revision_vector[name] = vcs_ref
+
+        login_refusal = self._authenticate(request)
+        if login_refusal is not None:
+            return login_refusal
 
         request.attestation_dir.mkdir(parents=True, exist_ok=True)
         attestation_path = request.attestation_dir / f"{request.tag}.json"
@@ -287,17 +298,62 @@ class HandlerLabBuildAttest:
         url = f"http://{registry}/v2/{repository}/manifests/{tag}"
         return self._read_remote_digest(url, timeout) is not None
 
+    def _authenticate(
+        self, request: ModelLabBuildAttestRequest
+    ) -> ModelLabBuildAttestResult | None:
+        """Log in as the push identity, or refuse. None when anonymous or logged in.
+
+        The secret is read from the dev store by its KEY NAME and travels on stdin only:
+        ``docker login --password-stdin`` and a ``curl -K -`` config. It is in no argv,
+        no evidence string and no attestation.
+        """
+        self._read_config = ""
+        if not request.push_secret_key:
+            return None
+        if not request.push_username or self._read_secret is None:
+            return ModelLabBuildAttestResult(
+                ok=False,
+                evidence=(
+                    f"push secret key {request.push_secret_key} needs a push "
+                    "username and a secret reader"
+                ),
+            )
+        secret = self._read_secret(request.push_secret_key)
+        login = self._run(
+            [
+                "docker",
+                "login",
+                request.push_registry,
+                "-u",
+                request.push_username,
+                "--password-stdin",
+            ],
+            timeout=request.command_timeout_seconds,
+            input=secret,
+        )
+        if login.returncode != 0:
+            return ModelLabBuildAttestResult(
+                ok=False,
+                evidence=(
+                    f"docker login {request.push_registry} as "
+                    f"{request.push_username} failed with exit {login.returncode}"
+                ),
+            )
+        self._read_config = f'user = "{request.push_username}:{secret}"\n'
+        return None
+
     def _read_remote_digest(self, url: str, timeout: int) -> str | None:
         """Return the Docker-Content-Digest or None if the tag is absent."""
-        result = self._run(
-            [
-                "curl",
-                "-sfI",
-                *_MANIFEST_ACCEPT,
-                url,
-            ],
-            timeout=timeout,
-        )
+        if self._read_config:
+            result = self._run(
+                ["curl", "-sfI", "-K", "-", *_MANIFEST_ACCEPT, url],
+                timeout=timeout,
+                input=self._read_config,
+            )
+        else:
+            result = self._run(
+                ["curl", "-sfI", *_MANIFEST_ACCEPT, url], timeout=timeout
+            )
         if result.returncode == _CURL_HTTP_ERROR:
             return None
         if result.returncode != 0:
