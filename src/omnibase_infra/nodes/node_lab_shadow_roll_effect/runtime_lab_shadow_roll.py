@@ -95,10 +95,12 @@ READING_CONTRACT = (
 #: OMN-27641. Where a merge build's push leaves its state for its job's reading, per job.
 PUSH_RECORD_DIR = "merge-build-push"
 
+_STORE_READER = "nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
+
 _SIBLINGS = (
     "models/model_lab_build_attest_request.py",
     "models/model_lab_build_attest_result.py",
-    "nodes/node_setup_local_provision_effect/runtime_host_store_env.py",
+    _STORE_READER,
     "handlers/handler_lab_build_attest.py",
     "models/model_deploy_job_reading_request.py",
     "models/model_deploy_job_reading_result.py",
@@ -661,7 +663,7 @@ class LabShadowRollRuntime:
         if held:
             return held
         reader = sys.modules[
-            "omnibase_infra.nodes.node_setup_local_provision_effect.runtime_host_store_env"
+            "omnibase_infra." + _STORE_READER.removesuffix(".py").replace("/", ".")
         ]
         identity_file = Path(
             self._env.get("DEPLOY_AGENT_HOST_IDENTITY_FILE", "~/.omnibase/.env")
