@@ -44,6 +44,8 @@ capabilities:
     description: "Roll the merged dev build into the shared lab Kubernetes namespace"
   - name: "lab_shadow_roll.enqueue"
     description: "Queue a roll so it never delays the Docker roll that triggered it"
+  - name: "lab_shadow_roll.push_attest"
+    description: "Push a merge build's images under the merge-build prefix and write its one attestation (OMN-27641)"
 handler_routing:
   routing_strategy: "operation_match"
   handlers:
@@ -65,6 +67,15 @@ handler_routing:
         name: "ModelLabShadowRollRequest"
         module: "omnibase_infra.models.model_lab_shadow_roll_request"
         description: "The merge sha, its captured images, the deploy kubeconfig and the registry addresses."
+    - operation: "lab_shadow_roll.push_attest"
+      handler:
+        name: "HandlerLabBuildAttest"
+        module: "omnibase_infra.handlers.handler_lab_build_attest"
+      description: "Push each image with the merge tag, refuse a different digest under an existing tag, write one attestation"
+      input_model:
+        name: "ModelLabBuildAttestRequest"
+        module: "omnibase_infra.models.model_lab_build_attest_request"
+        description: "The merge tag, the images, the build provenance and the registry to push to."
 # The deploy agent's seam (runtime_lab_shadow_roll.py) reads these from the checkout's
 # contract file. Each can be overridden by the unit's environment where the name says so.
 settings:
@@ -77,6 +88,11 @@ settings:
   budget_seconds: 3600
   command_timeout_seconds: 120
   push_timeout_seconds: 900
+  # OMN-27641: the merge build's two companion image builds (infra-migrate, onex-api).
+  migrate_build_timeout_seconds: 600
+  api_build_timeout_seconds: 1200
+  # OMN-27641: the dev store read of the registry push secret.
+  secret_read_timeout_seconds: 30
 error_handling:
   retry_policy:
     max_retries: 0

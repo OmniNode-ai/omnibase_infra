@@ -28,3 +28,11 @@ class ModelDeployJobReadingRequest(BaseModel):
     first_error: str = ""
     completed_at: AwareDatetime | None = None
     published_at: AwareDatetime
+    #: OMN-27641. A runtime merge build's job is read against its push: ``merge_build`` marks
+    #: one, ``push_result`` is the result of its ``merge-build-push`` row (``pending`` while the
+    #: push runs, empty when no row exists), ``push_age_seconds`` how long a pending push has
+    #: run, and ``tag_in_registry`` what a registry manifest HEAD answered (``None``: not read).
+    merge_build: bool = False
+    push_result: str = ""
+    push_age_seconds: float = 0.0
+    tag_in_registry: bool | None = None

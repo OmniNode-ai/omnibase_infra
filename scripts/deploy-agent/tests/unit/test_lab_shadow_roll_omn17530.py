@@ -681,17 +681,17 @@ class TestAgentWiring:
             facts=None,
         )
 
-    def test_the_shadow_roll_is_queued_after_the_terminal_publish(self) -> None:
+    def test_the_settle_publishes_and_queues_no_shadow_roll(self) -> None:
+        # OMN-27641: the push and attestation moved to the build step; the dev tail
+        # no longer submits a roll (the rollers own it).
         order: list[str] = []
-        shadow = SimpleNamespace(
-            submit=lambda correlation_id, sha, capture: order.append(f"shadow:{sha}")
-        )
+        shadow = SimpleNamespace(submit=lambda *a: order.append("shadow"))
 
         self._settle(self._fake_agent(order, shadow))
 
-        assert order == ["publish", f"shadow:{SHA}"]
+        assert order == ["publish"]
 
-    def test_a_raising_build_still_publishes_and_still_queues(self) -> None:
+    def test_a_raising_build_still_publishes(self) -> None:
         order: list[str] = []
         shadow = SimpleNamespace(submit=lambda *a: order.append("shadow"))
         fake = self._fake_agent(order, shadow)
@@ -703,7 +703,7 @@ class TestAgentWiring:
         fake._build_onex_api_image = boom
         self._settle(fake)
 
-        assert order == ["publish", "shadow"]
+        assert order == ["publish"]
 
     def test_the_agent_owns_one_runtime_over_its_own_applier_and_state_dir(
         self,

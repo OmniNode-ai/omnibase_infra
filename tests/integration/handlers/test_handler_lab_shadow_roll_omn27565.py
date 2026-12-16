@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 import yaml
 
+from omnibase_infra.handlers.handler_lab_build_attest import HandlerLabBuildAttest
 from omnibase_infra.handlers.handler_lab_shadow_roll import (
     CHECK_OVERLAY_APPLIED,
     HandlerLabShadowRoll,
@@ -125,10 +126,15 @@ def test_contract_routes_each_operation_to_its_handler_and_models() -> None:
         route["operation"]: route["handler"]
         for route in contract["handler_routing"]["handlers"]
     }
-    assert set(routed) == {"lab_shadow_roll.roll", "lab_shadow_roll.enqueue"}
+    assert set(routed) == {
+        "lab_shadow_roll.roll",
+        "lab_shadow_roll.enqueue",
+        "lab_shadow_roll.push_attest",
+    }
     for operation, cls in (
         ("lab_shadow_roll.roll", HandlerLabShadowRoll),
         ("lab_shadow_roll.enqueue", HandlerLabShadowRollQueue),
+        ("lab_shadow_roll.push_attest", HandlerLabBuildAttest),
     ):
         module = importlib.import_module(routed[operation]["module"])
         assert getattr(module, routed[operation]["name"]) is cls
