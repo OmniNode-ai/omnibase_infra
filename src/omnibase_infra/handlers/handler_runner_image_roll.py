@@ -427,6 +427,12 @@ class HandlerRunnerImageRoll:
         Compose file does not mount the lab host table. No host file carries either."""
         table = ModelRunnerLabHostTablePolicy()
         compose = request.repo_root / "docker" / self._layout(request)[0]
+        return table.pool_env_prefix(compose.read_text())
+
+    def _drift_env(self, request: ModelRunnerImageRollRequest) -> str:
+        """The read-only drift render's prefix: the signing key stays out of its script (a test pins that)."""
+        table = ModelRunnerLabHostTablePolicy()
+        compose = request.repo_root / "docker" / self._layout(request)[0]
         return table.pool_env_prefix(compose.read_text(), signing_key=False)
 
     def _compose(self, request: ModelRunnerImageRollRequest) -> str:
@@ -667,7 +673,7 @@ class HandlerRunnerImageRoll:
         rc, output = await self._remote(
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "
-            f"{self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
+            f"{self._drift_env(request)}{exports} {self._compose(request)} config --format json | "
             f"jq -c --arg n {shlex.quote(_service(name, request.prefix, self._layout(request)[1]))} --argjson keys {keys} {shlex.quote(policy.RENDERED_FILTER)}; "
             f"docker inspect --type container {shlex.quote(container_id)} | "
             f"jq -c --argjson keys {keys} {shlex.quote(policy.RUNNING_FILTER)}",
