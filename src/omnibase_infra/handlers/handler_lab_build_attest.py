@@ -50,6 +50,21 @@ def _parse_local_digests(stdout: str, remote_digest: str) -> bool:
     return any(d.endswith(remote_digest) for d in digests)
 
 
+#: OMN-27641. A Docker daemon on the containerd image store pushes an OCI manifest, and a
+#: registry answers a manifest read only in a media type the request accepts: asking for
+#: the Docker v2 type alone reads a pushed OCI tag as absent. Every type a push can leave.
+_MANIFEST_ACCEPT: tuple[str, ...] = (
+    "-H",
+    "Accept: application/vnd.oci.image.manifest.v1+json",
+    "-H",
+    "Accept: application/vnd.oci.image.index.v1+json",
+    "-H",
+    "Accept: application/vnd.docker.distribution.manifest.v2+json",
+    "-H",
+    "Accept: application/vnd.docker.distribution.manifest.list.v2+json",
+)
+
+
 class HandlerLabBuildAttest:
     """Push images and write one attestation per merge tag. ``handle`` never raises."""
 
@@ -271,8 +286,7 @@ class HandlerLabBuildAttest:
             [
                 "curl",
                 "-sfI",
-                "-H",
-                "Accept: application/vnd.docker.distribution.manifest.v2+json",
+                *_MANIFEST_ACCEPT,
                 url,
             ],
             timeout=timeout,
