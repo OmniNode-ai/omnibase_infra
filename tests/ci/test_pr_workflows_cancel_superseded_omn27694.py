@@ -118,10 +118,19 @@ def test_pr_workflows_cancel_superseded_flags_missing_group() -> None:
 
 
 def test_pr_workflows_cancel_recorded_file() -> None:
-    recorded = FIXTURES / "stale-todo-gate.fc1fda0fa.no-cancel.yml.captured"
+    """The recorded text of a no-cancel workflow is refused; its live file is the fix.
+
+    The fixture is seed-provenance-check.yml as it stood at fc1fda0fa with its
+    cancel-in-progress line removed. The live file of the same name runs on push
+    and merge_group too, so it fails this test until its cancel-in-progress is
+    set by event name.
+    """
+    recorded = FIXTURES / "seed-provenance-check.fc1fda0fa.no-cancel.yml.captured"
     problems = lint_workflow(
-        "stale-todo-gate.yml", recorded.read_text(encoding="utf-8")
+        "seed-provenance-check.yml", recorded.read_text(encoding="utf-8")
     )
     assert problems == [
-        "stale-todo-gate.yml: concurrency block sets no cancel-in-progress"
+        "seed-provenance-check.yml: concurrency block sets no cancel-in-progress"
     ]
+    live = WORKFLOWS / "seed-provenance-check.yml"
+    assert lint_workflow(live.name, live.read_text(encoding="utf-8")) == []
