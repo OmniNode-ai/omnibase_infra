@@ -71,7 +71,7 @@ def _canonical(tmp_path: Path) -> Path:
 
 def _source(lane_store: Any, build_dir: Path, origin: str | None) -> Any:
     environ = {lane_store.OVERLAY_SOURCE_NAME: origin} if origin else {}
-    return lane_store.overlay_source(executor_mod, environ, build_dir)
+    return lane_store.overlay_source(executor_mod, environ, str(build_dir))
 
 
 def test_a_build_dir_with_no_sibling_clone_provisions_it_and_archives(

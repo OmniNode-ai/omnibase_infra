@@ -431,7 +431,7 @@ class OverlaySource:
 
 
 def overlay_source(
-    execution: ModuleType, environ: Mapping[str, str], repo_dir: str | Path
+    execution: ModuleType, environ: Mapping[str, str], repo_dir: str
 ) -> OverlaySource:
     """The canonical clone the lab overlay is archived from, as the settings store declares it.
 
