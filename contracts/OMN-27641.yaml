@@ -92,3 +92,21 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_lab_merge_build_push_omn27641.py -q --no-cov -n 0 -k "companion or builds_the_api"
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-merge-build-push-row
+    description: >-
+      AC1 for a merge build that cannot be seen to push: every outcome of the build step's push is one ledger STATUS row with src=merge-build-push, result=pushed with the tag and digests, result=failed with step=tag|provenance|migrate-build|overlay-archive|api-build|attest|settings and the first 200 characters of the error, or result=skipped with a reason, driven through the real overlay applier's command shapes with a scripted runner. At the merge base the runtime takes no row sink and publishes nothing.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_merge_build_push_row_omn27641.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-job-reading-no-tag
+    description: >-
+      AC1 for the job reading of a merge build: a job that exits success with no result=pushed row reads NOT_WORKING reason=no-tag-pushed and builds its alarm row, a pushed tag the registry manifest HEAD does not find reads the same, and only a pushed row with a registry hit reads WORKING. At the merge base the request has no merge build fields and the job exit alone reads WORKING.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_deploy_job_reading_merge_build_omn27641.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra

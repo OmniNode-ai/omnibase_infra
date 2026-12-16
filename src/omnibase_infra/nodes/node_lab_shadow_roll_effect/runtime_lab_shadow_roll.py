@@ -40,6 +40,8 @@ import json
 import logging
 import os
 import sys
+import time
+import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -52,6 +54,8 @@ import yaml
 if TYPE_CHECKING:
     import subprocess
     from collections.abc import Sequence
+
+    from pydantic import BaseModel
 
     from omnibase_infra.handlers.handler_lab_build_attest import HandlerLabBuildAttest
     from omnibase_infra.models.model_lab_build_attest_request import (
@@ -85,11 +89,19 @@ API_REVISION_LABEL = "org.opencontainers.image.revision"
 API_SOURCE_LABEL = "ai.omninode.image.source-repo"
 
 NODE_CONTRACT = "src/omnibase_infra/nodes/node_lab_shadow_roll_effect/contract.yaml"
+READING_CONTRACT = (
+    "src/omnibase_infra/nodes/node_deploy_job_reading_effect/contract.yaml"
+)
+#: OMN-27641. Where a merge build's push leaves its state for its job's reading, per job.
+PUSH_RECORD_DIR = "merge-build-push"
 
 _SIBLINGS = (
     "models/model_lab_build_attest_request.py",
     "models/model_lab_build_attest_result.py",
     "handlers/handler_lab_build_attest.py",
+    "models/model_deploy_job_reading_request.py",
+    "models/model_deploy_job_reading_result.py",
+    "handlers/handler_deploy_job_reading.py",
     "models/model_onex_api_image_build_request.py",
     "models/model_onex_api_image_build_result.py",
     "handlers/handler_onex_api_image_build.py",
@@ -114,6 +126,22 @@ def load_siblings() -> None:
             raise RuntimeError(msg)
         module = sys.modules[name] = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+
+
+def merge_build_skip_reason(env: Mapping[str, str], lane: str, sha: str) -> str:
+    """Why a merge build pushes nothing, or ``""`` when it pushes (OMN-27641)."""
+    sources = dict(
+        item.strip().split("=", 1)
+        for item in (env.get("DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES") or "").split(",")
+        if "=" in item
+    )
+    if not sources.get(lane, "").strip():
+        return "no-source-image"
+    if env.get("DEPLOY_AGENT_LAB_OVERLAY", "on").lower() == "off":
+        return "overlay-off"
+    if len(sha) != 40:
+        return "sha-not-40-chars"
+    return ""
 
 
 def merge_build_source(
@@ -162,6 +190,7 @@ class LabShadowRollRuntime:
         repo_root: Path,
         env: Mapping[str, str] | None = None,
         queue: ProtocolLabShadowRollSink | None = None,
+        row_sink: Callable[[str], str] | None = None,
     ) -> None:
         self._applier_factory = applier_factory
         self._state_dir = Path(state_dir)
@@ -177,6 +206,10 @@ class LabShadowRollRuntime:
 
             queue = HandlerLabShadowRollQueue(self.run_one)
         self._queue = queue
+        self._reading_settings = yaml.safe_load(
+            (Path(repo_root) / READING_CONTRACT).read_text(encoding="utf-8")
+        )["settings"]
+        self._row_sink = row_sink or self._append_row
         # OMN-27641. The merge-build push has a thread of its own: it is not a roll, and
         # a push that waits behind a roll that takes most of an hour is the staleness
         # this exists to end.
@@ -249,6 +282,98 @@ class LabShadowRollRuntime:
                 sha,
             )
 
+    def _append_row(self, row: str) -> str:
+        """The default row sink: the ledger append the job reading uses; ``""`` or why not."""
+        load_siblings()
+        from omnibase_infra.handlers.handler_deploy_job_reading import (
+            append_ledger_row,
+        )
+
+        request_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"onex:merge-build-push:{row}"))
+        return append_ledger_row(self._reading_settings, self._env, row, request_id)
+
+    def _publish_push(
+        self,
+        job: str,
+        sha: str,
+        result: str,
+        *,
+        tag: str = "",
+        digests: Mapping[str, str] | None = None,
+        step: str = "",
+        error: str = "",
+        reason: str = "",
+        track: bool = True,
+    ) -> None:
+        """Publish the merge build's one ``merge-build-push`` row and leave its state. Never raises.
+
+        OMN-27641. Every outcome of a runtime merge build's push, the pushed, the failed (with
+        the step that failed) and the skipped (with why), is a ledger row: the push used to
+        swallow each failure into the agent's journal, which a lane cannot read.
+        """
+        try:
+            load_siblings()
+            from omnibase_infra.handlers.handler_deploy_job_reading import (
+                merge_build_push_row,
+            )
+
+            row = merge_build_push_row(
+                self._reading_settings,
+                moment=datetime.now(UTC),
+                job=job,
+                sha=sha,
+                result=result,
+                tag=tag,
+                digests=digests,
+                step=step,
+                error=error,
+                reason=reason,
+            )
+            if track:
+                self._write_push_state(job, result, tag)
+            problem = self._row_sink(row)
+            if problem:
+                logger.error(
+                    "merge-build push row for %s not appended: %s "
+                    "friction_type=lab_build_attest_failed",
+                    job,
+                    problem,
+                )
+        except Exception:
+            logger.exception(
+                "merge-build push row for %s could not be built "
+                "friction_type=lab_build_attest_failed",
+                job,
+            )
+
+    def _write_push_state(
+        self,
+        job: str,
+        result: str,
+        tag: str,
+        *,
+        registry: str = "",
+        repository: str = "",
+    ) -> None:
+        """The job's push state, which its reading reads (``pending`` until a final result).
+
+        It also names the registry and repository the tag was pushed to, so the reading can
+        ask that registry for the tag without holding the host's settings.
+        """
+        if not job:
+            return
+        directory = self._state_dir / PUSH_RECORD_DIR
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{job}.json"
+        record: dict[str, object] = {"started_at": time.time()}
+        if path.exists():
+            record = json.loads(path.read_text(encoding="utf-8"))
+        record["result"] = result
+        record["tag"] = tag or record.get("tag", "")
+        record["registry"] = registry or record.get("registry", "")
+        record["repository"] = repository or record.get("repository", "")
+        path.write_text(json.dumps(record), encoding="utf-8")
+
     def build_pushed(self, agent: object, cmd: object) -> None:
         """The agent's one call after the build step: push and attest this build.
 
@@ -256,29 +381,45 @@ class LabShadowRollRuntime:
         ``scripts/deploy-agent``, which this package cannot import, so the few members
         read here are fetched by name. A lab lane's build only (``merge_build_source``
         names the image that lane built), and never for a pinned-image restore, which
-        builds nothing. Never raises.
+        builds nothing; each of those is a ``skipped`` row naming why. Never raises.
         """
+        job = str(getattr(cmd, "correlation_id", ""))
+        sha = ""
         try:
+            sha = str(attrgetter("_current_git_sha")(agent))
             if attrgetter("pinned_images")(cmd):
+                self._publish_push(
+                    job, sha, "skipped", reason="pinned-restore", track=False
+                )
                 return
-            pushed = merge_build_source(
-                self._env,
-                str(attrgetter("runtime_lane")(cmd)),
-                str(attrgetter("_current_git_sha")(agent)),
-            )
+            lane = str(attrgetter("runtime_lane")(cmd))
+            pushed = merge_build_source(self._env, lane, sha)
             if pushed is None:
+                self._publish_push(
+                    job,
+                    sha,
+                    "skipped",
+                    reason=merge_build_skip_reason(self._env, lane, sha),
+                    track=merge_build_skip_reason(self._env, lane, sha)
+                    != "no-source-image",
+                )
                 return
             sha, source = pushed
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
             self.push_attest(
-                sha, stamp, attrgetter("_lab_overlay_applier")(agent)(), source=source
+                sha,
+                stamp,
+                attrgetter("_lab_overlay_applier")(agent)(),
+                source=source,
+                job=job,
             )
-        except Exception:
+        except Exception as exc:
             logger.exception(
                 "the merge-build push for %s could not start "
                 "friction_type=lab_build_attest_failed",
-                getattr(cmd, "correlation_id", None),
+                job,
             )
+            self._publish_push(job, sha, "failed", step="start", error=str(exc))
 
     def push_attest(
         self,
@@ -287,6 +428,7 @@ class LabShadowRollRuntime:
         applier: ProtocolLabShadowRollApplier | None = None,
         *,
         source: str = "omnibase-infra-omninode-runtime:latest",
+        job: str = "",
     ) -> None:
         """Push this merge build's runtime image and attest it, from the build step.
 
@@ -294,11 +436,28 @@ class LabShadowRollRuntime:
         independent of the lane's health verdict. The two quick reads (the unique tag and
         the image's ``build-provenance.json``) run here, on the caller's thread, because
         the next job overwrites ``:latest``; the push runs on its own thread. Never raises.
+        Every outcome is one ``merge-build-push`` row: ``failed`` names the step that failed.
         """
         if not self.enabled():
             logger.info("lab merge-build push disabled; no attestation for %s", sha)
+            self._publish_push(
+                job, sha, "skipped", reason="shadow-roll-off", track=False
+            )
             return
+        tag = f"{stamp}-{sha[:8]}"
+        step = "tag"
         try:
+            registry = str(
+                self._env.get("DEPLOY_AGENT_LAB_REGISTRY_PUSH")
+                or self._settings["push_registry"]
+            )
+            self._write_push_state(
+                job,
+                "pending",
+                tag,
+                registry=registry,
+                repository=f"{self._text('DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX')}/omninode-runtime",
+            )
             applier = applier or self._applier_factory()
             load_siblings()
 
@@ -307,12 +466,19 @@ class LabShadowRollRuntime:
             ) -> subprocess.CompletedProcess[str]:
                 return applier._run(argv, check=False, **kwargs)
 
+            prefix = self._text("DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX")
+            if not prefix:
+                step = "settings"
+                raise RuntimeError(
+                    "DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX is not set; "
+                    "the registry namespace lives in the host's environment"
+                )
             short = int(self._settings["command_timeout_seconds"])
-            tag = f"{stamp}-{sha[:8]}"
             local = f"omnibase-infra-omninode-runtime:{tag}"
             tagged = run_command(["docker", "tag", source, local], timeout=short)
             if tagged.returncode != 0:
                 raise RuntimeError(f"docker tag {source} failed: {tagged.stderr}")
+            step = "provenance"
             read = run_command(
                 [
                     "docker",
@@ -330,6 +496,7 @@ class LabShadowRollRuntime:
             provenance = json.loads(read.stdout)
             # The merged tree is only at this sha now, so the migrate bundle is built on
             # this thread; a failed build raises and nothing is pushed.
+            step = "migrate-build"
             migrate = f"omnibase-infra-migrate:{tag}"
             applier.build_and_import(
                 tree=applier.repo_dir,
@@ -338,12 +505,7 @@ class LabShadowRollRuntime:
                 target=migrate,
                 timeout=int(self._settings["migrate_build_timeout_seconds"]),
             )
-            prefix = self._text("DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX")
-            if not prefix:
-                raise RuntimeError(
-                    "DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX is not set; "
-                    "the registry namespace lives in the host's environment"
-                )
+            step = "attest"
             from omnibase_infra.models.model_lab_build_attest_request import (
                 ModelLabBuildAttestRequest,
             )
@@ -370,6 +532,7 @@ class LabShadowRollRuntime:
 
             def build_api_then_push() -> None:
                 """Build onex-api FROM the runtime just built, then push all three or none."""
+                api_step = "overlay-archive"
                 try:
                     from omnibase_infra.handlers.handler_onex_api_image_build import (
                         build_onex_api_image,
@@ -385,6 +548,7 @@ class LabShadowRollRuntime:
                         / f"merge-build-{request.tag}"
                     )
                     revision = applier.archive_overlay(tree)
+                    api_step = "api-build"
                     built = build_onex_api_image(
                         applier._run,
                         ModelOnexApiImageBuildRequest(
@@ -413,7 +577,16 @@ class LabShadowRollRuntime:
                             request.tag,
                             built.reason,
                         )
+                        self._publish_push(
+                            job,
+                            sha,
+                            "failed",
+                            tag=request.tag,
+                            step="api-build",
+                            error=built.reason,
+                        )
                         return
+                    api_step = "attest"
                     self._attest_one(
                         handler,
                         request.model_copy(
@@ -421,34 +594,62 @@ class LabShadowRollRuntime:
                                 "images": {**request.images, "onex-api": built.image}
                             }
                         ),
+                        job=job,
+                        sha=sha,
                     )
-                except Exception:
+                except Exception as exc:
                     logger.exception(
                         "merge-build onex-api image for %s raised, nothing pushed "
                         "friction_type=lab_build_attest_failed",
                         request.tag,
                     )
+                    self._publish_push(
+                        job,
+                        sha,
+                        "failed",
+                        tag=request.tag,
+                        step=api_step,
+                        error=str(exc),
+                    )
 
             self._attest_pool.submit(build_api_then_push)
-        except Exception:
+        except Exception as exc:
             logger.exception(
                 "could not queue the merge-build push for %s "
                 "friction_type=lab_build_attest_failed",
                 sha,
             )
+            self._publish_push(job, sha, "failed", tag=tag, step=step, error=str(exc))
 
-    @staticmethod
     def _attest_one(
-        handler: HandlerLabBuildAttest, request: ModelLabBuildAttestRequest
+        self,
+        handler: HandlerLabBuildAttest,
+        request: ModelLabBuildAttestRequest,
+        *,
+        job: str,
+        sha: str,
     ) -> None:
         result = handler.handle(request)
         if result.ok:
             logger.info("lab build attest %s: %s", request.tag, result.evidence)
+            digests: dict[str, str] = {}
+            if result.attestation_path is not None:
+                recorded = json.loads(result.attestation_path.read_text("utf-8"))
+                digests = {str(k): str(v) for k, v in recorded["digests"].items()}
+            self._publish_push(job, sha, "pushed", tag=request.tag, digests=digests)
         else:
             logger.error(
                 "lab build attest %s refused: %s friction_type=lab_build_attest_failed",
                 request.tag,
                 result.evidence,
+            )
+            self._publish_push(
+                job,
+                sha,
+                "failed",
+                tag=request.tag,
+                step="attest",
+                error=result.evidence,
             )
 
     def run_one(self, request: ModelLabShadowRollRequest) -> None:
