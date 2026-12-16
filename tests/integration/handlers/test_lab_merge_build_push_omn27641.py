@@ -33,6 +33,7 @@ _PREFIX = "merge-builds"
 _INTEGRATION_IMAGE = "integration-runtime:latest"
 _SOURCES = f"pinned=pinned-runtime:latest,integration={_INTEGRATION_IMAGE}"
 _DIGEST = "sha256:" + "c" * 64
+_OCI_MANIFEST = "Accept: application/vnd.oci.image.manifest.v1+json"
 _PROVENANCE = {
     "build_time": "2026-12-15T21:00:00Z",
     "infra_vcs_ref": _SHA,
@@ -51,7 +52,7 @@ class _SyncPool:
 
 
 class _Registry:
-    """Docker and the registry, scripted: empty until a push, then the pushed digest."""
+    """Docker and an OCI registry, scripted: empty until a push, then the pushed digest."""
 
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
@@ -68,7 +69,9 @@ class _Registry:
         elif args[:2] == ["docker", "run"]:
             out = json.dumps(_PROVENANCE)
         elif args[0] == "curl":
-            if not self.pushed:
+            # The lab registry holds OCI manifests (a containerd image store pushes
+            # them) and answers a read that does not accept that type with a 404.
+            if not self.pushed or _OCI_MANIFEST not in args:
                 return subprocess.CompletedProcess(args, 22, "", "404")
             out = f"HTTP/1.1 200 OK\r\nDocker-Content-Digest: {_DIGEST}\r\n"
         return subprocess.CompletedProcess(args, 0, out, "")
