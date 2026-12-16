@@ -1,0 +1,29 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27551
+title: "Cloud dev runs the metering summary refresh, so new customers' usage tiles fill in"
+summary: >-
+  The runner host installer gains an --install-crons mode that installs the primary host's crons, the runner-host-config-drift cron among them, without a registration token or a fleet recreate. It delivers none of the ticket's metering criteria.
+delivers: []
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements: []
+evidence_requirements:
+  - kind: tests
+    description: >-
+      The install-crons tests pass.
+    command: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27551-install-crons
+    description: >-
+      The install-crons mode writes the config drift cron beside the existing entries, in a dry run writes nothing, makes no ssh, rsync, docker, gh or sudo call,.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
