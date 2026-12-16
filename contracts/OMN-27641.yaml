@@ -110,3 +110,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_deploy_job_reading_merge_build_omn27641.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-job-reading-integration
+    description: >-
+      AC1 for the job reading end to end with the node contract read from disk: a pushed row the registry finds reads WORKING, and a job that exited success with no pushed row reads NOT_WORKING reason=no-tag-pushed and builds its alarm row. At the merge base the file does not exist.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_deploy_job_reading_merge_build_omn27641.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra

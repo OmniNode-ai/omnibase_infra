@@ -35,7 +35,7 @@ from datetime import UTC, datetime, timedelta
 from operator import attrgetter
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import UUID
 
 import yaml
@@ -218,7 +218,7 @@ def read_merge_build(
         waiter.wait(float(str(settings["merge_build_push_poll_seconds"])))
     result = str(state.get("result", ""))
     tag = str(state.get("tag", ""))
-    update: dict[str, Any] = {
+    update: dict[str, object] = {
         "merge_build": True,
         "push_result": result,
         "push_age_seconds": max(

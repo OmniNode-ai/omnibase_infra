@@ -269,6 +269,29 @@ def merge_build_push_row(
     return " | ".join(cells)
 
 
+def _no_tag_pushed(
+    settings: Mapping[str, JsonValue], request: ModelDeployJobReadingRequest
+) -> bool | None:
+    """Whether a successful runtime merge build pushed no tag: ``None`` while its push still runs.
+
+    OMN-27641. The job exit alone never reads WORKING for a merge build: it needs a
+    ``result=pushed`` row and a registry manifest HEAD that finds the tag. A push still
+    running inside its budget, and a pushed row not yet checked against the registry,
+    read as ``None`` (no row yet); every other state is no tag pushed.
+    """
+    if not request.merge_build or request.job_outcome != "success":
+        return False
+    if request.push_result == "pushed":
+        if request.tag_in_registry is None:
+            return None
+        return not request.tag_in_registry
+    if request.push_result == "pending":
+        budget = settings["merge_build_push_budget_seconds"]
+        if isinstance(budget, int) and request.push_age_seconds < budget:
+            return None
+    return True
+
+
 class HandlerDeployJobReading:
     """Build a terminal deploy job's reading row and append it to the ledger."""
 
@@ -293,7 +316,7 @@ class HandlerDeployJobReading:
         if request.job_outcome not in ("success", "failed"):
             return None
         failed = request.job_outcome == "failed"
-        no_tag = self._no_tag_pushed(request)
+        no_tag = _no_tag_pushed(self._settings, request)
         if no_tag is None:
             return None
         step = _failing_step(self._settings, request) if failed else ""
@@ -331,32 +354,12 @@ class HandlerDeployJobReading:
         ]
         return f"{_stamp(request.published_at)} | STATUS | " + " | ".join(cells)
 
-    def _no_tag_pushed(self, request: ModelDeployJobReadingRequest) -> bool | None:
-        """Whether a successful runtime merge build pushed no tag: ``None`` while its push still runs.
-
-        OMN-27641. The job exit alone never reads WORKING for a merge build: it needs a
-        ``result=pushed`` row and a registry manifest HEAD that finds the tag. A push still
-        running inside its budget, and a pushed row not yet checked against the registry,
-        read as ``None`` (no row yet); every other state is no tag pushed.
-        """
-        if not request.merge_build or request.job_outcome != "success":
-            return False
-        if request.push_result == "pushed":
-            if request.tag_in_registry is None:
-                return None
-            return not request.tag_in_registry
-        if request.push_result == "pending":
-            budget = self._settings["merge_build_push_budget_seconds"]
-            if isinstance(budget, int) and request.push_age_seconds < budget:
-                return None
-        return True
-
     def build_alarm_row(self, request: ModelDeployJobReadingRequest) -> str | None:
         """The alarm row of a failed job on a covered lane, ``None`` for any other job."""
         if request.runtime_lane in _names(self._settings, "excluded_lanes"):
             return None
         if request.job_outcome != "failed":
-            if self._no_tag_pushed(request) is True:
+            if _no_tag_pushed(self._settings, request) is True:
                 cells = _alarm_head(
                     self._settings, "merge-build-no-tag-pushed", request.published_at
                 )

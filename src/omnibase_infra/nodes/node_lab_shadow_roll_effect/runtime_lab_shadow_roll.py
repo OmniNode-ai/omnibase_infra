@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     import subprocess
     from collections.abc import Sequence
 
-    from pydantic import BaseModel
+    from pydantic import BaseModel, JsonValue
 
     from omnibase_infra.handlers.handler_lab_build_attest import HandlerLabBuildAttest
     from omnibase_infra.models.model_lab_build_attest_request import (
@@ -179,6 +179,52 @@ def merge_build_source(
     return sha, source
 
 
+def _env_text(env: Mapping[str, str], name: str) -> str:
+    return (env.get(name) or "").strip()
+
+
+def _append_row(
+    reading_settings: Mapping[str, JsonValue], env: Mapping[str, str], row: str
+) -> str:
+    """The default row sink: the ledger append the job reading uses; ``""`` or why not."""
+    load_siblings()
+    from omnibase_infra.handlers.handler_deploy_job_reading import (
+        append_ledger_row,
+    )
+
+    request_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"onex:merge-build-push:{row}"))
+    return append_ledger_row(reading_settings, env, row, request_id)
+
+
+def _write_push_state(
+    state_dir: Path,
+    job: str,
+    result: str,
+    tag: str,
+    *,
+    registry: str = "",
+    repository: str = "",
+) -> None:
+    """The job's push state, which its reading reads (``pending`` until a final result).
+
+    It also names the registry and repository the tag was pushed to, so the reading can
+    ask that registry for the tag without holding the host's settings.
+    """
+    if not job:
+        return
+    directory = state_dir / PUSH_RECORD_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{job}.json"
+    record: dict[str, object] = {"started_at": time.time()}
+    if path.exists():
+        record = json.loads(path.read_text(encoding="utf-8"))
+    record["result"] = result
+    record["tag"] = tag or record.get("tag", "")
+    record["registry"] = registry or record.get("registry", "")
+    record["repository"] = repository or record.get("repository", "")
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+
 class LabShadowRollRuntime:
     """One agent's shadow roll: its queue, its settings, its record writes."""
 
@@ -209,16 +255,15 @@ class LabShadowRollRuntime:
         self._reading_settings = yaml.safe_load(
             (Path(repo_root) / READING_CONTRACT).read_text(encoding="utf-8")
         )["settings"]
-        self._row_sink = row_sink or self._append_row
+        self._row_sink = row_sink or (
+            lambda row: _append_row(self._reading_settings, self._env, row)
+        )
         # OMN-27641. The merge-build push has a thread of its own: it is not a roll, and
         # a push that waits behind a roll that takes most of an hour is the staleness
         # this exists to end.
         self._attest_pool = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="deploy-agent-attest"
         )
-
-    def _text(self, name: str) -> str:
-        return (self._env.get(name) or "").strip()
 
     def enabled(self) -> bool:
         return self._env.get("DEPLOY_AGENT_LAB_SHADOW_ROLL", "on").lower() != "off"
@@ -240,11 +285,13 @@ class LabShadowRollRuntime:
             infra_migrate_image=capture.infra_migrate_image,
             capture_error=capture.pin_error,
             kubeconfig=Path(kubeconfig) if kubeconfig else None,
-            namespace=self._text("DEPLOY_AGENT_LAB_SHADOW_NAMESPACE"),
-            apply_script=self._text("DEPLOY_AGENT_LAB_SHADOW_APPLY_SCRIPT"),
-            api_repository=self._text("DEPLOY_AGENT_LAB_SHADOW_API_REPOSITORY"),
-            cloud_migrate_repository=self._text(
-                "DEPLOY_AGENT_LAB_SHADOW_CLOUD_MIGRATE_REPOSITORY"
+            namespace=_env_text(self._env, "DEPLOY_AGENT_LAB_SHADOW_NAMESPACE"),
+            apply_script=_env_text(self._env, "DEPLOY_AGENT_LAB_SHADOW_APPLY_SCRIPT"),
+            api_repository=_env_text(
+                self._env, "DEPLOY_AGENT_LAB_SHADOW_API_REPOSITORY"
+            ),
+            cloud_migrate_repository=_env_text(
+                self._env, "DEPLOY_AGENT_LAB_SHADOW_CLOUD_MIGRATE_REPOSITORY"
             ),
             push_registry=self._env.get("DEPLOY_AGENT_LAB_REGISTRY_PUSH")
             or self._settings["push_registry"],
@@ -281,16 +328,6 @@ class LabShadowRollRuntime:
                 "friction_type=lab_shadow_roll_failed",
                 sha,
             )
-
-    def _append_row(self, row: str) -> str:
-        """The default row sink: the ledger append the job reading uses; ``""`` or why not."""
-        load_siblings()
-        from omnibase_infra.handlers.handler_deploy_job_reading import (
-            append_ledger_row,
-        )
-
-        request_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"onex:merge-build-push:{row}"))
-        return append_ledger_row(self._reading_settings, self._env, row, request_id)
 
     def _publish_push(
         self,
@@ -330,7 +367,7 @@ class LabShadowRollRuntime:
                 reason=reason,
             )
             if track:
-                self._write_push_state(job, result, tag)
+                _write_push_state(self._state_dir, job, result, tag)
             problem = self._row_sink(row)
             if problem:
                 logger.error(
@@ -345,34 +382,6 @@ class LabShadowRollRuntime:
                 "friction_type=lab_build_attest_failed",
                 job,
             )
-
-    def _write_push_state(
-        self,
-        job: str,
-        result: str,
-        tag: str,
-        *,
-        registry: str = "",
-        repository: str = "",
-    ) -> None:
-        """The job's push state, which its reading reads (``pending`` until a final result).
-
-        It also names the registry and repository the tag was pushed to, so the reading can
-        ask that registry for the tag without holding the host's settings.
-        """
-        if not job:
-            return
-        directory = self._state_dir / PUSH_RECORD_DIR
-        directory.mkdir(parents=True, exist_ok=True)
-        path = directory / f"{job}.json"
-        record: dict[str, object] = {"started_at": time.time()}
-        if path.exists():
-            record = json.loads(path.read_text(encoding="utf-8"))
-        record["result"] = result
-        record["tag"] = tag or record.get("tag", "")
-        record["registry"] = registry or record.get("registry", "")
-        record["repository"] = repository or record.get("repository", "")
-        path.write_text(json.dumps(record), encoding="utf-8")
 
     def build_pushed(self, agent: object, cmd: object) -> None:
         """The agent's one call after the build step: push and attest this build.
@@ -451,12 +460,13 @@ class LabShadowRollRuntime:
                 self._env.get("DEPLOY_AGENT_LAB_REGISTRY_PUSH")
                 or self._settings["push_registry"]
             )
-            self._write_push_state(
+            _write_push_state(
+                self._state_dir,
                 job,
                 "pending",
                 tag,
                 registry=registry,
-                repository=f"{self._text('DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX')}/omninode-runtime",
+                repository=f"{_env_text(self._env, 'DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX')}/omninode-runtime",
             )
             applier = applier or self._applier_factory()
             load_siblings()
@@ -466,7 +476,7 @@ class LabShadowRollRuntime:
             ) -> subprocess.CompletedProcess[str]:
                 return applier._run(argv, check=False, **kwargs)
 
-            prefix = self._text("DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX")
+            prefix = _env_text(self._env, "DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX")
             if not prefix:
                 step = "settings"
                 raise RuntimeError(
