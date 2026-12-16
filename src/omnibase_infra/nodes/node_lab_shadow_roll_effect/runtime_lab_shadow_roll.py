@@ -72,12 +72,27 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: OMN-27641. The recipes of the two companion images a merge build pushes beside the
+#: runtime, the same ones ``deploy_agent.lab_overlay`` builds them from (that module cannot
+#: be imported here): infra-migrate from the merged tree, onex-api FROM the runtime image
+#: just built.
+MIGRATE_DOCKERFILE = "docker/Dockerfile.migrate"
+MIGRATE_CONTEXT = "."
+API_DOCKERFILE = "docker/onex-api/Dockerfile"
+API_CONTEXT = "docker/onex-api"
+API_RUNTIME_IMAGE_BUILD_ARG = "RUNTIME_IMAGE"
+API_REVISION_LABEL = "org.opencontainers.image.revision"
+API_SOURCE_LABEL = "ai.omninode.image.source-repo"
+
 NODE_CONTRACT = "src/omnibase_infra/nodes/node_lab_shadow_roll_effect/contract.yaml"
 
 _SIBLINGS = (
     "models/model_lab_build_attest_request.py",
     "models/model_lab_build_attest_result.py",
     "handlers/handler_lab_build_attest.py",
+    "models/model_onex_api_image_build_request.py",
+    "models/model_onex_api_image_build_result.py",
+    "handlers/handler_onex_api_image_build.py",
     "models/model_lab_shadow_roll_check.py",
     "models/model_lab_shadow_roll_request.py",
     "models/model_lab_shadow_roll_result.py",
@@ -313,6 +328,16 @@ class LabShadowRollRuntime:
             if read.returncode != 0:
                 raise RuntimeError(f"build-provenance.json unreadable: {read.stderr}")
             provenance = json.loads(read.stdout)
+            # The merged tree is only at this sha now, so the migrate bundle is built on
+            # this thread; a failed build raises and nothing is pushed.
+            migrate = f"omnibase-infra-migrate:{tag}"
+            applier.build_and_import(
+                tree=applier.repo_dir,
+                dockerfile=MIGRATE_DOCKERFILE,
+                context=MIGRATE_CONTEXT,
+                target=migrate,
+                timeout=int(self._settings["migrate_build_timeout_seconds"]),
+            )
             prefix = self._text("DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX")
             if not prefix:
                 raise RuntimeError(
@@ -325,7 +350,7 @@ class LabShadowRollRuntime:
 
             request = ModelLabBuildAttestRequest(
                 tag=tag,
-                images={"omninode-runtime": local},
+                images={"omninode-runtime": local, "infra-migrate": migrate},
                 provenance=provenance,
                 push_registry=self._env.get("DEPLOY_AGENT_LAB_REGISTRY_PUSH")
                 or self._settings["push_registry"],
@@ -342,7 +367,69 @@ class LabShadowRollRuntime:
             )
 
             handler = HandlerLabBuildAttest(run=run_command)
-            self._attest_pool.submit(self._attest_one, handler, request)
+
+            def build_api_then_push() -> None:
+                """Build onex-api FROM the runtime just built, then push all three or none."""
+                try:
+                    from omnibase_infra.handlers.handler_onex_api_image_build import (
+                        build_onex_api_image,
+                    )
+                    from omnibase_infra.models.model_onex_api_image_build_request import (
+                        ModelOnexApiImageBuildRequest,
+                    )
+
+                    tree = (
+                        self._state_dir
+                        / "lab-overlay"
+                        / "work"
+                        / f"merge-build-{request.tag}"
+                    )
+                    revision = applier.archive_overlay(tree)
+                    built = build_onex_api_image(
+                        applier._run,
+                        ModelOnexApiImageBuildRequest(
+                            sha=sha,
+                            stamp=stamp,
+                            capture_sha=sha,
+                            runtime_image=local,
+                            source_tree=tree,
+                            source_revision=revision,
+                            image_repository="omnibase-infra-onex-api",
+                            dockerfile=API_DOCKERFILE,
+                            context=API_CONTEXT,
+                            runtime_image_build_arg=API_RUNTIME_IMAGE_BUILD_ARG,
+                            revision_label=API_REVISION_LABEL,
+                            source_label=API_SOURCE_LABEL,
+                            source_repo=tree.name,
+                            timeout_seconds=int(
+                                self._settings["api_build_timeout_seconds"]
+                            ),
+                        ),
+                    )
+                    if not built.built:
+                        logger.error(
+                            "merge-build onex-api image for %s not built, nothing pushed: %s "
+                            "friction_type=lab_build_attest_failed",
+                            request.tag,
+                            built.reason,
+                        )
+                        return
+                    self._attest_one(
+                        handler,
+                        request.model_copy(
+                            update={
+                                "images": {**request.images, "onex-api": built.image}
+                            }
+                        ),
+                    )
+                except Exception:
+                    logger.exception(
+                        "merge-build onex-api image for %s raised, nothing pushed "
+                        "friction_type=lab_build_attest_failed",
+                        request.tag,
+                    )
+
+            self._attest_pool.submit(build_api_then_push)
         except Exception:
             logger.exception(
                 "could not queue the merge-build push for %s "

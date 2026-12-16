@@ -83,3 +83,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_lab_build_attest_omn27641.py -q --no-cov -n 0 -k oci
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-companion-images
+    description: >-
+      AC1 for the three images the lab roll takes: the build step builds infra-migrate from the merged tree and onex-api FROM the runtime just built, and pushes runtime, infra-migrate and onex-api under the merge tag with one attestation holding all three digests; a failed build of either companion pushes nothing and writes no attestation. cloud-migrate stays carried forward. The registry is scripted here; the real push is read on the lab after the merge. At the merge base the request holds the runtime image alone.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_lab_merge_build_push_omn27641.py -q --no-cov -n 0 -k "companion or builds_the_api"
+        cwd: ${OMNI_HOME}/omnibase_infra
