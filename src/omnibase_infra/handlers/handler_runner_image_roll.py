@@ -424,10 +424,12 @@ class HandlerRunnerImageRoll:
 
     def _compose_env(self, request: ModelRunnerImageRollRequest) -> str:
         """OMN-24239: the store read and table export the pool's compose commands start with; empty for a pool whose
-        Compose file does not mount the lab host table. No host file carries either."""
+        Compose file does not mount the lab host table. No host file carries either. OMN-27697: the signing key is
+        read too, because every pool Compose file requires it; the host's reader exports the value inside the remote
+        shell, so the commands and logs carry the setting name only, never the value."""
         table = ModelRunnerLabHostTablePolicy()
         compose = request.repo_root / "docker" / self._layout(request)[0]
-        return table.pool_env_prefix(compose.read_text(), signing_key=False)
+        return table.pool_env_prefix(compose.read_text())
 
     def _compose(self, request: ModelRunnerImageRollRequest) -> str:
         compose_file, _ = self._layout(request)
