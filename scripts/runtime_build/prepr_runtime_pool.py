@@ -86,6 +86,7 @@ import hashlib
 import importlib.util
 import ipaddress
 import json
+import logging
 import os
 import re
 import shlex
@@ -1320,6 +1321,12 @@ def render_readback(
         f"{'pre-PR slot' if host.kind == 'prepr-slot' else 'isolated'} project {host.compose_project}, "
         f"{started} to {finished}",
     ]
+    # the first line carries the cause: the ledger RELEASE row quotes only it (OMN-18893)
+    if failed := [n for n, ok in rb.checks.items() if not ok]:
+        said = rb.changed_path["evidence"] if rb.changed_path else ""
+        lines[0] += "; failed: " + ", ".join(
+            f"{n} ({said})" if n == "changed_path_live" and said else n for n in failed
+        )
     if rb.group is not None:
         lines.append(
             f"  group: {len(rb.group.members)} member(s) squashed in queue order onto base "
@@ -1462,16 +1469,17 @@ def declared_changed_path(outputs: Mapping[str, str]) -> dict[str, Any] | None:
     command = settings().lab_proof_judge_command.strip()
     if not command:
         return None
-    done = subprocess.run(
-        [*shlex.split(os.path.expandvars(command)), "pool-run"],
-        input=json.dumps({k: outputs.get(k, "") for k in ("clone", "probe")}),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=settings().fact_publish_timeout_s,
-    )
     answer = None
-    with contextlib.suppress(ValueError):
+    # an unreachable judge leaves the check absent, never a pass (OMN-18893)
+    with contextlib.suppress(ValueError, subprocess.TimeoutExpired, OSError):
+        done = subprocess.run(
+            [*shlex.split(os.path.expandvars(command)), "pool-run"],
+            input=json.dumps({k: outputs.get(k, "") for k in ("clone", "probe")}),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=settings().fact_publish_timeout_s,
+        )
         answer = json.loads(done.stdout) if done.returncode == 0 else None
     return answer if isinstance(answer, dict) else None
 
@@ -2873,6 +2881,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _refuse_verify(args: argparse.Namespace, text: str) -> int:
+    """The usage exit, with the verify result file written when one was asked for."""
+    if args.cmd == "verify" and args.result_out is not None:
+        refused = _VerifyFacts(
+            args.repo, args.ref, args.holder, tuple(args.tests), args.suite
+        )
+        refused.started = _utc_text(_utcnow())
+        write_verify_result(
+            args.result_out,
+            verify_result(refused, "USAGE", EXIT_USAGE, refused.started, text),
+        )
+    return EXIT_USAGE
+
+
 def main(argv: Sequence[str] | None = None, transport: Transport | None = None) -> int:
     args = build_parser().parse_args(argv)
 
@@ -2880,22 +2902,7 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
         cfg = with_bus_hosts(load_pool_config(args.config), args.bus_host)
     except (OSError, ValueError, KeyError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
-        if args.cmd == "verify" and args.result_out is not None:
-            refused = _VerifyFacts(
-                args.repo, args.ref, args.holder, tuple(args.tests), args.suite
-            )
-            refused.started = _utc_text(_utcnow())
-            write_verify_result(
-                args.result_out,
-                verify_result(
-                    refused,
-                    "USAGE",
-                    EXIT_USAGE,
-                    refused.started,
-                    f"config error: {exc}",
-                ),
-            )
-        return EXIT_USAGE
+        return _refuse_verify(args, f"config error: {exc}")
     tp = transport or HostRoutingTransport()
     now = _utcnow()
     if args.cmd in ("status", "pick"):
@@ -2945,22 +2952,7 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
         except OSError as exc:
             # a ledger that cannot be read cannot show a peer's HOLD: refuse, and say so in the file
             print(f"ledger error: {exc}", file=sys.stderr)
-            if args.result_out is not None:
-                refused = _VerifyFacts(
-                    args.repo, args.ref, args.holder, tuple(args.tests), args.suite
-                )
-                refused.started = _utc_text(now)
-                write_verify_result(
-                    args.result_out,
-                    verify_result(
-                        refused,
-                        "USAGE",
-                        EXIT_USAGE,
-                        refused.started,
-                        f"ledger error: {exc}",
-                    ),
-                )
-            return EXIT_USAGE
+            return _refuse_verify(args, f"ledger error: {exc}")
         code, text = run_verify(
             cfg,
             tp,
@@ -2993,25 +2985,35 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
         dispatch_check_run=not args.no_dispatch_check_run,
     )
 
-    code, text = run_proof(
-        cfg,
-        tp,
-        args.params,
-        args.holder,
-        args.ttl_minutes,
-        args.host,
-        _ledger_lines(),
-        base_probe=args.base_probe.read_text(encoding="utf-8")
-        if args.base_probe
-        else None,
-        with_base_control=args.base_control,
-        receipt_dir=args.receipt_dir,
-        verifier_identity=args.verifier_identity,
-        publish=publisher,
-        overlay=args.overlay,
-        ledger_append=bus_row_appender(os.environ),
-        post_up_command=args.post_up_command,
-    )
+    try:
+        code, text = run_proof(
+            cfg,
+            tp,
+            args.params,
+            args.holder,
+            args.ttl_minutes,
+            args.host,
+            _ledger_lines(),
+            base_probe=args.base_probe.read_text(encoding="utf-8")
+            if args.base_probe
+            else None,
+            with_base_control=args.base_control,
+            receipt_dir=args.receipt_dir,
+            verifier_identity=args.verifier_identity,
+            publish=publisher,
+            overlay=args.overlay,
+            ledger_append=bus_row_appender(os.environ),
+            post_up_command=args.post_up_command,
+        )
+    except Exception as exc:
+        # exit 1 means a check failed; a raised exception is inconclusive (OMN-18893)
+        name = type(exc).__name__
+        logging.getLogger(__name__).exception("the proof raised %s", name)
+        print(
+            f"LAB PROOF INCONCLUSIVE: {name}\n"
+            "  restored=unknown (residue unread: the proof raised before its readback)"
+        )
+        return EXIT_INCONCLUSIVE
     print(text)
     return code
 
