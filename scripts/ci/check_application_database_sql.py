@@ -348,6 +348,15 @@ _LEGACY_DEFAULT_SCHEMA_SQL_EXACT_PATHS = frozenset(
         # 099's own exemption entry above establishes this is an accepted,
         # already-precedented limitation for legitimate reconciliation DO
         # blocks in this corpus, not something unique to this file.
+        # OMN-26677: node_projection_agent_message/0001 grants USAGE on the
+        # BIGSERIAL projection_cursor sequence by resolving its name with
+        # pg_get_serial_sequence inside `EXECUTE format(...)`. node-migration-sync
+        # vendors the file verbatim from omnimarket, so it is exempted here, the
+        # same accepted dynamic-SQL limitation as the entries above.
+        Path(
+            "docker/migrations/forward/nodes/node_projection_agent_message/"
+            "0001_grant_tenant_projection_writer_agent_messages.sql"
+        ),
         Path(
             "docker/migrations/forward/nodes/node_log_persistence_effect/"
             "0000_create_log_entries.sql"
