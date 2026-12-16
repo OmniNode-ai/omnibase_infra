@@ -47,3 +47,11 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/ci/test_node_migration_shape_reconciliation.py -k node_projection_agent_message -q --no-cov"
         cwd: "."
     binds_ac: ["AC2667702"]
+  - id: "dod-omn26677-infra-grant-static-sql"
+    description: "The vendored grant migration grants USAGE on the projection cursor sequence with a static statement, so the application database SQL gate can prove every relation target; the test fails on the previous bytes, which resolved the sequence in a dynamic EXECUTE."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/topology/test_omn26677_agent_messages_vendor.py -k dynamic_sql -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2667702"]

@@ -52,7 +52,7 @@ _EXPECTED_SHAS: dict[str, str] = {
         "e339df714fec029b6185a24e052b219bc7e522afc43c096a54b31e3a61d2f4bf"
     ),
     "0001_grant_tenant_projection_writer_agent_messages.sql": (
-        "2a615e04fa190ab9f4ab0398f13f2225ca9c685fde85dc9cae175ae126bfebf8"
+        "b56404ef7c75afcd0f917b3bb3b7b06ad633c486ce17d24f5e95f0fe5c921291"
     ),
 }
 _INSTANCES = tuple(sorted(p.stem for p in _INSTANCE_DIR.glob("*.yaml")))
@@ -148,3 +148,15 @@ def test_supplemental_declaration_expiry_lists_agent_messages() -> None:
 def _load_list(path: Path) -> list[Any]:
     raw: object = yaml.safe_load(path.read_text(encoding="utf-8"))
     return raw if isinstance(raw, list) else []
+
+
+def test_grant_migration_has_no_dynamic_sql() -> None:
+    """The application database SQL gate refuses EXECUTE whose targets it cannot read."""
+    text = (
+        _VENDORED / "0001_grant_tenant_projection_writer_agent_messages.sql"
+    ).read_text(encoding="utf-8")
+    assert "EXECUTE" not in text.upper()
+    assert (
+        "GRANT USAGE ON SEQUENCE public.agent_messages_projection_cursor_seq "
+        "TO tenant_projection_writer;"
+    ) in text
