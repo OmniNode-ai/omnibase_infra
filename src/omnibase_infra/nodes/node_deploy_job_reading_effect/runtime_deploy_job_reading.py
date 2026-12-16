@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 from collections.abc import Callable, Collection, Sequence
@@ -34,7 +35,7 @@ from datetime import UTC, datetime, timedelta
 from operator import attrgetter
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import UUID
 
 import yaml
@@ -96,6 +97,10 @@ def _load(relative: str) -> ModuleType:
     decision_request_module,
     decision_handler_module,
 ) = (_load(relative) for relative in _CHECKOUT_MODULES)
+
+_load("models/model_lab_build_attest_request.py")
+_load("models/model_lab_build_attest_result.py")
+attest_module = _load("handlers/handler_lab_build_attest.py")
 
 _POST_FAILURE_MODULES = (
     "enums/enum_post_failure_verdict.py",
@@ -170,6 +175,80 @@ def _contract_settings(path: Path) -> dict[str, JsonValue]:
     return loaded
 
 
+def _push_state(state_dir: Path, correlation_id: str) -> dict[str, JsonValue]:
+    """The job's ``merge-build-push`` state the lab shadow roll left, ``{}`` when it left none.
+
+    OMN-27641. Only a runtime merge build leaves one; it is how this reading tells a merge
+    build from any other job.
+    """
+    path = state_dir / "merge-build-push" / f"{correlation_id}.json"
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _head_run(argv: Sequence[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        list(argv), capture_output=True, text=True, check=False, timeout=timeout
+    )
+
+
+def read_merge_build(
+    request: BaseModel,
+    settings: dict[str, JsonValue],
+    state_dir: Path,
+    head: Callable[..., subprocess.CompletedProcess[str]] = _head_run,
+) -> BaseModel | None:
+    """Write a merge build job's reading once its push settles or its budget passes (OMN-27641).
+
+    The push runs on its own thread for most of an hour, so this polls the job's push state
+    (every ``merge_build_push_poll_seconds``) until it is final or the contract's
+    ``merge_build_push_budget_seconds`` have passed, then reads the job against that state and,
+    for a pushed tag, a registry manifest HEAD.
+    """
+    job = str(request.model_dump(mode="json")["correlation_id"])
+    waiter = threading.Event()
+    deadline = time.time() + float(str(settings["merge_build_push_budget_seconds"]))
+    while True:
+        state = _push_state(state_dir, job)
+        if state.get("result") != "pending" or time.time() >= deadline:
+            break
+        waiter.wait(float(str(settings["merge_build_push_poll_seconds"])))
+    result = str(state.get("result", ""))
+    tag = str(state.get("tag", ""))
+    update: dict[str, object] = {
+        "merge_build": True,
+        "push_result": result,
+        "push_age_seconds": max(
+            0.0, time.time() - float(str(state.get("started_at", time.time())))
+        ),
+    }
+    if result == "pushed" and tag:
+        found = attest_module.HandlerLabBuildAttest(run=head)
+        update["tag_in_registry"] = found.tag_in_registry(
+            str(state.get("registry", "")),
+            str(state.get("repository", "")),
+            tag,
+            int(str(settings["merge_build_head_timeout_seconds"])),
+        )
+    reading = handler_module.HandlerDeployJobReading(
+        settings=settings, environ=os.environ
+    )
+    done: BaseModel = reading.handle(request.model_copy(update=update))
+    return done
+
+
+def _read_merge_build_logged(
+    request: BaseModel, settings: dict[str, JsonValue], state_dir: Path
+) -> None:
+    try:
+        read_merge_build(request, settings, state_dir)
+    except Exception:
+        logger.exception("merge-build job reading failed")
+
+
 def publish(job: BaseModel, execution: ModuleType) -> BaseModel | None:
     """Write the reading row of the deploy agent's settled ``job`` record; never raises.
 
@@ -190,8 +269,22 @@ def publish(job: BaseModel, execution: ModuleType) -> BaseModel | None:
             completed_at=record.get("completed_at"),
             published_at=datetime.now(UTC),
         )
+        settings = load_settings(execution)
+        state_dir = Path(execution.STATE_DIR)
+        if record["status"] == "success" and _push_state(
+            state_dir, str(record["correlation_id"])
+        ):
+            # OMN-27641: a merge build's push outlives its job, so its reading waits on a
+            # thread of its own, never the job's.
+            threading.Thread(
+                target=_read_merge_build_logged,
+                args=(request, settings, state_dir),
+                name="merge-build-reading",
+                daemon=True,
+            ).start()
+            return None
         handler = handler_module.HandlerDeployJobReading(
-            settings=load_settings(execution), environ=os.environ
+            settings=settings, environ=os.environ
         )
         result: BaseModel = handler.handle(request)
         return result
