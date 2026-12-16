@@ -19,7 +19,7 @@ on:
 
 concurrency:
   group: no-bare-compose-teardown-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
 
 jobs:
   no-bare-compose-teardown:

@@ -51,7 +51,7 @@ on:
 # event to provide a consistent baseline for failure attribution.
 concurrency:
   group: runner-disk-preflight-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
 
 jobs:
   # ---------------------------------------------------------------------------
