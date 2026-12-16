@@ -95,9 +95,12 @@ READING_CONTRACT = (
 #: OMN-27641. Where a merge build's push leaves its state for its job's reading, per job.
 PUSH_RECORD_DIR = "merge-build-push"
 
+_STORE_READER = "nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
+
 _SIBLINGS = (
     "models/model_lab_build_attest_request.py",
     "models/model_lab_build_attest_result.py",
+    _STORE_READER,
     "handlers/handler_lab_build_attest.py",
     "models/model_deploy_job_reading_request.py",
     "models/model_deploy_job_reading_result.py",
@@ -223,6 +226,32 @@ def _write_push_state(
     record["registry"] = registry or record.get("registry", "")
     record["repository"] = repository or record.get("repository", "")
     path.write_text(json.dumps(record), encoding="utf-8")
+
+
+def _read_push_secret(
+    env: Mapping[str, str], settings: Mapping[str, JsonValue], key: str
+) -> str:
+    """The registry push secret, read by reference from the dev store.
+
+    The unit environment holds the secret itself or names the store KEY; the value is read through the host
+    identity file and is never logged or placed on a command line.
+    """
+    held = env.get("DEPLOY_AGENT_LAB_REGISTRY_PUSH_SECRET")
+    if held:
+        return held
+    reader = sys.modules[
+        "omnibase_infra." + _STORE_READER.removesuffix(".py").replace("/", ".")
+    ]
+    identity_file = Path(
+        env.get("DEPLOY_AGENT_HOST_IDENTITY_FILE", "~/.omnibase/.env")
+    ).expanduser()
+    values = reader.read_host_store(
+        reader.parse_identity(identity_file.read_text()),
+        {"secret": key},
+        "/shared/env",
+        float(str(settings["secret_read_timeout_seconds"])),
+    )
+    return str(values["secret"])
 
 
 class LabShadowRollRuntime:
@@ -474,6 +503,17 @@ class LabShadowRollRuntime:
             def run_command(
                 argv: Sequence[str], **kwargs: object
             ) -> subprocess.CompletedProcess[str]:
+                if "input" in kwargs:
+                    # A command that takes the push secret on stdin runs on the
+                    # applier's own runner, which carries stdin and its environment.
+                    return attrgetter("_runner")(applier)(
+                        list(argv),
+                        capture_output=True,
+                        text=True,
+                        env=dict(attrgetter("env")(applier)),
+                        check=False,
+                        **kwargs,
+                    )
                 return applier._run(argv, check=False, **kwargs)
 
             prefix = _env_text(self._env, "DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX")
@@ -533,12 +573,23 @@ class LabShadowRollRuntime:
                 ),
                 command_timeout_seconds=int(self._settings["command_timeout_seconds"]),
                 push_timeout_seconds=int(self._settings["push_timeout_seconds"]),
+                push_username=_env_text(
+                    self._env, "DEPLOY_AGENT_LAB_REGISTRY_PUSH_USER"
+                ),
+                push_secret_key=_env_text(
+                    self._env, "DEPLOY_AGENT_LAB_REGISTRY_PUSH_SECRET_KEY"
+                ),
             )
             from omnibase_infra.handlers.handler_lab_build_attest import (
                 HandlerLabBuildAttest,
             )
 
-            handler = HandlerLabBuildAttest(run=run_command)
+            handler = HandlerLabBuildAttest(
+                run=run_command,
+                read_secret=lambda key: _read_push_secret(
+                    self._env, self._settings, key
+                ),
+            )
 
             def build_api_then_push() -> None:
                 """Build onex-api FROM the runtime just built, then push all three or none."""
