@@ -52,8 +52,7 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/integration/test_c16_credential_store_by_reference_omn27508.py -q -n 0 --no-cov"
         cwd: "."
-    binds_ac:
-      - AC5
+    binds_ac: []
   - id: "dod-omn27508-deploy-readback"
     description: "The shared credential resolver is in the handler package at the checked-out commit; the readback exits 0 at the branch head and 1 at the merge base, where the file does not exist."
     source: "manual"
