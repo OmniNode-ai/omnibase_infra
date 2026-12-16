@@ -76,6 +76,37 @@ def test_dockerfile_uses_pgdg_jammy_source_with_pinned_key() -> None:
     assert "omni-curl" in layer, "the key fetch must use the bounded-retry helper"
 
 
+def test_dockerfile_postgresql16_layer_follows_the_omni_curl_copy() -> None:
+    """The layer calls omni-curl, so it must come after the COPY that installs it.
+
+    The first build of this layer placed it before ``COPY omni-curl`` and the
+    multi-arch smoke died with ``omni-curl: not found`` (OMN-27697).
+    """
+    lines = _dockerfile_code().splitlines()
+    copy_at = next(
+        (
+            i
+            for i, line in enumerate(lines)
+            if line.startswith("COPY omni-curl /usr/local/bin/omni-curl")
+        ),
+        None,
+    )
+    layer_at = next(
+        (
+            i
+            for i, line in enumerate(lines)
+            if line.startswith("RUN") and "postgresql-16" in line
+        ),
+        None,
+    )
+    assert copy_at is not None, "runner Dockerfile must COPY omni-curl"
+    assert layer_at is not None, "runner Dockerfile must install postgresql-16"
+    assert copy_at < layer_at, (
+        "the postgresql-16 layer calls omni-curl, so it must follow the "
+        "COPY omni-curl line (OMN-27697)"
+    )
+
+
 def test_dockerfile_postgresql16_layer_does_not_autostart_a_server() -> None:
     layer = _pg16_run_layer()
     assert "create_main_cluster" in layer or "policy-rc.d" in layer, (
