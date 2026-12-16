@@ -280,6 +280,13 @@ class HandlerLabBuildAttest:
         )
 
     # ------------------------------------------------------------------
+    def tag_in_registry(
+        self, registry: str, repository: str, tag: str, timeout: int
+    ) -> bool:
+        """Whether a registry manifest HEAD finds ``repository:tag`` (OMN-27641)."""
+        url = f"http://{registry}/v2/{repository}/manifests/{tag}"
+        return self._read_remote_digest(url, timeout) is not None
+
     def _read_remote_digest(self, url: str, timeout: int) -> str | None:
         """Return the Docker-Content-Digest or None if the tag is absent."""
         result = self._run(
