@@ -35,7 +35,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/deploy-runners.sh"
 COMPOSE = ROOT / "docker/docker-compose.runners-hp053-ci-runner.yml"
-POOL_COUNT = 5
+POOL_COUNT = 12
 
 HOST_TOOL = r"""#!/usr/bin/env python3
 import json, os, subprocess, sys
