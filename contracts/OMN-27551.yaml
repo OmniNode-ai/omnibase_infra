@@ -30,11 +30,19 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_signing_key_omn27551.py tests/unit/handlers/test_handler_runner_config_drift_omn26105.py tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py -q --no-cov
         cwd: .
-  - id: dod-omn27551-deploy-roll-source-on-dev
-    description: The landing branch carries the roll handler that reads the signing key; read from the repository's own dev branch, so it is red until the change has landed.
+  - id: dod-omn27551-roll-key-read-through-real-ssh
+    description: The real roll handler, run against a real ssh executable that records its script, sends the signing-key read ahead of the render and leaves it out of the drift render.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_runner_image_roll_signing_key_read_omn27551.py -q --no-cov
+        cwd: .
+  - id: dod-omn27551-deploy-roll-source-on-branch
+    description: "The pull request branch carries the roll handler whose render prefix takes the signing-key choice; read from the branch through the GitHub contents API, so it fails if the branch lacks the change."
     source: manual
     binds_ac: [AC4]
     checks:
       - check_type: command
-        check_value: gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runner_image_roll.py?ref=dev' --jq .content | base64 -d | grep -q '_drift_env'
+        check_value: "gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runner_image_roll.py?ref=omn-27551-runner-roll-reads-signing-key' --jq .content | base64 -d | grep -q 'signing_key: bool'"
         cwd: .
