@@ -11,6 +11,7 @@ import shlex
 import subprocess
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from importlib.resources.abc import Traversable
 from pathlib import Path
 from types import ModuleType
@@ -376,3 +377,64 @@ def deploy_store_settings(
             ", ".join(unread),
         )
     return values
+
+
+OVERLAY_SOURCE_NAME = "DEPLOY_AGENT_LAB_OVERLAY_SOURCE"
+_OVERLAY_UNSET_DIRNAME = "lab-overlay-source"
+
+
+@dataclass(frozen=True)
+class OverlaySource:
+    """The lab overlay's canonical clone location and the build directory's sibling clone."""
+
+    origin: str | None
+    directory: Path
+    clone_timeout_seconds: float
+
+    def ensure(self) -> None:
+        """Clone the overlay source from ``origin`` when the build directory has no sibling clone.
+
+        The agent's clone-maintenance step for the overlay source (OMN-26724): without it
+        the overlay archive failed with FileNotFoundError once the build directory moved.
+        An absent clone with no declared origin raises ``FileNotFoundError`` naming the
+        setting; a failed clone raises ``CalledProcessError``. Both are what the overlay
+        phases already catch (``OSError``, ``SubprocessError``).
+        """
+        if (self.directory / ".git").exists():
+            return
+        if not self.origin:
+            raise FileNotFoundError(
+                f"overlay source clone {self.directory.name} is absent and "
+                f"{OVERLAY_SOURCE_NAME} is unset in the settings store"
+            )
+        self.directory.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["git", "clone", "--quiet", self.origin, str(self.directory)],
+            capture_output=True,
+            text=True,
+            timeout=self.clone_timeout_seconds,
+            check=True,
+        )
+
+
+def overlay_source(
+    execution: ModuleType, environ: Mapping[str, str], repo_dir: str | Path
+) -> OverlaySource:
+    """The canonical clone the lab overlay is archived from, as the settings store declares it.
+
+    OMN-26724. Read through :func:`deploy_store_settings`, so only the lab dev agent
+    reads it; the store answers over the environment. The sibling clone is named after
+    the canonical one; with nothing declared it has a fixed name and :meth:`ensure` refuses.
+    """
+    value = deploy_store_settings(execution, environ).get(OVERLAY_SOURCE_NAME)
+    origin = (value or environ.get(OVERLAY_SOURCE_NAME) or "").strip() or None
+    name = Path(origin).name if origin else _OVERLAY_UNSET_DIRNAME
+    contract = Path(str(execution.__file__)).resolve().parents[3] / _PROVISION_CONTRACT
+    declared = yaml.safe_load(contract.read_text(encoding="utf-8"))["config"][
+        "deploy_store_settings"
+    ]
+    return OverlaySource(
+        origin,
+        Path(repo_dir).parent / name,
+        float(declared["overlay_clone_timeout_seconds"]),
+    )

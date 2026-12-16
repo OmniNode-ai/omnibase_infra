@@ -216,3 +216,10 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_topic_partition_ceiling_omn26724.py scripts/runtime_build/tests/test_verify_stability_refresh.py tests/unit/docker/test_stability_sasl_omn25927.py -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
+  - id: dod-omn26724-overlay-source-provisioned
+    description: A build directory with no sibling overlay clone is provisioned from the settings store value DEPLOY_AGENT_LAB_OVERLAY_SOURCE instead of failing, an unset value refuses by name, and an existing clone is not recloned. Binds no acceptance criterion.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_overlay_source_provisioned_omn26724.py -q -p no:cacheprovider
+        cwd: .
