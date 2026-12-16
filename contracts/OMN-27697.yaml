@@ -35,11 +35,11 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn27697-ac3-deploy-lock
     description: >-
-      The landing branch carries runner image version 17, the version that bakes the PostgreSQL 16 tools; the check reads the lock file from GitHub at the checked-out revision so the hosted runner can run it, and fails while it still reads 16.
+      The landing branch carries runner image version 17, the version that bakes the PostgreSQL 16 tools; the check reads the lock file from the public raw host at the checked-out revision so the hosted runner can run it, and fails while it still reads 16.
     source: manual
     binds_ac:
       - AC3
     checks:
       - check_type: command
-        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/runners/runner-image.lock.json?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -E \"image_version.: 17\" >/dev/null'"
+        check_value: "bash -o pipefail -c 'curl -fsS \"https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/docker/runners/runner-image.lock.json\" | grep -E \"image_version.: 17\" >/dev/null'"
         cwd: "."
