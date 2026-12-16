@@ -223,7 +223,20 @@ def test_the_dev_agent_unit_starts_its_program_through_the_reader() -> None:
 _MERGE_BUILD_NAMES = (
     "DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX",
     "DEPLOY_AGENT_LAB_MERGE_BUILD_SOURCES",
+    # OMN-27595: the lab shadow roll's kubeconfig path and lab names.
+    "DEPLOY_AGENT_LAB_KUBECONFIG",
+    "DEPLOY_AGENT_LAB_SHADOW_NAMESPACE",
+    "DEPLOY_AGENT_LAB_SHADOW_APPLY_SCRIPT",
+    "DEPLOY_AGENT_LAB_SHADOW_API_REPOSITORY",
+    "DEPLOY_AGENT_LAB_SHADOW_CLOUD_MIGRATE_REPOSITORY",
 )
+
+
+def test_the_dev_agent_unit_asks_the_store_for_every_held_name() -> None:
+    words = _unit_exec_start()
+    asked = words[3 : words.index("--")]
+    for name in _MERGE_BUILD_NAMES:
+        assert name in asked
 
 
 def test_the_dev_agent_unit_starts_with_the_store_key_and_starts_nothing_without_it(
