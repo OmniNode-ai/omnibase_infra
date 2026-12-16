@@ -61,6 +61,14 @@ class Applier:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
         self.pushed = False
+        self.repo_dir = Path("/merged-tree")
+
+    def build_and_import(self, **kwargs: Any) -> None:
+        self.calls.append(["docker", "build", kwargs["dockerfile"], kwargs["target"]])
+
+    def archive_overlay(self, destination: Path) -> str:
+        destination.mkdir(parents=True, exist_ok=True)
+        return "9" * 40
 
     def _run(self, argv: Any, **_: object) -> subprocess.CompletedProcess[str]:
         argv = list(argv)
@@ -100,15 +108,19 @@ def test_one_push_and_one_attestation_under_the_merge_build_prefix(
     _runtime(tmp_path, applier).push_attest(SHA, STAMP)
 
     pushes = [c for c in applier.calls if c[:2] == ["docker", "push"]]
-    assert len(pushes) == 1
-    assert pushes[0][2].endswith(f"/{PREFIX}/omninode-runtime:{TAG}")
+    assert len(pushes) == 3
+    assert any(p[2].endswith(f"/{PREFIX}/omninode-runtime:{TAG}") for p in pushes)
     files = sorted((tmp_path / "lab-attestations").glob("*.json"))
     assert [f.name for f in files] == [f"{TAG}.json"]
     record = json.loads(files[0].read_text())
     assert record == {
         "tag": TAG,
         "revision_vector": {"omnibase_infra": SHA, "omnimarket": "f" * 40},
-        "digests": {"omninode-runtime": DIGEST},
+        "digests": {
+            "omninode-runtime": DIGEST,
+            "infra-migrate": DIGEST,
+            "onex-api": DIGEST,
+        },
         "built_at": "2026-12-15T15:00:00Z",
     }
 
@@ -162,7 +174,7 @@ def test_the_agent_hands_the_build_to_the_push_with_the_dev_sha(
     _runtime(tmp_path, applier).build_pushed(agent, cmd)
 
     pushes = [c for c in applier.calls if c[:2] == ["docker", "push"]]
-    assert len(pushes) == 1
+    assert len(pushes) == 3
     assert SHA[:8] in pushes[0][2]
     tags = [c for c in applier.calls if c[:2] == ["docker", "tag"]]
     assert tags[0][2] == SOURCE

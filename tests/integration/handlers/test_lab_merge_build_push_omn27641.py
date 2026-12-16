@@ -33,6 +33,7 @@ _PREFIX = "merge-builds"
 _INTEGRATION_IMAGE = "integration-runtime:latest"
 _SOURCES = f"pinned=pinned-runtime:latest,integration={_INTEGRATION_IMAGE}"
 _DIGEST = "sha256:" + "c" * 64
+_OVERLAY_REVISION = "e" * 40
 _OCI_MANIFEST = "Accept: application/vnd.oci.image.manifest.v1+json"
 _PROVENANCE = {
     "build_time": "2026-12-15T21:00:00Z",
@@ -54,9 +55,22 @@ class _SyncPool:
 class _Registry:
     """Docker and an OCI registry, scripted: empty until a push, then the pushed digest."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, fail_build: str = "") -> None:
         self.calls: list[list[str]] = []
         self.pushed = False
+        self.fail_build = fail_build
+        self.repo_dir = Path("/merged-tree")
+
+    def build_and_import(self, *, tree: Path, dockerfile: str, **kw: object) -> None:
+        """The capture's recipe: one docker build of the migrate bundle."""
+        target = str(kw["target"])
+        self.calls.append(["docker", "build", "-f", dockerfile, "-t", target])
+        if self.fail_build == "migrate":
+            raise subprocess.CalledProcessError(1, "docker build")
+
+    def archive_overlay(self, destination: Path) -> str:
+        destination.mkdir(parents=True, exist_ok=True)
+        return _OVERLAY_REVISION
 
     def _run(
         self, argv: Sequence[str], **_: object
@@ -64,6 +78,8 @@ class _Registry:
         args = list(argv)
         self.calls.append(args)
         out = ""
+        if args[:2] == ["docker", "build"] and self.fail_build == "api":
+            return subprocess.CompletedProcess(args, 1, "", "api build broke")
         if args[:2] == ["docker", "push"]:
             self.pushed = True
         elif args[:2] == ["docker", "run"]:
@@ -77,8 +93,8 @@ class _Registry:
         return subprocess.CompletedProcess(args, 0, out, "")
 
 
-def _build_pushed(tmp_path: Path, lane: str) -> _Registry:
-    registry = _Registry()
+def _build_pushed(tmp_path: Path, lane: str, fail_build: str = "") -> _Registry:
+    registry = _Registry(fail_build=fail_build)
     runtime = runtime_mod.LabShadowRollRuntime(
         lambda: registry,
         state_dir=tmp_path,
@@ -103,14 +119,18 @@ def test_golden_chain_pushes_the_integration_lane_build(tmp_path: Path) -> None:
 
     tags = [c for c in registry.calls if c[:2] == ["docker", "tag"]]
     assert tags[0][2] == _INTEGRATION_IMAGE
-    pushes = [c for c in registry.calls if c[:2] == ["docker", "push"]]
-    assert len(pushes) == 1
-    assert f"/{_PREFIX}/omninode-runtime:" in pushes[0][2]
-    assert pushes[0][2].endswith(_SHA[:8])
+    pushes = [c[2] for c in registry.calls if c[:2] == ["docker", "push"]]
+    assert len(pushes) == 3
+    for name in ("omninode-runtime", "infra-migrate", "onex-api"):
+        assert any(f"/{_PREFIX}/{name}:" in p and p.endswith(_SHA[:8]) for p in pushes)
     files = list((tmp_path / "lab-attestations").glob("*.json"))
     assert len(files) == 1
     record = json.loads(files[0].read_text())
-    assert record["digests"] == {"omninode-runtime": _DIGEST}
+    assert record["digests"] == {
+        "omninode-runtime": _DIGEST,
+        "infra-migrate": _DIGEST,
+        "onex-api": _DIGEST,
+    }
     assert record["revision_vector"]["omnibase_infra"] == _SHA
 
 
@@ -121,3 +141,27 @@ def test_error_chain_a_lane_with_no_declared_image_pushes_nothing(
 
     assert registry.calls == []
     assert not (tmp_path / "lab-attestations").exists()
+
+
+def test_golden_chain_builds_the_api_from_the_runtime_just_built(
+    tmp_path: Path,
+) -> None:
+    registry = _build_pushed(tmp_path, "integration")
+
+    builds = [c for c in registry.calls if c[:2] == ["docker", "build"]]
+    migrate = [c for c in builds if "docker/Dockerfile.migrate" in c]
+    api = [c for c in builds if "docker/onex-api/Dockerfile" in c]
+    assert len(migrate) == 1
+    assert len(api) == 1
+    runtime_local = next(c[3] for c in registry.calls if c[:2] == ["docker", "tag"])
+    assert f"RUNTIME_IMAGE={runtime_local}" in api[0]
+
+
+@pytest.mark.parametrize("failing", ["migrate", "api"])
+def test_error_chain_a_failed_companion_build_pushes_nothing(
+    tmp_path: Path, failing: str
+) -> None:
+    registry = _build_pushed(tmp_path, "integration", fail_build=failing)
+
+    assert [c for c in registry.calls if c[:2] == ["docker", "push"]] == []
+    assert not list((tmp_path / "lab-attestations").glob("*.json"))
