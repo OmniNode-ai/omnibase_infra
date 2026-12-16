@@ -27,6 +27,15 @@ class ModelLabBuildAttestRequest(BaseModel):
         description="The registry namespace pushed to; one identity may push there.",
     )
     attestation_dir: Path = Field(description="Where the attestation file is written.")
+    push_username: str = Field(
+        default="",
+        description="The registry push identity's user name. Empty pushes anonymously.",
+    )
+    push_secret_key: str = Field(
+        default="",
+        description="The dev store KEY NAME holding the push identity's secret, read "
+        "by reference at push time. Never the secret value.",
+    )
     lane_health_ok: bool = Field(
         default=True,
         description="The Docker lane health result. Carried for the "

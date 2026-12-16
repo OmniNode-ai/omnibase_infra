@@ -87,7 +87,7 @@ on:
 # unique github.ref so distinct queue entries never cross-cancel.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
 
 env:
   UV_VERSION: "0.6.14"
@@ -2540,6 +2540,7 @@ jobs:
         run: |
           uv run --frozen python -m omnibase_infra.validation.checker_lab_runtime_tiers
           uv run --frozen pytest tests/ci/test_check_lab_runtime_tiers_omn27237.py -q --no-cov
+          uv run --frozen pytest tests/ci/test_lab_runtime_one_build_omn27237.py -q --no-cov
 
       - name: Verify lab-pass criterion bindings and closer pins (OMN-18488)
         run: uv run --frozen pytest tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488.py -q

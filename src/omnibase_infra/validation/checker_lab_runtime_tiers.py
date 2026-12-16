@@ -9,12 +9,18 @@ every merge and PR proof. Three facts must hold on every change:
 
 1. the lab stable pin record loads through ``ModelLabStablePin`` (digest-only);
 2. the merge trigger maps no base branch to the ``dev`` lane;
-3. the deploy agent unit and code carry no stability-follow-dev setting.
+3. the deploy agent unit and code carry no stability-follow-dev setting;
+4. when image digest readings are given (``--readings``), the stability, lab dev
+   and cloud dev runtimes all run one sha256 digest (RULING 2026-12-15T16:37:38Z);
+5. no plan or contract carries a fixed N-day soak as a cutover rule (RULING
+   2026-12-15T17:05:11Z): a cutover is judged on measured state, not elapsed days.
 """
 
 from __future__ import annotations
 
 import ast
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -33,6 +39,20 @@ FORBIDDEN = ("DEPLOY_AGENT_FOLLOW_STABILITY", "stability-follow-tag")
 SUFFIXES = {".py", ".service", ".env", ".template"}
 DEV_LANE = "dev"
 LANES_NAME = "_BASE_BRANCH_LANES"
+TIERS = ("stability", "lab-dev", "cloud-dev")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+SOAK_SCOPES = (Path("contracts"), Path("docs/plans"))
+SOAK_SUFFIXES = {".md", ".yaml", ".yml"}
+_COUNT = r"(?:\d+|one|two|three|four|five|six|seven|ten|fourteen)"
+SOAK_RULE = re.compile(
+    rf"\b{_COUNT}[- ]days?\b[^.\n]{{0,40}}\bsoak\b"
+    rf"|\bsoak\b[^.\n]{{0,40}}\b{_COUNT}[- ]days?\b"
+    rf"|\b(?:retire|cut ?over|promote|remove|delete)\w*\b[^.\n]{{0,80}}"
+    rf"\bafter\b[^.\n]{{0,40}}\b{_COUNT}[- ]days?\b"
+    rf"|\b(?:retire|cut ?over|promote|remove|delete)\w*\b[^.\n]{{0,80}}"
+    rf"\bran\s+{_COUNT}\s+days?\b",
+    re.IGNORECASE,
+)
 
 
 def _pin_violations(root: Path) -> list[str]:
@@ -99,17 +119,62 @@ def _agent_violations(root: Path) -> list[str]:
     ]
 
 
-def violations(root: Path) -> list[str]:
+def digest_violations(readings: dict[str, str]) -> list[str]:
+    """Refuse readings where the three runtimes do not run one sha256 digest."""
+    out = [
+        f"readings: no digest for the {t} runtime" for t in TIERS if t not in readings
+    ]
+    out.extend(
+        f"readings: the {tier} runtime digest is not a sha256 digest"
+        for tier, digest in readings.items()
+        if not DIGEST.fullmatch(digest)
+    )
+    if not out and len(set(readings.values())) != 1:
+        out.append(
+            "readings: the stability, lab dev and cloud dev runtimes run different "
+            "image digests: " + ", ".join(f"{t}={readings[t]}" for t in TIERS)
+        )
+    return out
+
+
+def soak_violations(root: Path) -> list[str]:
+    """Refuse a plan or contract that gates a cutover on a fixed count of days."""
+    out: list[str] = []
+    for scope in SOAK_SCOPES:
+        base = root / scope
+        if not base.is_dir():
+            continue
+        for path in sorted(p for p in base.rglob("*") if p.is_file()):
+            if path.suffix not in SOAK_SUFFIXES:
+                continue
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                if SOAK_RULE.search(line):
+                    out.append(
+                        f"{path.relative_to(root)}:{number}: a fixed N-day soak is "
+                        "a cutover rule"
+                    )
+    return out
+
+
+def violations(root: Path, readings: dict[str, str] | None = None) -> list[str]:
     return [
         *_pin_violations(root),
         *_trigger_violations(root),
         *_agent_violations(root),
+        *soak_violations(root),
+        *(digest_violations(readings) if readings is not None else []),
     ]
 
 
 def main(argv: list[str]) -> int:
-    root = Path(argv[0]) if argv else Path(__file__).resolve().parents[3]
-    found = violations(root)
+    args = list(argv)
+    readings: dict[str, str] | None = None
+    if "--readings" in args:
+        at = args.index("--readings")
+        readings = json.loads(Path(args[at + 1]).read_text("utf-8"))
+        del args[at : at + 2]
+    root = Path(args[0]) if args else Path(__file__).resolve().parents[3]
+    found = violations(root, readings)
     for line in found:
         sys.stderr.write(f"{line}\n")
     return 1 if found else 0

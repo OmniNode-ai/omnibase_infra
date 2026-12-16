@@ -78,7 +78,7 @@ permissions:
 # Shadow surface: a newer head supersedes an in-flight shadow run for the same ref.
 concurrency:
   group: product-readiness-shadow-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
 
 env:
   UV_VERSION: "0.6.14"

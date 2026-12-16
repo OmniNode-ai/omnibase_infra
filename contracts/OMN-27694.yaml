@@ -1,0 +1,42 @@
+schema_version: 1.0.0
+ticket_id: OMN-27694
+title: The shared CI runner pool runs every declared runner and pull request workflows cancel superseded runs
+summary: >-
+  Every pull_request workflow in omnibase_infra now carries a concurrency group whose cancel-in-progress is true for the pull_request event only, so a newer push cancels the superseded run while push, merge_group, schedule and dispatch runs are left alone. A workflow lint test holds the rule. The runner restore and the per-repository counts are reported by the lane, not by this change.
+delivers: [AC3, AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27694-pr-workflows-cancel-superseded
+    statement: Every pull_request workflow cancels the runs a newer push supersedes, for the pull_request event only.
+    acceptance:
+      - id: AC3
+        statement: "AC3: every pull_request workflow in omnibase_infra that lacks one gets a concurrency group whose cancel-in-progress is true only for the pull_request event and never for main, dev or merge_group -- falsifier: uv run pytest tests -q -k pr_workflows_cancel_superseded in omnibase_infra, failing on a workflow file with no such group or with cancel-in-progress true on a push or merge_group event"
+      - id: AC4
+        statement: "AC4: a regression test built from the recorded text of a workflow file that has a concurrency block without cancel-in-progress (fixture path named in the PR) fails on the code before the change and passes on the fix -- falsifier: uv run pytest tests -q -k pr_workflows_cancel_recorded_file in omnibase_infra"
+evidence_requirements:
+  - kind: tests
+    description: The lint over every workflow file passes.
+    command: uv run --frozen pytest tests/ci/test_pr_workflows_cancel_superseded_omn27694.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27694-pr-workflows-cancel-superseded
+    description: Every pull_request workflow has a concurrency group that cancels only for the pull_request event.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_pr_workflows_cancel_superseded_omn27694.py -q --no-cov -k pr_workflows_cancel_superseded
+        cwd: .
+  - id: dod-omn27694-pr-workflows-cancel-recorded-file
+    description: The recorded text of a workflow file whose concurrency block sets no cancel-in-progress is refused by the lint.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_pr_workflows_cancel_superseded_omn27694.py -q --no-cov -k pr_workflows_cancel_recorded_file
+        cwd: .
