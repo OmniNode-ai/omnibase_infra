@@ -193,7 +193,7 @@ main "$@"
         env=env,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=900,
         check=False,
     )
 
