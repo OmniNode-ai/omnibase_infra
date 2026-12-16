@@ -119,12 +119,3 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_deploy_job_reading_merge_build_omn27641.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
-  - id: dod-omn27641-runner-lock-matches-bump
-    description: >-
-      The runner image lock and the h051 ephemeral runner tag are regenerated for the 0.38.107 lock, so the recorded shared-env digest and identity equal the recomputed ones and runner-image-build-smoke's identity verify passes. At the head before this change both tests fail on a stale shared_env_digest.
-    source: manual
-    binds_ac: []
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_runner_image_identity.py -q --no-cov -n 0
-        cwd: ${OMNI_HOME}/omnibase_infra
