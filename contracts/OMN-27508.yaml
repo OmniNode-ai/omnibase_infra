@@ -55,12 +55,12 @@ dod_evidence:
     binds_ac:
       - AC5
   - id: "dod-omn27508-deploy-readback"
-    description: "The PR branch carries the shared credential resolver."
+    description: "The shared credential resolver is in the handler package at the checked-out commit; the readback exits 0 at the branch head and 1 at the merge base, where the file does not exist."
     source: "manual"
     execution_scope: "hosted_and_local"
     checks:
       - check_type: "command"
-        check_value: "gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/c16_credential_store.py?ref=omn-27508-credential-store-key' --jq .content | base64 -d | grep -q 'def resolve_credential'"
+        check_value: "bash -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/c16_credential_store.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -qF \"def resolve_credential\"'"
         cwd: "."
     binds_ac:
       - AC5
