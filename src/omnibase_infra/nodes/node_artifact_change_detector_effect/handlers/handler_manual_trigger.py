@@ -97,3 +97,5 @@ class HandlerManualTrigger:
             len(trigger.changed_files),
         )
         return trigger
+
+# one-file measurement change
