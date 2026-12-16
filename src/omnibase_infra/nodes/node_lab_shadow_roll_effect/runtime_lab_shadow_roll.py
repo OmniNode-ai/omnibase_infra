@@ -228,6 +228,32 @@ def _write_push_state(
     path.write_text(json.dumps(record), encoding="utf-8")
 
 
+def _read_push_secret(
+    env: Mapping[str, str], settings: Mapping[str, JsonValue], key: str
+) -> str:
+    """The registry push secret, read by reference from the dev store.
+
+    The unit environment holds the secret itself or names the store KEY; the value is read through the host
+    identity file and is never logged or placed on a command line.
+    """
+    held = env.get("DEPLOY_AGENT_LAB_REGISTRY_PUSH_SECRET")
+    if held:
+        return held
+    reader = sys.modules[
+        "omnibase_infra." + _STORE_READER.removesuffix(".py").replace("/", ".")
+    ]
+    identity_file = Path(
+        env.get("DEPLOY_AGENT_HOST_IDENTITY_FILE", "~/.omnibase/.env")
+    ).expanduser()
+    values = reader.read_host_store(
+        reader.parse_identity(identity_file.read_text()),
+        {"secret": key},
+        "/shared/env",
+        float(str(settings["secret_read_timeout_seconds"])),
+    )
+    return str(values["secret"])
+
+
 class LabShadowRollRuntime:
     """One agent's shadow roll: its queue, its settings, its record writes."""
 
@@ -559,7 +585,10 @@ class LabShadowRollRuntime:
             )
 
             handler = HandlerLabBuildAttest(
-                run=run_command, read_secret=self._read_push_secret
+                run=run_command,
+                read_secret=lambda key: _read_push_secret(
+                    self._env, self._settings, key
+                ),
             )
 
             def build_api_then_push() -> None:
@@ -652,29 +681,6 @@ class LabShadowRollRuntime:
                 sha,
             )
             self._publish_push(job, sha, "failed", tag=tag, step=step, error=str(exc))
-
-    def _read_push_secret(self, key: str) -> str:
-        """The registry push secret, read by reference from the dev store.
-
-        The unit environment holds the secret itself or names the store KEY; the value is read through the host
-        identity file and is never logged or placed on a command line.
-        """
-        held = self._env.get("DEPLOY_AGENT_LAB_REGISTRY_PUSH_SECRET")
-        if held:
-            return held
-        reader = sys.modules[
-            "omnibase_infra." + _STORE_READER.removesuffix(".py").replace("/", ".")
-        ]
-        identity_file = Path(
-            self._env.get("DEPLOY_AGENT_HOST_IDENTITY_FILE", "~/.omnibase/.env")
-        ).expanduser()
-        values = reader.read_host_store(
-            reader.parse_identity(identity_file.read_text()),
-            {"secret": key},
-            "/shared/env",
-            float(self._settings["secret_read_timeout_seconds"]),
-        )
-        return str(values["secret"])
 
     def _attest_one(
         self,
