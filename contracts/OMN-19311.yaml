@@ -28,6 +28,12 @@ evidence_requirements:
   - kind: tests
     description: 'AC2: the D11 read in the lab-pass-gate job, on every path and with no override, reads the golden-task measurement from delegation-regression-lab.yml in the private CI overlay repository (OMNI_CI_OVERLAY_REPO) through a token scoped to that repository alone, with the same lane, freshness and event bounds. TestWiring fails at the merge base.'
     command: uv run --frozen pytest tests/ci/test_workflow_verdict_omn_d11.py::TestWiring tests/ci/test_lab_pass_receipt_gate_omn17530.py -q --no-cov -n 0 -p no:randomly --noconftest
+  - kind: tests
+    description: 'AC2: the golden-task measurement the D11 read consumes can be produced on a runner pool container: every pool that mounts the lab host table also mounts the settings store reader and a runner-readable copy of the store identity at the paths the delegation regression job reads, and the installer exports both host paths. Fails at the merge base.'
+    command: uv run --frozen pytest tests/unit/models/test_runner_store_reader_mount_omn19311.py tests/ci/test_runner_lab_host_table_installer_omn26098.py -q --no-cov -n 0 -p no:randomly --noconftest
+  - kind: tests
+    description: 'AC2: the installer shell export names the bootstrap copy and store reader it leaves on the host, and every store mount source of every pool compose that mounts the lab host table resolves through that export to an existing file. Fails when a pool names a mount source the installer does not export.'
+    command: uv run --frozen pytest tests/integration/test_runner_store_reader_mount_resolves_omn19311.py -q --no-cov -n 0 -p no:randomly --noconftest
 emergency_bypass:
   enabled: false
   justification: ''
@@ -48,6 +54,43 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_workflow_verdict_omn_d11.py::TestWiring tests/ci/test_lab_pass_receipt_gate_omn17530.py -q --no-cov -n 0 -p no:randomly --noconftest
+        cwd: .
+    binds_ac:
+      - AC2
+  - id: dod-omn19311-runner-store-reader-mount
+    description: 'AC2: the golden-task measurement the D11 read consumes can be produced on a runner pool container: every pool that mounts the lab host table also mounts the settings store reader and a runner-readable copy of the store identity at the paths the delegation regression job reads, and the installer exports both host paths. Fails at the merge base.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/test_runner_store_reader_mount_omn19311.py tests/ci/test_runner_lab_host_table_installer_omn26098.py -q --no-cov -n 0 -p no:randomly --noconftest
+        cwd: .
+    binds_ac:
+      - AC2
+  - id: dod-omn19311-deploy-runner-store-mount-readback
+    description: Hosted deploy-scope readback of the h051 omnibase-ci pool compose at the evaluated commit; every service of it that mounts the lab host table also mounts the settings store reader and the runner-readable store identity copy.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: |-
+          bash -o pipefail -c 'curl --fail --silent --show-error "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/docker/docker-compose.runners-hp051-omnibase-ci-runner.yml" | python3 -c "import sys; t=sys.stdin.read(); n=t.count(\"- *store-bootstrap\"); r=t.count(\"- *store-reader\"); print(n, r); assert n == r == 17, (n, r)"'
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC2
+  - id: dod-omn19311-store-mount-source-resolution
+    description: 'AC2: the installer shell export names the bootstrap copy and store reader it leaves on the host, and every store mount source of every pool compose that mounts the lab host table resolves through that export to an existing file. Fails when a pool names a mount source the installer does not export.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_runner_store_reader_mount_resolves_omn19311.py -q --no-cov -n 0 -p no:randomly --noconftest
+        cwd: .
+    binds_ac:
+      - AC2
+  - id: dod-omn19311-pool-suites-admit-store-mounts
+    description: 'AC2: every service of the merge-queue pool compose mounts the settings store reader and the store identity copy at the paths a job reads. Fails at the merge base, where the compose mounts neither.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ci_mq_pool_omn22123.py::test_every_merge_queue_runner_mounts_the_settings_store_reader_and_identity -q --no-cov -n 0 -p no:randomly --noconftest
         cwd: .
     binds_ac:
       - AC2

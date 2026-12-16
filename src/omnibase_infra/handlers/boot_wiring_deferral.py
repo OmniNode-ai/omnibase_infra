@@ -58,6 +58,9 @@ from omnibase_infra.event_bus.model_contract_attach_exclusion import (
 from omnibase_infra.event_bus.model_contract_attach_result import (
     ModelContractAttachResult,
 )
+from omnibase_infra.handlers.boot_machine_route_services import (
+    register_machine_route_services,
+)
 from omnibase_infra.handlers.boot_topic_provisioning import (
     provision_unattached_publish_topics,
 )
@@ -871,6 +874,7 @@ async def plan_runtime_deferral(
     because the core loop builds its routes from handlers that are already
     wired.
     """
+    await register_machine_route_services(container, materialized_explicit_dependencies)
     from omnibase_infra.runtime.core_runtime.composition import (
         parse_core_runtime_topics,
     )

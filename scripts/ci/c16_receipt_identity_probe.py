@@ -109,6 +109,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from omnibase_infra.handlers.c16_credential_store import (
+    ProbeInputError,
+    add_store_arguments,
+    resolve_credential,
+    store_ref_from_args,
+)
 from omnibase_infra.handlers.c16_deploy_retry import (
     RetryPolicy,
     retry_reason,
@@ -159,10 +165,6 @@ SCAN_FETCH_SECONDS: Final[float] = 1.0
 EXIT_OK: Final[int] = 0
 EXIT_FINDINGS: Final[int] = 1
 EXIT_INPUT: Final[int] = 2
-
-
-class ProbeInputError(RuntimeError):
-    """The probe could not run. Exit 2, never exit 1."""
 
 
 # ---------------------------------------------------------------------------
@@ -499,22 +501,6 @@ def grade(observations: Observations) -> Record:
 # ---------------------------------------------------------------------------
 
 
-def resolve_env(env_name: str, environ: Mapping[str, str], what: str) -> str:
-    """Resolve a secret by NAME. Absent is exit 2, not a verdict."""
-    if not env_name:
-        raise ProbeInputError(
-            f"no environment variable NAME was given for the {what}; this probe "
-            "never takes a secret VALUE on its command line"
-        )
-    value = environ.get(env_name, "")
-    if not value:
-        raise ProbeInputError(
-            f"the {what} environment variable {env_name!r} is empty or unset. "
-            "This is a configuration failure and is reported as one"
-        )
-    return value
-
-
 def _maybe_json(raw: str) -> Any:
     try:
         return json.loads(raw)
@@ -826,6 +812,7 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="NAME of the environment variable holding the API key. Never a value.",
     )
+    add_store_arguments(parser)
     parser.add_argument(
         "--terminal-topic",
         default="",
@@ -871,7 +858,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise ProbeInputError(
                     "--runner-identity is required and must be non-empty"
                 )
-            api_key = resolve_env(args.credential_env, os.environ, "API key")
+            api_key = resolve_credential(
+                args.credential_env,
+                os.environ,
+                store_ref_from_args(args),
+                what="API key",
+            )
             if not args.terminal_topic.strip():
                 raise ProbeInputError("--terminal-topic is required for a live run")
             print(f"base url:        {base_url}")

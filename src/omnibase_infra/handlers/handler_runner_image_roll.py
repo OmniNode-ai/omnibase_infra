@@ -83,6 +83,9 @@ _CONTAINER_FORMAT = (
     '{{index .Config.Labels "com.docker.compose.project"}} '
     '{{index .Config.Labels "com.docker.compose.service"}}'
 )
+# OMN-24239: a container in a stopped state runs no job, so a roll may replace it without a busy check.
+_RUNNING_STATES = frozenset({"running"})
+_STOPPED_STATES = frozenset({"exited", "created"})
 _RETRY_PASSES = 3
 _ONLINE_POLLS = 20
 _BUSY = 42
@@ -147,8 +150,16 @@ class HandlerRunnerImageRoll:
         self, request: ModelRunnerImageRollRequest
     ) -> ModelRunnerImageRollResult:
         try:
-            token = self._read_token(request.token_path)
+            token = (
+                self._read_token(request.token_path)
+                if request.token_path is not None
+                else b""
+            )
             org, targets, token_vars = self._pool_plan(request)
+            if request.drift_report:
+                return await self._report_drift(request, targets, token_vars)
+            if not token:
+                await self._require_cached_credentials(request, targets, token_vars)
             version, identity = self._image_lock(request.repo_root)
             image_tag = f"omninode-runner-{request.prefix}:v{version}-{identity}"
             if request.dry_run:
@@ -595,6 +606,20 @@ class HandlerRunnerImageRoll:
     async def _container(
         self, request: ModelRunnerImageRollRequest, name: str
     ) -> tuple[str, str] | None:
+        return await self._container_in(request, name, _RUNNING_STATES)
+
+    async def _stopped_container(
+        self, request: ModelRunnerImageRollRequest, name: str
+    ) -> tuple[str, str] | None:
+        """OMN-24239: the runner's container id and image id when the container is stopped (exited or created)."""
+        return await self._container_in(request, name, _STOPPED_STATES)
+
+    async def _container_in(
+        self,
+        request: ModelRunnerImageRollRequest,
+        name: str,
+        states: frozenset[str],
+    ) -> tuple[str, str] | None:
         rc, output = await self._remote(
             request.host,
             f"docker inspect --type container --format {shlex.quote(_CONTAINER_FORMAT)} {name}",
@@ -605,7 +630,8 @@ class HandlerRunnerImageRoll:
         if (
             rc
             or len(fields) != 5
-            or fields[2:4] != ["running", request.prefix]
+            or fields[2] not in states
+            or fields[3] != request.prefix
             or fields[4] not in {service, name}
         ):
             return None
@@ -656,6 +682,96 @@ class HandlerRunnerImageRoll:
                 f"{name}: could not decode the running configuration."
             ) from exc
 
+    async def _report_drift(
+        self,
+        request: ModelRunnerImageRollRequest,
+        targets: tuple[str, ...],
+        token_vars: tuple[str, ...],
+    ) -> ModelRunnerImageRollResult:
+        """OMN-26105: read each runner of the pool against the synced Compose; recreate nothing, read no registry.
+
+        Host drift counts running containers per pool, so a runner created before a Compose change reads healthy. The
+        reading syncs only the declared Compose file and hooks (what every roll syncs first, nothing in a dry run) so it
+        compares against the declaration the repository holds, then reads each running container through
+        ``_config_drift``. A stopped container reads ``stopped`` without a probe; an unreadable one fails the reading.
+        """
+        if not request.dry_run:
+            await self._sync_declared(request)
+            await self._converge_lab_host_table(request)
+        drifted: list[str] = []
+        observed: list[str] = []
+        for name in targets:
+            container = await self._container(request, name)
+            if container is None:
+                if await self._stopped_container(request, name) is None:
+                    return ModelRunnerImageRollResult(
+                        success=False,
+                        drifted=tuple(drifted),
+                        observed=tuple(observed),
+                        error_message=f"{name}: no container to read.",
+                    )
+                drifted.append(f"{name}=stopped")
+                observed.append(f"{name}=stopped")
+                continue
+            try:
+                labels = await self._config_drift(
+                    request, name, container[0], token_vars
+                )
+            except RunnerRollError as exc:
+                return ModelRunnerImageRollResult(
+                    success=False,
+                    drifted=tuple(drifted),
+                    observed=tuple(observed),
+                    error_message=str(exc),
+                )
+            reading = f"{name}={','.join(labels) if labels else 'in-sync'}"
+            observed.append(reading)
+            if labels:
+                drifted.append(reading)
+        return ModelRunnerImageRollResult(
+            success=True, drifted=tuple(drifted), observed=tuple(observed)
+        )
+
+    async def _require_cached_credentials(
+        self,
+        request: ModelRunnerImageRollRequest,
+        targets: tuple[str, ...],
+        token_vars: tuple[str, ...],
+    ) -> None:
+        """OMN-26105: a roll with no token file recreates only runners that restore their registration from cache.
+
+        The entrypoint restores ``.runner`` and ``.credentials`` from ``<creds volume>/<sha256 of labels:org>`` and needs
+        no registration token when that entry exists. Read-only on the host: the key comes from the rendered Compose
+        service, the volume from the existing container's creds mount, and the entry is tested through the container's
+        own image. Anything but a positive read refuses, naming ``--token-file``.
+        """
+        exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
+        missing: list[str] = []
+        for name in targets:
+            service = _service(name, request.prefix, self._layout(request)[1])
+            rc, output = await self._remote(
+                request.host,
+                f"# onex-cached-credentials-probe\n"
+                f"set -eo pipefail; cd {_DOCKER_DIR}\n"
+                f"identity=$({self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
+                f"jq -r --arg n {shlex.quote(service)} '.services[$n].environment | .RUNNER_LABELS + \":\" + .GITHUB_ORG_URL')\n"
+                'key=$(printf %s "$identity" | sha256sum | cut -d" " -f1)\n'
+                f'volume=$(docker inspect --type container --format \'{{{{range .Mounts}}}}{{{{if eq .Type "volume"}}}}'
+                f"{{{{.Name}}}} {{{{.Destination}}}}{{{{println}}}}{{{{end}}}}{{{{end}}}}' {shlex.quote(name)} | "
+                "awk '$2 ~ /\\/\\.runner-creds$/ {print $1}')\n"
+                f"image=$(docker inspect --type container --format '{{{{.Image}}}}' {shlex.quote(name)})\n"
+                'test -n "$volume"\ntest -n "$key"\n'
+                'docker run --rm --entrypoint test -v "$volume":/data:ro "$image" -d "/data/$key"\n'
+                "echo cached",
+            )
+            if rc or output.strip() != "cached":
+                missing.append(name)
+        if missing:
+            raise RunnerRollError(
+                f"No registration token was given and no cached credentials were confirmed for {', '.join(missing)}; "
+                "pass --token-file so the entrypoint can register them."
+            )
+
     async def _recreate(
         self,
         request: ModelRunnerImageRollRequest,
@@ -664,6 +780,8 @@ class HandlerRunnerImageRoll:
         token: bytes,
         image_tag: str,
         token_vars: tuple[str, ...],
+        *,
+        stopped: bool = False,
     ) -> bool:
         # Do the process check and stop back-to-back on the host. Use the inspected
         # ID so a concurrent replacement cannot cause us to stop a different runner.
@@ -671,20 +789,35 @@ class HandlerRunnerImageRoll:
         service = _service(name, request.prefix, self._layout(request)[1])
         override = json.dumps({"services": {service: {"image": image_tag}}})
         retiring = f"{name}-retiring-{previous_id[:12]}"
+        if stopped:
+            # OMN-24239: no process to check and nothing to stop; a container that started since it was read is busy.
+            guard = (
+                "state=$(docker inspect --type container --format '{{.State.Status}}' \"$current\") "
+                f"|| exit {_BUSY}\n"
+                f'case "$state" in exited|created) ;; *) exit {_BUSY} ;; esac'
+            )
+            stop = "true"
+        else:
+            guard = (
+                f'processes=$(docker top "$current") || exit {_BUSY}\n'
+                f'[[ "$processes" == *Runner.Listener* && "$processes" != *Runner.Worker* ]] || exit {_BUSY}'
+            )
+            stop = 'docker stop -t 30 "$current"'
+        # OMN-26105: with no token the entrypoint restores the cached registration; the handle stays empty.
+        token_guard = 'test -n "$handle"' if token else "true"
         script = f"""
 set +x
 set -euo pipefail
 cd {_DOCKER_DIR}
 handle=$(cat)
-test -n "$handle"
+{token_guard}
 dead=$(docker ps -a --filter 'name=^/{request.prefix}-[0-9]+$' --filter status=dead -q) || exit {_BUSY}
 test -z "$dead" || exit {_BUSY}
 current=$(docker inspect --type container --format '{{{{.Id}}}}' {name}) || exit {_BUSY}
 test "$current" = {shlex.quote(previous_id)} || exit {_BUSY}
-processes=$(docker top "$current") || exit {_BUSY}
-[[ "$processes" == *Runner.Listener* && "$processes" != *Runner.Worker* ]] || exit {_BUSY}
+{guard}
 old_service=$(docker inspect --type container --format '{{{{index .Config.Labels "com.docker.compose.service"}}}}' "$current")
-docker stop -t 30 "$current"
+{stop}
 set_aside=no
 if [ "$old_service" != {service} ]; then
     # The renamed service keeps container_name, so the old container must free the name for the new one. It is only
@@ -795,12 +928,21 @@ fi
             for name in pending:
                 try:
                     container = await self._idle_container(request, name, org)
+                    # OMN-24239: a stopped container runs no job, so it is idle by construction and is judged without a
+                    # registry read (GitHub drops a runner that was offline for two weeks).
+                    stopped = False
+                    if container is None:
+                        container = await self._stopped_container(request, name)
+                        stopped = container is not None
                     if container is None:
                         retry.append(name)
                         continue
                     previous_id, current_image = container
                     drift: tuple[str, ...] = ()
-                    if current_image == image:
+                    if stopped:
+                        # OMN-24239: a stopped container is always replaced, whatever image it holds.
+                        _LOG.info("%s: stopped container, recreating", name)
+                    elif current_image == image:
                         drift = await self._config_drift(
                             request, name, previous_id, token_vars
                         )
@@ -816,7 +958,13 @@ fi
                             ", ".join(drift),
                         )
                     if not await self._recreate(
-                        request, name, previous_id, token, image_tag, token_vars
+                        request,
+                        name,
+                        previous_id,
+                        token,
+                        image_tag,
+                        token_vars,
+                        **({"stopped": True} if stopped else {}),
                     ):
                         retry.append(name)
                         continue

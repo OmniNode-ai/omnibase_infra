@@ -178,6 +178,8 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     # runs for its own CI test selection, not a cross-repo contract.
     "ProtocolMergeGroupRunReader": "nodes/node_merge_provenance_observe_effect/protocols/protocol_merge_group_run_reader.py",
     "ProtocolLedgerPersistence": "nodes/node_ledger_write_effect/protocols/protocol_ledger_persistence.py",
+    "ProtocolMachineDirectory": "protocols/protocol_machine_directory.py",  # [DI] OMN-27548 read view of attached machines by id and tenant; lets the machine route handler read the gateway attach store without importing the node
+    "ProtocolMachineSession": "protocols/protocol_machine_session.py",  # [DI] OMN-27548 the session fields the route reads, satisfied structurally by ModelGatewaySession
     "ProtocolGatewaySessionStore": "nodes/node_gateway_attach_effect/services/protocol_gateway_session_store.py",  # [NODE] OMN-15750 DI seam so the attach session-store backend (in-process for this slice, Valkey follow-on) is swappable without touching handlers
     "ProtocolHttpMountPrefixResolver": "protocols/protocol_http_mount_prefix_resolver.py",  # [NODE] OMN-15920 injected settings boundary for the runtime HTTP mount prefix; infra-internal, bound by the owning node contract
     "ProtocolHttpIngressIdentity": "protocols/protocol_http_ingress_identity.py",  # [DI] OMN-21288 tenant-id resolver the runtime HTTP ingress resolves lazily from request headers. Infra-local, not spi: it narrows this repo's ingress seam and is not a cross-repo contract
@@ -318,6 +320,20 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolBrokerPrincipalSession": "protocols/protocol_broker_principal_session.py",
     "ProtocolBrokerPrincipalKafkaAdmin": "protocols/protocol_broker_principal_kafka_admin.py",
     "ProtocolBrokerPrincipalTopicLister": "protocols/protocol_broker_principal_topic_lister.py",
+    # [DI] OMN-27565 lab shadow roll: the seams the roll's handler and the deploy agent's
+    # seam call, so the unit tests inject fakes instead of a registry, a cluster or a
+    # thread. Infra-local, not spi: they describe the deploy agent's applier, its job
+    # capture and the roll's queue as this one effect uses them, and no other
+    # repository implements them.
+    "ProtocolLabShadowRollSink": "protocols/protocol_lab_shadow_roll_sink.py",
+    "ProtocolLabShadowRollCapture": "protocols/protocol_lab_shadow_roll_capture.py",
+    "ProtocolLabShadowRollApplier": "protocols/protocol_lab_shadow_roll_applier.py",
+    # OMN-27586: the narrow shapes the deploy-job reading effect's refusal read and
+    # followed-head reader take, so it names no deploy-agent class; no other
+    # repository implements them.
+    "ProtocolJobLoader": "protocols/protocol_job_loader.py",
+    "ProtocolRecordedJob": "protocols/protocol_recorded_job.py",
+    "ProtocolWebSource": "protocols/protocol_web_source.py",
 }
 
 # Duplicate protocol names that appear in multiple files (node-internal

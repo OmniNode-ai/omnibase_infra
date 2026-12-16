@@ -42,7 +42,7 @@
 #     /scratch/cache/runners/<N>/ci-envs from the image and chown it to uid 1001
 #     before the first recreate (the runner user).
 #   - the uv cache is NOT one of those mounts (OMN-19998). It is
-#     UV_CACHE_DIR=/home/runner/actions-runner/_work/.uv-cache, a directory inside
+#     UV_CACHE_DIR=$RUNNER_USER_HOME/actions-runner/_work/.uv-cache, a directory inside
 #     the job-workspace mount below, because uv installs a wheel by hardlinking
 #     its files out of the cache, and a hardlink cannot cross a mount: with the
 #     cache on its own bind mount every install fell back to copying each file,
@@ -57,7 +57,7 @@
 #     the runner is recreated (same filesystem, so the rename is instant):
 #     mv /scratch/cache/runners/<N>/uv /scratch/runners/<N>/work/.uv-cache
 #   - each runner's job workspace (actions-runner/_work: checkouts, venvs,
-#     builds) and its TMPDIR (/home/runner/tmp, which pytest and uv builds use)
+#     builds) and its TMPDIR ($RUNNER_USER_HOME/tmp, which pytest and uv builds use)
 #     are bind mounts under /scratch/runners/<N>/, so job IO stops landing on the
 #     boot NVMe (OMN-20210: nvme1n1 at 95 percent util and 200-700 ms write
 #     await with these in the writable layer). TMPDIR is a path of its own, not
@@ -87,6 +87,22 @@ x-lab-host-table: &lab-host-table
   read_only: true
   bind:
     create_host_path: false
+# OMN-19311: the settings store reader and a runner-readable copy of the host's store identity, at the paths a job reads
+# (${HOME}/.omnibase/runners/src/.../runtime_host_store_env.py and ${HOME}/.omnibase/.env). The deploy exports both host paths.
+x-store-reader: &store-reader
+  type: bind
+  source: ${RUNNER_STORE_READER:?RUNNER_STORE_READER must name the host's settings store reader (exported by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py
+  read_only: true
+  bind:
+    create_host_path: false
+x-store-bootstrap: &store-bootstrap
+  type: bind
+  source: ${RUNNER_STORE_BOOTSTRAP:?RUNNER_STORE_BOOTSTRAP must name the runner-readable store identity copy (written by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/.env
+  read_only: true
+  bind:
+    create_host_path: false
 x-runner-base: &runner-base
   image: omninode-runner:latest
   restart: unless-stopped
@@ -101,7 +117,7 @@ x-runner-base: &runner-base
     ONEX_LAB_RUN_HOSTS: /etc/onex/lab_run_hosts.yaml
     RUNNER_LABELS: self-hosted,omnibase-ci,omnibase-ci-multiarch,linux,x64,arch-amd64
     GITHUB_ORG_URL: https://github.com/OmniNode-ai
-    KUBECONFIG: /home/runner/.lab-credentials/lab-ci-reader.kubeconfig
+    KUBECONFIG: ${RUNNER_USER_HOME:-/home/runner}/.lab-credentials/lab-ci-reader.kubeconfig
     LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (runner host docker/.env, mode 600) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
     LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (runner host docker/.env) - the LLM transport refuses to default its own trust boundary}
     RUNNER_TOKEN: ${RUNNER_TOKEN}
@@ -113,14 +129,16 @@ x-runner-base: &runner-base
     UV_HTTP_TIMEOUT: "600"
     # OMN-19998: the uv cache lives INSIDE the job-workspace mount (/scratch/runners/<N>/work),
     # so uv hardlinks wheel contents into a venv instead of copying them. See the header.
-    UV_CACHE_DIR: /home/runner/actions-runner/_work/.uv-cache
-    TMPDIR: /home/runner/tmp
+    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
+    TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
     - ./runners:/opt/onex-runner-hooks:ro
-    - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-    - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+    - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+    - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
     - *lab-host-table
+    - *store-reader
+    - *store-bootstrap
   group_add:
     - "984" # .202 docker group GID (getent group docker, read 2026-09-28), the same value as the primary host
   healthcheck:
@@ -145,18 +163,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/1/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/1/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/1/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/1/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/1/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/1/npm:/home/runner/.npm
-      - /scratch/runners/1/work:/home/runner/actions-runner/_work
-      - /scratch/runners/1/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-1-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/1/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/1/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/1/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/1/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/1/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/1/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-1:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-2:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-2
@@ -167,18 +187,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/2/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/2/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/2/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/2/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/2/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/2/npm:/home/runner/.npm
-      - /scratch/runners/2/work:/home/runner/actions-runner/_work
-      - /scratch/runners/2/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-2-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/2/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/2/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/2/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/2/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/2/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/2/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-2:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-3:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-3
@@ -189,18 +211,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/3/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/3/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/3/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/3/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/3/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/3/npm:/home/runner/.npm
-      - /scratch/runners/3/work:/home/runner/actions-runner/_work
-      - /scratch/runners/3/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-3-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/3/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/3/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/3/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/3/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/3/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/3/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-3:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-4:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-4
@@ -211,18 +235,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/4/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/4/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/4/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/4/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/4/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/4/npm:/home/runner/.npm
-      - /scratch/runners/4/work:/home/runner/actions-runner/_work
-      - /scratch/runners/4/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-4-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/4/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/4/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/4/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/4/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/4/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/4/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-4:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-5:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-5
@@ -233,18 +259,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/5/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/5/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/5/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/5/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/5/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/5/npm:/home/runner/.npm
-      - /scratch/runners/5/work:/home/runner/actions-runner/_work
-      - /scratch/runners/5/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-5-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/5/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/5/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/5/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/5/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/5/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/5/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/5/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-5:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-6:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-6
@@ -255,18 +283,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/6/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/6/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/6/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/6/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/6/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/6/npm:/home/runner/.npm
-      - /scratch/runners/6/work:/home/runner/actions-runner/_work
-      - /scratch/runners/6/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-6-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/6/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/6/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/6/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/6/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/6/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/6/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-6:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-7:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-7
@@ -277,18 +307,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/7/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/7/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/7/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/7/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/7/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/7/npm:/home/runner/.npm
-      - /scratch/runners/7/work:/home/runner/actions-runner/_work
-      - /scratch/runners/7/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-7-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/7/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/7/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/7/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/7/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/7/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/7/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-7:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-8:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-8
@@ -299,18 +331,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/8/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/8/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/8/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/8/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/8/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/8/npm:/home/runner/.npm
-      - /scratch/runners/8/work:/home/runner/actions-runner/_work
-      - /scratch/runners/8/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-8-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/8/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/8/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/8/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/8/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/8/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/8/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-8:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-9:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-9
@@ -321,18 +355,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/9/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/9/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/9/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/9/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/9/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/9/npm:/home/runner/.npm
-      - /scratch/runners/9/work:/home/runner/actions-runner/_work
-      - /scratch/runners/9/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-9-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/9/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/9/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/9/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/9/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/9/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/9/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/9/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/9/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-9:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-10:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-10
@@ -343,18 +379,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/10/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/10/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/10/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/10/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/10/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/10/npm:/home/runner/.npm
-      - /scratch/runners/10/work:/home/runner/actions-runner/_work
-      - /scratch/runners/10/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-10-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/10/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/10/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/10/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/10/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/10/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/10/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/10/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/10/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-10:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-11:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-11
@@ -365,18 +403,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/11/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/11/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/11/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/11/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/11/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/11/npm:/home/runner/.npm
-      - /scratch/runners/11/work:/home/runner/actions-runner/_work
-      - /scratch/runners/11/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-11-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/11/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/11/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/11/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/11/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/11/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/11/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/11/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/11/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-11:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-12:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-12
@@ -387,18 +427,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/12/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/12/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/12/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/12/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/12/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/12/npm:/home/runner/.npm
-      - /scratch/runners/12/work:/home/runner/actions-runner/_work
-      - /scratch/runners/12/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-12-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/12/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/12/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/12/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/12/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/12/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/12/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/12/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/12/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-12:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-13:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-13
@@ -409,18 +451,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/13/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/13/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/13/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/13/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/13/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/13/npm:/home/runner/.npm
-      - /scratch/runners/13/work:/home/runner/actions-runner/_work
-      - /scratch/runners/13/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-13-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/13/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/13/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/13/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/13/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/13/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/13/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/13/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/13/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-13:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-14:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-14
@@ -431,18 +475,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/14/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/14/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/14/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/14/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/14/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/14/npm:/home/runner/.npm
-      - /scratch/runners/14/work:/home/runner/actions-runner/_work
-      - /scratch/runners/14/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-14-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/14/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/14/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/14/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/14/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/14/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/14/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/14/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/14/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-14:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-15:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-15
@@ -453,18 +499,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/15/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/15/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/15/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/15/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/15/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/15/npm:/home/runner/.npm
-      - /scratch/runners/15/work:/home/runner/actions-runner/_work
-      - /scratch/runners/15/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-15-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/15/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/15/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/15/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/15/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/15/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/15/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/15/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/15/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-15:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-16:
     !!merge <<: *runner-base
     container_name: omnipc2-ci-runner-16
@@ -475,48 +523,50 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-/home/jonah/.omnibase/runners/lab-credentials}:/home/runner/.lab-credentials:ro
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - ${RUNNER_LAB_CREDENTIALS_HOST_DIR:-~/.omnibase/runners/lab-credentials}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - *lab-host-table
-      - /scratch/cache/runners/16/pip:/home/runner/.cache/pip
-      - /scratch/cache/runners/16/pre-commit:/home/runner/.cache/pre-commit
-      - /scratch/cache/runners/16/pnpm:/home/runner/.cache/pnpm
-      - /scratch/cache/runners/16/ms-playwright:/home/runner/.cache/ms-playwright
-      - /scratch/cache/runners/16/ci-envs:/home/runner/.cache/omni/ci-envs
-      - /scratch/cache/runners/16/npm:/home/runner/.npm
-      - /scratch/runners/16/work:/home/runner/actions-runner/_work
-      - /scratch/runners/16/tmp:/home/runner/tmp
-      - omnipc2-ci-runner-16-creds:/home/runner/.runner-creds
+      - *store-reader
+      - *store-bootstrap
+      - /scratch/cache/runners/16/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /scratch/cache/runners/16/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /scratch/cache/runners/16/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /scratch/cache/runners/16/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /scratch/cache/runners/16/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /scratch/cache/runners/16/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /scratch/runners/16/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/16/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - creds-16:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
 volumes:
-  omnipc2-ci-runner-1-creds:
+  creds-1:
     name: omnipc2-ci-runner-1-creds
-  omnipc2-ci-runner-2-creds:
+  creds-2:
     name: omnipc2-ci-runner-2-creds
-  omnipc2-ci-runner-3-creds:
+  creds-3:
     name: omnipc2-ci-runner-3-creds
-  omnipc2-ci-runner-4-creds:
+  creds-4:
     name: omnipc2-ci-runner-4-creds
-  omnipc2-ci-runner-5-creds:
+  creds-5:
     name: omnipc2-ci-runner-5-creds
-  omnipc2-ci-runner-6-creds:
+  creds-6:
     name: omnipc2-ci-runner-6-creds
-  omnipc2-ci-runner-7-creds:
+  creds-7:
     name: omnipc2-ci-runner-7-creds
-  omnipc2-ci-runner-8-creds:
+  creds-8:
     name: omnipc2-ci-runner-8-creds
-  omnipc2-ci-runner-9-creds:
+  creds-9:
     name: omnipc2-ci-runner-9-creds
-  omnipc2-ci-runner-10-creds:
+  creds-10:
     name: omnipc2-ci-runner-10-creds
-  omnipc2-ci-runner-11-creds:
+  creds-11:
     name: omnipc2-ci-runner-11-creds
-  omnipc2-ci-runner-12-creds:
+  creds-12:
     name: omnipc2-ci-runner-12-creds
-  omnipc2-ci-runner-13-creds:
+  creds-13:
     name: omnipc2-ci-runner-13-creds
-  omnipc2-ci-runner-14-creds:
+  creds-14:
     name: omnipc2-ci-runner-14-creds
-  omnipc2-ci-runner-15-creds:
+  creds-15:
     name: omnipc2-ci-runner-15-creds
-  omnipc2-ci-runner-16-creds:
+  creds-16:
     name: omnipc2-ci-runner-16-creds

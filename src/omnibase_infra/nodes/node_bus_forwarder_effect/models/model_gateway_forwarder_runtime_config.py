@@ -52,7 +52,12 @@ class ModelGatewayForwarderRuntimeConfig(BaseModel):
     # to resolve legs for, and a resolved leg the contract does not declare is a
     # deployment asserting a capability the contract does not carry -- refused
     # below on the same terms the lane-mirror legs already are.
-    local_bus: ModelKafkaEventBusConfig | None = None
+    # OMN-27600: the local leg is either a resolved Kafka leg or the selector
+    # ``{source: container}``: the machine's own bus, both read and published.
+    local_bus: (
+        Annotated[SerializeAsAny[BaseModel], BeforeValidator(_resolve_source_bus)]
+        | None
+    ) = None
     cloud_bus: ModelKafkaEventBusConfig | None = None
     # OMN-17034: resolved broker legs for the contract-declared lane mirror.
     # The contract NAMES lanes; this is where this deployment says which
@@ -71,6 +76,12 @@ class ModelGatewayForwarderRuntimeConfig(BaseModel):
     lane_mirror_buses: dict[str, ModelKafkaEventBusConfig] = {}
 
     @property
+    def local_kafka_bus(self) -> ModelKafkaEventBusConfig | None:
+        """The resolved Kafka local leg; None when the container supplies the bus."""
+        local = self.local_bus
+        return local if isinstance(local, ModelKafkaEventBusConfig) else None
+
+    @property
     def lane_mirror_source_from_container(self) -> bool:
         """True when the overlay selects the hosting runtime's bus as source."""
         return isinstance(self.lane_mirror_source_bus, ModelGatewayContainerSourceBus)
@@ -84,28 +95,24 @@ class ModelGatewayForwarderRuntimeConfig(BaseModel):
             )
         self._validate_trust_boundary_presence()
         self._validate_lane_mirror_legs()
-        if self.forwarder.cloud_bus is None:
+        if not self.forwarder.crosses_trust_boundary:
             # Mirror-only: every check below is about the trust boundary, and
             # this process has none. The lane-mirror leg validated above is the
             # whole of its configuration.
             return self
 
-        # Narrowed by _validate_trust_boundary_presence above; restated for the
-        # type checker rather than assumed.
-        assert self.local_bus is not None
-        assert self.cloud_bus is not None
-
-        if self.local_bus.bootstrap_servers == self.cloud_bus.bootstrap_servers:
+        # A container-supplied local bus has no broker address and no offset
+        # policy to check, and an HTTPS edge has no cloud broker at all.
+        local_bus = self.local_kafka_bus
+        kafka_legs = [bus for bus in (local_bus, self.cloud_bus) if bus is not None]
+        if len({bus.bootstrap_servers for bus in kafka_legs}) != len(kafka_legs):
             raise ValueError("gateway local_bus and cloud_bus must be distinct")
-        if self.local_bus.enable_auto_commit or self.cloud_bus.enable_auto_commit:
+        if any(bus.enable_auto_commit for bus in kafka_legs):
             raise ValueError(
                 "gateway transport legs require enable_auto_commit=false; source "
                 "offsets are committed only after durable destination delivery"
             )
-        if (
-            self.local_bus.auto_offset_reset != "earliest"
-            or self.cloud_bus.auto_offset_reset != "earliest"
-        ):
+        if any(bus.auto_offset_reset != "earliest" for bus in kafka_legs):
             raise ValueError(
                 "gateway transport legs require auto_offset_reset=earliest on "
                 "both legs; enable_auto_commit=false only preserves offsets "
@@ -124,6 +131,13 @@ class ModelGatewayForwarderRuntimeConfig(BaseModel):
                 "production gateway forwarder requires an outbound heartbeat topic"
             )
 
+        declared_cloud = self.forwarder.cloud_bus
+        if declared_cloud is None:
+            return self
+        # Narrowed by _validate_trust_boundary_presence above; restated for the
+        # type checker rather than assumed.
+        assert self.cloud_bus is not None
+
         https_ingest = self.forwarder.https_ingest
         if https_ingest is not None:
             # OMN-16459: the HTTPS door is not the broker. If the operator wired
@@ -137,7 +151,6 @@ class ModelGatewayForwarderRuntimeConfig(BaseModel):
                     "broker endpoint (OMN-16459 / ruling 39 OMN-15692)"
                 )
 
-        declared_cloud = self.forwarder.cloud_bus
         if self.cloud_bus.security_protocol != declared_cloud.security_protocol:
             raise ValueError(
                 "resolved cloud security_protocol does not match the gateway contract"
@@ -171,6 +184,15 @@ class ModelGatewayForwarderRuntimeConfig(BaseModel):
             "cloud_bus": self.cloud_bus,
         }
         present = sorted(name for name, bus in resolved.items() if bus is not None)
+        if self.forwarder.https_inbound is not None:
+            # OMN-27600: the cloud is an HTTPS entrance, so the only bus this
+            # process has is the machine's own.
+            if present != ["local_bus"]:
+                raise ValueError(
+                    "an https_inbound forwarder resolves exactly one bus, the "
+                    f"machine's own local_bus; resolved: {present}"
+                )
+            return
         if self.forwarder.cloud_bus is None:
             if present:
                 raise ValueError(

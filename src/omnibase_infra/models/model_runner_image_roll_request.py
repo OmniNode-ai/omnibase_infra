@@ -16,8 +16,12 @@ class ModelRunnerImageRollRequest(BaseModel):
     prefix: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     repo_root: Path
     fleet_config: Path
-    token_path: Path
+    # OMN-26105: no token file means the roll recreates only runners whose credential volume holds a cached
+    # registration; a runner without one is refused and the refusal names --token-file.
+    token_path: Path | None = None
     only: str = ""
+    # OMN-26105: read every running runner of the pool against the synced Compose and report; recreate nothing, take no token.
+    drift_report: bool = False
     limit: int = Field(default=0, ge=0)
     dry_run: bool = False
     skip_build: bool = False

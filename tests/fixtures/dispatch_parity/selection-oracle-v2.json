@@ -902,9 +902,11 @@
         "omnibase-infra.gateway-attach-request",
         "omnibase-infra.gateway-detach-request",
         "omnibase-infra.gateway-heartbeat-request",
+        "omnibase-infra.gateway-route-request",
         "${topic:contract:omnibase-infra.CMD_GATEWAY_ATTACH_REQUEST_V1}",
         "${topic:contract:omnibase-infra.CMD_GATEWAY_DETACH_REQUEST_V1}",
-        "${topic:contract:omnibase-infra.CMD_GATEWAY_HEARTBEAT_REQUEST_V1}"
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_HEARTBEAT_REQUEST_V1}",
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_ROUTE_REQUEST_V1}"
       ],
       "package": "omnibase_infra",
       "type_scoped": false
@@ -921,9 +923,11 @@
         "omnibase-infra.gateway-attach-request",
         "omnibase-infra.gateway-detach-request",
         "omnibase-infra.gateway-heartbeat-request",
+        "omnibase-infra.gateway-route-request",
         "${topic:contract:omnibase-infra.CMD_GATEWAY_ATTACH_REQUEST_V1}",
         "${topic:contract:omnibase-infra.CMD_GATEWAY_DETACH_REQUEST_V1}",
-        "${topic:contract:omnibase-infra.CMD_GATEWAY_HEARTBEAT_REQUEST_V1}"
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_HEARTBEAT_REQUEST_V1}",
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_ROUTE_REQUEST_V1}"
       ],
       "package": "omnibase_infra",
       "type_scoped": false
@@ -940,9 +944,32 @@
         "omnibase-infra.gateway-attach-request",
         "omnibase-infra.gateway-detach-request",
         "omnibase-infra.gateway-heartbeat-request",
+        "omnibase-infra.gateway-route-request",
         "${topic:contract:omnibase-infra.CMD_GATEWAY_ATTACH_REQUEST_V1}",
         "${topic:contract:omnibase-infra.CMD_GATEWAY_DETACH_REQUEST_V1}",
-        "${topic:contract:omnibase-infra.CMD_GATEWAY_HEARTBEAT_REQUEST_V1}"
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_HEARTBEAT_REQUEST_V1}",
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_ROUTE_REQUEST_V1}"
+      ],
+      "package": "omnibase_infra",
+      "type_scoped": false
+    },
+    "dispatcher.auto.node_gateway_attach_effect.HandlerMachineRoute.gateway_route_7fafcf9b": {
+      "category": "command",
+      "contract_name": "node_gateway_attach_effect",
+      "event_model_module": null,
+      "event_model_name": null,
+      "handler_id": "dispatcher.auto.node_gateway_attach_effect.HandlerMachineRoute.gateway_route_7fafcf9b",
+      "handler_module": "omnibase_infra.handlers.handler_machine_route",
+      "handler_name": "HandlerMachineRoute",
+      "message_types": [
+        "omnibase-infra.gateway-attach-request",
+        "omnibase-infra.gateway-detach-request",
+        "omnibase-infra.gateway-heartbeat-request",
+        "omnibase-infra.gateway-route-request",
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_ATTACH_REQUEST_V1}",
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_DETACH_REQUEST_V1}",
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_HEARTBEAT_REQUEST_V1}",
+        "${topic:contract:omnibase-infra.CMD_GATEWAY_ROUTE_REQUEST_V1}"
       ],
       "package": "omnibase_infra",
       "type_scoped": false
@@ -3827,14 +3854,14 @@
     "corpus": {
       "contracts_by_package": {
         "omnibase_core": 21,
-        "omnibase_infra": 200
+        "omnibase_infra": 202
       },
-      "contracts_discovered": 221,
+      "contracts_discovered": 223,
       "discovery_errors": 0,
-      "distinct_subscribe_topics": 111,
-      "probe_count": 1059,
-      "registered_dispatchers": 152,
-      "registered_routes": 133,
+      "distinct_subscribe_topics": 112,
+      "probe_count": 1061,
+      "registered_dispatchers": 153,
+      "registered_routes": 134,
       "type_scoped_dispatchers": 97
     },
     "duplicate_winners": [],
@@ -3881,7 +3908,7 @@
       "onex-change-control"
     ],
     "fixture_version": "v2",
-    "generated_at_utc": "2026-12-14T18:38:08.231182+00:00",
+    "generated_at_utc": "2026-12-15T07:14:17.598849+00:00",
     "installed_package_versions": {
       "omnibase-core": "0.47.93",
       "omnibase-infra": "0.38.105",
@@ -4225,6 +4252,23 @@
         "status": "success"
       },
       "topic": "${topic:contract:omnibase-infra.CMD_GATEWAY_LINK_HEALTH_UPSERT_V1}"
+    },
+    "P1a::${topic:contract:omnibase-infra.CMD_GATEWAY_ROUTE_REQUEST_V1}": {
+      "family": "P1_topic_event_type_matrix",
+      "input": {
+        "event_type": "omnibase-infra.gateway-route-request",
+        "payload": "_DictPayload"
+      },
+      "selection": {
+        "dispatcher_ids": [
+          "dispatcher.auto.node_gateway_attach_effect.HandlerMachineRoute.gateway_route_7fafcf9b"
+        ],
+        "dlq_topic": null,
+        "message_category": "command",
+        "message_type": "omnibase-infra.gateway-route-request",
+        "status": "success"
+      },
+      "topic": "${topic:contract:omnibase-infra.CMD_GATEWAY_ROUTE_REQUEST_V1}"
     },
     "P1a::${topic:contract:omnibase-infra.CMD_LANE_ENTRY_POINT_CENSUS_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -5935,6 +5979,21 @@
         "status": "no_dispatcher"
       },
       "topic": "${topic:contract:omnibase-infra.CMD_GATEWAY_LINK_HEALTH_UPSERT_V1}"
+    },
+    "P1b::${topic:contract:omnibase-infra.CMD_GATEWAY_ROUTE_REQUEST_V1}": {
+      "family": "P1_topic_event_type_matrix",
+      "input": {
+        "event_type": null,
+        "payload": "_DictPayload"
+      },
+      "selection": {
+        "dispatcher_ids": [],
+        "dlq_topic": "${topic:contract:omnibase-infra.DLQ_COMMANDS_V1}",
+        "message_category": "command",
+        "message_type": "_DictPayload",
+        "status": "no_dispatcher"
+      },
+      "topic": "${topic:contract:omnibase-infra.CMD_GATEWAY_ROUTE_REQUEST_V1}"
     },
     "P1b::${topic:contract:omnibase-infra.CMD_LANE_ENTRY_POINT_CENSUS_V1}": {
       "family": "P1_topic_event_type_matrix",
@@ -24498,6 +24557,16 @@
       "route_id": "route.auto.node_gateway_attach_effect.HandlerGatewayHeartbeat.gateway_heartbeat_9ace454d.onex_cmd_omnibase_infra_gateway_heartbeat_request_v1",
       "topic": "${topic:contract:omnibase-infra.CMD_GATEWAY_HEARTBEAT_REQUEST_V1}",
       "topic_pattern": "*.cmd.omnibase-infra.gateway-heartbeat-request.*",
+      "type_scoped": false
+    },
+    {
+      "contract_name": "node_gateway_attach_effect",
+      "dispatcher_id": "dispatcher.auto.node_gateway_attach_effect.HandlerMachineRoute.gateway_route_7fafcf9b",
+      "handler_id": "dispatcher.auto.node_gateway_attach_effect.HandlerMachineRoute.gateway_route_7fafcf9b",
+      "message_category": "command",
+      "route_id": "route.auto.node_gateway_attach_effect.HandlerMachineRoute.gateway_route_7fafcf9b.onex_cmd_omnibase_infra_gateway_route_request_v1",
+      "topic": "${topic:contract:omnibase-infra.CMD_GATEWAY_ROUTE_REQUEST_V1}",
+      "topic_pattern": "*.cmd.omnibase-infra.gateway-route-request.*",
       "type_scoped": false
     },
     {

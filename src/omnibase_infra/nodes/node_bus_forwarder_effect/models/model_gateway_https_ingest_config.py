@@ -15,9 +15,10 @@ map, and idempotency asserted on the route keyed on the content-addressed
 envelope id rather than delegated to a dedupe service or to the sink.
 
 SCOPE, stated here because the ticket's AC5 is easy to over-read: this leg
-replaces the OUTBOUND publish boundary only. ``mirror_topics.inbound`` is still
-a Kafka pull from the cloud broker, so declaring this block does NOT by itself
-make the OMN-16449 dnsmasq bastion deletable.
+replaces the OUTBOUND publish boundary only. A deployment that declares this
+block alone still pulls ``mirror_topics.inbound`` from the cloud broker, so it
+does NOT by itself make the OMN-16449 dnsmasq bastion deletable. The inbound
+counterpart is ``ModelGatewayHttpsInboundConfig`` (OMN-27600).
 """
 
 from __future__ import annotations

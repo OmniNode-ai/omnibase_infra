@@ -94,6 +94,7 @@ from deploy_agent.idle_converge import (
 )
 from deploy_agent.idle_converge import (
     DEV_TAG_HEARTBEAT_INTERVAL,
+    JOB_READING,
     EnumIdleConvergeVerdict,
     EnumIdleRestoreVerdict,
     EnumRuntimePresence,
@@ -107,11 +108,13 @@ from deploy_agent.idle_converge import (
     dev_lane_drift,
     dev_tag_behind_since,
     dev_tag_heartbeat,
+    head_unread_cause,
     load_probe_windows,
     next_behind_since,
     probe_blocking,
-    read_dev_head,
+    read_dev_head_with_cause,
     read_dev_tags,
+    read_dev_tags_with_cause,
     read_lane_presence,
     read_running_image,
     read_running_ref,
@@ -253,27 +256,18 @@ def _read_running_ref(repository: str) -> str | None:
 
 
 def _read_dev_head(repository: str) -> str | None:
-    # A followed repository's dev head, read in the clone its build uses.
-    # OMN-19509: omnimarket's is the clone a workspace build stages from, under
-    # OMNI_HOME. OMN-20867: omnibase_infra's is the deploy-source clone the git
-    # phase pulls. OMN-19998: a tag-followed repository's head is its newest
-    # dev-* tag on origin, and its dev branch head only while origin carries no
-    # such tag. OMN-22808: the declared web source's is its branch on its url.
-    web = _web_source()
-    if web is not None and repository == web.repository:
-        ref: str | None = web.head_ref()
-        return ref
-    if repository == "omnibase_infra":
-        return read_dev_head(Path(REPO_DIR))
-    if (clone := _sibling_clone(repository)) is None:
-        return None
-    if repository in DEV_TAG_FOLLOWED_REPOSITORIES:
-        tags = read_dev_tags(clone, AGENT_CLONE_ROOT)
-        if tags is None:
-            return None
-        if tags:
-            return tags[-1].sha
-    return read_dev_head(clone)
+    # A followed repository's dev head, with the cause of an unread one kept for the
+    # idle converge's log line (OMN-27586); the rule is runtime_deploy_job_reading.followed_head.
+    head: str | None = load_dev_boot_guard(JOB_READING).followed_head(
+        repository,
+        web=_web_source(),
+        infra_clone=Path(REPO_DIR),
+        sibling_clone=_sibling_clone(repository),
+        tag_followed=DEV_TAG_FOLLOWED_REPOSITORIES,
+        read_head=read_dev_head_with_cause,
+        read_tags=lambda clone: read_dev_tags_with_cause(clone, AGENT_CLONE_ROOT),
+    )
+    return head
 
 
 #: OMN-19998: the lag and idle clocks. Not ``*.json``: the job store globs that suffix.
@@ -346,7 +340,6 @@ BRANCH_INSTALL_APPLY_TIMEOUT_SECONDS = 900
 #: tree the job just built), so a change to it needs no release of the omnibase_infra
 #: package the agent venv holds.
 BRANCH_INSTALL_ENTRY = f"{REPO_DIR}/src/omnibase_infra/nodes/node_dev_roll_events_effect/runtime_dev_branch_install_reapply.py"
-JOB_READING = "nodes.node_deploy_job_reading_effect.runtime_deploy_job_reading"
 DEV_ROLL_EVENTS = "nodes.node_dev_roll_events_effect.runtime_dev_roll_events"
 BRANCH_INSTALL_EXIT_NOT_WHOLE = 4
 
@@ -652,6 +645,16 @@ class DeployAgent:
         self._settle_pool = _new_settle_pool()
         self._settle_future: Future[None] | None = None
         self._settle_guard = threading.Lock()
+        # OMN-27565. The lab Kubernetes shadow roll: its own queue and thread, so a
+        # roll that takes most of an hour holds neither the job thread nor the
+        # settle worker that publishes the next job's terminal event.
+        self._shadow = load_dev_boot_guard(
+            "nodes.node_lab_shadow_roll_effect.runtime_lab_shadow_roll"
+        ).LabShadowRollRuntime(
+            self._lab_overlay_applier,
+            state_dir=STATE_DIR,
+            repo_root=Path(__file__).resolve().parents[3],
+        )
         # OMN-18636 AC4. Started once the socket is bound (see ``run``), stopped
         # in the same ``finally`` that tears the site down. It holds no handle on
         # the pool above and cannot curtail anything: it samples the listen
@@ -979,6 +982,7 @@ class DeployAgent:
             # the lab lane a record. Waited on like the job pool below, and
             # first, because nothing on the job pool waits for it.
             self._settle_pool.shutdown(wait=True)
+            self._shadow.shutdown()
             # Last, and waiting. The loop above only exits once its own awaited
             # offload has returned, so nothing of this agent's own work is in
             # flight here; the wait is for the publish-retry task, whose
@@ -1377,6 +1381,9 @@ class DeployAgent:
         self._accept_idle_job("idle converge", logging.INFO, cmd, decision.detail)
         self._job_reading("record_queued", repository, decision, cmd, now)
         self._execute_command(cmd)
+        # OMN-27586: a refused deploy built nothing; its head is tried on the next idle check.
+        if load_dev_boot_guard(JOB_READING).refused(self.job_store, cmd.correlation_id):
+            self._idle_converge_attempted.discard(decision.head_ref)
 
     def _accept_idle_job(
         self, label: str, level: int, cmd: ModelRebuildRequested, detail: str
@@ -1484,6 +1491,7 @@ class DeployAgent:
             probe_blocker=probe_blocker,
             windows_error=windows_error,
             attempted_heads=frozenset(self._idle_converge_attempted),
+            head_unread_cause=head_unread_cause(repository),
             frozen_reason=lane_flags.frozen_reason(now),
             behind_since=behind_since,
             max_lag=lane_flags.max_dev_lag(),
@@ -1993,6 +2001,10 @@ class DeployAgent:
                             sibling_tags=cmd.sibling_tags,
                         )
 
+                    # OMN-27641: the build step succeeded; push its image and attest it
+                    # now, whatever the health gate below says of the lane.
+                    self._shadow.build_pushed(self, cmd)
+
                     # OMN-26300: a registered install goes into this build BEFORE the
                     # boot guard and the health gate judge it; neither is skipped or relaxed.
                     self._apply_branch_installs_in_job(cmd.runtime_lane)
@@ -2284,16 +2296,15 @@ class DeployAgent:
         capture: ModelLabOverlayCapture,
         facts: _TerminalFacts,
     ) -> None:
-        """The passing dev job's tail, on the settle worker (OMN-19501).
-
-        Overlay apply under its own surface lock, then the onex-api pin under a
-        RE-ACQUIRED dev lane lock, then the terminal publish. Every argument is
-        this job's own: nothing here reads a field the next job resets.
-
-        Swallows, because the publish at the bottom is the one step that must
-        always run: a job whose verdict is durable but never published has no
-        ``result_publish_pending`` either, so nothing would ever replay it.
-        """
+        # The passing dev job's tail, on the settle worker (OMN-19501).
+        #
+        # Overlay apply under its own surface lock, then the onex-api pin under a
+        # RE-ACQUIRED dev lane lock, then the terminal publish. Every argument is
+        # this job's own: nothing here reads a field the next job resets.
+        #
+        # Swallows, because the publish at the bottom is the one step that must
+        # always run: a job whose verdict is durable but never published has no
+        # ``result_publish_pending`` either, so nothing would ever replay it.
         cid = cmd.correlation_id
         delivery: ModelOnexApiDelivery | None = None
         try:
@@ -2311,6 +2322,8 @@ class DeployAgent:
                 cid,
             )
         self._publish_terminal(cid, facts=facts, onex_api_delivery=delivery)
+        # OMN-27641. No shadow roll here: the merge build's push and attestation run from
+        # the build step (``build_pushed``), and the roll moves to the rollers.
 
     def _publish_terminal(
         self,
@@ -2372,12 +2385,11 @@ class DeployAgent:
     def _capture_lab_overlay_inputs(
         self, *, sha: str, stamp: str
     ) -> ModelLabOverlayCapture:
-        """The overlay's compose-lane inputs, taken under the lane lock (OMN-19501).
-
-        The applier's capture never raises by contract. If it does anyway, the
-        failure is carried as a capture that pins nothing, so the record fails
-        ``images_pinned`` by name rather than the apply reading the lane late.
-        """
+        # The overlay's compose-lane inputs, taken under the lane lock (OMN-19501).
+        #
+        # The applier's capture never raises by contract. If it does anyway, the
+        # failure is carried as a capture that pins nothing, so the record fails
+        # ``images_pinned`` by name rather than the apply reading the lane late.
         try:
             return self._lab_overlay_applier().capture_compose_inputs(
                 sha=sha, stamp=stamp

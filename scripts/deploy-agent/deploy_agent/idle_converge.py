@@ -196,6 +196,8 @@ DEV_TAG_HEARTBEAT_INTERVAL: Final = timedelta(minutes=15)
 #: The one parser of ``dev-*`` tag names, shared with the build's checkout.
 DEPLOY_SOURCE_REF_RELPATH: Final = "scripts/runtime_build/deploy_source_ref.py"
 READ_TIMEOUT_SECONDS: Final = 30
+#: The module that reads a head with its cause (OMN-27586), loaded from the agent's checkout.
+JOB_READING: Final = "nodes.node_deploy_job_reading_effect.runtime_deploy_job_reading"
 
 Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 
@@ -233,6 +235,8 @@ class ModelIdleConvergeInputs(BaseModel):
     #: Why the probe schedule could not be read, or ``None``.
     windows_error: str | None
     attempted_heads: frozenset[str]
+    #: OMN-27586: why ``head_ref`` is unread (the reader's own cause), or ``""``.
+    head_unread_cause: str = ""
     #: The instance's FROZEN reason in force (``deploy_agent.routing`` lane flags), or ``None``.
     frozen_reason: str | None = None
     #: OMN-21146: when the agent first saw the lane behind this repository's
@@ -313,9 +317,10 @@ def decide(inputs: ModelIdleConvergeInputs) -> ModelIdleConvergeDecision:
             return refuse(EnumIdleConvergeVerdict.PROBE_WINDOW, inputs.probe_blocker)
         overridden.append(f"probe deferral cap spent: {inputs.probe_blocker}")
     if inputs.head_ref is None:
+        cause = f": {inputs.head_unread_cause}" if inputs.head_unread_cause else ""
         return refuse(
             EnumIdleConvergeVerdict.HEAD_UNREADABLE,
-            f"the {repo} dev head could not be read",
+            f"the {repo} dev head could not be read{cause}",
         )
     if inputs.running_ref is None:
         return refuse(
@@ -685,19 +690,23 @@ def read_running_image(container: str, *, run: Runner = _default_run) -> str:
     return result.stdout.strip()
 
 
+def read_dev_head_with_cause(
+    clone: Path, *, run: Runner = _default_run
+) -> tuple[str | None, str]:
+    """The ``dev`` head on ``clone``'s remote, with why it is unread (OMN-27586)."""
+    reading = load_dev_boot_guard(JOB_READING)
+    head, cause = reading.read_dev_head_with_cause(clone, run, READ_TIMEOUT_SECONDS)
+    return head, cause
+
+
+def head_unread_cause(repository: str) -> str:
+    """Why ``repository``'s dev head was unread on its last read, or ``""``."""
+    return str(load_dev_boot_guard(JOB_READING).head_unread_cause(repository))
+
+
 def read_dev_head(clone: Path, *, run: Runner = _default_run) -> str | None:
     """The ``dev`` head on ``clone``'s remote, read from the local clone."""
-    try:
-        result = run(
-            ["git", "-C", str(clone), "ls-remote", "origin", "refs/heads/dev"],
-            timeout=READ_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode != 0:
-        return None
-    first = (result.stdout.split() or [""])[0]
-    return first if _is_sha(first) else None
+    return read_dev_head_with_cause(clone, run=run)[0]
 
 
 class ModelDevTag(BaseModel):
@@ -739,31 +748,27 @@ def parse_dev_tags(ls_remote_output: str, clone_root: Path) -> list[ModelDevTag]
     ]
 
 
+def read_dev_tags_with_cause(
+    clone: Path, clone_root: Path, *, run: Runner = _default_run
+) -> tuple[list[ModelDevTag] | None, str]:
+    """Every dev tag on ``clone``'s origin, oldest first, with why they are unread."""
+    refs = ["--tags", "origin", "refs/tags/dev-*"]
+    out, cause = load_dev_boot_guard(JOB_READING).ls_remote(
+        clone, refs, run, READ_TIMEOUT_SECONDS
+    )
+    if out is None:
+        return None, cause
+    try:
+        return parse_dev_tags(out, clone_root), ""
+    except (OSError, ImportError, AttributeError) as exc:
+        return None, f"the dev-tag parser under {clone_root} failed: {exc}"
+
+
 def read_dev_tags(
     clone: Path, clone_root: Path, *, run: Runner = _default_run
 ) -> list[ModelDevTag] | None:
     """Every dev tag on ``clone``'s origin, oldest first, or ``None`` unread."""
-    try:
-        result = run(
-            [
-                "git",
-                "-C",
-                str(clone),
-                "ls-remote",
-                "--tags",
-                "origin",
-                "refs/tags/dev-*",
-            ],
-            timeout=READ_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode != 0:
-        return None
-    try:
-        return parse_dev_tags(result.stdout, clone_root)
-    except (OSError, ImportError, AttributeError):
-        return None
+    return read_dev_tags_with_cause(clone, clone_root, run=run)[0]
 
 
 def dev_tag_behind_since(

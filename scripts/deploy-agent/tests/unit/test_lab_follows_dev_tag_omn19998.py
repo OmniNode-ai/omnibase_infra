@@ -173,24 +173,36 @@ class TestInTheAgent:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         monkeypatch.setenv("OMNI_HOME", str(tmp_path))
-        monkeypatch.setattr(agent_mod, "read_dev_tags", lambda clone, root: TAGS)
-        monkeypatch.setattr(agent_mod, "read_dev_head", lambda clone: "9" * 40)
+        monkeypatch.setattr(
+            agent_mod, "read_dev_tags_with_cause", lambda clone, root: (TAGS, "")
+        )
+        monkeypatch.setattr(
+            agent_mod, "read_dev_head_with_cause", lambda clone: ("9" * 40, "")
+        )
         assert agent_mod._read_dev_head("omnimarket") == NEW
 
     def test_with_no_tag_yet_the_head_is_the_branch(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         monkeypatch.setenv("OMNI_HOME", str(tmp_path))
-        monkeypatch.setattr(agent_mod, "read_dev_tags", lambda clone, root: [])
-        monkeypatch.setattr(agent_mod, "read_dev_head", lambda clone: "9" * 40)
+        monkeypatch.setattr(
+            agent_mod, "read_dev_tags_with_cause", lambda clone, root: ([], "")
+        )
+        monkeypatch.setattr(
+            agent_mod, "read_dev_head_with_cause", lambda clone: ("9" * 40, "")
+        )
         assert agent_mod._read_dev_head("omnimarket") == "9" * 40
 
     def test_an_unread_tag_list_is_an_unread_head(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         monkeypatch.setenv("OMNI_HOME", str(tmp_path))
-        monkeypatch.setattr(agent_mod, "read_dev_tags", lambda clone, root: None)
-        monkeypatch.setattr(agent_mod, "read_dev_head", lambda clone: "9" * 40)
+        monkeypatch.setattr(
+            agent_mod, "read_dev_tags_with_cause", lambda clone, root: (None, "x")
+        )
+        monkeypatch.setattr(
+            agent_mod, "read_dev_head_with_cause", lambda clone: ("9" * 40, "")
+        )
         assert agent_mod._read_dev_head("omnimarket") is None
 
     def test_every_instance_beats_and_alarms(

@@ -173,10 +173,10 @@ repos:
         stages: [pre-commit]
       - id: lab-runtime-tiers
         name: Stable lab runtimes follow no merge (OMN-27237)
-        entry: uv run --frozen python -m omnibase_infra.validation.checker_lab_runtime_tiers
+        entry: bash -c 'uv run --frozen python -m omnibase_infra.validation.checker_lab_runtime_tiers && uv run --frozen pytest tests/ci/test_lab_runtime_one_build_omn27237.py -q --no-cov'
         language: system
         pass_filenames: false
-        files: ^(config/lab/lab-stable-pin\.yaml|scripts/trigger_rebuild_on_merge\.py|src/omnibase_infra/validation/checker_lab_runtime_tiers\.py|scripts/deploy-agent/(deploy_agent|deploy)/|src/omnibase_infra/models/lab_stable/|tests/ci/test_check_lab_runtime_tiers_omn27237\.py|\.pre-commit-config\.yaml|\.github/workflows/ci\.yml)
+        files: ^(config/lab/lab-stable-pin\.yaml|scripts/trigger_rebuild_on_merge\.py|src/omnibase_infra/validation/checker_lab_runtime_tiers\.py|scripts/deploy-agent/(deploy_agent|deploy)/|src/omnibase_infra/models/lab_stable/|tests/ci/test_check_lab_runtime_tiers_omn27237\.py|tests/ci/test_lab_runtime_one_build_omn27237\.py|tests/ci/fixtures/lab_runtime_tiers/|contracts/|docs/plans/|\.pre-commit-config\.yaml|\.github/workflows/ci\.yml)
         stages: [pre-commit]
       - id: lane-sync-receipt
         name: Lane sync refuses every census finding (OMN-19417)
@@ -296,8 +296,12 @@ repos:
       # OMN-22358: producer/consumer topic-normalization symmetry. The local entry named
       # a module that never existed and ran manual-stage and skipped, so it never
       # ran; core's own hook id runs at pre-commit and in pre-commit.ci.
+      # OMN-26925: the check reads src/**/*.py and nothing else (30 s of a one-file
+      # preflight on a loaded lab host), so no other change can move its verdict.
       - id: normalization-symmetry
         require_serial: true
+        always_run: false
+        files: ^src/.*\.py$
       # OMN-21939: four validators this repo used to run from its own script
       # copies. The rule code is omnibase_core's; only the inputs stay here.
       # OMN-17320 exposed-identifier gate: salted-SHA256 denylist of customer
@@ -361,9 +365,12 @@ repos:
       # push instead, with growth judged against the merge base exactly as that CI
       # job does (a pre-push tree equals HEAD, so --base HEAD would judge nothing).
       # --bootstrap only takes effect while the base carries no baseline.
+      # OMN-26925: 55 s of a one-file push on a loaded lab host. The ci.yml
+      # node-boundary-imports job (a strict CI Summary row) runs the same module over
+      # the same baseline on every PR, so it runs in CI only.
       - id: check-node-boundary-imports
         require_serial: true
-        stages: [pre-push]
+        stages: [manual]
         entry: >-
           bash -c 'exec "$VIRTUAL_ENV/bin/python" -m omnibase_core.nodes.node_boundary_import_check_compute.runtime_node_boundary_import_check "$@" --base "$(git merge-base HEAD origin/dev)"' --
         args: [--bootstrap]
@@ -382,9 +389,12 @@ repos:
       # runs the same scan on every PR. It runs once per push instead, with growth
       # judged against the merge base as that CI job does (a pre-push tree equals
       # HEAD, so --base HEAD would judge nothing).
+      # OMN-26925: 154 s of a one-file push on a loaded lab host. direct-model-call.yml
+      # runs the same module with the same baseline on every PR as a strict CI Summary
+      # context ("Direct Model Call Gate"), so it runs in CI only.
       - id: check-direct-model-call
         require_serial: true
-        stages: [pre-push]
+        stages: [manual]
         entry: >-
           bash -c 'exec "$VIRTUAL_ENV/bin/python" -m omnibase_core.nodes.node_direct_model_call_check_effect.runtime_direct_model_call "$@" --base "$(git merge-base HEAD origin/dev)"' --
         args: [--repo, omnibase_infra, --baseline, .onex_ratchets/direct_model_call_baseline.yaml]
@@ -834,10 +844,16 @@ repos:
         pass_filenames: false
         files: ^(scripts/deploy-agent/(deploy_agent/(agent|health)\.py|tests/unit/(test_branch_installs_agent_omn17427|conftest)\.py)|src/omnibase_infra/handlers/handler_dev_lane_branch_install\.py)$
         stages: [pre-commit]
+      # OMN-26925: every worktree starts with no .mypy_cache, and a cold check took
+      # minutes on a loaded lab host. An empty worktree takes the last passing cache of
+      # this clone; mypy rechecks each file whose content or dependencies differ and
+      # reads an entry it cannot parse as missing. The archive is replaced by a rename,
+      # at most once a day, and only after a pass.
       - id: mypy-type-check
         require_serial: true
         name: mypy (type checking)
-        entry: bash -c 'uv run --frozen mypy "$@" --show-error-codes --no-error-summary' --
+        entry: >-
+          bash -c 'seed="$(git rev-parse --git-common-dir)/onex-mypy-cache.tar"; if [ ! -d .mypy_cache ] && [ -f "$seed" ]; then tar -xf "$seed"; fi; uv run --frozen mypy "$@" --show-error-codes --no-error-summary || exit $?; if [ ! -f "$seed" ] || [ -n "$(find "$seed" -mtime +0)" ]; then tar -cf "$seed.$$" .mypy_cache && mv -f "$seed.$$" "$seed" || rm -f "$seed.$$"; fi' --
         language: system
         types: [python]
         # OMN-18640 extends the scope to the deploy agent's package, the same
@@ -1869,6 +1885,8 @@ repos:
         name: ONEX Naming Convention Validation
         entry: uv run --frozen python scripts/validation/validate_naming.py src/omnibase_infra --errors-only
         language: system
+        # OMN-26925: it reads src/omnibase_infra and nothing else.
+        files: ^(src/omnibase_infra/.*\.py|scripts/validation/validate_naming\.py)$
         types: [python]
         pass_filenames: false
         stages: [pre-commit]

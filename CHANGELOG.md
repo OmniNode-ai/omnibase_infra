@@ -1,3 +1,37 @@
+## v0.38.106 (2026-12-16)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.106 by the scheduled release train.
+- 8 release-relevant commit(s) merged since v0.38.105.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.105
+- : a merge build pushes infra-migrate and onex-api beside the runtime image, all or nothing (#6755)
+- : refuse a compose memory limit below the service's declared need (#6743)
+- : the attestation reads a pushed tag's digest from an OCI manifest (#6753)
+- : an integration-lane merge build pushes the image it built (#6749)
+- : Add digest and soak rules to lab runtime tier checker (#6748)
+- : the build step pushes and attests its image before the lane health verdict, and the dev tail submits no shadow roll (#6747)
+- : a merged pool compose change reaches running runners without a registration token (#6745)
+- : lane-work grants for a worker lane, and a bus-unreachable boot is not counted toward the restart bound (#6725)
+
+## v0.38.105 (2026-12-15)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.105 by the scheduled release train.
+- 8 release-relevant commit(s) merged since v0.38.104.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.104
+- : the deploy agent shadow-rolls each successful dev roll to the lab Kubernetes lane and records it (#6727)
+- feat: vendor the credential key slot and revision migration 0011 (#6737)
+- : route a call to another connected machine of the same user (AC2) (#6730)
+- : the forwarder pulls cloud commands over HTTPS through a source its container supplies (#6732)
+- : tenant tree with subtenant visibility and opt-in copy-back (#6722)
+- : a projection handler holds at most half of the shared gate; a single-loop adapter owner is admitted concurrently (#6729)
+- : print open ledger items after a compaction boundary (#6700)
+- : C16 resubmits its healthy delegation once after a lane redeploy (#6714)
+
 ## v0.38.104 (2026-12-14)
 
 ### Release

@@ -319,3 +319,43 @@ def test_recorded_runtime_ingress_answers_grade_as_the_declared_refusals(
         ),
     )
     assert control.ok is True, control.reason
+
+
+@pytest.mark.unit
+def test_an_unset_credential_is_read_from_the_dev_store_when_a_key_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnibase_infra.handlers import c16_credential_store as store
+    from omnibase_infra.handlers.c16_credential_store import (
+        CredentialStoreRef,
+    )
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".omnibase").mkdir()
+    (tmp_path / ".omnibase" / ".env").write_text(
+        "INFISICAL_ADDR=http://store.invalid\nINFISICAL_PROJECT_ID=p\n"
+        "INFISICAL_ENVIRONMENT_SLUG=dev\nINFISICAL_CLIENT_ID=c\n"
+        "INFISICAL_CLIENT_SECRET=s\n",
+        encoding="utf-8",
+    )
+    seen: dict[str, object] = {}
+
+    def fake_read(identity: object, requests: dict[str, str], folder: str, t: float):
+        seen.update(requests=requests, folder=folder)
+        return dict.fromkeys(requests, "v")
+
+    monkeypatch.setattr(store, "read_host_store", fake_read)
+    assert (
+        probe.resolve_credential(
+            "OMN27508_ABSENT",
+            {},
+            CredentialStoreRef("STORE_KEY_NAME", 5.0, "~/.omnibase/.env"),
+        )
+        == "v"
+    )
+    assert seen == {
+        "requests": {"OMN27508_ABSENT": "STORE_KEY_NAME"},
+        "folder": "/shared/env",
+    }
+    with pytest.raises(probe.ProbeInputError, match="--credential-store-key"):
+        probe.resolve_credential("OMN27508_ABSENT", {})

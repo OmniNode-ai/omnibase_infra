@@ -29,6 +29,22 @@ x-lab-host-table: &lab-host-table
   read_only: true
   bind:
     create_host_path: false
+# OMN-19311: the settings store reader and a runner-readable copy of the host's store identity, at the paths a job reads
+# (${HOME}/.omnibase/runners/src/.../runtime_host_store_env.py and ${HOME}/.omnibase/.env). The deploy exports both host paths.
+x-store-reader: &store-reader
+  type: bind
+  source: ${RUNNER_STORE_READER:?RUNNER_STORE_READER must name the host's settings store reader (exported by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py
+  read_only: true
+  bind:
+    create_host_path: false
+x-store-bootstrap: &store-bootstrap
+  type: bind
+  source: ${RUNNER_STORE_BOOTSTRAP:?RUNNER_STORE_BOOTSTRAP must name the runner-readable store identity copy (written by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/.env
+  read_only: true
+  bind:
+    create_host_path: false
 # Long-form bind mounts keep variable defaults out of Compose's short-volume parser.
 # This also lets `compose config --no-interpolate` validate the shipped declaration.
 x-runner-disk-admission-pause: &runner-disk-admission-pause
@@ -48,7 +64,7 @@ x-runner-base: &runner-base
   # The persistent pool's image: omninode-runner-<prefix>:v<image_version>-<identity_digest> from docker/runners/runner-image.lock.json
   # (the tag handler_runner_image_roll.py builds). h051 holds no omninode-runner:latest. A lock change moves this line with it
   # (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py).
-  image: omninode-runner-hp051-omnibase-ci-runner:v16-512680875f610c5d32a1aad2e60f5ae2
+  image: omninode-runner-hp051-omnibase-ci-runner:v16-97c69c0677b08b1d92a72ae3c472e295
   restart: "no"
   mem_limit: 6g
   memswap_limit: 12g
@@ -96,6 +112,8 @@ x-runner-volumes: &runner-volumes
   - *runner-disk-admission-pause
   - *runner-lab-credentials
   - *lab-host-table
+  - *store-reader
+  - *store-bootstrap
   - /data/scratch/action-archives:/opt/onex-action-archives:ro
   - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
   - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit

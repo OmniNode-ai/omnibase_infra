@@ -24,6 +24,7 @@ import yaml
 from aiokafka.admin import NewTopic
 from aiokafka.errors import UnknownTopicOrPartitionError
 
+from omnibase_core.container import ModelONEXContainer
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayForwarderRuntimeConfig,
@@ -172,6 +173,7 @@ async def _run(config: ModelGatewayForwarderRuntimeConfig) -> None:
 
     await gateway_forwarder.run_gateway_forwarder(
         config,
+        container=ModelONEXContainer(),
         shutdown_event=shutdown_event,
         resolve_secret=_no_secret,
     )

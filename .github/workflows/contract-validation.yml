@@ -36,7 +36,7 @@ on:
 # Allow concurrent runs on different PRs; cancel stale runs on the same ref
 concurrency:
   group: contract-validation-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
 
 jobs:
   contract-validation:
