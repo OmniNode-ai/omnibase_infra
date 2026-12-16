@@ -1,0 +1,35 @@
+schema_version: 1.0.0
+ticket_id: OMN-27697
+title: Lab runners carry the PostgreSQL 16 client tools, so repo-evidence / dod-verify stops failing at its tools step
+summary: >-
+  The shared runner image installs the PostgreSQL 16 server tools (initdb, pg_ctl, psql) and pg_dump and pg_restore 16 from the PGDG apt source with a pinned key, so the receipt gate's tools step finds them already present on a runner with no sudo. The image version moves from 16 to 17 and the build smoke runs every tool inside the built image.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC3
+requirements:
+  - id: req-omn27697-image-tools
+    statement: The runner image carries PostgreSQL 16 server and client tools through the one declared provision path, the runner Dockerfile.
+    acceptance:
+      - id: AC3
+        statement: "AC3: every lab runner gets the tools through one declared provision path, with a test in the provisioning repo that fails when a runner image lacks pg_dump 16 -- falsifier: uv run pytest on that test, red before the change and green after"
+evidence_requirements:
+  - kind: tests
+    description: The runner image test pins the PGDG source, the pinned key, the server package and the build smoke that runs every tool in the built image.
+    command: uv run --frozen pytest tests/ci/test_runner_image_postgresql16_tools_omn27697.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27697-ac3-image-tools
+    description: >-
+      The runner Dockerfile installs postgresql-16 from the PGDG source with a sha256-verified key, and the image build smoke runs initdb, pg_ctl, psql, pg_dump and pg_restore 16 inside the built image.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_runner_image_postgresql16_tools_omn27697.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra

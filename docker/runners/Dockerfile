@@ -209,6 +209,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
     && rm -rf /var/lib/apt/lists/*
 
+# PostgreSQL 16 server tools (OMN-27697): the receipt gate's pg_tools step
+# needs initdb, pg_ctl and psql, and a fleet job cannot install them (no sudo;
+# the rootless PGDG download in that step fails here). postgresql-16 brings the
+# server tools; pg_dump and pg_restore 16 come from postgresql-client-16. The
+# PGDG archive key is fetched through omni-curl's bounded retries and verified
+# against a pinned sha256 (the value receipt-gate.yml pins). No server may start
+# at build time: create_main_cluster=false is written before the install and
+# dpkg keeps it. tests/ci/test_runner_image_postgresql16_tools_omn27697.py pins
+# this layer and runner-image-build-smoke runs every tool inside the built image.
+RUN install -m 0755 -d /etc/apt/keyrings /etc/postgresql-common \
+    && omni-curl -o /etc/apt/keyrings/pgdg.asc https://apt.postgresql.org/pub/repos/apt/ACCC4CF8.asc \
+    && echo "0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76  /etc/apt/keyrings/pgdg.asc" | sha256sum -c - \
+    && chmod a+r /etc/apt/keyrings/pgdg.asc \
+    && echo "deb [signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confold postgresql-16 postgresql-client-16 \
+    && rm -rf /var/lib/apt/lists/*
+
 # OMN-15134: scoped NOPASSWD sudo rule -- `runner` may run exactly
 # `rm -rf -- <path under RUNNER_HOME>/_work/...>` as root, nothing else. This
 # is the fallback path runner-job-started.sh uses ONLY after a plain `rm -rf`
