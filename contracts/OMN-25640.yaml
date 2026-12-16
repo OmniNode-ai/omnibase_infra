@@ -35,3 +35,12 @@ dod_evidence:
       - check_type: command
         check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"hp053-ci-runner-12:\" >/dev/null'"
         cwd: "."
+  - id: dod-omn25640-declared-totals-follow-twelve
+    description: >-
+      The fleet-wide declared totals that other tests pin follow h053's 12 runners: the action class sums to 44 (37 at the merge base), the action-multiarch class to 52, the h053 host row reads 12, the drained-pool remainder is 28 and the fleet canary registers 44. At the merge base these assertions read the old totals and fail against the 12-runner declaration.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/observability/runner_health/test_runner_fleet_hosts.py tests/ci/test_studio_ci_runner_multiarch_omn19998.py tests/ci/test_ci_pools_hp_hosts_omn25674.py tests/ci/test_runner_listener_liveness.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
