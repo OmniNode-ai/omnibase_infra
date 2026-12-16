@@ -243,3 +243,41 @@ def test_a_passing_dev_job_submits_no_shadow_roll() -> None:
     )
 
     assert submitted == []
+
+
+class StdinApplier(Applier):
+    """Records the stdin text each command was given."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.env: dict[str, str] = {}
+        self.stdin: list[tuple[list[str], str | None]] = []
+
+    def _runner(self, argv: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        self.stdin.append((list(argv), kwargs.get("input")))
+        return super()._run(argv)
+
+
+def test_a_push_identity_logs_in_by_stdin_before_every_push(tmp_path: Path) -> None:
+    """The push secret reaches the registry login on stdin, never an argv."""
+    applier = StdinApplier()
+    store_value = "store-held-value"
+    runtime = _runtime(tmp_path, applier)
+    runtime._env = {
+        **runtime._env,
+        "DEPLOY_AGENT_LAB_REGISTRY_PUSH_USER": "merge-builder",
+        "DEPLOY_AGENT_LAB_REGISTRY_PUSH_SECRET_KEY": "LAB_REGISTRY_PUSH_TOKEN",
+        "DEPLOY_AGENT_LAB_REGISTRY_PUSH_SECRET": store_value,
+    }
+
+    runtime.push_attest(SHA, STAMP)
+
+    logins = [c for c in applier.calls if c[:2] == ["docker", "login"]]
+    assert len(logins) == 1
+    assert (logins[0], store_value) in applier.stdin
+    first_push = next(
+        i for i, c in enumerate(applier.calls) if c[:2] == ["docker", "push"]
+    )
+    assert applier.calls.index(logins[0]) < first_push
+    assert all(store_value not in " ".join(c) for c in applier.calls)
+    assert len(list((tmp_path / "lab-attestations").glob("*.json"))) == 1

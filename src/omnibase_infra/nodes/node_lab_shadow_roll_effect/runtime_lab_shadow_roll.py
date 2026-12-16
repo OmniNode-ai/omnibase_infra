@@ -98,6 +98,7 @@ PUSH_RECORD_DIR = "merge-build-push"
 _SIBLINGS = (
     "models/model_lab_build_attest_request.py",
     "models/model_lab_build_attest_result.py",
+    "nodes/node_setup_local_provision_effect/runtime_host_store_env.py",
     "handlers/handler_lab_build_attest.py",
     "models/model_deploy_job_reading_request.py",
     "models/model_deploy_job_reading_result.py",
@@ -474,6 +475,17 @@ class LabShadowRollRuntime:
             def run_command(
                 argv: Sequence[str], **kwargs: object
             ) -> subprocess.CompletedProcess[str]:
+                if "input" in kwargs:
+                    # A command that takes the push secret on stdin runs on the
+                    # applier's own runner, which carries stdin and its environment.
+                    return attrgetter("_runner")(applier)(
+                        list(argv),
+                        capture_output=True,
+                        text=True,
+                        env=dict(attrgetter("env")(applier)),
+                        check=False,
+                        **kwargs,
+                    )
                 return applier._run(argv, check=False, **kwargs)
 
             prefix = _env_text(self._env, "DEPLOY_AGENT_LAB_MERGE_BUILD_PREFIX")
@@ -533,12 +545,20 @@ class LabShadowRollRuntime:
                 ),
                 command_timeout_seconds=int(self._settings["command_timeout_seconds"]),
                 push_timeout_seconds=int(self._settings["push_timeout_seconds"]),
+                push_username=_env_text(
+                    self._env, "DEPLOY_AGENT_LAB_REGISTRY_PUSH_USER"
+                ),
+                push_secret_key=_env_text(
+                    self._env, "DEPLOY_AGENT_LAB_REGISTRY_PUSH_SECRET_KEY"
+                ),
             )
             from omnibase_infra.handlers.handler_lab_build_attest import (
                 HandlerLabBuildAttest,
             )
 
-            handler = HandlerLabBuildAttest(run=run_command)
+            handler = HandlerLabBuildAttest(
+                run=run_command, read_secret=self._read_push_secret
+            )
 
             def build_api_then_push() -> None:
                 """Build onex-api FROM the runtime just built, then push all three or none."""
@@ -630,6 +650,29 @@ class LabShadowRollRuntime:
                 sha,
             )
             self._publish_push(job, sha, "failed", tag=tag, step=step, error=str(exc))
+
+    def _read_push_secret(self, key: str) -> str:
+        """The registry push secret, read by reference from the dev store.
+
+        The unit environment holds the secret itself or names the store KEY; the value is read through the host
+        identity file and is never logged or placed on a command line.
+        """
+        held = self._env.get("DEPLOY_AGENT_LAB_REGISTRY_PUSH_SECRET")
+        if held:
+            return held
+        reader = sys.modules[
+            "omnibase_infra.nodes.node_setup_local_provision_effect.runtime_host_store_env"
+        ]
+        identity_file = Path(
+            self._env.get("DEPLOY_AGENT_HOST_IDENTITY_FILE", "~/.omnibase/.env")
+        ).expanduser()
+        values = reader.read_host_store(
+            reader.parse_identity(identity_file.read_text()),
+            {"secret": key},
+            "/shared/env",
+            float(self._settings["secret_read_timeout_seconds"]),
+        )
+        return str(values["secret"])
 
     def _attest_one(
         self,
