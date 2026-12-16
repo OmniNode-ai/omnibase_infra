@@ -1,0 +1,94 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27641
+title: "Lab rings K2: every merge build reaches the lab registry from the build step with a build attestation"
+summary: >-
+  The push-and-attest handler for one merge build: pushes each image under the configured repository prefix with the merge tag, writes one attestation of the tag, the revision vector from build-provenance.json, the digests and the build time, refuses an existing tag with a different digest and records an existing tag with the same digest as a no-op (AC4). The deploy agent calls it from the build step, before the health verdict, and the dev tail submits no shadow roll (AC6). The registry push identities, the 60-minute coverage, the merge-gate checker and the real build push are not delivered here.
+delivers: [AC4, AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27641-push-attest
+    statement: >-
+      An existing tag with a different digest is refused and one with the same digest is a recorded no-op.
+    acceptance:
+      - id: AC4
+        statement: >-
+          AC4: pushing an existing tag with a different digest is refused and an existing tag with the same digest is a recorded no-op -- falsifier: the handler test overwrites a digest or records two pushes.
+evidence_requirements:
+  - kind: tests
+    description: >-
+      The handler tests pass.
+    command: uv run --frozen pytest tests/unit/handlers/test_handler_lab_build_attest_omn27641.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27641-build-step
+    description: >-
+      The build-step tests show one push under the merge-build prefix and one attestation with the vector from the image's provenance, the push asked for before the health verdict, and no shadow roll submitted by a passing dev job.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-push-attest
+    description: >-
+      The handler tests show one push and one attestation whatever the lane health result, a same-digest tag as a no-op with no push, and a different-digest tag refused with no push and no attestation.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_lab_build_attest_omn27641.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-deploy-handler-on-dev
+    description: >-
+      Deploy scope: the pushed head holds the push-and-attest class and the build_pushed entry point, read from GitHub at the checked-out revision so the hosted runner can run it.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_lab_build_attest.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"class HandlerLabBuildAttest\" >/dev/null'"
+        cwd: "."
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_lab_shadow_roll_effect/runtime_lab_shadow_roll.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"def build_pushed\" >/dev/null'"
+        cwd: "."
+  - id: dod-omn27641-integration-proof-build-pushed
+    description: >-
+      The build-step tests run build_pushed against the deploy agent's build step with the real handler and show one push and one attestation before the health verdict.
+    source: manual
+    binds_ac: []
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q
+        cwd: "."
+  - id: dod-omn27641-integration-lane-push
+    description: >-
+      AC1 for the integration lane: under OMN-27238 every merge build is an integration-lane build, and the build step's push takes that lane's image under the merge-build prefix and writes one attestation; a lane the host names no image for pushes nothing and writes no attestation. The registry is scripted here; the real push is read on the lab after the merge. At the merge base the test file does not exist.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_lab_merge_build_push_omn27641.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-oci-digest-read
+    description: >-
+      AC4 against a registry that holds OCI manifests (what a containerd image store pushes): an existing tag with another digest is refused with no push and no attestation, and a new push is attested with its digest. At the merge base the digest read accepts only the Docker v2 type, reads the OCI tag as absent and overwrites it.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_lab_build_attest_omn27641.py -q --no-cov -n 0 -k oci
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-companion-images
+    description: >-
+      AC1 for the three images the lab roll takes: the build step builds infra-migrate from the merged tree and onex-api FROM the runtime just built, and pushes runtime, infra-migrate and onex-api under the merge tag with one attestation holding all three digests; a failed build of either companion pushes nothing and writes no attestation. cloud-migrate stays carried forward. The registry is scripted here; the real push is read on the lab after the merge. At the merge base the request holds the runtime image alone.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_lab_merge_build_push_omn27641.py -q --no-cov -n 0 -k "companion or builds_the_api"
+        cwd: ${OMNI_HOME}/omnibase_infra

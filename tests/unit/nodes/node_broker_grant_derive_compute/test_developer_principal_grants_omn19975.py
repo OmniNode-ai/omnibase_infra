@@ -167,6 +167,12 @@ DECLARED_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ),
     (
         "topic",
+        "onex.cmd.omnimarket.work-ledger-point-query-requested.v1",
+        "literal",
+        ("write", "describe"),
+    ),
+    (
+        "topic",
         "onex.evt.omnimarket.work-ledger-query-completed.v1",
         "literal",
         ("read", "describe"),
@@ -439,6 +445,21 @@ FLOOR_TASK_TICKET_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("topic", FLOOR_TASK_TICKET_COMPLETED, "literal", ("read", "describe")),
     ("group", FLOOR_TASK_TICKET_GROUP_PREFIX, "prefixed", ("read", "describe")),
 )
+# The lane work orchestrator from a worker lane (OMN-27556): the principal writes the node's
+# ingress and reads the three result topics under the run-node group prefix granted above.
+# It gets no write on the result topics, so it cannot answer for the node.
+LANE_WORK_EVENT = "onex.cmd.omnimarket.lane-work-event.v1"
+LANE_WORK_RESULT_TOPICS: tuple[str, ...] = (
+    "onex.evt.omnimarket.lane-work-step-completed.v1",
+    "onex.evt.omnimarket.lane-work-transition.v1",
+    "onex.evt.omnimarket.lane-work-terminal.v1",
+)
+LANE_WORK_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
+    ("topic", LANE_WORK_EVENT, "literal", ("write", "describe")),
+) + tuple(
+    ("topic", topic, "literal", ("read", "describe"))
+    for topic in LANE_WORK_RESULT_TOPICS
+)
 # The Claude Code hook edge (OMN-17427): a developer machine's emit drainer publishes
 # its own hook events to the dev lane, so the lab projections (claude_hook_events among
 # them) see every person's sessions and not only the operator's. These are the
@@ -536,6 +557,7 @@ def typed_rows() -> set[tuple[str, str, str, str, str]]:
             + TICKET_WRITE_GRANTS
             + FLOOR_PROJECTION_GRANTS
             + FLOOR_TASK_TICKET_GRANTS
+            + LANE_WORK_GRANTS
             + HOOK_EDGE_GRANTS
         )
         for operation in operations

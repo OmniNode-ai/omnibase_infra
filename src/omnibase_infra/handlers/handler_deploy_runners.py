@@ -21,6 +21,9 @@ from omnibase_infra.models.model_deploy_runners_result import ModelDeployRunners
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
 )
+from omnibase_infra.models.model_runner_lab_host_table_result import (
+    ModelRunnerLabHostTableResult,
+)
 from omnibase_infra.models.model_runner_tmp_compose import ModelRunnerTmpCompose
 from omnibase_infra.models.model_runner_tmp_policy import ModelRunnerTmpPolicy
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
@@ -190,16 +193,15 @@ class HandlerDeployRunners:
 
     async def _converge_lab_host_table(
         self, request: ModelDeployRunnersRequest, timeout: int
-    ) -> str | None:
-        """OMN-26098: a named refusal from the lab host table copy, or ``None`` when copy and key are in place."""
-        result = await ModelRunnerLabHostTablePolicy().converge(
+    ) -> ModelRunnerLabHostTableResult:
+        """OMN-26098: the lab host table copy; its path is exported into the compose process, never written (OMN-24239)."""
+        return await ModelRunnerLabHostTablePolicy().converge(
             host=request.host,
             env_file=str(Path(request.host_dir) / "docker" / ".env"),
             projection=request.lab_host_table_projection,
             run=self._remote,
             write=self._write_remote,
         )
-        return None if result.success else result.error_message
 
     @staticmethod
     def _job_dir_root(request: ModelDeployRunnersRequest) -> str | None:
@@ -234,13 +236,17 @@ class HandlerDeployRunners:
             )
             # OMN-26098: a compose that mounts the lab host table needs the copy and the env key in place before
             # Compose renders it, here and at the container create that follows.
-            if ModelRunnerLabHostTablePolicy().env_key in compose_text:
-                refusal = await self._converge_lab_host_table(
+            # OMN-24239: that compose's settings come from the store and the table path from the process
+            # environment, so the host's docker/.env holds nothing.
+            table = ModelRunnerLabHostTablePolicy()
+            env_prefix = table.pool_env_prefix(compose_text)
+            if table.env_key in compose_text:
+                converged = await self._converge_lab_host_table(
                     request, policy.timeout_seconds
                 )
-                if refusal is not None:
+                if not converged.success:
                     return ModelDeployRunnersResult(
-                        success=False, error_message=refusal
+                        success=False, error_message=converged.error_message
                     )
             exports = " ".join(f"export {name}=preflight;" for name in token_vars)
             compose = shlex.join(
@@ -267,7 +273,7 @@ class HandlerDeployRunners:
             )
             rendered = await self._remote(
                 request.host,
-                f"set -eu; {preamble}{exports} {compose}",
+                f"set -eu; {preamble}{env_prefix}{exports} {compose}",
                 policy.timeout_seconds,
             )
             services = ModelRunnerTmpCompose.model_validate_json(rendered).services

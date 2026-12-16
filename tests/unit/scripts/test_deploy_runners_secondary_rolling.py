@@ -84,11 +84,16 @@ def _installer(
     return result, probe.read_text() if probe.exists() else ""
 
 
-def test_secondary_requires_token_file_before_remote_calls(tmp_path: Path) -> None:
+def test_secondary_without_token_file_refuses_a_pool_it_cannot_read_credentials_for(
+    tmp_path: Path,
+) -> None:
+    # OMN-26105: no token file is allowed, but a runner whose cached credentials cannot be confirmed (every ssh here
+    # fails) is refused naming --token-file, and nothing is recreated.
     result, effects = _installer(tmp_path, "--host=h053")
     assert result.returncode != 0
     assert "--token-file" in result.stdout + result.stderr
-    assert effects == ""
+    assert "ssh" in effects
+    assert "docker" not in effects
 
 
 @pytest.mark.parametrize(
@@ -171,6 +176,10 @@ async def test_roll_waits_for_readback_before_touching_next_runner(
             else ("before", "sha256:old")
         )
 
+    async def stopped_container(_pool: object, _name: str) -> tuple[str, str] | None:
+        # OMN-24239: a busy runner here is running, never stopped.
+        return None
+
     async def recreate(
         _pool: object,
         name: str,
@@ -198,6 +207,7 @@ async def test_roll_waits_for_readback_before_touching_next_runner(
 
     monkeypatch.setattr(handler, "_prepare_image", prepare)
     monkeypatch.setattr(handler, "_idle_container", idle)
+    monkeypatch.setattr(handler, "_stopped_container", stopped_container)
     monkeypatch.setattr(handler, "_recreate", recreate)
     monkeypatch.setattr(handler, "_wait_online", online)
     monkeypatch.setattr(handler, "_retry_pause", retry)

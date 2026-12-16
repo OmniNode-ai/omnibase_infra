@@ -3,7 +3,7 @@ ticket_id: OMN-27397
 title: "The dev runtime member on each lab host is redeployed from a dev build through the deploy agent, like the main dev runtime"
 summary: >-
   A deploy-agent rebuild command may name a dev runtime member (member, a host key of config/dev_member_hosts.yaml). The agent rebuilds the member's image from the dev build it stages, recreates the member from that image with no build and no pull, and reads the running image back; a command for any lane but dev, an undeclared member, or a member of another host is refused with a typed error before any build.
-delivers: [AC1, AC2]
+delivers: [AC1, AC2, AC3, AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -15,6 +15,10 @@ requirements:
         statement: "AC1: a unit test of the deploy agent's member-redeploy action fails today because no such action exists, and passes once the action rebuilds a named dev runtime member from the current dev build and recreates it -- falsifier: uv run pytest tests/unit/deploy_agent -k member_redeploy"
       - id: AC2
         statement: "AC2: the action is dev-only and refuses a prod or stability target with a typed error -- falsifier: uv run pytest tests/unit/deploy_agent -k member_redeploy_refuses_non_dev"
+      - id: AC3
+        statement: "AC3: a started runtime bus that holds a required topic without a partition assignment for the contract-declared window re-subscribes and exits non-zero after the declared tries -- falsifier: uv run pytest tests/unit/runtime/test_runtime_bus_empty_assignment_supervisor_omn27397.py"
+      - id: AC4
+        statement: "AC4: a dev roll that replaced the runtime and kept it running, but whose work-ledger proof raised DevDependencyNotReadyError, still reads failed and names the applied revision and proof=ledger_unproven on the guard's error, the deploy-result event and the agent health last_result, while a roll that restored names none -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py -k applied_revision"
 evidence_requirements:
   - kind: tests
     description: "The member-redeploy tests pass at the pushed head."
@@ -40,6 +44,22 @@ dod_evidence:
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k member_redeploy_refuses_non_dev
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC2]
+  - id: dod-omn27397-ac1-delegation-member-redeploy
+    description: "A rebuild command naming member delegation:<host> rebuilds the image from the dev build, recreates the dev-delegation-member compose project and reads container omninode-dev-delegation-member-runtime back; an undeclared host or an unknown member kind is refused with a typed error before any build."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k delegation
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
+  - id: dod-omn27397-ac1-member-compose-inputs
+    description: "The member redeploy gives the recreate every variable its compose file requires that the host store does not: the lane, the broker allowlist and the delegation member's broker host, address and port derived from the agent's broker listener, and the runtime policy env file. The test reads the required variables from the shipped compose files."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k supplies_every_compose_variable
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
   - id: dod-omn27397-integration-proof-member-compose
     description: The redeploy against the shipped member table and compose file gives every declared member each variable the action owns, and the contract routes to a class the node module defines. The probe renders the shipped member compose file with the variables the action and the agent supply, so a variable the file requires that nothing supplies fails it.
     source: manual
@@ -55,3 +75,22 @@ dod_evidence:
       - check_type: command
         check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-27397 --kind test -- uv run --frozen pytest tests/integration/nodes/test_dev_member_redeploy_omn27397.py -q -n 0 --no-cov
         cwd: .
+  - id: dod-omn27397-assignment-supervisor
+    description: "The runtime event bus re-subscribes when a started bus holds a required topic without a partition assignment for the contract-declared window, and exits non-zero after the declared tries; a short-lived bus instance closing never cancels another instance's consume loops."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_runtime_bus_empty_assignment_supervisor_omn27397.py tests/unit/event_bus/test_short_lived_bus_isolation_omn27397.py tests/integration/runtime/test_runtime_bus_assignment_supervisor_omn27397.py -q --no-cov -n 0
+        cwd: .
+    binds_ac: [AC3]
+  - id: dod-omn27397-failed-roll-names-applied-revision
+    description: A dev roll whose runtime was replaced and kept running, but whose work-ledger proof raised DevDependencyNotReadyError, still reads failed and now names the applied revision and proof=ledger_unproven on the guard's error and incident, the deploy-result event and the agent /health last_result. A roll that restored names none.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py tests/integration/handlers/test_dev_boot_guard_applied_revision_omn27397.py -q -n 0 --no-cov -k "applied_revision"
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_applied_revision_on_failed_roll_omn27397.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC4]

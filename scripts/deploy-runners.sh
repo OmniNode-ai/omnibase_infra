@@ -50,6 +50,11 @@
 #
 # --artifacts-only mode (OMN-19998; the runner hook directory only):
 #   1. Rsync runner artifacts to the host, or the --host host
+#   2. On a --host host, run the host-settings convergence the stand-up runs (OMN-24239): the preparation
+#      effect copies the lab host table and the store identity, strips the table key from the host's
+#      docker/.env and removes that file once the settings store serves every name left in it, so a host
+#      whose pool is not rolled stops reporting the file as drift. No token is read.
+#   (The host's own copy of the pool's Compose file is the one rendered; a stand-up or roll syncs it.)
 #   Touches no container, image, token or cron. A runner reads the hook file from
 #   its bind mount at each job start, so a hook change is live at the next job.
 #   Rollback: rerun from the previous revision. Wins over every other mode flag.
@@ -250,11 +255,18 @@
 #                                   from the process and the host's
 #                                   `docker/.env` needs no line for it. A
 #                                   value the remote environment already sets
-#                                   is kept. The host's `docker/.env` is
-#                                   deliberately absent from SYNC_PATHS below
-#                                   so an rsync from this repo can never
-#                                   overwrite or blank it -- the same rule the
-#                                   lab credentials directory follows.
+#                                   is kept. GITHUB_ORG_URL,
+#                                   LLM_ENDPOINT_CIDR_ALLOWLIST and
+#                                   UV_HTTP_TIMEOUT come from the store the same
+#                                   way (a second reader call, so a name the
+#                                   store lacks never blanks the key), and the
+#                                   lab host table copy's path is exported
+#                                   from where the deploy puts it, so a host
+#                                   keeps no `docker/.env`: an operator env
+#                                   file is a drift item (OMN-24239). The
+#                                   host's `docker/.env` is deliberately absent
+#                                   from SYNC_PATHS below so an rsync from this
+#                                   repo can never recreate it.
 # See knowledge-base-internal:runbooks/omnibase-infra-release-train-lab.md for the full recreate procedure.
 
 set -euo pipefail
@@ -676,7 +688,14 @@ REMOTE_READ_TOKEN='RUNNER_TOKEN=$(cat); if [ -z "${RUNNER_TOKEN}" ]; then echo "
 # all a host keeps) and leaves a value the remote environment already sets. Single-quoted
 # on purpose: the REMOTE shell expands it. Before the first sync the reader is absent and
 # this does nothing; compose then refuses the unset name, naming it.
-REMOTE_STORE_ENV='r="$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME/.omnibase/.env" LOCAL_LLM_SHARED_SECRET)"; fi; '
+# OMN-24239: the fragment's end is the other half of what the host's docker/.env used to hold. The pool settings the compose files
+# read (ModelRunnerLabHostTablePolicy.store_setting_names) come from the store in a read of their own, so a name the
+# store does not hold yet never blanks the signing key, and the lab host table copy's path is exported from where the
+# deploy puts it. The text is ModelRunnerLabHostTablePolicy.compose_env_prefix(), held equal by
+# tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py. No host file carries either.
+# OMN-20266: the merge-queue pools' runner group name (MQ_RUNNER_GROUP) is read between the two, in a call of its own, so a
+# store that lacks it blanks neither the key nor the shared settings, and compose refuses the unset name, naming it.
+REMOTE_STORE_ENV='r="$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME/.omnibase/.env" LOCAL_LLM_SHARED_SECRET)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env MQ_RUNNER_GROUP)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env GITHUB_ORG_URL LLM_ENDPOINT_CIDR_ALLOWLIST UV_HTTP_TIMEOUT)"; fi; export RUNNER_LAB_HOST_TABLE="$HOME"/.omnibase/runners/lab-host-table/lab_run_hosts.yaml; export RUNNER_STORE_READER="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; export RUNNER_STORE_BOOTSTRAP="$HOME"/.omnibase/runners/store-bootstrap/bootstrap.env; '
 
 # ssh_token_stdin <token> <remote script> [<prefix for the remote script>]
 ssh_token_stdin() {
@@ -738,7 +757,7 @@ rsync_artifacts() {
     log "Rsyncing runner artifacts to ${RUNNER_HOST}:${RUNNER_HOST_DIR}/ ..."
 
     # Ensure remote directory structure exists
-    run_ssh "mkdir -p ${RUNNER_HOST_DIR}/config ${RUNNER_HOST_DIR}/docker/runners ${RUNNER_HOST_DIR}/docker/runners/systemd ${RUNNER_HOST_DIR}/docker ${RUNNER_HOST_DIR}/scripts/ci ${RUNNER_HOST_DIR}/.github/actions/setup-python-uv"
+    run_ssh "mkdir -p ${RUNNER_HOST_DIR}/config ${RUNNER_HOST_DIR}/docker/runners ${RUNNER_HOST_DIR}/docker/runners/systemd ${RUNNER_HOST_DIR}/docker ${RUNNER_HOST_DIR}/scripts/ci ${RUNNER_HOST_DIR}/.github/actions/setup-python-uv ${RUNNER_HOST_DIR}/src/omnibase_infra/nodes/node_setup_local_provision_effect"
 
     if "${DRY_RUN}"; then
         log "[DRY RUN] rsync ${SYNC_PATHS[*]} -> ${RUNNER_HOST}:${RUNNER_HOST_DIR}/"
@@ -752,13 +771,14 @@ rsync_artifacts() {
         "${RUNNER_FLEET_CONFIG}" \
         "${RUNNER_HOST}:${RUNNER_HOST_DIR}/config/runner_fleet.yaml"
 
-    # OMN-24239: --relative keeps the settings store reader at its repository path on the
-    # host, where runner-monitor.sh and every remote compose command (REMOTE_STORE_ENV) run it.
-    rsync -av --checksum --relative \
-        "${REPO_ROOT}/./pyproject.toml" \
-        "${REPO_ROOT}/./uv.lock" \
-        "${REPO_ROOT}/./src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py" \
-        "${RUNNER_HOST}:${RUNNER_HOST_DIR}/"
+    # OMN-24239: the settings store reader lands at its repository path on the host, where
+    # runner-monitor.sh and every remote compose command (REMOTE_STORE_ENV) run it. Two plain
+    # copies with explicit destinations, not `rsync --relative` with a `/./` marker: the
+    # rsync that ships with macOS (openrsync) ignores the marker and recreates the operator's
+    # whole absolute path under the host directory, leaving pyproject.toml and uv.lock stale
+    # there and the reader missing, so the image build verified a stale shared-env digest.
+    rsync -av --checksum "${REPO_ROOT}/pyproject.toml" "${REPO_ROOT}/uv.lock" "${RUNNER_HOST}:${RUNNER_HOST_DIR}/"
+    rsync -av --checksum "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py" "${RUNNER_HOST}:${RUNNER_HOST_DIR}/src/omnibase_infra/nodes/node_setup_local_provision_effect/"
 
     rsync -av --checksum \
         "${REPO_ROOT}/.github/actions/setup-python-uv/action.yml" \
@@ -1329,7 +1349,7 @@ install_host_artifact_freshness_cron() {
     log "Installing LOCAL runner host artifact-freshness cron..."
 
     if "${DRY_RUN}"; then
-        log "[DRY RUN] Would install local runner-host-artifact-freshness-check cron (every 30 min) and the hook mount drift cron (every 15 min)."
+        log "[DRY RUN] Would install local runner-host-artifact-freshness-check cron (every 30 min) and the hook mount drift and config drift crons (every 15 min)."
         return 0
     fi
 
@@ -1357,13 +1377,20 @@ install_host_artifact_freshness_cron() {
     # is dropped below in the same write, so the alert has one source.
     local drift_line="*/15 * * * * cd ${repo_root} && (uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_hook_mount_drift --hook-dir ${RUNNER_HOST_DIR}/docker/runners --container-match '^omninode-(runner-|deploy-runner$|verify-runner-|customer-plane-runner-)' --state-file ${log_dir}/hook-mount-drift.state --alert-env-file ${RUNNER_HOST_DIR}/.monitor-env --docker-timeout 60 --notify-timeout 20) >> ${log_dir}/hook-mount-drift.log 2>&1 # runner-host-hook-mount-drift"
 
+    # OMN-26105: the config drift pass. Host drift counts running containers per pool, so a runner created before a
+    # pool Compose change (the OMN-19311 store mounts) reads healthy for weeks. Each pass reads every secondary CI
+    # pool's mounts and declared env against the synced Compose (ModelRunnerConfigDriftPolicy), rolls ONE idle runner of
+    # a pool that differs with no registration token (a runner holding cached credentials needs none; any other is
+    # refused naming --token-file), and appends one ledger STATUS carrying installed= and the observed= readback.
+    local config_drift_line="*/15 * * * * set -a && . ~/.omnibase/.env && set +a && cd ${repo_root} && uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_config_drift --repo-root ${repo_root} --fleet-config ${RUNNER_FLEET_CONFIG} --ledger-append-cmd \"\${ONEX_RUNNER_DRIFT_LEDGER_CMD:-}\" >> ${log_dir}/config-drift.log 2>&1 # runner-host-config-drift"
+
     local existing
     existing=$(crontab -l 2>/dev/null || true)
     echo "${existing}" \
-        | grep -Ev 'runner-host-artifact-freshness-check|runner-host-hook-converge|runner-host-hook-mount-drift|# hook-mount-drift$' \
-        | { cat; echo "${cron_line}"; echo "${converge_line}"; echo "${drift_line}"; } | crontab -
+        | grep -Ev 'runner-host-artifact-freshness-check|runner-host-hook-converge|runner-host-hook-mount-drift|runner-host-config-drift|# hook-mount-drift$' \
+        | { cat; echo "${cron_line}"; echo "${converge_line}"; echo "${drift_line}"; echo "${config_drift_line}"; } | crontab -
 
-    log "Runner host artifact-freshness + hook-converge crons installed locally (every 30 minutes), hook mount drift every 15."
+    log "Runner host artifact-freshness + hook-converge crons installed locally (every 30 minutes), hook mount drift and config drift every 15."
 }
 
 # ---------------------------------------------------------------------------
@@ -2582,13 +2609,15 @@ main() {
 
     if "${SECONDARY_HOST}" && "${ROLLING_DEPLOY}"; then
         if "${RELABEL_ROLL}" || "${SOFT_DEPLOY}" || "${RETIRE_SURPLUS}" || "${ARTIFACTS_ONLY}" || [[ -n "${ADD_SERVICES}" ]]; then err "Secondary --rolling is mutually exclusive with every other deploy mode."; fi
-        [[ -n "${TOKEN_FILE}" ]] || err "Secondary --rolling requires --token-file, including for --dry-run."
-        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber' |
+        # OMN-26105: no --token-file is allowed. The roll then recreates only runners whose credential volume holds a
+        # cached registration and refuses any other naming --token-file (HandlerRunnerImageRoll).
+        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | if .token_path == "" then del(.token_path) else . end' |
             uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_runner_image_roll --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --timeout 9600 --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-image-roll"
         return
     fi
 
-    if "${ARTIFACTS_ONLY}"; then rsync_artifacts; return 0; fi
+    # OMN-24239: the preparation runs as a plain call inside the branch, never in a `||` or `if` condition (errexit would be suspended).
+    if "${ARTIFACTS_ONLY}"; then rsync_artifacts; if "${SECONDARY_HOST}"; then ensure_runner_tmp_dirs; fi; return 0; fi
 
     if "${RELABEL_ROLL}"; then
         if "${SOFT_DEPLOY}" || "${ROLLING_DEPLOY}" || "${RETIRE_SURPLUS}" || [[ -n "${ADD_SERVICES}" ]]; then

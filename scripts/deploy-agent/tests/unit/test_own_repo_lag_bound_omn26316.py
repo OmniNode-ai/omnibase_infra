@@ -216,6 +216,7 @@ class TestLagRefsReader:
         def __init__(self) -> None:
             self._idle_read_running_ref = lambda repository: RUNNING
             self._idle_read_head_ref = lambda repository: HEAD
+            self._allowed_lanes = frozenset({"dev"})
 
     def test_a_not_runtime_head_reads_as_the_running_revision(
         self, monkeypatch: pytest.MonkeyPatch

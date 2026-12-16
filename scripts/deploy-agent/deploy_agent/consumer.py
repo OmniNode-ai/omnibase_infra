@@ -124,14 +124,12 @@ from omnibase_infra.topics.topic_namespace import (
 logger = logging.getLogger(__name__)
 
 
+# OMN-19270. On this topic the broker timestamp is set by the hop that FORWARDS the
+# command, just before this agent reads it, so it is never earlier than the running
+# build's start: a command that carries no ``requested_at`` is therefore never
+# superseded on time, which is the direction that builds.
 def _broker_timestamp(msg: Any) -> datetime | None:
-    """The record's broker timestamp, the lineage fence's fallback publish time.
-
-    OMN-19270. On this topic it is set by the hop that FORWARDS the command,
-    just before this agent reads it, so it is never earlier than the running
-    build's start: a command that carries no ``requested_at`` is therefore never
-    superseded on time, which is the direction that builds.
-    """
+    """The record's broker timestamp, the lineage fence's fallback publish time."""
     raw = getattr(msg, "timestamp", None)
     if not isinstance(raw, int) or raw < 0:
         return None
@@ -143,13 +141,21 @@ def _broker_timestamp(msg: Any) -> datetime | None:
 # expected not to return when it decides to update: it replaces the process
 # image, and the rewound offset is what makes the replacement process re-read
 # the command instead of skipping it.
-_ENTRY = "src/omnibase_infra/handlers/build_repository_ref/agent_entry.py"
+_ENTRY = "src/omnibase_infra/handlers/{}/agent_entry.py"
+
+
+@cache
+def _entry(handler: str) -> dict[str, Any]:
+    return runpy.run_path(
+        str(Path(__file__).resolve().parents[3] / _ENTRY.format(handler))
+    )
 
 
 @cache
 def _build_ref_check(resolver: GitRefResolver) -> Any:
-    entry = runpy.run_path(str(Path(__file__).resolve().parents[3] / _ENTRY))
-    return entry["BuildRepositoryRefCheck"](resolver.repo_dir, resolver._run)
+    return _entry("build_repository_ref")["BuildRepositoryRefCheck"](
+        resolver.repo_dir, resolver._run
+    )
 
 
 SelfUpdateHook = Callable[[Callable[[], None]], None]
@@ -459,13 +465,11 @@ class DeployConsumer:
                 return msg
         return None
 
+    # OMN-19507. Re-read no more often than the gate's ``recheck_seconds``; the poll in
+    # between returns nothing for the paused partition. Resuming fetches from the
+    # deferred record, which the deferral sought back to.
     def _maybe_resume_after_load_gate(self) -> None:
-        """Resume a partition a deferral paused, once a re-check opens the gate.
-
-        OMN-19507. Re-read no more often than the gate's ``recheck_seconds``;
-        the poll in between returns nothing for the paused partition. Resuming
-        fetches from the deferred record, which the deferral sought back to.
-        """
+        """Resume a partition a deferral paused, once a re-check opens the gate."""
         paused = self.load_gate_paused
         if paused is None or self.load_gate is None:
             return
@@ -723,13 +727,17 @@ class DeployConsumer:
         # the tracking branch is refused. A signed rollback declaration is the
         # one way backwards. Every comparison the host cannot make lets the
         # command build as requested.
-        # Step 6a0: Merged-ref fence (OMN-26637). A lane in ``merged_ref_lanes``
-        # builds only a ref its tracking branch already contains. A PR head is
-        # refused with its own typed reason, offset committed, nothing run.
-        if self._not_a_merged_ref(cmd):
-            logger.warning("Rejecting %s: not a merged ref", cmd.correlation_id)
+        # Step 6a0: Pre-gate fences, each refused with its own typed reason, offset
+        # committed, nothing run. Merged ref (OMN-26637): a lane in ``merged_ref_lanes``
+        # builds only a ref its tracking branch already contains, so a PR head is
+        # refused. Member host (OMN-27442): the recreate window is spent by the first
+        # command the load gate admits, so a member command for another host (taken at
+        # the 01:00Z window on 2026-12-14 and then refused ``foreign_member``) held every
+        # command behind it for an hour; it is refused here, before the gate asks.
+        if refusal := self._refusal(cmd):
+            logger.warning("Rejecting %s: %s", cmd.correlation_id, refusal)
             self._commit_through(msg, replay_from=replay_from)
-            return None, self._reject(EnumRejectionReason.NOT_A_MERGED_REF, cmd=cmd)
+            return None, self._reject(refusal, cmd=cmd)
 
         lineage = self._lineage_decision(cmd, msg)
         if lineage is not None and lineage.verdict.refuses:
@@ -765,12 +773,14 @@ class DeployConsumer:
         # wrong; it is taken, or coalesced past, once the host has room.
         if self.load_gate is not None:
             gate = self.load_gate.check(cmd)
+            if gate.verdict is EnumLoadGateVerdict.REFUSE:
+                # OMN-27442: a refusal time does not clear is terminal, not a pause: the
+                # gate wrote the job record; the rejection event and the commit follow.
+                self._commit_through(msg, replay_from=replay_from)
+                return None, self._reject(EnumRejectionReason.IMAGE_UNHEALTHY, cmd=cmd)
             if gate.verdict is EnumLoadGateVerdict.DEFER:
                 topic_partition = TopicPartition(msg.topic, msg.partition)
-                self.consumer.seek(
-                    topic_partition,
-                    replay_from.offset if replay_from is not None else msg.offset,
-                )
+                self.consumer.seek(topic_partition, (replay_from or msg).offset)
                 self.consumer.pause(topic_partition)
                 self.load_gate_paused = topic_partition
                 logger.info(
@@ -874,11 +884,9 @@ class DeployConsumer:
     def _apply_pin_command(
         self, msg: Any, payload: dict[str, Any], replay_from: Any
     ) -> tuple[None, str | None]:
-        """Apply a pin command at this boundary, then self-update (OMN-19998).
-
-        The offset is committed BEFORE the self-update, which may replace the process
-        image, so the command is never replayed onto the head it loaded.
-        """
+        # OMN-19998. The offset is committed BEFORE the self-update, which may replace
+        # the process image, so the command is never replayed onto the head it loaded.
+        """Apply a pin command at this boundary, then self-update."""
         pins = load_dev_boot_guard("handler_dev_lane_code_ref_pin")
         busy = self.job_store.has_active_job()
         reason = pins.apply_pin_command(payload, self.allowed_lanes, busy, os.environ)
@@ -973,23 +981,27 @@ class DeployConsumer:
         return {k: v for k, v in msg.value.items() if k != "_signature"}
 
     # ── coalescing (OMN-18143) ───────────────────────────────────────────────
-    def _not_a_merged_ref(self, cmd: ModelRebuildRequested) -> bool:
-        # Proven to name a ref its lane's branch lacks (OMN-26637), or one the deploy
-        # clone lacks even after one fetch (OMN-26724, node_build_repository_ref_compute).
+    def _refusal(self, cmd: ModelRebuildRequested) -> EnumRejectionReason | None:
+        # A member command for another host (OMN-27442, node_member_command_fence_compute),
+        # a ref its lane's branch lacks (OMN-26637), or one the deploy clone lacks even
+        # after one fetch (OMN-26724, node_build_repository_ref_compute).
+        if _entry("member_command_fence")["MemberCommandFence"]()(cmd.member).foreign:
+            return EnumRejectionReason.FOREIGN_MEMBER
         resolver = self.ref_resolver
         if isinstance(resolver, GitRefResolver) and not (
             cmd.image_ref or cmd.image_digest
         ):
             if _build_ref_check(resolver)(cmd.git_ref).refuses:
-                return True
+                return EnumRejectionReason.NOT_A_MERGED_REF
         if self.ancestry_resolver is None:
-            return False
-        return decide_merged_ref(
+            return None
+        refused = decide_merged_ref(
             cmd,
             lanes=self.merged_ref_lanes,
             tracking_ref=self.tracking_ref,
             contains=self.ancestry_resolver,
         ).refuses
+        return EnumRejectionReason.NOT_A_MERGED_REF if refused else None
 
     def _coalesce(
         self,
@@ -1027,10 +1039,10 @@ class DeployConsumer:
                 # is the one place that owns refusing a command. The group
                 # ends here because the scan may not reorder around it.
                 break
-            if self._not_a_merged_ref(decoded):
-                # OMN-26637. Same rule, same reason: the head path refuses it
-                # with its typed reason when it reaches it, and an unmerged ref
-                # must never become the runner of a group.
+            if self._refusal(decoded):
+                # OMN-26637, OMN-27442. Same rule, same reason: the head path refuses
+                # it with its typed reason when it reaches it, and an unmerged ref or
+                # a command for another host must never become the runner of a group.
                 break
             queued.append(
                 ModelQueuedCommand(

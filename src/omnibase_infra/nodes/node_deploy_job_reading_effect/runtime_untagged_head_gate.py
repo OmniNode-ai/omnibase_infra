@@ -113,7 +113,12 @@ class IdleBuildGate:
     def __init__(
         self, failed_head: FailedHeadGate, untagged_head: UntaggedHeadGate
     ) -> None:
+        self._failed_head = failed_head
         self._rules = (failed_head, untagged_head)
+
+    def follow(self, cmd: ProtocolCommand) -> ProtocolCommand:
+        """The lane a merge-following idle build runs on (OMN-27238), by the failed-head rule."""
+        return self._failed_head.follow(cmd)
 
     def refuses(self, cmd: ProtocolCommand) -> bool:
         """Whether the idle build ``cmd`` is refused by any rule."""

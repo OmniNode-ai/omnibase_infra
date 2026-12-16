@@ -27,9 +27,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     """OMN-26098: the declared source and the installer-owned copy of the lab host table.
 
     The declared source is the overlay projection on the runner host (owner-only, mode 0600, owned by the deploy user).
-    A runner container cannot read that file, so each deploy copies it to ``copy_home_relative`` and writes the
-    copy's absolute path to ``env_key`` in the host's ``docker/.env``; every runner compose mounts that path read-only
-    at ``/etc/onex/lab_run_hosts.yaml``.
+    A runner container cannot read that file, so each deploy copies it to ``copy_home_relative`` and exports the
+    copy's absolute path as ``env_key`` into the compose process (:meth:`export_prefix`); every runner compose mounts
+    that path read-only at ``/etc/onex/lab_run_hosts.yaml``. No host file carries the key (OMN-24239, operator rulings
+    2026-12-08T13:10:12Z and 13:15:15Z: a host keeps only its bootstrap file): a key a former deploy wrote into the
+    host's ``docker/.env`` is removed by :meth:`converge`, and the file itself is removed once every line it still
+    holds is a served name the store answers for (:meth:`held_names`, :meth:`store_answer_script`); a file holding any
+    other line is left alone. The settings the pool composes read from that file by hand
+    (:attr:`store_setting_names`) are read from the settings store at start instead (:meth:`store_read_fragment`).
 
     Both paths are relative to the home directory of the SSH user on the runner host, resolved on that host. The
     deploy request's ``lab_host_table_projection`` (``RUNNER_LAB_HOST_TABLE_PROJECTION`` in the deploying
@@ -50,7 +55,29 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         ".local/state/onex/overlay-store/lab_hosts/overlay.yaml"
     )
     env_file_home_relative: str = ".omnibase/runners/docker/.env"
+    #: Pool compose settings the host's ``docker/.env`` used to hold by hand; the installer reads them from the store.
+    store_setting_names: tuple[str, ...] = (
+        "GITHUB_ORG_URL",
+        "LLM_ENDPOINT_CIDR_ALLOWLIST",
+        "UV_HTTP_TIMEOUT",
+    )
+    #: The merge-queue pool's runner group name; read in a call of its own, only by a compose that names it.
+    mq_group_setting: str = "MQ_RUNNER_GROUP"
+    #: The fleet's local LLM signing key; read in a call of its own, only by a compose that names it.
+    signing_key_setting: str = "LOCAL_LLM_SHARED_SECRET"
+    store_reader_home_relative: str = ".omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
+    store_folder: str = "/shared/env"
+    store_timeout_seconds: int = Field(default=10, gt=0)
+    bootstrap_home_relative: str = ".omnibase/.env"
     copy_home_relative: str = ".omnibase/runners/lab-host-table/lab_run_hosts.yaml"
+    #: OMN-19311: the runner-readable copy of the bootstrap file's store identity, mounted at ``~/.omnibase/.env`` in a
+    #: runner container beside the store reader (``reader_env_key``), so a job can read its settings from the store.
+    bootstrap_copy_home_relative: str = (
+        ".omnibase/runners/store-bootstrap/bootstrap.env"
+    )
+    bootstrap_identity_prefix: str = "INFISICAL_"
+    reader_env_key: str = "RUNNER_STORE_READER"
+    bootstrap_env_key: str = "RUNNER_STORE_BOOTSTRAP"
     reader_uid: int = Field(default=1001, ge=0)
     copy_mode: str = "440"
     copy_dir_mode: str = "750"
@@ -63,27 +90,105 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             return shlex.quote(value)
         return f'"$HOME"/{shlex.quote(value)}'
 
-    def with_env_value(self, content: str, value: str) -> str:
-        """``content`` with exactly one ``env_key=value`` line and every other byte untouched.
+    def without_env_value(self, content: str) -> str:
+        """``content`` with every ``env_key=`` line removed and every other byte untouched.
 
-        The first existing line is replaced in place, later ones are dropped, and a missing key is appended on its own
-        line. Lines are split on LF alone.
+        Lines are split on LF alone, so a last line with no newline keeps none.
         """
-        out: list[str] = []
-        placed = False
-        for line in re.findall(r"[^\n]*\n|[^\n]+", content):
-            if line.startswith(f"{self.env_key}="):
-                if not placed:
-                    ending = "\n" if line.endswith("\n") else ""
-                    out.append(f"{self.env_key}={value}{ending}")
-                    placed = True
+        return "".join(
+            line
+            for line in re.findall(r"[^\n]*\n|[^\n]+", content)
+            if not line.startswith(f"{self.env_key}=")
+        )
+
+    def held_names(self, content: str) -> tuple[str, ...] | None:
+        """The served names ``content`` assigns, or ``None`` when any line holds anything else.
+
+        A blank line and a comment are nothing; every other line must be an assignment (an ``export`` prefix is
+        allowed) of a name the store serves. Any other line is a hand-placed value the store does not serve, and the
+        file holding it is left alone. Only names are collected, never a value.
+        """
+        served = self.store_setting_names + (
+            self.mq_group_setting,
+            self.signing_key_setting,
+        )
+        held: set[str] = set()
+        for raw in content.split("\n"):
+            line = raw.strip()
+            if not line or line.startswith("#"):
                 continue
-            out.append(line)
-        if not placed:
-            if out and not out[-1].endswith("\n"):
-                out[-1] += "\n"
-            out.append(f"{self.env_key}={value}\n")
-        return "".join(out)
+            found = re.match(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=", line)
+            if found is None or found.group(1) not in served:
+                return None
+            held.add(found.group(1))
+        return tuple(sorted(held))
+
+    def export_prefix(self) -> str:
+        """The shell fragment that exports the copy's path as ``env_key`` for the commands after it.
+
+        The path is where :meth:`copy_script` puts the copy, under the SSH user's home on the host, so a command that
+        runs after a converge needs nothing from it.
+        """
+        return (
+            f"export {self.env_key}={self.home_path(self.copy_home_relative)}; "
+            f"export {self.reader_env_key}={self.home_path(self.store_reader_home_relative)}; "
+            f"export {self.bootstrap_env_key}={self.home_path(self.bootstrap_copy_home_relative)}; "
+        )
+
+    def compose_env_prefix(self) -> str:
+        """The store read and the key export a compose command of a pool that mounts the table starts with."""
+        return self.store_read_fragment() + self.export_prefix()
+
+    def pool_env_prefix(self, compose_text: str, *, signing_key: bool = True) -> str:
+        """Every store read and export the commands of the pool whose Compose file is ``compose_text`` start with.
+
+        The signing key and the merge-queue group are each read in a call of their own, and only when the file names
+        them (``signing_key=False`` leaves the key to a caller whose script must not name it); the shared settings and the table path follow when it mounts the table. Empty for a file that needs none.
+        """
+        prefix = ""
+        names = ((self.signing_key_setting,) if signing_key else ()) + (
+            self.mq_group_setting,
+        )
+        for name in names:
+            if name in compose_text:
+                prefix += self.store_read_fragment((name,))
+        if self.env_key in compose_text:
+            prefix += self.compose_env_prefix()
+        return prefix
+
+    def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
+        """The remote shell fragment that exports ``names`` (default :attr:`store_setting_names`) from the settings store.
+
+        A call of its own, apart from the signing-key read of ``deploy-runners.sh``: the reader is all or nothing, so a
+        setting the store does not hold yet never blanks the secret. A value the environment already sets is kept, and
+        before the first sync the reader is absent and this does nothing, so compose refuses the unset name, naming it.
+        """
+        reader = f'"$HOME"/{self.store_reader_home_relative}'
+        bootstrap = f'"$HOME"/{self.bootstrap_home_relative}'
+        joined = " ".join(self.store_setting_names if names is None else names)
+        return (
+            f'r={reader}; if [ -f "$r" ]; then eval "$(python3 "$r" --folder {self.store_folder} '
+            f'--timeout-seconds {self.store_timeout_seconds} --only-unset {bootstrap} {joined})"; fi; '
+        )
+
+    def store_answer_script(self, names: tuple[str, ...]) -> str:
+        """The remote shell fragment that tells whether the store answers for every name in ``names``.
+
+        Prints ``STORE-OK`` or ``STORE-NO`` and nothing else: the reader prints values on stdout, so its stdout goes
+        to ``/dev/null``, while its stderr (names only) is left alone. A reader file that is not installed yet is a
+        ``STORE-NO``. With no names nothing is asked and the answer is ``STORE-OK``.
+        """
+        if not names:
+            return "printf 'STORE-OK\\n'; "
+        reader = f'"$HOME"/{self.store_reader_home_relative}'
+        bootstrap = f'"$HOME"/{self.bootstrap_home_relative}'
+        joined = " ".join(names)
+        return (
+            f"r={reader}; b={bootstrap}; "
+            f'if [ -f "$r" ] && python3 "$r" --folder {self.store_folder} '
+            f'--timeout-seconds {self.store_timeout_seconds} "$b" {joined} >/dev/null; '
+            f"then printf 'STORE-OK\\n'; else printf 'STORE-NO\\n'; fi; "
+        )
 
     def copy_script(self, projection: str) -> str:
         """The remote script that copies the projection for the runner user and prints ``COPIED:<path>``.
@@ -117,10 +222,13 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         run: RunOnHost,
         write: WriteOnHost,
     ) -> ModelRunnerLabHostTableResult:
-        """Copy the projection for the runner user, then make ``env_file`` name the copy.
+        """Copy the projection for the runner user, then take the key out of ``env_file``.
 
         ``env_file`` and ``projection`` are absolute or relative to the SSH user's home on ``host``. A missing or
-        empty projection refuses, naming the path; nothing is created and no stale value is kept.
+        empty projection refuses, naming the path; nothing is created. The result's path is what the caller exports
+        (:meth:`export_prefix`); the file is only ever cleaned, and an absent file is not an error. A file whose every
+        remaining line is a served name the store answers for is removed outright; a file holding anything else keeps
+        its bytes minus the key.
         """
         timeout = self.timeout_seconds
         uid = self.reader_uid
@@ -145,12 +253,40 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             return self._refusal(
                 f"VERIFY host={host} path={path}: owner or mode readback failed."
             )
+        try:
+            bootstrap = (await run(host, bootstrap_copy_script(self), timeout)).strip()
+        except (OSError, TimeoutError):
+            return self._refusal(
+                f"BOOTSTRAP host={host}: cannot copy the store identity."
+            )
+        if bootstrap.partition(":")[0] not in ("COPIED", "MISSING"):
+            return self._refusal(f"BOOTSTRAP host={host}: unreadable copy answer.")
         env_word = self.home_path(env_file)
         try:
-            current = await run(host, f"cat -- {env_word}", timeout)
-            updated = self.with_env_value(current, path)
+            current = await run(
+                host, f"if [ -f {env_word} ]; then cat -- {env_word}; fi", timeout
+            )
+            updated = self.without_env_value(current)
             if updated != current:
                 await write(host, env_word, updated, timeout)
+            held = self.held_names(updated)
+            if held is not None and current != "":
+                answered = not held
+                if not answered:
+                    lines = (
+                        (await run(host, self.store_answer_script(held), timeout))
+                        .strip()
+                        .splitlines()
+                    )
+                    answered = lines[-1:] == ["STORE-OK"]
+                if answered:
+                    await run(host, f"rm -f -- {env_word}", timeout)
+                    _LOG.info(
+                        "RUNNER-ENV-FILE-REMOVED host=%s path=%s names=%s",
+                        host,
+                        env_file,
+                        held,
+                    )
         except (OSError, TimeoutError, ValueError):
             return self._refusal(
                 f"ENV host={host} path={env_file}: cannot update the key."
@@ -169,3 +305,29 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         return ModelRunnerLabHostTableResult(
             success=False, error_message=f"RUNNER-LAB-HOST-TABLE-{detail}"
         )
+
+
+def bootstrap_copy_script(policy: ModelRunnerLabHostTablePolicy) -> str:
+    """The remote script that copies the bootstrap file's store identity for the runner user (OMN-19311).
+
+    Only the ``bootstrap_identity_prefix`` lines are copied, so no unrelated setting of the host file reaches a
+    runner container. Prints ``COPIED:<path>``; an absent or empty host file prints ``MISSING:<path>`` and creates
+    nothing.
+    """
+    uid = policy.reader_uid
+    return "; ".join(
+        [
+            "set -eu",
+            f"src={policy.home_path(policy.bootstrap_home_relative)}",
+            f"dst={policy.home_path(policy.bootstrap_copy_home_relative)}",
+            'if [ ! -s "$src" ]; then printf "MISSING:%s\\n" "$src"; exit 0; fi',
+            'test ! -L "$dst"',
+            'grp="$(id -g)"',
+            f'sudo -n install -d -o {uid} -g "$grp" -m {policy.copy_dir_mode} -- "$(dirname "$dst")"',
+            f'if [ ! -e "$dst" ]; then sudo -n install -o {uid} -g "$grp" -m {policy.copy_mode} /dev/null "$dst"; fi',
+            f'sudo -n sh -c \'grep -- "^$1" "$2" > "$3" || true\' sh {shlex.quote(policy.bootstrap_identity_prefix)} "$src" "$dst"',
+            f'sudo -n chown {uid}:"$grp" -- "$dst"',
+            f'sudo -n chmod {policy.copy_mode} -- "$dst"',
+            'printf "COPIED:%s\\n" "$dst"',
+        ]
+    )

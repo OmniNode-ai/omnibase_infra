@@ -62,14 +62,12 @@ def test_dev_unit_declares_no_environment_file_on_the_operator_store() -> None:
     would reintroduce systemd's parser for whatever it names, and the store is
     the only env file this unit ever had.
     """
-    # OMN-24565: the one EnvironmentFile= allowed is the dev agent's own signing-key
-    # file (one line of letters, digits, `-` and `_`, nothing the store's quoting
-    # could mangle), never the store.
+    # OMN-27053: none at all; the dev agent's signing key comes from the settings
+    # store through the host store reader.
     offenders = [
         line
         for line in _directive_lines(_DEV_UNIT)
-        if line.startswith("EnvironmentFile=")
-        and line != "EnvironmentFile=%h/.omnibase/deploy-agent-dev-signing-key.env"
+        if line.lstrip("-").startswith("EnvironmentFile=")
     ]
     assert offenders == [], (
         "deploy-agent-dev.service must not use EnvironmentFile= for the operator "
@@ -97,10 +95,13 @@ def test_dev_unit_exec_start_goes_through_the_launcher() -> None:
     exec_start = [
         line for line in _directive_lines(_DEV_UNIT) if line.startswith("ExecStart=")
     ]
-    assert exec_start == [
-        "ExecStart=/data/omninode/omnibase_infra/scripts/deploy-agent/deploy/"
+    # OMN-27053: the host store reader starts the launcher (the signing key comes
+    # from the settings store); the launcher is still what the unit ultimately runs.
+    assert len(exec_start) == 1, exec_start
+    assert exec_start[0].endswith(
+        " -- /data/omninode/omnibase_infra/scripts/deploy-agent/deploy/"
         "deploy-agent-launch.sh"
-    ], exec_start
+    ), exec_start
 
     interpreter = _unit_value(_DEV_UNIT, "DEPLOY_AGENT_PYTHON")
     assert (

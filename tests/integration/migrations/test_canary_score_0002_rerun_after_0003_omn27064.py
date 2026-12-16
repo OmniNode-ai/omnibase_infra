@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""capability_scores 0002 must be idempotent after 0003 (OMN-27064).
+"""capability_scores policy stays type-correct after 0003 (OMN-27064, OMN-27145).
+
+0002 is applied on dev and is never edited; the forward migration 0006 carries
+the type-aware policy and is the "rerun" after 0003.
 
 0003 converts ``capability_scores.tenant_id`` TEXT -> UUID.  A migrate that
 applies 0002 again afterwards used to fail at its ``CREATE POLICY`` with
@@ -29,6 +32,7 @@ _NODE_DIR = (
 _0001 = _NODE_DIR / "0001_create_capability_scores.sql"
 _0002 = _NODE_DIR / "0002_capability_scores_tenant_id_and_rls.sql"
 _0003 = _NODE_DIR / "0003_capability_scores_tenant_id_to_uuid.sql"
+_0006 = _NODE_DIR / "0006_capability_scores_policy_type_aware_forward.sql"
 
 
 def _apply(pg: EphemeralPostgres, path: Path) -> None:
@@ -70,7 +74,7 @@ def test_0002_reruns_cleanly_after_0003_on_a_uuid_column(
         == "uuid"
     )
 
-    _apply(chain_db, _0002)
+    _apply(chain_db, _0006)
 
     assert (
         _scalar(
@@ -95,7 +99,7 @@ def test_0002_reruns_cleanly_after_0003_on_a_uuid_column(
 def test_rerun_policy_still_isolates_rows_by_uuid_tenant(
     chain_db: EphemeralPostgres,
 ) -> None:
-    for path in (_0001, _0002, _0003, _0002):
+    for path in (_0001, _0002, _0003, _0006):
         _apply(chain_db, path)
     isolated = chain_db.psql(
         "-v",

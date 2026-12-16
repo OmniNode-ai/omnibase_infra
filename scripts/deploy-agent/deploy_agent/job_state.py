@@ -37,23 +37,21 @@ class EnumJobSettlingStage(StrEnum):
     (OMN-18545) and the terminal bus publish all run after
     ``JobStore.complete``.
 
-    That ordering is deliberate and is NOT what this enum changes. The compose
-    lane converged on its own merits, and a lab-overlay failure must not report a
-    lane that IS running the merged sha as broken -- so the lab verdict travels
-    in its own receipt rather than folding into this job's status. What was
-    missing is that a reader could not TELL. Job ``79d743db`` was logged
-    "completed successfully" at 2026-09-17T19:56:03.781Z and the same thread ran
-    four ``k3s ctr images import`` invocations until 19:59:35Z, delivered the pin
-    at 19:59:35.719Z, published at 19:59:36Z and rejoined an evicted consumer
-    group at 19:59:41Z. For 3m38s the record read ``success`` while the agent was
-    still executing that job's work, and the diagnosis had to write the sentence
-    this enum exists to make false: "no job is in progress" per the job store is
-    not "the agent is idle".
+    That ordering is deliberate and is NOT what this enum changes. The compose lane
+    converged on its own merits, and a lab-overlay failure must not report a lane that
+    IS running the merged sha as broken -- so the lab verdict travels in its own receipt
+    rather than folding into this job's status. What was missing is that a reader could
+    not TELL. Job ``79d743db`` was logged "completed successfully" at
+    2026-09-17T19:56:03.781Z and the same thread ran four ``k3s ctr images import``
+    invocations until 19:59:35Z, delivered the pin at 19:59:35.719Z, published at
+    19:59:36Z and rejoined an evicted consumer group at 19:59:41Z. For 3m38s the record
+    read ``success`` while the agent was still executing that job's work, and the
+    diagnosis had to write the sentence this enum exists to make false: "no job is in
+    progress" per the job store is not "the agent is idle".
 
-    Naming the stage rather than carrying a bare boolean costs nothing and tells
-    a reader WHICH host mutation is in flight, which is the next question after
-    "is it still working".
-    """
+    Naming the stage rather than carrying a bare boolean costs nothing and tells a
+    reader WHICH host mutation is in flight, which is the next question after "is it
+    still working"."""
 
     LAB_OVERLAY = "lab_overlay"
     ONEX_API_PIN = "onex_api_pin"
@@ -98,6 +96,15 @@ class JobState(BaseModel):
     #: node. Defaults to empty so a record written by an older agent still loads.
     git_sha: str = ""
     completed_at: datetime | None = None
+    #: OMN-27397. The revision the runtime was replaced with and left running when
+    #: the verdict is still ``failed`` (the boot guard's heal action kept or left the
+    #: new runtime), empty otherwise. ``status`` stays the one verdict; this is the
+    #: second fact it cannot carry. Defaults empty so an older record loads.
+    applied_revision: str = ""
+    #: OMN-27397. Whether the post-roll proofs passed: ``passed``, ``ledger_unproven``
+    #: (only the work ledger's readiness was unmet) or ``failed``; ``None`` when the
+    #: job recorded none (an older agent, or a job the boot guard did not judge).
+    proof: Literal["passed", "ledger_unproven", "failed"] | None = None
     #: OMN-18636 AC5. Post-terminal work still executing for this job, or
     #: ``None`` when there is none.
     #:
@@ -163,11 +170,10 @@ class JobState(BaseModel):
     def _supersession_fields_are_paired(self) -> JobState:
         """Neither half of a supersession may stand without the other.
 
-        A record with a status of ``superseded`` and no replacement named
-        asserts that the command was dropped, which is the silence this ticket
-        exists to remove; a replacement named on a record that is not
-        superseded asserts a fact about a job that ran.
-        """
+        A record with a status of ``superseded`` and no replacement named asserts that
+        the command was dropped, which is the silence this ticket exists to remove; a
+        replacement named on a record that is not superseded asserts a fact about a job
+        that ran."""
         named = self.superseded_by_sha is not None
         if self.superseded_by_running_build:
             if (
@@ -212,12 +218,11 @@ def reconcile_terminal_phase_results(
 ) -> dict[Phase, PhaseStatus]:
     """Settle every deploy phase verdict at the moment a job goes terminal.
 
-    OMN-18057. Command 23edaf62 raised out of ``Phase.RUNTIME`` and its job
-    record -- and therefore its terminal event -- kept ``runtime: in_progress``
-    beside a ``completed_at`` and a duration, with ``seed``/``verification``
-    simply absent. The event asserted the deploy was over while refusing to say
-    how it ended, and an absent phase is indistinguishable from a phase whose
-    result was lost.
+    OMN-18057. Command 23edaf62 raised out of ``Phase.RUNTIME`` and its job record --
+    and therefore its terminal event -- kept ``runtime: in_progress`` beside a
+    ``completed_at`` and a duration, with ``seed``/``verification`` simply absent. The
+    event asserted the deploy was over while refusing to say how it ended, and an absent
+    phase is indistinguishable from a phase whose result was lost.
 
     Two rules, applied to the deploy phases only (``Phase.PUBLISH`` is the act
     of emitting the event and is settled by the caller afterwards):
@@ -461,9 +466,8 @@ class JobStore:
     def job_covering(self, moment: datetime) -> JobState | None:
         """The one job running at ``moment`` (OMN-19270), or ``None`` when zero or several match.
 
-        The lineage fence finds the job that produced an image by its ``build_time``.
-        A superseded record never ran, so it never matches.
-        """
+        The lineage fence finds the job that produced an image by its ``build_time``. A
+        superseded record never ran, so it never matches."""
         matches: list[JobState] = []
         for path in self.state_dir.glob("*.json"):
             try:
@@ -499,6 +503,8 @@ class JobStore:
         verify_recreate: list[ModelVerifyRecreate] | None = None,
         oneshot_reruns: list[ModelOneShotRerun] | None = None,
         not_started: EnumJobNotStarted | None = None,
+        applied_revision: str = "",
+        proof: Literal["passed", "ledger_unproven", "failed"] | None = None,
     ) -> JobState:
         """Write the job's terminal verdict, and what it is still doing.
 
@@ -519,6 +525,8 @@ class JobStore:
             raise ValueError(f"Job {correlation_id} not found")
         job.status = status
         job.not_started = not_started
+        job.applied_revision = applied_revision or job.applied_revision
+        job.proof = proof or job.proof
         job.completed_at = datetime.now(UTC)
         job.phase_results = reconcile_terminal_phase_results(job.phase_results)
         job.settling_stage = settling_stage
@@ -547,12 +555,11 @@ class JobStore:
     ) -> JobState | None:
         """Name the post-terminal phase now executing for this job.
 
-        Returns ``None`` for an unknown job rather than raising: every caller is
-        on the post-terminal path, where the job's verdict is already durable and
-        already published or owed to the bus, and an exception raised here would
-        skip the terminal publish that follows. Losing the settling field is a
-        degraded record; losing the publish is a lost result.
-        """
+        Returns ``None`` for an unknown job rather than raising: every caller is on the
+        post-terminal path, where the job's verdict is already durable and already
+        published or owed to the bus, and an exception raised here would skip the
+        terminal publish that follows. Losing the settling field is a degraded record;
+        losing the publish is a lost result."""
         return self._set_field(correlation_id, settling_stage=stage)
 
     def record_onex_api_delivery(

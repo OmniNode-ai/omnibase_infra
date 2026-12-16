@@ -274,9 +274,7 @@ databases:
             objects:
               - generation_events
             privileges:
-              - INSERT
               - SELECT
-              - UPDATE
             schema: public
           - object_type: TABLE
             objects:
@@ -560,5 +558,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: e88ce530fb7900060b4fe1fd0d845e4130dd6fc68e2fdbc7ddb183ebc45cb039
+  sha256: fc919969380f17e1997b51630a28174c2d44020424032aafadc71016dded8430
 topology_instance: onex-prod

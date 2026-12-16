@@ -65,6 +65,18 @@ def _no_recreate_window_gate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_lab_shadow_roll(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An agent built by an unrelated test never starts a shadow roll (OMN-27565).
+
+    The shadow roll runs Docker pushes and a cluster apply on a worker thread after
+    the settle's terminal publish. A settle test is not testing that, and must not
+    reach a registry or a cluster; ``test_lab_shadow_roll_omn17530.py`` re-enables it
+    on an agent it builds around a scripted runner.
+    """
+    monkeypatch.setenv("DEPLOY_AGENT_LAB_SHADOW_ROLL", "off")
+
+
+@pytest.fixture(autouse=True)
 def _candidate_self_check_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     """A self-update test drives the pull and the re-exec, not the candidate's self-check (OMN-26494).
 

@@ -23,6 +23,7 @@ from deploy_agent.events import EnumRuntimeLane, ModelRebuildRequested, Scope
 pytestmark = pytest.mark.unit
 
 BUILT = "sha256:" + "b" * 64
+AGENT_ENV = {"KAFKA_BOOTSTRAP_SERVERS": "broker.example:19092"}
 MEMBERS = {
     "h051": {
         "hostname": "0-h051-dev-member",
@@ -74,6 +75,7 @@ def _redeploy(rec: _Recorder, cmd: ModelRebuildRequested, host: str = "h051") ->
         cmd,
         members=MEMBERS,
         agent_host=host,
+        agent_env=AGENT_ENV,
         build_image=rec.build,
         store_env=lambda row: {"DEV_KAFKA_SASL_USERNAME": "from-the-store"},
         run=rec.run,
@@ -141,7 +143,9 @@ def test_declared_members_are_read_from_the_dev_member_hosts_table() -> None:
         Path(__file__).resolve().parents[4] / "config" / "dev_member_hosts.yaml"
     )
     assert members["h051"]["hostname"] == "0-h051-dev-member"
-    assert "projection_claude_hook_events" in members["h051"]["nodes"]
+    # OMN-27110: the hook-events projection is owned by dev main, not a member.
+    assert "projection_claude_hook_events" not in members["h051"]["nodes"]
+    assert "projection_savings" in members["h051"]["nodes"]
 
 
 def test_a_command_without_a_member_is_the_ordinary_rebuild() -> None:
@@ -174,6 +178,7 @@ def test_a_member_command_runs_the_member_job_and_nothing_of_the_main_rebuild(
         or {"member": cmd.member, "image_digest": BUILT},
     )
     monkeypatch.setattr(_handler(), "load_members", lambda path: MEMBERS)
+    monkeypatch.setattr(_handler(), "load_delegation_members", lambda path: {})
     monkeypatch.setattr(
         agent,
         "executor",
@@ -204,3 +209,197 @@ def test_a_member_command_runs_the_member_job_and_nothing_of_the_main_rebuild(
     assert seen == ["h051"]
     job = agent.job_store.load(cmd.correlation_id)
     assert job is not None and job.status == "success"
+
+
+DELEGATION_MEMBERS = {
+    "h053": {
+        "hostname": "z-h053-dev-delegation",
+        "store_keys": {"DEV_KAFKA_SASL_USERNAME": "H202_DEV_KAFKA_SASL_USERNAME"},
+    }
+}
+
+
+def _delegation(rec: _Recorder, cmd: ModelRebuildRequested, host: str = "h053") -> Any:
+    return _handler().redeploy_member(
+        cmd,
+        members={},
+        delegation_members=DELEGATION_MEMBERS,
+        agent_host=host,
+        agent_env=AGENT_ENV,
+        build_image=rec.build,
+        store_env=lambda row: {"DEV_KAFKA_SASL_USERNAME": "from-the-store"},
+        run=rec.run,
+        compose_file=Path("docker/docker-compose.dev-projection-member.yml"),
+        delegation_compose_file=Path("docker/docker-compose.dev-delegation-member.yml"),
+    )
+
+
+def test_member_redeploy_delegation_recreates_the_delegation_project() -> None:
+    rec = _Recorder()
+
+    result = _delegation(rec, _cmd(member="delegation:h053"), "h053")
+
+    assert rec.builds == 1
+    up = next(c for c in rec.calls if "up" in c)
+    assert up[up.index("-p") + 1] == "dev-delegation-member"
+    assert "docker/docker-compose.dev-delegation-member.yml" in up
+    assert "--no-build" in up and "--force-recreate" in up
+    env = rec.envs[rec.calls.index(up)]
+    assert env["DEV_DELEGATION_MEMBER_RUNTIME_IMAGE"] == BUILT
+    assert env["DEV_DELEGATION_MEMBER_HOSTNAME"] == "z-h053-dev-delegation"
+    assert env["DEV_DELEGATION_MEMBER_HOST"] == "h053"
+    inspect = next(c for c in rec.calls if c[:2] == ["docker", "inspect"])
+    assert inspect[-1] == "omninode-dev-delegation-member-runtime"
+    assert result == {"member": "delegation:h053", "image_digest": BUILT}
+
+
+def test_member_redeploy_delegation_refuses_an_undeclared_host_before_any_build() -> (
+    None
+):
+    rec = _Recorder()
+    refusal = _handler().EnumMemberRedeployRefusal
+
+    with pytest.raises(_handler().MemberRedeployRefusedError) as undeclared:
+        _delegation(rec, _cmd(member="delegation:h999"), "h999")
+    with pytest.raises(_handler().MemberRedeployRefusedError) as projection_only:
+        _delegation(rec, _cmd(member="delegation:h051"), "h051")
+
+    assert undeclared.value.reason is refusal.UNDECLARED_MEMBER
+    assert projection_only.value.reason is refusal.UNDECLARED_MEMBER
+    assert rec.builds == 0 and rec.calls == []
+
+
+def test_member_redeploy_refuses_an_unknown_member_kind() -> None:
+    rec = _Recorder()
+
+    with pytest.raises(_handler().MemberRedeployRefusedError) as refused:
+        _redeploy(rec, _cmd(member="cache:h051"))
+
+    assert refused.value.reason is _handler().EnumMemberRedeployRefusal.UNKNOWN_KIND
+    assert rec.builds == 0 and rec.calls == []
+
+
+def test_declared_delegation_members_are_read_from_the_table() -> None:
+    members = _handler().load_delegation_members(
+        Path(__file__).resolve().parents[4] / "config" / "dev_member_hosts.yaml"
+    )
+    assert set(members) == {"h053", "h202", "h051"}
+    assert members["h053"]["hostname"] == "z-h053-dev-delegation"
+
+
+REPO = Path(__file__).resolve().parents[4]
+
+
+@pytest.mark.parametrize(
+    ("member", "compose"),
+    [
+        ("h202", "docker-compose.dev-projection-member.yml"),
+        ("delegation:h202", "docker-compose.dev-delegation-member.yml"),
+    ],
+)
+def test_member_redeploy_supplies_every_compose_variable_nothing_else_does(
+    member: str, compose: str
+) -> None:
+    """The compose file requires variables the agent unit does not carry (ONEX_RUNTIME_LANE,
+    the broker allowlist, the active runtime packages); a recreate that omits them fails
+    on the first required interpolation, so the member keeps its old image."""
+    import re
+
+    handler = _handler()
+    table = REPO / "config" / "dev_member_hosts.yaml"
+    store = {
+        "DEV_KAFKA_SASL_USERNAME": "u",
+        "DEV_KAFKA_SASL_PASSWORD": "p",
+        "OMNINODE_INTERNAL_DB_URL": "postgresql://x",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://phoenix.example:4317",
+    }
+    rec = _Recorder()
+    handler.redeploy_member(
+        _cmd(member=member),
+        members=handler.load_members(table),
+        delegation_members=handler.load_delegation_members(table),
+        agent_host="h202",
+        agent_env=AGENT_ENV,
+        build_image=rec.build,
+        store_env=lambda row: store,
+        run=rec.run,
+        compose_file=REPO / "docker" / "docker-compose.dev-projection-member.yml",
+        delegation_compose_file=REPO / "docker" / compose,
+    )
+    required = set(
+        re.findall(r"\$\{([A-Z_]+):\?", (REPO / "docker" / compose).read_text("utf-8"))
+    )
+    at = next(i for i, c in enumerate(rec.calls) if "up" in c)
+    up_env = rec.envs[at]
+    argv = rec.calls[at]
+    policy = (
+        dict(
+            line.split("=", 1)
+            for line in (REPO / "docker" / "runtime-policy.env")
+            .read_text("utf-8")
+            .splitlines()
+            if "=" in line and not line.startswith("#")
+        )
+        if "--env-file" in argv
+        else {}
+    )
+    assert required <= set(up_env) | set(policy), sorted(
+        required - set(up_env) - set(policy)
+    )
+    assert up_env["ONEX_RUNTIME_LANE"] == "dev"
+
+
+LEGACY_ID = "c0ffee123456"
+
+
+class _LegacyRecorder(_Recorder):
+    """A host that still holds the hand-started container of compose project dev-runtime-member."""
+
+    def __init__(self, *, rm_rc: int = 0) -> None:
+        super().__init__()
+        self.rm_rc = rm_rc
+        self.removed = False
+
+    def run(self, argv: list[str], timeout: int, **kw: Any) -> Any:
+        if argv[:2] == ["docker", "ps"]:
+            self.calls.append(argv)
+            out = "" if self.removed else LEGACY_ID + "\n"
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        if argv[:3] == ["docker", "rm", "-f"]:
+            self.calls.append(argv)
+            self.removed = self.rm_rc == 0
+            return subprocess.CompletedProcess(argv, self.rm_rc, "", "busy")
+        return super().run(argv, timeout, **kw)
+
+
+def test_member_redeploy_removes_the_legacy_dev_runtime_member_before_the_declared_one() -> (
+    None
+):
+    rec = _LegacyRecorder()
+
+    result = _redeploy(rec, _cmd())
+
+    removal = next(
+        i for i, c in enumerate(rec.calls) if c[:3] == ["docker", "rm", "-f"]
+    )
+    up = next(i for i, c in enumerate(rec.calls) if "up" in c)
+    assert rec.calls[removal][-1] == LEGACY_ID
+    assert removal < up
+    assert any(
+        "label=com.docker.compose.project=dev-runtime-member" in c for c in rec.calls[0]
+    )
+    assert result["image_digest"] == BUILT
+
+
+def test_member_redeploy_refuses_when_the_legacy_member_cannot_be_removed() -> None:
+    rec = _LegacyRecorder(rm_rc=1)
+    handler = _handler()
+
+    with pytest.raises(handler.MemberRedeployRefusedError) as raised:
+        _redeploy(rec, _cmd())
+
+    assert (
+        raised.value.reason
+        == handler.EnumMemberRedeployRefusal.LEGACY_MEMBER_NOT_REMOVED
+    )
+    assert not any("up" in c for c in rec.calls)

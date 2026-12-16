@@ -328,6 +328,7 @@ def _delivery(
     )
     return (
         NodeGatewayDelivery(
+            dead_letter=None,
             config=config,
             forwarder=forwarder,
             local_consumer=source,  # type: ignore[arg-type]

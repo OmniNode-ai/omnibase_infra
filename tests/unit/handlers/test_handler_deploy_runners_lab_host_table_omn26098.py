@@ -1,10 +1,12 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""OMN-26098: the runner installer copies the overlay projection for the runners and writes RUNNER_LAB_HOST_TABLE.
+"""OMN-26098: the runner installer copies the overlay projection for the runners and serves RUNNER_LAB_HOST_TABLE.
 
 Every runner compose mounts ``${RUNNER_LAB_HOST_TABLE}`` read-only at ``/etc/onex/lab_run_hosts.yaml`` with
 ``create_host_path: false``. The host's ``docker/.env`` was set by hand to a file a later change deleted, so every
-container create failed. The deploy now owns both halves: the copy of the projection and the key.
+container create failed. The deploy owns the copy of the projection. OMN-24239 (operator rulings 2026-12-08T13:10:12Z
+and 13:15:15Z: a host keeps only its bootstrap file): the key is exported into the compose process, never written to
+a host file, and a key an earlier deploy wrote there is removed.
 
 The remote script runs for real under bash in a temporary home; only ``sudo`` is a shim that records the owner it
 was asked for (the test user cannot chown) and runs the rest.
@@ -190,7 +192,7 @@ def compose(tmp_path: Path) -> Path:
     return path
 
 
-def test_lab_host_table_key_is_written_from_the_projection_and_the_copy_is_readable_by_the_runner(
+def test_lab_host_table_is_copied_from_the_projection_readable_by_the_runner_and_the_env_file_loses_the_key(
     lab: LocalHostHandler, compose: Path
 ) -> None:
     _projection(lab.home)
@@ -200,7 +202,9 @@ def test_lab_host_table_key_is_written_from_the_projection_and_the_copy_is_reada
 
     assert result.success is True, result.error_message
     copy = lab.home / ModelRunnerLabHostTablePolicy().copy_home_relative
-    assert env.read_bytes().decode() == f"A=1\n{KEY}={copy}\nSECRET=pa ss\n"
+    assert (
+        env.read_bytes().decode() == "A=1\nSECRET=pa ss\n"
+    )  # OMN-24239: the stale key goes, nothing is added
     assert copy.read_text(encoding="utf-8") == PROJECTION_TEXT
     # The Runner.Worker user: the image creates uid 1001 and the entrypoint drops to it with gosu.
     dockerfile = (DOCKER / "runners" / "Dockerfile").read_text(encoding="utf-8")
@@ -218,7 +222,7 @@ def test_lab_host_table_key_is_written_from_the_projection_and_the_copy_is_reada
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
 
 
-def test_lab_host_table_key_replaces_a_stale_value_and_leaves_every_other_byte(
+def test_lab_host_table_stale_key_is_removed_and_every_other_byte_stays(
     lab: LocalHostHandler, compose: Path
 ) -> None:
     _projection(lab.home)
@@ -228,11 +232,10 @@ def test_lab_host_table_key_replaces_a_stale_value_and_leaves_every_other_byte(
     result = asyncio.run(lab.handle(_request(lab.home, compose)))
 
     assert result.success is True, result.error_message
-    copy = lab.home / ModelRunnerLabHostTablePolicy().copy_home_relative
-    assert env.read_bytes().decode() == other + f"{KEY}={copy}\n" + "TAIL=no newline"
+    assert env.read_bytes().decode() == other + "TAIL=no newline"
 
 
-def test_lab_host_table_key_is_appended_once_when_absent_and_a_second_deploy_changes_nothing(
+def test_lab_host_table_key_is_never_added_and_a_second_deploy_writes_nothing(
     lab: LocalHostHandler, compose: Path
 ) -> None:
     _projection(lab.home)
@@ -244,10 +247,22 @@ def test_lab_host_table_key_is_appended_once_when_absent_and_a_second_deploy_cha
     second = asyncio.run(lab.handle(_request(lab.home, compose)))
 
     assert first.success is True and second.success is True
-    copy = lab.home / ModelRunnerLabHostTablePolicy().copy_home_relative
-    assert after_first == f"A=1\n{KEY}={copy}\n".encode()
+    assert after_first == b"A=1"
     assert env.read_bytes() == after_first
     assert not any(command.startswith("write ") for command in lab.commands)
+
+
+def test_lab_host_table_an_absent_env_file_is_no_error_and_none_is_created(
+    lab: LocalHostHandler, compose: Path
+) -> None:
+    _projection(lab.home)
+    env = lab.home / ".omnibase/runners/docker/.env"
+
+    result = asyncio.run(lab.handle(_request(lab.home, compose)))
+
+    assert result.success is True, result.error_message
+    assert not env.exists()
+    assert (lab.home / ModelRunnerLabHostTablePolicy().copy_home_relative).exists()
 
 
 def test_lab_host_table_copy_is_refreshed_on_every_deploy_keeping_its_inode(
@@ -320,14 +335,15 @@ def test_lab_host_table_a_compose_without_the_mount_is_left_alone(
     assert env.read_bytes().decode() == "A=1\n" + STALE
 
 
-def test_lab_host_table_env_key_replacement_is_a_pure_function_of_the_text() -> None:
+def test_lab_host_table_env_key_removal_is_a_pure_function_of_the_text() -> None:
     def new(content: str) -> str:
-        return ModelRunnerLabHostTablePolicy().with_env_value(content, "/p")
+        return ModelRunnerLabHostTablePolicy().without_env_value(content)
 
-    assert new("") == f"{KEY}=/p\n"
-    assert new(f"{KEY}=/a\n{KEY}=/b\nB=2\n") == f"{KEY}=/p\nB=2\n"
-    assert new(f"B=2\n{KEY}=/a") == f"B=2\n{KEY}=/p"
-    assert new(f"B=2\rX\n{KEY}=/a\r\n") == f"B=2\rX\n{KEY}=/p\n"
+    assert new("") == ""
+    assert new(f"{KEY}=/a\n{KEY}=/b\nB=2\n") == "B=2\n"
+    assert new(f"B=2\n{KEY}=/a") == "B=2\n"
+    assert new(f"B=2\rX\n{KEY}=/a\r\nC=3") == "B=2\rX\nC=3"
+    assert new(f"{KEY}_OTHER=keep\n") == f"{KEY}_OTHER=keep\n"
 
 
 class LocalHostRoll(HandlerRunnerImageRoll):
@@ -365,7 +381,7 @@ def _roll_request(tmp_path: Path, compose_text: str) -> ModelRunnerImageRollRequ
     )
 
 
-def test_lab_host_table_secondary_roll_writes_the_key_before_it_recreates_anything(
+def test_lab_host_table_secondary_roll_removes_a_stale_key_before_it_recreates_anything(
     lab: LocalHostHandler, compose: Path, tmp_path: Path
 ) -> None:
     """The roll recreates from the host's installed Compose, so it must not meet a stale key either."""
@@ -377,8 +393,7 @@ def test_lab_host_table_secondary_roll_writes_the_key_before_it_recreates_anythi
         roll._converge_lab_host_table(_roll_request(tmp_path, COMPOSE_WITH_TABLE))
     )
 
-    copy = lab.home / ModelRunnerLabHostTablePolicy().copy_home_relative
-    assert env.read_bytes().decode() == f"A=1\n{KEY}={copy}\n"
+    assert env.read_bytes().decode() == "A=1\n"
 
 
 def test_lab_host_table_secondary_roll_halts_on_a_missing_projection_naming_the_path(

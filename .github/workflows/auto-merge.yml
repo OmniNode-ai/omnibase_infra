@@ -148,7 +148,7 @@ concurrency:
       (github.event.check_suite.pull_requests[0].number) ||
       github.run_id
     }}
-  cancel-in-progress: true
+  cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
 
 jobs:
   auto-merge:

@@ -248,7 +248,7 @@ databases:
           - object_type: TABLE
             objects:
               - generation_events
-            privileges: [INSERT, SELECT, UPDATE]
+            privileges: [SELECT]
             schema: public
           - object_type: TABLE
             objects:

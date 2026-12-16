@@ -24,8 +24,24 @@
 # Never raw `docker compose up`.
 x-lab-host-table: &lab-host-table
   type: bind
-  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (runner host docker/.env)}
+  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (settings store /shared/env, read by the installer)}
   target: /etc/onex/lab_run_hosts.yaml
+  read_only: true
+  bind:
+    create_host_path: false
+# OMN-19311: the settings store reader and a runner-readable copy of the host's store identity, at the paths a job reads
+# (${HOME}/.omnibase/runners/src/.../runtime_host_store_env.py and ${HOME}/.omnibase/.env). The deploy exports both host paths.
+x-store-reader: &store-reader
+  type: bind
+  source: ${RUNNER_STORE_READER:?RUNNER_STORE_READER must name the host's settings store reader (exported by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py
+  read_only: true
+  bind:
+    create_host_path: false
+x-store-bootstrap: &store-bootstrap
+  type: bind
+  source: ${RUNNER_STORE_BOOTSTRAP:?RUNNER_STORE_BOOTSTRAP must name the runner-readable store identity copy (written by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/.env
   read_only: true
   bind:
     create_host_path: false
@@ -48,7 +64,7 @@ x-runner-base: &runner-base
   # The persistent pool's image: omninode-runner-<prefix>:v<image_version>-<identity_digest> from docker/runners/runner-image.lock.json
   # (the tag handler_runner_image_roll.py builds). h051 holds no omninode-runner:latest. A lock change moves this line with it
   # (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py).
-  image: omninode-runner-hp051-omnibase-ci-runner:v16-7740b19637c10059090ef3552cafb93c
+  image: omninode-runner-hp051-omnibase-ci-runner:v16-3a179ae6427db268fdd92ba122513318
   restart: "no"
   mem_limit: 6g
   memswap_limit: 12g
@@ -63,17 +79,17 @@ x-runner-base: &runner-base
     ONEX_LANE_HOST: h051
     ONEX_LAB_RUN_HOSTS: /etc/onex/lab_run_hosts.yaml
     RUNNER_LABELS: self-hosted,omnibase-ci,omnibase-ci-multiarch,linux,x64,arch-amd64
-    GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (runner host docker/.env)}
+    GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (settings store /shared/env, read by the installer)}
     KUBECONFIG: ${RUNNER_USER_HOME:-/home/runner}/.lab-credentials/lab-ci-reader.kubeconfig
-    LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (runner host docker/.env, mode 600) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
-    LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (runner host docker/.env) - the LLM transport refuses to default its own trust boundary}
+    LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
+    LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - the LLM transport refuses to default its own trust boundary}
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: omnibase-ci
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
-    UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (runner host docker/.env)}
+    UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (settings store /shared/env, read by the installer)}
     UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
     ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE: /opt/onex-action-archives
     AGENT_TOOLSDIRECTORY: /opt/hostedtoolcache
@@ -96,6 +112,8 @@ x-runner-volumes: &runner-volumes
   - *runner-disk-admission-pause
   - *runner-lab-credentials
   - *lab-host-table
+  - *store-reader
+  - *store-bootstrap
   - /data/scratch/action-archives:/opt/onex-action-archives:ro
   - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
   - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/ephemeral-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit

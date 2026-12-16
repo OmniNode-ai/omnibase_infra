@@ -46,7 +46,10 @@ class ProtocolRecreateGate(Protocol):
     """What the dev recreate window gate offers its callers."""
 
     def allow(
-        self, requested_by: str, observed_last: datetime | None = None
+        self,
+        requested_by: str,
+        observed_last: datetime | None = None,
+        target_image_revision: str = "",
     ) -> bool: ...
 
 
@@ -240,7 +243,12 @@ class RefusingRecreateGate:
     def __init__(self, reason: str) -> None:
         self._reason = reason
 
-    def allow(self, requested_by: str, observed_last: datetime | None = None) -> bool:
+    def allow(
+        self,
+        requested_by: str,
+        observed_last: datetime | None = None,
+        target_image_revision: str = "",
+    ) -> bool:
         logger.error(
             "dev recreate refused for %s: the window policy is unreadable (%s) "
             "friction_type=dev_recreate_policy_unreadable",
@@ -325,6 +333,112 @@ def newest_dev_recreate(state_dir: Path) -> datetime | None:
         if newest is None or accepted > newest:
             newest = accepted
     return newest
+
+
+#: OMN-27442: the agent state file of image revisions the dev runtime came up unhealthy on.
+UNHEALTHY_REVISIONS_FILE = "dev_unhealthy_image_revisions.json"
+#: OMN-27442: revisions read unhealthy once, with the time of that first reading.
+UNHEALTHY_PENDING_FILE = "dev_unhealthy_image_pending.json"
+
+
+def unhealthy_image_revisions(state_dir: Path) -> tuple[str, ...]:
+    """The image revisions the dev runtime was recreated onto and came up unhealthy on."""
+    try:
+        data = json.loads((state_dir / UNHEALTHY_REVISIONS_FILE).read_text("utf-8"))
+        return tuple(str(r) for r in data if r)
+    except (OSError, ValueError, TypeError):
+        return ()
+
+
+def _write_revisions(path: Path, revisions: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(revisions[-32:]), encoding="utf-8")
+    tmp.replace(path)
+
+
+def record_unhealthy_image_revision(state_dir: Path, revision: str) -> None:
+    """Remember ``revision`` as one the dev runtime came up unhealthy on (OMN-27442)."""
+    known = unhealthy_image_revisions(state_dir)
+    if not revision or revision in known:
+        return
+    _write_revisions(state_dir / UNHEALTHY_REVISIONS_FILE, sorted({*known, revision}))
+
+
+def clear_unhealthy_image_revision(state_dir: Path, revision: str) -> None:
+    """Forget ``revision``: the container on it later read healthy (OMN-27442)."""
+    known = unhealthy_image_revisions(state_dir)
+    if revision in known:
+        _write_revisions(
+            state_dir / UNHEALTHY_REVISIONS_FILE, [r for r in known if r != revision]
+        )
+
+
+def observe_image_health(
+    state_dir: Path,
+    revision: str,
+    health_status: str,
+    now: datetime,
+    confirm_seconds: int,
+) -> None:
+    """Fold one health reading into the unhealthy-revision file (OMN-27442).
+
+    A revision is recorded only on a second unhealthy reading at least ``confirm_seconds``
+    after the first; one reading during a boot does not condemn a build. A healthy reading
+    removes the revision and forgets a pending first reading.
+    """
+    if not revision:
+        return
+    pending_path = state_dir / UNHEALTHY_PENDING_FILE
+    try:
+        raw = json.loads(pending_path.read_text("utf-8"))
+        pending = {str(k): str(v) for k, v in raw.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        pending = {}
+    before = dict(pending)
+    if health_status == "healthy":
+        pending.pop(revision, None)
+        clear_unhealthy_image_revision(state_dir, revision)
+    elif health_status == "unhealthy":
+        first = pending.get(revision)
+        try:
+            first_at = datetime.fromisoformat(first) if first else None
+        except ValueError:
+            first_at = None
+        if first_at is None:
+            pending[revision] = now.isoformat()
+        elif (now - first_at).total_seconds() >= confirm_seconds:
+            record_unhealthy_image_revision(state_dir, revision)
+            pending.pop(revision, None)
+    if pending != before:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        tmp = pending_path.with_name(f".{pending_path.name}.tmp")
+        tmp.write_text(json.dumps(pending), encoding="utf-8")
+        tmp.replace(pending_path)
+
+
+def target_revision(repo_root: Path, git_ref: str, timeout: float) -> str:
+    """The commit ``git_ref`` names in the checkout, or empty when it cannot be read."""
+    if not git_ref:
+        return ""
+    try:
+        done = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_root),
+                "rev-parse",
+                "--verify",
+                f"{git_ref}^{{commit}}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
 
 
 #: ``requested_by`` of the deploy agent's restore of a dev lane whose runtime is not running.
@@ -455,9 +569,23 @@ def _runtime_merge_waiting(state_dir: Path) -> datetime | None:
     )
 
 
-def window_deferral(agent: object, requested_by: str) -> tuple[datetime, str] | None:
+def _target_revision_of(cmd: object) -> str:
+    """The commit a lane build's ``git_ref`` names; empty when the contract or git cannot say."""
+    root = Path(__file__).resolve().parents[4]
+    try:
+        timeout = float(
+            _setting_int(_settings(root), "build_health_git_timeout_seconds")
+        )
+    except (OSError, RuntimeError, KeyError, ValueError):
+        return ""
+    return target_revision(root, str(getattr(cmd, "git_ref", "") or ""), timeout)
+
+
+def window_deferral(
+    agent: object, requested_by: str, target_image_revision: str = ""
+) -> tuple[datetime, str] | None:
     """When and why the recreate window holds ``requested_by``, ``None`` when it admits (OMN-25912)."""
-    if window_admits(agent, requested_by):
+    if window_admits(agent, requested_by, target_image_revision):
         return None
     decision = getattr(agent.__dict__.get("_recreate_gate"), "last_decision", None)
     if decision is None:
@@ -502,9 +630,11 @@ def gate_window_seconds(repo_root: Path) -> int:
 HOLD_FILE = "dev_recreate_hold_until.txt"
 
 
-def window_admits(agent: object, requested_by: str) -> bool:
+def window_admits(
+    agent: object, requested_by: str, target_image_revision: str = ""
+) -> bool:
     """Whether the dev recreate window admits ``requested_by`` now; records when a hold ends (OMN-26703)."""
-    admitted = _window_admits(agent, requested_by)
+    admitted = _window_admits(agent, requested_by, target_image_revision)
     store = getattr(agent, "job_store", None)
     if store is None:
         return admitted
@@ -521,7 +651,9 @@ def window_admits(agent: object, requested_by: str) -> bool:
     return admitted
 
 
-def _window_admits(agent: object, requested_by: str) -> bool:
+def _window_admits(
+    agent: object, requested_by: str, target_image_revision: str = ""
+) -> bool:
     """Whether the dev recreate window admits ``requested_by`` now (OMN-25912).
 
     The agent holds one gate, built on first use from the checkout's rendered policy;
@@ -553,7 +685,18 @@ def _window_admits(agent: object, requested_by: str) -> bool:
             else _probe_release_at(root)
         )
     observed = newest_dev_recreate(Path(store.state_dir)) if store else None
-    if gate is None or bool(gate.allow(requested_by, observed)):
+    if gate is not None and hasattr(gate, "unhealthy_image_revisions") and store:
+        # OMN-27442: the builds the runtime already came up unhealthy on.
+        gate.unhealthy_image_revisions = unhealthy_image_revisions(
+            Path(store.state_dir)
+        )
+    if gate is None:
+        return True
+    # Only a lane build with a resolved target carries a revision to the gate.
+    args = (requested_by, observed) + (
+        (target_image_revision,) if target_image_revision else ()
+    )
+    if bool(gate.allow(*args)):
         return True
     if requested_by != IDLE_RESTORE_REQUESTER or store is None:
         return False
@@ -616,6 +759,46 @@ def lane_build_gate(agent: object) -> LaneBuildWindowGate:
     return LaneBuildWindowGate(agent, getattr(agent, "_load_gate", None))
 
 
+def _record_refused(agent: object, cmd: object, reason: str) -> None:
+    """Write the terminal job record of a command refused before it ran (OMN-27442)."""
+    store = getattr(agent, "job_store", None)
+    correlation_id = getattr(cmd, "correlation_id", None)
+    if store is None or correlation_id is None:
+        return
+    store.accept(correlation_id, operator.attrgetter("model_dump")(cmd)(mode="json"))
+    store.complete(correlation_id, "failed", errors=[reason])
+    logger.warning("rejecting %s: %s", correlation_id, reason)
+
+
+def heartbeat_dev_lane_drift(agent: object) -> None:
+    """Refresh each behind lane's drift while a deferred command holds the partition (OMN-27442).
+
+    The idle converge sets the drift's ``observed_at`` and ``lag_seconds`` and does not run
+    while a deferral pauses the consumer, so a head left behind for hours kept the lag of its
+    last idle tick and never read overdue. The consumer re-checks the gate on its own cadence
+    while paused; each re-check moves the observation time on the refs and behind-since clock
+    the last idle tick recorded.
+    """
+    drifts = getattr(agent, "_dev_lane_drift", None)
+    record = getattr(agent, "_record_dev_lane_drift", None)
+    if not drifts or record is None:
+        return
+    flags = getattr(agent, "_lane_flags", None)
+    if flags is None:
+        return
+    now = operator.attrgetter("_idle_converge_now")(agent)()
+    for repository, drift in list(drifts.items()):
+        if drift.behind_since is not None:
+            record(
+                repository,
+                drift.running_ref,
+                drift.head_ref,
+                drift.behind_since,
+                flags,
+                now,
+            )
+
+
 class LaneBuildWindowGate:
     """The consumer's load gate with the dev recreate window folded in (OMN-25912).
 
@@ -650,11 +833,31 @@ class LaneBuildWindowGate:
             return decision
         held: tuple[datetime, str] | None = None
         if cmd is None:
+            heartbeat_dev_lane_drift(self._agent)
             if self._until is not None and datetime.now(UTC) < self._until:
                 held = (self._until, "the recreate window has not opened")
         elif is_lane_build(cmd) or is_ci_merge_build(cmd):
-            held = window_deferral(self._agent, str(getattr(cmd, "requested_by", "")))
+            held = window_deferral(
+                self._agent,
+                str(getattr(cmd, "requested_by", "")),
+                _target_revision_of(cmd),
+            )
         self._until = held[0] if held else None
+        refused = getattr(
+            self._agent.__dict__.get("_recreate_gate"), "last_decision", None
+        )
+        if (
+            held is not None
+            and cmd is not None
+            and str(getattr(getattr(refused, "reason", None), "value", ""))
+            == "image_unhealthy"
+        ):
+            # OMN-27442: the target build already came up unhealthy; time does not clear it,
+            # so the command is refused, not deferred behind a paused partition.
+            self._until = None
+            refusal = f"refused: {held[1]}"
+            _record_refused(self._agent, cmd, refusal)
+            return SimpleNamespace(verdict=verdicts.REFUSE, describe=lambda: refusal)
         if held is None:
             return decision or SimpleNamespace(
                 verdict=verdicts.OPEN, describe=lambda: "open"
@@ -1145,6 +1348,17 @@ def observe_dev_container(
                 result.event.event_id,
                 events.FRICTION,
             )
+
+    if reading is not None:
+        # OMN-27442: the recreate guard refuses another recreate onto a build that read
+        # unhealthy twice a boot window apart, and forgets one that later reads healthy.
+        observe_image_health(
+            state_dir,
+            reading.image_revision,
+            reading.health_status,
+            now,
+            _setting_int(settings, "unhealthy_confirm_seconds"),
+        )
 
     if reading is not None:
         git_timeout = float(_setting_int(settings, "build_health_git_timeout_seconds"))

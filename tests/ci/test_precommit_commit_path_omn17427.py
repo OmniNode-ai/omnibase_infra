@@ -43,9 +43,10 @@ def _hook(hook_id: str) -> dict[str, Any]:
 @pytest.mark.parametrize(
     "hook_id", ["check-direct-model-call", "check-node-boundary-imports"]
 )
-def test_whole_repo_scan_runs_at_push_against_the_merge_base(hook_id: str) -> None:
+def test_whole_repo_scan_runs_by_hand_against_the_merge_base(hook_id: str) -> None:
     hook = _hook(hook_id)
-    assert hook["stages"] == ["pre-push"]
+    # OMN-26925: the scan runs in CI as a strict row, never at commit or push.
+    assert hook["stages"] == ["manual"]
     assert MERGE_BASE_BASE in hook["entry"]
     assert "--base" not in hook.get("args", []), (
         "the merge-base --base lives in the entry; a second --base would win or lose"

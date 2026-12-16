@@ -154,7 +154,22 @@ class DevBootSettingsDriftError(DevBootFailedError):
 
 
 class DevBootRecoveryError(RuntimeError):
-    """The candidate deploy failed, including when recovery succeeded."""
+    """The candidate deploy failed, including when recovery succeeded.
+
+    The status stays failed. ``applied_revision`` and ``proof`` carry the second
+    fact the failed bit used to hide (OMN-27397): whether the runtime was
+    replaced with the new revision and left running. ``applied_revision`` is
+    empty unless the heal action kept or left the new runtime running;
+    ``proof`` is ``ledger_unproven`` when the only unmet proof was the work
+    ledger's readiness, ``failed`` for every other failure.
+    """
+
+    def __init__(
+        self, message: str, *, applied_revision: str = "", proof: str = "failed"
+    ) -> None:
+        super().__init__(message)
+        self.applied_revision = applied_revision
+        self.proof = proof
 
 
 class DevCompanionLaneFailedError(RuntimeError):
@@ -186,6 +201,17 @@ class DevProductCloneUnreadableError(DevBootFailedError):
 
     The runtime is up and healthy, so this is reported red naming each repo but is not
     a reason to replace the runtime (OMN-26725).
+    """
+
+
+class DevDependencyNotReadyError(DevBootFailedError):
+    """A dependency of the runtime (the ledger reader group) is not ready yet.
+
+    Readiness is not liveness: the runtime is up and healthy and its dependency has
+    not joined within the declared ready window. The job is reported failed, but a
+    runtime that is alive is never recreated for it, because the recreate drops the
+    dependency again (OMN-27233). The guard still restores the retained family when
+    the runtime itself is unhealthy or absent.
     """
 
 
@@ -388,7 +414,19 @@ def _prove_work_ledger_answers(execution: ModuleType) -> float:
         "--timeout",
         str(bound),
     ]
-    for attempt in range(1, attempts + 1):
+    ready_wait = declared.get("ready_wait_s", 0)
+    interval = declared.get("retry_interval_s", 0)
+    if not (
+        isinstance(ready_wait, int | float)
+        and ready_wait >= 0
+        and isinstance(interval, int | float)
+        and interval >= 0
+    ):
+        raise DevBootFailedError("work ledger proof declaration is malformed")
+    first_asked = time.monotonic()
+    attempt = 0
+    while True:
+        attempt += 1
         started = time.monotonic()
         try:
             done = execution._run(
@@ -403,10 +441,11 @@ def _prove_work_ledger_answers(execution: ModuleType) -> float:
                 attempts,
                 bound,
             )
-            if attempt == attempts:
-                raise DevBootFailedError(
-                    f"work ledger: no answer within {bound}s on each of {attempts} attempts"
+            if attempt >= attempts and time.monotonic() - first_asked >= ready_wait:
+                raise DevDependencyNotReadyError(
+                    f"work ledger: no answer within {bound}s on each of {attempt} attempts"
                 ) from exc
+            time.sleep(interval)
         except OSError as exc:
             raise DevBootFailedError(
                 f"work ledger: {argv[0]} could not start: {_safe(str(exc))}"
@@ -1357,6 +1396,87 @@ def _dev_lane_services(disabled_services: Collection[str]) -> tuple[str, ...]:
     )
 
 
+def _running_revision(guard: HandlerDevBootGuard) -> str:
+    """The one revision every dev runtime container runs, or empty when unread or mixed."""
+    try:
+        revisions = {
+            str(c["Config"]["Labels"].get("org.opencontainers.image.revision", ""))
+            for c in _dev_containers(guard)
+        }
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        KeyError,
+        guard.execution.subprocess.SubprocessError,
+    ):
+        return ""
+    return next(iter(revisions)) if len(revisions) == 1 else ""
+
+
+def _write_heal_receipt(
+    guard: HandlerDevBootGuard, job: str, commit: str, failed: str, action: str
+) -> str:
+    """Write the one receipt of a heal action: what failed, what it did, the reading after.
+
+    The reading after is the runtime's liveness and the revision it runs; a
+    restore also waits out the declared ledger ready window before the heal is
+    counted (OMN-27233). Best effort: a receipt that cannot be written is logged.
+    """
+    path = guard.root / f"heal-receipt-{job}.json"
+    try:
+        containers = _dev_containers(guard)
+        healthy = bool(containers) and all(_healthy(c) for c in containers)
+        revisions = sorted(
+            {
+                str(c["Config"]["Labels"].get("org.opencontainers.image.revision", ""))
+                for c in containers
+            }
+        )
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        KeyError,
+        guard.execution.subprocess.SubprocessError,
+    ):
+        healthy, revisions = False, []
+    ledger = "not_checked"
+    if action == "restored" and healthy:
+        try:
+            _prove_work_ledger_answers(guard.execution)
+            ledger = "ready"
+        except DevDependencyNotReadyError:
+            ledger = "not_ready"
+        except (
+            AttributeError,
+            OSError,
+            ValueError,
+            RuntimeError,
+            KeyError,
+            guard.execution.subprocess.SubprocessError,
+        ):
+            ledger = "unread"
+    receipt: dict[str, JsonValue] = {
+        "job": job,
+        "commit": commit,
+        "at": guard.execution._dev_boot_timestamp(),
+        "failed": failed,
+        "action": action,
+        "reading_after": {
+            "runtime_healthy": healthy,
+            "revision": revisions[0] if len(revisions) == 1 else "",
+            "ledger": ledger,
+        },
+    }
+    logger.info("Dev heal receipt job=%s action=%s ledger=%s", job, action, ledger)
+    try:
+        guard.execution._atomic_write_private_json(path, receipt)
+    except (OSError, RuntimeError):
+        logger.exception("Cannot write the dev heal receipt")
+    return str(path)
+
+
 class HandlerDevBootGuard:
     """Supervise only the selected DEV compose project under its caller's lock."""
 
@@ -1740,6 +1860,8 @@ class HandlerDevBootGuard:
             # the guard was built with, not the ones the failed candidate runs.
             self.services = self._retained_services
             boot_causes: list[str] = []
+            action = "recovery_failed"
+            applied_revision = ""
             # OMN-23431: recovery recreates the failed container, which destroys
             # Docker's probe history; keep it on the incident first.
             health_probes: list[JsonValue] = []
@@ -1843,6 +1965,7 @@ class HandlerDevBootGuard:
                 )
                 kept_revision: str | None = None
                 left_running = False
+                action = "skipped_unchanged" if unchanged else "restored"
                 if (
                     isinstance(
                         exc,
@@ -1850,6 +1973,7 @@ class HandlerDevBootGuard:
                             DevCompanionLaneFailedError,
                             DevOnexApiStepFailedError,
                             DevProductCloneUnreadableError,
+                            DevDependencyNotReadyError,
                         ),
                     )
                     and not unchanged
@@ -1883,16 +2007,25 @@ class HandlerDevBootGuard:
                     # onex-api failure never justified. The failure stays
                     # failed and reported; the next roll rolls the rest.
                     left_running = kept_revision is None and isinstance(
-                        exc, (DevOnexApiStepFailedError, DevProductCloneUnreadableError)
+                        exc,
+                        (
+                            DevOnexApiStepFailedError,
+                            DevProductCloneUnreadableError,
+                            DevDependencyNotReadyError,
+                        ),
                     )
                 if kept_revision is not None:
                     incident["runtime_kept_revision"] = kept_revision
+                    action = "kept_running"
                 elif left_running:
                     incident["runtime_left_running"] = True
+                    action = "left_running"
                 elif not unchanged:
                     self._restore()
                 incident["recovery_skipped_healthy"] = unchanged
                 incident["recovery_verified"] = True
+                if action in ("kept_running", "left_running"):
+                    applied_revision = kept_revision or _running_revision(self)
             except (
                 OSError,
                 ValueError,
@@ -1900,7 +2033,18 @@ class HandlerDevBootGuard:
                 self.execution.subprocess.SubprocessError,
             ) as recovery:
                 incident["recovery_error"] = _safe(str(recovery))
+                action = "recovery_failed"
                 logger.exception("Dev recovery failed for commit=%s", commit)
+            proof = (
+                "ledger_unproven"
+                if applied_revision and isinstance(exc, DevDependencyNotReadyError)
+                else "failed"
+            )
+            incident["applied_revision"] = applied_revision
+            incident["proof"] = proof
+            incident["heal_receipt"] = _write_heal_receipt(
+                self, job, commit, reason, action
+            )
             try:
                 self.execution._atomic_write_private_json(path, incident)
                 deliver_reports(
@@ -1936,7 +2080,9 @@ class HandlerDevBootGuard:
                     )
             raise DevBootRecoveryError(
                 f"commit={commit}: {reason}; forward redeploy revision={self.point.current.revision} "
-                f"verified={incident['recovery_verified']}"
+                f"verified={incident['recovery_verified']}",
+                applied_revision=applied_revision,
+                proof=proof,
             ) from exc
 
 

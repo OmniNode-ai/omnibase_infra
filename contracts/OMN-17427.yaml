@@ -786,6 +786,13 @@ requirements:
     acceptance:
       - id: AC174272706101
         statement: The contract resolves to the executable epoch guard, which accepts current epochs and rejects stale epochs; the canonical file-shape checker rejects the same module when its handler binding is removed, and the nearer COMPUTE boundary remains active.
+  - id: req-omn17427-forwarder-ledger-topic-set
+    statement: The forwarder contract names the work ledger's command and receipt topic sets, and a deployment that selects the command set publishes it under the runtime tenant's physical topic.
+    acceptance:
+      - id: AC17427690001
+        statement: 'The shipped forwarder contract declares ledger_command and ledger_receipt topic sets and marks only ledger_command as tenant-published, and the loader resolves a selected ledger_command set to tenant_topics while any other selected set leaves tenant_topics empty -- falsifier: uv run pytest tests/unit/runtime/test_gateway_forwarder_ledger_topic_set_omn17427.py -q fails at the merge base, where no ledger topic set exists'
+      - id: AC17427690002
+        statement: 'A deployment overlay that selects ledger_command makes a real NodeLaneMirror write the command under the tenant physical topic and the receipts under their canonical topics -- falsifier: uv run pytest tests/integration/gateway/test_forwarder_ledger_topic_set_omn17427.py -q fails at the merge base'
 evidence_requirements:
   - kind: tests
     description: The check_dev_broker function is extracted from the deployed reporter and driven through its inspect and clock seams with the measured 2026-10-23 incident line; nothing reaches Docker or the host.
@@ -1009,6 +1016,9 @@ evidence_requirements:
   - kind: tests
     description: The release-notes target is read from the clone's .readme-only-docs.yaml; a README-only clone gets the block in README.md with the pinned identity test and dod_evidence item and no CHANGELOG.md, a changelog repo keeps the prepend, and the cut job runs the node.
     command: uv run --frozen pytest tests/unit/nodes/node_release_notes_apply_effect/test_handler_release_notes_apply.py -q -n 0 --no-cov
+  - kind: tests
+    description: The shipped forwarder contract's ledger topic sets resolve through the loader into tenant topics, and a real lane mirror writes the command under the tenant physical topic and the receipts under their canonical topics.
+    command: uv run pytest tests/unit/runtime/test_gateway_forwarder_ledger_topic_set_omn17427.py tests/integration/gateway/test_forwarder_ledger_topic_set_omn17427.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
@@ -3553,3 +3563,11 @@ dod_evidence:
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/handlers/test_handlers_dir_declares_effect_archetype_omn17427.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC174272706101]
+  - id: dod-omn17427-forwarder-ledger-topic-set
+    description: Loads the shipped forwarder contract and a deployment overlay through the real loader, asserts the ledger command and receipt topic sets and the tenant-published marker, and reads the destination topic from a real lane mirror for the command and a receipt. No broker is contacted; the topic sets do not exist at the merge base so both files fail there.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/runtime/test_gateway_forwarder_ledger_topic_set_omn17427.py tests/integration/gateway/test_forwarder_ledger_topic_set_omn17427.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC17427690001, AC17427690002]

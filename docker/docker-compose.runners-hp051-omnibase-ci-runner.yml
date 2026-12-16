@@ -40,8 +40,24 @@
 # Refuse container creation when it is absent; never create an empty directory.
 x-lab-host-table: &lab-host-table
   type: bind
-  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (runner host docker/.env)}
+  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (settings store /shared/env, read by the installer)}
   target: /etc/onex/lab_run_hosts.yaml
+  read_only: true
+  bind:
+    create_host_path: false
+# OMN-19311: the settings store reader and a runner-readable copy of the host's store identity, at the paths a job reads
+# (${HOME}/.omnibase/runners/src/.../runtime_host_store_env.py and ${HOME}/.omnibase/.env). The deploy exports both host paths.
+x-store-reader: &store-reader
+  type: bind
+  source: ${RUNNER_STORE_READER:?RUNNER_STORE_READER must name the host's settings store reader (exported by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py
+  read_only: true
+  bind:
+    create_host_path: false
+x-store-bootstrap: &store-bootstrap
+  type: bind
+  source: ${RUNNER_STORE_BOOTSTRAP:?RUNNER_STORE_BOOTSTRAP must name the runner-readable store identity copy (written by the installer)}
+  target: ${RUNNER_USER_HOME:-/home/runner}/.omnibase/.env
   read_only: true
   bind:
     create_host_path: false
@@ -76,17 +92,17 @@ x-runner-base: &runner-base
     ONEX_LANE_HOST: h051
     ONEX_LAB_RUN_HOSTS: /etc/onex/lab_run_hosts.yaml
     RUNNER_LABELS: self-hosted,omnibase-ci,omnibase-ci-multiarch,linux,x64,arch-amd64
-    GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (runner host docker/.env)}
+    GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (settings store /shared/env, read by the installer)}
     KUBECONFIG: ${RUNNER_USER_HOME:-/home/runner}/.lab-credentials/lab-ci-reader.kubeconfig
-    LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (runner host docker/.env, mode 600) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
-    LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (runner host docker/.env) - the LLM transport refuses to default its own trust boundary}
+    LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
+    LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?LLM_ENDPOINT_CIDR_ALLOWLIST must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - the LLM transport refuses to default its own trust boundary}
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: omnibase-ci
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
-    UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (runner host docker/.env)}
+    UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (settings store /shared/env, read by the installer)}
     # OMN-19998: the uv cache lives INSIDE the job-workspace mount (the per-runner _work directory),
     # so uv hardlinks wheel contents into a venv instead of copying them. See the header.
     UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
@@ -103,6 +119,8 @@ x-runner-base: &runner-base
     - *runner-disk-admission-pause
     - *runner-lab-credentials
     - *lab-host-table
+    - *store-reader
+    - *store-bootstrap
     - /data/scratch/action-archives:/opt/onex-action-archives:ro
   group_add:
     - "988" # h051 docker group GID (getent group docker on the host, read 2026-10-29)
@@ -131,6 +149,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -155,6 +175,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -179,6 +201,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -203,6 +227,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -227,6 +253,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -251,6 +279,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -275,6 +305,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -299,6 +331,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -323,6 +357,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -347,6 +383,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -371,6 +409,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -395,6 +435,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -419,6 +461,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -443,6 +487,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -467,6 +513,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
@@ -491,6 +539,8 @@ services:
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit

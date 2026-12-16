@@ -660,9 +660,9 @@ fi
 # shellcheck disable=SC1090
 source "${OMNIBASE_OPERATOR_ENV_FILE}"
 set +a
-# OMN-24239: the /mcp mount's allow-lists, which the runtime anchor requires, come from the
+# OMN-24239: the /mcp mount's allow-lists and (OMN-27465) the settings store bootstrap inputs, which the runtime anchors require, come from the
 # settings store over the operator env file, read with the host identity that file holds.
-_store_env="$("${PY}" "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py" --folder /shared/env --timeout-seconds 10 "${OMNIBASE_OPERATOR_ENV_FILE}" ONEX_MCP_ALLOWED_HOSTS ONEX_MCP_ALLOWED_ORIGINS)" \
+_store_env="$("${PY}" "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py" --folder /shared/env --timeout-seconds 10 "${OMNIBASE_OPERATOR_ENV_FILE}" ONEX_MCP_ALLOWED_HOSTS ONEX_MCP_ALLOWED_ORIGINS ONEX_SETTINGS_STORE_KIND ONEX_SETTINGS_STORE_ADDRESS ONEX_SETTINGS_STORE_PORT ONEX_SETTINGS_STORE_DATABASE ONEX_SETTINGS_STORE_KEY_PREFIX ONEX_SETTINGS_STORE_LOGIN ONEX_SETTINGS_STORE_PASSWORD)" \
     || fail "${EXIT_USAGE}" "the settings store did not answer for the /mcp mount's allow-lists (see HOST_STORE_ENV_FAILED above)."
 eval "${_store_env}"; unset _store_env
 
@@ -969,7 +969,12 @@ mkdir -p "$(dirname "${DESCRIPTOR_OUT}")"
         sep=", "
     done
     printf '},\n'
-    printf '  "image_digest": "%s",\n' "${RUNNING_IMAGE_DIGEST}"
+    # OMN-24027: what the slot composed over its runtime image. With --composed-omnimarket every
+    # slot service runs that tree's HEAD, not the dev-merge tag the siblings block names for the
+    # infra image's staging, so a branch deploy's provenance names the repository, the commit
+    # (the one the composed layer archived: the tree is this run's own) and the composed image's
+    # id, which equals image_digest when the kernel runs it. An empty object without a composed tree.
+    printf '  "composed": %s,\n  "image_digest": "%s",\n' "$([[ -z "${COMPOSED_OMNIMARKET}" ]] && printf '{}' || printf '{"omnimarket": {"commit": "%s", "image_id": "%s"}}' "$(git -C "${COMPOSED_OMNIMARKET}" rev-parse HEAD)" "$(docker image inspect --format '{{.Id}}' "${COMPOSE_PROJECT}-omnimarket-runtime:latest")")" "${RUNNING_IMAGE_DIGEST}"
     printf '  "isolation": {"topic_namespace": "%s", "db_slot": "%s", "kafka_environment": "%s", "valkey_db_index": %s},\n' \
         "${TOPIC_NAMESPACE}" "${DB_SLOT}" "${KAFKA_ENV_TOKEN}" "${VALKEY_INDEX}"
     printf '  "ports": {"runtime_main": %s, "runtime_effects": %s, "gateway": %s, "projection_api": %s},\n' \

@@ -12,6 +12,9 @@ units:
     installed: ~/.config/systemd/user/deploy-agent.service
     hosts:
       - omninode-pc
+    # Prod-pinned: only the prod gate (OMN-13418) may change this installed copy.
+    pinned: prod
+    pinned_sha256: fdeb07f61b6c4feb18dee9008282102173aeefd47e797fb0ee5e36bc0b7a3430
   - name: onex-disk-gc.service
     tracked: deploy/disk-gc/onex-disk-gc.service
     installer: deploy/disk-gc/install-disk-gc.sh

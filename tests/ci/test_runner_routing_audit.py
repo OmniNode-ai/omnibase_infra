@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
 
@@ -2720,24 +2721,107 @@ def _hosted_infra_trusted_findings(monkeypatch: pytest.MonkeyPatch, shadow: str)
     return repo, module._audit_trusted_style_variable(trusted, [repo])
 
 
-def test_hosted_infra_trusted_seam_is_the_declared_state(
+_LAB_FLEET_PAIR = '["self-hosted","omnibase-ci","arch-amd64"]'
+
+
+def test_infra_trusted_seam_declares_the_lab_runners_it_was_moved_to(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OMN-26287: the private infra repository's CI moved to GitHub-hosted runners.
+    """OMN-24239: RULING 2026-12-13T17:37:00Z moved the private infra repository
+    back to the lab runners; the policy must declare the value it now holds.
 
-    Its trusted-seam variable reads ``["ubuntu-latest"]`` live, so the policy must
-    declare that value for it rather than the retired fleet pair.
+    Before this, the policy still declared the hosted label, so every omnibase_infra
+    pull request and merge-group run failed ``CI Summary`` on the live drift finding.
     """
-    _, findings = _hosted_infra_trusted_findings(monkeypatch, '["ubuntu-latest"]')
+    _, findings = _hosted_infra_trusted_findings(monkeypatch, _LAB_FLEET_PAIR)
     assert findings == []
 
 
-def test_hosted_infra_fleet_pair_shadow_is_still_drift(
+def test_infra_hosted_label_shadow_is_now_drift(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Positive control: the audit still reports a divergent value there."""
+    """Positive control: the retired hosted value is reported against the override."""
+    repo, findings = _hosted_infra_trusted_findings(monkeypatch, '["ubuntu-latest"]')
+    assert [f.scope for f in findings] == [repo], findings
+    assert "OMNI_TRUSTED_CI_RUNS_ON_JSON drifted" in findings[0].message
+
+
+def test_infra_divergent_fleet_value_is_still_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Positive control: any other value there is still reported."""
     repo, findings = _hosted_infra_trusted_findings(
         monkeypatch, '["self-hosted","omnibase-ci"]'
     )
     assert [f.scope for f in findings] == [repo], findings
     assert "OMNI_TRUSTED_CI_RUNS_ON_JSON drifted" in findings[0].message
+
+
+def test_infra_public_pr_shadow_equal_to_the_lab_override_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OMN-24239: the live public-PR shadow holds the same lab value, which the
+    private-fleet-shadow rule accepts only for a private repository."""
+    module = _load_script()
+    policy = module._load_policy(POLICY)
+    repo = _hosted_infra_repository(policy)
+    trusted = policy["trusted_runner_variable"]
+    public = policy["public_pr_runner_variable"]
+
+    def variables(args: list[str]) -> list[dict[str, str]]:
+        if args == ["--org", "OmniNode-ai"]:
+            return [
+                {"name": trusted["name"], "value": '["ubuntu-latest"]'},
+                {"name": public["name"], "value": '["ubuntu-latest"]'},
+            ]
+        if args == ["--repo", f"OmniNode-ai/{repo}"]:
+            return [
+                {"name": trusted["name"], "value": _LAB_FLEET_PAIR},
+                {"name": public["name"], "value": _LAB_FLEET_PAIR},
+            ]
+        return []
+
+    monkeypatch.setattr(module, "_variables", variables)
+    monkeypatch.setattr(
+        module, "_live_repository_visibility", lambda org="OmniNode-ai": [(repo, True)]
+    )
+    one_repo = {**policy, "repositories": [repo]}
+    assert module.audit_github_variables(one_repo) == []
+
+    monkeypatch.setattr(
+        module, "_live_repository_visibility", lambda org="OmniNode-ai": [(repo, False)]
+    )
+    findings = module.audit_github_variables(one_repo)
+    assert [f.scope for f in findings] == [repo], findings
+    assert "OMNI_PUBLIC_PR_RUNS_ON_JSON drifted" in findings[0].message
+
+
+def test_infra_probe_placement_map_declares_the_lab_runners() -> None:
+    """OMN-24239: the probe placement map tracks the same live value."""
+    module = _load_script()
+    policy = module._load_policy(POLICY)
+    repo = _hosted_infra_repository(policy)
+    declared = policy["probe_placement_variables"][repo]
+    assert declared["OMNI_TRUSTED_CI_RUNS_ON_JSON"] == _LAB_FLEET_PAIR
+    assert declared["OMNI_INFRA_FLEET_RUNS_ON_JSON"] == _LAB_FLEET_PAIR
+    assert policy["omninode_infra_fleet_runner_variable"]["expected_json"] == (
+        _LAB_FLEET_PAIR
+    )
+
+
+def test_infra_override_is_derived_from_the_fleet_declaration_once() -> None:
+    """OMN-24239: the repository is named once; a second override key is refused."""
+    module = _load_script()
+    policy = module._load_policy(POLICY)
+    repo = _hosted_infra_repository(policy)
+    raw = yaml.safe_load(POLICY.read_text(encoding="utf-8"))
+    assert repo not in raw["trusted_runner_variable"]["repository_overrides"]
+    derived = policy["trusted_runner_variable"]["repository_overrides"][repo]
+    fleet = policy["omninode_infra_fleet_runner_variable"]
+    assert derived["expected_json"] == fleet["expected_json"] == _LAB_FLEET_PAIR
+    assert derived["revert_when"].strip()
+    module._require_override_activation_gate(repo, derived)
+
+    raw["trusted_runner_variable"]["repository_overrides"][repo] = derived
+    with pytest.raises(ValueError, match="duplicates the fleet variable"):
+        module._derive_fleet_overrides(raw)

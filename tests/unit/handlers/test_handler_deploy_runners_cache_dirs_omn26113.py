@@ -23,6 +23,9 @@ import yaml
 
 from omnibase_infra.handlers.handler_deploy_runners import HandlerDeployRunners
 from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
+from omnibase_infra.models.model_runner_lab_host_table_result import (
+    ModelRunnerLabHostTableResult,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -93,8 +96,10 @@ class FakeHostHandler(HandlerDeployRunners):
 
     async def _converge_lab_host_table(
         self, request: ModelDeployRunnersRequest, timeout: int
-    ) -> str | None:
-        return None  # OMN-26098: covered by its own test
+    ) -> ModelRunnerLabHostTableResult:
+        return ModelRunnerLabHostTableResult(
+            success=True
+        )  # OMN-26098: covered by its own test
 
     async def _remote(self, host: str, command: str, timeout: int) -> str:
         if "compose" in command and "config" in command:

@@ -188,6 +188,17 @@ PRODUCTION_CONTAINER_NAMES = {
 # Container-internal service-user home; split so the local-path scan does not read it as a host path.
 _CONTAINER_HOME = "/home" + "/omniinfra"
 
+_SETTINGS_STORE_NAMES = (
+    "ONEX_SETTINGS_STORE_KIND",
+    "ONEX_SETTINGS_STORE_ADDRESS",
+    "ONEX_SETTINGS_STORE_PORT",
+    "ONEX_SETTINGS_STORE_DATABASE",
+    "ONEX_SETTINGS_STORE_KEY_PREFIX",
+    "ONEX_SETTINGS_STORE_LOGIN",
+    "ONEX_SETTINGS_STORE_PASSWORD",
+)
+_SETTINGS_STORE_SERVICES = ("omninode-runtime", "runtime-worker")
+
 
 def _http_url(authority: str) -> str:
     return "http" + "://" + authority
@@ -207,6 +218,14 @@ COMPOSE_RENDER_ENV = {
     # OMN-27043: the /mcp mount lists; the runtime anchor refuses to render without them.
     "ONEX_MCP_ALLOWED_HOSTS": "render-only-host:*",
     "ONEX_MCP_ALLOWED_ORIGINS": "http://render-only-origin:*",
+    # OMN-27465: the settings store bootstrap inputs the runtime services declare.
+    "ONEX_SETTINGS_STORE_KIND": "render-only",
+    "ONEX_SETTINGS_STORE_ADDRESS": "render-only",
+    "ONEX_SETTINGS_STORE_PORT": "render-only",
+    "ONEX_SETTINGS_STORE_DATABASE": "render-only",
+    "ONEX_SETTINGS_STORE_KEY_PREFIX": "render-only",
+    "ONEX_SETTINGS_STORE_LOGIN": "render-only",
+    "ONEX_SETTINGS_STORE_PASSWORD": "render-only",
     # OMN-26121: the runtime mounts the lane declaration folder; the mount refuses without this.
     "ONEX_LANE_DECLARATION_DIR": "/nonexistent/onex-lane-declaration",
     "INFISICAL_AUTH_SECRET": "render-only-infisical-auth-secret",
@@ -1107,3 +1126,36 @@ def test_stability_runtime_never_reads_the_dev_lane_infisical_names() -> None:
         assert dev_name not in code.replace("STABILITY_TEST_RUNTIME_INFISICAL_", ""), (
             dev_name
         )
+
+
+@pytest.mark.integration
+def test_stability_runtime_services_receive_the_settings_store_inputs() -> None:
+    """OMN-27465: every runtime service renders the settings store it reads."""
+    services = _compose_config_json()["services"]
+
+    for service in _SETTINGS_STORE_SERVICES:
+        rendered = services[service]["environment"]
+        for name in _SETTINGS_STORE_NAMES:
+            assert rendered.get(name) == COMPOSE_RENDER_ENV[name], (service, name)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("name", _SETTINGS_STORE_NAMES)
+def test_stability_render_refuses_an_absent_settings_store_input_by_name(
+    name: str,
+) -> None:
+    """OMN-27465 known bad: an absent store input is refused, and the refusal names it."""
+    env = _compose_render_env()
+    del env[name]
+
+    result = subprocess.run(
+        _docker_compose_command("config", "--services"),
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        env=env,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert name in result.stderr

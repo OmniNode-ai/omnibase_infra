@@ -1,3 +1,105 @@
+## v0.38.106 (2026-12-16)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.106 by the scheduled release train.
+- 8 release-relevant commit(s) merged since v0.38.105.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.105
+- : a merge build pushes infra-migrate and onex-api beside the runtime image, all or nothing (#6755)
+- : refuse a compose memory limit below the service's declared need (#6743)
+- : the attestation reads a pushed tag's digest from an OCI manifest (#6753)
+- : an integration-lane merge build pushes the image it built (#6749)
+- : Add digest and soak rules to lab runtime tier checker (#6748)
+- : the build step pushes and attests its image before the lane health verdict, and the dev tail submits no shadow roll (#6747)
+- : a merged pool compose change reaches running runners without a registration token (#6745)
+- : lane-work grants for a worker lane, and a bus-unreachable boot is not counted toward the restart bound (#6725)
+
+## v0.38.105 (2026-12-15)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.105 by the scheduled release train.
+- 8 release-relevant commit(s) merged since v0.38.104.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.104
+- : the deploy agent shadow-rolls each successful dev roll to the lab Kubernetes lane and records it (#6727)
+- feat: vendor the credential key slot and revision migration 0011 (#6737)
+- : route a call to another connected machine of the same user (AC2) (#6730)
+- : the forwarder pulls cloud commands over HTTPS through a source its container supplies (#6732)
+- : tenant tree with subtenant visibility and opt-in copy-back (#6722)
+- : a projection handler holds at most half of the shared gate; a single-loop adapter owner is admitted concurrently (#6729)
+- : print open ledger items after a compaction boundary (#6700)
+- : C16 resubmits its healthy delegation once after a lane redeploy (#6714)
+
+## v0.38.104 (2026-12-14)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.104 by the scheduled release train.
+- 14 release-relevant commit(s) merged since v0.38.103.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.103
+- fix: runner deploy copies the store reader and lockfiles without rsync --relative (#6697)
+- : a dev member command for another host is refused before the load gate (#6703)
+- : vendor the work_ledger_latest pr subject migration 0014 from omnimarket (#6690)
+- : dev deploy agent rejects image_unhealthy terminally, clears the unhealthy mark, counts drift on the heartbeat (#6699)
+- : a check refuses a merge path that rebuilds a stable lab runtime (#6704)
+- : the ledger client publishes a point query to the point lane topic (#6688)
+- : Move host env file contents into settings store (#6694)
+- : a failed dev roll that kept the new runtime names the applied revision (#6680)
+- chore(ci): bump omnibase_core dev tag pin to 8dc4baccc994 [bot] [] (#6689)
+- : the deploy agent's settings store read runs from inside its own event loop (#6686)
+- : forwarder contract names the ledger command and receipt topic sets, command published under the tenant topic (L16, first slice) (#6596)
+- : the event bus re-subscribes when a required topic loses its assignment, and exits for a restart after three tries (#6685)
+- : declare a per-topic partition ceiling and fail a broker topic above it (#6681)
+- : an isolated runtime per proof, planned and receipted by a compute node (#6672)
+
+## v0.38.103 (2026-12-13)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.103 by the scheduled release train.
+- 13 release-relevant commit(s) merged since v0.38.102.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.102
+- : a DLQ replay run keeps its group member joined, so a trigger no longer rebalances the shared group (#6676)
+- : the member redeploy supplies the compose variables the host store does not (#6677)
+- fix: delegation routing 0004 applies when the provider column already exists (#6630)
+- : a host check judges each lab host's runtime digest and health against the lab stable pin (#6670)
+- : the dev member redeploy refreshes the delegation members and reads the image back (#6674)
+- : dev boot guard keeps a living runtime when a dependency is not ready, and writes a heal receipt (#6671)
+- : the dev build join rule refuses a dominated sequence vector and rebuilds at the join (#6668)
+- fix: revoke role_omnidash's write on generation_events; dashboard keeps read (#6667)
+- : the dev and stability runtime services declare the settings store they read (#6666)
+- : restore applied canary migration 0002 and carry the type-aware policy in forward 0006 (#6664)
+- : the run-step topic read parses each installed contract once, not once per dispatch (#6661)
+- : release cut writes no CHANGELOG.md into a repo whose removed-prose test lists it (#6370)
+- : warm the producer's metadata for the heartbeat topics as the bus starts (#6658)
+
+## v0.38.102 (2026-12-12)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.102 by the scheduled release train.
+- 14 release-relevant commit(s) merged since v0.38.101.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.101
+- : the projection handler runs on its own executor, not behind model calls (#6657)
+- : a dev merge rebuilds the integration lane from the deploy agent's idle tick (#6656)
+- : the deploy agent's idle tick no longer rebuilds a pinned dev lane from merges (#6655)
+- : the dev runtime is not recreated onto an image revision it already came up unhealthy on (#6652)
+- : dev candidate-image preflight parses every contract route (#6650)
+- : the http ingress leaves a mount-covered route to its mount (#6651)
+- : Redeploy a dev runtime member from the dev build through the deploy agent (#6647)
+- : a refused event or a typed failure terminal is never answered with another malformed-command terminal (#6649)
+- : a projection-only dev member registers no delegation plugin (#6622)
+- : commit only owned partitions and forget revoked ones (#6648)
+- : make capability_scores 0002 tenant_isolation type-aware (#6618)
+- : A saturated dev broker is recovered by a local deploy agent trigger (#6646)
+- : a standby member of a group a sibling is draining is not rejoined (#6642)
+- : the dashboard reader grant resolves its principal instead of naming role_omnidash (#6632)
+
 ## v0.38.101 (2026-12-11)
 
 ### Release

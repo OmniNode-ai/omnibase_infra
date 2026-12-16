@@ -29,7 +29,16 @@ on:
   # external context and cannot acquire the OMN-17181 shape that made omniweb's
   # push CI permanently red.
   push:
-    branches: [main, dev]
+    branches: [main]
+  # OMN-26826: `dev` is no longer a push trigger. Every commit on `dev` has
+  # already passed the merge queue's full `merge_group` run, so a push run of
+  # the same matrix re-tested it (14,400 runner minutes measured by the CI
+  # review). One daily run keeps a proof of dev's own head, and fires at 05:37
+  # UTC so it has finished before the 07:11 UTC release cut. omnibase_core's
+  # 07:13 cron is after that cut; do not copy it. A job gated on `push` below
+  # also admits `schedule` (tests/ci/test_ci_schedule_replaces_dev_push_omn26826.py).
+  schedule:
+    - cron: "37 5 * * *"
   pull_request:
     branches: [main, dev]
     # OMN-16171: `edited` is NOT in this list, and must not be re-added. A
@@ -78,7 +87,7 @@ on:
 # unique github.ref so distinct queue entries never cross-cancel.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
 
 env:
   UV_VERSION: "0.6.14"
@@ -2003,6 +2012,9 @@ jobs:
       - name: No pull-request gate requires the staging plane (OMN-20112)
         run: uv run --frozen pytest tests/ci/test_no_staging_pr_gate_omn20112.py tests/ci/test_no_staging_pr_gate_wired_omn20112.py -q
 
+      - name: The five chain-canary checks run on any machine (OMN-26963)
+        run: uv run --frozen pytest tests/ci/test_canary_checks_run_on_any_machine_omn26963.py -q --no-cov
+
   plugin-env-service-completeness:
     name: "Plugin ENV->Service Completeness (OMN-4313)"
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
@@ -2274,7 +2286,7 @@ jobs:
     # step below decides whether that push may skip tests at all. On every
     # other event the condition is the implicit success() it replaces: all
     # needs succeeded, none skipped.
-    if: ${{ !cancelled() && !failure() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || !contains(needs.*.result, 'skipped')) }}
+    if: ${{ !cancelled() && !failure() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || !contains(needs.*.result, 'skipped')) }}
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
     # OMN-19927: the provenance step reads this repository's Actions runs.
@@ -2443,7 +2455,14 @@ jobs:
     # residual it covers is the 5x INTRA-run imbalance the durations loop below
     # is meant to close: shards are currently equal by case COUNT, not by time,
     # so on run 35129170714 shard 3/15 took 10.2 minutes and shard 7/15 took 2.0.
-    timeout-minutes: 20
+    #
+    # OMN-21090: raised 20 -> 30 after that imbalance outgrew 20. Dev push run
+    # 49383690088 (6ff43fd96) ran shard 3/12 for 4,763 cases; pytest reported
+    # "4758 passed" in 18:52 and the budget cancelled the job 5 seconds later,
+    # in post-job cleanup, so CI Tests Gate and CI Summary went red on dev with
+    # no failing test. 30 matches the sibling heavy jobs; the pinned maximum and
+    # its headroom live in tests/ci/test_tests_split_job_budget_omn18542.py.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -2515,6 +2534,13 @@ jobs:
           uv run --frozen pytest tests/ci/test_lab_pass_receipt_integration_probes_omn18866.py -q
           uv run --frozen pytest tests/unit/scripts/test_check_lane_census_drift_omn18949.py -q
           uv run --frozen pytest scripts/runtime_build/tests/test_verify_stability_refresh.py -q
+
+      - name: Lab stable runtimes follow no merge, only the integration lane does (OMN-27237)
+        if: matrix.split == 1
+        run: |
+          uv run --frozen python -m omnibase_infra.validation.checker_lab_runtime_tiers
+          uv run --frozen pytest tests/ci/test_check_lab_runtime_tiers_omn27237.py -q --no-cov
+          uv run --frozen pytest tests/ci/test_lab_runtime_one_build_omn27237.py -q --no-cov
 
       - name: Verify lab-pass criterion bindings and closer pins (OMN-18488)
         run: uv run --frozen pytest tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488.py -q
@@ -4403,7 +4429,7 @@ jobs:
           set -u
           placement() {
             uv run --no-project --with "$RUNNER_PLACEMENT_CORE" \
-              python -m omnibase_core.handlers.handler_public_runner_placement_cli --repo omnibase_infra "$@"
+              python -m omnibase_core.validation.validator_public_runner_placement --repo omnibase_infra "$@"
           }
           printf 'on: push\njobs:\n  planted:\n    runs-on: [self-hosted, omnibase-ci]\n    steps:\n      - run: "true"\n' \
             > .github/workflows/zz-canary-planted.yml
@@ -4416,21 +4442,11 @@ jobs:
           git rm -q --cached .github/workflows/zz-canary-planted.yml
           rm .github/workflows/zz-canary-planted.yml
       - name: Refuse new self-hosted jobs in this public repository
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          MQ_BASE: ${{ github.event.merge_group.base_sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          base="${PR_BASE:-${MQ_BASE:-${PUSH_BEFORE:-}}}"
-          args=(--repo omnibase_infra --visibility public)
-          if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            args+=(--base-ref "$(git merge-base "$base" HEAD)")
-          else
-            echo "no base revision on this event; checking the tree against the baseline only"
-          fi
           uv run --no-project --with "$RUNNER_PLACEMENT_CORE" \
-            python -m omnibase_core.handlers.handler_public_runner_placement_cli "${args[@]}"
+            python -m omnibase_core.validation.validator_public_runner_placement \
+            --repo omnibase_infra --visibility public
       # OMN-19998: the same refusal as the check-public-lab-selection hook, at that
       # hook's rev. The job is registered in the CI Summary sweep, so this is required.
       - name: Read the core pin of the lab selection hook
@@ -4543,21 +4559,12 @@ jobs:
   # dev-merge tag as the core hooks in .pre-commit-config.yaml. Unconditional: no
   # needs/if. A CI Summary member through STRICT_GATE_JOBS in
   # scripts/ci/ci_summary_gate.py ("<caller job id> / <inner job name>").
-  # OMN-23246 (RULING 2026-11-09T01:57:48Z): the validator and policy are read from the
-  # omnibase_core dev-merge tag below (omnibase_core#2298), not from the tag the workflow
-  # file is called at. Its policy exempts the one check-public-runner-placement hook rev
-  # (1c9566e2c249) from the 14-tag bound until 2026-11-24 and nothing else; the migration
-  # ticket OMN-22867 bumps that rev and deletes this input in the same change.
-  # OMN-25506 (RULING 2026-11-18T01:29:21Z): the one-week extension merged in
-  # omnibase_core#2333 (dev-20261118030813-4f0a188ab62c). The second extension, to 2026-12-04, merged in
-  # omnibase_core#2367 (dev-20261125040409-050022962f2e). The third extension, to 2026-12-15
-  # (OPERATOR-CONSENT 2026-12-05T03:48:00Z, OMN-26939), merged in omnibase_core#2423
-  # (dev-20261205044737-0b3968d9b784); the input names that tag so this job reads the extended
-  # date, because the tag it replaced still held the date 2026-12-04.
+  # OMN-23246: the validator and policy are read from the same omnibase_core dev-merge
+  # tag as the workflow file is called at; no hook rev is exempt from the 14-tag bound.
   dependency-pins:
-    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261208172827-e5ce777be567
+    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261213081718-8dc4baccc994
     with:
-      omnibase-core-ref: dev-20261205044737-0b3968d9b784
+      omnibase-core-ref: dev-20261213081718-8dc4baccc994
     permissions:
       contents: read
 

@@ -134,7 +134,7 @@ from omnibase_infra.handlers.handler_projection_write_cursor import (
     HandlerProjectionWriteCursor,
 )
 from omnibase_infra.handlers.projection_database_ownership import (
-    owned_database_gate,
+    run_projection_blocking,
     serves_its_own_database,
 )
 from omnibase_infra.handlers.projection_failure_classification import is_content_failure
@@ -157,6 +157,9 @@ from omnibase_infra.models.dispatch.model_dispatch_refusal import (
 from omnibase_infra.models.dispatch.model_injected_request import ModelInjectedRequest
 from omnibase_infra.models.model_contract_hotload_lane_overlay import (
     lane_defers_topics_to_first_request,
+)
+from omnibase_infra.models.model_reconciliation_detail import (
+    ModelReconciliationDetail,
 )
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
 from omnibase_infra.models.projection import ModelProjectionDerivedWriteRequest
@@ -5141,11 +5144,11 @@ def _make_projection_dispatch_callback(
             # on either side of it.
             # OMN-26430: an adapter owner is admitted one message at a time,
             # ahead of the shared gate so its wait holds no inflight slot.
-            async with (
-                owned_database_gate(handler_instance),
+            result = await run_projection_blocking(
+                handler_instance,
                 _projection_inflight_gate(),
-            ):
-                result = await asyncio.to_thread(_invoke_projection_handler)
+                _invoke_projection_handler,
+            )
             if asyncio.iscoroutine(result):
                 result = await cast("Awaitable[object]", result)
             # OMN-13360 (deterministic-truth gate): the terminal
@@ -10616,6 +10619,8 @@ async def _interleave_contract(
 # Bounded background NOT_READY reconciliation (OMN-15215, OMN-13237 follow-up).
 DEFAULT_NOT_READY_RETRY_INITIAL_DELAY_SECONDS: float = 30.0
 DEFAULT_NOT_READY_RETRY_BACKOFF_SECONDS: float = 30.0
+# OMN-27237: cadence of retries after the bounded budget is spent.
+DEFAULT_PERSISTENT_RETRY_INTERVAL_SECONDS: float = 60.0
 
 
 async def reattach_not_ready_contracts(
@@ -10717,13 +10722,15 @@ async def run_not_ready_reconciliation_loop(
     initial_delay_seconds: float = DEFAULT_NOT_READY_RETRY_INITIAL_DELAY_SECONDS,
     backoff_seconds: float = DEFAULT_NOT_READY_RETRY_BACKOFF_SECONDS,
     max_attempts: int = TIMEOUTS.not_ready_retry_max_attempts,
+    persist_until_attached: bool = True,
+    persistent_interval_seconds: float = DEFAULT_PERSISTENT_RETRY_INTERVAL_SECONDS,
     on_attempt: Callable[
         [dict[str, tuple[str, ...]], tuple[ModelContractAttachResult, ...]], None
     ]
     | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> tuple[ModelContractAttachResult, ...]:
-    """Bounded background retry of UNATTACHED contracts (OMN-15215, OMN-18110).
+    """Background retry of UNATTACHED contracts (OMN-15215, OMN-18110).
 
     Sleeps ``initial_delay_seconds``, then re-attempts every contract that is
     still unattached via ``reattach_not_ready_contracts``, up to
@@ -10740,6 +10747,9 @@ async def run_not_ready_reconciliation_loop(
     OMN-18110: the input is every non-attached result, FAILED as well as
     NOT_READY. The budget is unchanged — widening WHICH contracts are retried
     does not widen HOW MANY times any of them is.
+
+    OMN-27237: unless ``persist_until_attached`` is False, retries continue
+    every ``persistent_interval_seconds`` past ``max_attempts`` until all attach.
     """
     validated_unattached = _validate_unattached_contract_identities(
         manifest,
@@ -10760,9 +10770,27 @@ async def run_not_ready_reconciliation_loop(
 
     await sleep(initial_delay_seconds)
     latest: dict[str, ModelContractAttachResult] = {}
-    for attempt in range(1, max_attempts + 1):
-        if not pending:
-            break
+    attempt = 0
+    while pending:
+        if attempt == max_attempts:
+            exhaustion = ModelReconciliationDetail.from_pending(pending)
+            logger.warning(
+                "Unattached-contract reconciliation exhausted after %d attempts, "
+                "still unattached: %s readiness=%s (OMN-15215/OMN-18110/OMN-13237, "
+                "runtime stays live degraded)",
+                max_attempts,
+                exhaustion.attach_failures,
+                exhaustion.readiness_failures,
+                extra={
+                    "max_attempts": max_attempts,
+                    "pending_contracts": sorted(pending),
+                    "readiness_failures": exhaustion.readiness_failures,
+                    "attach_failures": exhaustion.attach_failures,
+                },
+            )
+            if not persist_until_attached:
+                break
+        attempt += 1
         newly_subscribed, results = await reattach_not_ready_contracts(
             manifest,
             tuple(pending.values()),
@@ -10791,52 +10819,12 @@ async def run_not_ready_reconciliation_loop(
             len(newly_subscribed),
             len(pending),
         )
-        if pending and attempt < max_attempts:
-            await sleep(backoff_seconds)
-
-    if pending:
-        # OMN-15578: same discipline as the NOT-READY warning above — carry
-        # per-contract reason+detail, not just the bare contract name, so a
-        # reconciliation-exhaustion outcome is root-causable from logs alone.
-        #
-        failure_details = {
-            contract_name: [
-                {
-                    "topic": f.topic,
-                    "reason": f.reason.value,
-                    "detail": f.detail,
-                }
-                for f in (result.readiness.failures if result.readiness else ())
-            ]
-            for contract_name, result in pending.items()
-        }
-        # OMN-18110: the attach STATUS and its detail are carried alongside the
-        # readiness failures, not instead of them. A FAILED attach has an EMPTY
-        # ``readiness.failures`` by construction — readiness is the part that
-        # passed — so for the exact class of exhaustion this widening admits, a
-        # readiness-only rendering printed ``[]`` and the warning named the
-        # contract while saying nothing at all about why it never attached.
-        attach_details = {
-            contract_name: {
-                "status": result.status.value,
-                "detail": result.detail,
-            }
-            for contract_name, result in pending.items()
-        }
-        logger.warning(
-            "Unattached-contract reconciliation exhausted after %d attempts, "
-            "still unattached: %s readiness=%s (OMN-15215/OMN-18110/OMN-13237, "
-            "runtime stays live degraded)",
-            max_attempts,
-            attach_details,
-            failure_details,
-            extra={
-                "max_attempts": max_attempts,
-                "pending_contracts": sorted(pending),
-                "readiness_failures": failure_details,
-                "attach_failures": attach_details,
-            },
-        )
+        if pending and (persist_until_attached or attempt < max_attempts):
+            await sleep(
+                backoff_seconds
+                if attempt < max_attempts
+                else persistent_interval_seconds
+            )
     return tuple(latest.values())
 
 

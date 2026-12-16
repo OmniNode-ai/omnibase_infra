@@ -7,13 +7,13 @@ node_type: "EFFECT_GENERIC"
 contract_version:
   major: 0
   minor: 1
-  patch: 8
+  patch: 9
 node_version:
   major: 0
   minor: 1
-  patch: 8
+  patch: 9
 description: >
-  Trust-boundary effect node that mirrors contract-declared tenant gateway topics between a local runtime bus and the hosted cloud Kafka edge. The node owns all publishes; handlers only validate and return transformed envelopes. OMN-15792: the outbound handler resolves its physical wire topic through the single runtime topic resolver (resolve_physical_topic) instead of calling the prefix_topic primitive directly -- internal implementation change, wire format and behavior unchanged. OMN-16459 adds the contract-declared OUTBOUND https_ingest leg; the INBOUND leg remains a cloud-broker pull, so this does not retire the existing bastion on its own. OMN-16979 declares all seven capture classes outbound behind fail-closed egress_redaction admission. A governed record without an admitted upstream redaction_state is dropped at this boundary, never forwarded. The declaration alone does not activate runtime delivery; it keeps missing or regressed producer provenance fail-closed. OMN-18691 (phase 3, option B): the three cloud fields (`cloud_bus`, `mirror_topics`, `canary`) become optional and travel together -- a resolved config declares either all three (a tenant-edge deployment, byte-unchanged) or none (a mirror-only deployment carrying only the lane_mirror leg below), and a partial declaration or a config with neither the cloud legs nor a lane_mirror is refused at construction. The two handlers now read the two `declared_inbound_topics` / `declared_outbound_topics` properties, which return the mirror_topics sets when a cloud bus is declared and an empty set otherwise -- the "not declared for mirroring" refusal is unchanged in either case, it just has nothing to admit when there is no trust boundary to cross. No publisher is repointed by this contract change; deploying a mirror-only instance is a separate, consent-gated step.
+  Trust-boundary effect node that mirrors contract-declared tenant gateway topics between a local runtime bus and the hosted cloud Kafka edge. The node owns all publishes; handlers only validate and return transformed envelopes. OMN-15792: the outbound handler resolves its physical wire topic through the single runtime topic resolver (resolve_physical_topic) instead of calling the prefix_topic primitive directly -- internal implementation change, wire format and behavior unchanged. OMN-16459 adds the contract-declared OUTBOUND https_ingest leg; the INBOUND leg remains a cloud-broker pull, so this does not retire the existing bastion on its own. OMN-16979 declares all seven capture classes outbound behind fail-closed egress_redaction admission. A governed record without an admitted upstream redaction_state is dropped at this boundary, never forwarded. The declaration alone does not activate runtime delivery; it keeps missing or regressed producer provenance fail-closed. OMN-18691 (phase 3, option B): the three cloud fields (`cloud_bus`, `mirror_topics`, `canary`) become optional and travel together -- a resolved config declares either all three (a tenant-edge deployment, byte-unchanged) or none (a mirror-only deployment carrying only the lane_mirror leg below), and a partial declaration or a config with neither the cloud legs nor a lane_mirror is refused at construction. The two handlers now read the two `declared_inbound_topics` / `declared_outbound_topics` properties, which return the mirror_topics sets when a cloud bus is declared and an empty set otherwise -- the "not declared for mirroring" refusal is unchanged in either case, it just has nothing to admit when there is no trust boundary to cross. No publisher is repointed by this contract change; deploying a mirror-only instance is a separate, consent-gated step. OMN-27600 adds the INBOUND https_inbound leg: a deployment that opts in pulls its commands from the cloud's HTTPS entrance from a durable cursor through a source its container supplies, and has no cloud broker at all.
 
 descriptor:
   node_archetype: "effect"
@@ -72,6 +72,9 @@ config:
         - "onex.cmd.github.webhook-delivery.v1"
       outbound:
         - "onex.evt.omnibase-infra.inference-response.v1"
+        # OMN-27599: a failed model call reaches the cloud, so the caller does
+        # not wait forever on a response that will never come.
+        - "onex.evt.omnibase-infra.inference-response-failed.v1"
         - "onex.evt.omnibase-infra.delegation-completed.v1"
         - "onex.evt.omnibase-infra.delegation-failed.v1"
         - "onex.evt.omniintelligence.llm-call-completed.v1"
@@ -289,6 +292,24 @@ config:
           - "onex.evt.omnimarket.pr-state-observed.v1"
         ci_run_failed:
           - "onex.evt.omnimarket.ci-run-failed.v1"
+        # OMN-17427 (L16): the work ledger's append command, mirrored from a
+        # runtime's own bus to the reducer's bus. `ledger_receipt` names the
+        # reducer's answers the writer's runtime must get back (completed and
+        # failed); it is the reverse flow's declared set and is selected by the
+        # reverse leg, never by a forward mirror.
+        ledger_command:
+          - "onex.cmd.omnimarket.work-ledger-append-requested.v1"
+        ledger_receipt:
+          - "onex.evt.omnimarket.work-ledger-append-completed.v1"
+          - "onex.evt.omnimarket.work-ledger-append-failed.v1"
+      # OMN-17427 (L16): the sets whose topics are published under the runtime
+      # tenant's physical topic (`resolve_physical_topic`) instead of byte for
+      # byte under the canonical name, so two runtimes' forwarders writing one
+      # reducer bus land on two topics and the topic name says whose command it
+      # is. A deployment selects a set in `lane_mirror_binding.topic_sets`; this
+      # list says how that set is published, never which deployment selects it.
+      tenant_topic_sets:
+        - "ledger_command"
       # Poll batch size and the source-commit deadline for one drain pass.
       max_messages_per_poll: 50
       poll_timeout_ms: 1000
@@ -310,11 +331,10 @@ config:
     # ingest_auth_ref names the forwarder's own verified actor credential, whose
     # VALUE lives only in the secret store.
     #
-    # SCOPE: this is the OUTBOUND leg only. mirror_topics.inbound is still a
-    # Kafka pull from the cloud broker, so declaring this block does not by
-    # itself make the OMN-16449 dnsmasq bastion deletable -- the runtime config
-    # refuses an empty inbound set precisely so that claim cannot be made by
-    # accident. Widening what FLOWS through this route is OMN-16979, gated
+    # SCOPE: this is the OUTBOUND leg only. A deployment that opts in to this
+    # block alone still pulls mirror_topics.inbound from the cloud broker, so it
+    # does not by itself make the OMN-16449 dnsmasq bastion deletable. The
+    # inbound counterpart is https_inbound below. Widening what FLOWS through this route is OMN-16979, gated
     # behind OMN-17209 / OMN-16019; this ticket changes transport only.
     https_ingest:
       ingest_url_ref: "gateway.cloud.https.ingest_url"
@@ -324,6 +344,23 @@ config:
       request_timeout_seconds: 15
       retry_initial_seconds: 1
       retry_max_seconds: 30
+    # OMN-27600: the INBOUND HTTPS leg. The machine starts every connection: it
+    # pulls its own commands from the cloud's HTTPS entrance (GET, long poll)
+    # from an opaque cursor and publishes them on its own bus. A deployment opts
+    # in with `forwarder.https_inbound_set` and adds `forwarder.runtime_id`, the
+    # edge_instance_id this machine attached with. It then declares no cloud_bus and no canary,
+    # so the process builds no cloud Kafka client. The credential is
+    # https_ingest.ingest_auth_ref: both legs present the same bearer token, and
+    # both routes must be on one host.
+    #
+    # The stored cursor advances only after every record of the batch is
+    # published locally and marked, so a crash redelivers and never loses.
+    # request_timeout_seconds must exceed wait_seconds.
+    https_inbound:
+      pull_url_ref: "gateway.cloud.https.pull_url"
+      max_batch_records: 100
+      wait_seconds: 20
+      request_timeout_seconds: 35
     canary:
       # OMN-15741 (G1): dedicated topic for the path-verifying healthcheck probe.
       # Never mirrored, never carries tenant traffic -- the probe produces a tiny
@@ -414,6 +451,8 @@ capabilities:
     description: "Mirrors the contract-declared hook topic set from the declared source lane's broker to every declared mirror lane's broker, at-least-once with a durable per-envelope marker, and never mirrors a topic outside that set."
   - name: "lane_mirror_source_from_container"
     description: "OMN-21950: an overlay may select lane_mirror_source_bus {source: container}; the lane mirror then reads the hosting runtime's own ProtocolEventBus resolved from its container (in-memory by default, a hosted bus where the overlay registers one) and the node constructs no bus adapter for that leg."
+  - name: "inbound_source_from_container"
+    description: "OMN-27600: the inbound source is resolved from the forwarder's container. An https_inbound deployment pulls over HTTPS from a durable cursor with no cloud broker client, and local_bus {source: container} publishes the pulled command on the bus the hosting runtime registered."
   - name: "lane_mirror_tenant_topics"
     description: "OMN-21950: a lane_mirror tenant_topics member is republished under the runtime tenant's physical topic resolved by resolve_physical_topic, so two runtimes mirroring one command topic onto a shared bus write two tenant topics; every other declared topic keeps its canonical name."
   - name: "verified_inbound_payload_tenant_stamp"

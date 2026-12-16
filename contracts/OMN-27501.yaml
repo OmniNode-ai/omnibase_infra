@@ -1,0 +1,30 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27501"
+title: "The evidence sweep and the other repository lists in omnibase_infra name each repository once"
+summary: "GitHub serves omnidash-v2 (the old name) and omnidash as one repository (id 1207261717); listing both in CONTRACT_REPOS made the evidence sweep find a ticket's contract in two product repositories and refuse to choose (dry runs 46280986231 and 46287328560, 2026-11-29). The lists in evidence-autoclose-sweep.yml, in-progress-probe-hygiene.yml and scripts/pull-all.sh now name omnidash once. Split from OMN-26665 so that ticket's only contract stays in omnidash."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn27501-repo-lists-name-each-repo-once"
+    statement: "The evidence sweep and the other repository lists in omnibase_infra name each repository once."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: the evidence sweep's contract list, the probe-hygiene workflow's list and scripts/pull-all.sh in omnibase_infra each name every repository once -- falsifier: uv run --frozen pytest tests/ci/test_contract_repo_lists_name_each_repo_once_omn26665.py -q fails when two names in one list resolve to the same repository (on dev's lists: 3 failed, 2 passed)"
+evidence_requirements:
+  - kind: "tests"
+    description: "The repo-list test passes at the head; on dev's lists it fails on omnidash and omnidash-v2."
+    command: "uv run --frozen pytest tests/ci/test_contract_repo_lists_name_each_repo_once_omn26665.py -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27501-ac1"
+    description: "Hosted probe. Every repository list names each repository once, and the check fails on dev's lists, where omnidash and omnidash-v2 are both listed."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_contract_repo_lists_name_each_repo_once_omn26665.py -q"
+        cwd: "."
+    binds_ac: ["AC1"]

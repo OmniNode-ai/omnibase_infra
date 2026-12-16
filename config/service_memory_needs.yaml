@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# OMN-27559: the memory each compose service needs, read by
+# tests/ci/test_service_memory_need_omn27559.py. Every compose service that declares a memory limit
+# must have an entry here (keyed by the service name with a trailing `-<n>` replica suffix removed);
+# a limit below `need_mib` fails the test, and a service with no entry fails it by name. The limit
+# is never the need: raise `need_mib` only with a measurement, and set a limit at or above it.
+# Seeded 2026-12-15 from the lowest limit each service already carried across the compose files
+# (the floor no reviewed file undercuts); a service whose measured working set is larger takes the
+# larger number here, which makes any smaller limit (8g included) a test failure.
+services:
+  agent-actions-consumer:
+    need_mib: 512
+  context-audit-consumer:
+    need_mib: 512
+  cost-estimator-web:
+    need_mib: 512
+  factory-floor-web:
+    need_mib: 128
+  forward-migration:
+    need_mib: 64
+  gate-runner:
+    need_mib: 8192
+  hp051-ci-mq-runner:
+    need_mib: 32768
+  hp051-ci-runner:
+    need_mib: 6144
+  hp051-omnibase-ci-runner:
+    need_mib: 6144
+  hp051-omnibase-ci-runner-eph:
+    need_mib: 6144
+  hp053-ci-mq-runner:
+    need_mib: 4096
+  hp053-ci-runner:
+    need_mib: 6144
+  intelligence-migration:
+    need_mib: 64
+  lakshman-infra-runtime-image:
+    need_mib: 1536
+  migration-gate:
+    need_mib: 32
+  omnibase-infra-memgraph:
+    need_mib: 4096
+  omninode-contract-resolver:
+    need_mib: 512
+  omninode-customer-plane-runner:
+    need_mib: 2048
+  omninode-deploy-runner:
+    need_mib: 4096
+  omninode-dns-cache:
+    need_mib: 256
+  omninode-prod-deploy-runner:
+    need_mib: 2048
+  omninode-pypi-cache:
+    need_mib: 4096
+  omninode-runtime:
+    need_mib: 1536
+  omninode-studio-ci-runner:
+    need_mib: 3072
+  omninode-studio-runner:
+    need_mib: 2048
+  omninode-verify-runner:
+    need_mib: 2048
+  "omni?c2-ci-runner":
+    need_mib: 6144
+  "omni?c2-customer-plane-runner":
+    need_mib: 2048
+  onex-ephemeral-proof-runner:
+    need_mib: 6144
+  projection-api:
+    need_mib: 1536
+  projection-claude-hook-events-writer:
+    need_mib: 1536
+  projection-delegation-writer:
+    need_mib: 1024
+  projection-live-events-writer:
+    need_mib: 1024
+  projection-registration-writer:
+    need_mib: 512
+  projection-savings-writer:
+    need_mib: 512
+  projection-tenant-credentials-writer:
+    need_mib: 512
+  projection-tenant-registry-writer:
+    need_mib: 512
+  redpanda:
+    need_mib: 1200
+  runtime-effects:
+    need_mib: 1536
+  runtime-worker:
+    need_mib: 1536
+  settings-store-valkey:
+    need_mib: 512
+  skill-lifecycle-consumer:
+    need_mib: 512
+  tenant-projection-writer:
+    need_mib: 1024
+  verify-runner:
+    need_mib: 2048

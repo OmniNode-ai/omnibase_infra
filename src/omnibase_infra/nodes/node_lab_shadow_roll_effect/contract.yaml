@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 OmniNode Team
+#
+# ONEX Node Contract
+# Node: NodeLabShadowRollEffect
+#
+# After a successful dev roll, rolls the same build into the shared lab Kubernetes
+# namespace: pushes the captured images to the lab registry, applies the archived
+# overlay namespaced-only under the deploy identity, waits for the rollout and
+# reports one named check per step. The lab names (namespace, apply script, registry
+# repositories) are supplied by the agent's environment, never written here.
+#
+# Related Tickets:
+#   - OMN-27565
+name: "node_lab_shadow_roll_effect"
+contract_name: "node_lab_shadow_roll_effect"
+node_name: "node_lab_shadow_roll_effect"
+contract_version:
+  major: 0
+  minor: 1
+  patch: 0
+node_version:
+  major: 0
+  minor: 1
+  patch: 0
+node_type: "EFFECT_GENERIC"
+# Only node_archetype: the check-no-io-outside-effects hook keys its I/O rule on it.
+descriptor:
+  node_archetype: effect
+description: >
+  Rolls the dev build the Docker lane just verified into the shared lab Kubernetes namespace through an injected command runner: image push, companion image resolution, namespaced overlay apply with rollout wait, live pin readback. Reports checks, never raises, and refuses a capture taken for another sha.
+
+input_model:
+  name: "ModelLabShadowRollRequest"
+  module: "omnibase_infra.models.model_lab_shadow_roll_request"
+  description: "The merge sha, its captured images, the deploy kubeconfig and the registry addresses."
+output_model:
+  name: "ModelLabShadowRollResult"
+  module: "omnibase_infra.models.model_lab_shadow_roll_result"
+  description: "One named check per step with its evidence."
+capabilities:
+  - name: "lab_shadow_roll.roll"
+    description: "Roll the merged dev build into the shared lab Kubernetes namespace"
+  - name: "lab_shadow_roll.enqueue"
+    description: "Queue a roll so it never delays the Docker roll that triggered it"
+  - name: "lab_shadow_roll.push_attest"
+    description: "Push a merge build's images under the merge-build prefix and write its one attestation (OMN-27641)"
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - operation: "lab_shadow_roll.roll"
+      handler:
+        name: "HandlerLabShadowRoll"
+        module: "omnibase_infra.handlers.handler_lab_shadow_roll"
+      description: "Push, apply namespaced, wait, read back; refuse another job's capture"
+      input_model:
+        name: "ModelLabShadowRollRequest"
+        module: "omnibase_infra.models.model_lab_shadow_roll_request"
+        description: "The merge sha, its captured images, the deploy kubeconfig and the registry addresses."
+    - operation: "lab_shadow_roll.enqueue"
+      handler:
+        name: "HandlerLabShadowRollQueue"
+        module: "omnibase_infra.handlers.handler_lab_shadow_roll_queue"
+      description: "Serialise rolls on one thread; an unstarted request is replaced by the newer merge"
+      input_model:
+        name: "ModelLabShadowRollRequest"
+        module: "omnibase_infra.models.model_lab_shadow_roll_request"
+        description: "The merge sha, its captured images, the deploy kubeconfig and the registry addresses."
+    - operation: "lab_shadow_roll.push_attest"
+      handler:
+        name: "HandlerLabBuildAttest"
+        module: "omnibase_infra.handlers.handler_lab_build_attest"
+      description: "Push each image with the merge tag, refuse a different digest under an existing tag, write one attestation"
+      input_model:
+        name: "ModelLabBuildAttestRequest"
+        module: "omnibase_infra.models.model_lab_build_attest_request"
+        description: "The merge tag, the images, the build provenance and the registry to push to."
+# The deploy agent's seam (runtime_lab_shadow_roll.py) reads these from the checkout's
+# contract file. Each can be overridden by the unit's environment where the name says so.
+settings:
+  # Where the Docker daemon on the lab host pushes, and the address the cluster's nodes
+  # pull the same registry by (a NodePort on the lab host).
+  # Env: DEPLOY_AGENT_LAB_REGISTRY_PUSH, DEPLOY_AGENT_LAB_REGISTRY_PULL.
+  push_registry: "127.0.0.1:30500"
+  pull_registry: "lab-registry.onex:30500"
+  # One apply waits on every Deployment and both migrate bundles. Env: DEPLOY_AGENT_LAB_SHADOW_BUDGET.
+  budget_seconds: 3600
+  command_timeout_seconds: 120
+  push_timeout_seconds: 900
+  # OMN-27641: the merge build's two companion image builds (infra-migrate, onex-api).
+  migrate_build_timeout_seconds: 600
+  api_build_timeout_seconds: 1200
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+  error_types:
+    - name: "ShadowRollFailed"
+      description: "A step failed; reported as a failing check naming the sha and the step, never raised into the Docker roll"
+      recoverable: false
+health_check:
+  enabled: true
+  endpoint: "/health"
+  interval_seconds: 30
+  checks:
+    - name: "lab_shadow_roll_handler_loaded"
+      type: "handler"
+      critical: true
+metadata:
+  description: "Lab Kubernetes shadow roll after each dev roll"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-12-14"
+  tags:
+    - effect
+    - lab-kubernetes
+    - deploy-agent
+  related_tickets:
+    - "OMN-27565"

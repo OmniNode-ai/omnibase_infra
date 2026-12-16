@@ -139,8 +139,14 @@ def test_dev_lane_unit_exists_and_is_fenced_to_dev() -> None:
         line for line in text.splitlines() if line.startswith("ExecStart=")
     ]
     assert exec_start_lines
+    # OMN-27053: the host store reader starts the launcher, so the launcher path
+    # is the word after ``--`` and the reader is a file of the same canonical copy.
     assert all(
         line.startswith("ExecStart=/data/omninode/omnibase_infra/scripts/deploy-agent/")
+        or (
+            line.startswith("ExecStart=/usr/bin/python3 /data/omninode/omnibase_infra/")
+            and " -- /data/omninode/omnibase_infra/scripts/deploy-agent/" in line
+        )
         for line in exec_start_lines
     ), exec_start_lines
     assert (

@@ -15,6 +15,7 @@ import pytest
 from aiokafka.errors import ClusterAuthorizationFailedError
 from aiokafka.structs import TopicPartition
 
+from omnibase_core.container import ModelONEXContainer
 from omnibase_infra.errors import ProtocolConfigurationError
 from omnibase_infra.event_bus import kafka_transport
 from omnibase_infra.event_bus.kafka_transport import KafkaTransport
@@ -226,6 +227,7 @@ async def test_mirror_only_entrypoint_delivers_from_read_only_source(
     task = asyncio.create_task(
         gateway_forwarder.run_gateway_forwarder(
             config,
+            container=ModelONEXContainer(),
             shutdown_event=shutdown,
             ready_path=ready,
             resolve_secret=no_secret,

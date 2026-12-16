@@ -50,6 +50,9 @@ def make_bus(
             max_backoff_seconds=4,
             backoff_multiplier=2,
             attempt_timeout_seconds=1,
+            empty_assignment_window_seconds=30,
+            empty_assignment_check_seconds=5,
+            empty_assignment_max_resubscribes=2,
             # refuse_ready is the shipped default: a runtime serving other
             # processes must not route their traffic into a private bus.
             lost_broker_policy=policy,
@@ -356,6 +359,9 @@ async def test_shipped_contract_refuses_and_runtime_overlay_can_declare_single_p
                     "max_backoff_seconds": 4,
                     "backoff_multiplier": 2,
                     "attempt_timeout_seconds": 1,
+                    "empty_assignment_window_seconds": 30,
+                    "empty_assignment_check_seconds": 5,
+                    "empty_assignment_max_resubscribes": 2,
                     "lost_broker_policy": "local_fallback",
                 }
             }
@@ -437,6 +443,9 @@ async def test_real_unreachable_broker_refuses_ready_without_patching_kafka() ->
             max_backoff_seconds=30,
             backoff_multiplier=1,
             attempt_timeout_seconds=5,
+            empty_assignment_window_seconds=30,
+            empty_assignment_check_seconds=5,
+            empty_assignment_max_resubscribes=2,
         ),
         local_bus=local_bus,
         local_start=local_bus.start,

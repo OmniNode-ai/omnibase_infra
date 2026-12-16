@@ -44,10 +44,9 @@ class Scope(StrEnum):
 class EnumRuntimeLane(StrEnum):
     """Runtime deployment lane.
 
-    Each lane maps to its own compose overlay, compose project, and runtime
-    health ports (see ``deploy_agent.executor.lane_config_for``). ``prod``
-    deploys a stability-proven image digest rather than rebuilding from a ref.
-    """
+    Each lane maps to its own compose overlay, compose project, and runtime health ports
+    (see ``deploy_agent.executor.lane_config_for``). ``prod`` deploys a stability-proven
+    image digest rather than rebuilding from a ref."""
 
     DEV = "dev"
     STABILITY_TEST = "stability-test"
@@ -81,21 +80,19 @@ class EnumSelfUpdateBoundary(StrEnum):
         bounded cadence and only when the job store reports nothing accepted,
         in progress, or awaiting a terminal publish (OMN-18200).
 
-        The two boundaries above are both JOB-DRIVEN, and that is a
-        circularity when the change to be picked up is a change to this agent.
-        On 2026-09-14 the only merge that would have published a rebuild
-        command was ``omnibase_infra#3520``, the fix to the agent's own lab
-        overlay build -- and until ``#3522`` made ``scripts/deploy-agent/**`` a
-        lane-state path, that merge published nothing, so no job arrived, so
-        neither boundary was ever reached. An agent that nobody sends a job to
-        could not pick up its own fix at all.
+        The two boundaries above are both JOB-DRIVEN, and that is a circularity when the
+        change to be picked up is a change to this agent. On 2026-09-14 the only merge
+        that would have published a rebuild command was ``omnibase_infra#3520``, the fix
+        to the agent's own lab overlay build -- and until ``#3522`` made
+        ``scripts/deploy-agent/**`` a lane-state path, that merge published nothing, so
+        no job arrived, so neither boundary was ever reached. An agent that nobody sends
+        a job to could not pick up its own fix at all.
 
-        The idle branch is not a job boundary in the OMN-16442 sense; it is the
-        absence of one, which is the same guarantee arrived at from the other
-        side. The in-flight checks are asserted rather than assumed because
-        "the poll returned nothing" and "nothing is in flight" are different
-        facts: a terminal result can still be queued for publish.
-    """
+        The idle branch is not a job boundary in the OMN-16442 sense; it is the absence
+        of one, which is the same guarantee arrived at from the other side. The
+        in-flight checks are asserted rather than assumed because "the poll returned
+        nothing" and "nothing is in flight" are different facts: a terminal result can
+        still be queued for publish."""
 
     PRE_ACCEPT = "pre_accept"
     POST_TERMINAL = "post_terminal"
@@ -293,9 +290,7 @@ DEV_LANE_ONLY_RUNTIME_SERVICES: tuple[str, ...] = (
 # OMN-21481 adds ``cost-estimator-web`` for the same reason: its image is built
 # out of the web front end's repository on the lab host and carries that
 # repository's revision (docker/docker-compose.dev-lane.yml spells the build).
-DEV_LANE_ONLY_TAG_REFERENCED_SERVICES: frozenset[str] = frozenset(
-    {"cost-estimator-web"}
-)
+DEV_LANE_ONLY_TAG_REFERENCED_SERVICES = frozenset({"cost-estimator-web"})
 
 # The subset ``docker compose build`` can be handed. Derived, never a second
 # hand-written list.
@@ -1057,6 +1052,14 @@ class EnumRejectionReason(StrEnum):
     #: The instance's ``flags.freeze`` is in force and the command is not a
     #: promotion (``deploy_agent.lane_flags``).
     FROZEN = "frozen"
+    #: OMN-27442. A dev member command (``member`` set) for a host other than this
+    #: agent's own. A member runs on its own host, so this agent can never serve it;
+    #: refused before the load gate so it does not spend the recreate window and
+    #: hold every command behind it for an hour.
+    FOREIGN_MEMBER = "foreign_member"
+    #: OMN-27442. The dev recreate window refused the command's target build because the
+    #: runtime already came up unhealthy on it; time does not clear that, so it is terminal.
+    IMAGE_UNHEALTHY = "image_unhealthy"
 
 
 class ModelRejectionNotice(_StrictFrozenModel):
@@ -1083,8 +1086,7 @@ class ModelRejectionNotice(_StrictFrozenModel):
     with a fabricated correlation id is worse than no rejection: it is a durable,
     queryable record pointing at a command that never existed, indistinguishable to a
     reader from a real one. The quarantine record already written on those paths is the
-    durable evidence instead.
-    """
+    durable evidence instead."""
 
     reason: EnumRejectionReason
     #: The refused command's correlation id, or ``None`` when the record was refused
@@ -1440,6 +1442,12 @@ class ModelRebuildCompleted(_StrictFrozenModel):
     # OMN-18124: why the job never ran its first phase. ``None`` means the job
     # started (or an older agent); this field never changes ``status``.
     not_started: EnumJobNotStarted | None = None
+    # OMN-27397: the revision the runtime was replaced with and left running when
+    # ``status`` is still ``failed``, and whether the post-roll proofs passed. A
+    # reader takes the revision as applied only with a non-empty value here; the
+    # status is never loosened by either field.
+    applied_revision: str = ""
+    proof: Literal["passed", "ledger_unproven", "failed"] | None = None
 
     @model_validator(mode="after")
     def validate_phase_results_are_settled(self) -> ModelRebuildCompleted:

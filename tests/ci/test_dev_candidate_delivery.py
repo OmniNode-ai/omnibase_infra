@@ -161,13 +161,13 @@ class TestDeliveryTrigger:
     def test_keeps_a_manual_dispatch(self, deliver: dict[Any, Any]) -> None:
         assert "workflow_dispatch" in deliver[True]
 
-    def test_collapses_a_burst_of_merges(self, deliver: dict[Any, Any]) -> None:
-        """A 75-minute image build per merge would queue indefinitely under
-        normal merge traffic, and every superseded run delivers code that is
-        already stale. Cancel-in-progress makes the delivered candidate dev
-        HEAD by construction."""
+    def test_queues_a_burst_of_merges_without_cancelling(
+        self, deliver: dict[Any, Any]
+    ) -> None:
+        """OMN-27468: a newer merge queues behind the running delivery (only
+        the newest pending run is kept) and never cancels it."""
         concurrency = deliver["concurrency"]
-        assert concurrency["cancel-in-progress"] is True, concurrency
+        assert concurrency["cancel-in-progress"] is False, concurrency
 
 
 class TestSingleSourceRevBundle:
@@ -237,6 +237,19 @@ class TestDispatch:
         about."""
         assert DISPATCH_EVENT_TYPE in deliver_text
         assert f"repos/{TARGET_REPO}/dispatches" in deliver_text
+
+    def test_does_not_claim_the_retired_receiver_rolls_the_cloud_dev(
+        self, deliver_text: str
+    ) -> None:
+        """The legacy push deploy the announcement used to wake is retired
+        (OMN-27468). The live cloud dev is synced by a GitOps controller from
+        committed image pins, so the receiver of this announcement opens the
+        pull request that moves them. The delivery summary must say that, not
+        that a deploy workflow rolls the plane, and the diagram must not describe
+        the retired roll-out as the receiver's job."""
+        assert "into its ephemeral checkout and rolls" not in deliver_text
+        assert " rolls " not in deliver_text.rsplit("Dev candidate delivered", 1)[1]
+        assert "merging it is the deploy" in deliver_text
 
     def test_payload_carries_both_refs_and_the_source_revision(
         self, deliver_text: str

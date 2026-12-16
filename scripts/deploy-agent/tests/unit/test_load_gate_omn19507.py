@@ -454,3 +454,44 @@ def test_load_gate_idle_converge_waits_while_the_gate_is_shut() -> None:
     assert agent._idle_converge_gate_open("agent/idle-converge") is True, (
         "no gate, no wait"
     )
+
+
+# --- OMN-27442: a refusal time does not clear is terminal, not a pause ------------
+
+
+class _RefusingFirstGate:
+    """Refuses the first command (its build came up unhealthy), opens for the next."""
+
+    def __init__(self) -> None:
+        self.refused: list[object] = []
+
+    def check(self, cmd: object | None = None) -> object:
+        if not self.refused and cmd is not None:
+            self.refused.append(cmd)
+            return SimpleNamespace(
+                verdict=EnumLoadGateVerdict.REFUSE,
+                describe=lambda: "refused: image_unhealthy",
+            )
+        return SimpleNamespace(
+            verdict=EnumLoadGateVerdict.OPEN, describe=lambda: "open"
+        )
+
+    def recheck_due(self) -> bool:
+        return True
+
+
+def test_load_gate_image_unhealthy_is_rejected_and_the_next_command_runs() -> None:
+    from deploy_agent.events import EnumRejectionReason
+
+    first, second = _command(), _command("gha/omnibase_infra/ci")
+    consumer = _consumer(_RefusingFirstGate())
+
+    assert _process(consumer, first) == (None, "image_unhealthy")
+    consumer.consumer.pause.assert_not_called()
+    assert consumer.load_gate_paused is None
+    consumer.consumer.commit.assert_called_once()
+    assert [n.reason for n in vars(consumer)["notices"]] == [
+        EnumRejectionReason.IMAGE_UNHEALTHY
+    ]
+
+    assert _process(consumer, second) == (second, None), "the queue behind it runs"

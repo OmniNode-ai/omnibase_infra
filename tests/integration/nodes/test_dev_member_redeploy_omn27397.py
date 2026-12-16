@@ -39,7 +39,8 @@ def test_every_declared_member_gets_the_compose_variables_the_action_owns() -> N
         envs: list[dict[str, str]] = []
 
         def run(argv, timeout, env=None, _envs=envs, _out=BUILT):
-            _envs.append(dict(env or {}))
+            if "up" in argv:
+                _envs.append(dict(env or {}))
             stdout = _out + "\n" if "inspect" in argv[:2] else ""
             return subprocess.CompletedProcess(argv, 0, stdout, "")
 
@@ -47,12 +48,52 @@ def test_every_declared_member_gets_the_compose_variables_the_action_owns() -> N
             SimpleNamespace(member=host, runtime_lane="dev"),
             members=members,
             agent_host=host,
+            agent_env={"KAFKA_BOOTSTRAP_SERVERS": "broker.example:19092"},
             build_image=lambda: BUILT,
             store_env=lambda row: {},
             compose_file=COMPOSE,
             run=run,
         )
         assert owned <= set(envs[0]), host
+
+
+def test_every_declared_delegation_member_gets_the_compose_variables_the_action_owns() -> (
+    None
+):
+    module = _module()
+    table = REPO_ROOT / "config" / "dev_member_hosts.yaml"
+    delegation = module.load_delegation_members(table)
+    assert delegation
+    compose = REPO_ROOT / "docker" / "docker-compose.dev-delegation-member.yml"
+    owned = set(
+        re.findall(
+            r"\$\{(DEV_DELEGATION_MEMBER_[A-Z_]+):\?", compose.read_text("utf-8")
+        )
+    )
+    assert owned
+    for host in delegation:
+        calls: list[tuple[list[str], dict[str, str]]] = []
+
+        def run(argv, timeout, env=None, _calls=calls, _out=BUILT):
+            _calls.append((list(argv), dict(env or {})))
+            stdout = _out + "\n" if "inspect" in argv[:2] else ""
+            return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+        module.redeploy_member(
+            SimpleNamespace(member=f"delegation:{host}", runtime_lane="dev"),
+            members={},
+            delegation_members=delegation,
+            agent_host=host,
+            agent_env={"KAFKA_BOOTSTRAP_SERVERS": "broker.example:19092"},
+            build_image=lambda: BUILT,
+            store_env=lambda row: {},
+            compose_file=COMPOSE,
+            delegation_compose_file=compose,
+            run=run,
+        )
+        argv, env = calls[0]
+        assert argv[argv.index("-p") + 1] == "dev-delegation-member", host
+        assert owned <= set(env), host
 
 
 def test_the_contract_routes_to_a_class_the_node_module_defines() -> None:

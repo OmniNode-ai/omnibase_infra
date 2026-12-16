@@ -109,6 +109,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from omnibase_infra.handlers.c16_credential_store import (
+    ProbeInputError,
+    add_store_arguments,
+    resolve_credential,
+    store_ref_from_args,
+)
+from omnibase_infra.handlers.c16_deploy_retry import (
+    RetryPolicy,
+    retry_reason,
+)
+from omnibase_infra.handlers.c16_terminal_scan import (
+    scan_terminal,
+)
+
 HEADER_NAME: Final[str] = "x-api-key"
 WORKFLOW_TYPE: Final[str] = "delegate-skill"
 
@@ -117,12 +131,12 @@ WORKFLOW_TYPE: Final[str] = "delegate-skill"
 # than about a bespoke probe-only path.
 HEALTHY_PAYLOAD: Final[dict[str, Any]] = {
     "prompt": (
-        "Reply with the single word: alive. This is an automated C16 "
-        "receipt-identity probe of the delegation chain."
+        "Reply with the single word: alive. Put it on its own line "
+        "after the heading ### ANSWER."
     ),
     "task_type": "test",
     "source": "external-client",
-    "max_tokens": 32,
+    "max_tokens": 256,
 }
 
 # The dying run differs from the healthy one in exactly one field.
@@ -145,14 +159,12 @@ FAILURE_CLASS_RE: Final[re.Pattern[str]] = re.compile(
 FAILURE_CODE_RE: Final[re.Pattern[str]] = re.compile(r"^ONEX_[A-Z0-9_]+$")
 
 RECORD_VERSION: Final[int] = 1
+SCAN_START_SECONDS: Final[float] = 30.0
+SCAN_FETCH_SECONDS: Final[float] = 1.0
 
 EXIT_OK: Final[int] = 0
 EXIT_FINDINGS: Final[int] = 1
 EXIT_INPUT: Final[int] = 2
-
-
-class ProbeInputError(RuntimeError):
-    """The probe could not run. Exit 2, never exit 1."""
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +196,7 @@ class Observations:
     healthy_terminal: TerminalObservation
     dying: RunObservation
     healthy_correlation_id: str = ""
+    healthy_attempts: tuple[Mapping[str, Any], ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +447,7 @@ def grade_typed_death(dying: RunObservation) -> ProbeResult:
 class Record:
     results: list[ProbeResult]
     healthy_correlation_id: str = ""
+    healthy_attempts: tuple[Mapping[str, Any], ...] = ()
 
     @property
     def failures(self) -> list[str]:
@@ -475,28 +489,16 @@ def grade(observations: Observations) -> Record:
     graded = tuple(r.probe for r in results)
     if graded != PROBES:  # pragma: no cover - a structural invariant
         raise AssertionError(f"graded {graded}, the criterion names {PROBES}")
-    return Record(results, healthy_correlation_id=observations.healthy_correlation_id)
+    return Record(
+        results,
+        healthy_correlation_id=observations.healthy_correlation_id,
+        healthy_attempts=observations.healthy_attempts,
+    )
 
 
 # ---------------------------------------------------------------------------
 # Live half
 # ---------------------------------------------------------------------------
-
-
-def resolve_env(env_name: str, environ: Mapping[str, str], what: str) -> str:
-    """Resolve a secret by NAME. Absent is exit 2, not a verdict."""
-    if not env_name:
-        raise ProbeInputError(
-            f"no environment variable NAME was given for the {what}; this probe "
-            "never takes a secret VALUE on its command line"
-        )
-    value = environ.get(env_name, "")
-    if not value:
-        raise ProbeInputError(
-            f"the {what} environment variable {env_name!r} is empty or unset. "
-            "This is a configuration failure and is reported as one"
-        )
-    return value
 
 
 def _maybe_json(raw: str) -> Any:
@@ -613,102 +615,23 @@ def _observe_run(
 async def _scan_terminal(
     topic: str, correlation_id: str, *, wait_seconds: float, max_records: int
 ) -> TerminalObservation:
-    """Read ``topic`` for ``correlation_id`` and return the terminal's payload.
-
-    The lessons are chain-canary's own (``_scan_topics_for_correlation``): the
-    topic is passed to the CONSTRUCTOR so aiokafka fetches its metadata; the
-    backward seek is clamped to each partition's own log start, because a seek
-    below it is silently repositioned to the high watermark, past the record
-    this scan exists to find; and there is no group id, so no coordinator.
-    """
-    import asyncio
-
-    from aiokafka import AIOKafkaConsumer
-
-    from omnibase_infra.event_bus.kafka_auth import (
-        build_aiokafka_auth_kwargs_from_env,
-    )
-    from omnibase_infra.topics.topic_namespace import apply_topic_namespace_all
-
+    """Read ``topic`` for ``correlation_id`` (the scan lives in c16_terminal_scan.py)."""
     bootstrap = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "")
     if not bootstrap:
         raise ProbeInputError(
             "KAFKA_BOOTSTRAP_SERVERS is unset; the workflow resolves it from the "
             "declared CI bus lane, exactly as chain-canary.yml does"
         )
-    consumer = AIOKafkaConsumer(
-        *apply_topic_namespace_all((topic,)),
-        bootstrap_servers=bootstrap,
-        enable_auto_commit=False,
-        auto_offset_reset="latest",
-        **build_aiokafka_auth_kwargs_from_env(),
+    payload, error = await scan_terminal(
+        topic,
+        correlation_id,
+        bootstrap=bootstrap,
+        start_window_seconds=SCAN_START_SECONDS,
+        fetch_window_seconds=SCAN_FETCH_SECONDS,
+        wait_seconds=wait_seconds,
+        max_records=max_records,
     )
-    needle = correlation_id.encode()
-    try:
-        await asyncio.wait_for(consumer.start(), timeout=30)
-    except Exception as exc:  # noqa: BLE001 - reported, never a verdict
-        return TerminalObservation(error=f"consumer start failed: {type(exc).__name__}")
-    try:
-        partitions = list(consumer.assignment())
-        if not partitions:
-            return TerminalObservation(
-                error=f"topic {topic!r} resolved no partitions for this client"
-            )
-        ends = await consumer.end_offsets(partitions)
-        begins = await consumer.beginning_offsets(partitions)
-        per_partition = max(1, max_records // len(partitions))
-        for partition in partitions:
-            consumer.seek(
-                partition, max(begins[partition], ends[partition] - per_partition)
-            )
-        # Keep reading until the window ends or this run's terminal is found.
-        # Catching up to the starting end offsets is not a stop condition: a
-        # terminal published after the scan began, inside the window, is still
-        # returned. Absence is claimed only when the window ended with every
-        # partition read to its captured end; a window that ended short of the
-        # end is unobserved. The first scheduled run on dev (35787593146) graded
-        # R-DELEG-12 FAIL at a broker-host load near 300 for a terminal that sat at
-        # partition 0 offset 809 the whole time. Reported as an error, which
-        # grades SKIP -- still red, and named for what actually happened.
-        scanned = 0
-        deadline = time.monotonic() + wait_seconds
-        while time.monotonic() < deadline:
-            batches = await consumer.getmany(timeout_ms=1_000, max_records=500)
-            for records in batches.values():
-                for record in records:
-                    scanned += 1
-                    if not record.value or needle not in record.value:
-                        continue
-                    envelope = _maybe_json(record.value.decode("utf-8", "replace"))
-                    payload = (
-                        envelope.get("payload") if isinstance(envelope, dict) else None
-                    )
-                    if (
-                        isinstance(payload, dict)
-                        and payload.get("correlation_id") == correlation_id
-                    ):
-                        return TerminalObservation(payload)
-        caught_up = True
-        for partition in partitions:
-            if await consumer.position(partition) < ends[partition]:
-                caught_up = False
-                break
-        if caught_up:
-            return TerminalObservation()
-        return TerminalObservation(
-            error=(
-                f"the scan did not reach the end of {topic!r} inside "
-                f"{wait_seconds:.0f}s ({scanned} records read), so an absent "
-                "terminal is not established"
-            )
-        )
-    except Exception as exc:  # noqa: BLE001 - reported, never a verdict
-        return TerminalObservation(error=f"topic scan failed: {type(exc).__name__}")
-    finally:
-        try:
-            await consumer.stop()
-        except (Exception, asyncio.CancelledError):  # noqa: BLE001 - teardown noise
-            pass
+    return TerminalObservation(payload, error)
 
 
 def _read_terminal(
@@ -723,6 +646,18 @@ def _read_terminal(
     )
 
 
+def _attempt(
+    submitted: _Submitted, run: RunObservation, retry_reason_text: str
+) -> dict[str, Any]:
+    return {
+        "correlation_id": submitted.correlation_id,
+        "workflow_id": submitted.workflow_id,
+        "status": _status_of(run.status) or _status_of(run.receipt),
+        "error": run.error,
+        "retry_reason": retry_reason_text,
+    }
+
+
 def observe_live(
     *,
     base_url: str,
@@ -732,8 +667,10 @@ def observe_live(
     runner_identity: str,
     timeout: float = 20.0,
     poll_seconds: float = 3.0,
+    retry: RetryPolicy | None = None,
 ) -> Observations:
     base_url = base_url.rstrip("/")
+    submitted_at = retry.now() if retry is not None else None
     healthy = _submit(base_url, HEALTHY_PAYLOAD, api_key=api_key, timeout=timeout)
     dying = _submit(base_url, DYING_PAYLOAD, api_key=api_key, timeout=timeout)
     deadline = time.monotonic() + budget_seconds
@@ -745,6 +682,23 @@ def observe_live(
         "poll_seconds": poll_seconds,
     }
     healthy_run = _observe_run(base_url, healthy, **kwargs)
+    attempts = [_attempt(healthy, healthy_run, "")]
+    stuck = healthy.workflow_id and not healthy_run.receipt
+    if (
+        retry is not None
+        and stuck
+        and _status_of(healthy_run.status) not in TERMINAL_STATUSES
+    ):
+        # OMN-19181: a redeploy under the run is not a platform verdict. One retry.
+        reason = retry_reason(retry, submitted_at)
+        if reason:
+            attempts[0]["retry_reason"] = reason
+            healthy = _submit(
+                base_url, HEALTHY_PAYLOAD, api_key=api_key, timeout=timeout
+            )
+            kwargs["deadline"] = time.monotonic() + budget_seconds
+            healthy_run = _observe_run(base_url, healthy, **kwargs)
+            attempts.append(_attempt(healthy, healthy_run, ""))
     dying_run = _observe_run(base_url, dying, **kwargs)
     # OMN-26566: the gateway scopes the submitted number by tenant (uuid5) before the
     # runtime sees it, so the bus terminal carries the id the gateway's own receipt
@@ -757,7 +711,11 @@ def observe_live(
         else TerminalObservation(error="not read: the healthy run did not complete")
     )
     return Observations(
-        healthy_run, terminal, dying_run, healthy_correlation_id=healthy.correlation_id
+        healthy_run,
+        terminal,
+        dying_run,
+        healthy_correlation_id=healthy.correlation_id,
+        healthy_attempts=tuple(attempts),
     )
 
 
@@ -823,6 +781,7 @@ def record_dict(record: Record, *, base_url: str, as_of: str) -> dict[str, Any]:
         "base_url": base_url,
         "dying_task_type": DYING_TASK_TYPE,
         "healthy_correlation_id": record.healthy_correlation_id,
+        "healthy_attempts": [dict(a) for a in record.healthy_attempts],
         "verdict": record.verdict,
         "detail": record.detail,
         "probes": [r.to_dict() for r in record.results],
@@ -853,6 +812,7 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="NAME of the environment variable holding the API key. Never a value.",
     )
+    add_store_arguments(parser)
     parser.add_argument(
         "--terminal-topic",
         default="",
@@ -872,6 +832,15 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="Grade recorded observations from this JSON file instead of making requests.",
     )
+    parser.add_argument(
+        "--deploy-agent-url",
+        default="",
+        help="The resolved lane's deploy agent; with --deploy-wait-seconds, enables the one retry.",
+    )
+    parser.add_argument(
+        "--deploy-lane", default="", help="The lane's runtime lane name."
+    )
+    parser.add_argument("--deploy-wait-seconds", type=float, default=0.0)
     parser.add_argument("--record", default="", help="Write the JSON record here.")
     parser.add_argument("--summary", default="", help="Append a markdown summary here.")
     args = parser.parse_args(argv)
@@ -889,7 +858,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise ProbeInputError(
                     "--runner-identity is required and must be non-empty"
                 )
-            api_key = resolve_env(args.credential_env, os.environ, "API key")
+            api_key = resolve_credential(
+                args.credential_env,
+                os.environ,
+                store_ref_from_args(args),
+                what="API key",
+            )
             if not args.terminal_topic.strip():
                 raise ProbeInputError("--terminal-topic is required for a live run")
             print(f"base url:        {base_url}")
@@ -902,6 +876,15 @@ def main(argv: list[str] | None = None) -> int:
                 terminal_topic=args.terminal_topic,
                 budget_seconds=args.budget_seconds,
                 runner_identity=args.runner_identity,
+                retry=(
+                    RetryPolicy(
+                        args.deploy_agent_url,
+                        args.deploy_lane,
+                        args.deploy_wait_seconds,
+                    )
+                    if args.deploy_agent_url and args.deploy_wait_seconds > 0
+                    else None
+                ),
             )
         record = grade(observations)
     except (ProbeInputError, OSError, ValueError) as exc:

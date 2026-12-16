@@ -91,6 +91,19 @@ class HandlerDevRecreateWindow:
     def handle(self, request: ModelDevRecreateRequest) -> ModelDevRecreateDecision:
         policy = request.policy
         now = request.now
+        if (
+            request.target_image_revision
+            and request.target_image_revision in request.unhealthy_image_revisions
+        ):
+            # OMN-27442: the runtime was recreated onto this build and came up unhealthy;
+            # recreating onto it again repeats the outage. No requester, pinned or released,
+            # passes; a new build (another revision) does.
+            return ModelDevRecreateDecision(
+                verdict=EnumDevRecreateVerdict.HOLD,
+                reason=EnumDevRecreateReason.IMAGE_UNHEALTHY,
+                next_recreate_at=window_start(policy, now)
+                + timedelta(seconds=policy.window_seconds),
+            )
         if request.requested_by.startswith(policy.pinned_fix_requester_prefixes):
             return ModelDevRecreateDecision(
                 verdict=EnumDevRecreateVerdict.RECREATE,
@@ -165,13 +178,17 @@ class DevRecreateWindowGate:
         self.window_release: Callable[[datetime], datetime | None] | None = None
         self._last_announced_for: datetime | None = announced_for
         self.last_decision: ModelDevRecreateDecision | None = None
+        #: OMN-27442: image revisions the runtime already came up unhealthy on.
+        self.unhealthy_image_revisions: tuple[str, ...] = ()
 
     @property
     def announced_for(self) -> datetime | None:
         """The next recreate time last announced, for a caller that persists it."""
         return self._last_announced_for
 
-    def permit(self, requested_by: str, now: datetime) -> bool:
+    def permit(
+        self, requested_by: str, now: datetime, target_image_revision: str = ""
+    ) -> bool:
         """Whether ``requested_by`` may recreate the dev runtime at ``now``.
 
         True means the recreate was announced and is recorded as started; the caller
@@ -189,6 +206,8 @@ class DevRecreateWindowGate:
                     if self.window_release is None
                     else self.window_release(window_start(self._policy, now))
                 ),
+                target_image_revision=target_image_revision,
+                unhealthy_image_revisions=self.unhealthy_image_revisions,
             )
         )
         self.last_decision = decision
@@ -208,7 +227,12 @@ class DevRecreateWindowGate:
             self.last_recreate_at = now
         return immediate
 
-    def allow(self, requested_by: str, observed_last: datetime | None = None) -> bool:
+    def allow(
+        self,
+        requested_by: str,
+        observed_last: datetime | None = None,
+        target_image_revision: str = "",
+    ) -> bool:
         """The agent's idle paths: permit now, a refused announcement reads as hold.
 
         ``observed_last`` is the newest recreate the job records show, so a recreate this
@@ -219,7 +243,7 @@ class DevRecreateWindowGate:
         ):
             self.last_recreate_at = observed_last
         try:
-            return self.permit(requested_by, self._clock())
+            return self.permit(requested_by, self._clock(), target_image_revision)
         except RecreateNotAnnouncedError:
             return False
 
