@@ -91,6 +91,8 @@ settings:
   # OMN-27641: the merge build's two companion image builds (infra-migrate, onex-api).
   migrate_build_timeout_seconds: 600
   api_build_timeout_seconds: 1200
+  # OMN-27641: the dev store read of the registry push secret.
+  secret_read_timeout_seconds: 30
 error_handling:
   retry_policy:
     max_retries: 0

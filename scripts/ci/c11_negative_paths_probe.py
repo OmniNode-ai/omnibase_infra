@@ -74,6 +74,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from omnibase_infra.handlers.c16_credential_store import (
+    ProbeInputError,
+    add_store_arguments,
+    resolve_credential,
+    store_ref_from_args,
+)
+
 # The one header form this producer sends. See the module docstring.
 HEADER_NAME: Final[str] = "x-api-key"
 
@@ -91,10 +98,6 @@ RECORD_VERSION: Final[int] = 1
 EXIT_OK: Final[int] = 0
 EXIT_FINDINGS: Final[int] = 1
 EXIT_INPUT: Final[int] = 2
-
-
-class ProbeInputError(RuntimeError):
-    """The probe could not run. Exit 2, never exit 1."""
 
 
 @dataclass(frozen=True)
@@ -428,23 +431,6 @@ def grade(observations: Mapping[str, Observation]) -> Record:
 # ---------------------------------------------------------------------------
 
 
-def resolve_credential(env_name: str, environ: Mapping[str, str]) -> str:
-    """Resolve the valid credential by NAME. Absent is exit 2, not a verdict."""
-    if not env_name:
-        raise ProbeInputError(
-            "no credential environment variable NAME was given; this probe "
-            "never takes a credential VALUE on its command line"
-        )
-    value = environ.get(env_name, "")
-    if not value:
-        raise ProbeInputError(
-            f"the credential environment variable {env_name!r} is empty or "
-            "unset, so the wrong_tenant and malformed arms cannot be driven. "
-            "This is a configuration failure and is reported as one"
-        )
-    return value
-
-
 def _request(
     *,
     base_url: str,
@@ -582,6 +568,7 @@ def main(argv: list[str] | None = None) -> int:
             "Never a value: argv is world-readable."
         ),
     )
+    add_store_arguments(parser)
     parser.add_argument(
         "--other-tenant-slug",
         default="",
@@ -614,7 +601,9 @@ def main(argv: list[str] | None = None) -> int:
             if not args.other_tenant_slug:
                 raise ProbeInputError("--other-tenant-slug is required")
             base_url = args.base_url
-            valid_key = resolve_credential(args.credential_env, os.environ)
+            valid_key = resolve_credential(
+                args.credential_env, os.environ, store_ref_from_args(args)
+            )
             print(f"base url:        {base_url}")
             print(
                 f"credential var:  {args.credential_env}  (a NAME; the value is never printed)"

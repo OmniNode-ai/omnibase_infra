@@ -226,6 +226,72 @@ def adoption_revert_alarm_row(
     return " | ".join(cells)
 
 
+def merge_build_push_row(
+    settings: Mapping[str, JsonValue],
+    *,
+    moment: datetime,
+    job: str,
+    sha: str,
+    result: str,
+    tag: str = "",
+    digests: Mapping[str, str] | None = None,
+    step: str = "",
+    error: str = "",
+    reason: str = "",
+) -> str:
+    """The STATUS row of one merge build's push (OMN-27641); ``result`` is pushed, failed or skipped.
+
+    A failed push names its ``step`` and the first ``merge_build_error_chars`` characters of
+    its error; a skipped one its ``reason``; a pushed one its tag and digests.
+    """
+    width = settings["merge_build_error_chars"]
+    limit = width if isinstance(width, int) else 0
+    cells = [
+        f"{_stamp(moment)} | STATUS",
+        f"lane={_text(settings, 'row_lane')}",
+        f"src={_text(settings, 'merge_build_push_src')}",
+        f"actor={_text(settings, 'merge_build_push_actor')}",
+        "model=none",
+        f"result={result}",
+        f"job={job}",
+        f"sha={sha}",
+    ]
+    if tag:
+        cells.append(f"tag={_token(tag)}")
+    if digests:
+        cells.append("digests=" + ",".join(f"{k}:{v}" for k, v in digests.items()))
+    if step:
+        cells.append(f"step={step}")
+    if reason:
+        cells.append(f"reason={_token(reason)}")
+    if error:
+        cells.append(f"error={_token(error)[:limit]}")
+    return " | ".join(cells)
+
+
+def _no_tag_pushed(
+    settings: Mapping[str, JsonValue], request: ModelDeployJobReadingRequest
+) -> bool | None:
+    """Whether a successful runtime merge build pushed no tag: ``None`` while its push still runs.
+
+    OMN-27641. The job exit alone never reads WORKING for a merge build: it needs a
+    ``result=pushed`` row and a registry manifest HEAD that finds the tag. A push still
+    running inside its budget, and a pushed row not yet checked against the registry,
+    read as ``None`` (no row yet); every other state is no tag pushed.
+    """
+    if not request.merge_build or request.job_outcome != "success":
+        return False
+    if request.push_result == "pushed":
+        if request.tag_in_registry is None:
+            return None
+        return not request.tag_in_registry
+    if request.push_result == "pending":
+        budget = settings["merge_build_push_budget_seconds"]
+        if isinstance(budget, int) and request.push_age_seconds < budget:
+            return None
+    return True
+
+
 class HandlerDeployJobReading:
     """Build a terminal deploy job's reading row and append it to the ledger."""
 
@@ -250,6 +316,9 @@ class HandlerDeployJobReading:
         if request.job_outcome not in ("success", "failed"):
             return None
         failed = request.job_outcome == "failed"
+        no_tag = _no_tag_pushed(self._settings, request)
+        if no_tag is None:
+            return None
         step = _failing_step(self._settings, request) if failed else ""
         completed = request.completed_at or request.published_at
         cells = [
@@ -259,9 +328,13 @@ class HandlerDeployJobReading:
             "model=none",
             f"piece={_text(self._settings, 'piece')}",
             f"name={_text(self._settings, 'piece_name')}",
-            f"verdict={'NOT_WORKING' if failed else 'WORKING'}",
+            f"verdict={'NOT_WORKING' if failed or no_tag else 'WORKING'}",
             "outcome=read",
-            f"reason=job-failed:{step}" if failed else "reason=job-success",
+            f"reason=job-failed:{step}"
+            if failed
+            else "reason=no-tag-pushed"
+            if no_tag
+            else "reason=job-success",
             f"deploy_lane={_token(request.runtime_lane)}",
             f"job={request.correlation_id}",
             f"kind={_token(request.scope)}",
@@ -286,6 +359,19 @@ class HandlerDeployJobReading:
         if request.runtime_lane in _names(self._settings, "excluded_lanes"):
             return None
         if request.job_outcome != "failed":
+            if _no_tag_pushed(self._settings, request) is True:
+                cells = _alarm_head(
+                    self._settings, "merge-build-no-tag-pushed", request.published_at
+                )
+                cells += [
+                    f"deploy_lane={_token(request.runtime_lane)}",
+                    f"job={request.correlation_id}",
+                    f"kind={_token(request.scope)}",
+                    f"push_result={_token(request.push_result or 'none')}",
+                    f"owner={_text(self._settings, 'alarm_owner')}",
+                    f"owner_line={_text(self._settings, 'alarm_merge_build_owner_line')}",
+                ]
+                return " | ".join(cells)
             return None
         cells = _alarm_head(self._settings, "deploy-job-failed", request.published_at)
         cells += [
