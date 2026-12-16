@@ -696,7 +696,9 @@ def _live_args(tmp_path: Path, *extra: str) -> list[str]:
 def test_an_unset_credential_is_read_from_the_dev_store_by_key_and_never_printed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from omnibase_infra.handlers import c16_credential_store as store
+    from omnibase_infra.nodes.node_setup_local_provision_effect import (
+        runtime_c16_credential_store as store,
+    )
 
     monkeypatch.delenv("OMN27508_TEST_UNSET", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -733,7 +735,9 @@ def test_an_unset_credential_is_read_from_the_dev_store_by_key_and_never_printed
 def test_an_unreadable_store_key_exits_2_naming_env_var_key_and_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from omnibase_infra.handlers import c16_credential_store as store
+    from omnibase_infra.nodes.node_setup_local_provision_effect import (
+        runtime_c16_credential_store as store,
+    )
 
     monkeypatch.delenv("OMN27508_TEST_UNSET", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))

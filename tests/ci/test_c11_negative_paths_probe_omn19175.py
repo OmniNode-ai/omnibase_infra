@@ -325,8 +325,12 @@ def test_recorded_runtime_ingress_answers_grade_as_the_declared_refusals(
 def test_an_unset_credential_is_read_from_the_dev_store_when_a_key_is_given(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnibase_infra.handlers import c16_credential_store as store
-    from omnibase_infra.handlers.c16_credential_store import CredentialStoreRef
+    from omnibase_infra.nodes.node_setup_local_provision_effect import (
+        runtime_c16_credential_store as store,
+    )
+    from omnibase_infra.nodes.node_setup_local_provision_effect.runtime_c16_credential_store import (
+        CredentialStoreRef,
+    )
 
     monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / ".omnibase").mkdir()

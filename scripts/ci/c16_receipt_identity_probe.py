@@ -109,18 +109,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
-from omnibase_infra.handlers.c16_credential_store import (
-    ProbeInputError,
-    add_store_arguments,
-    resolve_credential,
-    store_ref_from_args,
-)
 from omnibase_infra.handlers.c16_deploy_retry import (
     RetryPolicy,
     retry_reason,
 )
 from omnibase_infra.handlers.c16_terminal_scan import (
     scan_terminal,
+)
+from omnibase_infra.nodes.node_setup_local_provision_effect.runtime_c16_credential_store import (
+    ProbeInputError,
+    add_store_arguments,
+    resolve_credential,
+    store_ref_from_args,
 )
 
 HEADER_NAME: Final[str] = "x-api-key"
