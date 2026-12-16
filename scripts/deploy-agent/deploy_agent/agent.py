@@ -2673,7 +2673,7 @@ class DeployAgent:
         return resolved
 
     def _lab_overlay_applier(self) -> LabOverlayApplier:
-        self._overlay.ensure()
+        self._overlay.provision()
         return LabOverlayApplier(
             state_dir=STATE_DIR,
             repo_dir=Path(REPO_DIR),

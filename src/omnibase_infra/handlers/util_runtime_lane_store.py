@@ -416,6 +416,19 @@ class OverlaySource:
             check=True,
         )
 
+    def provision(self) -> None:
+        """:meth:`ensure`, with a failure logged instead of raised.
+
+        The applier's own ``overlay_source_resolved`` check then records the missing
+        source in the job's record, as it did before the clone was provisioned here.
+        """
+        try:
+            self.ensure()
+        except (OSError, subprocess.SubprocessError):
+            logging.getLogger(__name__).exception(
+                "provisioning the lab overlay source %s failed", self.directory
+            )
+
 
 def overlay_source(
     execution: ModuleType, environ: Mapping[str, str], repo_dir: str | Path
