@@ -33,3 +33,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_runner_image_postgresql16_tools_omn27697.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27697-ac3-deploy-lock
+    description: >-
+      The landing branch carries runner image version 17, the version that bakes the PostgreSQL 16 tools; the check reads the lock file from the repository's landing branch and fails while it still reads 16.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: command_exits_0
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/runners/runner-image.lock.json?ref=dev" --jq .content | base64 -d | grep -q '"image_version":[[:space:]]*17'
+        cwd: ${OMNI_HOME}/omnibase_infra
