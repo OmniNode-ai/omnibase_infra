@@ -1,5 +1,6 @@
 schema_version: "1.0.0"
 ticket_id: OMN-17427
+delivers: [AC17427700001]
 title: C28 counts the injected malformed marker on the seam's contract-declared DLQ
 summary: The C28 consumer-flow probe (node_board_probe_effect consumer_flow handler and scripts/ci/c28_consumer_flow_probe.py) counted the injected marker on the generic onex.dlq.omnibase-infra.events.v1, while omnibase_infra#4720 routes a consume-callback failure to the subscriber contract's declared DLQ; both collectors now count it on onex.dlq.omnimarket.consumer-flow-stall-alert-malformed.v1.
 is_seam_ticket: false
@@ -793,6 +794,11 @@ requirements:
         statement: 'The shipped forwarder contract declares ledger_command and ledger_receipt topic sets and marks only ledger_command as tenant-published, and the loader resolves a selected ledger_command set to tenant_topics while any other selected set leaves tenant_topics empty -- falsifier: uv run pytest tests/unit/runtime/test_gateway_forwarder_ledger_topic_set_omn17427.py -q fails at the merge base, where no ledger topic set exists'
       - id: AC17427690002
         statement: 'A deployment overlay that selects ledger_command makes a real NodeLaneMirror write the command under the tenant physical topic and the receipts under their canonical topics -- falsifier: uv run pytest tests/integration/gateway/test_forwarder_ledger_topic_set_omn17427.py -q fails at the merge base'
+  - id: req-omn17427-adequacy-receipt-measurement-isolation
+    statement: The adequacy receipt measures branch arcs in memory, so parallel test workers sharing a working directory never erase each other's coverage data.
+    acceptance:
+      - id: AC17427700001
+        statement: 'Neither coverage measurement in scripts/ci/adequacy_receipt.py writes a data file, and an existing .coverage in the working directory is left untouched -- falsifier: uv run --frozen pytest tests/ci/test_adequacy_receipt_measurement_isolation_omn17427.py -q fails at the merge base, where both measurements use the default data file'
 evidence_requirements:
   - kind: tests
     description: The check_dev_broker function is extracted from the deployed reporter and driven through its inspect and clock seams with the measured 2026-10-23 incident line; nothing reaches Docker or the host.
@@ -1019,6 +1025,9 @@ evidence_requirements:
   - kind: tests
     description: The shipped forwarder contract's ledger topic sets resolve through the loader into tenant topics, and a real lane mirror writes the command under the tenant physical topic and the receipts under their canonical topics.
     command: uv run pytest tests/unit/runtime/test_gateway_forwarder_ledger_topic_set_omn17427.py tests/integration/gateway/test_forwarder_ledger_topic_set_omn17427.py -q -n 0 --no-cov
+  - kind: tests
+    description: Both adequacy-receipt coverage measurements run in a temporary directory; no data file appears and a pre-existing .coverage is neither read nor erased.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_adequacy_receipt_measurement_isolation_omn17427.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
@@ -3571,3 +3580,11 @@ dod_evidence:
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/runtime/test_gateway_forwarder_ledger_topic_set_omn17427.py tests/integration/gateway/test_forwarder_ledger_topic_set_omn17427.py -q -n 0 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC17427690001, AC17427690002]
+  - id: dod-omn17427-adequacy-receipt-isolation
+    description: Runs the adequacy receipt's two coverage measurements in a temporary directory and asserts no data file is written and an existing .coverage is untouched; the tests fail at the merge base, where both measurements use the shared default data file. No service or credential is used.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_adequacy_receipt_measurement_isolation_omn17427.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC17427700001]
