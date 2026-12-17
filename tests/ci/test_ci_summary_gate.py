@@ -2701,7 +2701,7 @@ class TestDelegationHealthCheckLeavesRequiredListsOmn25514:
         assert code == EXIT_SUCCESS, report
         assert DELEGATION_HEALTH_CONTEXT not in report
 
-    def test_a_pull_request_head_with_a_red_row_reads_green_and_excluded(
+    def test_a_pull_request_head_with_a_red_row_fails_once_the_exclusion_expired(
         self, tmp_path: Path
     ) -> None:
         rows = [
@@ -2713,24 +2713,8 @@ class TestDelegationHealthCheckLeavesRequiredListsOmn25514:
             ),
         ]
         code, report = _run_gate_cli(tmp_path, "pull_request", rows)
-        assert code == EXIT_SUCCESS, report
-        assert "external sweep exclusions applied:" in report
+        assert code == EXIT_FAILURE, report
         assert DELEGATION_HEALTH_CONTEXT in report
-
-    def test_a_merge_group_head_with_a_red_row_reads_green_and_excluded(
-        self, tmp_path: Path
-    ) -> None:
-        rows = [
-            *self._required_rows(),
-            _row(
-                DELEGATION_HEALTH_CONTEXT,
-                "failure",
-                completed_at="2026-11-18T11:00:00Z",
-            ),
-        ]
-        code, report = _run_gate_cli(tmp_path, "merge_group", rows)
-        assert code == EXIT_SUCCESS, report
-        assert "external sweep exclusions applied:" in report
 
     def test_control_another_red_external_row_still_fails(self, tmp_path: Path) -> None:
         """Positive control: the exclusion admits exactly its own name."""
@@ -2764,7 +2748,6 @@ class TestExternalSweepExclusions:
             "Hostile Review Thread Gate",
             "Hostile Review Judge",
             "Enforce clean + promoted build source",
-            DELEGATION_HEALTH_CONTEXT,
         }
 
     def test_every_entry_carries_a_reason_an_owner_and_both_dates(self) -> None:
@@ -2776,28 +2759,17 @@ class TestExternalSweepExclusions:
                 assert entry.ticket == "OMN-22478", name
                 assert (entry.added, entry.expires) == ("2026-11-05", "2027-02-03")
                 continue
-            if name == DELEGATION_HEALTH_CONTEXT:
-                assert entry.reason.strip(), name
-                assert (entry.ticket, entry.added, entry.expires) == (
-                    "OMN-25514",
-                    "2026-11-17",
-                    "2026-12-17",
-                )
-                continue
             assert entry.reason.strip(), name
             assert entry.ticket.startswith("OMN-"), name
             assert entry.added == added_late.get(name, "2026-09-21"), name
             assert entry.expires == "2026-12-20", name
 
-    def test_the_delegation_health_check_is_excluded_not_registered(self) -> None:
-        """OMN-25514: the context left every required list for a dated exclusion.
-
-        It read lab and stability verdicts, so a broken lab froze dev merges.
-        Layer 4 no longer asserts it; layer 5 admits the row a head that ran
-        the old pull_request caller still carries, until the entry expires.
-        """
+    def test_the_delegation_health_check_is_neither_registered_nor_excluded(
+        self,
+    ) -> None:
+        """OMN-25514: the dated exclusion expired 2026-12-17 and was deleted."""
         assert DELEGATION_HEALTH_CONTEXT not in EXPECTED_EXTERNAL_CONTEXTS
-        assert DELEGATION_HEALTH_CONTEXT in EXTERNAL_SWEEP_EXCLUSIONS
+        assert DELEGATION_HEALTH_CONTEXT not in EXTERNAL_SWEEP_EXCLUSIONS
 
     def test_no_entry_overlaps_the_registered_tuple(self) -> None:
         """A name in both would be judged by layer 4 and never reach layer 5."""
