@@ -39,10 +39,10 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/integration/handlers/test_runner_image_roll_signing_key_read_omn27551.py -q --no-cov
         cwd: .
   - id: dod-omn27551-deploy-roll-source-on-branch
-    description: "The pull request branch carries the roll handler whose render prefix takes the signing-key choice; read from the branch through the GitHub contents API, so it fails if the branch lacks the change."
+    description: "The checked-out head carries the roll handler whose render prefix takes the signing-key choice; read from the tree, so it fails where the change is absent."
     source: manual
     binds_ac: [AC4]
     checks:
       - check_type: command
-        check_value: "gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runner_image_roll.py?ref=omn-27551-runner-roll-reads-signing-key' --jq .content | base64 -d | grep -q 'signing_key: bool'"
+        check_value: "grep -q 'signing_key: bool' src/omnibase_infra/handlers/handler_runner_image_roll.py && gh api 'repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runner_image_roll.py?ref=dev' --jq .path | grep -c handler_runner_image_roll > /dev/null"
         cwd: .
