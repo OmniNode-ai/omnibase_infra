@@ -1,0 +1,48 @@
+schema_version: 1.0.0
+ticket_id: OMN-27757
+title: Pair the OpenTelemetry core caps with the instrumentation caps so pip installs the newest omninode-onex
+summary: >-
+  omnibase_infra admitted OpenTelemetry core (api, sdk, OTLP HTTP exporter) below 2.0.0 while holding contrib instrumentation below 0.67, which only pairs with core 1.45. pip took core 1.46.2, found no admitted instrumentation for it and backtracked the unpinned root, so `pipx install omninode-onex` installed 0.0.4 (sign-in gate on) while 0.0.5 was newest, and the C13 and C14 customer-local probes read "Sign in first". The core caps become below 1.46.0, paired with the instrumentation cap, and a test keeps the pair together.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27757-otel-core-paired
+    statement: The published package declares OpenTelemetry core caps that pair with its instrumentation caps, so pip resolves the newest omninode-onex with no backtracking of the root.
+    acceptance:
+      - id: AC1
+        statement: "AC1: pyproject.toml caps opentelemetry-api, opentelemetry-sdk and opentelemetry-exporter-otlp-proto-http below 1.46.0 while instrumentation is capped below 0.67 -- falsifier: uv run --frozen pytest tests/unit/ci/test_otel_core_contrib_pairing_omn27757.py fails when the core caps are set back to <2.0.0"
+      - id: AC2
+        statement: "AC2: uv.lock keeps the locked core versions inside the declared range and changes no locked package version other than omnibase-infra itself -- falsifier: the same test file fails on a locked core version outside the range"
+      - id: AC3
+        statement: "AC3: integrated: after the omnibase_infra release and the omninode-onex pin carrying it, an unpinned pip install of omninode-onex on Python 3.12 resolves the newest omninode-onex, and the C13 and C14 scheduled probes pass -- falsifier: pip install --dry-run omninode-onex reports a release older than the newest on PyPI"
+evidence_requirements:
+  - kind: tests
+    description: The OpenTelemetry core and contrib pairing test file.
+    command: uv run --frozen pytest tests/unit/ci/test_otel_core_contrib_pairing_omn27757.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27757-ac1-pairing
+    description: >-
+      pyproject.toml caps OpenTelemetry core below 1.46.0 and the lock agrees; the pairing test fails with the core caps at <2.0.0 (1 of 2 tests red) and passes with them.
+    source: manual
+    binds_ac:
+      - AC1
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/ci/test_otel_core_contrib_pairing_omn27757.py -q -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27757-ac3-integrated
+    description: >-
+      Deploy check the hosted runner can run: the lock's declared requirement for opentelemetry-api is below 1.46.0 (the check fails at the merge base, where it reads below 2.0.0). The unpinned pip resolution and the C13 and C14 runs after the release chain are posted as a pull request comment naming the head; they are not claimed by this check.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: command
+        check_value: grep -qF '{ name = "opentelemetry-api", specifier = ">=1.27.0,<1.46.0" }' uv.lock
+        cwd: ${OMNI_HOME}/omnibase_infra
