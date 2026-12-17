@@ -4038,6 +4038,24 @@ jobs:
           --contracts-root .proof-dependencies/omnimarket/src/omnimarket/nodes
           --check --prove
 
+      # OMN-25640: a `schedule` event (the daily dev proof, OMN-26826) has no
+      # pull_request base, merge_group base or push `before`, so the step below
+      # got an empty base and raised, and CI Summary failed on dev. The base here
+      # is the newest first-parent commit older than 24 hours: the daily run lints
+      # the SQL that landed since the previous daily run.
+      - name: Resolve the scheduled changed-SQL base (OMN-25640)
+        id: scheduled-sql-base
+        if: github.event_name == 'schedule'
+        run: |
+          set -euo pipefail
+          cutoff=$(( $(date +%s) - 24 * 3600 ))
+          base="$(git rev-list --first-parent -n 1 --min-age="${cutoff}" HEAD)"
+          if [ -z "${base}" ]; then
+            echo "::error::no commit older than 24 hours on the first-parent history of HEAD; the scheduled changed-SQL base needs a full-history checkout"
+            exit 1
+          fi
+          echo "revision=${base}" >> "${GITHUB_OUTPUT}"
+
       - name: Enforce schema qualification in changed SQL (trusted)
         if: >-
           github.event_name != 'pull_request' ||
@@ -4053,7 +4071,7 @@ jobs:
           # push verdict reproduces the proven PR verdict. An empty or
           # unreachable base fails loudly inside the script with remediation.
           APPLICATION_SQL_BASE_REVISION: >-
-            ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+            ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || steps.scheduled-sql-base.outputs.revision }}
         # OMN-17427: pull_request.base.sha does not advance when dev moves;
         # the merge ref's first parent is the base tip used for that merge.
         run: >-
