@@ -422,12 +422,17 @@ class HandlerRunnerImageRoll:
         """
         await self._push(request, self._sync_files(request), _RUNNERS_RELATIVE)
 
-    def _compose_env(self, request: ModelRunnerImageRollRequest) -> str:
+    def _compose_env(
+        self, request: ModelRunnerImageRollRequest, *, signing_key: bool = True
+    ) -> str:
         """OMN-24239: the store read and table export the pool's compose commands start with; empty for a pool whose
-        Compose file does not mount the lab host table. No host file carries either."""
+        Compose file does not mount the lab host table. No host file carries either.
+
+        OMN-27551: the read-only drift render passes ``signing_key=False`` so the key name stays out of its script (a
+        test pins that); every other render reads the key from the settings store first."""
         table = ModelRunnerLabHostTablePolicy()
         compose = request.repo_root / "docker" / self._layout(request)[0]
-        return table.pool_env_prefix(compose.read_text(), signing_key=False)
+        return table.pool_env_prefix(compose.read_text(), signing_key=signing_key)
 
     def _compose(self, request: ModelRunnerImageRollRequest) -> str:
         compose_file, _ = self._layout(request)
@@ -667,7 +672,7 @@ class HandlerRunnerImageRoll:
         rc, output = await self._remote(
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "
-            f"{self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
+            f"{self._compose_env(request, signing_key=False)}{exports} {self._compose(request)} config --format json | "
             f"jq -c --arg n {shlex.quote(_service(name, request.prefix, self._layout(request)[1]))} --argjson keys {keys} {shlex.quote(policy.RENDERED_FILTER)}; "
             f"docker inspect --type container {shlex.quote(container_id)} | "
             f"jq -c --argjson keys {keys} {shlex.quote(policy.RUNNING_FILTER)}",
