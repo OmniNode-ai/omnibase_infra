@@ -254,7 +254,7 @@ async def watch_ready_bound(
                         if isinstance(supplemental, Mapping)
                         else ()
                     )
-                    if isinstance(detail, Mapping) and not detail.get("ready")
+                    if isinstance(detail, Mapping) and not detail.get("ready", True)
                 ),
                 result.get("readiness_error"),
             )

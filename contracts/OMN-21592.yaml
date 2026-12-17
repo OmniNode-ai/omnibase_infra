@@ -108,3 +108,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/runtime/test_lazy_start_ingress_contract_omn21592.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn21592-ready-boot-fields
+    description: "The runtime's /ready supplemental_readiness body carries parse_counts (contract name to parses in this boot, and the total) and time_to_ready_seconds (None until the first ready answer); the test file does not exist at the merge base, so the control fails there."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_ready_boot_fields_omn21592.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
