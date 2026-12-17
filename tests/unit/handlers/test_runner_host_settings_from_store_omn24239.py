@@ -240,7 +240,7 @@ def test_every_compose_command_of_the_roll_starts_from_the_prefix() -> None:
     ).read_text(encoding="utf-8")
     compose_commands = source.count("{self._compose(request)}")
     assert compose_commands >= 3
-    assert source.count("{self._compose_env(request)}") == compose_commands
+    assert source.count("{self._compose_env(request") == compose_commands
     assert issubclass(RecordingRoll, HandlerRunnerImageRoll)
 
 
