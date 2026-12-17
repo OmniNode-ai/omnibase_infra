@@ -158,8 +158,8 @@ def test_the_action_fleet_does_not_drop_when_the_second_host_pool_is_drained() -
     )
     assert drained == 16
     # make before break: the replacement is declared before the second amd64 host's pool is removed, and the total after the removal is
-    # the 21 the router's degraded floor was sized on.
-    assert config.declared_total("action") - drained == 21
+    # the 21 the router's degraded floor was sized on plus the seven runners OMN-25640 adds on h053.
+    assert config.declared_total("action") - drained == 28
 
 
 def test_the_declared_installer_resolves_the_pool() -> None:

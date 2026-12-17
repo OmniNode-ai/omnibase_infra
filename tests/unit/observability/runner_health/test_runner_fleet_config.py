@@ -52,7 +52,7 @@ def test_runner_fleet_config_loads_from_repo_config() -> None:
     # pool there is removed, and 21 again after.
     assert config.expected_count == 0
     assert config.burst_count == 0
-    assert config.declared_total("action") == 37
+    assert config.declared_total("action") == 44
 
 
 def test_runner_compose_matches_configured_count() -> None:

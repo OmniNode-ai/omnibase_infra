@@ -1,0 +1,54 @@
+schema_version: "1.0.0"
+ticket_id: OMN-25640
+title: "hp053-ci-runner pool declared at 12 runners with its memory slice sized to fit"
+summary: >-
+  Raises the h053 general CI pool hp053-ci-runner from 5 to 12 runners (config/runner_fleet.yaml, the compose file's twelve services, and the pool slice's MemoryHigh 90G and MemoryMax 92G for twelve 6 GiB runners plus four 4 GiB merge-queue runners). Delivers AC25640001 only; the review-policy criteria AC1 to AC6 of the ticket stay unbound.
+delivers:
+  - AC25640001
+requirements:
+  - id: req-omn25640-twelve
+    statement: The h053 hp053-ci-runner pool is declared at twelve runners with the slice and the pinned fleet totals following.
+    acceptance:
+      - id: AC25640001
+        statement: "AC25640001: the fleet row for h053 declares 12 hp053-ci-runner runners and the pool tests pass against it -- falsifier: uv run --frozen pytest tests/ci/test_hp053_pool_omn22111.py tests/ci/test_hp053_pool_in_memory_omn19998.py -q --no-cov -n 0"
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+evidence_requirements:
+  - kind: tests
+    description: >-
+      The hp053 pool tests pass with twelve runners.
+    command: uv run --frozen pytest tests/ci/test_hp053_pool_omn22111.py tests/ci/test_hp053_pool_in_memory_omn19998.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn25640-hp053-twelve
+    description: >-
+      The fleet row for h053 declares 12 hp053-ci-runner runners, the compose file holds twelve services, and the slice's limits admit twelve 6 GiB runners plus the four merge-queue runners. At the merge base the row declares 5.
+    source: manual
+    binds_ac:
+      - AC25640001
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_hp053_pool_omn22111.py tests/ci/test_hp053_pool_in_memory_omn19998.py tests/ci/test_ci_mq_pool_omn22123.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn25640-deploy-compose-on-head
+    description: >-
+      Deploy scope: the pushed head's compose file for the pool holds the twelfth service, read from GitHub at the checked-out revision so the hosted runner can run it.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"hp053-ci-runner-12:\" >/dev/null'"
+        cwd: "."
+  - id: dod-omn25640-declared-totals-follow-twelve
+    description: >-
+      The fleet-wide declared totals that other tests pin follow h053's 12 runners: the action class sums to 44 (37 at the merge base), the action-multiarch class to 52, the h053 host row reads 12, the drained-pool remainder is 28 and the fleet canary registers 44. At the merge base these assertions read the old totals and fail against the 12-runner declaration.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/observability/runner_health/test_runner_fleet_hosts.py tests/ci/test_studio_ci_runner_multiarch_omn19998.py tests/ci/test_ci_pools_hp_hosts_omn25674.py tests/ci/test_runner_listener_liveness.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra

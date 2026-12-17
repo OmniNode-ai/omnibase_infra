@@ -27,7 +27,7 @@ POOLS = DOCKER / "runners" / "systemd" / "pools"
 FLEET = REPO_ROOT / "config" / "runner_fleet.yaml"
 H053 = "hp053-ci-runner"
 H051 = "hp051-ci-runner"
-COUNT = 5
+COUNT = 12
 # Hosts whose CPU lacks AVX2, read from /proc/cpuinfo (OMN-17232, 2026-11-02).
 NO_AVX2_PREFIXES = (H051,)
 # OMN-25674: the one pool on a no-AVX2 host that carries ``omnibase-ci``. The private repository whose unit suite imported
@@ -69,7 +69,9 @@ def _limits(unit: Path) -> dict[str, str]:
 
 def test_every_h053_runner_carries_the_general_and_the_opt_in_label() -> None:
     services = _compose(H053)["services"]
-    assert sorted(services) == [f"{H053}-{n}" for n in range(1, COUNT + 1)]
+    assert sorted(services, key=lambda n: int(n.rsplit("-", 1)[1])) == [
+        f"{H053}-{n}" for n in range(1, COUNT + 1)
+    ]
     for name, service in services.items():
         assert _labels(service) == {
             "self-hosted",
