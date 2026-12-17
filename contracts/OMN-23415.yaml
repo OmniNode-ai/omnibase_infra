@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-23415
+title: omnibase_infra's test-failure ratchet check is green again on the changes waiting to ship
+summary: >-
+  The Test-Failure Ratchet Gate reports the failing cases of the Tests split jobs. On omnibase_infra pull requests 6764 and 6765 those cases were unit tests that run real containers (alpine:3 and the digest-pinned nginx of the factory-floor-web compose file) and Docker Hub refused the anonymous pull with toomanyrequests, docker exit 125. The Tests split job now points the daemon at Google's Docker Hub mirror and pre-pulls both images with a bounded retry before pytest, failing closed with the image name. The gate, its baseline and its thresholds are untouched.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn23415-unit-test-images-prepulled
+    statement: The Tests split job pulls the container images its unit tests run before pytest starts, through a Docker Hub mirror, so a Hub rate limit is not reported as dozens of test failures.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the one cause of the Test-Failure Ratchet Gate red is named from the gate's own log on each head and fixed at its source in one pull request with a failing control, never by widening or skipping the gate -- falsifier: uv run pytest on the fix's test fails on the unfixed code"
+evidence_requirements:
+  - kind: tests
+    description: The pre-pull step exists, precedes pytest, names the images the unit tests pull, and its script retries and fails closed against a fake docker.
+    command: uv run --frozen pytest tests/ci/test_docker_hub_prepull_omn23415.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn23415-unit-test-images-prepulled
+    description: The Tests split job pre-pulls alpine:3 and the compose-pinned nginx image through a Docker Hub mirror before pytest, retries a flaky pull and fails closed naming the image.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_docker_hub_prepull_omn23415.py -q --no-cov
+        cwd: .
