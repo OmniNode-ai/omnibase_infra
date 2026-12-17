@@ -247,8 +247,8 @@ class TestAC3NoShadowState:
     def test_no_required_list_names_the_context(self) -> None:
         """OMN-25514: the check is a dev signal, not a required context.
 
-        Only the dated sweep exclusion names it, for the row a head that ran
-        the old pull_request caller still carries.
+        The dated sweep exclusion for it expired and was deleted, so a red
+        row for it now fails the gate.
         """
         import yaml
 
@@ -267,12 +267,7 @@ class TestAC3NoShadowState:
             "umbrella_enforced_contexts"
         ]
         assert all(CONTEXT not in names for names in umbrella.values())
-        entry = EXTERNAL_SWEEP_EXCLUSIONS[CONTEXT]
-        assert (entry.ticket, entry.added, entry.expires) == (
-            "OMN-25514",
-            "2026-11-17",
-            "2026-12-17",
-        )
+        assert CONTEXT not in EXTERNAL_SWEEP_EXCLUSIONS
 
 
 def _workflow(name: str) -> tuple[dict[Any, Any], str]:

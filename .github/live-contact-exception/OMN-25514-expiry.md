@@ -1,0 +1,1 @@
+Live-contact exception: the change deletes one expired entry from scripts/ci/ci_summary_sweep_exclusions.json and updates tests/ci/test_ci_summary_gate.py to match; the gate reads only local JSON and check-run fixtures, so no recorded registry or service response applies (OMN-25514).
