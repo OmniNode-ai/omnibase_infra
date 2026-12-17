@@ -270,6 +270,7 @@ migrations:
   forward/nodes/node_projection_delegation/0034_delegation_events_uuid_via_registry_role_set_guard.sql: forward-only # ALTER TABLE NO FORCE ROW; DELETE; UPDATE; DROP; ALTER TABLE ALTER COLUMN; ALTER TABLE DROP COLUMN; ALTER TABLE
   forward/nodes/node_projection_delegation/0035_grant_omninode_runtime_generation_events.sql: expand-only
   forward/nodes/node_projection_delegation/0036_delegation_events_uuid_mixed_representation.sql: forward-only # ALTER TABLE NO FORCE ROW; DELETE; UPDATE; DROP; ALTER TABLE ALTER COLUMN; ALTER TABLE DROP COLUMN; ALTER TABLE
+  forward/nodes/node_projection_delegation/0036a_drop_tenant_id_dependent_views_before_0037.sql: forward-only # DROP VIEW
   forward/nodes/node_projection_delegation/0037_delegation_events_uuid_mixed_representation_guard_before_set_role.sql: forward-only # ALTER TABLE NO FORCE ROW; DELETE; UPDATE; DROP; ALTER TABLE ALTER COLUMN; ALTER TABLE DROP COLUMN; ALTER TABLE
   forward/nodes/node_projection_delegation/0038_delegation_events_writer_identity.sql: expand-only
   forward/nodes/node_projection_delegation/0039_delegation_aggregate_views_per_tenant.sql: forward-only # DROP
@@ -446,6 +447,7 @@ migrations:
   forward/nodes/node_projection_sandbox_decisions/0002_grant_omninode_runtime_sandbox_decisions.sql: expand-only
   forward/nodes/node_projection_savings/074_create_savings_estimates.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT SAVINGS_ESTIMATES_PKEY; ALTER TABLE ADD CONSTRAINT SAVINGS_ESTIMATES_LOCAL
   forward/nodes/node_projection_savings/075_add_savings_estimates_updated_at.sql: expand-only
+  forward/nodes/node_projection_savings/075a_reset_drifted_savings_views_before_076.sql: forward-only # DROP VIEW
   forward/nodes/node_projection_savings/076_create_delegation_savings_projection_view.sql: forward-only # CREATE OR REPLACE
   forward/nodes/node_projection_savings/077_create_cost_savings_overview_projection_view.sql: forward-only # CREATE OR REPLACE
   forward/nodes/node_projection_savings/078_create_delegation_savings_series_projection_view.sql: forward-only # CREATE OR REPLACE
