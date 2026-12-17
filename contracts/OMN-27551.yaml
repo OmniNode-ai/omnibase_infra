@@ -2,12 +2,18 @@ schema_version: "1.0.0"
 ticket_id: OMN-27551
 title: "Cloud dev runs the metering summary refresh, so new customers' usage tiles fill in"
 summary: >-
-  The runner host installer gains an --install-crons mode that installs the primary host's crons, the runner-host-config-drift cron among them, without a registration token or a fleet recreate. It delivers none of the ticket's metering criteria.
-delivers: []
+  The runner host installer gains an --install-crons mode that installs the primary host's crons, the runner-host-config-drift cron among them, without a registration token or a fleet recreate. It delivers AC27551101; the ticket's metering criteria AC1 to AC3 stay unbound.
+delivers:
+  - AC27551101
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-requirements: []
+requirements:
+  - id: req-omn27551-install-crons
+    statement: The runner host installer installs the primary host's crons alone, with no token and no container, image or rsync call.
+    acceptance:
+      - id: AC27551101
+        statement: "AC27551101: deploy-runners.sh --install-crons writes the runner-host-config-drift cron beside existing entries, writes nothing in a dry run and makes no ssh, rsync, docker, gh or sudo call -- falsifier: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q --no-cov -n 0"
 evidence_requirements:
   - kind: tests
     description: >-
@@ -20,9 +26,10 @@ emergency_bypass:
 dod_evidence:
   - id: dod-omn27551-install-crons
     description: >-
-      The install-crons mode writes the config drift cron beside the existing entries, in a dry run writes nothing, makes no ssh, rsync, docker, gh or sudo call,.
+      The install-crons mode writes the config drift cron beside the existing entries, in a dry run writes nothing, makes no ssh, rsync, docker, gh or sudo call.
     source: manual
-    binds_ac: []
+    binds_ac:
+      - AC27551101
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q --no-cov -n 0
