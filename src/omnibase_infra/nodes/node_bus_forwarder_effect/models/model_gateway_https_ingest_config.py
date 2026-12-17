@@ -43,6 +43,7 @@ class ModelGatewayHttpsIngestConfig(BaseModel):
     ingest_url: str
     ingest_url_ref: str
     ingest_auth_ref: str
+    credential_ref: str
     idempotency_key: Literal["event_id"]
     max_batch_records: int = Field(ge=1)
     request_timeout_seconds: float = Field(gt=0)
@@ -67,7 +68,7 @@ class ModelGatewayHttpsIngestConfig(BaseModel):
             )
         return value
 
-    @field_validator("ingest_url_ref", "ingest_auth_ref")
+    @field_validator("ingest_url_ref", "ingest_auth_ref", "credential_ref")
     @classmethod
     def _validate_reference(cls, value: str) -> str:
         if not _REFERENCE_PATTERN.match(value):

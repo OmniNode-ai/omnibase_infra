@@ -360,6 +360,7 @@ async def test_https_batch_duplicate_envelope_id_falls_back_to_local_dedupe() ->
                 ingest_url="https://gateway.example/v1/gateway/batch-ingest",
                 ingest_url_ref="gateway.cloud.https.ingest_url",
                 ingest_auth_ref="gateway.cloud.https.ingest_auth",
+                credential_ref="gateway.cloud.https.credential",
                 idempotency_key="event_id",
                 max_batch_records=100,
                 request_timeout_seconds=15.0,

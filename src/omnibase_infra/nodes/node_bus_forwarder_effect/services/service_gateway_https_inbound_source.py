@@ -28,7 +28,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
-from functools import partial
+from datetime import datetime
 from itertools import islice
 from typing import cast
 
@@ -39,6 +39,10 @@ from omnibase_core.container import ModelONEXContainer
 from omnibase_core.enums.enum_injection_scope import EnumInjectionScope
 from omnibase_core.models.runtime.model_transport_message import ModelTransportMessage
 from omnibase_infra.errors import InfraUnavailableError
+from omnibase_infra.gateway.client.gateway_token_minter import GatewayTokenMinter
+from omnibase_infra.gateway.client.gateway_transport_httpx import (
+    GatewayTransportHttpx,
+)
 from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_forwarder_config import (
     ModelGatewayForwarderConfig,
 )
@@ -51,6 +55,9 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.models.model_gateway_pull_ba
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_attach_keeper import (
     NodeGatewayAttachKeeper,
 )
+from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_attach_token_source import (
+    build_attach_token_source,
+)
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_delivery import (
     ProtocolGatewayConsumer,
 )
@@ -59,6 +66,9 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_pul
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_topic_transform import (
     prefix_topic,
+)
+from omnibase_infra.protocols.protocol_gateway_transport import (
+    ProtocolGatewayTransport,
 )
 
 PULLED_PARTITION = -1
@@ -295,28 +305,39 @@ async def register_gateway_https_inbound_source(
     *,
     resolve_secret: Callable[[str], Awaitable[str | None]],
     client_factory: Callable[[], httpx.AsyncClient],
+    gateway_transport: ProtocolGatewayTransport | None = None,
+    now: Callable[[], datetime] = GatewayTokenMinter.utc_now,
 ) -> None:
     """Register the HTTPS source the resolved config declares.
 
-    The credential is the outbound leg's own reference. An unresolved one
-    refuses to start: there is no unauthenticated pull and no Kafka fallback.
+    The credential is the machine credential the outbound leg's
+    ``credential_ref`` names; the pull and the session routes take an attach token
+    minted from it per call (OMN-27802). An unresolved one refuses to start: there
+    is no unauthenticated pull and no Kafka fallback.
     """
     inbound = config.https_inbound
     ingest = config.https_ingest
     if inbound is None or ingest is None:
         raise ValueError("this forwarder config declares no https_inbound leg")
-    if not await resolve_secret(ingest.ingest_auth_ref):
+    if not await resolve_secret(ingest.credential_ref):
         raise ValueError(
             "gateway https inbound leg is declared but its credential reference "
-            f"{ingest.ingest_auth_ref} did not resolve in the secret store"
+            f"{ingest.credential_ref} did not resolve in the secret store"
         )
+    token_source = build_attach_token_source(
+        resolve_secret=resolve_secret,
+        credential_ref=ingest.credential_ref,
+        transport=gateway_transport
+        or GatewayTransportHttpx(timeout_seconds=ingest.request_timeout_seconds),
+        now=now,
+    )
     identity = config.tenant_identity
     await register_gateway_inbound_source(
         container,
         NodeGatewayHttpsInboundSource(
             config=inbound,
             tenant_slug=identity.tenant_slug,
-            resolve_token=partial(resolve_secret, ingest.ingest_auth_ref),
+            resolve_token=token_source,
             cursor_store=NodeGatewayPullCursor(
                 path=config.dedupe_store_path,
                 scope=f"{inbound.pull_url}|{identity.tenant_id}|{inbound.edge_instance}",
@@ -324,7 +345,7 @@ async def register_gateway_https_inbound_source(
             client_factory=client_factory,
             attach=NodeGatewayAttachKeeper(
                 config=inbound,
-                resolve_token=partial(resolve_secret, ingest.ingest_auth_ref),
+                resolve_token=token_source,
                 client_factory=client_factory,
             ),
         ),
