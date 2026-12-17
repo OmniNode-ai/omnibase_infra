@@ -3,6 +3,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-21981"
 title: "M4 criterion c12-provider-catalogue reads not-ok on the board: name the cause and correct it in the owning repo"
 summary: "The deployed catalogue (image omnicloud-core:7f90d7f4-20261102T071628Z) ships the customer-only openai_compatible row that omnimarket#4632 added; the C12 grader declared only anthropic and openai as customer-only, so parity/customer_only_exemptions_are_declared_here read RED. The grader now declares openai_compatible; every other clause, the house-rung clause and the self-exemption negative arm included, is unchanged."
+delivers: [AC1, AC2]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
