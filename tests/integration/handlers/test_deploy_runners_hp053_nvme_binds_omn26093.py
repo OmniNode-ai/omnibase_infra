@@ -33,7 +33,7 @@ COMPOSE = ROOT / "docker" / "docker-compose.runners-hp053-ci-runner.yml"
 FLEET = ROOT / "config" / "runner_fleet.yaml"
 PREFIX = "hp053-ci-runner"
 HOST = "h053"
-POOL_COUNT = 5
+POOL_COUNT = 12
 RUNNER_HOME = "/home/runner"
 SCRATCH = "tmp"
 ROOT_VOLUME_PREFIXES = ("/data/scratch", "/var/lib/docker")
@@ -134,7 +134,9 @@ def _declared_root() -> str:
 def test_every_job_path_of_every_runner_binds_under_the_fleet_rows_root() -> None:
     root = _declared_root()
     services = _compose_services()
-    assert sorted(services) == [f"{PREFIX}-{n}" for n in range(1, POOL_COUNT + 1)]
+    assert sorted(services, key=lambda n: int(n.rsplit("-", 1)[1])) == [
+        f"{PREFIX}-{n}" for n in range(1, POOL_COUNT + 1)
+    ]
     for number in range(1, POOL_COUNT + 1):
         binds = _job_binds(services[f"{PREFIX}-{number}"])
         assert set(binds) == {
