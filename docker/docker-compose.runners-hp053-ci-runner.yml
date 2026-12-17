@@ -123,8 +123,8 @@ x-runner-base: &runner-base
   restart: unless-stopped
   mem_limit: 6g
   # RAM plus swap, and equal to mem_limit, so the runner has no swap and nothing in the pool reaches the rotational root
-  # volume through swap. The slice's MemoryHigh of 45G and MemoryMax of 46G bound the five runners together with the
-  # four merge-queue runners that share the slice (five times 6g plus four times 4g is 46g).
+  # volume through swap. The slice's MemoryHigh of 90G and MemoryMax of 92G bound the twelve runners together with the
+  # four merge-queue runners that share the slice (twelve times 6g plus four times 4g is 88g; OMN-25640).
   memswap_limit: 6g
   # Five CPUs, not the 2.0 of the other pools. Measured 2026-11-04 (OMN-19998): the Xeon E5-2680 v4 here ran a fixed
   # single-thread Python benchmark in 0.71 s against 0.20 s on the primary host's Ryzen 9 9950X3D, so a shard that takes
@@ -321,6 +321,195 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-5-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
       - hp053-ci-runner-5-toolcache:/opt/hostedtoolcache
+  hp053-ci-runner-6:
+    !!merge <<: *runner-base
+    container_name: hp053-ci-runner-6
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp053-ci-runner-6
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runners:/opt/onex-runner-hooks:ro
+      - *runner-disk-admission-pause
+      - *runner-lab-credentials
+      - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
+      - /var/lib/onex/action-archives:/opt/onex-action-archives:ro
+      - *runner-host-zoneinfo
+      - /mnt/h053-nvme/runners/hp053-ci-runner/6/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h053-nvme/runners/hp053-ci-runner/6/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h053-nvme/runners/hp053-ci-runner/6/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/6/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h053-nvme/runners/hp053-ci-runner/6/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h053-nvme/runners/hp053-ci-runner/6/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /mnt/h053-nvme/runners/hp053-ci-runner/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - hp053-ci-runner-6-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
+      - hp053-ci-runner-6-toolcache:/opt/hostedtoolcache
+  hp053-ci-runner-7:
+    !!merge <<: *runner-base
+    container_name: hp053-ci-runner-7
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp053-ci-runner-7
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runners:/opt/onex-runner-hooks:ro
+      - *runner-disk-admission-pause
+      - *runner-lab-credentials
+      - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
+      - /var/lib/onex/action-archives:/opt/onex-action-archives:ro
+      - *runner-host-zoneinfo
+      - /mnt/h053-nvme/runners/hp053-ci-runner/7/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h053-nvme/runners/hp053-ci-runner/7/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h053-nvme/runners/hp053-ci-runner/7/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/7/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h053-nvme/runners/hp053-ci-runner/7/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h053-nvme/runners/hp053-ci-runner/7/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /mnt/h053-nvme/runners/hp053-ci-runner/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - hp053-ci-runner-7-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
+      - hp053-ci-runner-7-toolcache:/opt/hostedtoolcache
+  hp053-ci-runner-8:
+    !!merge <<: *runner-base
+    container_name: hp053-ci-runner-8
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp053-ci-runner-8
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runners:/opt/onex-runner-hooks:ro
+      - *runner-disk-admission-pause
+      - *runner-lab-credentials
+      - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
+      - /var/lib/onex/action-archives:/opt/onex-action-archives:ro
+      - *runner-host-zoneinfo
+      - /mnt/h053-nvme/runners/hp053-ci-runner/8/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h053-nvme/runners/hp053-ci-runner/8/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h053-nvme/runners/hp053-ci-runner/8/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/8/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h053-nvme/runners/hp053-ci-runner/8/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h053-nvme/runners/hp053-ci-runner/8/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /mnt/h053-nvme/runners/hp053-ci-runner/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - hp053-ci-runner-8-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
+      - hp053-ci-runner-8-toolcache:/opt/hostedtoolcache
+  hp053-ci-runner-9:
+    !!merge <<: *runner-base
+    container_name: hp053-ci-runner-9
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp053-ci-runner-9
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runners:/opt/onex-runner-hooks:ro
+      - *runner-disk-admission-pause
+      - *runner-lab-credentials
+      - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
+      - /var/lib/onex/action-archives:/opt/onex-action-archives:ro
+      - *runner-host-zoneinfo
+      - /mnt/h053-nvme/runners/hp053-ci-runner/9/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h053-nvme/runners/hp053-ci-runner/9/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h053-nvme/runners/hp053-ci-runner/9/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/9/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h053-nvme/runners/hp053-ci-runner/9/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h053-nvme/runners/hp053-ci-runner/9/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/9/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /mnt/h053-nvme/runners/hp053-ci-runner/9/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - hp053-ci-runner-9-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
+      - hp053-ci-runner-9-toolcache:/opt/hostedtoolcache
+  hp053-ci-runner-10:
+    !!merge <<: *runner-base
+    container_name: hp053-ci-runner-10
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp053-ci-runner-10
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runners:/opt/onex-runner-hooks:ro
+      - *runner-disk-admission-pause
+      - *runner-lab-credentials
+      - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
+      - /var/lib/onex/action-archives:/opt/onex-action-archives:ro
+      - *runner-host-zoneinfo
+      - /mnt/h053-nvme/runners/hp053-ci-runner/10/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h053-nvme/runners/hp053-ci-runner/10/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h053-nvme/runners/hp053-ci-runner/10/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/10/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h053-nvme/runners/hp053-ci-runner/10/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h053-nvme/runners/hp053-ci-runner/10/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/10/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /mnt/h053-nvme/runners/hp053-ci-runner/10/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - hp053-ci-runner-10-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
+      - hp053-ci-runner-10-toolcache:/opt/hostedtoolcache
+  hp053-ci-runner-11:
+    !!merge <<: *runner-base
+    container_name: hp053-ci-runner-11
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp053-ci-runner-11
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runners:/opt/onex-runner-hooks:ro
+      - *runner-disk-admission-pause
+      - *runner-lab-credentials
+      - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
+      - /var/lib/onex/action-archives:/opt/onex-action-archives:ro
+      - *runner-host-zoneinfo
+      - /mnt/h053-nvme/runners/hp053-ci-runner/11/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h053-nvme/runners/hp053-ci-runner/11/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h053-nvme/runners/hp053-ci-runner/11/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/11/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h053-nvme/runners/hp053-ci-runner/11/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h053-nvme/runners/hp053-ci-runner/11/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/11/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /mnt/h053-nvme/runners/hp053-ci-runner/11/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - hp053-ci-runner-11-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
+      - hp053-ci-runner-11-toolcache:/opt/hostedtoolcache
+  hp053-ci-runner-12:
+    !!merge <<: *runner-base
+    container_name: hp053-ci-runner-12
+    environment:
+      !!merge <<: *runner-env
+      RUNNER_NAME: hp053-ci-runner-12
+    entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runners:/opt/onex-runner-hooks:ro
+      - *runner-disk-admission-pause
+      - *runner-lab-credentials
+      - *lab-host-table
+      - *store-reader
+      - *store-bootstrap
+      - /var/lib/onex/action-archives:/opt/onex-action-archives:ro
+      - *runner-host-zoneinfo
+      - /mnt/h053-nvme/runners/hp053-ci-runner/12/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h053-nvme/runners/hp053-ci-runner/12/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h053-nvme/runners/hp053-ci-runner/12/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/12/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h053-nvme/runners/hp053-ci-runner/12/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h053-nvme/runners/hp053-ci-runner/12/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h053-nvme/runners/hp053-ci-runner/12/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /mnt/h053-nvme/runners/hp053-ci-runner/12/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - hp053-ci-runner-12-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
+      - hp053-ci-runner-12-toolcache:/opt/hostedtoolcache
 volumes:
   hp053-ci-runner-1-creds:
     name: hp053-ci-runner-1-creds
@@ -332,6 +521,20 @@ volumes:
     name: hp053-ci-runner-4-creds
   hp053-ci-runner-5-creds:
     name: hp053-ci-runner-5-creds
+  hp053-ci-runner-6-creds:
+    name: hp053-ci-runner-6-creds
+  hp053-ci-runner-7-creds:
+    name: hp053-ci-runner-7-creds
+  hp053-ci-runner-8-creds:
+    name: hp053-ci-runner-8-creds
+  hp053-ci-runner-9-creds:
+    name: hp053-ci-runner-9-creds
+  hp053-ci-runner-10-creds:
+    name: hp053-ci-runner-10-creds
+  hp053-ci-runner-11-creds:
+    name: hp053-ci-runner-11-creds
+  hp053-ci-runner-12-creds:
+    name: hp053-ci-runner-12-creds
   hp053-ci-runner-1-toolcache:
     name: hp053-ci-runner-1-toolcache
   hp053-ci-runner-2-toolcache:
@@ -342,3 +545,17 @@ volumes:
     name: hp053-ci-runner-4-toolcache
   hp053-ci-runner-5-toolcache:
     name: hp053-ci-runner-5-toolcache
+  hp053-ci-runner-6-toolcache:
+    name: hp053-ci-runner-6-toolcache
+  hp053-ci-runner-7-toolcache:
+    name: hp053-ci-runner-7-toolcache
+  hp053-ci-runner-8-toolcache:
+    name: hp053-ci-runner-8-toolcache
+  hp053-ci-runner-9-toolcache:
+    name: hp053-ci-runner-9-toolcache
+  hp053-ci-runner-10-toolcache:
+    name: hp053-ci-runner-10-toolcache
+  hp053-ci-runner-11-toolcache:
+    name: hp053-ci-runner-11-toolcache
+  hp053-ci-runner-12-toolcache:
+    name: hp053-ci-runner-12-toolcache
