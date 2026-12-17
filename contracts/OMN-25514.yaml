@@ -4,6 +4,7 @@ title: Delegation Health Check leaves every required list in omnibase_infra (pla
 summary: >-
   The required context delegation-health-check / Delegation Health Check reads delegation verdicts from lab and stability runs, so a broken lab held runtime pull requests on dev. In omnibase_infra it leaves EXPECTED_EXTERNAL_CONTEXTS and POST_FIXTURE_WINDOW_CONTEXTS in scripts/ci/ci_summary_gate.py and umbrella_enforced_contexts.omnibase_infra in config/runner_routing_policy.yaml. Its caller .github/workflows/delegation-health-check.yml runs on a schedule and on push to dev instead of pull_request and merge_group, and the reusable reads every verdict for those events and writes it to the job summary. One dated entry in scripts/ci/ci_summary_sweep_exclusions.json (expires 2026-12-17) admits the red row a head that ran the old caller still carries. omnimarket's half (S1-A, S1-B) is a separate pull request under the same ticket.
 is_seam_ticket: false
+delivers: [AC3]
 interface_change: false
 interfaces_touched: []
 requirements:
@@ -42,4 +43,14 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_delegation_health_check_omn19451.py tests/ci/test_nonrequired_check_failure_rate_omn18254.py -q --no-cov -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn25514-ac3-expired-exclusion-deleted
+    description: >-
+      The dated sweep exclusion for the Delegation Health Check expired on 2026-12-17 and is deleted; the registry holds no entry for it and a red row now fails the gate.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ci_summary_gate.py -q --no-cov -n 0 -p no:cacheprovider -k "TestExternalSweepExclusions or DelegationHealthCheckLeavesRequiredLists"
         cwd: .
