@@ -2,15 +2,21 @@ schema_version: "1.0.0"
 ticket_id: OMN-25640
 title: "hp053-ci-runner pool declared at 12 runners with its memory slice sized to fit"
 summary: >-
-  Raises the h053 general CI pool hp053-ci-runner from 5 to 12 runners (config/runner_fleet.yaml, the compose file's twelve services, and the pool slice's MemoryHigh 90G and MemoryMax 92G for twelve 6 GiB runners plus four 4 GiB merge-queue runners). Delivers AC25640001 only; the review-policy criteria AC1 to AC6 of the ticket stay unbound.
+  Raises the h053 general CI pool hp053-ci-runner from 5 to 12 runners (config/runner_fleet.yaml, the compose file's twelve services, and the pool slice's MemoryHigh 90G and MemoryMax 92G for twelve 6 GiB runners plus four 4 GiB merge-queue runners). Delivers AC25640001 and AC25640002; the review-policy criteria AC1 to AC6 of the ticket stay unbound.
 delivers:
   - AC25640001
+  - AC25640002
 requirements:
   - id: req-omn25640-twelve
     statement: The h053 hp053-ci-runner pool is declared at twelve runners with the slice and the pinned fleet totals following.
     acceptance:
       - id: AC25640001
         statement: "AC25640001: the fleet row for h053 declares 12 hp053-ci-runner runners and the pool tests pass against it -- falsifier: uv run --frozen pytest tests/ci/test_hp053_pool_omn22111.py tests/ci/test_hp053_pool_in_memory_omn19998.py -q --no-cov -n 0"
+  - id: req-omn25640-scheduled-base
+    statement: A scheduled CI run resolves a usable base revision for the changed-SQL gate.
+    acceptance:
+      - id: AC25640002
+        statement: "AC25640002: the scheduled ci.yml run resolves the newest first-parent commit older than 24 hours as the changed-SQL base and fails loudly when none exists -- falsifier: uv run --frozen pytest tests/ci/test_ci_scheduled_sql_base_omn25640.py -q --no-cov -n 0"
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -47,7 +53,8 @@ dod_evidence:
     description: >-
       The scheduled-base step of the application database job in ci.yml resolves the newest first-parent commit older than 24 hours, refuses a history younger than that, runs only on a schedule event before the trusted changed-SQL step, and the trusted step falls back to its output. At the merge base no such step exists and the tests fail.
     source: manual
-    binds_ac: []
+    binds_ac:
+      - AC25640002
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_ci_scheduled_sql_base_omn25640.py tests/ci/test_application_database_sql_gate.py tests/ci/test_ci_schedule_replaces_dev_push_omn26826.py -q --no-cov -n 0
