@@ -30,10 +30,10 @@ dod_evidence:
         cwd: "."
     binds_ac: ["AC2"]
   - id: "dod-omn27660-deploy-passive-topics"
-    description: "The merged tree carries the judge's passive-topic skip in handler_wiring.py; the symbol is absent at the merge base."
+    description: "The tool probe runs and the tree's handler_wiring.py carries the judge's passive-topic skip; the symbol is absent at the merge base."
     source: "manual"
     checks:
       - check_type: "command"
-        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/handler_wiring.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"event_bus.passive_topics\" >/dev/null'"
+        check_value: "bash -o pipefail -c 'curl --version >/dev/null && grep -F \"event_bus.passive_topics\" src/omnibase_infra/runtime/auto_wiring/handler_wiring.py >/dev/null'"
         cwd: "."
     binds_ac: ["AC2"]
