@@ -29,3 +29,11 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/unit/runtime/auto_wiring/test_single_owner_passive_recorder_omn27660.py -q --no-cov"
         cwd: "."
     binds_ac: ["AC2"]
+  - id: "dod-omn27660-deploy-passive-topics"
+    description: "The merged tree carries the judge's passive-topic skip in handler_wiring.py; the symbol is absent at the merge base."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/handler_wiring.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c 'event_bus.passive_topics'"
+        cwd: "."
+    binds_ac: ["AC2"]
