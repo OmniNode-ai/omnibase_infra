@@ -1,0 +1,1 @@
+Live-contact exception: the change deletes one expired entry from scripts/ci/ci_summary_sweep_exclusions.json and updates the unit tests that named it; the gate reads check-run rows from files in tests/ci/test_ci_summary_gate.py, and no live service response applies (OMN-23415).

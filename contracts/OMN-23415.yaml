@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-23415
+title: omnibase_infra's test-failure ratchet check is green again on the changes waiting to ship
+summary: >-
+  From 2026-12-17T00:00Z the Test-Failure Ratchet Gate reports one new failing case on every omnibase_infra head: tests.ci.test_ci_summary_gate TestExternalSweepExclusions test_no_shipped_entry_has_expired. The delegation-health-check sweep exclusion (OMN-25514) carried an absolute expiry of 2026-12-17 and its calendar tripwire test went red when the date passed. The exclusion admitted only rows from heads that ran the retired pull_request caller, so the entry is deleted rather than renewed. The gate, its baseline and its thresholds are untouched.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn23415-expired-sweep-exclusion-deleted
+    statement: An expired sweep exclusion is deleted, so the calendar tripwire test passes and the Test-Failure Ratchet Gate reads green on current heads.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the one cause of the Test-Failure Ratchet Gate red is named from the gate's own log on each head and fixed at its source in one pull request with a failing control, never by widening or skipping the gate -- falsifier: uv run pytest on the fix's test fails on the unfixed code"
+evidence_requirements:
+  - kind: tests
+    description: The tripwire test and the delegation-health exclusion tests pass with the entry deleted.
+    command: uv run --frozen pytest tests/ci/test_ci_summary_gate.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn23415-expired-sweep-exclusion-deleted
+    description: With the OMN-25514 entry deleted, the calendar tripwire and the delegation-health exclusion tests pass; on the unfixed code the tripwire fails once the date is past 2026-12-17.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ci_summary_gate.py -q --no-cov
+        cwd: .
