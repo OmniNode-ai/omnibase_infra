@@ -46,3 +46,14 @@ dod_evidence:
       - check_type: command
         check_value: grep -qF '{ name = "opentelemetry-api", specifier = ">=1.27.0,<1.46.0" }' uv.lock
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27757-runner-image-identity-deploy
+    description: >-
+      Deploy-scope probe: the uv.lock metadata change moves the runner image identity, so the ephemeral pool's compose image tag and docker/runners/runner-image.lock.json are regenerated together. The probe reads the live dev runner image lock from the repository and then verifies that generate and verify keep the ephemeral pool's image tag bound to the lock.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: command
+        check_value: |-
+          bash -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/runners/runner-image.lock.json?ref=dev" --jq .content | base64 -d | python3 -c "import json,sys; json.load(sys.stdin)" && uv run --frozen pytest tests/ci/test_runner_image_identity.py -q -p no:randomly'
+        cwd: ${OMNI_HOME}/omnibase_infra
