@@ -1,0 +1,56 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-26677"
+title: "The tenant projection writer is granted the agent_messages table in the platform database settings"
+summary: "omnibase_infra vendors omnimarket's node_projection_agent_message migrations (0000_create_agent_messages.sql, 0001_grant_tenant_projection_writer_agent_messages.sql) into docker/migrations/forward/nodes/node_projection_agent_message/ and grants tenant_projection_writer SELECT, INSERT and UPDATE, and no DELETE, on public.agent_messages in every shipped topology instance and rendered catalog, ahead of omnimarket#7815. This change holds the infrastructure grant half of the ticket only; the projection node, the page and the criteria of the ticket stay with omnimarket."
+delivers: [AC2667701, AC2667702]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-agent-messages-writer-grants"
+    statement: "Every shipped topology instance and rendered catalog grants tenant_projection_writer SELECT, INSERT and UPDATE and no DELETE on public.agent_messages, and both node migrations are vendored with ledger rows and migration classes."
+    acceptance:
+      - id: "AC2667701"
+        statement: "AC2667701: the regenerated topology lists agent_messages with select, insert and update for tenant_projection_writer in every shipped topology instance and all nine rendered catalogs -- falsifier: uv run pytest tests/unit/topology/test_omn26677_agent_messages_vendor.py -q fails on dev, where no instance or catalog grants agent_messages"
+      - id: "AC2667702"
+        statement: "AC2667702: the two migrations are vendored byte for byte with ledger rows whose sha256 matches and the migration validators pass -- falsifier: uv run python scripts/validation/validate_application_migration_manifest.py exits 1 when a ledger row's sha256 differs from the vendored file"
+evidence_requirements:
+  - kind: "tests"
+    description: "The vendor tests pass at the head; on the merge base the test file is absent."
+    command: "uv run --frozen pytest tests/unit/topology/test_omn26677_agent_messages_vendor.py -q --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn26677-infra-grants"
+    description: "Every topology instance and rendered catalog grants tenant_projection_writer SELECT, INSERT and UPDATE and not DELETE on agent_messages; the control case shows the reader returns an empty set for an ungranted table. The tests fail at the merge base, which declares no such grant."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/topology/test_omn26677_agent_messages_vendor.py -k 'instance or catalog or delete or control' -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2667701"]
+  - id: "dod-omn26677-infra-vendored"
+    description: "Both migrations are vendored with ledger rows, the bridge entry and the expiry entry; the vendored files and the new test are absent at the merge base."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/topology/test_omn26677_agent_messages_vendor.py -k 'vendored or expiry' -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2667702"]
+  - id: "dod-omn26677-infra-shape-reconciled"
+    description: "The vendored agent_messages create reconciles every declared column with a guarded ADD COLUMN, so a drifted pre-existing table converges instead of failing the deploy at the first column-dependent statement; the shape gate fails on the previous bytes of the file."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_node_migration_shape_reconciliation.py -k node_projection_agent_message -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2667702"]
+  - id: "dod-omn26677-deploy-runner-image-pin"
+    description: "The merge restores the h051 ephemeral runner pool's image tag to the dev value, the tag its lock's identity digest derives; the check fails on any other tag at the head."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c 'omninode-runner-hp051-omnibase-ci-runner:v16-97c69c0677b08b1d92a72ae3c472e295'"
+        cwd: "."
