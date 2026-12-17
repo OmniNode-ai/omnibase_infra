@@ -1,32 +1,64 @@
-schema_version: "1.0.0"
+schema_version: 1.0.0
 ticket_id: OMN-27551
-title: "Cloud dev runs the metering summary refresh, so new customers' usage tiles fill in"
-summary: >-
-  The runner host installer gains an --install-crons mode that installs the primary host's crons, the runner-host-config-drift cron among them, without a registration token or a fleet recreate. It delivers AC27551101; the ticket's metering criteria AC1 to AC3 stay unbound.
+title: Cloud dev runs the metering summary refresh, so new customers' usage tiles fill in
+summary: The runner pool roll (HandlerRunnerImageRoll) now reads the signing key from the settings store before it renders a Compose file that requires it, in the cached-credentials probe, the render check and the recreate. The omnibase-ci pool on the primary lab host declares the key with a required-value guard and that host no longer holds a docker/.env, so the tokenless roll refused every runner and the pool never received the store-reader mounts of omnibase_infra#6712. The read-only drift render keeps the key out of its script, as its test requires. The runner host installer gains an --install-crons mode that installs the primary host's crons, the runner-host-config-drift cron among them, without a registration token or a fleet recreate. It delivers AC27551101; the ticket's metering criteria AC1 to AC3 stay unbound.
 delivers:
   - AC27551101
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
+  - id: req-omn27551-runner-roll-reads-signing-key
+    statement: A tokenless pool roll renders a Compose file whose signing key is held only by the settings store.
+    acceptance:
+      - id: AC4
+        statement: 'AC4: the cached-credentials probe and the render check of the pool roll read the signing key from the settings store before they render the pool Compose file, and a test that fails at the merge base passes on the fix -- falsifier: uv run pytest tests/unit/handlers/test_handler_runner_image_roll_signing_key_omn27551.py -q'
   - id: req-omn27551-install-crons
     statement: The runner host installer installs the primary host's crons alone, with no token and no container, image or rsync call.
     acceptance:
       - id: AC27551101
-        statement: "AC27551101: deploy-runners.sh --install-crons writes the runner-host-config-drift cron beside existing entries, writes nothing in a dry run and makes no ssh, rsync, docker, gh or sudo call -- falsifier: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q --no-cov -n 0"
+        statement: 'AC27551101: deploy-runners.sh --install-crons writes the runner-host-config-drift cron beside existing entries, writes nothing in a dry run and makes no ssh, rsync, docker, gh or sudo call -- falsifier: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q --no-cov -n 0'
 evidence_requirements:
   - kind: tests
-    description: >-
-      The install-crons tests pass.
+    description: The probe and the render check start from the signing key read.
+    command: uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_signing_key_omn27551.py -q --no-cov
+  - kind: tests
+    description: The install-crons tests pass.
     command: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q --no-cov -n 0
 emergency_bypass:
   enabled: false
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
+  - id: dod-omn27551-roll-reads-signing-key
+    description: The cached-credentials probe and the render check read the signing key before rendering; the drift render still omits it.
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_signing_key_omn27551.py tests/unit/handlers/test_handler_runner_config_drift_omn26105.py tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py -q --no-cov
+        cwd: .
+  - id: dod-omn27551-roll-key-read-through-real-ssh
+    description: The real roll handler, run against a real ssh executable that records its script, sends the signing-key read ahead of the render and leaves it out of the drift render.
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_runner_image_roll_signing_key_read_omn27551.py -q --no-cov
+        cwd: .
+  - id: dod-omn27551-deploy-roll-source-on-branch
+    description: The checked-out head carries the roll handler whose render prefix takes the signing-key choice; read from the tree, so it fails where the change is absent.
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: command
+        check_value: 'grep -q ''signing_key: bool'' src/omnibase_infra/handlers/handler_runner_image_roll.py && gh api ''repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runner_image_roll.py?ref=dev'' --jq .path | grep -c handler_runner_image_roll > /dev/null'
+        cwd: .
   - id: dod-omn27551-install-crons
-    description: >-
-      The install-crons mode writes the config drift cron beside the existing entries, in a dry run writes nothing, makes no ssh, rsync, docker, gh or sudo call.
+    description: The install-crons mode writes the config drift cron beside the existing entries, in a dry run writes nothing, makes no ssh, rsync, docker, gh or sudo call.
     source: manual
     binds_ac:
       - AC27551101
