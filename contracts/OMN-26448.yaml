@@ -1,0 +1,54 @@
+schema_version: 1.0.0
+ticket_id: OMN-26448
+title: A failed HTTP mount lifespan answers 503 only under its own path prefix, so one door's startup failure no longer makes the runtime's /health 503
+summary: AsgiMounts keeps each failed mount and its reason; the middleware answers 503 only for requests under a failed mount's prefix, and /health/detailed lists the failed prefix and reason as a degraded detail.
+delivers:
+  - AC1
+  - AC2
+  - AC3
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26448-scoped-503
+    statement: A failed mount lifespan no longer takes the runtime's own routes out of service.
+    acceptance:
+      - id: AC1
+        statement: "AC1: AsgiMounts.middleware answers 503 only for requests under the failed mount's path_prefix and passes every other request, /health and /ready included -- falsifier: a new middleware test fails at the commit before the change (/health returns 503 with a failed mount set) and passes after, uv run pytest on that test"
+      - id: AC2
+        statement: "AC2: /health/detailed names the failed mount's prefix and reason as a degraded detail -- falsifier: the test fails when the prefix is absent from the body, uv run pytest on that test"
+      - id: AC3
+        statement: "AC3: /ready still answers 503 while a declared mount has not started and not failed -- falsifier: a test with one mount not yet started fails if /ready answers anything but its pre-change answer, uv run pytest on that test"
+evidence_requirements:
+  - kind: tests
+    description: The scoped failed-mount regressions.
+    command: uv run --frozen pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py -q --no-cov -n 0 -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26448-ac1-scoped-503
+    description: The failed mount's prefix answers 503 and /health, /ready and other prefixes do not.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py -k only_under_its_prefix -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26448-ac2-detailed-names-mount
+    description: /health/detailed lists the failed prefix and reason.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py -k health_detailed -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26448-ac3-ready-unstarted
+    description: /ready answers 503 while a declared mount has not started.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py -k ready_answers_503 -q --no-cov -n 0 -p no:randomly
+        cwd: .

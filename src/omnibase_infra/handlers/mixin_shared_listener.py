@@ -9,6 +9,7 @@ the SIGTERM latch, the drain and the ``/ready`` body fields of rule A4.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from collections.abc import Awaitable, Callable
@@ -62,7 +63,7 @@ class MixinSharedListener:
         app.router.add_get("/health", self._handle_health)
         app.router.add_get("/ready", self._handle_readiness)
         # OMN-519: Detailed diagnostics endpoint
-        app.router.add_get("/health/detailed", self._handle_health_detailed)
+        app.router.add_get("/health/detailed", self._health_detailed_with_mounts)
         # OMN-10860: Skill dispatch endpoint
         app.router.add_post("/skill", self._handle_skill)
         # OMN-11198: Manifest introspection endpoint (internal only)
@@ -90,6 +91,34 @@ class MixinSharedListener:
         if self._shared_listener is None:
             return details
         return {**details, **self._shared_listener.ready_fields()}
+
+    async def _health_detailed_with_mounts(self, request: web.Request) -> web.Response:
+        """``/health/detailed`` with each failed mount's prefix and reason (OMN-26448).
+
+        The body reads ``degraded`` instead of ``healthy`` and lists the failures
+        under ``details.http_mount_failures``; the HTTP status is unchanged.
+        """
+        response = await self._handle_health_detailed(request)
+        failed = self._http_mounts.failed_mounts
+        if not failed or response.text is None:
+            return response
+        body = json.loads(response.text)
+        if not isinstance(body, dict):
+            return response
+        details = body.get("details")
+        body["details"] = {
+            **(details if isinstance(details, dict) else {}),
+            "http_mount_failures": [
+                {"path_prefix": prefix, "reason": reason} for prefix, reason in failed
+            ],
+        }
+        if body.get("status") == "healthy":
+            body["status"] = "degraded"
+        return web.Response(
+            text=json.dumps(body),
+            status=response.status,
+            content_type="application/json",
+        )
 
     @property
     def shared_listener(self) -> SharedListener | None:

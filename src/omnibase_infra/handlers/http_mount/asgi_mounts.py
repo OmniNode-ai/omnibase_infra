@@ -8,8 +8,8 @@ under a mount's prefix to that application. Everything else falls through to the
 runtime's own routes, so the runtime's port and its own endpoints do not change.
 
 All or nothing: ``prepare`` raises at once for a declaration, prefix or factory
-that cannot be served, and a lifespan that does not start takes the whole server
-out of service (every request answers 503) instead of leaving it half mounted.
+that cannot be served, and a lifespan that does not start shuts every mount down and
+its prefix answers 503 (OMN-26448); the runtime's own routes keep answering.
 
 Nothing here knows a prefix, a factory or an application: all three arrive as
 ``ModelHttpMount`` values read from a contract.
@@ -195,7 +195,13 @@ class AsgiMounts:
         self._dormant_locks: dict[str, asyncio.Lock] = {}
         self._dormant_index_task: asyncio.Task[None] | None = None
         self.failure = ""
-        """Why the mounts failed to start; empty while none has failed."""
+        """Why mount preparation failed; empty while none has. Answers 503 everywhere."""
+        self._failed: list[tuple[ModelHttpMount, str]] = []
+
+    @property
+    def failed_mounts(self) -> tuple[tuple[str, str], ...]:
+        """Each mount whose lifespan failed, as ``(path_prefix, reason)`` (OMN-26448)."""
+        return tuple((m.resolved_path_prefix, reason) for m, reason in self._failed)
 
     @staticmethod
     def _failure(mount: ModelHttpMount, reason: str) -> RuntimeHostError:
@@ -307,6 +313,7 @@ class AsgiMounts:
                     operation="mount_http_app",
                 ),
             ) from exc
+        self._failed = []
         self._reserved = [resource.canonical for resource in router.resources()]
         self._validate_mounts(declared, router)
         prepared: list[tuple[ModelHttpMount, _AsgiApp, LifespanDriver]] = []
@@ -583,15 +590,15 @@ class AsgiMounts:
 
         Raises:
             RuntimeHostError: A lifespan did not start. Mounts already started
-                are shut down, `failure` says why, and the middleware answers
-                503 for every request from then on.
+                are shut down, `failed_mounts` says why, and the middleware
+                answers 503 for requests under the failed mount's prefix only.
         """
         for mount, _, lifespan in self._mounts:
             try:
                 await lifespan.startup()
             except Exception as exc:
                 error = self._failure(mount, f"lifespan startup: {exc}")
-                self.failure = str(error)
+                self._failed.append((mount, str(error)))
                 logger.critical("%s", error)
                 await self.stop()
                 raise error from exc
@@ -624,6 +631,11 @@ class AsgiMounts:
             return web.json_response(
                 {"status": "unavailable", "detail": self.failure}, status=503
             )
+        for failed, reason in self._failed:
+            if failed.covers(request.path):
+                return web.json_response(
+                    {"status": "unavailable", "detail": reason}, status=503
+                )
         for mount, app, _ in self._mounts:
             if mount.covers(request.path):
                 if not self._started:
