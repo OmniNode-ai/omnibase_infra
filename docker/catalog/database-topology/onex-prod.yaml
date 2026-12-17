@@ -308,6 +308,7 @@ databases:
               - agent_actions
               - agent_detection_failures
               - agent_execution_logs
+              - agent_messages
               - agent_routing_decisions
               - agent_status_events
               - agent_transformation_events
@@ -359,6 +360,7 @@ databases:
             schema: public
           - object_type: TABLE
             objects:
+              - agent_message_board
               - projection_cost_savings_overview
               - projection_delegation_daily
               - projection_delegation_model_routing
@@ -558,5 +560,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: fc919969380f17e1997b51630a28174c2d44020424032aafadc71016dded8430
+  sha256: 635eeefa6c7d1bcc7854bfaf195cf914176de4be2a833241bf4c525aac9d6d4d
 topology_instance: onex-prod
