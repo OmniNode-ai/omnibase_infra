@@ -22,6 +22,7 @@ from deploy_agent.executor import EnumRuntimeLane, active_deploy_lane
 pytestmark = pytest.mark.unit
 
 HOSTS, ORIGINS = "ONEX_MCP_ALLOWED_HOSTS", "ONEX_MCP_ALLOWED_ORIGINS"
+OVERLAY_SOURCE = "DEPLOY_AGENT_LAB_OVERLAY_SOURCE"
 STORE_NAMES = (
     "ONEX_SETTINGS_STORE_KIND",
     "ONEX_SETTINGS_STORE_ADDRESS",
@@ -34,6 +35,7 @@ STORE_NAMES = (
 STORED = {
     HOSTS: "synthetic-host:*",
     ORIGINS: "http://synthetic-origin:*",
+    OVERLAY_SOURCE: "/synthetic/overlay_src",
     **{name: f"synthetic-{name.lower()}" for name in STORE_NAMES},
 }
 BOOTSTRAP = {
