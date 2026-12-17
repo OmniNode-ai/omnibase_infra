@@ -352,16 +352,6 @@ BRANCH_INSTALL_EXIT_NOT_WHOLE = 4
 #: (OMN-19501; before it, the single-flight lock and the dev lane), and a
 #: disabled run says so in the journal rather than being silent.
 LAB_OVERLAY_ENABLED = os.environ.get("DEPLOY_AGENT_LAB_OVERLAY", "on").lower() != "off"
-#: The ``omninode_infra`` clone the overlay is archived from. Derived from
-#: ``REPO_DIR``'s parent rather than written out, because the two are siblings in
-#: the same ``omni_home`` clone by construction and a second literal path is a
-#: second thing to keep in step (rule 6).
-LAB_OVERLAY_SOURCE_DIR = Path(
-    os.environ.get(
-        "DEPLOY_AGENT_LAB_OVERLAY_SOURCE", str(Path(REPO_DIR).parent / "omninode_infra")
-    )
-)
-
 # NOTE (OMN-13760): no systemd watchdog. _run_deploy runs minutes-long
 # synchronous subprocess.run() rebuilds — and a background pinger would only
 # mask real hangs. The unit therefore declares no WatchdogSec; Restart=on-failure
@@ -504,6 +494,11 @@ class DeployAgent:
         # port binds and long before a command is polled. An agent that has
         # not declared which lanes it may deploy must not start at all.
         self._allowed_lanes = load_allowed_lanes_from_env()
+        # OMN-26724: the overlay source is a settings store value, not a literal path.
+        lane_store = load_dev_boot_guard("handlers.util_runtime_lane_store")
+        self._overlay = lane_store.overlay_source(
+            sys.modules["deploy_agent.executor"], os.environ, REPO_DIR
+        )
         # OMN-19506. A dev-lane agent is one of the dev instances in
         # config/deploy_lane_routing.yaml, and it refuses to start when the
         # table has no default, names an unknown instance, or cannot say which
@@ -522,7 +517,7 @@ class DeployAgent:
             # OMN-20867: the instance's lane env fragment is read from the
             # clone the lab-overlay apply archives from, so there is one answer
             # to which deployment overlay this host deploys.
-            set_lane_overlay_clone(LAB_OVERLAY_SOURCE_DIR)
+            set_lane_overlay_clone(self._overlay.directory)
         # OMN-19509. The idle converge's state and its reads, each a seam a test
         # replaces. See _maybe_idle_converge.
         # OMN-19998: a re-exec keeps the idle and lag clocks it had.
@@ -2448,7 +2443,7 @@ class DeployAgent:
                 runtime_image_build_arg=API_RUNTIME_IMAGE_BUILD_ARG,
                 revision_label=API_REVISION_LABEL,
                 source_label=API_SOURCE_LABEL,
-                source_repo=LAB_OVERLAY_SOURCE_DIR.name,
+                source_repo=self._overlay.directory.name,
                 timeout_seconds=API_BUILD_TIMEOUT_SECONDS,
             )
             result = load_dev_boot_guard(
@@ -2537,7 +2532,7 @@ class DeployAgent:
             ):
                 record = self.executor.deliver_onex_api_pin(
                     sha=manifest_sha,
-                    omninode_clone=LAB_OVERLAY_SOURCE_DIR,
+                    omninode_clone=self._overlay.directory,
                     lane=cmd.runtime_lane,
                 )
         except LaneLockContendedError as exc:
@@ -2678,10 +2673,11 @@ class DeployAgent:
         return resolved
 
     def _lab_overlay_applier(self) -> LabOverlayApplier:
+        self._overlay.provision()
         return LabOverlayApplier(
             state_dir=STATE_DIR,
             repo_dir=Path(REPO_DIR),
-            overlay_source_dir=LAB_OVERLAY_SOURCE_DIR,
+            overlay_source_dir=self._overlay.directory,
             env=os.environ,
         )
 
