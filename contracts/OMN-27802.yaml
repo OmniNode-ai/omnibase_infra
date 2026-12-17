@@ -1,0 +1,42 @@
+schema_version: 1.0.0
+ticket_id: OMN-27802
+title: The lab gateway forwarder presents a freshly minted attach token on every pull and heartbeat instead of one fixed token
+summary: >-
+  The forwarder's https legs no longer read one fixed bearer from the settings store. The store holds the machine credential; a token source mints an attach token from it through the existing minter and every pull, session call and outbound publish asks the source for its bearer, so a pull made after the first token's expiry carries a newly minted one.
+delivers: [AC1, AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27802-attach-token-source
+    statement: The forwarder's https legs take a freshly minted attach token on every call.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a forwarder whose https legs resolve their bearer through the token source sends a newly minted attach token on a pull made after the first token's expiry, and never sends an expired one -- falsifier: uv run pytest tests/unit/nodes/node_bus_forwarder_effect -q -k attach_token_source_remints fails at the merge base and passes on the change"
+      - id: AC3
+        statement: "AC3: the outbound leg built in gateway_forwarder.py takes its bearer from the same token source on every publish and not from a value resolved once at start -- falsifier: uv run pytest tests/unit/runtime -q -k outbound_token_per_publish fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: The pull after expiry and the outbound publish carry freshly minted tokens.
+    command: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_token_source_omn27802.py tests/unit/runtime/test_gateway_forwarder_outbound_token_omn27802.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27802-attach-token-source-remints
+    description: A pull made after the first token's expiry carries a newly minted attach token.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect -q --no-cov -k attach_token_source_remints
+        cwd: .
+  - id: dod-omn27802-outbound-token-per-publish
+    description: The outbound https leg takes its bearer from the token source on every publish.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime -q --no-cov -k outbound_token_per_publish
+        cwd: .

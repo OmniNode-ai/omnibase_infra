@@ -477,6 +477,10 @@ def _envelope_bytes(envelope_id: str) -> bytes:
     ).encode("utf-8")
 
 
+async def _fixed_token() -> str | None:
+    return "test-gateway-token"
+
+
 def _ingest_transport(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
@@ -487,7 +491,7 @@ def _ingest_transport(
         config=resolved,
         tenant_slug="beta-gateway-canary-79afa7263852",
         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
-        auth_token="test-gateway-token",
+        resolve_token=_fixed_token,
     )
 
 

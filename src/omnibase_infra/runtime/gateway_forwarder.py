@@ -45,16 +45,20 @@ from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs
 from omnibase_infra.event_bus.kafka_transport import KafkaTransport
 from omnibase_infra.event_bus.models import ModelEventHeaders
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
-from omnibase_infra.handlers.handler_infisical import HandlerInfisical
+from omnibase_infra.gateway.client.gateway_transport_httpx import (
+    GatewayTransportHttpx,
+)
 from omnibase_infra.handlers.kafka_permanent_failure import kafka_failure_types
 from omnibase_infra.idempotency import StoreIdempotencySqlite
-from omnibase_infra.models.security import ModelInfisicalConfig
 from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayForwarderConfig,
     ModelGatewayForwarderRuntimeConfig,
     ModelGatewayHttpsIngestConfig,
     ModelGatewayPublishReceipt,
     ModelGatewayTenantIdentity,
+)
+from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_attach_token_source import (
+    attach_token_resolver,
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_delivery import (
     NodeGatewayDelivery,
@@ -63,6 +67,10 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_for
     GatewayEgressDeniedError,
     ProtocolGatewayPublisher,
     ServiceGatewayForwarder,
+)
+from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_secret_resolver import (
+    build_gateway_https_secret_resolver,
+    resolve_gateway_https_secret,
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_lane_mirror_health import (
     publish_lane_mirror_health,
@@ -73,10 +81,6 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_top
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_lane_mirror import (
     NodeLaneMirror,
 )
-from omnibase_infra.runtime.models.model_secret_resolver_config import (
-    ModelSecretResolverConfig,
-)
-from omnibase_infra.runtime.secret_resolver import SecretResolver
 from omnibase_infra.secret_stores.adapter_env_secret_store import (
     AdapterEnvSecretStore,
 )
@@ -95,82 +99,6 @@ _GATEWAY_CONTRACT_NAME = "node_bus_forwarder_effect"
 _DEFAULT_GATEWAY_CONTRACT_PATH = (
     Path(__file__).parents[1] / "nodes" / _GATEWAY_CONTRACT_NAME / "contract.yaml"
 )
-
-
-async def build_gateway_https_secret_resolver(
-    *,
-    bootstrap_path: Path,
-    resolver_config_path: Path,
-    required_ref: str,
-) -> SecretResolver:
-    """Build the HTTPS-only strict Infisical resolver from mounted artifacts.
-
-    The gateway does not inherit bootstrap credentials through its environment.
-    The deploy agent writes the two root-owned artifacts atomically and compose
-    mounts them read-only. A direct-MSK deployment never calls this function.
-    """
-    try:
-        bootstrap_raw = json.loads(bootstrap_path.read_text(encoding="utf-8"))
-        resolver_raw = json.loads(resolver_config_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(
-            "gateway HTTPS ingest requires valid mounted Infisical bootstrap and "
-            "secret-resolver configuration"
-        ) from exc
-    if (
-        not isinstance(bootstrap_raw, dict)
-        or bootstrap_raw.get("environment_slug") != "dev"
-    ):
-        raise ValueError(
-            "gateway HTTPS ingest bootstrap must explicitly select the dev environment"
-        )
-    try:
-        ModelInfisicalConfig.model_validate(bootstrap_raw)
-        resolver_config = ModelSecretResolverConfig.model_validate(resolver_raw)
-    except (ValueError, TypeError) as exc:
-        raise ValueError(
-            "gateway HTTPS ingest requires valid mounted Infisical bootstrap and "
-            "secret-resolver configuration"
-        ) from exc
-
-    expected_mapping = next(
-        (
-            mapping
-            for mapping in resolver_config.mappings
-            if mapping.logical_name == required_ref
-        ),
-        None,
-    )
-    if (
-        resolver_config.required_secrets != [required_ref]
-        or resolver_config.enable_convention_fallback
-        or expected_mapping is None
-        or expected_mapping.source.source_type != "infisical"
-    ):
-        raise ValueError(
-            "gateway HTTPS ingest resolver must strictly declare its required "
-            "Infisical credential reference"
-        )
-
-    # HandlerInfisical validates this same parsed JSON mapping again. Passing the
-    # original mapping preserves the two SecretStr source values for its auth
-    # boundary; serializing the typed model in JSON mode would mask both values.
-    handler_config = {str(key): value for key, value in bootstrap_raw.items()}
-    handler = HandlerInfisical(ModelONEXContainer())
-    await handler.initialize(handler_config)
-    resolver = SecretResolver(config=resolver_config, infisical_handler=handler)
-    resolver.validate_required_secrets()
-    return resolver
-
-
-async def resolve_gateway_https_secret(
-    resolver: SecretResolver, logical_name: str
-) -> str | None:
-    """Expose the strict resolver's secret value only at the HTTP auth boundary."""
-    resolved = await resolver.get_secret_async(logical_name)
-    if resolved is None:
-        return None
-    return resolved.get_secret_value()
 
 
 def load_gateway_forwarder_runtime_config(
@@ -891,12 +819,12 @@ class TransportGatewayHttpsIngest:
         config: ModelGatewayHttpsIngestConfig,
         tenant_slug: str,
         client: httpx.AsyncClient,
-        auth_token: str,
+        resolve_token: Callable[[], Awaitable[str | None]],
     ) -> None:
         self._config = config
         self._tenant_slug = tenant_slug
         self._client = client
-        self._auth_token = auth_token
+        self._resolve_token = resolve_token
 
     async def publish(
         self,
@@ -957,12 +885,17 @@ class TransportGatewayHttpsIngest:
                 )
             ).hexdigest()
         )
+        token = await self._resolve_token()
+        if not token:
+            raise InfraUnavailableError(
+                "gateway https ingest credential did not resolve; nothing was sent"
+            )
         try:
             response = await self._client.post(
                 self._config.ingest_url,
                 json={"records": encoded_records},
                 headers={
-                    "authorization": f"Bearer {self._auth_token}",
+                    "authorization": f"Bearer {token}",
                     "idempotency-key": batch_key,
                     "content-type": "application/json",
                 },
@@ -1066,7 +999,7 @@ async def select_outbound_publish_transport(
             config=ingest,
             tenant_slug=config.forwarder.tenant_identity.tenant_slug,
             client=client,
-            auth_token=token,
+            resolve_token=partial(resolve_secret, ingest.ingest_auth_ref),
         ),
         client,
     )
@@ -1774,22 +1707,11 @@ async def _publish_gateway_status(
         logger.exception("Gateway %s status publish failed", status)
 
 
-# OMN-17201: the broker ANSWERED, and it answered about (topic, principal).
-# These are not connectivity failures and they are not transient -- retrying
-# the identical produce for the identical principal reaches the identical
-# verdict. Everything else in the KafkaError tree stays transient and keeps
-# the retain-and-retry path, because committing past a real broker fault is
-# data loss.
-#
-# Deliberately NOT in this tuple: SaslAuthenticationFailedError and the
-# connection-level auth errors. Those are global (nothing publishes at all)
-# and are frequently transient -- a credential refresh or an IAM Roles
-# Anywhere session rotation clears them -- so they must keep retrying rather
-# than quarantining every record that arrives during the gap.
-#
-# The two authorization kinds come from the one shared declaration of what is
-# permanent (OMN-19092); the authentication kind is the one this gateway
-# deliberately does not act on.
+# OMN-17201: the broker ANSWERED about (topic, principal): not transient, and
+# retrying reaches the same verdict. Everything else in the KafkaError tree keeps
+# the retain-and-retry path. SaslAuthenticationFailedError and the connection-level
+# auth errors are deliberately NOT here: they are global and often transient.
+# The two authorization kinds come from the shared declaration (OMN-19092).
 _EGRESS_AUTHORIZATION_DENIED_ERRORS: tuple[type[BaseException], ...] = (
     kafka_failure_types(
         EnumKafkaPermanentFailure.TOPIC_AUTHORIZATION_REFUSED,
@@ -1994,7 +1916,11 @@ async def _async_main(args: argparse.Namespace) -> None:
         async def resolve_https_secret(logical_name: str) -> str | None:
             return await resolve_gateway_https_secret(resolver, logical_name)
 
-        resolve_secret = resolve_https_secret
+        resolve_secret = attach_token_resolver(
+            resolve_https_secret,
+            credential_ref=config.forwarder.https_ingest.ingest_auth_ref,
+            transport=GatewayTransportHttpx(),
+        )
     # The composition root of the standalone process. A runtime that hosts the
     # forwarder passes its own container, which already holds its bus.
     container = ModelONEXContainer()
@@ -2012,11 +1938,6 @@ async def _async_main(args: argparse.Namespace) -> None:
         shutdown_event=shutdown_event,
         resolve_secret=resolve_secret,
         ready_path=args.ready_file,
-        # OMN-17201: both health surfaces were argparse-only until now.
-        # ``--egress-health-file`` was parsed, documented in compose, read
-        # by the container healthcheck -- and never handed to the
-        # forwarder, so the file the healthcheck reads was never written
-        # by this entrypoint at all.
         egress_health_path=args.egress_health_file,
         lane_mirror_health_path=args.lane_mirror_health_file,
     )

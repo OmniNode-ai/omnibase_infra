@@ -23,6 +23,9 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayMirrorTopics,
     ModelGatewayTenantIdentity,
 )
+from omnibase_infra.nodes.node_bus_forwarder_effect.services import (
+    service_gateway_https_secret_resolver as secret_resolver_module,
+)
 from omnibase_infra.runtime import gateway_forwarder
 
 
@@ -65,7 +68,9 @@ async def test_https_resolver_uses_only_explicit_strict_infisical_artifacts(
             return None
 
         async def initialize(self, config: dict[str, object]) -> None:
-            typed_config = gateway_forwarder.ModelInfisicalConfig.model_validate(config)
+            typed_config = secret_resolver_module.ModelInfisicalConfig.model_validate(
+                config
+            )
             initialized.append(
                 {
                     "host": typed_config.host,
@@ -83,9 +88,9 @@ async def test_https_resolver_uses_only_explicit_strict_infisical_artifacts(
                 }
             )
 
-    monkeypatch.setattr(gateway_forwarder, "HandlerInfisical", _Handler)
+    monkeypatch.setattr(secret_resolver_module, "HandlerInfisical", _Handler)
     monkeypatch.setattr(
-        gateway_forwarder.SecretResolver,
+        secret_resolver_module.SecretResolver,
         "validate_required_secrets",
         lambda _self: None,
     )
@@ -96,7 +101,7 @@ async def test_https_resolver_uses_only_explicit_strict_infisical_artifacts(
         required_ref="gateway.cloud.https.gateway_token",
     )
 
-    assert isinstance(resolver, gateway_forwarder.SecretResolver)
+    assert isinstance(resolver, secret_resolver_module.SecretResolver)
     # This exercises the complete typed bootstrap-to-handler payload, including
     # preserved synthetic Universal Auth credentials and handler defaults.
     assert initialized == [
@@ -200,7 +205,7 @@ async def test_https_resolver_refuses_implicit_or_non_dev_bootstrap_environment(
             nonlocal initialized
             initialized = True
 
-    monkeypatch.setattr(gateway_forwarder, "HandlerInfisical", _Handler)
+    monkeypatch.setattr(secret_resolver_module, "HandlerInfisical", _Handler)
 
     with pytest.raises(ValueError, match="explicitly select the dev environment"):
         await gateway_forwarder.build_gateway_https_secret_resolver(

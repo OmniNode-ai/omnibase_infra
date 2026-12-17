@@ -263,6 +263,9 @@ async def test_gateway_inbound_source_from_container_is_registered_by_the_entry_
     )
     monkeypatch.setattr(gateway_forwarder, "resolve_gateway_https_secret", _secret)
     monkeypatch.setattr(gateway_forwarder, "run_gateway_forwarder", _run)
+    monkeypatch.setattr(
+        gateway_forwarder, "attach_token_resolver", lambda resolve, **_kwargs: resolve
+    )
     health = str(tmp_path / "health.json")
     args = gateway_forwarder._build_parser().parse_args(
         [
