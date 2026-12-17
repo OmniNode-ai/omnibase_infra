@@ -744,3 +744,55 @@ def test_the_observer_reports_the_shipped_list_independent_of_row_claims() -> No
     src = Path(observer.__file__).read_text(encoding="utf-8")
     assert "load_byok_catalog_providers" in src
     assert '"catalogue_list"' in src
+
+
+def _with_turned_off_row(obs: dict[str, Any], name: str) -> dict[str, Any]:
+    """The recording reshaped to a catalogue holding a provider the shipped feature
+    flags keep off (hopscotch, OMN-26688): its backends row declares
+    ``mirrors_house_rung: false`` so it reads customer-only, but the catalogue
+    neither lists nor offers it and intake refuses it."""
+    obs = copy.deepcopy(obs)
+    shipped = obs["shipped"]
+    shipped["customer_only"] = sorted({*shipped["customer_only"], name})
+    shipped["turned_off"] = [name]
+    obs["intake"][name] = {"accepted": False}
+    return obs
+
+
+@pytest.mark.unit
+def test_a_customer_only_row_the_shipped_flags_keep_off_grades_pass() -> None:
+    """OMN-21981: scheduled C12 run 49301521547 failed
+    parity/customer_only_exemptions_are_declared_here on hopscotch, a customer-only
+    row the deployed feature flags keep off (neither listed nor offered). The set
+    of turned-off providers is read from the shipped flags in code, never from a
+    row's own claim."""
+    record = probe.grade(_with_turned_off_row(_healthy(), "zzz-flagged-off"))
+    assert record.verdict == "pass", record.failures
+
+
+@pytest.mark.unit
+def test_a_customer_only_row_that_is_not_turned_off_still_grades_fail() -> None:
+    """A row that is customer-only, unlisted, not offered and not turned off by the
+    shipped flags stays RED: its own ``mirrors_house_rung`` claim is no authority."""
+    obs = _with_turned_off_row(_healthy(), "zzz-flagged-off")
+    obs["shipped"]["turned_off"] = []
+    record = probe.grade(obs)
+    assert record.verdict == "fail"
+    assert _failed(record) == {"customer_only_exemptions_are_declared_here"}
+
+
+@pytest.mark.unit
+def test_a_turned_off_provider_backed_by_a_house_rung_still_grades_fail() -> None:
+    obs = _with_turned_off_row(_healthy(), "zzz-flagged-off")
+    obs["shipped"]["house_keyed_slugs"] = sorted(
+        {*obs["shipped"]["house_keyed_slugs"], "zzz-flagged-off"}
+    )
+    record = probe.grade(obs)
+    assert "customer_only_has_no_house_rung" in _failed(record)
+
+
+@pytest.mark.unit
+def test_the_observer_reports_the_providers_the_shipped_flags_turn_off() -> None:
+    src = Path(observer.__file__).read_text(encoding="utf-8")
+    assert '"turned_off"' in src
+    assert "byok.provider_turned_off" in src
