@@ -33,7 +33,7 @@ RESERVED = {"self-hosted", "omnibase-ci-mq", "linux", "x64", "arch-amd64"}
 POOLS = {
     # OMN-25674: h051 declares the 16-runner general pool `hp051-omnibase-ci-runner` beside its multiarch-only pool.
     "h051": ("hp051-ci-runner", "hp051-ci-mq-runner", 16),
-    "h053": ("hp053-ci-runner", "hp053-ci-mq-runner", 5),
+    "h053": ("hp053-ci-runner", "hp053-ci-mq-runner", 12),
 }
 
 

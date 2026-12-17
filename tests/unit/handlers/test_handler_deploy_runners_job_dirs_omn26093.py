@@ -34,7 +34,7 @@ PREFIX = "hp053-ci-runner"
 NVME_ROOT = "/mnt/h053-nvme/runners/hp053-ci-runner"
 HOME = "/home/runner"
 SCRATCH = "tmp"
-POOL_COUNT = 5
+POOL_COUNT = 12
 
 
 def _rendered_compose() -> str:
