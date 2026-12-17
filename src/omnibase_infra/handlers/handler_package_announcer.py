@@ -203,6 +203,13 @@ def _declared_topics(document: dict[object, object]) -> tuple[str, ...]:
     return tuple(topics)
 
 
+def _passive_topics(document: dict[object, object]) -> tuple[str, ...]:
+    event_bus = document.get("event_bus")
+    if not isinstance(event_bus, dict):
+        return ()
+    return _string_tuple(event_bus.get("passive_topics"))
+
+
 def _read_contract(
     *, entry_point_name: str, distribution: str, version: str, contract_path: Path
 ) -> ModelPackageContractRecord:
@@ -229,6 +236,7 @@ def _read_contract(
         contract_name=name if isinstance(name, str) else str(name),
         content_hash=ModelNodeAnnouncement.canonical_content_hash(raw_bytes),
         declared_topics=_declared_topics(document),
+        passive_topics=_passive_topics(document),
         runtime_profiles=_string_tuple(document.get("runtime_profiles")),
     )
 

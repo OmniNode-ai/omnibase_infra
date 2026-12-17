@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27660"
+title: "Command topics boot with one named owner, and a held unit stays held through a host drift run"
+summary: "The infra single-owner command-topic judge skips a contract that names a topic in event_bus.passive_topics, the discovery pass and the package announcer read that declaration, and node_ledger_projection_compute declares its five recorded command topics passive. This change holds the boot-log half of the ticket only; the held-unit drift item stays with a later line."
+delivers: [AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-single-owner-passive-recorder"
+    statement: "A contract that only records a command topic is not counted as its owner, so the boot log names one owner for each command topic."
+    acceptance:
+      - id: "AC2"
+        statement: "AC2: the boot log names one owner for each command topic -- falsifier: uv run pytest on the boot log test passes with two owners declared for one topic"
+evidence_requirements:
+  - kind: "tests"
+    description: "The passive-recorder test passes at the head; on the merge base the test file is absent."
+    command: "uv run --frozen pytest tests/unit/runtime/auto_wiring/test_single_owner_passive_recorder_omn27660.py -q --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27660-passive-recorder"
+    description: "A manifest with a passive-recorder subscriber names one owner and skips the recorder; two real owners still fail the judge; the ledger projection contract declares its command topics passive. The test file is absent at the merge base."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/runtime/auto_wiring/test_single_owner_passive_recorder_omn27660.py -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2"]

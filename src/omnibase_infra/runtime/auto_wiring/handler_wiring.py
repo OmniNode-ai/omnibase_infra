@@ -9686,15 +9686,10 @@ def _assert_single_owner_command_topics(
     - ``onex.cmd.platform.request-introspection.v1``
       -> node_ledger_projection_compute, node_registration_orchestrator
 
-    An earlier revision of this docstring claimed "8 (1 in omnibase_infra;
-    7 in omnimarket)". That is not reproducible: infra alone is 3, not 1. The
-    omnimarket figure cannot be measured from this repo's venv at all. A raw,
-    unfiltered ``contract.yaml`` scan across the infra worktree plus the
-    canonical omnimarket clone yields 16 topics with >1 declared subscriber,
-    but that is a strict superset (it applies none of the discovery, package-
-    activation, or plugin_managed filtering the gate applies). Re-measure with
-    the gate's own code path in the target deployment before flipping the flag;
-    do not trust any count in this docstring as the deployed number.
+    A contract that only records a command topic names it in
+    ``event_bus.passive_topics`` and is not counted as an owner (OMN-27660).
+    Re-measure with the gate's own code path in the target deployment before
+    flipping the flag; do not trust any count in this docstring.
 
     Raising unconditionally here would refuse the runtime boot on
     the very next deploy. So: OFF ⇒ log an ERROR naming every violation
@@ -9709,7 +9704,10 @@ def _assert_single_owner_command_topics(
     for contract in manifest.contracts:
         if contract.event_bus is None:
             continue
+        passive = frozenset(contract.event_bus.passive_topics)
         for topic in contract.event_bus.subscribe_topics:
+            if topic in passive:
+                continue
             if _derive_message_category(topic) == EnumMessageCategory.COMMAND.value:
                 command_topic_owners[topic].append(contract.name)
 

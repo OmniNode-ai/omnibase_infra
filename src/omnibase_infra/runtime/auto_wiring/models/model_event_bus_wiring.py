@@ -20,10 +20,11 @@ class ModelEventBusWiring(BaseModel):
         default_factory=tuple,
         description="Topics this node publishes to",
     )
-    dlq_topics: tuple[str, ...] = Field(
-        default_factory=tuple,
-        description="Contract-declared dead-letter topics",
-    )
+    # Subscribed topics this node only records and does not own (OMN-27660); the
+    # single-owner command-topic judge skips them. Each is also in subscribe_topics.
+    passive_topics: tuple[str, ...] = ()
+    # Contract-declared dead-letter topics.
+    dlq_topics: tuple[str, ...] = ()
     consumer_group: str | None = Field(
         default=None,
         description="Optional contract-declared consumer group identifier",
