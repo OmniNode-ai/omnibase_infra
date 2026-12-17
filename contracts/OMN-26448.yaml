@@ -52,3 +52,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py -k ready_answers_503 -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26448-deploy-scoped-503-on-dev
+    description: The dev branch carries the per-prefix failed-mount answer once the PR merges.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: command_exit_0
+        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/http_mount/asgi_mounts.py?ref=dev --jq .content | base64 -d | grep -qF 'failed_mounts'
+        cwd: .
