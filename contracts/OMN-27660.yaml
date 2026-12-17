@@ -34,6 +34,6 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "command"
-        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/handler_wiring.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c 'event_bus.passive_topics'"
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/handler_wiring.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"event_bus.passive_topics\" >/dev/null'"
         cwd: "."
     binds_ac: ["AC2"]
