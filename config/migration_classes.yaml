@@ -241,6 +241,7 @@ migrations:
   forward/nodes/node_projection_delegation/0009_delegate_skill_projection_metrics.sql: forward-only # UPDATE
   forward/nodes/node_projection_delegation/0009a_delegation_events_legacy_schema_reconcile.sql: forward-only # ALTER TABLE ALTER COLUMN; UPDATE; DROP; EXECUTE
   forward/nodes/node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql: forward-only # DROP VIEW
+  forward/nodes/node_projection_delegation/0009c_reset_drifted_delegation_dashboard_views.sql: forward-only # DROP VIEW
   forward/nodes/node_projection_delegation/0010_create_delegation_dashboard_projection_views.sql: forward-only # CREATE OR REPLACE
   forward/nodes/node_projection_delegation/0011_delegation_event_projection_versions.sql: expand-only
   forward/nodes/node_projection_delegation/0012_generation_output_columns.sql: expand-only

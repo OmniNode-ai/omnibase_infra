@@ -16,6 +16,7 @@ CLASSES = ROOT / "config" / "migration_classes.yaml"
 
 PREDECESSORS = (
     "nodes/node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql",
+    "nodes/node_projection_delegation/0009c_reset_drifted_delegation_dashboard_views.sql",
     "nodes/node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql",
 )
 

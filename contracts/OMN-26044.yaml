@@ -1,0 +1,44 @@
+schema_version: 1.0.0
+ticket_id: OMN-26044
+title: node_projection_delegation 0010 applies over dashboard views a later migration widened
+summary: >-
+  The staging migration Job stopped at node_projection_delegation 0010 with "cannot drop columns from view" because the database held the four dashboard views in a later, wider shape while node_schema_migrations did not record 0010. 0009b reads only platform_catalog.schema_migrations, which the Job never writes, so it changed nothing. 0010 and 0009b are declared and 0010 is applied on dev, so neither is edited; the lexical predecessor 0009c reads both ledgers and, when 0010 is recorded in neither, drops the four views in one transaction so 0010 creates them in its own shape.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26044-drifted-views-reset
+    statement: 0010 applies through the Job's own loop on a fresh database, on views widened by a later migration, and on views carrying appended columns with an empty ledger.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the Job loop through 0010 applies on the fresh, dev-drifted and staging states, and leaves the views alone when 0010 is recorded in either ledger or no ledger is readable -- falsifier: uv run pytest tests/integration/migrations/test_delegation_dashboard_view_drift_omn26044.py'
+      - id: AC2
+        statement: 'AC2: 0009c is declared with its sha256 and classified forward-only, and the manifest validator passes -- falsifier: python3 scripts/validation/validate_application_migration_manifest.py'
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26044-drift-replay
+    description: The Job's loop applies 0010 over each drifted state on a real Postgres.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/migrations/test_delegation_dashboard_view_drift_omn26044.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC1
+  - id: dod-omn26044-declared
+    description: 0009c is declared with its real digest and class.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: python3 scripts/validation/validate_application_migration_manifest.py
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC2
