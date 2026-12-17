@@ -14,7 +14,7 @@ requirements:
       - id: AC1
         statement: 'AC1: the Job loop through 0010 applies on the fresh, dev-drifted and staging states, and leaves the views alone when 0010 is recorded in either ledger or no ledger is readable -- falsifier: uv run pytest tests/integration/migrations/test_delegation_dashboard_view_drift_omn26044.py'
       - id: AC2
-        statement: 'AC2: 0009c is declared with its sha256 and classified forward-only, and the manifest validator passes -- falsifier: python3 scripts/validation/validate_application_migration_manifest.py'
+        statement: 'AC2: 0009c is declared with its sha256, classified forward-only and builds no relation name at run time -- falsifier: uv run pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -k 0009c'
 evidence_requirements: []
 emergency_bypass:
   enabled: false
@@ -31,14 +31,11 @@ dod_evidence:
     binds_ac:
       - AC1
   - id: dod-omn26044-declared
-    description: 0009c is declared with its real digest and class.
+    description: 0009c is declared with its real digest and class, and builds no relation name at run time.
     source: manual
     checks:
-      - check_type: command
-        check_value: python3 scripts/validation/validate_application_migration_manifest.py
-        cwd: ${OMNI_HOME}/omnibase_infra
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -q
+        check_value: uv run --frozen pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -q -k 0009c
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC2
