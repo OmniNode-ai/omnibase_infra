@@ -26,6 +26,7 @@ from omnibase_infra.idempotency import ProtocolIdempotencyStore
 from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayEgressHealth,
     ModelGatewayForwarderConfig,
+    ModelGatewayHttpsIngestConfig,
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_egress_health import (
     publish_egress_health,
@@ -37,6 +38,9 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_for
     GatewayRecordRefusedError,
     ProtocolGatewayPublisher,
     ServiceGatewayForwarder,
+)
+from omnibase_infra.protocols.protocol_gateway_transport import (
+    ProtocolGatewayTransport,
 )
 from omnibase_infra.utils import sanitize_error_message
 
@@ -213,6 +217,53 @@ class NodeGatewayDelivery:
             else float(config.max_silence_window_seconds)
         )
         self._watchdog_tick_seconds = min(self._watchdog_stale_seconds / 4, 30.0)
+
+    @staticmethod
+    async def supply_https_ingest(
+        ingest: ModelGatewayHttpsIngestConfig,
+        *,
+        tenant_slug: str,
+        resolve_secret: Callable[[str], Awaitable[str | None]],
+        client: httpx.AsyncClient,
+        transport: ProtocolGatewayTransport,
+        now: Callable[[], datetime],
+    ) -> tuple[ProtocolGatewayPublisher, httpx.AsyncClient]:
+        """The outbound HTTPS publisher, its bearer minted per publish (OMN-27802).
+
+        Reached here, like ``supply_https_inbound``, so the runtime entry point
+        builds the leg through the one node class it already imports. An
+        unresolved credential refuses to start: there is no fallback to the
+        direct-MSK leg the ruling retires (OMN-16459 / OMN-15692 ruling 39).
+        """
+        # Local imports, for the reason on ``supply_https_inbound``.
+        from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_attach_token_source import (
+            build_attach_token_source,
+        )
+        from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_ingest import (
+            NodeGatewayHttpsIngest,
+        )
+
+        if not await resolve_secret(ingest.credential_ref):
+            raise ValueError(
+                "gateway https ingest leg is declared but its credential reference "
+                f"{ingest.credential_ref} did not resolve in the secret store; the "
+                "process refuses to start rather than fall back to the direct-MSK "
+                "leg the ruling retires (OMN-16459 / OMN-15692 ruling 39)"
+            )
+        return (
+            NodeGatewayHttpsIngest(
+                config=ingest,
+                tenant_slug=tenant_slug,
+                client=client,
+                resolve_token=build_attach_token_source(
+                    resolve_secret=resolve_secret,
+                    credential_ref=ingest.credential_ref,
+                    transport=transport,
+                    now=now,
+                ),
+            ),
+            client,
+        )
 
     @staticmethod
     async def supply_https_inbound(
