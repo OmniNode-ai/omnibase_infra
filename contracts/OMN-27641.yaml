@@ -131,3 +131,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q -k push_identity
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-unit-push-identity
+    description: >-
+      AC1 under an authenticated push identity, unit level only: the dev deploy agent unit, the one unit that runs the merge build, asks the host store reader for the registry push user and the store key name of the push secret and lists both in its protected names, so the build step no longer pushes anonymously by omission. The registry refusal of an anonymous push (AC3) is read in the lab drill, not here. At the merge base the unit names neither setting.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_deploy_unit_push_identity_omn27641.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
