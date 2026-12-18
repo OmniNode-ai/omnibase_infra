@@ -123,8 +123,9 @@ def test_the_limits_are_the_ones_the_host_memory_reads_allow() -> None:
     # OMN-26093: the pool shares the slice with the four merge-queue runners (4 GiB each, read 2026-11-19), so all
     # sixteen at their limits are 88 GiB (OMN-25640: twelve general runners), which the slice's MemoryMax admits.
     assert total + 4 * 4 * GIB <= _slice_limit("MemoryMax")
-    # OMN-25640: the slice cap stays under 96 GiB, so at least 29 of the host's 125 GiB are never the pool's.
-    assert _slice_limit("MemoryMax") <= 96 * GIB
+    # OMN-27830: the release-ephemeral pool (eight 6 GiB runners) shares the slice, so the cap is 200 GiB (operator
+    # 2026-12-18) against the host's roughly 380 GiB, and it still admits every limit of both pools.
+    assert _slice_limit("MemoryMax") <= 200 * GIB
 
 
 def _size_bytes_of_limit(value: str) -> int:
