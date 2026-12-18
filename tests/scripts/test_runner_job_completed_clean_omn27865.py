@@ -196,3 +196,39 @@ def test_an_entry_that_cannot_be_removed_is_reported_and_never_fails_the_job(
     assert result.returncode == 0, result.stderr
     assert "could not remove" in result.stderr
     assert not (work / "sibling_checkout").exists()
+
+
+@needs_gnu
+def test_the_pre_job_reset_also_removes_the_checkouts_an_earlier_job_left(
+    tmp_path: Path,
+) -> None:
+    """The reset before a job used to remove only that job's workspace; the siblings of the last job stayed until a recreate."""
+    runner_home = tmp_path / "actions-runner"
+    work = _populate(runner_home)
+    (work / ".uv-cache" / "wheels").mkdir(parents=True)
+    workspace = work / "omnibase_infra" / "omnibase_infra"
+    env = dict(os.environ)
+    env["RUNNER_HOME"] = str(runner_home)
+    env["GITHUB_WORKSPACE"] = str(workspace)
+
+    result = subprocess.run(
+        ["bash", str(REPO_ROOT / "docker" / "runners" / "runner-job-started.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert sorted(p.name for p in work.iterdir()) == [
+        ".pnpm-store",
+        ".uv-cache",
+        "_PipelineMapping",
+        "_actions",
+        "_temp",
+        "_tool",
+        "omnibase_infra",
+    ]
+    assert workspace.is_dir()
+    assert not (workspace / "build.log").exists()
