@@ -51,6 +51,10 @@ def test_fleet_declares_the_pool_on_h053_with_eight_replicas() -> None:
     host = next(h for h in config.hosts if h.host == HOST)
     pool = next(p for p in host.pools if p.runner_name_prefix == PREFIX)
     assert pool.expected_count == COUNT
+    # A class of its own: the release group is not the general floor, so the `action` count stays the persistent pool's.
+    assert pool.classes == ("release-ephemeral",)
+    assert host.declared_count("release-ephemeral") == COUNT
+    assert host.declared_count("action") == 12
 
 
 def test_pool_declares_eight_one_job_containers_named_eph_n() -> None:
