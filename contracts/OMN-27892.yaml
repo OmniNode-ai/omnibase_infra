@@ -1,0 +1,44 @@
+schema_version: 1.0.0
+ticket_id: OMN-27892
+title: Typed delegation credential failures reach the caller through the error sanitizer
+summary: >-
+  sanitize_error_string redacted a delegation terminal that ends credential_absent, credentials_exhausted or provider_credential_missing, because the typed sentences carry the words credential and secret and the slot names carry api_key. A message that leads with one of the three codes is now read without the code, those words and its llm. store references. The value patterns still run over the whole text first and every other word is still checked.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27892-typed-failure-kept
+    statement: The error sanitizer keeps a typed delegation failure code and its key slot names and still redacts any value.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: a test over the two recorded messages (credential_absent naming slot 1 llm.anthropic.review_api_key and slot 2 llm.anthropic.api_key_5, and credentials_exhausted naming slot 1 refused and slot 2 absent) fails at the merge base because sanitize_error_string returns the redaction marker, and passes on the change with the code and the slot names kept -- falsifier: uv run pytest tests/unit/utils/test_util_error_sanitization.py -q -k typed_delegation_failure fails at the merge base and passes on the change'
+      - id: AC2
+        statement: 'AC2: a typed message that also carries a secret value (a bearer token, an sk-ant style key, a password=value pair) is still redacted, and a message that is not typed keeps its existing redaction -- falsifier: uv run pytest tests/unit/utils/test_util_error_sanitization.py -q -k typed_delegation_failure_with_value passes on the change and fails if the value check is removed'
+evidence_requirements:
+  - kind: tests
+    description: The typed delegation failure messages are kept and every value is still redacted.
+    command: uv run --frozen pytest tests/unit/utils/test_util_error_sanitization.py -q -n 0 --no-cov
+delivers: [AC1, AC2]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27892-typed-failure-kept
+    description: The two recorded typed messages and the provider_credential_missing shape come back unredacted.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/utils/test_util_error_sanitization.py -q -n 0 --no-cov -k typed_delegation_failure
+        cwd: .
+  - id: dod-omn27892-value-still-redacted
+    description: A typed message carrying a key, a bearer value or a password pair is still redacted, and an untyped credential message is too.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/utils/test_util_error_sanitization.py -q -n 0 --no-cov -k with_value
+        cwd: .
