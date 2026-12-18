@@ -1,5 +1,8 @@
 -- OMN-26044: lexical predecessor to immutable 0001, reading the ledger the
 -- deploy-time migration Job actually writes. The 0000z twin, as 0009c is to 0009b.
+-- Named 0000y, not after 0000z: the Job accepts one letter after the number
+-- (validate_node_migration_id). It runs just before 0000z, and either order
+-- leaves the same state, since both repairs are idempotent.
 --
 -- WHAT FAILED
 -- The staging migration Job (2026-12-17), once past node_projection_delegation

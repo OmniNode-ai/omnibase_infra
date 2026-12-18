@@ -7,7 +7,7 @@ this directory's 0001: ``check constraint ..._singleton_key_check ... is violate
 by some row``. The table was already re-keyed per tenant by 0002 (one empty row
 keyed 'omninode') while ``public.node_schema_migrations`` recorded neither 0001
 nor 0002. 0000z repairs exactly that state but reads only
-``platform_catalog.schema_migrations``, which the Job never writes; 0000zz reads
+``platform_catalog.schema_migrations``, which the Job never writes; 0000y reads
 the Job's ledger. These proofs replay the Job's loop over the directory on a
 real Postgres.
 """
@@ -25,7 +25,7 @@ _FORWARD = Path(__file__).resolve().parents[3] / "docker" / "migrations" / "forw
 _NODE = "node_projection_delegation_inference_response"
 _DIR = _FORWARD / "nodes" / _NODE
 _0000Z = _DIR / "0000z_keep_tenant_rekeyed_shape_before_0001.sql"
-_0000ZZ = _DIR / "0000zz_keep_tenant_rekeyed_shape_reading_the_job_ledger.sql"
+_0000Y = _DIR / "0000y_keep_tenant_rekeyed_shape_reading_the_job_ledger.sql"
 _0001 = _DIR / "0001_create_projection_delegation_inference_response_text.sql"
 _0002 = _DIR / "0002_inference_response_text_tenant_rekey.sql"
 _FENCED = set(
@@ -117,12 +117,12 @@ def staging(ephemeral_postgres: EphemeralPostgres) -> EphemeralPostgres:
 
 
 @pytest.mark.integration
-def test_without_0000zz_the_staging_state_stops_at_0001(
+def test_without_0000y_the_staging_state_stops_at_0001(
     staging: EphemeralPostgres,
 ) -> None:
     """Red first: the staging Job's own failure, reproduced."""
     with pytest.raises(AssertionError) as failure:
-        _job(staging, without=(_0000ZZ,))
+        _job(staging, without=(_0000Y,))
 
     assert _0001.name in str(failure.value)
     assert "singleton_key_check" in str(failure.value)
@@ -145,7 +145,7 @@ def test_a_row_holding_data_is_refused_and_kept(staging: EphemeralPostgres) -> N
         "SET latest_generated_text = 'kept'",
     )
 
-    result = staging.psql("-v", "ON_ERROR_STOP=1", "-f", str(_0000ZZ))
+    result = staging.psql("-v", "ON_ERROR_STOP=1", "-f", str(_0000Y))
 
     assert result.returncode != 0
     assert "holds data" in result.stderr
@@ -156,7 +156,7 @@ def test_a_row_holding_data_is_refused_and_kept(staging: EphemeralPostgres) -> N
 def test_recorded_0001_changes_nothing(staging: EphemeralPostgres) -> None:
     _record(staging, _0001)
 
-    _apply(staging, _0000ZZ)
+    _apply(staging, _0000Y)
 
     assert _keys(staging) == ["omninode"]
 

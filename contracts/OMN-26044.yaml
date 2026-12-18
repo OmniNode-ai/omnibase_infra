@@ -23,10 +23,10 @@ requirements:
       - id: AC4
         statement: 'AC4: 0036a and 075a are declared with their sha256, classified forward-only and build no relation name at run time -- falsifier: uv run pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -k "0036a or 075a"'
   - id: req-omn26044-inference-response-job-ledger
-    statement: node_projection_delegation_inference_response 0001 replays over a table 0002 already re-keyed when node_schema_migrations records neither; 0000zz reads the Job's ledger where 0000z reads only platform_catalog.
+    statement: node_projection_delegation_inference_response 0001 replays over a table 0002 already re-keyed when node_schema_migrations records neither; 0000y reads the Job's ledger where 0000z reads only platform_catalog.
     acceptance:
       - id: AC5
-        statement: 'AC5: the Job loop over the directory applies on the staging and fresh states, fails at 0001 without 0000zz, refuses a placeholder row holding data and changes nothing once 0001 is recorded; 0000zz is declared with its sha256 and classified -- falsifier: uv run pytest tests/integration/migrations/test_inference_response_rekeyed_job_ledger_omn26044.py tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -k "0000zz or omn26044"'
+        statement: 'AC5: the Job loop over the directory applies on the staging and fresh states, fails at 0001 without 0000y, refuses a placeholder row holding data and changes nothing once 0001 is recorded; 0000y is declared with its sha256 and classified -- falsifier: uv run pytest tests/integration/migrations/test_inference_response_rekeyed_job_ledger_omn26044.py tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -k "0000y or omn26044"'
 evidence_requirements: []
 emergency_bypass:
   enabled: false
