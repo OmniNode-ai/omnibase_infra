@@ -1,0 +1,44 @@
+schema_version: 1.0.0
+ticket_id: OMN-27846
+title: The Repo Evidence Gate caller installs a verifier that reads a change's delivers list
+summary: >-
+  The caller's verifier-tag moves from the omnimarket dev-merge tag cut in November, before node_dod_verify read a contract's top-level delivers list, to a tag stamped after that capability landed. The reusable pin and every other input are unchanged.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27846-verifier-tag-reads-delivers
+    statement: The Repo Evidence Gate caller names an omnimarket dev-merge tag whose verifier reads a contract's delivers list, and a test freezes every caller input.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the caller''s verifier-tag is an omnimarket dev-merge tag stamped 20261207182058 or later, the reusable pin and every other input are unchanged -- falsifier: uv run pytest tests/test_repo_evidence_gate_pin.py -q -k verifier_tag_reads_delivers, failing at the merge base'
+      - id: AC2
+        statement: 'AC2: the existing input-pin test names the new tag, so a later edit back to the November tag fails the suite -- falsifier: uv run pytest tests/test_repo_evidence_gate_pin.py -q -k every_input_is_kept, failing at the merge base'
+evidence_requirements:
+  - kind: tests
+    description: The verifier-tag floor and the frozen caller inputs.
+    command: uv run --frozen pytest tests/ci/test_repo_evidence_verifier_tag_reads_delivers_omn27846.py -q -n 0 --no-cov
+delivers: [AC1, AC2]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27846-verifier-tag-reads-delivers
+    description: The caller's verifier-tag stamp is 20261207182058 or later.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_repo_evidence_verifier_tag_reads_delivers_omn27846.py -q -n 0 --no-cov -k verifier_tag_reads_delivers
+        cwd: .
+  - id: dod-omn27846-every-input-is-kept
+    description: The caller's inputs and reusable pin equal the frozen set naming the new tag.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_repo_evidence_verifier_tag_reads_delivers_omn27846.py -q -n 0 --no-cov -k every_input_is_kept
+        cwd: .

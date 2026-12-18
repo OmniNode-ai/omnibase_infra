@@ -28,8 +28,11 @@ PLATFORM_CATALOG_TABLES_PHYSICALLY_IN_PUBLIC: frozenset[str] = frozenset(
     {"plan_entitlements", "plan_tiers"}
 )
 
+# OMN-26044: node_schema_migrations is the deploy-time Job's node-migration
+# ledger, declared `omninode_internal` in the k8s ownership manifest and created
+# bare in `public`; the OMN-26044 reconciliation migrations read it there.
 INTERNAL_CLOUD_TABLES_PHYSICALLY_IN_PUBLIC: frozenset[str] = frozenset(
-    {"tenant_event_outbox"}
+    {"tenant_event_outbox", "node_schema_migrations"}
 )
 
 PHYSICALLY_PUBLIC_TABLES: dict[str, frozenset[str]] = {
