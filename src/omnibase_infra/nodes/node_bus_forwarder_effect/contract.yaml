@@ -339,6 +339,11 @@ config:
     https_ingest:
       ingest_url_ref: "gateway.cloud.https.ingest_url"
       ingest_auth_ref: "gateway.cloud.https.gateway_token"
+      # OMN-27802: the machine credential the attach token is minted from, one
+      # JSON document in the secret store. The attach token lives at most 900
+      # seconds, so every https leg (outbound publish, pull, attach, heartbeat)
+      # takes a freshly minted one per call instead of one stored value.
+      credential_ref: "gateway.cloud.https.machine_credential"
       idempotency_key: "event_id"
       max_batch_records: 100
       request_timeout_seconds: 15
