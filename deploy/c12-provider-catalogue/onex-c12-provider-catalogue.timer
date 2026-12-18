@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# onex-c12-provider-catalogue.timer — hourly trigger for onex-c12-provider-catalogue.service (OMN-26963). Same
+# cadence as the GitHub workflow it replaces (hourly at :27). Install: see
+# onex-c12-provider-catalogue.service.
+#
+# Check:
+#   systemctl --user list-timers onex-c12-provider-catalogue.timer
+
+[Unit]
+Description=ONEX C12 provider-catalogue check timer (OMN-26963)
+
+[Timer]
+OnCalendar=*-*-* *:27:00 UTC
+Persistent=true
+Unit=onex-c12-provider-catalogue.service
+
+[Install]
+WantedBy=timers.target
