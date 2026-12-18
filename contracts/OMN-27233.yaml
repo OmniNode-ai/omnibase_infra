@@ -3,7 +3,7 @@ ticket_id: OMN-27233
 title: The dev lane ledger append is refused while its bus binding reads healthy, which blocks every dev deploy
 summary: >-
   The healthy bus-binding line in the deploy agent's log is the append command's own tick on stderr, not its answer. The command answered exit 65, a ledger refusal on stdout, because the retried dev boot STATUS row was stamped anew on every pass under a stable request id, so the ledger held a different row under that id. The row is now stamped once and kept in the incident file, the log names the exit code, the receipt status and message, and the post-failure converge reads the lane's running revision and reports behind when it is an ancestor of the dev head.
-delivers: [AC1, AC2, AC3]
+delivers: [AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
