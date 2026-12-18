@@ -5,7 +5,7 @@
 Failure modes this delivery check catches:
 - the migration is absent from the infrastructure forward tree;
 - the vendored SQL file differs by even one byte from its approved source,
-  omnimarket#8140 at e7a25a93c9ca21f4d315b9c78a13504ac1c87e25;
+  omnimarket#8140 at a4c4a5c2e76c6b047e60e8185ce750771a6f5ff5;
 - its exact tenant ledger row is missing, duplicated, or has a wrong field;
 - its forward-only migration classification is missing or changed.
 
@@ -26,7 +26,7 @@ FORWARD = ROOT / "docker/migrations/forward"
 RELATIVE = "nodes/node_projection_savings/103_delegation_savings_free_runs_zero.sql"
 NODE = "node:node_projection_savings"
 # SHA-256 digest of the approved omnimarket source migration.
-DIGEST = "a2d37693b570286cb5362eeec41b2cee275175718584b67c0aa752c41e101a24"
+DIGEST = "c797f5a7db8612df8f110974e53dba217cda7e59a46f07e8a95e5fc248f602f5"
 
 
 def test_migration_103_is_byte_identical_ledgered_and_forward_only() -> None:
