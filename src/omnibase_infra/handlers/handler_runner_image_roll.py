@@ -669,6 +669,11 @@ class HandlerRunnerImageRoll:
         policy = ModelRunnerConfigDriftPolicy()
         keys = shlex.quote(json.dumps(policy.env_keys))
         exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
+        compose_path = request.repo_root / "docker" / self._layout(request)[0]
+        compose_text = compose_path.read_text()
+        lab_policy = ModelRunnerLabHostTablePolicy()
+        signing_key_export = lab_policy.drift_probe_exports(compose_text)
+        exports = f"{exports} {signing_key_export}" if signing_key_export else exports
         rc, output = await self._remote(
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "

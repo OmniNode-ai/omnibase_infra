@@ -156,6 +156,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             prefix += self.compose_env_prefix()
         return prefix
 
+    def drift_probe_exports(self, compose_text: str) -> str:
+        """Placeholder export for the signing key when the compose file names it; never the stored value."""
+        return (
+            f"{self.signing_key_setting}=onex-drift-probe "
+            if self.signing_key_setting in compose_text
+            else ""
+        )
+
     def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
         """The remote shell fragment that exports ``names`` (default :attr:`store_setting_names`) from the settings store.
 

@@ -3,7 +3,7 @@ ticket_id: OMN-24239
 title: Host processes read their settings from the settings store at start, so no lab or runtime host env file holds them
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
-delivers: [AC5, AC6, AC7, AC8, AC9, AC10]
+delivers: [AC5, AC6, AC7, AC8, AC9, AC10, AC11]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -29,6 +29,11 @@ requirements:
     acceptance:
       - id: AC10
         statement: "AC10: the image roll recreates a runner whose container is exited or created without a registry read, and leaves a running busy runner and any other state untouched -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_stopped_runner_omn24239.py fails when a stopped runner is not recreated or a busy runner is touched"
+  - id: req-omn24239-drift-read-renders-pool
+    statement: The pass that reads a pool against its synced Compose can render a Compose file that requires the fleet signing key, so a stopped runner of that pool reaches the roll.
+    acceptance:
+      - id: AC11
+        statement: "AC11: the read-only drift render exports a placeholder for the signing key when the pool Compose file names it, and never reads the stored value -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_runner_config_drift_placeholder_omn24239.py tests/unit/handlers/test_handler_runner_config_drift_omn26105.py fails when the placeholder export is removed or the key is read from the store"
 evidence_requirements:
   - kind: tests
     description: The host store reader and the deploy agent store settings.
@@ -108,4 +113,12 @@ dod_evidence:
         cwd: .
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_runner_image_roll_stopped_container_read_omn24239.py -n 0 --no-cov -q
+        cwd: .
+  - id: dod-omn24239-drift-render-signing-key-placeholder
+    description: 'Drift cause host-drift:h051:runner-pool:h051/hp051-ci-runner: the read-only drift render of a pool whose Compose file requires LOCAL_LLM_SHARED_SECRET failed on every runner ("could not read the running configuration"), so the pool reading never reached the stopped runner; it now exports a placeholder, reads no stored value, and the key name appears in the script only as that placeholder.'
+    source: manual
+    binds_ac: [AC11]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_runner_config_drift_placeholder_omn24239.py tests/unit/handlers/test_handler_runner_config_drift_omn26105.py tests/unit/handlers/test_handler_runner_image_roll_signing_key_omn27551.py -n 0 --no-cov -q
         cwd: .
