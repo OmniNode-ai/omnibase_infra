@@ -98,7 +98,7 @@ async def test_ready_answers_503_while_a_mount_has_not_started(
         status, _ = await _get(base, "/ready")
         assert status == 503
         # Not started is not failed: no mount is recorded as failed.
-        assert server._http_mounts.failed_mounts == ()
+        assert server._http_mounts.failed_mounts == []
         if server._mount_task is not None:
             await server._mount_task
     finally:

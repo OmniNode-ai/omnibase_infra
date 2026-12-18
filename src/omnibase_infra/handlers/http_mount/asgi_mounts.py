@@ -196,12 +196,8 @@ class AsgiMounts:
         self._dormant_index_task: asyncio.Task[None] | None = None
         self.failure = ""
         """Why mount preparation failed; empty while none has. Answers 503 everywhere."""
-        self._failed: list[tuple[ModelHttpMount, str]] = []
-
-    @property
-    def failed_mounts(self) -> tuple[tuple[str, str], ...]:
-        """Each mount whose lifespan failed, as ``(path_prefix, reason)`` (OMN-26448)."""
-        return tuple((m.resolved_path_prefix, reason) for m, reason in self._failed)
+        self.failed_mounts: list[tuple[ModelHttpMount, str]] = []
+        """Each mount whose lifespan failed, with the reason (OMN-26448)."""
 
     @staticmethod
     def _failure(mount: ModelHttpMount, reason: str) -> RuntimeHostError:
@@ -313,7 +309,7 @@ class AsgiMounts:
                     operation="mount_http_app",
                 ),
             ) from exc
-        self._failed = []
+        self.failed_mounts = []
         self._reserved = [resource.canonical for resource in router.resources()]
         self._validate_mounts(declared, router)
         prepared: list[tuple[ModelHttpMount, _AsgiApp, LifespanDriver]] = []
@@ -598,7 +594,7 @@ class AsgiMounts:
                 await lifespan.startup()
             except Exception as exc:
                 error = self._failure(mount, f"lifespan startup: {exc}")
-                self._failed.append((mount, str(error)))
+                self.failed_mounts.append((mount, str(error)))
                 logger.critical("%s", error)
                 await self.stop()
                 raise error from exc
@@ -631,7 +627,7 @@ class AsgiMounts:
             return web.json_response(
                 {"status": "unavailable", "detail": self.failure}, status=503
             )
-        for failed, reason in self._failed:
+        for failed, reason in self.failed_mounts:
             if failed.covers(request.path):
                 return web.json_response(
                     {"status": "unavailable", "detail": reason}, status=503

@@ -109,7 +109,8 @@ class MixinSharedListener:
         body["details"] = {
             **(details if isinstance(details, dict) else {}),
             "http_mount_failures": [
-                {"path_prefix": prefix, "reason": reason} for prefix, reason in failed
+                {"path_prefix": mount.resolved_path_prefix, "reason": reason}
+                for mount, reason in failed
             ],
         }
         if body.get("status") == "healthy":
