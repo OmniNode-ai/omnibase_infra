@@ -77,12 +77,17 @@ def _declared_units() -> Iterator[tuple[ModelRunnerFleetHost, str, int, Path]]:
             compose,
         )
         for pool in host.pools:
-            yield (
-                host,
-                pool.runner_name_prefix,
-                pool.expected_count,
-                _compose_for(pool.runner_name_prefix, on_primary=on_primary),
+            compose = _compose_for(pool.runner_name_prefix, on_primary=on_primary)
+            prefix = pool.runner_name_prefix
+            # A throwaway pool with no persistent twin brings only
+            # docker-compose.runners-<prefix>-ephemeral.yml, whose services are
+            # <prefix>-eph-N, the names deploy-runners.sh --ephemeral targets.
+            ephemeral = compose.with_name(
+                f"docker-compose.runners-{prefix}-ephemeral.yml"
             )
+            if not compose.is_file() and ephemeral.is_file():
+                compose, prefix = ephemeral, f"{prefix}-eph"
+            yield (host, prefix, pool.expected_count, compose)
 
 
 def _services(path: Path) -> dict[str, dict[str, Any]]:
