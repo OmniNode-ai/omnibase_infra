@@ -37,3 +37,11 @@ dod_evidence:
         check_value: "bash -o pipefail -c 'curl --version >/dev/null && grep -F \"event_bus.passive_topics\" src/omnibase_infra/runtime/auto_wiring/handler_wiring.py >/dev/null'"
         cwd: "."
     binds_ac: ["AC2"]
+  - id: "dod-omn27660-boot-integration"
+    description: "The real discovered manifest, run through the real single-owner judge, never names the ledger projection's passive command topics as multiply owned. The test file is absent at the merge base."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/runtime/test_single_owner_passive_recorder_boot_omn27660.py -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2"]
