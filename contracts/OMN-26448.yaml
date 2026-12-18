@@ -9,6 +9,23 @@ delivers:
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn26448-ac1-scoped-503:
+      - label: AC1
+        criterion_hash: c1546fe88a6814a1d2def816e89172ece54e2551f88c0bf8959bb3ad5614db20
+        proposed_by: lane=dod-closeout-bind-2026-12-18T0328Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-18T0328Z-c2
+    dod-omn26448-ac2-detailed-names-mount:
+      - label: AC2
+        criterion_hash: 17c1188089fd2639cea3f07065b7bd6f61c4d085e59333d3428fdc5eaef7b41a
+        proposed_by: lane=dod-closeout-bind-2026-12-18T0328Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-18T0328Z-c2
+    dod-omn26448-ac3-ready-unstarted:
+      - label: AC3
+        criterion_hash: 1a27fe5883dc937ab1e5d78a0ac45d2c5fdbbfc693eb161ccb99992d7a07549e
+        proposed_by: lane=dod-closeout-bind-2026-12-18T0328Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-18T0328Z-c2
 requirements:
   - id: req-omn26448-scoped-503
     statement: A failed mount lifespan no longer takes the runtime's own routes out of service.
@@ -34,7 +51,7 @@ dod_evidence:
     binds_ac: [AC1]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py -k only_under_its_prefix -q --no-cov -n 0 -p no:randomly
+        check_value: uv run pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py::test_failed_mount_answers_503_only_under_its_prefix -q --no-cov
         cwd: .
   - id: dod-omn26448-ac2-detailed-names-mount
     description: /health/detailed lists the failed prefix and reason.
@@ -42,7 +59,7 @@ dod_evidence:
     binds_ac: [AC2]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py -k health_detailed -q --no-cov -n 0 -p no:randomly
+        check_value: uv run pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py::test_health_detailed_names_the_failed_mount -q --no-cov
         cwd: .
   - id: dod-omn26448-ac3-ready-unstarted
     description: /ready answers 503 while a declared mount has not started.
@@ -50,7 +67,7 @@ dod_evidence:
     binds_ac: [AC3]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py -k ready_answers_503 -q --no-cov -n 0 -p no:randomly
+        check_value: uv run pytest tests/unit/handlers/http_mount/test_asgi_mounts_failed_scope_omn26448.py::test_ready_answers_503_while_a_mount_has_not_started -q --no-cov
         cwd: .
   - id: dod-omn26448-deploy-scoped-503-on-dev
     description: The dev branch carries the per-prefix failed-mount answer once the PR merges.
@@ -67,5 +84,5 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/integration/handlers/http_mount/test_failed_mount_scoped_503_omn26448.py -q --no-cov -n 0 -p no:randomly
+        check_value: uv run pytest tests/integration/handlers/http_mount/test_failed_mount_scoped_503_omn26448.py -q --no-cov
         cwd: .
