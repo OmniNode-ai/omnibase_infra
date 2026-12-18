@@ -73,3 +73,12 @@ dod_evidence:
         check_value: >-
           gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_venv_atomic_install/contract.yaml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | python3 -c 'import sys; src = sys.stdin.read(); assert "node_venv_atomic_install" in src'
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn22712-lock-check-interpreter
+    description: The repair-mode lock-layer check names the dispatch interpreter, so a provider-only pass is not misread as a lock pass and takes the in-place path (uv resolves .python-version 3.12 without --python and reads the 3.13 dispatch venv as one to replace).
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_reconcile_workspace_venvs.py -q --no-cov -k "names_the_dispatch_interpreter"
+        cwd: ${OMNI_HOME}/omnibase_infra
