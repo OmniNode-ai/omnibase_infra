@@ -34,6 +34,8 @@ services:
     need_mib: 4096
   hp053-ci-runner:
     need_mib: 6144
+  hp053-omnibase-ci-runner:
+    need_mib: 6144
   hp053-omnibase-ci-runner-eph:
     need_mib: 6144
   intelligence-migration:
