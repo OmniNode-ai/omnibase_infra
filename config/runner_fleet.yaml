@@ -263,6 +263,14 @@ hosts:
       - runner_name_prefix: hp053-ci-mq-runner
         expected_count: 4
         classes: [merge-queue]
+      # OMN-27830 -- the release merge queue's throwaway pool (operator, 2026-12-18 about 11:25Z: "Why don't you deploy more runners?"
+      # and "Runners are supposed to be ephemeral."). Eight one-job containers, `<prefix>-eph-N`, in the runner group
+      # `release-omninode-infra` (declared once in the compose file), carrying `omnibase-ci` and no `omnibase-ci-multiarch`.
+      # Class `release-ephemeral` counts toward no other class: the runners sit in the release group, not the general `omnibase-ci`
+      # group, so the general `action` floor (declared_total) does not count them. Deployed with `deploy-runners.sh --host=h053 --pool=hp053-omnibase-ci-runner --ephemeral`.
+      - runner_name_prefix: hp053-omnibase-ci-runner
+        expected_count: 8
+        classes: [release-ephemeral]
   # .200 -- Mac Studio M2 Ultra, arm64, always-on (OMN-19657, operator approval
   # ledger 2026-09-25T18:27:30Z, answering the open question at ledger
   # 2026-09-25T10:29:02Z). One verify runner, labelled host-200, for the
