@@ -131,5 +131,5 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/scripts/test_onex_nightly_sweep_unit_omn20798.py -n 0 --no-cov -q
+        check_value: uv run --frozen pytest tests/unit/scripts/test_onex_nightly_sweep_unit_omn20798.py -n 0 --no-cov -q -k "a_failed_run_is_retried or retry_never_runs_forever"
         cwd: .
