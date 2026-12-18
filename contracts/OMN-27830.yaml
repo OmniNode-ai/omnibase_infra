@@ -31,3 +31,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_ephemeral_h053_pool_omn27830.py -q -n 0 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27830-live-pool
+    description: Eight hp053-omnibase-ci-runner-eph containers exist on h053 after the deploy (running, or exited 0 after their one job); the probe exits non-zero until the pool is deployed and prints only a count. Only the local Done gate runs it, since hosted CI cannot reach the lab.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: [AC2]
+    checks:
+      - check_type: command
+        check_value: ssh h053 'test "$(docker ps -a --filter name=hp053-omnibase-ci-runner-eph --format "{{.Names}}" | wc -l)" -ge 8'
+        cwd: .
