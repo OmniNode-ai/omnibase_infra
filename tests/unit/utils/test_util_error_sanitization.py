@@ -464,6 +464,9 @@ _CREDENTIALS_EXHAUSTED = (
 _PROVIDER_CREDENTIAL_MISSING = "provider_credential_missing: no value resolved for slot 1 llm.anthropic.review_api_key"
 
 
+_REDACTED = "[REDACTED - potentially sensitive data]"
+
+
 class TestSanitizeErrorStringTypedDelegationFailure:
     """sanitize_error_string keeps the typed delegation failure codes (OMN-27892)."""
 
@@ -486,26 +489,27 @@ class TestSanitizeErrorStringTypedDelegationFailure:
 
         assert result == _PROVIDER_CREDENTIAL_MISSING
 
-    def test_typed_delegation_failure_with_value_pattern_is_redacted(self) -> None:
+    def test_typed_delegation_failure_with_value_sk_ant_key_is_redacted(self) -> None:
+        # Known good: the typed message alone is kept. Known bad: the same message
+        # carrying a key value is dropped whole.
+        assert sanitize_error_string(_CREDENTIAL_ABSENT) == _CREDENTIAL_ABSENT
         leaked = f"{_CREDENTIAL_ABSENT} (saw sk-ant-api03-{'A' * 40})"
 
-        result = sanitize_error_string(leaked)
+        assert sanitize_error_string(leaked) == _REDACTED
 
-        assert result == "[REDACTED - potentially sensitive data]"
-
-    def test_typed_delegation_failure_with_bearer_value_is_redacted(self) -> None:
+    def test_typed_delegation_failure_with_value_bearer_is_redacted(self) -> None:
+        assert sanitize_error_string(_CREDENTIALS_EXHAUSTED) == _CREDENTIALS_EXHAUSTED
         leaked = f"{_CREDENTIALS_EXHAUSTED} Bearer {'b' * 24}"
 
-        assert (
-            sanitize_error_string(leaked) == "[REDACTED - potentially sensitive data]"
-        )
+        assert sanitize_error_string(leaked) == _REDACTED
 
-    def test_typed_delegation_failure_with_password_pair_is_redacted(self) -> None:
+    def test_typed_delegation_failure_with_value_password_pair_is_redacted(
+        self,
+    ) -> None:
+        assert sanitize_error_string(_CREDENTIAL_ABSENT) == _CREDENTIAL_ABSENT
         leaked = f"{_CREDENTIAL_ABSENT} password=hunter2"
 
-        assert (
-            sanitize_error_string(leaked) == "[REDACTED - potentially sensitive data]"
-        )
+        assert sanitize_error_string(leaked) == _REDACTED
 
     def test_typed_delegation_failure_code_after_other_text_is_still_redacted(
         self,
