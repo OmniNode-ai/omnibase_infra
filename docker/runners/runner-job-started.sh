@@ -919,7 +919,7 @@ reset_job_workspace() {
     # OMN-27865: the job's own workspace goes, and so does every other checkout an earlier job left in the work folder (a sibling checkout is
     # 0.5 to 2 GiB; 5 to 26 GiB of _work per runner measured 2026-12-18). The runner's own state (_tool, _actions, _temp, _PipelineMapping),
     # the pnpm store and the uv cache stay: the last two sit on this mount so their entries hardlink into a workspace.
-    if ! { rm -rf -- "${canonical_workspace}" && find "${canonical_work_root}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store ! -name .uv-cache -exec rm -rf -- {} +; } 2>"${err_file}"; then
+    if ! { rm -rf -- "${canonical_workspace}" && { printf '%s\0' "${canonical_work_root}"/* "${canonical_work_root}"/.[!.]* | { grep -zEv '/(_tool|_actions|_temp|_PipelineMapping|\.pnpm-store|\.uv-cache)$' || true; } | xargs -0 -r rm -rf --; }; } 2>"${err_file}"; then
 
         # Plain rm -rf failed. Fail loud FIRST: name the offending paths and the
         # owning uid so this is diagnosable from the job log, not just "exit 1".
