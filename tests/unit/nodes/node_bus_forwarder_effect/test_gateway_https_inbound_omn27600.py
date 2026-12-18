@@ -412,7 +412,7 @@ async def test_gateway_https_inbound_cursor_credential_is_required_at_registrati
     async def _none(_reference: str) -> str | None:
         return None
 
-    with pytest.raises(ValueError, match=r"gateway\.cloud\.https\.gateway_token"):
+    with pytest.raises(ValueError, match=r"gateway\.cloud\.https\.machine_credential"):
         await NodeGatewayDelivery.supply_https_inbound(
             ModelONEXContainer(), _config(tmp_path), resolve_secret=_none
         )
