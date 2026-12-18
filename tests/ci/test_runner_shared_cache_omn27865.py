@@ -106,6 +106,16 @@ def test_uv_reads_the_shared_cache_and_copies_out_of_it(prefix: str) -> None:
 
 
 @pytest.mark.parametrize("prefix", POOLS)
-def test_the_pool_asks_for_the_post_job_clean(prefix: str) -> None:
-    for service in _document(prefix)["services"].values():
-        assert service["environment"]["RUNNER_CLEAN_WORK_AFTER_JOB"] == "1"
+def test_the_pool_runs_the_post_job_clean_as_the_runner_job_completed_hook(
+    prefix: str,
+) -> None:
+    document = _document(prefix)
+    target = "/usr/local/bin/runner-job-completed.sh"
+    assert "runner-job-completed" in document["configs"]
+    for name, service in document["services"].items():
+        assert service["environment"]["ACTIONS_RUNNER_HOOK_JOB_COMPLETED"] == target
+        assert {
+            "source": "runner-job-completed",
+            "target": target,
+            "mode": 0o755,
+        } in service["configs"], name
