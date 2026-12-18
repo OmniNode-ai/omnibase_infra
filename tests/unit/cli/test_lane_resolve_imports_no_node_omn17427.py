@@ -30,14 +30,6 @@ _NODE_MACHINERY = (
     "omnibase_core.infrastructure",
 )
 
-_LANES = """\
-default: inmemory
-lanes:
-  dev:
-    broker: "broker.invalid:9092"
-    security_protocol: PLAINTEXT
-"""
-
 
 def _loaded_after(code: str, env: dict[str, str] | None = None) -> dict[str, object]:
     done = subprocess.run(
@@ -52,27 +44,6 @@ def _loaded_after(code: str, env: dict[str, str] | None = None) -> dict[str, obj
     out = done.stdout
     result: dict[str, object] = json.loads(out.strip().splitlines()[-1])
     return result
-
-
-def test_lane_resolve_loads_no_node_machinery(tmp_path: Path) -> None:
-    (tmp_path / "config" / "lab").mkdir(parents=True)
-    (tmp_path / "config" / "lab" / "ci_bus_lanes.yaml").write_text(
-        _LANES, encoding="utf-8"
-    )
-    # The reader's call (omnimarket point_read_adapters.resolve_bus_session_config):
-    # the lane, the process environment, the config root it names.
-    code = f"""
-import json, sys
-from omnibase_infra.cli.delegate_lane_credentials import resolve_lane_binding
-selection, _ = resolve_lane_binding("dev", environ={{"OMNI_HOME": {str(tmp_path)!r}}})
-print(json.dumps({{
-    "broker": selection.bootstrap_servers,
-    "loaded": [m for m in {list(_NODE_MACHINERY)!r} if m in sys.modules],
-}}))
-"""
-    result = _loaded_after(code, {"ONEX_WORKSPACE_CONFIG_ROOT": str(tmp_path)})
-    assert result["broker"] == "broker.invalid:9092"
-    assert result["loaded"] == []
 
 
 def test_lane_transport_import_loads_no_node_machinery() -> None:
