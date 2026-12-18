@@ -15,6 +15,7 @@ import pytest
 
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.models import ModelEventBusReadiness
+from omnibase_infra.handlers.boot_ready_fields import BootReadyFields
 from omnibase_infra.protocols import ProtocolEventBusLike
 from tests.conftest import make_test_node_identity
 
@@ -347,6 +348,7 @@ class TestRuntimeHostProcessReadiness:
         )
 
         runtime = RuntimeHostProcess.__new__(RuntimeHostProcess)
+        runtime._boot_ready_fields = BootReadyFields()
         runtime._event_bus = mock_event_bus
         runtime._is_running = True
         runtime._is_draining = False
@@ -374,6 +376,7 @@ class TestRuntimeHostProcessReadiness:
         )
 
         runtime = RuntimeHostProcess.__new__(RuntimeHostProcess)
+        runtime._boot_ready_fields = BootReadyFields()
         runtime._event_bus = mock_event_bus
         runtime._is_running = True
         runtime._is_draining = True
@@ -399,6 +402,7 @@ class TestRuntimeHostProcessReadiness:
         )
 
         runtime = RuntimeHostProcess.__new__(RuntimeHostProcess)
+        runtime._boot_ready_fields = BootReadyFields()
         runtime._event_bus = mock_event_bus
         runtime._is_running = True
         runtime._is_draining = False
@@ -419,6 +423,7 @@ class TestRuntimeHostProcessReadiness:
         mock_event_bus.health_check = AsyncMock(return_value={"healthy": True})
 
         runtime = RuntimeHostProcess.__new__(RuntimeHostProcess)
+        runtime._boot_ready_fields = BootReadyFields()
         runtime._event_bus = mock_event_bus
         runtime._is_running = True
         runtime._is_draining = False
