@@ -613,6 +613,7 @@ def _parse_contract(
         event_bus = ModelEventBusWiring(
             subscribe_topics=tuple(eb_raw.get("subscribe_topics", [])),
             publish_topics=tuple(eb_raw.get("publish_topics", [])),
+            passive_topics=tuple(eb_raw.get("passive_topics", [])),
             dlq_topics=tuple(eb_raw.get("dlq_topics", [])),
             consumer_group=eb_raw.get("consumer_group"),
             consumer_purpose=eb_raw.get("consumer_purpose"),
@@ -638,8 +639,6 @@ def _parse_contract(
     elif isinstance(h_raw, dict):
         handler_routing = _parse_legacy_handler(h_raw)
 
-    runtime_profiles = _extract_runtime_profiles(raw)
-    runtime_lanes = _extract_runtime_lanes(raw)
     db_io_raw = raw.get("db_io")
     db_io = (
         ModelDbOwnershipSubcontract.model_validate(db_io_raw)
@@ -663,8 +662,8 @@ def _parse_contract(
         entry_point_name=entry_point_name,
         package_name=package_name,
         package_version=package_version,
-        runtime_profiles=runtime_profiles,
-        runtime_lanes=runtime_lanes,
+        runtime_profiles=_extract_runtime_profiles(raw),
+        runtime_lanes=_extract_runtime_lanes(raw),
         compatibility_publish_topics=raw.get("compatibility_publish_topics"),
         terminal_event=(
             raw.get("terminal_event")

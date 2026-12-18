@@ -39,6 +39,7 @@ class ContractReadCache:
     _parsed: ClassVar[dict[str, tuple[_StatKey, bytes]]] = {}
     _hashed: ClassVar[dict[str, tuple[_StatKey, str]]] = {}
     _parse_runs: ClassVar[list[int]] = [0]
+    _parse_counts: ClassVar[dict[str, int]] = {}
 
     @staticmethod
     def _stat_key(contract_path: Path) -> tuple[str, _StatKey]:
@@ -64,6 +65,7 @@ class ContractReadCache:
         payload = pickle.dumps(raw, protocol=pickle.HIGHEST_PROTOCOL)
         with cls._lock:
             cls._parse_runs[0] += 1
+            cls._parse_counts[key] = cls._parse_counts.get(key, 0) + 1
             cls._parsed[key] = (stat_key, payload)
         return pickle.loads(payload)
 
@@ -90,8 +92,23 @@ class ContractReadCache:
         return cls._parse_runs[0]
 
     @classmethod
+    def parse_counts(cls) -> dict[str, int]:
+        """Parses run in this process, keyed by contract directory name (OMN-21592).
+
+        Two files in directories of the same name add into one entry, so the total
+        always equals :meth:`parse_runs` less parses that raised nothing to store.
+        """
+        with cls._lock:
+            counts: dict[str, int] = {}
+            for path, count in cls._parse_counts.items():
+                name = Path(path).parent.name
+                counts[name] = counts.get(name, 0) + count
+            return counts
+
+    @classmethod
     def clear(cls) -> None:
         """Forget every stored parse and hash (tests that rewrite files)."""
         with cls._lock:
             cls._parsed.clear()
             cls._hashed.clear()
+            cls._parse_counts.clear()

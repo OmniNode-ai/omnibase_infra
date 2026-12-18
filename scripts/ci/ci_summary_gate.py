@@ -1845,6 +1845,7 @@ def evaluate_external_contexts(
     *,
     now: datetime | None = None,
     workflow_runs: list[dict[str, object]] | None = None,
+    own_run_ids: frozenset[int] = frozenset(),
 ) -> tuple[list[str], list[str]]:
     """Return ``(failures, missing_or_pending)`` for the declared external contexts.
 
@@ -1874,7 +1875,7 @@ def evaluate_external_contexts(
         ):
             continue
         elif verdict_is_provisional(state, now) or replacement_run_in_flight(
-            raw, workflow_runs
+            raw, workflow_runs, own_run_ids=own_run_ids
         ):
             unresolved.append(context)
         else:
@@ -1887,6 +1888,7 @@ def provisional_external_verdicts(
     expected: tuple[str, ...],
     now: datetime | None,
     workflow_runs: list[dict[str, object]] | None = None,
+    own_run_ids: frozenset[int] = frozenset(),
 ) -> list[str]:
     """The subset of ``expected`` held PENDING by a due automatic replacement.
 
@@ -1907,7 +1909,7 @@ def provisional_external_verdicts(
         and state.conclusion not in EXTERNAL_GOOD_CONCLUSIONS
         and (
             verdict_is_provisional(state, now)
-            or replacement_run_in_flight(raw, workflow_runs)
+            or replacement_run_in_flight(raw, workflow_runs, own_run_ids=own_run_ids)
         )
     )
 
@@ -2224,46 +2226,56 @@ def _run_int(raw: dict[str, object], key: str) -> int:
         return 0
 
 
+# True while the producer of this non-green row is running AGAIN on this head.
+#
+# OMN-17427. The OMN-18355 / OMN-17864 graces guess, from a clock, that a
+# replacement is on its way. This reads it from ``actions/runs?head_sha=``,
+# which the poller already fetches, and it holds for as long as the
+# replacement actually runs rather than for a fixed ten or twenty minutes.
+#
+# MEASURED, omnibase_infra#4216 head 09f3839a: the Hostile Reviewer run
+# 36336140596 was cancelled at 17:17:59Z by run 36336398239 of the same
+# workflow, created at 17:17:43Z for the same head. The replacement waited
+# for a runner and wrote its `Hostile Review Gate` row at 17:47:23Z,
+# concluding success. `CI Summary` (run 36336140897 attempt 1) reported
+# ``cancelled_without_replacement: cancelled 636s ago, past the 600s re-run
+# grace`` at 17:28:35Z while that replacement run was queued, and a rerun
+# with no change to the head passed. The same shape reddened
+# omnibase_infra#4218, #4219 and #4209 on 2026-09-27, each at 631-649s.
+#
+# Two shapes count, and only two:
+#
+# * the row's own run is not ``completed`` and its CURRENT attempt started
+#   after the row concluded -- a re-run attempt of the same run;
+# * a NEWER run (higher id) of the same ``workflow_id``, for the same event,
+#   is not ``completed`` -- a re-trigger such as the ``edited`` event.
+#
+# OMN-27895: ``own_run_ids`` names the runs this gate is itself part of
+# (``--current-run-id`` and the run ids on its own jobs). Such a run is never
+# the replacement in flight. CI Summary is a job of the very run it would
+# otherwise wait for, so counting it held every cancelled row of an earlier
+# run PENDING until the poller's deadline (omnimarket#8199, CI Summary job
+# 155200975307: 14:22Z to 15:53Z, summary printed SUCCESS).
+#
+# FAIL-CLOSED: a row with no run URL, a run missing from the payload, or no
+# payload at all is not in flight. This never greens a row: it only holds
+# PENDING while the same producer is demonstrably producing a newer row for
+# this head. When that execution finishes, latest-wins takes its row; if it
+# wrote none, the red stands and fails on the next poll. The poller's
+# deadline still converts a sustained PENDING into FAILURE.
+#
 def replacement_run_in_flight(
     raw: dict[str, object],
     workflow_runs: list[dict[str, object]] | None,
+    *,
+    own_run_ids: frozenset[int] = frozenset(),
 ) -> bool:
-    """True while the producer of this non-green row is running AGAIN on this head.
-
-    OMN-17427. The OMN-18355 / OMN-17864 graces guess, from a clock, that a
-    replacement is on its way. This reads it from ``actions/runs?head_sha=``,
-    which the poller already fetches, and it holds for as long as the
-    replacement actually runs rather than for a fixed ten or twenty minutes.
-
-    MEASURED, omnibase_infra#4216 head 09f3839a: the Hostile Reviewer run
-    36336140596 was cancelled at 17:17:59Z by run 36336398239 of the same
-    workflow, created at 17:17:43Z for the same head. The replacement waited
-    for a runner and wrote its `Hostile Review Gate` row at 17:47:23Z,
-    concluding success. `CI Summary` (run 36336140897 attempt 1) reported
-    ``cancelled_without_replacement: cancelled 636s ago, past the 600s re-run
-    grace`` at 17:28:35Z while that replacement run was queued, and a rerun
-    with no change to the head passed. The same shape reddened
-    omnibase_infra#4218, #4219 and #4209 on 2026-09-27, each at 631-649s.
-
-    Two shapes count, and only two:
-
-    * the row's own run is not ``completed`` and its CURRENT attempt started
-      after the row concluded -- a re-run attempt of the same run;
-    * a NEWER run (higher id) of the same ``workflow_id``, for the same event,
-      is not ``completed`` -- a re-trigger such as the ``edited`` event.
-
-    FAIL-CLOSED: a row with no run URL, a run missing from the payload, or no
-    payload at all is not in flight. This never greens a row: it only holds
-    PENDING while the same producer is demonstrably producing a newer row for
-    this head. When that execution finishes, latest-wins takes its row; if it
-    wrote none, the red stands and fails on the next poll. The poller's
-    deadline still converts a sustained PENDING into FAILURE.
-    """
+    """True while the producer of this non-green row is running AGAIN on this head (OMN-17427)."""
 
     if not workflow_runs:
         return False
     run_id = check_run_workflow_run_id(raw)
-    if run_id is None:
+    if run_id is None or run_id in own_run_ids:
         return False
     own = next((r for r in workflow_runs if _run_int(r, "id") == run_id), None)
     if own is None:
@@ -2288,6 +2300,7 @@ def replacement_run_in_flight(
     return any(
         _run_int(r, "workflow_id") == workflow_id
         and _run_int(r, "id") > run_id
+        and _run_int(r, "id") not in own_run_ids
         and str(r.get("event") or "") == event
         and str(r.get("status") or "") != "completed"
         for r in workflow_runs
@@ -2435,7 +2448,7 @@ def evaluate_external_sweep(
             excluded.append(f"{name} ({state.conclusion}, declared advisory)")
             continue
         if verdict_is_provisional(state, now) or replacement_run_in_flight(
-            raw, workflow_runs
+            raw, workflow_runs, own_run_ids=own_run_ids
         ):
             # OMN-18991: PENDING, not a quiet pass. A replacement is
             # demonstrably due, so the poller looks again; when the grace
@@ -2594,11 +2607,16 @@ def evaluate(
     ]
 
     # (4) OMN-15496 external contexts: cross-workflow checks on the PR head.
+    own_run_ids = own_workflow_run_ids(jobs, current_run_id)
     external_failures, external_unresolved = evaluate_external_contexts(
-        check_runs, external_contexts, now=now, workflow_runs=workflow_runs
+        check_runs,
+        external_contexts,
+        now=now,
+        workflow_runs=workflow_runs,
+        own_run_ids=own_run_ids,
     )
     external_provisional = provisional_external_verdicts(
-        check_runs, external_contexts, now, workflow_runs
+        check_runs, external_contexts, now, workflow_runs, own_run_ids
     )
 
     # (5) OMN-18960 default-deny external sweep: every check-run on the head
@@ -2630,7 +2648,7 @@ def evaluate(
             exclusions=sweep_exclusions,
             events=check_run_event_index(workflow_runs),
             now=now,
-            own_run_ids=own_workflow_run_ids(jobs, current_run_id),
+            own_run_ids=own_run_ids,
             workflow_runs=workflow_runs,
         )
         if sweep_external

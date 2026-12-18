@@ -38,6 +38,7 @@ from __future__ import annotations
 
 from urllib.parse import urlparse, urlunparse
 
+import omnibase_infra.models.errors.model_typed_delegation_failure_reading as tdf
 from omnibase_infra.utils.util_dlq_credential_redaction import CREDENTIAL_VALUE_PATTERNS
 
 # Patterns that may indicate sensitive data in error messages.
@@ -167,12 +168,12 @@ def sanitize_error_string(error_str: str, max_length: int = 500) -> str:
     if any(pattern.search(error_str) for pattern in CREDENTIAL_VALUE_PATTERNS):
         return "[REDACTED - potentially sensitive data]"
 
-    # Check for sensitive patterns in the error message (case-insensitive)
-    error_lower = error_str.lower()
-    for pattern in SENSITIVE_PATTERNS:
-        if pattern in error_lower:
-            # Sensitive data detected - return generic message
-            return "[REDACTED - potentially sensitive data]"
+    # Check for sensitive patterns in the error message (case-insensitive). A message
+    # that leads with a typed delegation failure code is read without that code and
+    # its llm. key slot names (OMN-27892); the value patterns above saw all of it.
+    error_lower = tdf.ModelTypedDelegationFailureReading.subject(error_str).lower()
+    if any(pattern in error_lower for pattern in SENSITIVE_PATTERNS):
+        return "[REDACTED - potentially sensitive data]"
 
     # Truncate long messages to prevent data leakage through verbose errors
     if len(error_str) > max_length:

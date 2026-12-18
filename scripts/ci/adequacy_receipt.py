@@ -160,7 +160,11 @@ def _measured_arcs(
 ) -> set[tuple[str, int, int]]:
     """Branch arcs exercised by ``run()``, restricted to files matching ``source_match``."""
     # config_file=False so the repo's [tool.coverage] source/omit does not scope us.
-    cov = coverage.Coverage(branch=True, config_file=False)
+    # data_file=None keeps the data in memory: on coverage.py's default the data lives
+    # in ``.coverage`` in the working directory, whose first use erases it, so two
+    # pytest-xdist workers measuring at once erased and refilled each other's arcs
+    # (OMN-17427).
+    cov = coverage.Coverage(branch=True, config_file=False, data_file=None)
     cov.start()
     try:
         run()
@@ -222,7 +226,8 @@ def _coverage_metrics_for(
     # config_file=False so the repo's [tool.coverage] source does not scope us;
     # report() is then given the explicit measured handler files (morfs) so the
     # percent is for the handler alone, not diluted across the package.
-    cov = coverage.Coverage(branch=True, config_file=False)
+    # data_file=None: see _measured_arcs, a shared ``.coverage`` is not ours to erase.
+    cov = coverage.Coverage(branch=True, config_file=False, data_file=None)
     cov.start()
     try:
         run()

@@ -193,6 +193,25 @@ jobs:
           '
           echo "Playwright chromium libraries PASSED: every soname resolves in the baked image."
 
+      # OMN-27697: the receipt gate's pg_tools step needs the PostgreSQL 16 server
+      # tools and a fleet job cannot install them. Run each tool inside the NEW
+      # image and require major version 16. The list is pinned in
+      # tests/ci/test_runner_image_postgresql16_tools_omn27697.py.
+      - name: Assert baked PostgreSQL 16 tools run inside the built image
+        run: |
+          set -euo pipefail
+          docker run --rm --user runner --entrypoint bash "${SMOKE_TAG}" -lc '
+            set -euo pipefail
+            for tool in initdb pg_ctl psql pg_dump pg_restore; do
+              bin="/usr/lib/postgresql/16/bin/${tool}"
+              test -x "${bin}"
+              version="$("${bin}" --version)"
+              echo "${tool}: ${version}"
+              grep -Eq "[ )]16[.]" <<<"${version}"
+            done
+          '
+          echo "PostgreSQL 16 tools PASSED: every tool exists and reports 16."
+
       # OMN-19998: the image bakes an Actions tool cache of CPython (setup-python
       # layout: <toolcache>/Python/<x.y.z>/<arch> beside an <arch>.complete
       # marker) so a runner that cannot reach GitHub quickly still finds the

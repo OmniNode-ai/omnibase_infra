@@ -1,0 +1,33 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27815
+title: The adequacy receipt measurement keeps its coverage data in memory, so parallel test workers cannot erase each other's arcs
+summary: scripts/ci/adequacy_receipt.py built both coverage objects on the default data file, .coverage in the working directory; two pytest workers in one directory erased and refilled each other's arcs. Both objects now pass data_file=None.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27815-measurement-in-memory
+    statement: The adequacy receipt measures branch arcs in memory, so parallel test workers sharing a working directory never erase each other's coverage data.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: both coverage objects in the receipt measurement keep their data in memory and write no data file -- falsifier: uv run pytest tests/ci/test_adequacy_receipt_measurement_isolation_omn17427.py fails on the merge base and passes on the change'
+      - id: AC2
+        statement: 'AC2: an existing .coverage file in the working directory is neither read nor erased by the measurement -- falsifier: uv run pytest tests/ci/test_adequacy_receipt_measurement_isolation_omn17427.py raises on a pre-existing data file after the measurement'
+evidence_requirements:
+  - kind: tests
+    description: Both coverage measurements run in a temporary directory; no data file appears and a pre-existing .coverage is neither read nor erased.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_adequacy_receipt_measurement_isolation_omn17427.py -q -n 0 --no-cov
+delivers: [AC1, AC2]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27815-measurement-isolation
+    description: Runs the receipt's two coverage measurements in a temporary directory and asserts no data file is written and an existing .coverage is untouched; the tests fail at the merge base, where both use the shared default data file. No service or credential is used.
+    source: manual
+    binds_ac: [AC1, AC2]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_adequacy_receipt_measurement_isolation_omn17427.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
