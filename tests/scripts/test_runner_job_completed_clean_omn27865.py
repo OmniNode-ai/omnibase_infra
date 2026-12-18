@@ -69,10 +69,20 @@ def hook(
 
 
 def _run_completed(
-    hook: Path, runner_home: Path, *, work_dir: str | None = None
+    hook: Path,
+    runner_home: Path,
+    *,
+    work_dir: str | None = None,
+    refuse_sudo_in: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env["RUNNER_HOME"] = str(runner_home)
+    if refuse_sudo_in is not None:
+        # a lab host lets its user sudo, a runner image lets the runner user sudo one rm only: the scoped fallback is not under test
+        shim = refuse_sudo_in / "sudo"
+        shim.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        shim.chmod(0o755)
+        env["PATH"] = f"{refuse_sudo_in}{os.pathsep}{env['PATH']}"
     if work_dir is not None:
         env["RUNNER_WORK_DIR"] = work_dir
     return subprocess.run(
@@ -173,12 +183,13 @@ def test_an_entry_that_cannot_be_removed_is_reported_and_never_fails_the_job(
 ) -> None:
     runner_home = tmp_path / "actions-runner"
     work = _populate(runner_home)
+    (tmp_path / "bin").mkdir()
     locked = work / "locked_checkout"
     (locked / "inner").mkdir(parents=True)
     (locked / "inner" / "file").write_text("x")
     locked.chmod(stat.S_IRUSR | stat.S_IXUSR)
     try:
-        result = _run_completed(hook, runner_home)
+        result = _run_completed(hook, runner_home, refuse_sudo_in=tmp_path / "bin")
     finally:
         locked.chmod(stat.S_IRWXU)
 
