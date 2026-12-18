@@ -52,7 +52,8 @@ def test_runner_fleet_config_loads_from_repo_config() -> None:
     # pool there is removed, and 21 again after.
     assert config.expected_count == 0
     assert config.burst_count == 0
-    assert config.declared_total("action") == 44
+    # OMN-27830 declares the 8 throwaway `hp053-omnibase-ci-runner` runners on h053: 16 + 16 + 12 + 8 = 52.
+    assert config.declared_total("action") == 52
 
 
 def test_runner_compose_matches_configured_count() -> None:
