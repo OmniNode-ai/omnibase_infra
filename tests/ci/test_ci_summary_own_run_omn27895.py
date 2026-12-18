@@ -15,6 +15,12 @@ expanded and left two cancelled rows with unfilled names::
 workflow as the replacement. CI Summary's own run is that newer run, so both
 rows stayed PENDING for the whole deadline.
 
+This repository already refuses an unproven replacement of a cancelled matrix row
+(OMN-19379, tests/ci/test_ci_summary_gate.py::TestDraftReadySupersessionOmn19379),
+so only the own-run half of the omnimarket fix applies here: the gate's own run is
+not a replacement, and the rows fail at once with the re-run remedy instead of
+waiting the whole deadline.
+
 The fixture keeps the recorded names, times, event, job id and verdict shape. The
 run ids, workflow id and the other job ids are stand-ins: the original payloads
 were not retained.
@@ -93,14 +99,17 @@ def _old_run(runs: list[dict[str, object]], own: int) -> int:
     return int(str(next(r["id"] for r in runs if r["id"] != own)))
 
 
-def test_the_recorded_case_replays_with_no_failure_and_no_deadline_wait() -> None:
-    """Before the fix both template rows read ``provisional`` on every poll."""
+def test_the_recorded_case_fails_at_once_with_the_rerun_remedy_not_at_the_deadline() -> (
+    None
+):
+    """Before the fix both template rows were ``provisional`` on every poll."""
     rows, runs, now, own = _case()
-    failures, _in_flight, _swept, excluded, provisional = _sweep(rows, runs, now, own)
-    assert failures == []
+    failures, _in_flight, _swept, _excluded, provisional = _sweep(rows, runs, now, own)
     assert provisional == []
-    assert any(TESTS_TEMPLATE in e for e in excluded)
-    assert any(TUI_TEMPLATE in e for e in excluded)
+    assert len(failures) == 2
+    assert any(f.startswith(TESTS_TEMPLATE) for f in failures)
+    assert any(f.startswith(TUI_TEMPLATE) for f in failures)
+    assert all(gate.CANCELLED_WITHOUT_REPLACEMENT in f for f in failures)
 
 
 def test_the_gates_own_run_is_never_the_replacement_in_flight() -> None:
@@ -121,92 +130,29 @@ def test_another_newer_run_still_holds_when_the_own_run_is_excluded() -> None:
     )
 
 
-class TestUnexpandedMatrixTemplateRowOmn27895:
-    def test_replaced_once_the_expanded_jobs_passed(self) -> None:
-        rows, runs, _now, _own = _case()
-        by_name = gate.latest_check_run_rows(rows)
-        for template in (TESTS_TEMPLATE, TUI_TEMPLATE):
-            assert (
-                gate.unexpanded_template_replacement(by_name[template], by_name, runs)
-                == "replaced"
-            )
-
-    def test_still_held_while_an_expanded_job_runs(self) -> None:
-        rows, runs, now, own = _case()
-        running = next(r for r in rows if r["name"] == "Tests (Split 2/4)")
-        running.update(status="in_progress", conclusion=None, completed_at=None)
-        failures, _i, _s, _e, provisional = _sweep(rows, runs, now, own)
-        assert failures == []
-        assert provisional == [TESTS_TEMPLATE]
-
-    def test_fails_when_an_expanded_job_failed(self) -> None:
-        rows, runs, now, own = _case()
-        next(r for r in rows if r["name"] == "Tests (Split 3/4)")["conclusion"] = (
-            "failure"
-        )
-        failures, _i, _s, _e, _p = _sweep(rows, runs, now, own)
-        assert len(failures) == 1
-        assert failures[0].startswith(TESTS_TEMPLATE)
-        assert gate.CANCELLED_WITHOUT_REPLACEMENT in failures[0]
-
-    def test_fails_when_no_expanded_job_exists(self) -> None:
-        rows, runs, now, own = _case()
-        rows = [
-            r
-            for r in rows
-            if not str(r["name"]).startswith("Tests (Split ")
-            or r["name"] == TESTS_TEMPLATE
-        ]
-        failures, _i, _s, _e, _p = _sweep(rows, runs, now, own)
-        assert len(failures) == 1
-        assert gate.CANCELLED_WITHOUT_REPLACEMENT in failures[0]
-
-    def test_fails_when_the_expanded_jobs_belong_to_another_workflow(self) -> None:
-        rows, runs, now, own = _case()
-        for run in runs:
-            if run["id"] == own:
-                run.update(workflow_id=7, status="completed")
-        failures, _i, _s, _e, _p = _sweep(rows, runs, now, own)
-        assert len(failures) == 2
-
-    def test_fails_closed_without_the_run_index(self) -> None:
-        rows, _runs, now, own = _case()
-        failures, _i, _s, _e, _p = _sweep(rows, None, now, own)
-        assert len(failures) == 2
-
-    def test_a_template_row_that_is_not_cancelled_is_not_replaced(self) -> None:
-        rows, runs, now, own = _case()
-        next(r for r in rows if r["name"] == TESTS_TEMPLATE)["conclusion"] = "failure"
-        failures, _i, _s, _e, _p = _sweep(rows, runs, now, own)
-        assert failures == [f"{TESTS_TEMPLATE} (failure)"]
+def test_a_named_cancelled_job_fails_with_only_the_own_run_newer() -> None:
+    rows, runs, now, own = _case()
+    rows.append(_named_cancelled(_old_run(runs, own)))
+    failures, _i, _s, _e, _p = _sweep(rows, runs, now, own)
+    assert any(
+        f.startswith("Unregistered Gate") and gate.CANCELLED_WITHOUT_REPLACEMENT in f
+        for f in failures
+    )
 
 
-class TestARealCancelledJobWithNoReplacementStillFailsOmn27895:
-    def test_a_named_cancelled_job_fails_with_only_the_own_run_newer(self) -> None:
-        rows, runs, now, own = _case()
-        rows.append(_named_cancelled(_old_run(runs, own)))
-        failures, _i, _s, _e, _p = _sweep(rows, runs, now, own)
-        assert any(
-            f.startswith("Unregistered Gate")
-            and gate.CANCELLED_WITHOUT_REPLACEMENT in f
-            for f in failures
-        )
-
-    def test_the_own_run_is_what_held_it_before(self) -> None:
-        rows, runs, now, own = _case()
-        rows.append(_named_cancelled(_old_run(runs, own)))
-        _f, _i, _s, _e, provisional = _sweep(rows, runs, now, own, own_runs=False)
-        assert "Unregistered Gate" in provisional
+def test_the_own_run_is_what_held_it_before() -> None:
+    rows, runs, now, own = _case()
+    rows.append(_named_cancelled(_old_run(runs, own)))
+    _f, _i, _s, _e, provisional = _sweep(rows, runs, now, own, own_runs=False)
+    assert "Unregistered Gate" in provisional
 
 
 class TestWiredIntoEvaluateOmn27895:
     """``evaluate`` hands the current run id to every replacement check."""
 
     @staticmethod
-    def _report(*, with_run_id: bool, real_cancelled: bool) -> str:
+    def _report(*, with_run_id: bool) -> str:
         rows, runs, now, own = _case()
-        if real_cancelled:
-            rows.append(_named_cancelled(_old_run(runs, own)))
         _code, report = gate.evaluate(
             [],
             check_runs=rows,
@@ -216,16 +162,11 @@ class TestWiredIntoEvaluateOmn27895:
         )
         return report
 
-    def test_the_recorded_case_names_neither_template_row_as_awaiting(self) -> None:
-        report = self._report(with_run_id=True, real_cancelled=False)
-        assert "replaced by expanded jobs" in report
+    def test_with_the_run_id_the_rows_fail_with_the_rerun_remedy(self) -> None:
+        report = self._report(with_run_id=True)
+        assert "cancelled_without_replacement" in report
         assert "awaiting an automatic replacement" not in report
-        assert "cancelled_without_replacement" not in report
 
-    def test_a_real_cancelled_job_fails_with_the_run_id(self) -> None:
-        report = self._report(with_run_id=True, real_cancelled=True)
-        assert "Unregistered Gate (cancelled_without_replacement" in report
-
-    def test_without_the_run_id_the_own_run_still_holds_it(self) -> None:
-        report = self._report(with_run_id=False, real_cancelled=True)
+    def test_without_the_run_id_the_own_run_still_holds_them(self) -> None:
+        report = self._report(with_run_id=False)
         assert "cancelled_without_replacement" not in report

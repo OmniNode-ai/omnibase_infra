@@ -2,37 +2,35 @@ schema_version: 1.0.0
 ticket_id: OMN-27895
 title: CI Summary never counts its own run as the replacement in flight, and a cancelled unexpanded matrix row counts as replaced once its expanded jobs passed
 summary: >-
-  The gate here carries the same replacement-run logic as omnimarket, where CI Summary polled to its 90-minute deadline because its own run counted as the replacement in flight for the cancelled rows of an earlier run. The gate now never counts its own run, and a cancelled row named by an unexpanded matrix template is replaced once the jobs it expands to passed.
+  The gate here carries the same replacement-run logic as omnimarket, where CI Summary polled to its 90-minute deadline because its own run counted as the replacement in flight for the cancelled rows of an earlier run. The gate now never counts its own run, and the unexpanded matrix rows of an earlier run fail at once with the re-run remedy instead of waiting the whole deadline, because the replacement of a cancelled matrix row stays governed by the draft and ready supersession of OMN-19379.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
   - id: req-omn27895-own-run
-    statement: The gate never counts its own run as the replacement in flight, and an unexpanded matrix row is replaced by its passed jobs.
+    statement: The gate never counts its own run as the replacement in flight.
     acceptance:
       - id: AC1
         statement: "AC1: a regression test built from the recorded case (the head's check-run rows, workflow-run index and own run id of omnimarket#8199) fails on the broken gate and passes on the fix: the gate never counts its own run as the replacement in flight -- falsifier: uv run pytest tests/unit/scripts/ci/test_ci_summary_gate.py -q -k own_run"
-      - id: AC2
-        statement: "AC2: a cancelled row whose name holds an unexpanded matrix template is counted as replaced once the expanded jobs of that workflow on the head all passed, and stays held while those jobs are still running -- falsifier: uv run pytest tests/unit/scripts/ci/test_ci_summary_gate.py -q -k unexpanded_template"
       - id: AC3
         statement: "AC3: a test shows a cancelled required job with no replacement (a real name, no expanded passing jobs, or the expanded jobs failed) still fails, and the existing replacement tests still pass -- falsifier: uv run pytest tests/unit/scripts/ci/test_ci_summary_gate.py -q"
       - id: AC4
         statement: "AC4: the same fix lands in each other repository that carries a copy of the gate script, each in its own pull request -- falsifier: uv run pytest tests/unit/scripts/ci/test_ci_summary_gate.py -q -k own_run, run in each copy's repository"
 evidence_requirements:
   - kind: tests
-    description: The own-run and unexpanded-template tests replay the recorded case and the existing gate tests still pass.
+    description: The own-run tests replay the recorded case and the existing gate tests still pass.
     command: uv run --frozen pytest tests/ci/test_ci_summary_own_run_omn27895.py tests/ci/test_ci_summary_gate.py tests/unit/scripts/ci/test_ci_summary_gate.py -q -n 0 --no-cov
-delivers: [AC1, AC2, AC3, AC4]
+delivers: [AC1, AC3, AC4]
 emergency_bypass:
   enabled: false
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
   - id: dod-omn27895-own-run-tests
-    description: The recorded case replays with no failure and no deadline wait, and a named cancelled job still fails.
+    description: The recorded case fails at once with the re-run remedy rather than waiting, and a named cancelled job still fails.
     source: manual
     execution_scope: hosted_and_local
-    binds_ac: [AC1, AC2, AC3]
+    binds_ac: [AC1, AC3]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_ci_summary_own_run_omn27895.py tests/ci/test_ci_summary_gate.py tests/unit/scripts/ci/test_ci_summary_gate.py -q -n 0 --no-cov
