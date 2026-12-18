@@ -203,7 +203,8 @@ def _make_uv_shim(
         '    [[ "$_prev" == "--python" ]] && _base="$a"\n'
         '    _prev="$a"\n'
         "  done\n"
-        '  if [[ -n "$_base" ]]; then\n'
+        # `uv sync --check` writes nothing, so only a mutating sync recreates the env.
+        '  if [[ -n "$_base" && " $* " != *" --check "* ]]; then\n'
         '    mkdir -p "${UV_PROJECT_ENVIRONMENT}/bin"\n'
         # Record the RESOLVED directory, as real uv does: it writes the
         # interpreter's own location (the Cellar/opt spelling), not the
@@ -2441,6 +2442,45 @@ def test_a_provider_only_pass_updates_in_place_without_cloning_the_venv(
         f"{_atomic_flags(ws)!r}"
     )
     assert "additive pass in place" in result.stdout, result.stdout
+
+
+def test_the_lock_layer_check_names_the_dispatch_interpreter(ws: _Workspace) -> None:
+    """A provider-only pass is not misread as a lock pass (OMN-22712).
+
+    Real uv resolves the interpreter for ``uv sync --check`` from the project's
+    ``.python-version`` unless ``--python`` names one. omnibase_infra pins 3.12
+    there and the dispatch venv is built on the brew 3.13 (rule 11), so the
+    check without ``--python`` answered "Would replace project environment",
+    exit 1, on every pass. Measured 2026-12-18 on the launching Mac: exit 1
+    without it, "Would make no changes" exit 0 with the venv's own interpreter;
+    the reconcile log held 539 "lock layer is behind" lines and not one
+    "additive pass in place", so every omnimarket merge cloned the whole venv.
+    The shim answers the way real uv did: outdated unless ``--python`` is named.
+    """
+    _cp_shim(ws)
+    real = ws.bin_dir / "uv-real"
+    (ws.bin_dir / "uv").rename(real)
+    (ws.bin_dir / "uv").write_text(
+        "#!/usr/bin/env bash\n"
+        f'if [[ "${{UV_PROJECT_ENVIRONMENT:-}}" == "{ws.dispatch_venv}" '
+        '&& " $* " == *" --check "* && " $* " != *" --python "* ]]; then\n'
+        "  exit 1\n"
+        "fi\n"
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+    )
+    (ws.bin_dir / "uv").chmod(0o755)
+    ws.set_installed_commit("0" * _SHA_LEN)
+    _make_dispatch_venv_relocatable(ws)
+
+    result = ws.run()
+
+    assert result.returncode == _EXIT_OK, result.stdout + result.stderr
+    assert "lock layer is behind" not in result.stdout, result.stdout
+    assert not _cloned_the_dispatch_venv(ws), (
+        f"a provider-only pass cloned the whole live venv: {_cp_calls(ws)!r}"
+    )
+    assert _atomic_flags(ws) == ["1"], _atomic_flags(ws)
 
 
 def test_a_lock_layer_pass_still_clones_the_venv(ws: _Workspace) -> None:

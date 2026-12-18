@@ -1837,7 +1837,7 @@ run_repair() {
     need_lock=1
     need_provider=1
   else
-    lock_layer_ok_in "$INFRA_DIR" "$DISPATCH_VENV" --inexact || need_lock=1
+    lock_layer_ok_in "$INFRA_DIR" "$DISPATCH_VENV" --inexact --python "$DISPATCH_PYTHON" || need_lock=1
     installed="$(installed_market_commit)"
     [[ "$installed" == "$head" ]] || need_provider=1
   fi
@@ -2074,7 +2074,7 @@ run_repair() {
       # An in-place install writes no lock pin down (it refuses a downgrade), so
       # the lock pass is a READ there; a layer that moved is applied on a clone.
       if [[ "$atomic" -eq 1 ]]; then
-        if lock_layer_ok_in "$INFRA_DIR" "$DISPATCH_VENV" --inexact; then
+        if lock_layer_ok_in "$INFRA_DIR" "$DISPATCH_VENV" --inexact "${dispatch_python_arg[@]}"; then
           need_lock=0
         else
           say "dispatch venv: the co-install moved the lock layer; applying the lock on a staged clone"
