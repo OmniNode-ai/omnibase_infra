@@ -6,8 +6,10 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from omnibase_infra.models.mixin_omit_empty_passive import MixinOmitEmptyPassive
 
-class ModelEventBusWiring(BaseModel):
+
+class ModelEventBusWiring(MixinOmitEmptyPassive, BaseModel):
     """Event bus topic declarations extracted from a contract."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
