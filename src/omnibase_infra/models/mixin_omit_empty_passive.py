@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import SerializerFunctionWrapHandler, model_serializer
 
 
@@ -22,8 +20,8 @@ class MixinOmitEmptyPassive:
     @model_serializer(mode="wrap")
     def _omit_empty_passive_topics(
         self, handler: SerializerFunctionWrapHandler
-    ) -> dict[str, Any]:
-        data: dict[str, Any] = handler(self)
+    ) -> dict[str, object]:
+        data: dict[str, object] = handler(self)
         if not self.passive_topics:
             data.pop("passive_topics", None)
         return data
