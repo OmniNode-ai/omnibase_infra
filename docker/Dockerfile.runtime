@@ -1019,6 +1019,21 @@ COPY --chown=omniinfra:omniinfra \
 # builds on the large runtime image.
 RUN install -d -o omniinfra -g omniinfra /app/logs /app/data /app/tmp
 
+# OMN-17427: ship compiled bytecode. The runtime sets PYTHONDONTWRITEBYTECODE=1 and
+# the deployed root file system is read-only, so Python can never write a .pyc at
+# run time, and the python:slim base ships none for the standard library. Every
+# process start therefore re-compiled every module it imported: a work-ledger
+# store read in a lab pod spent 2.5 to 3.4 s of 3.3 to 4.7 s in imports, against
+# 0.9 to 1.0 s of 1.4 to 1.8 s with the bytecode cache present. The builder stage
+# deletes the venv's __pycache__ directories above (so they are not carried
+# through the layer copy), so this one step compiles all three trees after every
+# COPY that can change them. aenum/_py2.py is Python 2 source that the package never
+# imports on Python 3 and that cannot compile, so it alone is excluded; any other
+# compile error fails the build and is not masked.
+# Reading a .pyc needs no write access, and the default (timestamp) invalidation
+# stays valid because nothing rewrites the sources afterwards.
+RUN python -m compileall -q -j 0 -x '/aenum/_py2\.py$' /usr/local/lib/python3.12 /app/.venv /app/src
+
 # Start as root only for entrypoint volume bootstrap. The entrypoint repairs
 # mounted runtime volumes, then re-execs itself as omniinfra before schema
 # stamping, Bifrost render, or runtime launch.
