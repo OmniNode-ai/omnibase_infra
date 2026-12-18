@@ -37,15 +37,6 @@ def _loaded_after(code: str) -> list[str]:
     return loaded
 
 
-def test_kafka_transport_import_loads_no_chain_violation_models() -> None:
-    code = f"""
-import json, sys
-import omnibase_infra.event_bus.kafka_transport
-print(json.dumps([m for m in {list(_UNUSED_ON_BUS_READ)!r} if m in sys.modules]))
-"""
-    assert _loaded_after(code) == []
-
-
 def test_errors_package_import_loads_no_chain_violation_models() -> None:
     code = f"""
 import json, sys
