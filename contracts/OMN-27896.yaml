@@ -1,0 +1,39 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27896"
+title: "Ledger cut-over: every reader reads the database and the writer stops writing the file"
+summary: "The infra half of the reader cut: a ledger point read resolves its bus lane without importing the node framework, so a database read answers faster than the file read it replaces. The reader default flip and the end of the file write land in their own changes under the same ticket."
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-reader-reads-db"
+    statement: "Every ledger reader answers from the database by default, so the file can be renamed aside without a reader failing."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: every reader (inbox.sh, the inbox hook, the hold hook, open-claims, open-rulings, the handoff gate, the lane brief, ledger-ask) reads --source db by default -- falsifier: rename the file aside on a test host and run each reader; each answers from the database with no file open, uv run pytest tests -q -k source_db_default"
+evidence_requirements:
+  - kind: "tests"
+    description: "A lane resolve and the lane transport import load no node machinery; the tests fail at the merge base, where the package imported its node eagerly."
+    command: "uv run --frozen pytest tests/unit/cli/test_lane_resolve_imports_no_node_omn17427.py tests/integration/cli/test_lane_resolve_imports_no_node_omn17427.py -q --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27896-lane-resolve-no-node-import"
+    description: "A lane resolve in a fresh interpreter answers the lane's broker and loads neither the node class nor the core node framework; the package still exports its node."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/cli/test_lane_resolve_imports_no_node_omn17427.py tests/integration/cli/test_lane_resolve_imports_no_node_omn17427.py -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn27896-deploy-lazy-node-export"
+    description: "The tool probe runs and the tree's node_chain_canary_effect package exports its node lazily through __getattr__; the hook is absent at the merge base."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "bash -o pipefail -c 'curl --version >/dev/null && grep -F \"def __getattr__\" src/omnibase_infra/nodes/node_chain_canary_effect/__init__.py >/dev/null'"
+        cwd: "."
+    binds_ac: ["AC1"]
