@@ -13,7 +13,8 @@ import asyncio
 import base64
 import contextlib
 import json
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,9 @@ from omnibase_infra.event_bus.models import ModelEventMessage
 from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayForwarderRuntimeConfig,
 )
+from omnibase_infra.nodes.node_bus_forwarder_effect.services import (
+    service_gateway_https_inbound_source,
+)
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_delivery import (
     NodeGatewayDelivery,
 )
@@ -39,11 +43,13 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_htt
     resolve_gateway_inbound_source,
 )
 from omnibase_infra.runtime import gateway_forwarder
+from tests.helpers.gateway_attach_token import credential_document, fake_realm
 from tests.helpers.gateway_https_edge import (
     COMMAND_TOPIC,
     KAFKA_LOCAL_BUS,
     RESPONSE_TOPIC,
     TENANT_SLUG,
+    TOKEN,
     FakeCloud,
     command_record,
     edge_config,
@@ -80,6 +86,7 @@ async def _running(
     config: ModelGatewayForwarderRuntimeConfig,
     container: ModelONEXContainer,
     cloud: FakeCloud,
+    resolve: Callable[[str], Awaitable[str | None]] | None = None,
 ) -> AsyncIterator[asyncio.Task[None]]:
     shutdown = asyncio.Event()
     process = asyncio.create_task(
@@ -87,7 +94,7 @@ async def _running(
             config,
             container=container,
             shutdown_event=shutdown,
-            resolve_secret=resolve_token,
+            resolve_secret=resolve or resolve_token,
             http_client_factory=cloud.client,
         )
     )
@@ -113,18 +120,30 @@ async def _until(
 @pytest.mark.usefixtures("no_kafka")
 @pytest.mark.asyncio
 async def test_gateway_inbound_source_from_container_round_trip_on_the_machines_bus(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A pulled command reaches the node subscribed on the machine's bus, and the
     response that node publishes there leaves on the outbound leg."""
     command, record = command_record(prompt="2+2")
     cloud = FakeCloud(record)
+    # The outbound leg mints its bearer from the machine credential (OMN-27802):
+    # the realm is a fake, on the real clock, and the cloud admits what it minted.
+    realm, _clock = fake_realm()
+    realm.now = datetime.now(UTC)
+    cloud.minted_bearers = realm.exchanged_tokens
+    for module in (gateway_forwarder, service_gateway_https_inbound_source):
+        monkeypatch.setattr(module, "GatewayTransportHttpx", lambda **_: realm)
     container, bus = await _runtime_container()
     config = edge_config(tmp_path)
+    ingest_ref = config.forwarder.https_ingest.credential_ref
+
+    async def _resolve(reference: str) -> str | None:
+        return credential_document() if reference == ingest_ref else TOKEN
+
     await NodeGatewayDelivery.supply_https_inbound(
         container,
         config.forwarder,
-        resolve_secret=resolve_token,
+        resolve_secret=_resolve,
         client_factory=cloud.client,
     )
     commands: list[ModelEventMessage] = []
@@ -149,7 +168,7 @@ async def test_gateway_inbound_source_from_container_round_trip_on_the_machines_
         wire_topic = f"tenant-{TENANT_SLUG}.{RESPONSE_TOPIC}"
         return [item for item in cloud.ingested if item["topic"] == wire_topic]
 
-    async with _running(config, container, cloud) as process:
+    async with _running(config, container, cloud, _resolve) as process:
         await _until(lambda: bool(_responses()), process)
         await _until(lambda: "1" in cloud.cursors_seen, process)
 

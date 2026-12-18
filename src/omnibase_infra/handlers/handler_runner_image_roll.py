@@ -99,6 +99,16 @@ class RunnerUncertainRecreateError(RunnerRollError):
     """The remote recreate may still be running."""
 
 
+def _drift_probe_exports(compose_text: str) -> str:
+    """OMN-24239: a placeholder assignment for the fleet signing key when the pool Compose file names it.
+
+    The read-only drift render must render a file that requires the key, yet reads no stored value: the drift filters
+    drop the key from both documents, so the placeholder never leaves the host. Empty for a file that does not name it.
+    """
+    key = ModelRunnerLabHostTablePolicy().signing_key_setting
+    return f"{key}=onex-drift-probe" if key in compose_text else ""
+
+
 def _declared_layout(host: ModelRunnerFleetHost, prefix: str) -> tuple[str, str]:
     """OMN-19998: the compose file and service prefix the fleet file declares for a pool.
 
@@ -422,12 +432,17 @@ class HandlerRunnerImageRoll:
         """
         await self._push(request, self._sync_files(request), _RUNNERS_RELATIVE)
 
-    def _compose_env(self, request: ModelRunnerImageRollRequest) -> str:
+    def _compose_env(
+        self, request: ModelRunnerImageRollRequest, *, signing_key: bool = True
+    ) -> str:
         """OMN-24239: the store read and table export the pool's compose commands start with; empty for a pool whose
-        Compose file does not mount the lab host table. No host file carries either."""
+        Compose file does not mount the lab host table. No host file carries either.
+
+        OMN-27551: the read-only drift render passes ``signing_key=False`` so the key name stays out of its script (a
+        test pins that); every other render reads the key from the settings store first."""
         table = ModelRunnerLabHostTablePolicy()
         compose = request.repo_root / "docker" / self._layout(request)[0]
-        return table.pool_env_prefix(compose.read_text(), signing_key=False)
+        return table.pool_env_prefix(compose.read_text(), signing_key=signing_key)
 
     def _compose(self, request: ModelRunnerImageRollRequest) -> str:
         compose_file, _ = self._layout(request)
@@ -664,10 +679,14 @@ class HandlerRunnerImageRoll:
         policy = ModelRunnerConfigDriftPolicy()
         keys = shlex.quote(json.dumps(policy.env_keys))
         exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
+        compose_text = (
+            request.repo_root / "docker" / self._layout(request)[0]
+        ).read_text()
+        exports = f"{exports} {_drift_probe_exports(compose_text)}".strip()
         rc, output = await self._remote(
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "
-            f"{self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
+            f"{self._compose_env(request, signing_key=False)}{exports} {self._compose(request)} config --format json | "
             f"jq -c --arg n {shlex.quote(_service(name, request.prefix, self._layout(request)[1]))} --argjson keys {keys} {shlex.quote(policy.RENDERED_FILTER)}; "
             f"docker inspect --type container {shlex.quote(container_id)} | "
             f"jq -c --argjson keys {keys} {shlex.quote(policy.RUNNING_FILTER)}",

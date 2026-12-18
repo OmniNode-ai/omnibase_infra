@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27474"
+title: "The shared Postgres savings view prices free and local runs at $0"
+summary: "omnimarket#8140 adds savings migration 103, which replaces public.projection_delegation_savings so a run on a route the routing settings declare free or local, with a cost of 0 or none and tokens recorded, counts as priced at $0 only when the routing settings declare its route free or local (operator rulings 2026-12-17, limited by Jonah 2026-12-18). It changes only the view's unpriced_run flag: no table or grant changes. This vendors 103 byte-identical with its tenant ledger row and forward-only class, the way #5763 vendored 101."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn27474-infra-vendor-103"
+    statement: |-
+      Migration 103 is deployed byte-identical to its omnimarket source with one checksum-bound tenant ledger row and the forward-only class.
+    acceptance:
+      - id: "AC7"
+        statement: "AC7: the savings view, model routing and the headline count free and local runs as one population; this is the infra delivery half -- falsifier: uv run pytest tests/unit/migrations/test_omn27474_savings_free_runs_zero_vendored.py -q fails on omnibase_infra dev and passes on the fix branch"
+evidence_requirements:
+  - kind: "tests"
+    description: "Infra deployment half only: the vendored 103 bytes, tenant ledger checksum and forward-only class."
+    command: "uv run pytest tests/unit/migrations/test_omn27474_savings_free_runs_zero_vendored.py -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27474-ac7-infra-vendor-103"
+    description: "Infra half only. Pins 103's source bytes (omnimarket#8140 at a4c4a5c2e76c6b047e60e8185ce750771a6f5ff5), its exact tenant ledger checksum and forward-only class; at the merge base the file is absent, so it fails there. It does not prove the view's counts, which omnimarket#8140's real-Postgres tests prove."
+    source: "manual"
+    binds_ac: ["AC7"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/migrations/test_omn27474_savings_free_runs_zero_vendored.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"

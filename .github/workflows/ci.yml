@@ -2504,6 +2504,56 @@ jobs:
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
           "${HOME}/.local/bin/shellcheck" --version
 
+      # OMN-23415. Unit tests in this split run real containers (`docker run
+      # alpine:3` in tests/unit/scripts/test_deploy_runners_*, the digest-pinned
+      # nginx of docker/docker-compose.factory-floor-web.yml in
+      # tests/unit/docker/test_factory_floor_web_compose.py). A hosted runner
+      # pulls them anonymously from Docker Hub, and Hub answered
+      # "toomanyrequests: too many failed login attempts for username or IP
+      # address" (exit 125) to 28 + 6 cases on omnibase_infra#6765 and #6764,
+      # which the Test-Failure Ratchet Gate then reported as new failure
+      # clusters. The daemon is pointed at Google's pull-through mirror of Hub
+      # (it serves the same digests; Hub stays the fallback) and both images are
+      # pulled here, outside pytest, with a bounded retry that fails closed with
+      # the image name rather than as dozens of test failures.
+      # tests/ci/test_docker_hub_prepull_omn23415.py runs this script against a
+      # fake docker and holds the image list to what the tests pull.
+      - name: Pre-pull the unit-test container images through a Docker Hub mirror (OMN-23415)
+        env:
+          DOCKER_DAEMON_JSON: /etc/docker/daemon.json
+          NGINX_IMAGE: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$(dirname "${DOCKER_DAEMON_JSON}")"
+          if [ ! -s "${DOCKER_DAEMON_JSON}" ]; then
+            echo '{}' | sudo tee "${DOCKER_DAEMON_JSON}" >/dev/null
+          fi
+          python3 - "${DOCKER_DAEMON_JSON}" <<'PY' | sudo tee "${DOCKER_DAEMON_JSON}.next" >/dev/null
+          import json
+          import sys
+
+          config = json.load(open(sys.argv[1], encoding="utf-8"))
+          config["registry-mirrors"] = ["https://mirror.gcr.io"]
+          print(json.dumps(config, indent=2))
+          PY
+          sudo mv "${DOCKER_DAEMON_JSON}.next" "${DOCKER_DAEMON_JSON}"
+          sudo systemctl restart docker
+          for image in alpine:3 "${NGINX_IMAGE}"; do
+            pulled=no
+            for attempt in 1 2 3; do
+              if docker pull "${image}"; then
+                pulled=yes
+                break
+              fi
+              echo "pull ${attempt} of ${image} failed"
+              sleep $((attempt * 10))
+            done
+            if [ "${pulled}" != yes ]; then
+              echo "::error title=Unit-test image pull failed (OMN-23415)::${image} did not pull after 3 attempts"
+              exit 1
+            fi
+          done
+
       # OMN-19998. tests/ci/test_ticket_contract_prepush_omn20870.py and
       # test_ticket_contract_prerequisite_parity_omn21642.py run the verifier that
       # the repo-evidence caller pins. On an empty runner cache that is a tag fetch
@@ -3988,6 +4038,24 @@ jobs:
           --contracts-root .proof-dependencies/omnimarket/src/omnimarket/nodes
           --check --prove
 
+      # OMN-25640: a `schedule` event (the daily dev proof, OMN-26826) has no
+      # pull_request base, merge_group base or push `before`, so the step below
+      # got an empty base and raised, and CI Summary failed on dev. The base here
+      # is the newest first-parent commit older than 24 hours: the daily run lints
+      # the SQL that landed since the previous daily run.
+      - name: Resolve the scheduled changed-SQL base (OMN-25640)
+        id: scheduled-sql-base
+        if: github.event_name == 'schedule'
+        run: |
+          set -euo pipefail
+          cutoff=$(( $(date +%s) - 24 * 3600 ))
+          base="$(git rev-list --first-parent -n 1 --min-age="${cutoff}" HEAD)"
+          if [ -z "${base}" ]; then
+            echo "::error::no commit older than 24 hours on the first-parent history of HEAD; the scheduled changed-SQL base needs a full-history checkout"
+            exit 1
+          fi
+          echo "revision=${base}" >> "${GITHUB_OUTPUT}"
+
       - name: Enforce schema qualification in changed SQL (trusted)
         if: >-
           github.event_name != 'pull_request' ||
@@ -4003,7 +4071,7 @@ jobs:
           # push verdict reproduces the proven PR verdict. An empty or
           # unreachable base fails loudly inside the script with remediation.
           APPLICATION_SQL_BASE_REVISION: >-
-            ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+            ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || steps.scheduled-sql-base.outputs.revision }}
         # OMN-17427: pull_request.base.sha does not advance when dev moves;
         # the merge ref's first parent is the base tip used for that merge.
         run: >-

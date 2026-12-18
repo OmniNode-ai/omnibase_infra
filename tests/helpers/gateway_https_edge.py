@@ -160,6 +160,9 @@ class FakeCloud:
         self.detaches: list[str] = []
         self.refuse_heartbeat: int | None = None
         self.pull_statuses: list[int] = []
+        # Bearers a token exchange minted (OMN-27802): the outbound leg sends one
+        # of these instead of the static ``TOKEN``; the list is the realm's own.
+        self.minted_bearers: list[str] = []
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._route))
@@ -175,7 +178,8 @@ class FakeCloud:
         return await self._pull_answer(request)
 
     async def _answer(self, request: httpx.Request) -> httpx.Response:
-        if request.headers["authorization"] != f"Bearer {TOKEN}":
+        bearer = request.headers["authorization"].removeprefix("Bearer ")
+        if bearer != TOKEN and bearer not in self.minted_bearers:
             return httpx.Response(401, json={"error": "token-invalid"})
         if request.url.path.endswith("/batch-ingest"):
             self.ingested.extend(json.loads(request.content)["records"])

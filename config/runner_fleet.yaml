@@ -241,7 +241,10 @@ hosts:
   - host: h053
     arch: amd64
     runner_name_prefix: hp053-ci-runner
-    expected_count: 5
+    # OMN-25640 (RULING 2026-12-16T15:57:28Z): 5 -> 12. All 29 omninode_infra-eligible runners were busy at 2026-12-16T16:20Z
+    # while this host read load 33 of 56 cores with 312 GB available; the pool slice's high mark moves with it (45G -> 90G:
+    # twelve runners at 6 GiB plus the four merge-queue runners at 4 GiB is 88 GiB of limits).
+    expected_count: 12
     classes: [action, action-multiarch]
     # OMN-24299 -- read-only mounted into this host's runner containers at
     # container_path above.
