@@ -1,0 +1,33 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27830
+title: The release merge queue has a throwaway runner pool on h053, eight one-job containers in the release runner group
+summary: Declares the hp053-omnibase-ci-runner pool (compose file, fleet pool row, tests) as RUNNER_EPHEMERAL runners named <prefix>-eph-N on h053's second NVMe, registered in the release-omninode-infra runner group, deployed with deploy-runners.sh --host=h053 --pool=hp053-omnibase-ci-runner --ephemeral.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27830-h053-ephemeral-pool
+    statement: h053 declares an eight-replica throwaway runner pool whose containers each take one job, register in the release runner group and carry the omnibase-ci labels.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: config/runner_fleet.yaml declares the hp053-omnibase-ci-runner pool on h053 with expected_count 8, and docker/docker-compose.runners-hp053-omnibase-ci-runner-ephemeral.yml declares eight RUNNER_EPHEMERAL services <prefix>-eph-1 to -8 whose group is release-omninode-infra, declared once -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h053_pool_omn27830.py fails on the merge base and passes on the change'
+      - id: AC2
+        statement: 'AC2: scripts/deploy-runners.sh --host=h053 --pool=hp053-omnibase-ci-runner --ephemeral plans exactly the eight eph services from that compose file -- falsifier: the dry-run test in tests/ci/test_runner_ephemeral_h053_pool_omn27830.py names a ninth service or another compose file'
+evidence_requirements:
+  - kind: tests
+    description: The pool's compose, fleet row and deploy dry-run are read by the test file; no host, token or credential is used.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_ephemeral_h053_pool_omn27830.py -q -n 0 --no-cov
+delivers: [AC1, AC2]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27830-h053-ephemeral-pool
+    description: Reads the compose file, the fleet pool row and the deploy dry-run plan for the h053 pool; the tests fail at the merge base, where none of the three exists. No host, token or credential is used.
+    source: manual
+    binds_ac: [AC1, AC2]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_ephemeral_h053_pool_omn27830.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
