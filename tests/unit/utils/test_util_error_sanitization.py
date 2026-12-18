@@ -15,6 +15,7 @@ from __future__ import annotations
 from omnibase_infra.utils import (
     SENSITIVE_PATTERNS,
     sanitize_error_message,
+    sanitize_error_string,
     sanitize_secret_path,
     sanitize_url,
 )
@@ -445,3 +446,91 @@ class TestSanitizeUrl:
         """Non-URL strings should remain unchanged after the hostname-None fix."""
         assert sanitize_url("not-a-url") == "not-a-url"
         assert sanitize_url("plain-hostname:8080") == "plain-hostname:8080"
+
+
+# The two messages credential_failover.py builds, as recorded from the delegate-skill
+# terminal of the 2026-12-18 claude-api-fable probe (OMN-27892): every slot absent, and
+# every slot refused or absent. Key slot NAMES are store references, never values.
+_CREDENTIAL_ABSENT = (
+    "credential_absent: the secret store holds no value for "
+    "slot 1 llm.anthropic.review_api_key, slot 2 llm.anthropic.api_key_5; "
+    "register a value for each name in the store, then run again"
+)
+_CREDENTIALS_EXHAUSTED = (
+    "credentials_exhausted: every credential of anthropic was refused or absent "
+    "(slot 1 refused, slot 2 absent); add credit or a key, then run again"
+)
+# The class value leads the sentence, as describe_provider_refusal writes it.
+_PROVIDER_CREDENTIAL_MISSING = "provider_credential_missing: no value resolved for slot 1 llm.anthropic.review_api_key"
+
+
+_REDACTED = "[REDACTED - potentially sensitive data]"
+
+
+class TestSanitizeErrorStringTypedDelegationFailure:
+    """sanitize_error_string keeps the typed delegation failure codes (OMN-27892)."""
+
+    def test_typed_delegation_failure_credential_absent_names_the_slots(self) -> None:
+        result = sanitize_error_string(_CREDENTIAL_ABSENT)
+
+        assert result == _CREDENTIAL_ABSENT
+
+    def test_typed_delegation_failure_credentials_exhausted_names_each_slot(
+        self,
+    ) -> None:
+        result = sanitize_error_string(_CREDENTIALS_EXHAUSTED)
+
+        assert result == _CREDENTIALS_EXHAUSTED
+
+    def test_typed_delegation_failure_provider_credential_missing_keeps_the_code(
+        self,
+    ) -> None:
+        result = sanitize_error_string(_PROVIDER_CREDENTIAL_MISSING)
+
+        assert result == _PROVIDER_CREDENTIAL_MISSING
+
+    def test_typed_delegation_failure_with_value_sk_ant_key_is_redacted(self) -> None:
+        # Known good: the typed message alone is kept. Known bad: the same message
+        # carrying a key value is dropped whole.
+        assert sanitize_error_string(_CREDENTIAL_ABSENT) == _CREDENTIAL_ABSENT
+        leaked = f"{_CREDENTIAL_ABSENT} (saw sk-ant-api03-{'A' * 40})"
+
+        assert sanitize_error_string(leaked) == _REDACTED
+
+    def test_typed_delegation_failure_with_value_bearer_is_redacted(self) -> None:
+        assert sanitize_error_string(_CREDENTIALS_EXHAUSTED) == _CREDENTIALS_EXHAUSTED
+        leaked = f"{_CREDENTIALS_EXHAUSTED} Bearer {'b' * 24}"
+
+        assert sanitize_error_string(leaked) == _REDACTED
+
+    def test_typed_delegation_failure_with_value_password_pair_is_redacted(
+        self,
+    ) -> None:
+        assert sanitize_error_string(_CREDENTIAL_ABSENT) == _CREDENTIAL_ABSENT
+        leaked = f"{_CREDENTIAL_ABSENT} password=hunter2"
+
+        assert sanitize_error_string(leaked) == _REDACTED
+
+    def test_typed_delegation_failure_code_after_other_text_is_still_redacted(
+        self,
+    ) -> None:
+        # The allowance is for a message that LEADS with the typed code; the same
+        # words inside any other message keep the existing conservative redaction.
+        wrapped = f"upstream said: {_CREDENTIAL_ABSENT}"
+
+        assert (
+            sanitize_error_string(wrapped) == "[REDACTED - potentially sensitive data]"
+        )
+
+    def test_typed_delegation_failure_slot_name_outside_the_llm_namespace_is_redacted(
+        self,
+    ) -> None:
+        other = "credential_absent: the secret store holds no value for slot 1 prod.db.password_main"
+
+        assert sanitize_error_string(other) == "[REDACTED - potentially sensitive data]"
+
+    def test_non_typed_message_with_credential_word_is_still_redacted(self) -> None:
+        assert (
+            sanitize_error_string("the credential was rejected")
+            == "[REDACTED - potentially sensitive data]"
+        )
