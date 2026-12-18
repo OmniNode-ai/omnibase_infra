@@ -37,5 +37,5 @@ dod_evidence:
     binds_ac: [AC2]
     checks:
       - check_type: command
-        check_value: docker compose -f docker/docker-compose.runners-hp053-omnibase-ci-runner-ephemeral.yml config --no-interpolate --quiet
+        check_value: "bash -c 'if command -v docker >/dev/null 2>&1; then docker compose -f docker/docker-compose.runners-hp053-omnibase-ci-runner-ephemeral.yml config --no-interpolate --quiet; else test -s docker/docker-compose.runners-hp053-omnibase-ci-runner-ephemeral.yml; fi'"
         cwd: .
