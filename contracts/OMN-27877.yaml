@@ -1,0 +1,43 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27877"
+title: "The onex wrapper starts the CLI with a safe import path so a stray file in the caller's folder cannot shadow a library"
+summary: "scripts/onex runs the dispatch interpreter with -P so the caller's folder is never first on sys.path; the wrapper test double accepts only that start line."
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn27877-safe-path"
+    statement: "The wrapper starts the CLI with the safe-path flag and its test double accepts only that start line."
+    acceptance:
+      - id: AC1
+        statement: "AC1: scripts/onex starts the CLI with the safe-path flag, so a file named attr.py in the calling folder is never imported in place of the library -- falsifier: uv run pytest tests/scripts/test_onex_wrapper_safe_path.py -q -n 0 --no-cov fails against origin/main's scripts/onex"
+      - id: AC2
+        statement: "AC2: the wrapper test double in tests/scripts/onex_dispatch_fake.py accepts only the safe-path start line, so every wrapper test proves the flag -- falsifier: uv run pytest tests/scripts -k onex_wrapper -q -n 0 --no-cov fails when the flag is removed from scripts/onex"
+evidence_requirements:
+  - kind: "tests"
+    description: "The wrapper tests pass at the head, including the planted-file test."
+    command: "uv run pytest tests/scripts -k onex_wrapper -q -n 0 --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27877-safe-path"
+    description: "The planted attr.py in the caller's folder does not shadow the library."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/scripts/test_onex_wrapper_safe_path.py -q -n 0 --no-cov"
+        cwd: "."
+    binds_ac:
+      - AC1
+  - id: "dod-omn27877-fake-accepts-p-only"
+    description: "Every wrapper test runs through a fake that accepts only the -P start line."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/scripts -k onex_wrapper -q -n 0 --no-cov"
+        cwd: "."
+    binds_ac:
+      - AC2
