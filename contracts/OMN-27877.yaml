@@ -37,7 +37,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run pytest tests/scripts -k onex_wrapper -q -n 0 --no-cov"
+        check_value: "uv run pytest tests/scripts/test_onex_wrapper_safe_path.py tests/scripts/test_onex_wrapper.py -q -n 0 --no-cov"
         cwd: "."
     binds_ac:
       - AC2
