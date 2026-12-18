@@ -194,6 +194,14 @@ event_bus:
     # request's `reroute_parents`.
     - "onex.evt.omnibase-infra.quality-gate-result.v1"
     - "onex.evt.omnibase-infra.inference-response.v1"
+  # Command topics this audit consumer only records (OMN-27660): another contract
+  # owns each, so the single-owner boot judge does not count this one.
+  passive_topics:
+    - "onex.cmd.platform.request-introspection.v1"
+    - "onex.cmd.omnimarket.redeploy-start.v1"
+    - "onex.cmd.omnimarket.delegate-skill.v1"
+    - "onex.cmd.omnibase-infra.delegation-routing-request.v1"
+    - "onex.cmd.omnibase-infra.delegation-request.v1"
   # Audit consumer - read-only, non-processing consumption for ledger persistence
   consumer_purpose: "audit"
   # Start from earliest offset to capture all historical events

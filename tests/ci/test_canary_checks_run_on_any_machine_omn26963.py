@@ -37,7 +37,12 @@ _HANDLER_STEMS = (
     "c28_consumer_flow",
     "chain_canary_check",
 )
-_UNIT_DIRS = ("deploy/c16-receipt-identity", "deploy/c28-consumer-flow")
+_UNIT_DIRS = (
+    "deploy/c11-negative-paths",
+    "deploy/c12-provider-catalogue",
+    "deploy/c16-receipt-identity",
+    "deploy/c28-consumer-flow",
+)
 _GATEWAY_NODES = ("node_c11_negative_paths_effect", "node_c16_receipt_identity_effect")
 
 # An IPv4 literal, a lab host name, a dotted lab suffix or a
@@ -80,6 +85,8 @@ def test_gate_scans_every_check_and_both_timers() -> None:
     names = {p.name for p in _files()}
     for stem in _HANDLER_STEMS:
         assert f"handler_{stem}.py" in names, stem
+    assert "onex-c11-negative-paths.timer" in names
+    assert "onex-c12-provider-catalogue.timer" in names
     assert "onex-c16-receipt-identity.timer" in names
     assert "onex-c28-consumer-flow.timer" in names
 
