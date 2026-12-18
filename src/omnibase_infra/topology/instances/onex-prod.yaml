@@ -274,6 +274,7 @@ databases:
               - agent_actions
               - agent_detection_failures
               - agent_execution_logs
+              - agent_messages
               - agent_routing_decisions
               - agent_status_events
               - agent_transformation_events
@@ -322,6 +323,7 @@ databases:
             schema: public
           - object_type: TABLE
             objects:
+              - agent_message_board
               - projection_cost_savings_overview
               - projection_delegation_daily
               - projection_delegation_model_routing

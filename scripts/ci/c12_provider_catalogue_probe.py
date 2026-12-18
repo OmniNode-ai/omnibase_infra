@@ -241,13 +241,16 @@ def grade(obs: dict[str, Any]) -> Record:
     customer_only = _str_list(_get(obs, "shipped", "customer_only"))
     exempt = set(customer_only or [])
     listed = _str_list(_get(obs, "shipped", "catalogue_list")) or []
-    permitted = {*CUSTOMER_ONLY_PROVIDERS, *listed}
+    # A provider the shipped feature flags keep off is neither listed nor offered
+    # (OMN-26688 hopscotch), yet its backends row still reads customer-only. The
+    # set is read from the shipped flags in code, never from a row's own claim.
+    turned_off = set(_str_list(_get(obs, "shipped", "turned_off")) or [])
     add(
         "parity",
         "customer_only_exemptions_are_declared_here",
         customer_only is not None
-        and exempt <= permitted
-        and exempt <= set(offered or []),
+        and exempt <= {*CUSTOMER_ONLY_PROVIDERS, *listed, *turned_off}
+        and exempt <= {*(offered or []), *turned_off},
         f"customer_only={customer_only!r} declared={list(CUSTOMER_ONLY_PROVIDERS)!r}",
     )
     add(

@@ -36,14 +36,16 @@ INSTRUMENTATIONS = (
 EXPORTER = "opentelemetry-exporter-otlp-proto-http"
 PATCHED_EXPORTER = Version("1.45.2")
 
-# Every opentelemetry requirement the manifest declares, exactly: the three
-# core and exporter ranges are untouched, and only the six instrumentation
-# upper bounds moved from 0.66 to 0.67.
+# Every opentelemetry requirement the manifest declares, exactly: the six
+# instrumentation upper bounds moved from 0.66 to 0.67.
+# Amended 2026-12-17 (OMN-27757): the three core and exporter ranges are capped
+# below 1.46.0, the core release that pairs with the 0.67 instrumentation cap,
+# so pip no longer backtracks an unpinned omninode-onex to an older release.
 EXPECTED_OTEL_REQUIREMENTS = frozenset(
     {
-        "opentelemetry-api>=1.27.0,<2.0.0",
-        "opentelemetry-sdk>=1.27.0,<2.0.0",
-        "opentelemetry-exporter-otlp-proto-http>=1.27.0,<2.0.0",
+        "opentelemetry-api>=1.27.0,<1.46.0",
+        "opentelemetry-sdk>=1.27.0,<1.46.0",
+        "opentelemetry-exporter-otlp-proto-http>=1.27.0,<1.46.0",
         *(f"{name}>=0.48b0,<0.67" for name in INSTRUMENTATIONS),
     }
 )

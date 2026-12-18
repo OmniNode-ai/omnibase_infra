@@ -221,6 +221,7 @@ def test_https_egress_requires_no_cloud_kafka_write(tmp_path, monkeypatch):
         ingest_url="https://fixture.invalid/api/ingest",
         ingest_url_ref="gateway.cloud.https.ingest",
         ingest_auth_ref="gateway.cloud.https.auth",
+        credential_ref="gateway.cloud.https.credential",
         idempotency_key="event_id",
         max_batch_records=1,
         request_timeout_seconds=1,

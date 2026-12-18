@@ -3,6 +3,7 @@ ticket_id: OMN-21592
 title: Contract hot loading A4, a dormant contract is built, provisioned and attached on its first request through an always-available ingress
 summary: >-
   On a lane whose hot-load overlay row is on_demand with a lazy_start block, the kernel wires only the front-door contract and the boot-priority set the row declares. Every other owned contract is dormant: its handler class is not imported, no dispatcher is registered, no topic is provisioned (the universe topic warm is off) and no consumer is attached. The first request for it, through the ingress node, builds its handler, provisions and confirms its topics, attaches its subscriptions and then delivers the held request to the node's own dispatcher. Concurrent first requests share one build; a failed start is rolled back with no subscription and no dispatcher left; a request over the budget is START_TIMEOUT and stays held. A lane with no lazy_start block boots as before.
+delivers: [AC13]
 is_seam_ticket: false
 interface_change: true
 interfaces_touched:
@@ -23,6 +24,11 @@ requirements:
         statement: "AC11: A restart starts nothing until a request arrives, and the first request after it starts the node with no resend -- falsifier: a node serving before its request."
       - id: AC12
         statement: "AC12: A request that outlasts the budget is START_TIMEOUT and is not lost -- falsifier: a lost request."
+  - id: req-omn21592-ready-boot-fields
+    statement: The runtime's /ready body reports how many times each contract was parsed and how long boot took.
+    acceptance:
+      - id: AC13
+        statement: "AC13: /ready supplemental_readiness carries parse_counts (a contract read twice counts 1) and time_to_ready_seconds (None until the first ready answer, then fixed) -- falsifier: a missing field or a count over one."
 evidence_requirements:
   - kind: tests
     description: The lazy-start first-request tests over twenty sentinel fixture contracts and the runtime start transaction.
@@ -107,4 +113,12 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/runtime/test_lazy_start_ingress_contract_omn21592.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn21592-ready-boot-fields
+    description: "The runtime's /ready supplemental_readiness body carries parse_counts (contract name to parses in this boot, and the total) and time_to_ready_seconds (None until the first ready answer); the test file does not exist at the merge base, so the control fails there."
+    source: manual
+    binds_ac: [AC13]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_ready_boot_fields_omn21592.py tests/integration/runtime/test_ready_boot_fields_omn21592.py -q --no-cov -n 0 -p no:randomly
         cwd: .

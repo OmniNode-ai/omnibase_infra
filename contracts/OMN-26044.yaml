@@ -1,0 +1,80 @@
+schema_version: 1.0.0
+ticket_id: OMN-26044
+title: node_projection_delegation 0010 applies over dashboard views a later migration widened
+summary: >-
+  The staging migration Job stopped at node_projection_delegation 0010 with "cannot drop columns from view" because the database held the four dashboard views in a later, wider shape while node_schema_migrations did not record 0010. 0009b reads only platform_catalog.schema_migrations, which the Job never writes, so it changed nothing. 0010 and 0009b are declared and 0010 is applied on dev, so neither is edited; the lexical predecessor 0009c reads both ledgers and, when 0010 is recorded in neither, drops the four views in one transaction so 0010 creates them in its own shape.
+delivers: [AC1, AC2, AC3, AC4, AC5]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26044-drifted-views-reset
+    statement: 0010 applies through the Job's own loop on a fresh database, on views widened by a later migration, and on views carrying appended columns with an empty ledger.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the Job loop through 0010 applies on the fresh, dev-drifted and staging states, and leaves the views alone when 0010 is recorded in either ledger or no ledger is readable -- falsifier: uv run pytest tests/integration/migrations/test_delegation_dashboard_view_drift_omn26044.py'
+      - id: AC2
+        statement: 'AC2: 0009c is declared with its sha256, classified forward-only and builds no relation name at run time -- falsifier: uv run pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -k 0009c'
+  - id: req-omn26044-tenant-id-dependent-views
+    statement: The whole pending node set applies in one Job run on a staging-shaped, a dev-shaped and a fresh database; 0036a drops the views reading delegation_events.tenant_id only when 0037 is about to retype it and their creating migrations are pending, and 075a resets savings views whose creating migrations are not recorded.
+    acceptance:
+      - id: AC3
+        statement: 'AC3: the Job loop over node_projection_delegation and node_projection_savings applies on the staging, savings-drift, dev and fresh states, fails at 0037 without 0036a, refuses unknown readers and recorded creators by name, and changes nothing without a readable ledger -- falsifier: uv run pytest tests/integration/migrations/test_tenant_id_dependent_views_omn26044.py'
+      - id: AC4
+        statement: 'AC4: 0036a and 075a are declared with their sha256, classified forward-only and build no relation name at run time -- falsifier: uv run pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -k "0036a or 075a"'
+  - id: req-omn26044-inference-response-job-ledger
+    statement: node_projection_delegation_inference_response 0001 replays over a table 0002 already re-keyed when node_schema_migrations records neither; 0000y reads the Job's ledger where 0000z reads only platform_catalog.
+    acceptance:
+      - id: AC5
+        statement: 'AC5: the Job loop over the directory applies on the staging and fresh states, fails at 0001 without 0000y, refuses a placeholder row holding data and changes nothing once 0001 is recorded; 0000y is declared with its sha256 and classified -- falsifier: uv run pytest tests/integration/migrations/test_inference_response_rekeyed_job_ledger_omn26044.py tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -k "0000y or omn26044"'
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26044-drift-replay
+    description: The Job's loop applies 0010 over each drifted state on a real Postgres.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/migrations/test_delegation_dashboard_view_drift_omn26044.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC1
+  - id: dod-omn26044-declared
+    description: 0009c is declared with its real digest and class, and builds no relation name at run time.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -q -k 0009c
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC2
+  - id: dod-omn26044-tenant-id-dependents
+    description: The Job's loop applies the pending delegation and savings set over the staging, dev and fresh states on a real Postgres.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/migrations/test_tenant_id_dependent_views_omn26044.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC3
+  - id: dod-omn26044-tenant-id-dependents-declared
+    description: 0036a and 075a are declared with their real digests and class, and build no relation name at run time.
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -q -k "0036a or 075a"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    source: manual
+    binds_ac:
+      - AC4
+  - id: dod-omn26044-inference-response-job-ledger
+    description: The Job's loop applies node_projection_delegation_inference_response over staging's re-keyed table on a real Postgres.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/migrations/test_inference_response_rekeyed_job_ledger_omn26044.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC5

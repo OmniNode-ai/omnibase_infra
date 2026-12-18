@@ -172,6 +172,15 @@ WEEKLY_QUALITY_VIEW_FILE = (
     / "node_projection_delegation"
     / "0070_delegation_quality_weekly_view.sql"
 )
+AGENT_MESSAGE_BOARD_GRANT_FILE = (
+    REPO_ROOT
+    / "docker"
+    / "migrations"
+    / "forward"
+    / "nodes"
+    / "node_projection_agent_message"
+    / "0001_grant_tenant_projection_writer_agent_messages.sql"
+)
 BOOTSTRAP_SCRIPT = (
     REPO_ROOT / "docker" / "migrations" / "forward" / "000_create_multiple_databases.sh"
 )
@@ -498,6 +507,7 @@ def test_read_only_declarations_are_granted_select_and_never_write() -> None:
         + SAVINGS_AGGREGATE_VIEWS_FILE.read_text()
         + DAILY_VIEW_FILE.read_text()
         + WEEKLY_QUALITY_VIEW_FILE.read_text()
+        + AGENT_MESSAGE_BOARD_GRANT_FILE.read_text()
     )
     select_granted = set(
         re.findall(

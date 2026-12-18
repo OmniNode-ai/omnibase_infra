@@ -59,6 +59,12 @@
 #   its bind mount at each job start, so a hook change is live at the next job.
 #   Rollback: rerun from the previous revision. Wins over every other mode flag.
 #
+# --install-crons mode (OMN-27551; the primary host's crons only):
+#   Runs install_host_artifact_freshness_cron alone: the artifact-freshness, hook-converge, hook-mount-drift and
+#   runner-host-config-drift (OMN-26105) entries, replaced idempotently by marker. Reads no token and touches no
+#   container, image, rsync or other cron, so the config drift cron that rolls every secondary pool onto a merged
+#   Compose change no longer waits for a token-bearing full deploy. Primary host only. Wins over every other mode flag.
+#
 # --soft mode (entrypoint-only update, no recreate):
 #   1. Rsync runner artifacts to host
 #   2. Rebuild the Docker image (for future containers)
@@ -470,11 +476,8 @@ SYNC_PATHS=(
 # Flags
 # ---------------------------------------------------------------------------
 
-DRY_RUN=false
-SKIP_BUILD=false
-SOFT_DEPLOY=false
-ARTIFACTS_ONLY=false
-ROLLING_DEPLOY=false
+DRY_RUN=false SKIP_BUILD=false SOFT_DEPLOY=false
+ARTIFACTS_ONLY=false INSTALL_CRONS=false ROLLING_DEPLOY=false
 # OMN-19077: scale the general pool DOWN to expected_count, one idle runner at
 # a time. See the --retire-surplus block in the header.
 RETIRE_SURPLUS=false RETIRE_POOL=false
@@ -514,6 +517,7 @@ for arg in "$@"; do
         --skip-build) SKIP_BUILD=true ;;
         --soft)       SOFT_DEPLOY=true ;;
         --artifacts-only) ARTIFACTS_ONLY=true ;;
+        --install-crons) INSTALL_CRONS=true ;;
         --rolling)    ROLLING_DEPLOY=true ;;
         --retire-surplus) RETIRE_SURPLUS=true ;;
         --retire-pool) RETIRE_POOL=true ;;
@@ -531,6 +535,7 @@ for arg in "$@"; do
             echo "Usage: $0 [--dry-run] [--skip-build] [--soft] [--rolling]"
             echo "  --dry-run     Print actions without executing remote commands"
             echo "  --skip-build  Skip docker build (use existing image)"
+            echo "  --install-crons  Install the primary host's crons (incl. runner-host-config-drift) only: no token, no container."
             echo "  --soft        Update entrypoint in-place, no container destroyed (no token)"
             echo "  --rolling     Recreate one idle runner at a time and wait for it online."
             echo "                Primary: DEPLOY_RUNNER_TOKEN or --token-file. Secondary: a 0600 --token-file, even for --dry-run."
@@ -2600,6 +2605,8 @@ main() {
     log "Target host: ${RUNNER_HOST} | Org: ${RUNNER_ORG} | Group: ${RUNNER_GROUP} | Runner count: ${RUNNER_COUNT} | Compose file: ${COMPOSE_FILE}"
 
     if "${DRY_RUN}"; then log "[DRY RUN MODE] No remote commands will be executed."; fi
+
+    if "${INSTALL_CRONS}"; then ! "${SECONDARY_HOST}" || err "--install-crons runs on the primary host: the crons are local to it."; install_host_artifact_freshness_cron; return 0; fi
 
     if "${RETIRE_POOL}"; then
         "${SECONDARY_HOST}" && ! "${ROLLING_DEPLOY}" && ! "${RELABEL_ROLL}" && ! "${SOFT_DEPLOY}" && ! "${RETIRE_SURPLUS}" && ! "${ARTIFACTS_ONLY}" && [[ -z "${ADD_SERVICES}" ]] || err "--retire-pool needs --host (a non-primary registry host) and is exclusive with every other deploy mode."

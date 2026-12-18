@@ -245,9 +245,11 @@ async def test_runner_config_drift_host_read_keeps_secrets_on_the_host(
     # The host filters the environment to the declared keys before anything crosses SSH.
     for key in ModelRunnerConfigDriftPolicy().env_keys:
         assert key in script
-    # OMN-27697: the render needs the signing key, which the host's store reader exports inside the remote shell;
-    # the script may name the setting but never assigns a value to it.
-    assert "LOCAL_LLM_SHARED_SECRET=" not in script
+    # The signing key is exported as a placeholder so compose can render; the real value never leaves the host.
+    assert "LOCAL_LLM_SHARED_SECRET=onex-drift-probe" in script
+    assert "LOCAL_LLM_SHARED_SECRET" not in script.replace(
+        "LOCAL_LLM_SHARED_SECRET=onex-drift-probe", ""
+    )
 
 
 @pytest.mark.asyncio

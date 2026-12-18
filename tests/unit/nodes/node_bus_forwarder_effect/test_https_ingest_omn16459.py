@@ -55,11 +55,16 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayMirrorTopics,
     ModelGatewayTenantIdentity,
 )
+from omnibase_infra.nodes.node_bus_forwarder_effect.services import (
+    service_gateway_https_ingest,
+)
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_forwarder import (
     ProtocolGatewayPublisher,
 )
+from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_https_ingest import (
+    NodeGatewayHttpsIngest,
+)
 from omnibase_infra.runtime import gateway_forwarder
-from omnibase_infra.runtime.gateway_forwarder import TransportGatewayHttpsIngest
 
 REPO_ROOT = Path(__file__).parents[4]
 CONTRACT_PATH = (
@@ -74,6 +79,7 @@ RESOLVED_DEPLOYMENT_PATH = REPO_ROOT / "docker" / "gateway" / "beta-gateway-cana
 
 INGEST_URL_REF = "gateway.cloud.https.ingest_url"
 INGEST_AUTH_REF = "gateway.cloud.https.gateway_token"
+CREDENTIAL_REF = "gateway.cloud.https.machine_credential"
 
 
 def _contract_https_ingest_block() -> dict[str, object]:
@@ -86,6 +92,7 @@ def _https_ingest_config(**overrides: object) -> ModelGatewayHttpsIngestConfig:
         "ingest_url": "https://dev.api.omninode.ai/v1/gateway/ingest",
         "ingest_url_ref": INGEST_URL_REF,
         "ingest_auth_ref": INGEST_AUTH_REF,
+        "credential_ref": CREDENTIAL_REF,
         "idempotency_key": "event_id",
         "max_batch_records": 100,
         "request_timeout_seconds": 15.0,
@@ -165,6 +172,7 @@ def test_contract_declares_the_https_ingest_leg() -> None:
     block = _contract_https_ingest_block()
     assert block["ingest_url_ref"] == INGEST_URL_REF
     assert block["ingest_auth_ref"] == INGEST_AUTH_REF
+    assert block["credential_ref"] == CREDENTIAL_REF
 
 
 def test_contract_ingest_is_idempotent_on_event_id() -> None:
@@ -477,23 +485,25 @@ def _envelope_bytes(envelope_id: str) -> bytes:
     ).encode("utf-8")
 
 
+async def _fixed_token() -> str | None:
+    return "test-gateway-token"
+
+
 def _ingest_transport(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
     config: ModelGatewayHttpsIngestConfig | None = None,
-) -> TransportGatewayHttpsIngest:
+) -> NodeGatewayHttpsIngest:
     resolved = config if config is not None else _https_ingest_config()
-    return TransportGatewayHttpsIngest(
+    return NodeGatewayHttpsIngest(
         config=resolved,
         tenant_slug="beta-gateway-canary-79afa7263852",
         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
-        auth_token="test-gateway-token",
+        resolve_token=_fixed_token,
     )
 
 
-def recording_https_ingest() -> tuple[
-    TransportGatewayHttpsIngest, list[dict[str, object]]
-]:
+def recording_https_ingest() -> tuple[NodeGatewayHttpsIngest, list[dict[str, object]]]:
     records: list[dict[str, object]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -525,11 +535,11 @@ def ingest_identity_vector() -> tuple[str, bytes, bytes, dict[str, bytes], str]:
 @pytest.fixture
 def ingest_vector_transport(
     monkeypatch: pytest.MonkeyPatch,
-) -> tuple[TransportGatewayHttpsIngest, list[dict[str, object]]]:
+) -> tuple[NodeGatewayHttpsIngest, list[dict[str, object]]]:
     # Supply an envelope coordinate for the opaque Core vector. The adapter
     # must still publish and identify the original opaque bytes.
     monkeypatch.setattr(
-        gateway_forwarder,
+        service_gateway_https_ingest,
         "json",
         SimpleNamespace(
             loads=lambda value: {"envelope_id": "11111111-1111-1111-1111-111111111111"}
@@ -540,9 +550,7 @@ def ingest_vector_transport(
 
 @pytest.mark.asyncio
 async def test_https_ingest_identity_uses_the_pinned_vector_and_key(
-    ingest_vector_transport: tuple[
-        TransportGatewayHttpsIngest, list[dict[str, object]]
-    ],
+    ingest_vector_transport: tuple[NodeGatewayHttpsIngest, list[dict[str, object]]],
     ingest_identity_vector: tuple[str, bytes, bytes, dict[str, bytes], str],
 ) -> None:
     transport, records = ingest_vector_transport
@@ -560,9 +568,7 @@ async def test_https_ingest_identity_uses_the_pinned_vector_and_key(
 
 @pytest.mark.asyncio
 async def test_https_ingest_topic_matches_the_canonical_client_vector(
-    ingest_vector_transport: tuple[
-        TransportGatewayHttpsIngest, list[dict[str, object]]
-    ],
+    ingest_vector_transport: tuple[NodeGatewayHttpsIngest, list[dict[str, object]]],
     ingest_identity_vector: tuple[str, bytes, bytes, dict[str, bytes], str],
 ) -> None:
     transport, records = ingest_vector_transport
@@ -800,7 +806,7 @@ async def test_selector_fails_closed_when_the_credential_ref_does_not_resolve() 
     async def _resolve(_reference: str) -> str | None:
         return None
 
-    with pytest.raises(ValueError, match=INGEST_AUTH_REF):
+    with pytest.raises(ValueError, match=CREDENTIAL_REF):
         await gateway_forwarder.select_outbound_publish_transport(
             _runtime_config(_https_ingest_config()),
             kafka_bus=object(),  # type: ignore[arg-type]
@@ -813,8 +819,8 @@ async def test_selector_builds_the_https_leg_from_the_resolved_credential() -> N
     clients: list[httpx.AsyncClient] = []
 
     async def _resolve(reference: str) -> str | None:
-        assert reference == INGEST_AUTH_REF
-        return "resolved-token"
+        assert reference == CREDENTIAL_REF
+        return "resolved-credential"
 
     def _factory() -> httpx.AsyncClient:
         client = httpx.AsyncClient(
@@ -829,7 +835,7 @@ async def test_selector_builds_the_https_leg_from_the_resolved_credential() -> N
         resolve_secret=_resolve,
         client_factory=_factory,
     )
-    assert isinstance(publisher, TransportGatewayHttpsIngest)
+    assert isinstance(publisher, NodeGatewayHttpsIngest)
     assert client is clients[0]
     await client.aclose()
 

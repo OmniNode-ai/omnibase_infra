@@ -45,6 +45,10 @@ from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs
 from omnibase_infra.event_bus.kafka_transport import KafkaTransport
 from omnibase_infra.event_bus.models import ModelEventHeaders
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
+from omnibase_infra.gateway.client.gateway_token_minter import GatewayTokenMinter
+from omnibase_infra.gateway.client.gateway_transport_httpx import (
+    GatewayTransportHttpx,
+)
 from omnibase_infra.handlers.handler_infisical import HandlerInfisical
 from omnibase_infra.handlers.kafka_permanent_failure import kafka_failure_types
 from omnibase_infra.idempotency import StoreIdempotencySqlite
@@ -72,6 +76,9 @@ from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_top
 )
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_lane_mirror import (
     NodeLaneMirror,
+)
+from omnibase_infra.protocols.protocol_gateway_transport import (
+    ProtocolGatewayTransport,
 )
 from omnibase_infra.runtime.models.model_secret_resolver_config import (
     ModelSecretResolverConfig,
@@ -868,176 +875,14 @@ def _resolve_ref_from_map(
     return resolved.strip()
 
 
-class TransportGatewayHttpsIngest:
-    """Adapt the gateway's single HTTPS ingest route to the publish boundary.
-
-    Sibling of ``TransportGatewayBus``: it satisfies the node's existing
-    ``ProtocolGatewayPublisher`` structurally and introduces NO new protocol
-    (the node already owns ``ProtocolGatewayPublisher`` and
-    ``ProtocolGatewayConsumer``; OMN-12912's protocol-ownership gate refuses a
-    duplicate surface). It is a transport adapter, not a bespoke client class.
-
-    Delivery semantics deliberately match what the direct-MSK leg got for free
-    from the broker: a transient failure raises ``InfraUnavailableError``, the
-    forwarder's retryable class, so ``_publish_with_delivery_retry`` retains the
-    source message and the delivery node never commits the source offset. A 4xx
-    is the route REFUSING this record, which retrying cannot fix, so it is
-    deliberately raised as a non-retryable class instead of spinning forever.
-    """
-
-    def __init__(
-        self,
-        *,
-        config: ModelGatewayHttpsIngestConfig,
-        tenant_slug: str,
-        client: httpx.AsyncClient,
-        auth_token: str,
-    ) -> None:
-        self._config = config
-        self._tenant_slug = tenant_slug
-        self._client = client
-        self._auth_token = auth_token
-
-    async def publish(
-        self,
-        topic: str,
-        key: bytes | None,
-        value: bytes,
-        headers: object | None = None,
-    ) -> ModelGatewayPublishReceipt | None:
-        """Publish over the HTTPS ingest route.
-
-        Returns ``None``: this route answers with an HTTP status, not a broker
-        coordinate, and OMN-17201's contract is that a publisher which cannot
-        report where the record landed says so rather than inventing one.
-        """
-        await self.publish_batch([(topic, key, value, headers)])
-        return None
-
-    async def publish_batch(
-        self,
-        records: list[tuple[str, bytes | None, bytes, object | None]],
-    ) -> None:
-        """POST one real record batch and acknowledge only its whole result."""
-        if not records:
-            return
-        from omnibase_core.models.contracts.model_ingest_contract import (
-            compute_event_id,
-        )
-
-        encoded_records: list[dict[str, object]] = []
-        for topic, key, value, headers in records:
-            encoded_headers = self._encode_headers(headers)
-            record: dict[str, object] = {
-                "topic": topic,
-                "key": base64.b64encode(key).decode("ascii")
-                if key is not None
-                else None,
-                "value": base64.b64encode(value).decode("ascii"),
-                "event_id": compute_event_id(
-                    topic,
-                    key,
-                    value,
-                    {
-                        name: text.encode("utf-8")
-                        for name, text in encoded_headers.items()
-                    },
-                ),
-                "envelope_id": self._envelope_id(value),
-            }
-            if encoded_headers:
-                record["headers"] = encoded_headers
-            encoded_records.append(record)
-        batch_key = (
-            str(encoded_records[0]["event_id"])
-            if len(encoded_records) == 1
-            else hashlib.sha256(
-                ",".join(str(record["event_id"]) for record in encoded_records).encode(
-                    "ascii"
-                )
-            ).hexdigest()
-        )
-        try:
-            response = await self._client.post(
-                self._config.ingest_url,
-                json={"records": encoded_records},
-                headers={
-                    "authorization": f"Bearer {self._auth_token}",
-                    "idempotency-key": batch_key,
-                    "content-type": "application/json",
-                },
-                timeout=self._config.request_timeout_seconds,
-            )
-        except httpx.HTTPError as exc:
-            raise InfraUnavailableError(
-                "gateway https ingest route unreachable for topic "
-                f"{topic}: {type(exc).__name__}"
-            ) from exc
-        if response.status_code >= 500:
-            raise InfraUnavailableError(
-                f"gateway https ingest route returned {response.status_code}; "
-                "retaining the source batch"
-            )
-        if response.status_code >= 400:
-            raise RuntimeError(
-                "gateway https ingest route rejected the batch "
-                f"with status {response.status_code}; retrying a rejection cannot "
-                "succeed, so this is not raised as the retryable class"
-            )
-        # The route answers with an HTTP status, not a broker coordinate. A
-        # publisher that cannot say where the record landed says so.
-        return
-
-    @staticmethod
-    def _envelope_id(value: bytes) -> str:
-        try:
-            decoded: object = json.loads(value.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError(
-                "gateway https ingest requires a JSON envelope_id"
-            ) from exc
-        envelope_id = decoded.get("envelope_id") if isinstance(decoded, dict) else None
-        if not isinstance(envelope_id, str) or not envelope_id.strip():
-            raise ValueError(
-                "gateway https ingest record carries no envelope_id; the standard "
-                "envelope coordinate is required for traceability"
-            )
-        return envelope_id.strip()
-
-    @staticmethod
-    def _encode_headers(headers: object | None) -> dict[str, str]:
-        if headers is None:
-            return {}
-        if isinstance(headers, ModelEventHeaders):
-            return {
-                header_key: str(header_value)
-                for header_key, header_value in headers.model_dump(
-                    mode="json", exclude_none=True
-                ).items()
-            }
-        if isinstance(headers, Mapping):
-            encoded: dict[str, str] = {}
-            for header_key, header_value in headers.items():
-                if not isinstance(header_key, str):
-                    raise TypeError(
-                        "gateway transport headers must map string keys to bytes"
-                    )
-                if isinstance(header_value, bytes):
-                    encoded[header_key] = header_value.decode("utf-8", "replace")
-                else:
-                    raise TypeError(
-                        "gateway transport headers must map string keys to bytes"
-                    )
-            return encoded
-        raise TypeError("gateway transport headers must map string keys to bytes")
-
-
 async def select_outbound_publish_transport(
     config: ModelGatewayForwarderRuntimeConfig,
     *,
     kafka_bus: ProtocolGatewayPublisher | None,
     resolve_secret: Callable[[str], Awaitable[str | None]],
     client_factory: Callable[[], httpx.AsyncClient] = httpx.AsyncClient,
+    gateway_transport: ProtocolGatewayTransport | None = None,
+    now: Callable[[], datetime] = GatewayTokenMinter.utc_now,
 ) -> tuple[ProtocolGatewayPublisher, httpx.AsyncClient | None]:
     """Pick the outbound publish boundary from the RESOLVED CONTRACT.
 
@@ -1052,23 +897,14 @@ async def select_outbound_publish_transport(
         if kafka_bus is None:
             raise ValueError("a forwarder with no cloud broker requires https_ingest")
         return kafka_bus, None
-    token = await resolve_secret(ingest.ingest_auth_ref)
-    if not token:
-        raise ValueError(
-            "gateway https ingest leg is declared but its credential reference "
-            f"{ingest.ingest_auth_ref} did not resolve in the secret store; the "
-            "process refuses to start rather than fall back to the direct-MSK "
-            "leg the ruling retires (OMN-16459 / OMN-15692 ruling 39)"
-        )
-    client = client_factory()
-    return (
-        TransportGatewayHttpsIngest(
-            config=ingest,
-            tenant_slug=config.forwarder.tenant_identity.tenant_slug,
-            client=client,
-            auth_token=token,
-        ),
-        client,
+    return await NodeGatewayDelivery.supply_https_ingest(
+        ingest,
+        tenant_slug=config.forwarder.tenant_identity.tenant_slug,
+        resolve_secret=resolve_secret,
+        client=client_factory(),
+        transport=gateway_transport
+        or GatewayTransportHttpx(timeout_seconds=ingest.request_timeout_seconds),
+        now=now,
     )
 
 
@@ -1988,7 +1824,7 @@ async def _async_main(args: argparse.Namespace) -> None:
         resolver = await build_gateway_https_secret_resolver(
             bootstrap_path=args.infisical_bootstrap,
             resolver_config_path=args.secret_resolver_config,
-            required_ref=config.forwarder.https_ingest.ingest_auth_ref,
+            required_ref=config.forwarder.https_ingest.credential_ref,
         )
 
         async def resolve_https_secret(logical_name: str) -> str | None:

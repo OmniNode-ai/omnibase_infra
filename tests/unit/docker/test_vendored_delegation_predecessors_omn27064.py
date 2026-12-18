@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,11 @@ CLASSES = ROOT / "config" / "migration_classes.yaml"
 
 PREDECESSORS = (
     "nodes/node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql",
+    "nodes/node_projection_delegation/0009c_reset_drifted_delegation_dashboard_views.sql",
+    "nodes/node_projection_delegation/0036a_drop_tenant_id_dependent_views_before_0037.sql",
+    "nodes/node_projection_savings/075a_reset_drifted_savings_views_before_076.sql",
     "nodes/node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql",
+    "nodes/node_projection_delegation_inference_response/0000y_keep_tenant_rekeyed_shape_reading_the_job_ledger.sql",
 )
 
 
@@ -62,3 +67,16 @@ def test_predecessor_builds_no_relation_name_at_run_time(relative: str) -> None:
     assert "v_table" not in code
     assert "v_check" not in code
     assert "v_view" not in code
+
+
+@pytest.mark.unit
+def test_every_node_migration_name_is_one_the_job_accepts() -> None:
+    """The k8s Job's validate_node_migration_id refuses the whole run on one bad
+    name: ^node:<dir>:[0-9]{3,8}[a-z]?_[a-z0-9_]+\\.sql$ (OMN-26044, 0000zz)."""
+    accepted = re.compile(r"[0-9]{3,8}[a-z]?_[a-z0-9_]+\.sql")
+    refused = sorted(
+        path.relative_to(FORWARD).as_posix()
+        for path in (FORWARD / "nodes").glob("*/*.sql")
+        if not accepted.fullmatch(path.name)
+    )
+    assert refused == []
