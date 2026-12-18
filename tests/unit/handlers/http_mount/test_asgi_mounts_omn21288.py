@@ -209,7 +209,7 @@ async def test_a_failing_factory_fails_boot_and_mounts_nothing(
         await server.stop()
 
 
-async def test_a_failing_lifespan_takes_the_whole_server_out_of_service(
+async def test_a_failing_lifespan_takes_its_own_prefix_out_of_service(
     tmp_path: Path,
 ) -> None:
     manifest = _manifest(
@@ -223,10 +223,10 @@ async def test_a_failing_lifespan_takes_the_whole_server_out_of_service(
             await _mounted(server, manifest)
         base = f"http://127.0.0.1:{_bound_port(server)}"
         async with aiohttp.ClientSession() as session:
-            for path in ("/api/v1/patterns", "/health", "/ready"):
-                async with session.get(f"{base}{path}") as response:
-                    assert response.status == 503, path
-                    assert (await response.json())["status"] == "unavailable"
+            # OMN-26448: only the failed mount's prefix answers 503.
+            async with session.get(f"{base}/broken/x") as response:
+                assert response.status == 503
+                assert (await response.json())["status"] == "unavailable"
     finally:
         await server.stop()
 
