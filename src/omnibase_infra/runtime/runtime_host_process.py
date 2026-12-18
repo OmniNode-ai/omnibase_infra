@@ -241,6 +241,7 @@ from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
     ProtocolEventBusSubscriber,
 )
 from omnibase_infra.handlers import handler_runtime_loop_lag_sampler as loop_lag
+from omnibase_infra.handlers.boot_ready_fields import BootReadyFields
 from omnibase_infra.models.errors import ModelHandlerValidationError
 from omnibase_infra.models.handlers import (
     LiteralHandlerKind,
@@ -1438,6 +1439,7 @@ class RuntimeHostProcess:
         self._supplemental_readiness_probes: list[
             tuple[str, Callable[[], tuple[bool, dict[str, object]]]]
         ] = []
+        self._boot_ready_fields = BootReadyFields()  # OMN-21592
 
         # Live contract materialization lock (OMN-1989)
         # Guards handler graph mutations during live materialization.
@@ -5518,6 +5520,7 @@ class RuntimeHostProcess:
             and event_bus_ready
             and supplemental_ready
         )
+        self._boot_ready_fields.note(ready)
 
         if not ready:
             failure_context = ModelInfraErrorContext.with_correlation(
@@ -5568,6 +5571,7 @@ class RuntimeHostProcess:
                     "supplemental_readiness": supplemental_readiness,
                 },
             )
+            self._boot_ready_fields.add_to(supplemental_readiness)
             return {
                 "ready": False,
                 "is_running": self._is_running,
@@ -5577,6 +5581,7 @@ class RuntimeHostProcess:
                 "correlation_id": str(failure_context.correlation_id),
             }
 
+        self._boot_ready_fields.add_to(supplemental_readiness)
         return {
             "ready": True,
             "is_running": self._is_running,
@@ -5598,11 +5603,6 @@ class RuntimeHostProcess:
         or a phantom subscription flips ``/ready`` FAIL.
         """
         self._supplemental_readiness_probes.append((name, probe))
-        logger.info(
-            "Registered supplemental readiness probe: %s",
-            name,
-            extra={"probe_name": name},
-        )
 
     def register_handler(
         self, handler_type: str, handler: ProtocolContainerAware
