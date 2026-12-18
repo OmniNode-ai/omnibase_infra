@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# onex-c12-provider-catalogue.service — the C12 provider-catalogue check as a scheduled node call on a lab host
+# (OMN-26963 AC1/AC2).
+#
+# A systemd USER unit, one-shot, triggered by onex-c12-provider-catalogue.timer. It replaces the
+# GitHub workflow chain-canary-c12-provider-catalogue.yml, which cannot reach the lab from a hosted runner. It
+# runs the packaged node node_c12_provider_catalogue_effect through `onex node`; the node's handler runs
+# the same probe the workflow ran, and its typed terminal event is recorded in
+# $C12_STATE_ROOT/workflow_result.json.
+# Only a pass exits 0: a fail or a probe that could not look fails the unit.
+#
+# HOST-LOCAL CONFIGURATION (never committed): ~/.config/onex/c12-provider-catalogue.env, from
+# deploy/c12-provider-catalogue/c12-provider-catalogue.env.example. A host with nothing to read reads
+# could_not_run, never a pass.
+#
+# ESCAPING. systemd expands $VAR and %-specifiers in ExecStart before bash sees
+# it, so the shell's own `$` and `%` are doubled below ($$ and %%).
+#
+# Install (user scope, no sudo; run from a clone of omnibase_infra):
+#   mkdir -p ~/.config/systemd/user ~/.config/onex
+#   cp deploy/c12-provider-catalogue/onex-c12-provider-catalogue.service deploy/c12-provider-catalogue/onex-c12-provider-catalogue.timer ~/.config/systemd/user/
+#   [ -e ~/.config/onex/c12-provider-catalogue.env ] || install -m 600 deploy/c12-provider-catalogue/c12-provider-catalogue.env.example ~/.config/onex/c12-provider-catalogue.env
+#   $EDITOR ~/.config/onex/c12-provider-catalogue.env
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now onex-c12-provider-catalogue.timer
+#
+# Run once by hand, then read the terminal event:
+#   systemctl --user start onex-c12-provider-catalogue.service
+#   cat ~/.local/share/onex/c12-provider-catalogue/workflow_result.json
+
+[Unit]
+Description=ONEX C12 provider-catalogue check, scheduled node call (OMN-26963)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15min
+
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="C12_STATE_ROOT=%h/.local/share/onex/c12-provider-catalogue"
+Environment="C12_INFRA_DIR="
+Environment="C12_CONTAINER=omninode-runtime"
+Environment="C12_REPLAY_PATH="
+EnvironmentFile=-%h/.config/onex/c12-provider-catalogue.env
+
+ExecStart=/bin/bash -c '\
+    mkdir -p "$$C12_STATE_ROOT" || exit 2; \
+    printf "{\\"replay_path\\": \\"%%s\\", \\"container\\": \\"%%s\\", \\"observe_timeout_seconds\\": 30, \\"record_path\\": \\"%%s\\", \\"timeout_seconds\\": 840}\\n" \
+        "$$C12_REPLAY_PATH" "$$C12_CONTAINER" "$$C12_STATE_ROOT/record.json" > "$$C12_STATE_ROOT/request.json"; \
+    cd "$$C12_INFRA_DIR" || exit 2; \
+    exec uv run --frozen --no-sync python -m omnibase_core.cli.cli_commands node node_c12_provider_catalogue_effect \
+        --input "$$C12_STATE_ROOT/request.json" --backend event_bus=inmemory \
+        --state-root "$$C12_STATE_ROOT" --timeout 870'
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=onex-c12-provider-catalogue

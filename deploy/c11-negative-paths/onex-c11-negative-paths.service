@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# onex-c11-negative-paths.service — the C11 negative-paths check as a scheduled node call on a lab host
+# (OMN-26963 AC1/AC2).
+#
+# A systemd USER unit, one-shot, triggered by onex-c11-negative-paths.timer. It replaces the
+# GitHub workflow chain-canary-c11-negative-paths.yml, which cannot reach the lab from a hosted runner. It
+# runs the packaged node node_c11_negative_paths_effect through `onex node`; the node's handler runs
+# the same probe the workflow ran, and its typed terminal event is recorded in
+# $C11_STATE_ROOT/workflow_result.json.
+# Only a pass exits 0: a fail or a probe that could not look fails the unit.
+#
+# HOST-LOCAL CONFIGURATION (never committed): ~/.config/onex/c11-negative-paths.env, from
+# deploy/c11-negative-paths/c11-negative-paths.env.example. A host with nothing to read reads
+# could_not_run, never a pass.
+#
+# ESCAPING. systemd expands $VAR and %-specifiers in ExecStart before bash sees
+# it, so the shell's own `$` and `%` are doubled below ($$ and %%).
+#
+# Install (user scope, no sudo; run from a clone of omnibase_infra):
+#   mkdir -p ~/.config/systemd/user ~/.config/onex
+#   cp deploy/c11-negative-paths/onex-c11-negative-paths.service deploy/c11-negative-paths/onex-c11-negative-paths.timer ~/.config/systemd/user/
+#   [ -e ~/.config/onex/c11-negative-paths.env ] || install -m 600 deploy/c11-negative-paths/c11-negative-paths.env.example ~/.config/onex/c11-negative-paths.env
+#   $EDITOR ~/.config/onex/c11-negative-paths.env
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now onex-c11-negative-paths.timer
+#
+# Run once by hand, then read the terminal event:
+#   systemctl --user start onex-c11-negative-paths.service
+#   cat ~/.local/share/onex/c11-negative-paths/workflow_result.json
+
+[Unit]
+Description=ONEX C11 negative-paths check, scheduled node call (OMN-26963)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15min
+
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="C11_STATE_ROOT=%h/.local/share/onex/c11-negative-paths"
+Environment="C11_INFRA_DIR="
+Environment="C11_BASE_URL="
+Environment="C11_OTHER_TENANT_SLUG="
+Environment="C11_REPLAY_PATH="
+EnvironmentFile=-%h/.config/onex/c11-negative-paths.env
+
+ExecStart=/bin/bash -c '\
+    mkdir -p "$$C11_STATE_ROOT" || exit 2; \
+    base=""; [ -n "$$C11_BASE_URL" ] && base=", \\"base_url\\": \\"$$C11_BASE_URL\\""; \
+    printf "{\\"replay_path\\": \\"%%s\\"%%s, \\"credential_ref\\": \\"CHAIN_CANARY_GATEWAY_API_KEY\\", \\"other_tenant_slug\\": \\"%%s\\", \\"request_timeout_seconds\\": 20, \\"record_path\\": \\"%%s\\", \\"timeout_seconds\\": 840}\\n" \
+        "$$C11_REPLAY_PATH" "$$base" "$$C11_OTHER_TENANT_SLUG" "$$C11_STATE_ROOT/record.json" > "$$C11_STATE_ROOT/request.json"; \
+    cd "$$C11_INFRA_DIR" || exit 2; \
+    exec uv run --frozen --no-sync python -m omnibase_core.cli.cli_commands node node_c11_negative_paths_effect \
+        --input "$$C11_STATE_ROOT/request.json" --backend event_bus=inmemory \
+        --state-root "$$C11_STATE_ROOT" --timeout 870'
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=onex-c11-negative-paths
