@@ -11,6 +11,7 @@ import pytest
 
 from omnibase_infra.handlers.handler_runner_image_roll import (
     HandlerRunnerImageRoll,
+    _drift_probe_exports,
 )
 from omnibase_infra.models.model_runner_image_roll_request import (
     ModelRunnerImageRollRequest,
@@ -69,19 +70,17 @@ async def test_drift_script_exports_signing_key_placeholder(
 
 def test_drift_probe_exports_returns_placeholder_when_signing_key_named() -> None:
     """drift_probe_exports returns the placeholder export for compose text that names the signing key."""
-    policy = ModelRunnerLabHostTablePolicy()
     compose_with_key = "services:\n  runner:\n    environment:\n      LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?}\n"
-    result = policy.drift_probe_exports(compose_with_key)
-    assert result == "LOCAL_LLM_SHARED_SECRET=onex-drift-probe "
+    result = _drift_probe_exports(compose_with_key)
+    assert result == "LOCAL_LLM_SHARED_SECRET=onex-drift-probe"
 
 
 def test_drift_probe_exports_returns_empty_when_signing_key_not_named() -> None:
     """drift_probe_exports returns empty string for compose text that does not name the signing key."""
-    policy = ModelRunnerLabHostTablePolicy()
     compose_without_key = (
         "services:\n  runner:\n    environment:\n      RUNNER_TOKEN: ${RUNNER_TOKEN}\n"
     )
-    result = policy.drift_probe_exports(compose_without_key)
+    result = _drift_probe_exports(compose_without_key)
     assert result == ""
 
 

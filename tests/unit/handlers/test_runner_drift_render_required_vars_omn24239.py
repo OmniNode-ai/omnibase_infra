@@ -18,12 +18,10 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_infra.handlers import handler_runner_image_roll as handler_module
 from omnibase_infra.handlers.handler_runner_image_roll import HandlerRunnerImageRoll
 from omnibase_infra.models.model_runner_image_roll_request import (
     ModelRunnerImageRollRequest,
-)
-from omnibase_infra.models.model_runner_lab_host_table_policy import (
-    ModelRunnerLabHostTablePolicy,
 )
 from omnibase_infra.nodes.node_deploy_runners.runtime_runner_config_drift import (
     secondary_ci_pools,
@@ -120,9 +118,7 @@ async def test_control_missing_var_when_placeholder_removed(
         )
 
     monkeypatch.setattr(handler, "_remote", remote)
-    monkeypatch.setattr(
-        ModelRunnerLabHostTablePolicy, "drift_probe_exports", lambda self, text: ""
-    )
+    monkeypatch.setattr(handler_module, "_drift_probe_exports", lambda _text: "")
     _, _, token_vars = handler._pool_plan(request)
     await handler._config_drift(request, f"{prefix}-1", "container-id", token_vars)
     (script,) = scripts

@@ -99,6 +99,16 @@ class RunnerUncertainRecreateError(RunnerRollError):
     """The remote recreate may still be running."""
 
 
+def _drift_probe_exports(compose_text: str) -> str:
+    """OMN-24239: a placeholder assignment for the fleet signing key when the pool Compose file names it.
+
+    The read-only drift render must render a file that requires the key, yet reads no stored value: the drift filters
+    drop the key from both documents, so the placeholder never leaves the host. Empty for a file that does not name it.
+    """
+    key = ModelRunnerLabHostTablePolicy().signing_key_setting
+    return f"{key}=onex-drift-probe" if key in compose_text else ""
+
+
 def _declared_layout(host: ModelRunnerFleetHost, prefix: str) -> tuple[str, str]:
     """OMN-19998: the compose file and service prefix the fleet file declares for a pool.
 
@@ -669,11 +679,10 @@ class HandlerRunnerImageRoll:
         policy = ModelRunnerConfigDriftPolicy()
         keys = shlex.quote(json.dumps(policy.env_keys))
         exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
-        compose_path = request.repo_root / "docker" / self._layout(request)[0]
-        compose_text = compose_path.read_text()
-        lab_policy = ModelRunnerLabHostTablePolicy()
-        signing_key_export = lab_policy.drift_probe_exports(compose_text)
-        exports = f"{exports} {signing_key_export}" if signing_key_export else exports
+        compose_text = (
+            request.repo_root / "docker" / self._layout(request)[0]
+        ).read_text()
+        exports = f"{exports} {_drift_probe_exports(compose_text)}".strip()
         rc, output = await self._remote(
             request.host,
             f"set -eo pipefail; cd {_DOCKER_DIR}; "

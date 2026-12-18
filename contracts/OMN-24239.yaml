@@ -122,3 +122,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_runner_config_drift_placeholder_omn24239.py tests/unit/handlers/test_runner_drift_render_required_vars_omn24239.py tests/unit/handlers/test_handler_runner_config_drift_omn26105.py tests/unit/handlers/test_handler_runner_image_roll_signing_key_omn27551.py -n 0 --no-cov -q
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_runner_drift_render_compose_required_omn24239.py -n 0 --no-cov -q
+        cwd: .
