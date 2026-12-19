@@ -140,3 +140,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/nodes/test_deploy_unit_push_identity_omn27641.py -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27641-deps-elsewhere
+    description: >-
+      The dev lane's dependency convergence starts neither the bus nor the database when the lane manifest lists them in disabled_services: the startup convergence, the CORE phase of a rebuild and the observation run no command, so the build that follows is not stopped by a retired Docker broker. At the merge base the startup convergence and the CORE phase fail this test.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_dev_lane_deps_elsewhere_omn27641.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
