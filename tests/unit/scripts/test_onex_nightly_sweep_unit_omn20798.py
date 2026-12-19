@@ -208,3 +208,22 @@ def test_a_failed_produce_fails_the_unit(tmp_path: Path) -> None:
     host = _Host(tmp_path, health="healthy", produce_rc=1)
     result = host.run("ExecStart")
     assert result.returncode != 0
+
+
+def test_a_failed_run_is_retried_so_a_transient_broker_outage_ends_in_success() -> None:
+    assert _unit_lines("Restart") == ["on-failure"]
+    restart_sec = int(_unit_lines("RestartSec")[0])
+    assert 0 < restart_sec <= 900
+    timeout_start = int(_unit_lines("TimeoutStartSec")[0])
+    start_limit_interval = int(_unit_lines("StartLimitIntervalSec")[0])
+    start_limit_burst = int(_unit_lines("StartLimitBurst")[0])
+    assert start_limit_burst >= 2
+    assert (start_limit_burst - 1) * (
+        restart_sec + timeout_start
+    ) <= start_limit_interval
+
+
+def test_retry_never_runs_forever() -> None:
+    assert _unit_lines("Restart")[0] != "always"
+    start_limit_burst = int(_unit_lines("StartLimitBurst")[0])
+    assert start_limit_burst <= 10
