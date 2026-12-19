@@ -257,7 +257,9 @@ def test_release_publish_uses_retry_wrapper() -> None:
     assert "scripts/ci/publish_with_retry.py" in publish_step["run"]
     # The raw un-retried publish is gone.
     assert 'uv publish --token "$UV_PUBLISH_TOKEN"' not in publish_step["run"]
-    assert publish_step["env"]["UV_PUBLISH_TOKEN"] == "${{ secrets.PYPI_TOKEN }}"
+    # Trusted publishing: no long-lived PyPI token reaches the publish step.
+    assert "UV_PUBLISH_TOKEN" not in publish_step.get("env", {})
+    assert "id-token" in workflow["jobs"]["release"]["permissions"]
 
 
 def test_publish_retry_script_exists() -> None:

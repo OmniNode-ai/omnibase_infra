@@ -49,6 +49,9 @@ jobs:
     # ceiling -- otherwise a slow install dies as an opaque job kill instead of the
     # script's own diagnostic failure.
     timeout-minutes: 60
+    permissions:
+      contents: write
+      id-token: write
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag.outputs.tag }}
@@ -256,13 +259,11 @@ jobs:
         # at 0.36.1 for six weeks. publish_with_retry.py retries transient
         # 5xx/429/network failures with exponential backoff and treats an
         # already-present artifact as success (--check-url skips uploaded files),
-        # so a re-run of the release is idempotent. The token is read from
-        # UV_PUBLISH_TOKEN by uv itself — never placed on the command line.
+        # so a re-run of the release is idempotent. Publishing uses PyPI trusted
+        # publishing (id-token: write), so no token exists to place anywhere.
         # See OMN-14468.
         run: |
           python3 scripts/ci/publish_with_retry.py dist/*.whl dist/*.tar.gz
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
 
       - name: Generate checksums
         run: sha256sum dist/*.whl dist/*.tar.gz > dist/SHA256SUMS.txt
