@@ -5736,7 +5736,6 @@ class DeployExecutor:
         self, lane: EnumRuntimeLane
     ) -> dict[str, dict[str, Any]]:
         """The rendered `core` profile, as compose's own canonical JSON."""
-        config = lane_config_for(lane)
         cmd = [
             *_compose_argv(lane),
             "--profile",
@@ -5822,7 +5821,7 @@ class DeployExecutor:
         nobody asked for.
         """
         config = lane_config_for(lane)
-        services = services_for_scope(Scope.CORE)
+        services = _without_disabled_services(services_for_scope(Scope.CORE), lane)
 
         try:
             rendered_hashes = self._rendered_config_hashes(lane, services)
@@ -5914,7 +5913,6 @@ class DeployExecutor:
         `--force-recreate` is deliberately ABSENT, because convergence must
         start what is missing and leave what is already running alone.
         """
-        config = lane_config_for(lane)
         return [
             *_compose_argv(lane),
             "--profile",
@@ -5942,7 +5940,7 @@ class DeployExecutor:
         have reported absent was instead discovered by an operator 22 minutes
         later.
         """
-        deps = services_for_scope(Scope.CORE)
+        deps = _without_disabled_services(services_for_scope(Scope.CORE), lane)
         try:
             states = _compose_service_states(lane)
         except RuntimeError as exc:
@@ -6125,8 +6123,10 @@ class DeployExecutor:
         config = lane_config_for(lane)
         profile = "core" if scope == Scope.CORE else "runtime"
         requested_services = _requested_services_for_up(scope, services, lane=lane)
-        if services and not requested_services:
-            # A retired-role-only request must never start the whole profile.
+        deps = _without_disabled_services(services_for_scope(Scope.CORE), lane)
+        if not requested_services and (services or (scope == Scope.CORE and not deps)):
+            # A retired-role-only request, or a lane whose deps all run elsewhere
+            # (OMN-27641), must never start the whole profile.
             on_phase_update(phase, PhaseStatus.SUCCESS)
             return
         # For runtime scope, verification MUST be bounded by the requested
@@ -6186,30 +6186,7 @@ class DeployExecutor:
         if scope is Scope.RUNTIME and "omninode-runtime" in requested_services:
             self._retire_folded_dev_services(lane, config)
         cmd = [*_compose_argv(lane), "--profile", profile, "up", "-d"]
-        # OMN-18640: `--force-recreate` is a CALL-SITE decision, not a constant
-        # of this function. It was a constant from 505c6e78d (OMN-7409,
-        # 2026-04-03) with no recorded reason, and the CORE leg of a FULL
-        # rebuild therefore destroyed and rebuilt the lane's broker on every
-        # single runtime rebuild. Measured on the .201 dev lane 2026-09-18:
-        # nine `scope=full` commands were accepted between 16:14 and 21:04 EDT
-        # and every one of them recreated `omnibase-infra-redpanda`. Each
-        # recreate drops every CI consumer's group coordinator -- it wedged
-        # `omninode-runtime-effects` for 97 minutes that night -- and leaves
-        # partition leadership reconciling for roughly 18 minutes behind it.
-        #
-        # Nothing was bought for that. No service in the `core` profile
-        # declares a `build:` section (this agent logs exactly that sentence
-        # when it derives the core image-build ceiling), so a rebuild never
-        # produces a new postgres/redpanda/valkey image for the recreate to
-        # adopt. And plain convergence already covers every real reason to
-        # replace a dep: `up -d` starts what is absent and recreates whatever
-        # compose's own config hash says has changed -- a new image from
-        # `--pull always`, a changed environment value, a changed mount. Proven
-        # on the live lane: `docker compose --profile core up -d --dry-run`
-        # with the agent's own environment reports `omnibase-infra-redpanda
-        # Running`, and the same dry-run with `--force-recreate --pull always`
-        # reports it `Recreated`. The flag was the whole cause; there was no
-        # config drift to respond to.
+        # OMN-18640: `--force-recreate` is a call-site decision; a FULL rebuild converges.
         cmd.extend(["--force-recreate"] if force_recreate and not rolling else [])
         cmd.extend(["--no-build"] if not build or not compose_may_build else [])
         cmd += ["--pull", "never" if scope == Scope.RUNTIME or not build else "always"]
@@ -6495,7 +6472,6 @@ class DeployExecutor:
         ``oneshot_reruns`` BEFORE a failure is raised, so a one-shot that did
         not exit 0 still leaves its record on the job.
         """
-        config = lane_config_for(lane)
         reruns: list[ModelOneShotRerun] = []
         for planned in self.plan_oneshot_reruns(lane):
             logger.warning(
