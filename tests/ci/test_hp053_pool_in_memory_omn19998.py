@@ -31,16 +31,20 @@ RUNNER_HOME = "${RUNNER_USER_HOME:-/home/runner}"
 PREFIX = "hp053-ci-runner"
 SCRATCH = "tmp"
 NVME_ROOT = "/mnt/h053-nvme/runners/hp053-ci-runner"
-# container target -> source relative to <root>/<N>
+# container target -> source relative to <root>/<N>: the two directories a runner owns
 JOB_DIRECTORIES = {
     f"{RUNNER_HOME}/actions-runner/_work": "work",
     f"{RUNNER_HOME}/{SCRATCH}": SCRATCH,
-    f"{RUNNER_HOME}/.cache/pip": "cache/pip",
-    f"{RUNNER_HOME}/.cache/pre-commit": "cache/pre-commit",
-    f"{RUNNER_HOME}/.cache/pnpm": "cache/pnpm",
-    f"{RUNNER_HOME}/.cache/ms-playwright": "cache/ms-playwright",
-    f"{RUNNER_HOME}/.cache/omni/ci-envs": "cache/ci-envs",
-    f"{RUNNER_HOME}/.npm": "cache/npm",
+}
+# container target -> source relative to <root>/shared-cache (OMN-27865): ONE copy per pool, mounted into every runner
+SHARED_CACHES = {
+    f"{RUNNER_HOME}/.cache/pip": "pip",
+    f"{RUNNER_HOME}/.cache/pre-commit": "pre-commit",
+    f"{RUNNER_HOME}/.cache/pnpm": "pnpm",
+    f"{RUNNER_HOME}/.cache/ms-playwright": "ms-playwright",
+    f"{RUNNER_HOME}/.cache/omni/ci-envs": "ci-envs",
+    f"{RUNNER_HOME}/.npm": "npm",
+    f"{RUNNER_HOME}/.cache/uv": "uv",
 }
 GIB = 1024**3
 SLICE = (
@@ -86,6 +90,11 @@ def test_every_job_directory_is_a_bind_under_the_declared_nvme_root_and_none_is_
         binds = _binds(service)
         for target, relative in JOB_DIRECTORIES.items():
             assert binds[target] == f"{NVME_ROOT}/{number}/{relative}", (name, target)
+        for target, relative in SHARED_CACHES.items():
+            assert binds[target] == f"{NVME_ROOT}/shared-cache/{relative}", (
+                name,
+                target,
+            )
         # Nothing of the job path sits on the root volume: the old /data/scratch binds are gone.
         for volume in service["volumes"]:
             assert "/data/scratch" not in repr(volume), (name, volume)

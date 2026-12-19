@@ -23,13 +23,14 @@ This wrapper classifies the failure and reacts accordingly:
   -> fail immediately; retrying only burns the ceiling on a non-recoverable
   error.
 
-The publish token is read from the ``UV_PUBLISH_TOKEN`` environment variable by
-``uv`` itself — it is never placed on the command line or logged, so nothing in
-this module can leak it.
+Publishing uses PyPI trusted publishing (``uv publish --trusted-publishing
+always``): the job needs ``id-token: write`` and the project needs a trusted
+publisher entry for the release workflow. No long-lived token exists, so there
+is nothing in this module to leak.
 
 Usage (from release.yml)::
 
-    UV_PUBLISH_TOKEN=... python3 scripts/ci/publish_with_retry.py \
+    python3 scripts/ci/publish_with_retry.py \
         dist/*.whl dist/*.tar.gz
 
 Exit codes: ``0`` published (or already present), non-zero on a permanent error
@@ -206,7 +207,7 @@ def _default_runner(argv: list[str]) -> RunCommand:
 
 
 def _build_argv(files: list[str], check_url: str) -> list[str]:
-    argv = ["uv", "publish"]
+    argv = ["uv", "publish", "--trusted-publishing", "always"]
     if check_url:
         # uv skips files already present at the index and uploads only the
         # missing ones -> idempotent re-publish of a partially-uploaded version.
@@ -251,13 +252,6 @@ def main(argv: list[str] | None = None) -> int:
         default=float(os.environ.get("PUBLISH_MAX_DELAY_SECONDS", "120")),
     )
     args = parser.parse_args(argv)
-
-    if not os.environ.get("UV_PUBLISH_TOKEN"):
-        print(
-            "::error::UV_PUBLISH_TOKEN is not set — cannot publish to PyPI",
-            file=sys.stderr,
-        )
-        return 2
 
     command = _build_argv(args.files, args.check_url)
     return publish_with_retry(

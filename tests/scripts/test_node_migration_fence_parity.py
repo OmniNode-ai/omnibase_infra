@@ -606,6 +606,11 @@ FENCED_DASHBOARD_READER_GRANT_IDS = (
     "node:node_projection_registration:0008_grant_role_omnidash_projection_watermarks.sql",
     "node:node_projection_work_ledger:0005_grant_role_omnidash_work_ledger_rows_select.sql",
 )
+# OMN-27718: only the FORCE step on delegation_events waits for an operator
+# release.
+FENCED_DELEGATION_EVENTS_FORCE_RLS_IDS = (
+    "node:node_projection_delegation:0072_force_rls_delegation_events.sql",
+)
 EXPECTED_FENCE = (
     FENCED_DELEGATION_IDS
     + FENCED_REGISTRATION_IDS
@@ -630,6 +635,7 @@ EXPECTED_FENCE = (
     + FENCED_EXPERIMENT_RESULT_RLS_IDS
     + FENCED_EVAL_RESULTS_RLS_IDS
     + FENCED_DASHBOARD_READER_GRANT_IDS
+    + FENCED_DELEGATION_EVENTS_FORCE_RLS_IDS
 )
 
 # --- OMN-15336 item 4 repair (D1, 2026-08-05): FORCE-RLS grandfather snapshot
@@ -1016,13 +1022,14 @@ def test_manifest_pins_the_known_baseline_fence() -> None:
         + FENCED_EXPERIMENT_RESULT_RLS_IDS
         + FENCED_EVAL_RESULTS_RLS_IDS
         + FENCED_DASHBOARD_READER_GRANT_IDS
+        + FENCED_DELEGATION_EVENTS_FORCE_RLS_IDS
     ), (
         "the OMN-19978 usage_by_model_day, OMN-19790 delegation_eval_items, "
         "OMN-20154 provider_quota_state, OMN-19793 eval-run, OMN-20242 "
         "delegation_dispositions, OMN-20613 budget_applied_events, OMN-19987 "
         "run_trace, OMN-19988 local_environment, OMN-20169 capability-map, "
         "OMN-19991 local_alerts, OMN-19986 local_identity, OMN-21933 "
-        "skill_executions and OMN-24323 experiment_arm_results and OMN-25505 eval results RLS and OMN-27246 dashboard reader grant holds are not the expected ids"
+        "skill_executions and OMN-24323 experiment_arm_results and OMN-25505 eval results RLS and OMN-27246 dashboard reader grant and OMN-27718 delegation_events FORCE holds are not the expected ids"
     )
 
 

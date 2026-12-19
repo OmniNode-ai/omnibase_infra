@@ -180,3 +180,53 @@ def test_main_refuses_an_unreadable_operator_env_and_prints_no_export(
 def test_plan_mode_touches_no_store(capsys: pytest.CaptureFixture[str]) -> None:
     assert renderer.main([str(OVERLAY), "/nonexistent/operator.env", "plan"]) == 0
     assert capsys.readouterr().out == ""
+
+
+_STORE_KEYS = (
+    "STABILITY_TEST_SASL_STORE_HOST",
+    "STABILITY_TEST_SASL_STORE_PROJECT_ID",
+    "STABILITY_TEST_SASL_STORE_ENVIRONMENT",
+    "STABILITY_TEST_SASL_STORE_PATH",
+)
+
+
+def test_main_reads_declared_store_location(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """OMN-26424: the four store lines come from the overlay-declared lane env, not the operator env."""
+    import sys
+    from types import SimpleNamespace
+
+    declared_location = dict.fromkeys(_STORE_KEYS, "declared")
+    lane_env = SimpleNamespace(declaration=lambda execution: {"clone_env": "X"})
+    executor = SimpleNamespace(
+        _LANE_ENV="lane_env", load_dev_boot_guard=lambda name: lane_env
+    )
+    package = SimpleNamespace(executor=executor)
+    monkeypatch.setitem(sys.modules, "deploy_agent", package)
+    monkeypatch.setitem(sys.modules, "deploy_agent.executor", executor)
+    monkeypatch.setattr(
+        renderer,
+        "stability_store_location",
+        lambda environ, *, declared: declared_location,
+    )
+    seen: dict[str, str] = {}
+    store = FakeStore()
+
+    def fake_build_store(operator_env: dict[str, str]) -> FakeStore:
+        seen.update(operator_env)
+        return store
+
+    monkeypatch.setattr(renderer, "build_store", fake_build_store)
+    operator_file = tmp_path / "operator.env"
+    operator_file.write_text("INFISICAL_CLIENT_ID=synthetic\n", encoding="utf-8")
+    for key in _STORE_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+    code = renderer.main([str(OVERLAY), str(operator_file), "execute"])
+
+    assert code == 0
+    assert all(seen.get(key) == "declared" for key in _STORE_KEYS)
+    assert "export " in capsys.readouterr().out

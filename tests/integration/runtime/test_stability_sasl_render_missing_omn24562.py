@@ -44,3 +44,15 @@ def test_names_held_by_the_environment_render_nothing() -> None:
     names = sasl.declared_password_vars(OVERLAY.read_text(encoding="utf-8"))
     environ = dict.fromkeys(names, "synthetic") | {"OPERATOR_ENV_STORE": "/nonexistent"}
     assert sasl.render_missing(_execution(OVERLAY), environ) == {}
+
+
+def test_declared_store_location_reads_the_real_lane_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OMN-26424: main() and render_missing share the declared-store read through the real executor."""
+    import importlib
+
+    monkeypatch.syspath_prepend(str(COMPOSE_DIR.parent / "scripts" / "deploy-agent"))
+    executor = importlib.import_module("deploy_agent.executor")
+    location = sasl.declared_store_location(executor, {})
+    assert isinstance(location, dict)
