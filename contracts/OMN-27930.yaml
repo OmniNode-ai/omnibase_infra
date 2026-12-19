@@ -1,0 +1,47 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27930
+title: "The lab merge build pushes the cloud-migrate bundle under the merge tag"
+summary: >-
+  The merge build's push-and-attest step builds cloud-migrate from the overlay tree it already archives for onex-api and pushes it under the merge tag with the runtime, infra-migrate and onex-api images, all four or none. The roll's cloud-migrate refusal, the lab Keycloak seed and the dev-bus delegation rollout are delivered in other repositories under the same ticket.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27930-cloud-migrate-push
+    statement: >-
+      The merge build pushes the cloud-migrate bundle under the merge tag, and a failed build of it pushes nothing.
+    acceptance:
+      - id: AC1
+        statement: >-
+          AC1: the merge build builds cloud-migrate from the overlay tree and pushes it under the merge tag with the other images, all or none -- falsifier: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q fails at the merge base
+evidence_requirements:
+  - kind: tests
+    description: >-
+      The build-step tests pass.
+    command: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27930-cloud-migrate-push
+    description: >-
+      The build-step tests show four pushes under the merge-build prefix, the cloud-migrate image built from the overlay tree with docker/Dockerfile.migrate under the merge tag, one attestation holding four digests, and nothing pushed when the cloud-migrate build fails. At the merge base the build pushes three images.
+    source: manual
+    binds_ac: [AC1]
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q
+        cwd: "."
+  - id: dod-omn27930-cloud-migrate-integration
+    description: >-
+      The merge-build integration chain pushes four images with four attested digests, builds the cloud-migrate bundle with docker/Dockerfile.migrate, and pushes nothing when the cloud-migrate build fails. At the merge base it pushes three.
+    source: manual
+    binds_ac: [AC1]
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_lab_merge_build_push_omn27641.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra

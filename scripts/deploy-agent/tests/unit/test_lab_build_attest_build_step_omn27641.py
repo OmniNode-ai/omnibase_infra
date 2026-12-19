@@ -108,8 +108,9 @@ def test_one_push_and_one_attestation_under_the_merge_build_prefix(
     _runtime(tmp_path, applier).push_attest(SHA, STAMP)
 
     pushes = [c for c in applier.calls if c[:2] == ["docker", "push"]]
-    assert len(pushes) == 3
+    assert len(pushes) == 4
     assert any(p[2].endswith(f"/{PREFIX}/omninode-runtime:{TAG}") for p in pushes)
+    assert any(p[2].endswith(f"/{PREFIX}/omninode-cloud-migrate:{TAG}") for p in pushes)
     files = sorted((tmp_path / "lab-attestations").glob("*.json"))
     assert [f.name for f in files] == [f"{TAG}.json"]
     record = json.loads(files[0].read_text())
@@ -120,9 +121,44 @@ def test_one_push_and_one_attestation_under_the_merge_build_prefix(
             "omninode-runtime": DIGEST,
             "infra-migrate": DIGEST,
             "onex-api": DIGEST,
+            "omninode-cloud-migrate": DIGEST,
         },
         "built_at": "2026-12-15T15:00:00Z",
     }
+
+
+def test_the_cloud_migrate_bundle_is_built_from_the_overlay_tree_under_the_merge_tag(
+    tmp_path: Path,
+) -> None:
+    """OMN-27930: the lab roll resolves cloud-migrate to the roll's own tag, so the build pushes it."""
+    applier = Applier()
+
+    _runtime(tmp_path, applier).push_attest(SHA, STAMP)
+
+    builds = [c for c in applier.calls if c[:2] == ["docker", "build"]]
+    assert [
+        "docker",
+        "build",
+        "docker/Dockerfile.migrate",
+        "omninode-cloud-migrate:" + TAG,
+    ] in builds
+
+
+def test_a_failed_cloud_migrate_build_pushes_nothing(tmp_path: Path) -> None:
+    """A tag without its migrate bundle is the tag a roll cannot apply: all four images or none."""
+
+    class CloudMigrateFails(Applier):
+        def build_and_import(self, **kwargs: Any) -> None:
+            if str(kwargs["target"]).startswith("omninode-cloud-migrate:"):
+                raise subprocess.SubprocessError("build failed")
+            super().build_and_import(**kwargs)
+
+    applier = CloudMigrateFails()
+
+    _runtime(tmp_path, applier).push_attest(SHA, STAMP)
+
+    assert not [c for c in applier.calls if c[:2] == ["docker", "push"]]
+    assert not list((tmp_path / "lab-attestations").glob("*.json"))
 
 
 def test_an_unset_prefix_pushes_nothing_and_raises_nothing(tmp_path: Path) -> None:
@@ -174,7 +210,7 @@ def test_the_agent_hands_the_build_to_the_push_with_the_dev_sha(
     _runtime(tmp_path, applier).build_pushed(agent, cmd)
 
     pushes = [c for c in applier.calls if c[:2] == ["docker", "push"]]
-    assert len(pushes) == 3
+    assert len(pushes) == 4
     assert SHA[:8] in pushes[0][2]
     tags = [c for c in applier.calls if c[:2] == ["docker", "tag"]]
     assert tags[0][2] == SOURCE
