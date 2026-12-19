@@ -35,6 +35,8 @@ COMPOSES = [
     REPO_ROOT / "docker" / "docker-compose.runners-hp051-ci-runner.yml",
     REPO_ROOT / "docker" / "docker-compose.runners-hp053-ci-runner.yml",
 ]
+# OMN-27865: the general pools whose runners read the image's baked tool cache with no volume of their own
+IMAGE_IS_THE_ONE_TOOLCACHE = {"docker-compose.runners-hp053-ci-runner"}
 SMOKE = REPO_ROOT / ".github" / "workflows" / "runner-image-build-smoke.yml"
 HOOK = REPO_ROOT / "docker" / "runners" / "runner-job-started.sh"
 FLEET = REPO_ROOT / "config" / "runner_fleet.yaml"
@@ -110,6 +112,13 @@ def test_pool_opts_into_the_baked_tool_cache_with_a_named_volume_per_runner(
     assert compose["services"], "the pool declares no runner"
     for name, service in compose["services"].items():
         volume = f"{name}-toolcache"
+        if compose_path.stem in IMAGE_IS_THE_ONE_TOOLCACHE:
+            # OMN-27865: no copy per runner. The baked directory is the image's own layer, the one read-only copy per host.
+            assert volume not in declared, f"{volume} is declared"
+            assert not any(cache_dir in str(entry) for entry in service["volumes"]), (
+                f"{name}: a mount hides the baked cache"
+            )
+            continue
         assert f"{volume}:{cache_dir}" in service["volumes"], name
         assert volume in declared, f"{volume} is not declared as a named volume"
         for entry in service["volumes"]:
