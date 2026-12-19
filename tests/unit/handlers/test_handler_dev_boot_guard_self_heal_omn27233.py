@@ -184,6 +184,8 @@ def test_proof_waits_for_the_declared_ready_window(
 ) -> None:
     clock = _Clock()
     monkeypatch.setattr(guard_mod, "time", clock)
+    # These tests drive the retry window; the readiness gate has its own tests.
+    monkeypatch.setattr(guard_mod, "_await_proof_readiness", lambda *_: None)
     execution = _proof_checkout(
         tmp_path, "  ready_wait_s: 300\n  retry_interval_s: 10\n"
     )
@@ -201,6 +203,8 @@ def test_proof_gives_up_as_not_ready_after_the_declared_window(
 ) -> None:
     clock = _Clock()
     monkeypatch.setattr(guard_mod, "time", clock)
+    # These tests drive the retry window; the readiness gate has its own tests.
+    monkeypatch.setattr(guard_mod, "_await_proof_readiness", lambda *_: None)
     execution = _proof_checkout(
         tmp_path, "  ready_wait_s: 100\n  retry_interval_s: 10\n"
     )
