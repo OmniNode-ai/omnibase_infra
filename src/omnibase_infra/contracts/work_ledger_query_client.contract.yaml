@@ -10,10 +10,12 @@ event_bus:
 client:
   lane: dev
   consumer_group_prefix: local.omnimarket.work_ledger_query_client.consume.v1.
-  queries: [rows, open-claims, holds, inbox, newest-per-lane, rulings, open-rulings]
+  queries: [rows, open-claims, holds, inbox, newest-per-lane, rulings, open-rulings, window-digest, repo-rows]
   # Answered from work_ledger_state with a status, a page size and a watermark
   # (omnimarket OMN-21948); they carry no freshness or parity.
-  point_queries: [open-claims, holds, inbox, open-rulings]
+  # window-digest and repo-rows (OMN-27896): catchup's digest and pause_check's repo read, answered by the node
+  # from the store's narrowed rows of a window on its point lane, never queued behind paged window reads.
+  point_queries: [open-claims, holds, inbox, open-rulings, window-digest, repo-rows]
   # A point kind is published here and every other kind to publish_topics[0], the window
   # topic (OMN-26609); the node serves the two from separate consumers.
   point_command_topic: onex.cmd.omnimarket.work-ledger-point-query-requested.v1
