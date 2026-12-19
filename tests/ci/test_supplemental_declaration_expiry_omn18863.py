@@ -110,7 +110,6 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "compaction_current_context": "omnimarket OMN-21090 (node_projection_compaction_current_context)",
     "demo_readiness_latest": "omnimarket OMN-19861 (node_projection_demo_readiness)",
     "ledger_line_citation": "omnimarket OMN-21947 (node_projection_work_ledger)",
-    "projection_delegation_quality_weekly": "omnimarket OMN-26623 (node_projection_delegation)",
     **dict.fromkeys(
         (
             "work_outcome_units",
@@ -125,9 +124,7 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "gate_store_safety": "omnimarket OMN-23055 writer half (node_gate_store_effect)",
     "gate_store_state": "omnimarket OMN-23055 writer half (node_gate_store_effect)",
     "gate_store_steps": "omnimarket OMN-23055 writer half (node_gate_store_effect)",
-    "experiment_arm_results": "omnimarket OMN-24286 (node_projection_experiment_result)",
     "lab_alerts": "omnimarket OMN-26663 (node_projection_lab_alerts)",
-    "agent_messages": "omnimarket OMN-26677 (node_projection_agent_message)",
     "agent_message_board": "omnimarket OMN-26677 (node_projection_agent_message)",
     "savings_priced_models": "omnimarket OMN-26444 (node_projection_metering_summary)",
     **dict.fromkeys(
