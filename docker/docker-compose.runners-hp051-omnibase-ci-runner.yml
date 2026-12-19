@@ -608,7 +608,9 @@ configs:
   runner-job-completed:
     content: |
       #!/usr/bin/env bash
-      home="$$(realpath -m -- "$${RUNNER_HOME:-$${HOME:-}/actions-runner}")"
+      home="$${RUNNER_HOME:-}"
+      [ -n "$${home}" ] || home="$${HOME:-}/actions-runner"
+      home="$$(realpath -m -- "$${home}")"
       work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
       case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
       [ -d "$${work}" ] || exit 0
