@@ -170,7 +170,7 @@
 # branch installer (`install-tree --branch`) for weeks. The declaration is made
 # with the venv tool, not with a flag here (this file only shrinks):
 #
-#   python3 src/omnibase_infra/nodes/node_venv_atomic_install/runtime_venv_atomic_install.py \
+#   uv run --frozen python src/omnibase_infra/nodes/node_venv_atomic_install/runtime_venv_atomic_install.py \
 #     branch-install-declare --workspace-root $OMNI_HOME --branch <b> --hours N --ticket T --git-timeout 5
 #
 # It writes `$OMNI_HOME/.onex-dispatch-branch-install.json` (the sha the branch
