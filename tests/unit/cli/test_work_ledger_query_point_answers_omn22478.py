@@ -100,6 +100,9 @@ def test_golden_the_contract_names_the_point_queries() -> None:
         "holds",
         "inbox",
         "open-rulings",
+        # catchup's window digest and pause_check's repo read (OMN-27896)
+        "window-digest",
+        "repo-rows",
     }
     assert set(config.point_queries) <= set(config.queries)
 
