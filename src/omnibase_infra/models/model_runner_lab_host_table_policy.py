@@ -142,19 +142,6 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         """The store read and the key export a compose command of a pool that mounts the table starts with."""
         return self.store_read_fragment() + self.export_prefix()
 
-    def environment_exports(self, compose_text: str, environ: Mapping[str, str]) -> str:
-        """The ``export NAME=value;`` words for each forwarded name the compose names and ``environ`` sets (OMN-19998).
-
-        They lead the store reads: the reader runs with ``--only-unset``, so a name exported here is kept and the store is
-        asked only for what the environment left unset. A name the environment leaves empty is not exported, and no
-        default is supplied for it.
-        """
-        return "".join(
-            f"export {name}={shlex.quote(environ[name])}; "
-            for name in self.forwarded_setting_names
-            if name in compose_text and environ.get(name)
-        )
-
     def pool_env_prefix(
         self,
         compose_text: str,
@@ -166,9 +153,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
 
         The signing key and the merge-queue group are each read in a call of their own, and only when the file names
         them (``signing_key=False`` leaves the key to a caller whose script must not name it); the shared settings and the table path follow when it mounts the table. Empty for a file that needs none.
-        ``environ`` (the installer's own environment) supplies the forwarded names ahead of every read (:meth:`environment_exports`).
+        ``environ`` (the installer's own environment) supplies the forwarded names ahead of every read as ``export NAME=value;`` words, each only when the compose names it and ``environ`` sets it non-empty (no default is supplied). They lead the store reads, which run with ``--only-unset`` and so keep them.
         """
-        prefix = self.environment_exports(compose_text, environ or {})
+        env = environ or {}
+        prefix = "".join(
+            f"export {name}={shlex.quote(env[name])}; "
+            for name in self.forwarded_setting_names
+            if name in compose_text and env.get(name)
+        )
         names = ((self.signing_key_setting,) if signing_key else ()) + (
             self.mq_group_setting,
         )

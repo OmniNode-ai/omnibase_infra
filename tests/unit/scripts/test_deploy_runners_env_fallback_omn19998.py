@@ -44,7 +44,8 @@ TOOLS = {
         cat >> "${FAKE_LOG_DIR}/ssh_stdin.log"
         """,
     "rsync": "true",
-    "uv": "true",
+    # The installer pipes jq into uv; a stub that never reads stdin makes jq die of SIGPIPE under pipefail.
+    "uv": "cat > /dev/null",
     # The registry read answers "no runner" once, then "online", so the stand-up creates the runner and then ends.
     "gh": """\
         case "$*" in

@@ -9,6 +9,7 @@ delivers:
   - AC1999801
   - AC1999802
   - AC1999804
+  - AC1999870
 requirements:
   - id: req-omn19998-overdue-job-built-sha
     statement: The overdue dev merge build decision must read the sha a dev job built from the job record's own git_sha when the record has no lineage, so a build of an older head never holds a later merge's request for the coalesce hour.
@@ -158,6 +159,11 @@ requirements:
     statement: 'On 2026-12-02 an overdue omnimarket merge at 10:53Z got no build because the lineage fence judged the command by the infra ref the lane already ran, and a self-update re-exec reset the lag and idle clocks. An overdue command carries the merge repository and time and a sibling merge is contained only when the running whole-workspace build started at or after it; the agent keeps its lag start and idle clock across a re-exec.'
   - id: req-omn19998-overlay-store-follows-main
     statement: The overlay store clone the dev runtime mounts and the deploy agent reads as its overlay home must follow origin/main on its own. Every dev runtime job brings the declared clone onto main first, sets a tracked file edited in place aside as a patch and lays it over the new head, never discards a commit of the clone, and refuses the job when the clone lacks a commit of main older than the declared bound.
+  - id: req-omn19998-small-mq-pools
+    statement: The omnidad and omni-minipc1 small merge-queue pools are declared in the fleet config, and deploy-runners.sh forwards MQ_RUNNER_GROUP and GITHUB_ORG_URL from its own environment and reads the registration token from a file when the settings store cannot be read.
+    acceptance:
+      - id: AC1999870
+        statement: 'AC1999870: the two small-pool compose files and fleet rows validate, a group or org URL set in the installer environment leads the remote store reads without a default, and a token file is the token the host receives and is never an argument.'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -2212,3 +2218,22 @@ dod_evidence:
         cwd: "."
     binds_ac:
       - AC1999804
+  - id: dod-omn19998-small-mq-pools
+    description: "the small-pool fleet rows and compose files hold their declared shape, and the installer forwards the group, org URL and token file from its environment"
+    source: manual
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_small_mq_pools_omn19998.py tests/unit/handlers/test_runner_env_forward_omn19998.py tests/unit/scripts/test_deploy_runners_env_fallback_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+    binds_ac:
+      - AC1999870
+  - id: dod-omn19998-integration-proof-small-mq-pool-env
+    description: "the forwarded group reaches a real shell through the prefix rendered for each small-pool compose file"
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/handlers/test_small_mq_pool_env_forward_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+    binds_ac:
+      - AC1999870
