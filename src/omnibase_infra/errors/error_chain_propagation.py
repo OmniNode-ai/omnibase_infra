@@ -23,8 +23,7 @@ from omnibase_infra.models.errors.model_infra_error_context import (
 )
 
 if TYPE_CHECKING:
-    # OMN-17427: annotation only. Importing it at runtime loaded the eager
-    # omnibase_infra.models.validation package (about 70 ms) on every bus read.
+    # Annotation only: a runtime import loads omnibase_infra.models.validation (~70 ms).
     from omnibase_infra.models.validation.model_chain_violation import (
         ModelChainViolation,
     )
