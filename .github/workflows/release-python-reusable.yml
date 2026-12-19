@@ -11,9 +11,6 @@ on:
       publish:
         type: boolean
         default: true
-    secrets:
-      PYPI_TOKEN:
-        required: false
 
 permissions:
   contents: write   # required for softprops/action-gh-release
@@ -25,6 +22,9 @@ concurrency:
 jobs:
   release:
     timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -82,13 +82,7 @@ jobs:
       - name: Publish to PyPI
         if: inputs.publish
         run: |
-          if [ -z "$UV_PUBLISH_TOKEN" ]; then
-            echo "ERROR: PYPI_TOKEN secret is required when publish is true"
-            exit 1
-          fi
-          uv publish --token "$UV_PUBLISH_TOKEN" dist/*.whl dist/*.tar.gz
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+          uv publish --trusted-publishing always dist/*.whl dist/*.tar.gz
 
       - name: Generate checksums
         run: sha256sum dist/*.whl dist/*.tar.gz > dist/SHA256SUMS.txt

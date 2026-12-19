@@ -188,17 +188,26 @@ def test_the_h053_service_blocks_are_the_h051_blocks_with_the_h053_names() -> No
     )
     assert h053["group_add"] == h051["group_add"] == ["988"]
     assert h053["healthcheck"] == h051["healthcheck"]
-    assert set(h053["environment"]) == set(h051["environment"])
+    # OMN-27865: the h053 general pool shares one uv cache and cleans its work folder after a job; the h051 mq pool does neither.
+    assert set(h053["environment"]) - set(h051["environment"]) == {
+        "UV_LINK_MODE",
+        "ACTIONS_RUNNER_HOOK_JOB_COMPLETED",
+    }
+    assert set(h051["environment"]) <= set(h053["environment"])
     differing = {
         key
         for key, value in h051["environment"].items()
         if str(value).replace(IMAGE_HOME + "/", RUNNER_HOME + "/")
         != h053["environment"][key]
     }
-    assert differing == {
-        "ONEX_LANE_HOST",
-        "RUNNER_LABELS",
-        "RUNNER_NAME",
-        "GITHUB_ORG_URL",
-        "UV_HTTP_TIMEOUT",
-    }
+    assert (
+        differing
+        == {
+            "ONEX_LANE_HOST",
+            "RUNNER_LABELS",
+            "RUNNER_NAME",
+            "GITHUB_ORG_URL",
+            "UV_HTTP_TIMEOUT",
+            "UV_CACHE_DIR",  # OMN-27865: h053 reads the shared uv cache, not one inside _work
+        }
+    )

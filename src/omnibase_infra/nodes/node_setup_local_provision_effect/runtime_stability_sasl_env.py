@@ -16,7 +16,8 @@ as the LLM endpoint env render: ``runtime_stability_sasl_env.py <compose-file>
 <operator-env-file> <plan|execute>``. It prints ``export NAME=value`` lines for the refresh
 to source and names only on stderr. In ``plan`` mode it reads and writes nothing: a dry run
 creates no credential. The store is addressed, from the operator env file, by
-``STABILITY_TEST_SASL_STORE_HOST``, ``_PROJECT_ID``, ``_ENVIRONMENT`` and ``_PATH``, with the
+``STABILITY_TEST_SASL_STORE_HOST``, ``_PROJECT_ID``, ``_ENVIRONMENT`` and ``_PATH`` (the overlay-declared lane env supplies them
+when the overlay home is named, as in :func:`render_missing`), with the
 store's write identity in ``INFISICAL_CLIENT_ID`` and ``INFISICAL_CLIENT_SECRET``. Every one
 is required; none has a default.
 """
@@ -24,6 +25,7 @@ is required; none has a default.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import secrets
 import shlex
@@ -46,6 +48,7 @@ __all__ = [
     "RenderResult",
     "build_store",
     "declared_password_vars",
+    "declared_store_location",
     "generate_password",
     "main",
     "parse_dotenv",
@@ -114,6 +117,14 @@ def summary(result: RenderResult) -> str:
     )
 
 
+def declared_store_location(
+    execution: ModuleType, environ: Mapping[str, str]
+) -> dict[str, str]:
+    """The store address the overlay-declared stability lane env holds, or ``{}`` with no overlay home."""
+    lane_env = execution.load_dev_boot_guard(execution._LANE_ENV)
+    return stability_store_location(environ, declared=lane_env.declaration(execution))
+
+
 def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[str, str]:
     """The overlay's password names a stability job's environment lacks, from the store (OMN-24562).
 
@@ -135,10 +146,7 @@ def render_missing(execution: ModuleType, environ: Mapping[str, str]) -> dict[st
         return {}
     try:
         operator_env = parse_dotenv(Path(operator_env_file).read_text(encoding="utf-8"))
-        lane_env = execution.load_dev_boot_guard(execution._LANE_ENV)
-        operator_env.update(
-            stability_store_location(environ, declared=lane_env.declaration(execution))
-        )
+        operator_env.update(declared_store_location(execution, environ))
         _, values = asyncio.run(resolve(missing, build_store(operator_env)))
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         raise RuntimeError(
@@ -168,8 +176,11 @@ def main(argv: Sequence[str]) -> int:
             sys.stderr, f"STABILITY_SASL_PLAN would resolve {len(names)} password names"
         )
         return 0
+    from deploy_agent import executor  # the agent source tree holds this
+
     try:
         operator_env = parse_dotenv(operator_env_file.read_text(encoding="utf-8"))
+        operator_env.update(declared_store_location(executor, os.environ))
         result, values = asyncio.run(resolve(names, build_store(operator_env)))
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         _say(sys.stderr, f"STABILITY_SASL_RENDER_FAILED {type(exc).__name__}: {exc}")
