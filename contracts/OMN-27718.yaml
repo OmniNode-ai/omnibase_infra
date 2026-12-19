@@ -1,0 +1,39 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-27718"
+title: "Cloud dev delegation_events never carries FORCE row security, so the dashboard login reads across tenants"
+summary: "Add a FORCE-enabling migration for delegation_events, classified in the node-migration fence on arrival with no lane release. The release on the dev environment migrate Job is a separate operator-sequenced step."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers: ["AC2"]
+requirements:
+  - id: "req-force-rls-delegation-events"
+    statement: "delegation_events carries FORCE row security through a migration the fence classifies."
+    acceptance:
+      - id: "AC2"
+        statement: "a FORCE-enabling migration for delegation_events is refused on a database where it is unfenced and unclassified, and applies after classification, by a test"
+evidence_requirements:
+  - kind: "tests"
+    description: "The fence parity test pins the new id and the scratch-database test shows both row security flags set after the migration."
+    command: "uv run --frozen pytest tests/scripts/test_node_migration_fence_parity.py -k 'manifest_pins or well_formed or real_vendored or unclassified' -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27718-ac2-fence-classified"
+    description: "AC2 the new id is in the fence manifest and the parity test pins it"
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/scripts/test_delegation_events_force_fence_omn27718.py -n 0 -q"
+        cwd: "."
+    binds_ac: ["AC2"]
+  - id: "dod-omn27718-ac2-force-applies"
+    description: "AC2 the migration applies on a scratch database after the chain, sets both row security flags and stops the owner and a non-owner reading across tenants"
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/migrations/test_delegation_events_force_rls_omn27718.py -n 0 -q"
+        cwd: "."
+    binds_ac: ["AC2"]

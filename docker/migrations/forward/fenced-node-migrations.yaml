@@ -994,3 +994,13 @@ fenced_node_migrations:
   # Superseded by node_projection_work_ledger/0014_grant_dashboard_reader_work_ledger_rows_omn27246.sql
   - id: "node:node_projection_work_ledger:0005_grant_role_omnidash_work_ledger_rows_select.sql"
     ticket: "OMN-27246"
+  # OMN-27718: 0072 enables FORCE ROW LEVEL SECURITY on delegation_events. On
+  # cloud dev the table was ENABLEd but never FORCEd, and its owner is the
+  # dashboard login that reads for tenant attribution, so that login read
+  # across tenants. Nothing earlier forces it: 0023 is fenced and superseded,
+  # and 0037 re-asserts FORCE only when it was already on. Fenced on arrival,
+  # so every lane skips it until a release; the release on the dev environment
+  # migrate Job is a separate operator-sequenced step that needs an operator
+  # ruling. No lane release is added here.
+  - id: "node:node_projection_delegation:0072_force_rls_delegation_events.sql"
+    ticket: "OMN-27718"
