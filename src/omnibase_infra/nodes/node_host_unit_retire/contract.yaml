@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_host_unit_retire
+contract_name: node_host_unit_retire
+node_name: node_host_unit_retire
+node_type: EFFECT_GENERIC
+descriptor:
+  node_archetype: effect
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: Retire a host user unit that deploy/retired-host-units.yaml declares retired for the host, and drop it from the unit drift manifest.
+input_model:
+  name: ModelHostUnitRetireRequest
+  module: omnibase_infra.models.model_host_unit_retire_request
+output_model:
+  name: ModelHostUnitRetireResult
+  module: omnibase_infra.models.model_host_unit_retire_result
+handler:
+  module: omnibase_infra.handlers.handler_host_unit_retire
+  class: HandlerHostUnitRetire
+  input_model: omnibase_infra.models.model_host_unit_retire_request.ModelHostUnitRetireRequest
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: host.unit.retire
+      handler:
+        name: HandlerHostUnitRetire
+        module: omnibase_infra.handlers.handler_host_unit_retire
+      event_model:
+        name: ModelHostUnitRetireRequest
+        module: omnibase_infra.models.model_host_unit_retire_request
+      output_events: [ModelHostUnitRetireResult]
+capabilities:
+  - name: host.unit.retire
+    description: Stop, disable and remove the declared service and timer of one unit stem on one host, read them back gone, then drop them from the manifest.
+metadata:
+  ticket: OMN-24239
+  description: Retire a declared host unit; a dry run reads the host and writes nothing.

@@ -162,6 +162,29 @@
 # path must refuse.)
 #
 # ============================================================================
+# A DECLARED BRANCH INSTALL (OMN-27896)
+# ============================================================================
+# Pinning to the clone head means a build that has not merged is refused as
+# *ahead* of the clone, so a fix that lives only on a pull request branch could
+# not be put into a dispatch venv, although the plugin tree has had a declared
+# branch installer (`install-tree --branch`) for weeks. The declaration is made
+# with the venv tool, not with a flag here (this file only shrinks):
+#
+#   uv run --frozen python src/omnibase_infra/nodes/node_venv_atomic_install/runtime_venv_atomic_install.py \
+#     branch-install-declare --workspace-root $OMNI_HOME --branch <b> --hours N --ticket T --git-timeout 5
+#
+# It writes `$OMNI_HOME/.onex-dispatch-branch-install.json` (the sha the branch
+# tip resolved to in the omnimarket clone, as last fetched; the ticket; an
+# absolute expiry of at most 48 hours). From then on the pin target of both
+# `--check` and the repair is that sha and not the clone head, so a repair run
+# installs it, until the declaration expires or the clone head holds the sha.
+# Then the same tick repairs back to the clone head and removes the file, so a
+# forgotten declaration costs at most its hours. The CLI drift guard reads the
+# same file, so a dispatch against the declared build proceeds and says so on
+# stderr. The CLI venvs this script does not own, and --proven, keep the clone
+# head. Nothing here fetches or moves a clone.
+#
+# ============================================================================
 # ...AND WHY THE VERDICT STILL HAS TO MENTION origin/dev (OMN-17295)
 # ============================================================================
 # Pinning to the clone is right. Reporting only that comparison is not. A clone
@@ -1032,9 +1055,10 @@ trace "uv resolved to $UV_BIN"
 # Local `git rev-parse HEAD` only -- never `ls-remote`. Ordinary repair tracks
 # the checked-out clone; --proven installs the proven sha in its place and
 # leaves the clone where it is.
-market_head() {
-  git -C "$MARKET_CLONE" rev-parse HEAD 2>/dev/null || true
-}
+# `market_head pin` is the DISPATCH venv's pin target (OMN-27896): the live declared
+# branch install's sha when there is one, else the clone head. The CLI venvs this
+# script does not own, --proven and the clone legs keep the plain clone head.
+market_head() { if [[ "${1:-}" == pin ]]; then python3 "$_ATOMIC_TOOL" market-pin --workspace-root "$OMNI_HOME" --git-timeout 5 2>/dev/null || true; else git -C "$MARKET_CLONE" rev-parse HEAD 2>/dev/null || true; fi; }
 
 # The clone -> origin/<branch> leg (OMN-17295). Prints one row per present
 # canonical clone and returns non-zero when at least one of them cannot be
@@ -1565,11 +1589,12 @@ run_check() {
     drift=1
   fi
 
-  head="$(market_head)"
+  head="$(market_head pin)"
   if [[ -z "$head" ]]; then
     say "INDETERMINATE: could not read HEAD of $MARKET_CLONE"
     exit "$EXIT_INDETERMINATE"
   fi
+  python3 "$_ATOMIC_TOOL" branch-install-target --workspace-root "$OMNI_HOME" --git-timeout 5 || true
 
   # ---- the DISPATCH venv: both layers (OMN-17819) ------------------------- #
   if [[ ! -x "$DISPATCH_PYTHON" ]]; then
@@ -1665,7 +1690,7 @@ run_check() {
   # Verdict-bearing on the provider layer, for the reason the clone leg above
   # is verdict-bearing: the reader is asking about the workspace, not about the
   # subset of it this script happens to write.
-  if ! report_unowned_cli_venvs "$head"; then
+  if ! report_unowned_cli_venvs "$(market_head)"; then
     drift=1
   fi
 
@@ -1796,7 +1821,10 @@ run_repair() {
     restore_proven_market
     head="$PROVEN_MARKET"
   else
-    head="$(market_head)"
+    # A declaration that is no longer live (expired, or the clone head holds its
+    # sha) is removed here, in the pass that returns the venv to the clone head.
+    python3 "$_ATOMIC_TOOL" branch-install-target --workspace-root "$OMNI_HOME" --retire --git-timeout 5 || true
+    head="$(market_head pin)"
   fi
   if [[ -z "$head" ]]; then
     say "INDETERMINATE: could not read HEAD of $MARKET_CLONE"

@@ -46,7 +46,10 @@ JOB_TARGET_SUFFIXES = (
     "/.cache/ms-playwright",
     "/.cache/omni/ci-envs",
     "/.npm",
+    "/.cache/uv",
 )
+# OMN-27865: a runner owns its workspace and TMPDIR; every cache is one shared copy under `<root>/shared-cache/`
+PER_RUNNER_SUFFIXES = ("/actions-runner/_work", f"/{SCRATCH}")
 
 
 def _compose_services() -> dict[str, Any]:
@@ -143,7 +146,12 @@ def test_every_job_path_of_every_runner_binds_under_the_fleet_rows_root() -> Non
             f"{RUNNER_HOME}{suffix}" for suffix in JOB_TARGET_SUFFIXES
         }, binds
         for target, source in binds.items():
-            assert source.startswith(f"{root}/{number}/"), (target, source)
+            owner = (
+                f"{root}/{number}/"
+                if target.removeprefix(RUNNER_HOME) in PER_RUNNER_SUFFIXES
+                else f"{root}/shared-cache/"
+            )
+            assert source.startswith(owner), (target, source)
             assert not source.startswith(ROOT_VOLUME_PREFIXES), (target, source)
     assert not any(
         isinstance(volume, dict) and volume.get("type") == "tmpfs"

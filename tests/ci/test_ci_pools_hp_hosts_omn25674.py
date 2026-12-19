@@ -89,8 +89,9 @@ def test_pool_is_declared_with_its_compose_and_labels(
     assert sorted(services) == sorted(f"{prefix}-{n}" for n in range(1, count + 1))
     for name, service in services.items():
         assert service["container_name"] == name
-        assert service["volumes"][-2] == (
+        assert (
             f"{name}-creds:${{RUNNER_USER_HOME:-/home/runner}}/.runner-creds"
+            in service["volumes"]
         )
     base_env = _compose(prefix)["x-runner-base"]["environment"]
     carried = set(base_env["RUNNER_LABELS"].split(","))
@@ -115,6 +116,8 @@ def test_job_directories_are_nvme_binds_not_tmpfs(
     for number in range(1, count + 1):
         service = _compose(prefix)["services"][f"{prefix}-{number}"]
         assert "tmpfs" not in service
+        own = f"{nvme}/runners/{prefix}/{number}/"
+        shared = f"{nvme}/runners/{prefix}/shared-cache/"
         bound = [
             volume
             for volume in service["volumes"]
@@ -124,11 +127,10 @@ def test_job_directories_are_nvme_binds_not_tmpfs(
         home = "${RUNNER_USER_HOME:-/home/runner}"
         assert f"{home}/actions-runner/_work" in targets
         assert str(PurePosixPath(home, "tmp")) in targets
-        assert len(bound) == 8
-        # one directory per runner, never shared between two
-        assert all(
-            volume.startswith(f"{nvme}/runners/{prefix}/{number}/") for volume in bound
-        )
+        # OMN-27865: two directories per runner (work, tmp), never shared between two; seven caches, one copy per pool
+        assert len([v for v in bound if v.startswith(own)]) == 2
+        assert len([v for v in bound if v.startswith(shared)]) == 7
+        assert len(bound) == 9
 
 
 def test_the_pool_slice_is_the_hosts_aggregate_and_holds_the_measured_peak() -> None:
