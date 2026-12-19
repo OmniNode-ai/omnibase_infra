@@ -28,6 +28,11 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_infra.topology.application_database import load_topology_profile
+from omnibase_infra.validation.application_database_domain_enforcement import (
+    lint_application_database_sql,
+)
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -147,10 +152,22 @@ def test_seam_reads_the_columns_back_and_raises_on_drift() -> None:
     )
     assert block is not None
     body = block.group("body")
-    for needle in ("found_type IS NULL", "found_nullable <> 'YES'", "RAISE EXCEPTION"):
+    for needle in (
+        "col.found_type IS NULL",
+        "col.found_nullable <> 'YES'",
+        "RAISE EXCEPTION",
+    ):
         assert needle in body
     for column in SPLIT_COLUMNS:
         assert f"'{column}'" in body
+
+
+def test_seam_has_no_unqualified_application_relation_target() -> None:
+    """The application database SQL gate (OMN-15361) reads ``INTO <name>`` as a relation target."""
+    violations = lint_application_database_sql(
+        _text(SEAM), load_topology_profile("local")
+    )
+    assert violations == ()
 
 
 def test_seam_issues_no_grant_and_writes_no_row() -> None:
