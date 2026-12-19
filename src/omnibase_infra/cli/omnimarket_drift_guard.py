@@ -146,7 +146,12 @@ from omnibase_infra.cli.model_off_registry_check import ModelOffRegistryCheck
 from omnibase_infra.cli.model_omnimarket_lag_stamp import ModelOmnimarketLagStamp
 from omnibase_infra.cli.protocol_drift_guard_verdict import ProtocolDriftGuardVerdict
 from omnibase_infra.cli.workspace_reconcile import ReconcileFn
+from omnibase_infra.models.delegation.model_clone_ancestry import ModelCloneAncestry
 from omnibase_infra.models.delegation.model_floor_marker import ModelFloorMarker
+from omnibase_infra.models.delegation.model_git_run import ModelGitRun
+from omnibase_infra.models.delegation.model_omnimarket_branch_install_stamp import (
+    ModelOmnimarketBranchInstallStamp,
+)
 from omnibase_infra.models.delegation.model_omnimarket_registry_stamp import (
     ModelOmnimarketRegistryStamp,
 )
@@ -478,7 +483,8 @@ def resolve_detached_registry_stamp(
         lag = resolve_ancestor_lag(
             installed=installed, clone_head=reference, omni_home=omni_home
         )
-        if lag is None:
+        # A declared branch install (OMN-27896) is not a lag behind the reference.
+        if not isinstance(lag, ModelOmnimarketLagStamp):
             return None
         behind = lag.commits_behind
     return ModelOmnimarketRegistryStamp(
@@ -749,9 +755,10 @@ def resolve_ancestor_lag(
     installed: str,
     clone_head: str,
     omni_home: str,
-) -> ModelOmnimarketLagStamp | None:
+) -> ProtocolDriftGuardVerdict | None:
     """Return a stamp when ``installed`` is a strict ANCESTOR of ``clone_head``
-    in the canonical clone, else ``None``.
+    in the canonical clone, or the live declared branch install (OMN-27896),
+    else ``None``.
 
     ``None`` means "not a known ancestor" and nothing more. It is returned for
     a divergent commit, for a commit the clone has never heard of, and for any
@@ -775,60 +782,25 @@ def resolve_ancestor_lag(
     clone = Path(omni_home) / "omnimarket"
     if not (clone / ".git").exists():
         return None
-    try:
-        ancestry = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(clone),
-                "merge-base",
-                "--is-ancestor",
-                installed,
-                clone_head,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=_GIT_TIMEOUT_SECONDS,
-            env=_clean_git_env(),
-            check=False,
-        )
-    except (subprocess.TimeoutExpired, OSError):
+    # OMN-27896: a live DECLARED branch install is the one deliberate way an
+    # unmerged build is ahead of the clone; it proceeds, stamped, until it expires.
+    declared = ModelOmnimarketBranchInstallStamp.resolve(
+        clone, installed, clone_head, _GIT_TIMEOUT_SECONDS
+    )
+    if declared is not None:
+        return declared
+    ancestry = ModelCloneAncestry.probe(
+        clone,
+        installed,
+        clone_head,
+        ModelGitRun(timeout=_GIT_TIMEOUT_SECONDS, env=_clean_git_env()),
+    )
+    if ancestry is None:
         return None
-    if ancestry.returncode != 0:
-        return None
-
-    try:
-        counted = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(clone),
-                "rev-list",
-                "--count",
-                f"{installed}..{clone_head}",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=_GIT_TIMEOUT_SECONDS,
-            env=_clean_git_env(),
-            check=True,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-        return None
-    try:
-        behind = int(counted.stdout.strip())
-    except ValueError:
-        return None
-    if behind <= 0:
-        # A zero count with a non-equal commit pair is incoherent -- the caller
-        # only reaches here when the two differ. Refuse rather than stamp a
-        # lag of nothing, which would read as "at the tip".
-        return None
-
     return ModelOmnimarketLagStamp(
         installed_commit=installed,
         clone_head=clone_head,
-        commits_behind=behind,
+        commits_behind=ancestry.commits_behind,
         stamped_at=datetime.now(UTC),
     )
 

@@ -90,3 +90,22 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/integration/migrations/test_work_ledger_state_indexes_vendor_omn27896.py -q --no-cov"
         cwd: "."
+  - id: "dod-omn27896-dispatch-branch-install"
+    description: >-
+      The dispatch venv reconciler and the drift guard accept a declared branch install with an absolute expiry: the declared sha is the pin while the declaration is live, a repair installs it, the guard stamps it, and an expired or merged declaration returns both to the clone head. The test files are absent at the merge base, so the check fails there.
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/cli/test_omnimarket_drift_guard_branch_install_omn27896.py tests/scripts/test_reconcile_branch_install_omn27896.py tests/integration/scripts/test_dispatch_branch_install_omn27896.py -q --no-cov -p no:randomly"
+        cwd: "."
+  - id: "dod-omn27896-dispatch-branch-install-deploy"
+    description: >-
+      Hosted-runner probe that reads the committed reconciler script from GitHub at the checked-out commit and requires the declared-branch pin in it. The pin is absent at the merge base.
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "command"
+        check_value: >-
+          gh api "repos/OmniNode-ai/omnibase_infra/contents/scripts/reconcile-workspace-venvs.sh?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | awk 'index($0, "branch-install-target") { found = 1 } END { exit !found }'
+        cwd: "${OMNI_HOME}/omnibase_infra"
