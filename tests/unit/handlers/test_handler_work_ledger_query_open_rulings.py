@@ -82,6 +82,9 @@ def test_the_point_queries_hold_every_state_backed_question_of_the_node() -> Non
         "holds",
         "inbox",
         "open-rulings",
+        # the store's narrowed window reads the node answers on its point lane (OMN-27896)
+        "window-digest",
+        "repo-rows",
     }
     assert set(config.point_queries) <= set(config.queries)
 
