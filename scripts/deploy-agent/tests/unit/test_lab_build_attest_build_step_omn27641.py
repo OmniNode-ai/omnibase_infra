@@ -108,8 +108,9 @@ def test_one_push_and_one_attestation_under_the_merge_build_prefix(
     _runtime(tmp_path, applier).push_attest(SHA, STAMP)
 
     pushes = [c for c in applier.calls if c[:2] == ["docker", "push"]]
-    assert len(pushes) == 3
+    assert len(pushes) == 4
     assert any(p[2].endswith(f"/{PREFIX}/omninode-runtime:{TAG}") for p in pushes)
+    assert any(p[2].endswith(f"/{PREFIX}/omninode-cloud-migrate:{TAG}") for p in pushes)
     files = sorted((tmp_path / "lab-attestations").glob("*.json"))
     assert [f.name for f in files] == [f"{TAG}.json"]
     record = json.loads(files[0].read_text())
@@ -120,6 +121,7 @@ def test_one_push_and_one_attestation_under_the_merge_build_prefix(
             "omninode-runtime": DIGEST,
             "infra-migrate": DIGEST,
             "onex-api": DIGEST,
+            "omninode-cloud-migrate": DIGEST,
         },
         "built_at": "2026-12-15T15:00:00Z",
     }
@@ -174,7 +176,7 @@ def test_the_agent_hands_the_build_to_the_push_with_the_dev_sha(
     _runtime(tmp_path, applier).build_pushed(agent, cmd)
 
     pushes = [c for c in applier.calls if c[:2] == ["docker", "push"]]
-    assert len(pushes) == 3
+    assert len(pushes) == 4
     assert SHA[:8] in pushes[0][2]
     tags = [c for c in applier.calls if c[:2] == ["docker", "tag"]]
     assert tags[0][2] == SOURCE
