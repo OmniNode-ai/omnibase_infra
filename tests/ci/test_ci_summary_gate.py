@@ -2751,7 +2751,7 @@ class TestExternalSweepExclusions:
         }
 
     def test_every_entry_carries_a_reason_an_owner_and_both_dates(self) -> None:
-        added_late = {"Enforce clean + promoted build source": "2026-09-22"}
+        renewed = "2026-12-19"
         # OMN-22478, operator RULING 2026-11-05T20:27:56Z: the automated review.
         review = {n for n in EXTERNAL_SWEEP_EXCLUSIONS if "Hostile Review" in n}
         for name, entry in EXTERNAL_SWEEP_EXCLUSIONS.items():
@@ -2761,8 +2761,8 @@ class TestExternalSweepExclusions:
                 continue
             assert entry.reason.strip(), name
             assert entry.ticket.startswith("OMN-"), name
-            assert entry.added == added_late.get(name, "2026-09-21"), name
-            assert entry.expires == "2026-12-20", name
+            assert entry.added == renewed, name
+            assert entry.expires == "2027-03-19", name
 
     def test_the_delegation_health_check_is_neither_registered_nor_excluded(
         self,
@@ -2794,6 +2794,17 @@ class TestExternalSweepExclusions:
             f"{expired}: re-argue the entry with fresh numbers and a new date, "
             "or delete it and let the sweep judge the name again"
         )
+
+    def test_no_shipped_entry_expires_on_2026_12_20(self) -> None:
+        """OMN-23415: the five 2026-09 entries were renewed with fresh numbers.
+
+        Fixed clock, so it is RED on the unrenewed registry today and stays
+        deterministic after the date passes.
+        """
+        _active, expired = active_sweep_exclusions(
+            EXTERNAL_SWEEP_EXCLUSIONS, now=datetime(2026, 12, 20, tzinfo=UTC)
+        )
+        assert expired == ()
 
     @pytest.mark.parametrize(
         ("entry", "fragment"),
