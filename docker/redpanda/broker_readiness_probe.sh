@@ -95,35 +95,26 @@ ready() {
 [ -r "$DECLARATION_PATH" ] || not_ready declaration_unreadable \
   "no readable declaration at ${DECLARATION_PATH}"
 
-sync_window_seconds="" sync_exempt_group_suffixes="" sync_deferral_group_prefix="" sync_deferral_window_seconds=""
-probe_topic="" broker="" sasl_mechanism=""
+declared_keys="sync_window_seconds sync_exempt_group_suffixes sync_deferral_group_prefix sync_deferral_window_seconds sync_slow_group_prefix sync_slow_window_seconds probe_topic broker sasl_mechanism"
+for key in $declared_keys; do printf -v "$key" '%s' ""; done
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|'#'*) continue ;; esac
   key="${line%%=*}"
-  value="${line#*=}"
-  case "$key" in
-    sync_window_seconds) sync_window_seconds="$value" ;;
-    sync_exempt_group_suffixes) sync_exempt_group_suffixes="$value" ;;
-    sync_deferral_group_prefix) sync_deferral_group_prefix="$value" ;;
-    sync_deferral_window_seconds) sync_deferral_window_seconds="$value" ;;
-    probe_topic)         probe_topic="$value" ;;
-    broker)              broker="$value" ;;
-    sasl_mechanism)      sasl_mechanism="$value" ;;
-  esac
+  case " ${declared_keys} " in *" ${key} "*) printf -v "$key" '%s' "${line#*=}" ;; esac
 done < "$DECLARATION_PATH"
 
-for required in sync_window_seconds sync_exempt_group_suffixes sync_deferral_group_prefix sync_deferral_window_seconds probe_topic broker sasl_mechanism; do
+for required in $declared_keys; do
   eval "declared=\${$required}"
   [ -n "$declared" ] || not_ready declaration_missing_key \
     "${required} is not declared in ${DECLARATION_PATH}"
 done
-case "${sync_window_seconds}${sync_deferral_window_seconds}" in
+case "${sync_window_seconds}${sync_deferral_window_seconds}${sync_slow_window_seconds}" in
   ''|*[!0-9]*) not_ready declaration_missing_key \
-    "sync_window_seconds and sync_deferral_window_seconds must be whole numbers of seconds" ;;
+    "sync_window_seconds, sync_deferral_window_seconds and sync_slow_window_seconds must be whole numbers of seconds" ;;
 esac
-case "${sync_exempt_group_suffixes}|${sync_deferral_group_prefix}" in
+case "${sync_exempt_group_suffixes}|${sync_deferral_group_prefix}|${sync_slow_group_prefix}" in
   ,*|*,|*,,*|*,"|"*|*"|",*|*[[:space:]]*) not_ready declaration_invalid_value \
-    "sync_exempt_group_suffixes and sync_deferral_group_prefix must contain only non-empty names with no whitespace" ;;
+    "sync_exempt_group_suffixes, sync_deferral_group_prefix and sync_slow_group_prefix must contain only non-empty names with no whitespace" ;;
 esac
 
 [ -n "$NOW" ] || NOW="$(date +%s)"
@@ -212,6 +203,12 @@ fi
 # a command to the next recreate window by seeking back onto it and pausing the
 # partition without committing, so its group is legitimately frozen and behind
 # for up to one recreate window.
+# A group named with the declared slow prefix is judged against the slow window
+# (OMN-27797): the DoD verification node commits after a whole command, and one
+# command builds a lock-exact environment per repository and runs every declared
+# check, so on a host at load 24 to 30 its committed offset sat still for 546 s
+# and more while its lag read 1240, and the broker answered every partition read.
+# A longer bound for a named slow group, never an exemption.
 # Pass the declaration through ENVIRON so awk does not decode backslashes in
 # -v arguments; substr compares literal suffixes without a regex interpretation.
 # `rpk group describe` exit status is deliberately not consulted: the broker has
@@ -224,7 +221,13 @@ new_state="${STATE_PATH}.new"
 stale="$(printf '%s\n' "$groups" | SYNC_EXEMPT_GROUP_SUFFIXES="$sync_exempt_group_suffixes" awk \
   -v now="$NOW" -v window="$sync_window_seconds" \
   -v deferral_prefix="$sync_deferral_group_prefix" -v deferral_window="$sync_deferral_window_seconds" \
+  -v slow_prefix="$sync_slow_group_prefix" -v slow_window="$sync_slow_window_seconds" \
   -v statefile="$STATE_PATH" -v newstate="$new_state" '
+  function bound(k) {
+    if (substr(k, 1, length(deferral_prefix)) == deferral_prefix) return deferral_window
+    if (substr(k, 1, length(slow_prefix)) == slow_prefix) return slow_window
+    return window
+  }
   function flush( i, suffix) {
     for (i in exempt) {
       suffix = exempt[i]
@@ -250,7 +253,7 @@ stale="$(printf '%s\n' "$groups" | SYNC_EXEMPT_GROUP_SUFFIXES="$sync_exempt_grou
     for (k in cur) {
       if (k in prev && prev[k] == cur[k]) { first = seen[k] } else { first = now }
       print k "\t" cur[k] "\t" first > newstate
-      if (now - first > (substr(k, 1, length(deferral_prefix)) == deferral_prefix ? deferral_window : window)) print k "@" cur[k] "/" (now - first) "s"
+      if (now - first > bound(k)) print k "@" cur[k] "/" (now - first) "s"
     }
     close(newstate)
   }
