@@ -30,7 +30,7 @@ dod_evidence:
       The build-step tests show four pushes under the merge-build prefix, the cloud-migrate image built from the overlay tree with docker/Dockerfile.migrate under the merge tag, one attestation holding four digests, and nothing pushed when the cloud-migrate build fails. At the merge base the build pushes three images.
     source: manual
     binds_ac: [AC1]
-    execution_scope: local_done_gate
+    execution_scope: hosted_and_local
     checks:
       - check_type: test_passes
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q
