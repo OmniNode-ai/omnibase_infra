@@ -138,3 +138,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/scripts/test_onex_nightly_sweep_unit_omn20798.py -n 0 --no-cov -q -k "a_failed_run_is_retried or retry_never_runs_forever"
         cwd: .
+  - id: dod-omn24239-pin-advance-sql-ownership
+    description: 'Drift cause omnibase_infra dev CI Summary (nightly schedule run 50449885568, Application Database Domain Enforcement): the nightly changed-SQL gate judged migration 0000y of node_projection_delegation_inference_response against the omnimarket ownership manifest at the committed pin cf08ddcc0d10, which declares neither public.projection_delegation_inference_response_text nor the agent message cursor sequence; the omnimarket manifest at 67896ba85dfc declares both. The pin file, the sibling pin, the ten inline sibling refs, the OMN-17292 contract title and the pin fixture now carry 67896ba85dfc, and the pin-advance tests hold them equal.'
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_omnimarket_contract_pin_advance_omn17292.py -n 0 --no-cov -q
+        cwd: .
