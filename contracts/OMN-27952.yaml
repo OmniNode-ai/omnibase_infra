@@ -23,6 +23,12 @@ requirements:
       - id: "AC3"
         statement: >-
           AC3: integrated: after the lane's forward-migration has run the seam and the runtime is on the matching image, the running stability lane gateway answers the C16 probe's submit 202 and one dispatched chain-canary-c16-receipt-identity run ends success -- falsifier: onex scm workflow-run then onex scm run-list on the repository that runs the C16 receipt identity canary, newest run read back, shows conclusion success on the running lane
+  - id: "req-omn27952-c16-submit-resend"
+    statement: "A C16 submit whose answer never arrives is sent once more under the same correlation id, and a gateway refusal is not."
+    acceptance:
+      - id: "AC4"
+        statement: >-
+          AC4: a regression test of the probe's submit fails on the base and passes once a submit that ends in a transport failure (no HTTP status) is sent once more with the same correlation id and body (and not a third time), while a gateway refusal is sent once, and the record names whether the submit was resent -- falsifier: uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k "resent or never_answers or not_resent or names_whether" -q --no-cov
 evidence_requirements:
   - kind: "tests"
     description: "The seam unit pins and the live runner test over a scratch Postgres."
@@ -52,4 +58,12 @@ dod_evidence:
     checks:
       - check_type: "command"
         check_value: "uv run python -m omnibase_core.cli.cli_commands scm run-list \"$C16_CANARY_REPO\" --workflow chain-canary-c16-receipt-identity.yml --limit 1 | grep -q '\"conclusion\":\"success\"'"
+        cwd: "."
+  - id: "dod-omn27952-ac4-submit-resend"
+    description: "The probe's submit resends once after a transport failure under one correlation id, never a third time, does not resend a gateway refusal, and records that it did; the tests do not exist on the base."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k \"resent or never_answers or not_resent or names_whether\" -q --no-cov -p no:cacheprovider"
         cwd: "."
