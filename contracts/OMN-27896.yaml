@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: "OMN-27896"
+title: "Ledger cut-over: every reader reads the database and the writer stops writing the file"
+summary: >-
+  The dev-lane work ledger query client accepts the two window point kinds the omnimarket query node answers on its point lane (window-digest for catchup, repo-rows for pause_check) and publishes them to the point topic, so those reads no longer wait behind paged window reads. Part of AC1.
+delivers: ["AC1"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn27896-reader-reads-db"
+    statement: >-
+      Every ledger reader answers from the database by default, so the file can be renamed aside without a reader failing.
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: catchup and pause_check ask the query node's window-digest and repo-rows point kinds through this client, and each is published to the point topic -- falsifier: uv run pytest tests/unit/handlers/test_handler_work_ledger_query_window_point_kinds_omn27896.py -q fails when either kind is missing from the client's point queries"
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27896-window-point-client"
+    description: >-
+      The client declares window-digest and repo-rows as queries and point queries, and publishes each to the point topic with the repo the request names. The test file is absent at the merge base, so the check fails there.
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/handlers/test_handler_work_ledger_query_window_point_kinds_omn27896.py tests/unit/handlers/test_handler_work_ledger_query_point_lane_omn26609.py -q --no-cov -p no:randomly"
+        cwd: "."
