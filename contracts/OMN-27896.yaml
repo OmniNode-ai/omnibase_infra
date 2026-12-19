@@ -23,6 +23,9 @@ evidence_requirements:
   - kind: "tests"
     description: "The vendored work_ledger_state index migration applies twice on a throwaway cluster and leaves its three indexes; the file is absent at the merge base, so the test fails there."
     command: "uv run --frozen pytest tests/integration/migrations/test_work_ledger_state_indexes_vendor_omn27896.py -q --no-cov"
+  - kind: "tests"
+    description: "The Kafka transport and the errors package import no chain-violation model tree; the tests fail at the merge base, where the error module imported it eagerly."
+    command: "uv run --frozen pytest tests/unit/errors/test_errors_package_lazy_exports_omn17427.py tests/integration/event_bus/test_kafka_transport_import_chain_omn17427.py -q --no-cov"
 emergency_bypass:
   enabled: false
   justification: ""
@@ -109,3 +112,11 @@ dod_evidence:
         check_value: >-
           gh api "repos/OmniNode-ai/omnibase_infra/contents/scripts/reconcile-workspace-venvs.sh?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | awk 'index($0, "branch-install-target") { found = 1 } END { exit !found }'
         cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: "dod-omn27896-transport-no-chain-models"
+    description: "Importing the Kafka transport or the errors package loads no chain-violation model tree, and ChainPropagationError still reports its violations."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/errors/test_errors_package_lazy_exports_omn17427.py tests/integration/event_bus/test_kafka_transport_import_chain_omn17427.py -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC1"]
