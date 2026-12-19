@@ -32,6 +32,32 @@ Related Tickets:
       "is the lane up" signal this one deliberately does not duplicate
 """
 
-from omnibase_infra.nodes.node_chain_canary_effect.node import NodeChainCanaryEffect
+import importlib
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from omnibase_infra.nodes.node_chain_canary_effect.node import (
+        NodeChainCanaryEffect,
+    )
 
 __all__ = ["NodeChainCanaryEffect"]
+
+# OMN-17427: the node is exported lazily. Every lane resolve imports this
+# package's ``lane_transport`` to read the lane declaration; importing the node
+# here pulled in omnibase_core's node framework (container, fastapi, redis,
+# dependency_injector), 4.2 to 4.4 s of a 4.4 to 5.6 s ledger read in a runtime pod.
+_LAZY_EXPORTS: dict[str, str] = {
+    "NodeChainCanaryEffect": "omnibase_infra.nodes.node_chain_canary_effect.node",
+}
+
+
+def __getattr__(name: str) -> object:
+    if name in _LAZY_EXPORTS:
+        value: object = getattr(importlib.import_module(_LAZY_EXPORTS[name]), name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})
