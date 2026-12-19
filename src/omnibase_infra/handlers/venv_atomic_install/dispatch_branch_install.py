@@ -204,14 +204,16 @@ def declare(
         raise BranchInstallError(f"commit {commit} is absent from {clone}")
 
     until_epoch = int(now) + int(hours * 3600)
+    declared_at = time.strftime(_TIME_FORMAT, time.gmtime(int(now)))
+    until = time.strftime(_TIME_FORMAT, time.gmtime(until_epoch))
     record = {
         "schema": _SCHEMA,
         "repo": "omnimarket",
         "branch": branch,
         "commit": commit,
         "ticket": ticket,
-        "declared_at": time.strftime(_TIME_FORMAT, time.gmtime(int(now))),
-        "until": time.strftime(_TIME_FORMAT, time.gmtime(until_epoch)),
+        "declared_at": declared_at,
+        "until": until,
         "until_epoch": until_epoch,
     }
     path = declaration_path(workspace)
@@ -222,9 +224,9 @@ def declare(
         branch=branch,
         commit=commit,
         ticket=ticket,
-        declared_at=record["declared_at"],
-        until=record["until"],
-        until_epoch=int(record["until_epoch"]),
+        declared_at=declared_at,
+        until=until,
+        until_epoch=until_epoch,
     )
 
 

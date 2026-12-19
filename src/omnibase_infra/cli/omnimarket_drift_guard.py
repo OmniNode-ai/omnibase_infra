@@ -482,7 +482,8 @@ def resolve_detached_registry_stamp(
         lag = resolve_ancestor_lag(
             installed=installed, clone_head=reference, omni_home=omni_home
         )
-        if lag is None:
+        # A declared branch install (OMN-27896) is not a lag behind the reference.
+        if not isinstance(lag, ModelOmnimarketLagStamp):
             return None
         behind = lag.commits_behind
     return ModelOmnimarketRegistryStamp(
