@@ -1,0 +1,33 @@
+schema_version: 1.0.0
+ticket_id: OMN-26424
+title: Settings a lane, host, CI job or image build reads are declared, not hand-set (the stability SASL store location)
+summary: >-
+  The stability SASL render run by refresh_stability_lane.sh reads the store location from the overlay-declared lane env instead of four hand-set operator env lines.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26424-declared-store-location
+    statement: The stability SASL render resolves the store location through the declared lane env, as render_missing does.
+    acceptance:
+      - id: AC8
+        statement: 'AC8: the stability SASL render run by refresh_stability_lane.sh reads the store location from the overlay-declared lane env, so it renders with none of STABILITY_TEST_SASL_STORE_HOST, _PROJECT_ID, _ENVIRONMENT and _PATH in the operator env -- falsifier: uv run pytest tests/unit/nodes/test_stability_sasl_env_render_omn26789.py -k main_reads_declared_store_location -q in omnibase_infra, failing at the merge base when main() runs with the four variables unset'
+evidence_requirements:
+  - kind: tests
+    description: The SASL render unit tests and the render_missing integration test pass.
+    command: uv run --frozen pytest tests/unit/nodes/test_stability_sasl_env_render_omn26789.py tests/integration/runtime/test_stability_sasl_render_missing_omn24562.py -q -n 0 --no-cov
+delivers: [AC8]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26424-main-declared-store-location
+    description: main() fills the four store values from the declared lane env when the operator env file lacks them.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_stability_sasl_env_render_omn26789.py -k main_reads_declared_store_location -q -n 0 --no-cov
+        cwd: .
