@@ -179,6 +179,12 @@ hosts:
       - runner_name_prefix: omnipc2-customer-plane-runner
         expected_count: 1
         classes: [customer-plane]
+      # OMN-27830 -- the second merge-queue pool: eight throwaway one-job runners (`<prefix>-eph-N`) labelled `omnibase-ci-mq` alone, 4 GiB and
+      # 2 CPUs each as the persistent merge-queue runners. Host picked from the lab pool census 2026-12-19 (load1 11.6 of 32 cores, 35 GB free).
+      # Class `merge-queue` counts toward no other class. Deployed with `deploy-runners.sh --host=<this row's host> --pool=hp202-ci-mq-runner --ephemeral`.
+      - runner_name_prefix: hp202-ci-mq-runner
+        expected_count: 8
+        classes: [merge-queue]
   # h051 -- HP ProLiant DL560 Gen8 (hp-gen8), amd64, no AVX2 (OMN-17232). Its CI
   # pool of the primary-host offload plan (T2): four runners labelled
   # `omnibase-ci-multiarch` and NEVER `omnibase-ci`, so only a job that opted in
@@ -271,6 +277,19 @@ hosts:
       - runner_name_prefix: hp053-omnibase-ci-runner
         expected_count: 8
         classes: [release-ephemeral]
+  # h201 -- the primary host, addressed by its ssh alias so `deploy-runners.sh --host=h201 --pool=...` takes a pool of its own (the primary row
+  # above keeps zero general runners). OMN-27830 -- the second merge-queue pool: eight throwaway one-job runners labelled `omnibase-ci-mq`
+  # alone, 4 GiB and 2 CPUs each as the persistent merge-queue runners. Host picked from the lab pool census 2026-12-19 (load1 12.3 of 32
+  # cores, 44 GB free). Deployed with `deploy-runners.sh --host=h201 --pool=hp201-ci-mq-runner --ephemeral`.
+  - host: h201
+    arch: amd64
+    runner_name_prefix: hp201-ci-runner
+    expected_count: 0
+    classes: [action]
+    pools:
+      - runner_name_prefix: hp201-ci-mq-runner
+        expected_count: 8
+        classes: [merge-queue]
   # .200 -- Mac Studio M2 Ultra, arm64, always-on (OMN-19657, operator approval
   # ledger 2026-09-25T18:27:30Z, answering the open question at ledger
   # 2026-09-25T10:29:02Z). One verify runner, labelled host-200, for the

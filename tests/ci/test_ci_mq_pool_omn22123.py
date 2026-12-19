@@ -35,6 +35,8 @@ POOLS = {
     "h051": ("hp051-ci-runner", "hp051-ci-mq-runner", 16),
     "h053": ("hp053-ci-runner", "hp053-ci-mq-runner", 12),
 }
+# OMN-27830: the second merge-queue pools, eight throwaway runners each (tests/ci/test_runner_ephemeral_mq_pool_omn27830.py).
+EPHEMERAL_MQ_POOLS = ("hp201-ci-mq-runner", "hp202-ci-mq-runner")
 
 
 def _compose(prefix: str) -> dict[str, Any]:
@@ -337,7 +339,7 @@ def test_the_fleet_declares_four_merge_queue_runners_on_each_host() -> None:
         if "merge-queue" in pool["classes"]
     ]
     assert sorted(p["runner_name_prefix"] for p in declared) == sorted(
-        prefix for _, prefix, _ in POOLS.values()
+        [prefix for _, prefix, _ in POOLS.values()] + list(EPHEMERAL_MQ_POOLS)
     )
     assert all(p["classes"] == ["merge-queue"] for p in declared)
 
@@ -371,16 +373,18 @@ def test_the_merge_queue_runners_are_declared_on_at_least_two_hosts() -> None:
     """OMN-23387 AC1: every merge-queue runner of a private repository sat on h053 on 2026-11-09; the declaration spans two hosts."""
     document = yaml.safe_load(FLEET.read_text(encoding="utf-8"))
     _assert_spans_two_hosts(document)
-    assert _merge_queue_hosts(document) == set(POOLS)
+    hosts = _merge_queue_hosts(document)
+    assert set(POOLS) <= hosts
+    assert len(hosts) == len(POOLS) + len(EPHEMERAL_MQ_POOLS)
 
 
 def test_a_merge_queue_declaration_on_one_host_is_refused() -> None:
-    """The failing control: the same fleet with the h051 pool removed resolves the merge-queue label to one host."""
+    """The failing control: the same fleet with every merge-queue pool but h053's removed resolves the label to one host."""
     document = yaml.safe_load(FLEET.read_text(encoding="utf-8"))
     for row in document["hosts"]:
-        if row["host"] == "h051":
+        if row["host"] != "h053":
             row["pools"] = [
-                p for p in row["pools"] if "merge-queue" not in p["classes"]
+                p for p in row.get("pools", []) if "merge-queue" not in p["classes"]
             ]
     with pytest.raises(AssertionError, match=r"resolve to \['h053'\]"):
         _assert_spans_two_hosts(document)

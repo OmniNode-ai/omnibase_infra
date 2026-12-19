@@ -13,6 +13,11 @@ requirements:
         statement: 'AC1: config/runner_fleet.yaml declares the hp053-omnibase-ci-runner pool on h053 with expected_count 8, and docker/docker-compose.runners-hp053-omnibase-ci-runner-ephemeral.yml declares eight RUNNER_EPHEMERAL services <prefix>-eph-1 to -8 whose group is release-omninode-infra, declared once -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h053_pool_omn27830.py fails on the merge base and passes on the change'
       - id: AC2
         statement: 'AC2: scripts/deploy-runners.sh --host=h053 --pool=hp053-omnibase-ci-runner --ephemeral plans exactly the eight eph services from that compose file -- falsifier: the dry-run test in tests/ci/test_runner_ephemeral_h053_pool_omn27830.py names a ninth service or another compose file'
+  - id: req-omn27830-mq-ephemeral-pools
+    statement: The reserved merge-queue runner label omnibase-ci-mq carries two more pools of eight throwaway one-job runners, on h201 and h202.
+    acceptance:
+      - id: AC6
+        statement: 'AC6: the reserved merge-queue runner pool (label omnibase-ci-mq) carries at least sixteen runners, the added ones on hosts whose load is under half their CPUs when declared -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_mq_pool_omn27830.py fails on the merge base and passes on the change'
 evidence_requirements:
   - kind: tests
     description: The pool's compose, fleet row and deploy dry-run are read by the test file; no host, token or credential is used.
@@ -39,3 +44,11 @@ dod_evidence:
       - check_type: command
         check_value: "bash -c 'if command -v docker >/dev/null 2>&1; then docker compose -f docker/docker-compose.runners-hp053-omnibase-ci-runner-ephemeral.yml config --no-interpolate --quiet; else test -s docker/docker-compose.runners-hp053-omnibase-ci-runner-ephemeral.yml; fi'"
         cwd: .
+  - id: dod-omn27830-mq-ephemeral-pools
+    description: Reads the fleet declaration (sixteen or more merge-queue runners on four hosts, the existing four-runner pools unchanged), the two ephemeral compose files (reserved label alone, 4g memory, eight eph services each) and the deploy dry-run plan; fails at the merge base, where neither pool nor compose file exists. No host, token or credential is used.
+    source: manual
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_ephemeral_mq_pool_omn27830.py tests/ci/test_ci_mq_pool_omn22123.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
