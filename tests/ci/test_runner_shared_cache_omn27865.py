@@ -117,5 +117,4 @@ def test_the_pool_runs_the_post_job_clean_as_the_runner_job_completed_hook(
         assert {
             "source": "runner-job-completed",
             "target": target,
-            "mode": 0o755,
         } in service["configs"], name

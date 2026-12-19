@@ -186,7 +186,6 @@ x-runner-base: &runner-base
   configs:
     - source: runner-job-completed
       target: /usr/local/bin/runner-job-completed.sh
-      mode: 0755
   group_add:
     - "988" # h053 docker group GID (getent group docker on the host, read 2026-11-02)
   healthcheck:
@@ -557,7 +556,8 @@ configs:
   # _work per runner, read 2026-12-18). It keeps the runner's own state (_tool, _actions, _temp, _PipelineMapping) and the pnpm store,
   # refuses a work folder that is not under the runner home, and always exits 0: a job that finished is never failed by its own tidy-up,
   # and anything left is read again by the next job's reset and by the runner_work retention class. The text is the config's content so
-  # it needs no new script file; `$$` is Compose's escape for a literal `$`.
+  # it needs no new script file; `$$` is Compose's escape for a literal `$`. Compose ignores a config's `mode` outside Swarm, so the file is not
+  # executable; the runner runs a `.sh` hook as `bash -e <path>` (the template `-e {0}` is in Runner.Worker.dll), which does not need the bit.
   runner-job-completed:
     content: |
       #!/usr/bin/env bash
