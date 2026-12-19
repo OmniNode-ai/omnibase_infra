@@ -18,8 +18,8 @@ from omnibase_infra.handlers.handler_work_ledger_query import (
 from omnibase_infra.models.model_work_ledger_query_client_config import (
     ModelWorkLedgerQueryClientConfig,
 )
-from omnibase_infra.utils.util_work_ledger_query_sender import (
-    resolve_work_ledger_query_sender,
+from omnibase_infra.models.model_work_ledger_query_sender import (
+    ModelWorkLedgerQuerySender,
 )
 
 pytestmark = pytest.mark.unit
@@ -30,7 +30,8 @@ def _sender(
     argv: tuple[str, ...] = ("onex", "ledger", "query"),
     parent: str | None = None,
 ) -> str | None:
-    return resolve_work_ledger_query_sender(env or {}, argv, parent)
+    sender = ModelWorkLedgerQuerySender.resolve(env or {}, argv, parent)
+    return sender.token if sender is not None else None
 
 
 def test_an_explicit_sender_wins_over_the_lane() -> None:
@@ -104,8 +105,13 @@ def test_the_payload_carries_the_sender_and_keeps_a_callers_own() -> None:
     assert own["sender"] == "mine"
 
 
-def test_a_payload_with_no_sender_carries_none_so_an_older_node_accepts_it() -> None:
-    assert "sender" not in _config().payload_for({"query": "rows"}, "c1", 30.0)
+def test_the_payload_stamps_this_process_when_the_caller_names_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ONEX_LEDGER_SENDER", "unit-from-env")
+    assert _config().payload_for({"query": "rows"}, "c1", 30.0)["sender"] == (
+        "unit-from-env"
+    )
 
 
 def _config() -> ModelWorkLedgerQueryClientConfig:
