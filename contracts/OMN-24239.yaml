@@ -180,3 +180,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/nodes/test_runtime_host_store_env_fallback_omn24239.py tests/unit/nodes/test_host_store_env_omn24239.py -n 0 --no-cov -q
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/nodes/test_host_store_env_fallback_live_omn24239.py -n 0 --no-cov -q
+        cwd: .
