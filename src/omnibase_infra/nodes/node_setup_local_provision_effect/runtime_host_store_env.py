@@ -22,7 +22,12 @@ systemd unit or a bring-up line starts its process from the store with no shell
 The identity file is the host's bootstrap file. Exactly five names are read from it,
 by reading and never by sourcing: ``INFISICAL_ADDR``, ``INFISICAL_PROJECT_ID``,
 ``INFISICAL_ENVIRONMENT_SLUG``, ``INFISICAL_CLIENT_ID`` and ``INFISICAL_CLIENT_SECRET``.
-Every one is required; none has a default.
+Every one is required; none has a default. One more name is optional,
+``INFISICAL_ADDR_FALLBACKS``: a comma-separated ordered list of further store
+addresses. The reader tries ``INFISICAL_ADDR`` first, then each fallback in order,
+answers from the first that signs in, and splits the one ``--timeout-seconds`` budget
+evenly across the addresses. When none signs in the refusal names every address tried,
+host and port only, never a credential.
 
 All or nothing: when any name cannot be read, nothing is printed and the exit is 1,
 so ``eval`` of the output never half-applies. A value is never logged: stderr
@@ -44,6 +49,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 __all__ = [
+    "FALLBACKS_NAME",
     "IDENTITY_NAMES",
     "HostStoreError",
     "split_command",
@@ -61,6 +67,7 @@ IDENTITY_NAMES = (
     "INFISICAL_CLIENT_ID",
     "INFISICAL_CLIENT_SECRET",
 )
+FALLBACKS_NAME = "INFISICAL_ADDR_FALLBACKS"
 _EXIT_FAILED = 1
 _EXIT_USAGE = 64
 
@@ -70,18 +77,23 @@ class HostStoreError(RuntimeError):
 
 
 def parse_identity(text: str) -> dict[str, str]:
-    """The five identity names from a ``NAME=value`` file; any other line is ignored."""
+    """The five identity names, and ``INFISICAL_ADDR_FALLBACKS`` when set, from a ``NAME=value`` file.
+
+    Any other line is ignored.
+    """
     found: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.strip().removeprefix("export ").strip()
         name, sep, value = line.partition("=")
-        if not sep or name.strip() not in IDENTITY_NAMES:
+        if not sep or name.strip() not in (*IDENTITY_NAMES, FALLBACKS_NAME):
             continue
         parts = shlex.split(value, comments=True)
         found[name.strip()] = parts[0] if parts else ""
     missing = [n for n in IDENTITY_NAMES if not found.get(n)]
     if missing:
         raise HostStoreError(f"identity file lacks: {', '.join(missing)}")
+    if not found.get(FALLBACKS_NAME):
+        found.pop(FALLBACKS_NAME, None)
     return found
 
 
@@ -129,6 +141,29 @@ def _call(
     return answer
 
 
+def _host_port(addr: str) -> str:
+    """``host:port`` of a store address, with no scheme, path or userinfo."""
+    parts = urllib.parse.urlsplit(addr)
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    host = parts.hostname or "invalid-address"
+    return f"{host}:{port}" if port else host
+
+
+def _addresses(identity: Mapping[str, str]) -> list[str]:
+    """``INFISICAL_ADDR`` first, then each fallback in order, without repeats."""
+    listed = [identity["INFISICAL_ADDR"]]
+    listed += identity.get(FALLBACKS_NAME, "").split(",")
+    addrs: list[str] = []
+    for item in listed:
+        addr = item.strip().rstrip("/")
+        if addr and addr not in addrs:
+            addrs.append(addr)
+    return addrs
+
+
 def read_host_store(
     identity: Mapping[str, str],
     requests: Mapping[str, str],
@@ -136,23 +171,40 @@ def read_host_store(
     timeout: float,
 ) -> dict[str, str]:
     """``{NAME: value}`` for every request, read from ``folder``; raises naming what failed."""
-    addr = identity["INFISICAL_ADDR"].rstrip("/")
+    addrs = _addresses(identity)
     login = json.dumps(
         {
             "clientId": identity["INFISICAL_CLIENT_ID"],
             "clientSecret": identity["INFISICAL_CLIENT_SECRET"],
         }
     ).encode()
-    signin = f"{addr}/api/v1/auth/universal-auth/login"
     json_body = {"Content-Type": "application/json"}
-    try:
-        token = str(
-            _call("POST", signin, json_body, login, timeout).get("accessToken") or ""
-        )
-    except (OSError, ValueError) as exc:
-        raise HostStoreError(f"store sign-in failed: {type(exc).__name__}") from None
+    budget = timeout / len(addrs)
+    failures: list[str] = []
+    addr = ""
+    token = ""
+    for candidate in addrs:
+        signin = f"{candidate}/api/v1/auth/universal-auth/login"
+        try:
+            token = str(
+                _call("POST", signin, json_body, login, budget).get("accessToken") or ""
+            )
+            reason = "no access token"
+        except (OSError, ValueError) as exc:
+            token = ""
+            reason = type(exc).__name__
+        if token:
+            addr = candidate
+            break
+        failures.append(f"{_host_port(candidate)} ({reason})")
     if not token:
-        raise HostStoreError("store sign-in returned no access token")
+        if len(addrs) == 1:
+            if failures[0].endswith("(no access token)"):
+                raise HostStoreError("store sign-in returned no access token")
+            raise HostStoreError(
+                f"store sign-in failed: {failures[0].rsplit('(', 1)[1].rstrip(')')}"
+            ) from None
+        raise HostStoreError(f"store sign-in failed at {', '.join(failures)}")
     query = urllib.parse.urlencode(
         {
             "workspaceId": identity["INFISICAL_PROJECT_ID"],
