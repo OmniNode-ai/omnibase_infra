@@ -271,6 +271,27 @@ hosts:
       - runner_name_prefix: hp053-omnibase-ci-runner
         expected_count: 8
         classes: [release-ephemeral]
+  # OMN-19998 -- two small merge-queue pools on 7 GiB lab hosts, so the `omnibase-ci-mq` queue rests on more than two hosts
+  # (operator, 2026-12-19: the lab has other machines, so put runners on them). Each host's row IS its pool (the row's
+  # prefix is the pool's, so the deploy preparation effect creates `job_dir_host_root` for it) and declares class
+  # `merge-queue` only, which counts toward no other class and so leaves `declared_total("action")` alone. omnidad has 8 cores
+  # and 7 GiB: two runners at 2 GiB. omni-minipc1 has 4 cores and 7 GiB: one runner at 3 GiB. Both run Ubuntu 24.04 with
+  # Docker CE from Docker's apt repository (read 2026-12-19). The host is an ssh alias that each operator's ssh config
+  # resolves; the address is not kept in this public file. The pools mount nothing the settings store or the lab provisions
+  # (see their compose files). Deployed with `deploy-runners.sh --host=<alias>`, MQ_RUNNER_GROUP and GITHUB_ORG_URL from the
+  # settings store or, when it cannot be read, from the installer's environment.
+  - host: omnidad
+    arch: amd64
+    runner_name_prefix: omnidad-ci-mq-runner
+    expected_count: 2
+    classes: [merge-queue]
+    job_dir_host_root: /var/lib/onex/runners/omnidad-ci-mq-runner
+  - host: omni-minipc1
+    arch: amd64
+    runner_name_prefix: omni-minipc1-ci-mq-runner
+    expected_count: 1
+    classes: [merge-queue]
+    job_dir_host_root: /var/lib/onex/runners/omni-minipc1-ci-mq-runner
   # .200 -- Mac Studio M2 Ultra, arm64, always-on (OMN-19657, operator approval
   # ledger 2026-09-25T18:27:30Z, answering the open question at ledger
   # 2026-09-25T10:29:02Z). One verify runner, labelled host-200, for the
