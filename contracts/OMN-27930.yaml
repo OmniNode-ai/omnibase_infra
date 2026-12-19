@@ -1,0 +1,47 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27930
+title: "The lab merge build pushes the cloud-migrate bundle under the merge tag"
+summary: >-
+  The merge build's push-and-attest step builds cloud-migrate from the overlay tree it already archives for onex-api and pushes it under the merge tag with the runtime, infra-migrate and onex-api images, all four or none. The roll's cloud-migrate refusal, the lab Keycloak seed and the dev-bus delegation rollout are delivered in other repositories under the same ticket.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27930-cloud-migrate-push
+    statement: >-
+      The merge build pushes the cloud-migrate bundle under the merge tag, and a failed build of it pushes nothing.
+    acceptance:
+      - id: AC1
+        statement: >-
+          AC1: the merge build builds cloud-migrate from the overlay tree and pushes it under the merge tag with the other images, all or none -- falsifier: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q fails at the merge base
+evidence_requirements:
+  - kind: tests
+    description: >-
+      The build-step tests pass.
+    command: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_build_step_omn27641.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27930-cloud-migrate-push
+    description: >-
+      The cloud-migrate tests show the image built from the overlay tree with docker/Dockerfile.migrate under the merge tag, and nothing pushed or attested when that build fails. The test file does not exist at the merge base, where the build pushes three images.
+    source: manual
+    binds_ac: [AC1]
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_lab_build_attest_cloud_migrate_omn27930.py -q
+        cwd: "."
+  - id: dod-omn27930-cloud-migrate-deploy-probe
+    description: >-
+      The merge-build source on the PR branch names the cloud-migrate image the build pushes; the read goes to the live repository and fails when the symbol is absent.
+    source: manual
+    binds_ac: [AC1]
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_lab_shadow_roll_effect/runtime_lab_shadow_roll.py?ref=jonah/omn-27589-merge-build-pushes-cloud-migrate --jq .content | base64 -d | grep -qF 'CLOUD_MIGRATE_IMAGE_NAME = "omninode-cloud-migrate"'
+        cwd: ${OMNI_HOME}/omnibase_infra
