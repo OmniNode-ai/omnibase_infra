@@ -134,7 +134,7 @@ probes:
     cron: ['30 7 * * *']
     lane: dev
     lane_source: run_name
-    max_duration_minutes: 70
+    max_duration_minutes: 75
   - id: release-train
     name: release train
     repo: omnibase_infra
