@@ -11,7 +11,7 @@ class ModelHostUnitRetireResult(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     success: bool
-    host_name: str = ""
+    host: str = ""
     planned: tuple[str, ...] = ()
     present: tuple[str, ...] = ()
     removed: tuple[str, ...] = ()

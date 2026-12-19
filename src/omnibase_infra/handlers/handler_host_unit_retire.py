@@ -79,7 +79,7 @@ class HandlerHostUnitRetire:
                 )
                 return ModelHostUnitRetireResult(
                     success=True,
-                    host_name=host_name,
+                    host=host_name,
                     planned=planned,
                     present=present,
                 )
@@ -89,7 +89,7 @@ class HandlerHostUnitRetire:
             if still:
                 return ModelHostUnitRetireResult(
                     success=False,
-                    host_name=host_name,
+                    host=host_name,
                     planned=planned,
                     present=still,
                     removed=removed,
@@ -98,7 +98,7 @@ class HandlerHostUnitRetire:
             dropped = self._drop_from_manifest(request.manifest, planned, host_name)
             return ModelHostUnitRetireResult(
                 success=True,
-                host_name=host_name,
+                host=host_name,
                 planned=planned,
                 removed=removed,
                 manifest_dropped=dropped,
@@ -106,14 +106,14 @@ class HandlerHostUnitRetire:
         except HostUnitRetireError as exc:
             return ModelHostUnitRetireResult(
                 success=False,
-                host_name=host_name,
+                host=host_name,
                 planned=planned,
                 error_message=str(exc),
             )
         except TimeoutError:
             return ModelHostUnitRetireResult(
                 success=False,
-                host_name=host_name,
+                host=host_name,
                 planned=planned,
                 error_message=f"Installer command timed out on {request.host}.",
             )

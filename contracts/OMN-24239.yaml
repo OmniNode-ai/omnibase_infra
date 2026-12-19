@@ -151,3 +151,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_host_unit_retire_omn24239.py -n 0 --no-cov -q
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_host_unit_retire_real_ssh_omn24239.py -n 0 --no-cov -q
+        cwd: .

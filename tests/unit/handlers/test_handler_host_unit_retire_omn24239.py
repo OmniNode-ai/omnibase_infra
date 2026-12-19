@@ -250,7 +250,7 @@ async def test_a_dry_run_plans_the_units_and_writes_nothing(
     host = _Host(monkeypatch, handler)
     result = await handler.handle(_request(tmp_path, dry_run=True))
     assert result.success is True
-    assert result.host_name == HOST
+    assert result.host == HOST
     assert result.planned == (TIMER, SERVICE)
     assert result.removed == ()
     assert result.manifest_dropped == ()
