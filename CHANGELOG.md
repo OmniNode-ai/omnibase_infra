@@ -1,3 +1,31 @@
+## v0.38.107 (2026-12-19)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.107 by the scheduled release train.
+- 19 release-relevant commit(s) merged since v0.38.106.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.106
+- : vendor the work_ledger_state inbox and claim index migration 0016 from omnimarket (#6813)
+- : the ledger query client stamps requested_at and max_age_seconds (#6801)
+- : lane resolve no longer imports the node framework (store read 2.9-4.6 s to 0.5-1.8 s) (#6786)
+- : the lab merge build pushes the cloud-migrate bundle under the merge tag (#6804)
+- : the ledger query client sends window-digest and repo-rows to the point lane (#6802)
+- : sanitize_error_string keeps typed delegation failure codes and llm key slot names (#6792)
+- : Skip passive recorders in single-owner command-topic judge (#6774)
+- : node_projection_delegation 0009c resets drifted dashboard views before 0010 (#6773)
+- : /ready reports parse_counts and time_to_ready_seconds (#6771)
+- : the pool drift render exports a signing key placeholder so a stopped runner's pool can be read (#6780)
+- feat: vendor the savings free-runs-zero migration 103 (#6777)
+- : scope a failed mount's 503 to its own path prefix (#6775)
+- fix: pair OpenTelemetry core caps with instrumentation so pip installs the newest omninode-onex (#6772)
+- : the https legs mint a fresh attach token on every pull, heartbeat and publish (#6770)
+- : vendor agent_messages migrations and grant tenant_projection_writer (#6734)
+- : the pool roll reads the signing key before it renders a Compose file that requires it (#6760)
+- : provision the lab overlay source clone from the settings store (#6762)
+- : the merge-build push logs in as a push identity and reads digests back with it (#6761)
+- : a merge build's push publishes a ledger row per outcome and its job reading needs a pushed tag (#6758)
+
 ## v0.38.106 (2026-12-16)
 
 ### Release
