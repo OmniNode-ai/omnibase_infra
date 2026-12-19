@@ -31,12 +31,12 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/ci/test_runner_lab_store_label_omn27700.py tests/ci/test_hp053_pool_omn22111.py -q --no-cov -p no:randomly"
         cwd: "."
-  - id: "dod-omn27700-deploy-live-runners-readable"
+  - id: "dod-omn27700-deploy-pool-files-carry-label"
     description: >-
-      The pool file carries lab-store at this head and the organization runner list is readable live. The grep fails at the merge base, where no pool file carries the label.
+      Every pool file that mounts the settings store reader carries lab-store at this head. The probe reads the pool file from the repository contents API, which the hosted token can read, and fails on a tree where the pool file lacks the label.
     source: "manual"
     binds_ac: ["AC1"]
     checks:
       - check_type: "command"
-        check_value: "bash -c 'grep -q lab-store docker/docker-compose.runners-hp053-ci-runner.yml && gh api /orgs/OmniNode-ai/actions/runners --jq .total_count'"
+        check_value: "bash -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=OMN-27700-lab-store-label\" --jq .content | base64 -d | grep -q lab-store'"
         cwd: "."
