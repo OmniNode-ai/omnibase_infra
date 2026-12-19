@@ -67,7 +67,7 @@ def _limits(unit: Path) -> dict[str, str]:
     }
 
 
-def test_every_h053_runner_carries_the_general_and_the_opt_in_label() -> None:
+def test_every_h053_runner_carries_the_general_the_opt_in_and_the_store_label() -> None:
     services = _compose(H053)["services"]
     assert sorted(services, key=lambda n: int(n.rsplit("-", 1)[1])) == [
         f"{H053}-{n}" for n in range(1, COUNT + 1)
@@ -77,6 +77,7 @@ def test_every_h053_runner_carries_the_general_and_the_opt_in_label() -> None:
             "self-hosted",
             "omnibase-ci",
             "omnibase-ci-multiarch",
+            "lab-store",
             "linux",
             "x64",
             "arch-amd64",
