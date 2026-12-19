@@ -100,9 +100,7 @@ import os
 import re
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -119,11 +117,12 @@ from omnibase_infra.handlers.c16_deploy_retry import (
     RetryPolicy,
     retry_reason,
 )
+from omnibase_infra.handlers.c16_gateway_http import http_request as _http
+from omnibase_infra.handlers.c16_gateway_http import send_once_more_if_unanswered
 from omnibase_infra.handlers.c16_terminal_scan import (
     scan_terminal,
 )
 
-HEADER_NAME: Final[str] = "x-api-key"
 WORKFLOW_TYPE: Final[str] = "delegate-skill"
 
 # The healthy run is the chain canary's own liveness shape, so a green here is
@@ -501,72 +500,38 @@ def grade(observations: Observations) -> Record:
 # ---------------------------------------------------------------------------
 
 
-def _maybe_json(raw: str) -> Any:
-    try:
-        return json.loads(raw)
-    except ValueError:
-        return raw
-
-
-def _http(
-    method: str,
-    url: str,
-    *,
-    api_key: str,
-    timeout: float,
-    body: Mapping[str, Any] | None = None,
-) -> tuple[int | None, Any, str | None]:
-    if not url.startswith(("http://", "https://")):
-        raise ProbeInputError("refusing a non-HTTP base URL")
-    headers = {"accept": "application/json", HEADER_NAME: api_key}
-    data: bytes | None = None
-    if body is not None:
-        data = json.dumps(body).encode("utf-8")
-        headers["content-type"] = "application/json"
-    request = urllib.request.Request(  # noqa: S310 - scheme checked directly above
-        url, data=data, headers=headers, method=method
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-            raw = response.read().decode("utf-8", errors="replace")
-            return response.status, _maybe_json(raw), None
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
-        return exc.code, _maybe_json(raw), None
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        # The exception TYPE, never its message: a URLError can echo the
-        # request, and every request here carries a credential.
-        return None, None, type(exc).__name__
-
-
 @dataclass
 class _Submitted:
     submit_status: int | None
     workflow_id: str | None
     correlation_id: str
     error: str | None
+    resent: bool = False
 
 
 def _submit(
     base_url: str, payload: Mapping[str, Any], *, api_key: str, timeout: float
 ) -> _Submitted:
     correlation_id = str(uuid.uuid4())
-    status, body, error = _http(
-        "POST",
-        f"{base_url}/v1/workflows",
-        api_key=api_key,
-        body={
-            "workflow_type": WORKFLOW_TYPE,
-            "correlation_id": correlation_id,
-            "payload": dict(payload),
-        },
-        timeout=timeout,
+    request_body = {
+        "workflow_type": WORKFLOW_TYPE,
+        "correlation_id": correlation_id,
+        "payload": dict(payload),
+    }
+    (status, body, error), resent = send_once_more_if_unanswered(
+        lambda: _http(
+            "POST",
+            f"{base_url}/v1/workflows",
+            api_key=api_key,
+            body=request_body,
+            timeout=timeout,
+        )
     )
     workflow_id = body.get("workflow_id") if isinstance(body, dict) else None
     if status != 202 and error is None:
         # The gateway's own refusal (never the request), so a red names its cause.
         error = f"submit answered {status}: {str(body)[:200] or 'no body'}"
-    return _Submitted(status, _text(workflow_id), correlation_id, error)
+    return _Submitted(status, _text(workflow_id), correlation_id, error, resent)
 
 
 def _observe_run(
@@ -655,6 +620,7 @@ def _attempt(
         "status": _status_of(run.status) or _status_of(run.receipt),
         "error": run.error,
         "retry_reason": retry_reason_text,
+        "submit_resent": submitted.resent,
     }
 
 
@@ -686,6 +652,7 @@ def observe_live(
     stuck = healthy.workflow_id and not healthy_run.receipt
     if (
         retry is not None
+        and submitted_at is not None
         and stuck
         and _status_of(healthy_run.status) not in TERMINAL_STATUSES
     ):
