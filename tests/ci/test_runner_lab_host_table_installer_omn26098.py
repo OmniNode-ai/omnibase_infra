@@ -40,6 +40,8 @@ def test_the_hp_pools_are_the_composes_that_mount_the_table() -> None:
         "docker-compose.runners-hp051-omnibase-ci-runner.yml",
         "docker-compose.runners-hp053-ci-mq-runner.yml",
         "docker-compose.runners-hp053-ci-runner.yml",
+        "docker-compose.runners-hp053-omnibase-ci-runner-ephemeral.yml",
+        "docker-compose.runners-hp053-omnibase-ci-runner.yml",
     ]
 
 
