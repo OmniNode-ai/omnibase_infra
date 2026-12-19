@@ -119,6 +119,9 @@ def test_every_declared_non_primary_host_has_a_compose_file() -> None:
     for row in config.get("hosts") or []:
         if row["host"] == primary:
             continue
+        # OMN-27830: a host that declares no general runner (h201 carries only a pool) has no general compose file to deploy.
+        if row["expected_count"] == 0:
+            continue
         compose = (
             REPO_ROOT
             / "docker"
