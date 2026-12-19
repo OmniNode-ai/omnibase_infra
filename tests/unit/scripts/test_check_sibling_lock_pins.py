@@ -664,3 +664,64 @@ class TestCheckPins:
         assert payload["drift_count"] == 1
         assert payload["forward_drift_allowed_count"] == 0
         assert payload["comparisons"][0]["drift_direction"] == "backward"
+
+
+_DYNAMIC_PYPROJECT = (
+    '[project]\nname = "omnibase_core"\ndynamic = ["version"]\n\n'
+    "[tool.hatch.version.raw-options]\n"
+    'git_describe_command = ["git", "describe", "--dirty", "--tags", "--long",'
+    ' "--match", "v[0-9]*"]\n'
+)
+
+
+def _make_release_tag_clone(tmp_path: Path, tag: str) -> Path:
+    """A git-derived clone staged at release tag ``tag`` (HEAD is the tagged commit)."""
+    root = tmp_path / "omnibase_core"
+    root.mkdir()
+    (root / "pyproject.toml").write_text(_DYNAMIC_PYPROJECT, encoding="utf-8")
+    _git(["init", "-q"], root)
+    _git(["add", "-A"], root)
+    _git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "r"], root)
+    _git(["tag", tag], root)
+    return root
+
+
+def _registry_core_lock(tmp_path: Path, version: str) -> Path:
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        f'[[package]]\nname = "omnibase-core"\nversion = "{version}"\n'
+        'source = { registry = "https://pypi.org/simple" }\n',
+        encoding="utf-8",
+    )
+    return lock
+
+
+@pytest.mark.unit
+class TestReleaseTagClone:
+    """A sibling staged at a release tag is compared with a commit-less lock by version."""
+
+    def test_release_tag_clone_matches_lock_version(self, tmp_path: Path) -> None:
+        root = _make_release_tag_clone(tmp_path, "v1.2.3")
+        lock = _registry_core_lock(tmp_path, "1.2.3")
+        out = tmp_path / "pins.json"
+
+        rc = check_pins(lock, {"omnibase-core": root}, output_path=out)
+
+        assert rc == 0
+        entry = json.loads(out.read_text(encoding="utf-8"))["comparisons"][0]
+        assert entry["matches"] is True
+        assert entry["actual_version"] == "1.2.3"
+
+    def test_release_tag_clone_version_mismatch_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        root = _make_release_tag_clone(tmp_path, "v1.2.3")
+        lock = _registry_core_lock(tmp_path, "1.2.2")
+        out = tmp_path / "pins.json"
+
+        rc = check_pins(lock, {"omnibase-core": root}, output_path=out)
+
+        assert rc == 1
+        entry = json.loads(out.read_text(encoding="utf-8"))["comparisons"][0]
+        assert entry["matches"] is False
+        assert "names no commit" in entry["mismatch_reason"]
