@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""The ledger query client stamps the request so the node can drop it once its caller left (OMN-24239).
+"""The ledger query client stamps the request so the node can drop it once its caller left (OMN-27896).
 
 The omnimarket query node ages a request by ``requested_at`` against ``max_age_seconds`` and sends
 no answer for an expired one (OMN-26433). The client sent neither, so every request whose caller

@@ -31,3 +31,12 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/unit/handlers/test_handler_work_ledger_query_window_point_kinds_omn27896.py tests/unit/handlers/test_handler_work_ledger_query_point_lane_omn26609.py -q --no-cov -p no:randomly"
         cwd: "."
+  - id: "dod-omn27896-query-expiry-stamp"
+    description: >-
+      The client stamps every request with requested_at and max_age_seconds (its own timeout), so the query node drops a read whose caller already gave up instead of working it ahead of live reads; a caller's own stamps are kept. The test file is absent at the merge base, so the check fails there.
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/handlers/test_handler_work_ledger_query_expiry_stamp_omn27896.py tests/unit/cli/test_work_ledger_query_client_omn20740.py -q --no-cov -p no:randomly"
+        cwd: "."

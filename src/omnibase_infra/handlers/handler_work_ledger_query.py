@@ -127,7 +127,7 @@ class HandlerWorkLedgerQuery:
             )
         if not math.isfinite(timeout_s) or timeout_s <= 0:
             raise ValueError("timeout_s must be finite and positive")
-        # With the expiry stamps the node drops a request whose caller left (OMN-24239).
+        # With the expiry stamps the node drops a request whose caller left (OMN-27896).
         payload = self._contract.payload_for(request, str(correlation_id), timeout_s)
         command = self._contract.command_topic_for(kind)
         completed = self._contract.completed_topic

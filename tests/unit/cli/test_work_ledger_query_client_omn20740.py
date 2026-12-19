@@ -217,7 +217,7 @@ def test_existing_reader_stdin_protocol_preserves_correlation_and_filters(
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["correlation_id"] == cid
     sent = dict(wire.sent[0][1]["payload"])
-    # The client adds only the expiry stamps the node ages a request by (OMN-24239).
+    # The client adds only the expiry stamps the node ages a request by (OMN-27896).
     assert sent.pop("requested_at")
     assert sent.pop("max_age_seconds") > 0
     assert sent == request

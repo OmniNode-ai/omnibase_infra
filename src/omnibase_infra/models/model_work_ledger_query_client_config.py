@@ -56,7 +56,7 @@ class ModelWorkLedgerQueryClientConfig(BaseModel):
         The node drops a request older than ``max_age_seconds`` from its
         ``requested_at`` and sends no answer (omnimarket OMN-26433). Without the
         stamps a request whose caller had stopped waiting was still worked, and on
-        the one partition every live read waited behind the dead ones (OMN-24239:
+        the one partition every live read waited behind the dead ones (OMN-27896:
         about 100 queued at 27 a minute, one rows read answered after 233 s). The
         bound is the caller's own timeout; a caller's own stamps are kept.
         """
