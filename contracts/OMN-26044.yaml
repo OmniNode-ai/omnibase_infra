@@ -93,12 +93,11 @@ dod_evidence:
     binds_ac:
       - AC6
   - id: dod-omn26044-live-tenant
-    description: 'Post-merge probe: the default branch carries the stability tenant override name in the stability lane compose file, so the lane deploy renders it. It reads the default branch, which holds the entry only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it. The in-runtime proof (the lane container environment and a refused-terminal count of zero) is cited in the pull request comment.'
+    description: 'Post-merge probe: the default branch carries the stability tenant override name in the stability lane compose file, so the lane deploy renders it. It reads the default branch, which holds the entry only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it, and it binds no acceptance criterion so the hosted must-fail control has no item to run that cannot run there. The in-runtime proof (the lane container environment and a refused-terminal count of zero) is cited in the pull request comment.'
     source: manual
     execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: lane=stability; gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.${lane}-test.yml?ref=dev" --jq .content | base64 -d | grep -qF STABILITY_TEST_TENANT_ID
         cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC6
+    binds_ac: []
