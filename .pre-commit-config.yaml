@@ -514,6 +514,14 @@ repos:
         require_serial: true
         files: ^(scripts/deploy-runners\.sh|src/omnibase_infra/(handlers/handler_runner_(image_roll|pool_retire)\.py|models/model_runner_(config_drift_policy|pool_retire_.*)\.py|nodes/node_runner_pool_retire/.*)|tests/unit/handlers/test_handler_runner_(config_drift|pool_retire)_omn26105\.py|\.github/workflows/ci\.yml|\.pre-commit-config\.yaml)$
         stages: [pre-commit]
+      - id: host-unit-retire
+        name: Host unit retire (OMN-24239)
+        entry: uv run --frozen pytest tests/unit/handlers/test_handler_host_unit_retire_omn24239.py -q -n 0 --no-cov
+        language: system
+        pass_filenames: false
+        require_serial: true
+        files: ^(deploy/(retired-host-units|unit-drift-manifest)\.yaml|scripts/deploy-timers\.sh|src/omnibase_infra/(handlers/handler_host_unit_retire\.py|models/model_host_unit_retire.*|nodes/node_host_unit_retire/.*)|tests/unit/handlers/test_handler_host_unit_retire_omn24239\.py|\.github/workflows/ci\.yml|\.pre-commit-config\.yaml)$
+        stages: [pre-commit]
       # OMN-18786: same blocking scan as the CI Summary context.
       - id: seed-provenance-check
         name: Seed Provenance Check

@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# OMN-24239: host units declared retired. node_host_unit_retire removes a unit only when its name and
+# host are listed here, and drops it from deploy/unit-drift-manifest.yaml once the host reads it gone.
+# hosts are the ssh names a retire request carries; the manifest host it drops comes from the host's own hostname.
+# Run it from a checkout with: onex run-node node_host_unit_retire (see the contract's example input).
+retired:
+  - name: onex-nightly-sweep.service
+    hosts: [h201]
+    ticket: OMN-24239
+    reason: The lab-nightly-sweep CronJob runs the nightly sweep; the host unit published through a Docker container that no longer exists and failed every night.
+  - name: onex-nightly-sweep.timer
+    hosts: [h201]
+    ticket: OMN-24239
+    reason: The lab-nightly-sweep CronJob runs the nightly sweep; the host unit published through a Docker container that no longer exists and failed every night.
