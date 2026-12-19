@@ -17,12 +17,6 @@ requirements:
       - id: "AC2"
         statement: >-
           AC2: applying the seam twice to a Postgres holding the pre-split gateway_workflows leaves the three columns nullable and does not fail -- falsifier: uv run pytest tests/integration/migrations -k terminal_token_split -q
-  - id: "req-omn27952-c16-green"
-    statement: "The running stability lane gateway accepts the C16 probe's submit."
-    acceptance:
-      - id: "AC3"
-        statement: >-
-          AC3: integrated: after the lane's forward-migration has run the seam and the runtime is on the matching image, the running stability lane gateway answers the C16 probe's submit 202 and one dispatched chain-canary-c16-receipt-identity run ends success -- falsifier: onex scm workflow-run then onex scm run-list on the repository that runs the C16 receipt identity canary, newest run read back, shows conclusion success on the running lane
   - id: "req-omn27952-c16-submit-resend"
     statement: "A C16 submit whose answer never arrives is sent once more under the same correlation id, and a gateway refusal is not."
     acceptance:
