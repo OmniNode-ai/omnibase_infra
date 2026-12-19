@@ -39,9 +39,9 @@ dod_evidence:
     description: >-
       The merge-build source on the PR branch names the cloud-migrate image the build pushes; the read goes to the live repository and fails when the symbol is absent.
     source: manual
-    binds_ac: []
+    binds_ac: [AC1]
     execution_scope: hosted_and_local
     checks:
       - check_type: command
-        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_lab_shadow_roll_effect/runtime_lab_shadow_roll.py?ref=jonah/omn-27589-merge-build-pushes-cloud-migrate" --jq .content | base64 -d | grep -qF 'CLOUD_MIGRATE_IMAGE_NAME = "omninode-cloud-migrate"'
-        cwd: "."
+        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_lab_shadow_roll_effect/runtime_lab_shadow_roll.py?ref=jonah/omn-27589-merge-build-pushes-cloud-migrate --jq .content | base64 -d | grep -qF 'CLOUD_MIGRATE_IMAGE_NAME = "omninode-cloud-migrate"'
+        cwd: ${OMNI_HOME}/omnibase_infra
