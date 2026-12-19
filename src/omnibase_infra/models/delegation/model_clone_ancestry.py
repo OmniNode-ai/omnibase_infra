@@ -21,16 +21,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-__all__ = ["ModelCloneAncestry", "ModelGitRun"]
+from omnibase_infra.models.delegation.model_git_run import ModelGitRun
 
-
-class ModelGitRun(BaseModel):
-    """How the probe runs git: a timeout and the environment it runs in."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    timeout: float
-    env: dict[str, str]
+__all__ = ["ModelCloneAncestry"]
 
 
 class ModelCloneAncestry(BaseModel):
