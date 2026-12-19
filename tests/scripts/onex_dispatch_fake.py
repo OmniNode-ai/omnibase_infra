@@ -3,7 +3,8 @@
 """Developer wrapper fake for the dispatch venv interpreter (OMN-25070).
 
 The developer wrapper ``scripts/onex`` runs omnibase-core's CLI module with
-the dispatch venv's interpreter (OMN-25070), so wrapper tests stand in for
+the dispatch venv's interpreter with the safe-path flag -P (OMN-25070,
+OMN-27877), so wrapper tests stand in for
 that interpreter with a strict fake that refuses any other invocation; a
 test that passes through it has therefore also proved the module form.
 """
@@ -19,7 +20,7 @@ def install_fake_core_cli(venv: Path, body: str) -> Path:
     """A fake dispatch interpreter at <venv>/bin/python that runs ``body``.
 
     It runs ``body`` with the CLI's own arguments as ``$@``. It exits 98
-    and records WRONG_ENTRY unless called as ``-m omnibase_core.cli.cli_commands``,
+    and records WRONG_ENTRY unless called as ``-P -m omnibase_core.cli.cli_commands``,
     and it marks omnibase-core's CLI as installed in the venv's site-packages,
     which is what the wrapper checks before it execs.
     """
@@ -28,11 +29,13 @@ def install_fake_core_cli(venv: Path, body: str) -> Path:
     python = bin_dir / "python"
     text = (
         "#!/usr/bin/env bash\n"
-        'if [[ "${1:-}" != "-m" || "${2:-}" != "' + CORE_CLI_MODULE + '" ]]; then\n'
+        'if [[ "${1:-}" != "-P" || "${2:-}" != "-m" || "${3:-}" != "'
+        + CORE_CLI_MODULE
+        + '" ]]; then\n'
         '  printf "WRONG_ENTRY %s\\n" "$*" >> "${WITNESS:-/dev/null}"\n'
         "  exit 98\n"
         "fi\n"
-        "shift 2\n" + body
+        "shift 3\n" + body
     )
     python.write_text(text, encoding="utf-8")
     python.chmod(0o755)

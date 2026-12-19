@@ -599,7 +599,7 @@ if [[ -n "${TARGET_HOST}" && "${TARGET_HOST}" != "${RUNNER_HOST}" ]]; then
     # OMN-19998: a host row (never a pool) may declare `compose_file` and
     # `compose_service_prefix`; an undeclared field keeps the derived name.
     COMPOSE_FILE="docker/$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_file) 2>/dev/null || echo "docker-compose.runners-${RUNNER_NAME_PREFIX}${EPHEMERAL_SUFFIX}.yml")"
-    COMPOSE_SERVICE_PREFIX="$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_service_prefix) 2>/dev/null || echo "${RUNNER_NAME_PREFIX}")"; [[ -z "${EPHEMERAL_INFIX}" ]] || RUNNER_BUILD_TAG="omninode-runner-${RUNNER_NAME_PREFIX}:v$(jq -r '"\(.image_version)-\(.identity_digest)"' docker/runners/runner-image.lock.json)"
+    COMPOSE_SERVICE_PREFIX="$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_service_prefix) 2>/dev/null || echo "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}")"; [[ -z "${EPHEMERAL_INFIX}" ]] || RUNNER_BUILD_TAG="omninode-runner-${RUNNER_NAME_PREFIX}:v$(jq -r '"\(.image_version)-\(.identity_digest)"' docker/runners/runner-image.lock.json)"
     # OMN-19998: an ephemeral pool builds and runs the persistent pool's own versioned image (the tag handler_runner_image_roll.py derives from the lock), never an omninode-runner:latest the host does not hold.
     [[ -f "${COMPOSE_FILE}" ]] || {
         echo "[deploy-runners] ERROR: host ${RUNNER_HOST} declares prefix ${RUNNER_NAME_PREFIX} but ${COMPOSE_FILE} does not exist" >&2

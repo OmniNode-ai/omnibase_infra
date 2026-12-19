@@ -6,6 +6,13 @@ delivers: [AC1]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn27587-route-default-instance:
+      - label: AC1
+        criterion_hash: 7ba8016f2b0316f1f565fc68e511e124650527798563c3dd1d76bd5b8475c25e
+        proposed_by: lane=dod-closeout-bind-2026-12-18T1116Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-18T1116Z-c2
 requirements:
   - id: "req-omn27587-omnimarket-route-default-instance"
     statement: "An omnimarket dev merge resolves to the default instance because the route's instance is declared unavailable, and the route row is kept."
@@ -26,7 +33,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/ci/test_dev_202_unavailable_omn27587.py -q --no-cov"
+        check_value: "uv run pytest tests/ci/test_dev_202_unavailable_omn27587.py -q --no-cov"
         cwd: "."
     binds_ac:
       - AC1

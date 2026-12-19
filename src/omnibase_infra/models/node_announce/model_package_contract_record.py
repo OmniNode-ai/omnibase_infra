@@ -35,6 +35,10 @@ class ModelPackageContractRecord(BaseModel):
     declared_topics: tuple[str, ...] = Field(
         default=(), description="Every topic the contract declares"
     )
+    passive_topics: tuple[str, ...] = Field(
+        default=(),
+        description="Declared topics the contract only records and does not own",
+    )
     runtime_profiles: tuple[str, ...] = Field(
         default=(), description="Runtime profiles the contract names"
     )
