@@ -46,6 +46,13 @@ def commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         seen.append(list(cmd))
         raise AssertionError(f"compose spawned for a lane with no deps: {cmd}")
 
+    def _verify(
+        expected: list[str], *args: Any, **kwargs: Any
+    ) -> tuple[bool, list[str]]:
+        # The real poll waits out its 120 s deadline on an empty compose state.
+        seen.append(["verify_containers_up", *expected])
+        return False, list(expected)
+
     def _states(lane: EnumRuntimeLane = EnumRuntimeLane.DEV) -> dict[str, Any]:
         return {}
 
@@ -53,6 +60,7 @@ def commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     monkeypatch.setattr(executor_mod, "_run", _run)
     monkeypatch.setattr(executor_mod, "_spawn_compose", _spawn)
     monkeypatch.setattr(executor_mod, "_compose_service_states", _states)
+    monkeypatch.setattr(executor_mod, "verify_containers_up", _verify)
     monkeypatch.setattr(executor_mod, "_compose_env", lambda *a, **k: {})
     return seen
 
