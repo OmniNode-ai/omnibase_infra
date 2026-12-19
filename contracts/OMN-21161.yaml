@@ -28,7 +28,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen python scripts/validation/check_migration_class.py"
+        check_value: "uv run --frozen python scripts/validation/check_migration_class.py && uv run --frozen pytest tests/ci/test_omn21161_usage_tier_key_vendor.py -k declared_the_contract_half -q --no-cov"
         cwd: "."
     binds_ac: ["AC1"]
   - id: "dod-omn21161-infra-vendored-ledger"
@@ -36,7 +36,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen python scripts/validation/validate_application_migration_manifest.py"
+        check_value: "uv run --frozen python scripts/validation/validate_application_migration_manifest.py && uv run --frozen pytest tests/ci/test_omn21161_usage_tier_key_vendor.py -k ledger_row_binds -q --no-cov"
         cwd: "."
     binds_ac: ["AC4"]
   - id: "dod-omn21161-infra-safety-gates"
