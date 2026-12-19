@@ -19,8 +19,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -30,7 +30,7 @@ from omnibase_infra.handlers.venv_atomic_install import dispatch_branch_install 
 
 pytestmark = pytest.mark.unit
 
-_NOW = datetime(2026, 12, 19, 12, 0, 0, tzinfo=UTC)
+_NOW = 1_797_681_600
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -78,9 +78,10 @@ class _Workspace:
         return _git(self.clone, "rev-parse", "HEAD")
 
     def declare(
-        self, hours: float = 2.0, at: datetime | None = None
+        self, hours: float = 2.0, at: int | None = None
     ) -> bi.BranchInstallDeclaration:
-        return bi.declare(self.root, "feature", hours, "OMN-27896", at or _NOW)
+        stamp = int(time.time()) if at is None else at
+        return bi.declare(self.root, "feature", hours, "OMN-27896", stamp, 30)
 
 
 @pytest.fixture
@@ -95,7 +96,7 @@ def _installed(monkeypatch: pytest.MonkeyPatch, commit: str) -> None:
 def test_a_live_declared_branch_install_proceeds_and_is_stamped(
     monkeypatch: pytest.MonkeyPatch, ws: _Workspace
 ) -> None:
-    declared = ws.declare(hours=2.0, at=datetime.now(UTC))
+    declared = ws.declare(hours=2.0)
     _installed(monkeypatch, ws.branch_tip)
 
     stamp = guard.check_omnimarket_drift(str(ws.root))
@@ -125,7 +126,7 @@ def test_no_declaration_still_refuses_an_unmerged_build(
 def test_an_expired_declaration_refuses(
     monkeypatch: pytest.MonkeyPatch, ws: _Workspace
 ) -> None:
-    ws.declare(hours=1.0, at=datetime.now(UTC) - timedelta(hours=3))
+    ws.declare(hours=1.0, at=int(time.time()) - 3 * 3600)
     _installed(monkeypatch, ws.branch_tip)
     with pytest.raises(guard.OmnimarketDriftError):
         guard.check_omnimarket_drift(str(ws.root))
@@ -134,7 +135,7 @@ def test_an_expired_declaration_refuses(
 def test_a_declaration_for_another_commit_does_not_cover_this_build(
     monkeypatch: pytest.MonkeyPatch, ws: _Workspace
 ) -> None:
-    ws.declare(hours=2.0, at=datetime.now(UTC))
+    ws.declare(hours=2.0)
     _git(ws.clone, "checkout", "-q", "feature")
     later = ws.commit("later")
     _git(ws.clone, "checkout", "-q", "dev")
@@ -156,9 +157,9 @@ def test_a_malformed_declaration_refuses(
 def test_a_declaration_the_clone_head_has_caught_up_with_is_not_live(
     ws: _Workspace,
 ) -> None:
-    ws.declare(hours=2.0, at=datetime.now(UTC))
+    ws.declare(hours=2.0)
     _git(ws.clone, "merge", "-q", "--ff-only", "feature")
-    declaration, why = bi.read_live(ws.root, datetime.now(UTC))
+    declaration, why = bi.read_live(ws.root, int(time.time()), 30)
     assert declaration is None
     assert why == "merged"
 
@@ -167,22 +168,22 @@ def test_declare_refuses_what_it_cannot_prove_and_writes_nothing(
     ws: _Workspace,
 ) -> None:
     with pytest.raises(bi.BranchInstallError):
-        bi.declare(ws.root, "no-such-branch", 2.0, "OMN-27896", _NOW)
+        bi.declare(ws.root, "no-such-branch", 2.0, "OMN-27896", _NOW, 30)
     with pytest.raises(bi.BranchInstallError):
-        bi.declare(ws.root, "feature", 0, "OMN-27896", _NOW)
+        bi.declare(ws.root, "feature", 0, "OMN-27896", _NOW, 30)
     with pytest.raises(bi.BranchInstallError):
-        bi.declare(ws.root, "feature", bi.MAX_HOURS + 1, "OMN-27896", _NOW)
+        bi.declare(ws.root, "feature", bi.MAX_HOURS + 1, "OMN-27896", _NOW, 30)
     with pytest.raises(bi.BranchInstallError):
-        bi.declare(ws.root, "feature", 2.0, "not a ticket", _NOW)
+        bi.declare(ws.root, "feature", 2.0, "not a ticket", _NOW, 30)
     assert not bi.declaration_path(ws.root).exists()
 
 
 def test_the_declaration_pins_the_sha_not_the_branch_name(ws: _Workspace) -> None:
-    declared = ws.declare(hours=2.0, at=datetime.now(UTC))
+    declared = ws.declare(hours=2.0)
     _git(ws.clone, "checkout", "-q", "feature")
     moved = ws.commit("later")
     _git(ws.clone, "update-ref", "refs/remotes/origin/feature", moved)
     _git(ws.clone, "checkout", "-q", "dev")
-    live, _ = bi.read_live(ws.root, datetime.now(UTC))
+    live, _ = bi.read_live(ws.root, int(time.time()), 30)
     assert live is not None
     assert live.commit == declared.commit == ws.branch_tip != moved

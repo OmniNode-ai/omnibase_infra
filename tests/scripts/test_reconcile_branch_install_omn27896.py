@@ -44,8 +44,14 @@ _DECLARATION = ".onex-dispatch-branch-install.json"
 
 _EXIT_OK = 0
 _EXIT_DRIFT = 1
-_FLAGS = ("--install-branch", "feature", "--install-hours", "2")
-_TICKET = ("--install-ticket", "OMN-27896")
+_TOOL = (
+    _REPO_ROOT
+    / "src"
+    / "omnibase_infra"
+    / "nodes"
+    / "node_venv_atomic_install"
+    / "runtime_venv_atomic_install.py"
+)
 
 
 def _git(*args: str, cwd: Path) -> str:
@@ -160,6 +166,31 @@ class _Workspace:
             encoding="utf-8",
         )
 
+    def declare(
+        self, branch: str = "feature", hours: str = "2", ticket: str = "OMN-27896"
+    ) -> subprocess.CompletedProcess[str]:
+        """Declare through the venv tool, the way a lane does."""
+        return subprocess.run(
+            [
+                "python3",
+                str(_TOOL),
+                "branch-install-declare",
+                "--workspace-root",
+                str(self.root),
+                "--branch",
+                branch,
+                "--hours",
+                hours,
+                "--ticket",
+                ticket,
+                "--git-timeout",
+                "30",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
     def run(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {
             **os.environ,
@@ -225,17 +256,19 @@ def test_a_live_declaration_with_the_venv_at_the_clone_head_is_drift(
     assert "declared branch install" in _out(result)
 
 
-def test_install_branch_installs_the_branch_sha_and_writes_the_declaration(
+def test_a_declared_branch_install_is_installed_by_the_repair_with_its_expiry(
     ws: _Workspace,
 ) -> None:
-    result = ws.run(*_FLAGS, *_TICKET)
+    declared = ws.declare()
+    assert declared.returncode == _EXIT_OK, _out(declared)
+    result = ws.run()
     assert ws.install_refs() == [ws.branch_tip], _out(result)
-    declared = ws.declaration()
-    assert declared is not None
-    assert declared["commit"] == ws.branch_tip
-    assert declared["branch"] == "feature"
-    assert declared["ticket"] == "OMN-27896"
-    until = declared["until_epoch"]
+    record = ws.declaration()
+    assert record is not None
+    assert record["commit"] == ws.branch_tip
+    assert record["branch"] == "feature"
+    assert record["ticket"] == "OMN-27896"
+    until = record["until_epoch"]
     assert isinstance(until, int)
     assert 7000 < until - int(time.time()) <= 7200
 
@@ -264,23 +297,22 @@ def test_a_live_declaration_is_kept_by_a_plain_repair_and_pins_its_sha(
     assert ws.declaration() is not None
 
 
-def test_a_branch_the_clone_has_no_ref_for_installs_and_declares_nothing(
-    ws: _Workspace,
-) -> None:
-    result = ws.run("--install-branch", "ghost", "--install-hours", "2", *_TICKET)
-    assert result.returncode != _EXIT_OK, _out(result)
+def test_a_branch_the_clone_has_no_ref_for_declares_nothing(ws: _Workspace) -> None:
+    declared = ws.declare(branch="ghost")
+    assert declared.returncode != _EXIT_OK, _out(declared)
+    assert ws.declaration() is None
+    ws.run()
     assert ws.install_refs() == []
+
+
+@pytest.mark.parametrize("hours", ["0", "49", "-1"])
+def test_the_expiry_is_bounded(ws: _Workspace, hours: str) -> None:
+    declared = ws.declare(hours=hours)
+    assert declared.returncode != _EXIT_OK, _out(declared)
     assert ws.declaration() is None
 
 
-@pytest.mark.parametrize("mode", ["--check", "--proven"])
-def test_the_flag_is_refused_with_check_and_proven(ws: _Workspace, mode: str) -> None:
-    result = ws.run(mode, *_FLAGS, *_TICKET)
-    assert result.returncode != _EXIT_OK, _out(result)
-    assert ws.declaration() is None
-
-
-def test_the_three_flags_go_together(ws: _Workspace) -> None:
-    result = ws.run("--install-branch", "feature")
-    assert result.returncode != _EXIT_OK, _out(result)
-    assert ws.declaration() is None
+def test_check_never_removes_an_expired_declaration(ws: _Workspace) -> None:
+    ws.write_declaration(ws.branch_tip, int(time.time()) - 5)
+    ws.run("--check")
+    assert ws.declaration() is not None
