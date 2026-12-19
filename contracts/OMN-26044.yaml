@@ -3,7 +3,7 @@ ticket_id: OMN-26044
 title: node_projection_delegation 0010 applies over dashboard views a later migration widened
 summary: >-
   The staging migration Job stopped at node_projection_delegation 0010 with "cannot drop columns from view" because the database held the four dashboard views in a later, wider shape while node_schema_migrations did not record 0010. 0009b reads only platform_catalog.schema_migrations, which the Job never writes, so it changed nothing. 0010 and 0009b are declared and 0010 is applied on dev, so neither is edited; the lexical predecessor 0009c reads both ledgers and, when 0010 is recorded in neither, drops the four views in one transaction so 0010 creates them in its own shape.
-delivers: [AC1, AC2, AC3, AC4, AC5, AC6]
+delivers: [AC1, AC2, AC3, AC4, AC5, AC6, AC7]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -32,6 +32,11 @@ requirements:
     acceptance:
       - id: AC6
         statement: 'AC6: a render-shape test refuses an omninode-runtime, runtime-effects or runtime-worker service of the stability lane file that declares no ONEX_TENANT_ID or a different entry -- falsifier: uv run --frozen pytest tests/unit/docker/test_stability_house_tenant_omn26044.py -q --no-cov fails on the base compose and passes on the fix'
+  - id: req-omn26044-held-predecessor
+    statement: The compose forward-migration runner does not apply 0036a on a lane that holds 0037 back, because 0036a clears views only for the retype 0037 performs; where 0037 is released the runner still applies 0036a first and its guard still refuses an unknown reader. Recorded on the stability lane as exit 3 at 0036a over nine dependent views, before the seams phase.
+    acceptance:
+      - id: AC7
+        statement: 'AC7: the shipped runner over a database holding delegation_events.tenant_id as text and the nine dependent views skips 0036a, applies the migration after 0037, drops no view and records neither id on a lane that fences 0037, and on the dev lane that releases 0037 still applies 0036a and exits non-zero naming the unknown readers -- falsifier: uv run --frozen pytest tests/scripts/test_gated_predecessor_skip_omn26044.py -q --no-cov fails on the merge base runner and passes on the fix'
 evidence_requirements: []
 emergency_bypass:
   enabled: false
@@ -101,3 +106,12 @@ dod_evidence:
         check_value: lane=stability; gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.${lane}-test.yml?ref=dev" --jq .content | base64 -d | grep -qF STABILITY_TEST_TENANT_ID
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: []
+  - id: dod-omn26044-held-predecessor
+    description: The shipped runner skips 0036a while 0037 is fenced and still runs it where 0037 is released, on a real Postgres holding the stability lane's shape.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_gated_predecessor_skip_omn26044.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC7

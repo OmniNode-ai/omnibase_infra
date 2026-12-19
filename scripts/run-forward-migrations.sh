@@ -515,9 +515,9 @@ is_skipped_by_manifest() {
 # test_fence_is_not_overridable_by_environment.
 FENCE_MANIFEST="${MIGRATIONS_DIR}/fenced-node-migrations.yaml"
 [ -f "${FENCE_MANIFEST}" ] || { echo "FATAL: operator fence manifest not found: ${FENCE_MANIFEST}" >&2; exit 1; }
-FENCED_NODE_MIGRATION_IDS="$(sed -n \
-  's/^[[:space:]]*-[[:space:]]*id:[[:space:]]*"\([^"]*\)".*/\1/p' \
-  "${FENCE_MANIFEST}")"
+# One reader for both id manifests (fence, grandfather): the same sed, once.
+manifest_node_ids() { sed -n 's/^[[:space:]]*-[[:space:]]*id:[[:space:]]*"\([^"]*\)".*/\1/p' "$1"; }
+FENCED_NODE_MIGRATION_IDS="$(manifest_node_ids "${FENCE_MANIFEST}")"
 if [ -z "${FENCED_NODE_MIGRATION_IDS}" ]; then
   # Not FATAL: an empty fence is a legitimate future state (every id
   # eventually released) as well as the symptom of a malformed manifest, and
@@ -531,8 +531,23 @@ if [ -z "${FENCED_NODE_MIGRATION_IDS}" ]; then
     "parsed to an empty list — no node migrations are currently fenced" >&2
 fi
 
+# OMN-26044: a migration that only clears the way for a fenced one is gated with it.
+# 0036a drops, or refuses over, the views that stop 0037 from retyping
+# delegation_events.tenant_id to uuid. 0037 is fenced and only the dev lane releases
+# it, so on a lane that holds 0037 back the column stays text and nothing retypes it;
+# 0036a then found nine views whose creating migrations are already recorded and
+# refused them by name (exit 3 at 2026-12-19T01:13Z, before the seams phase). The
+# refusal is right for a run that will retype the column and a false stop for one that
+# will not. The fence manifest cannot name 0036a (the k8s Job reads
+# the same manifest and must keep applying it), so both predicates below ask about its
+# successor: fenced while 0037 is fenced, released where 0037 is released, never
+# recorded while skipped, so a later release runs it first in file order.
+node_gate_id() {
+  case "$1" in node:node_projection_delegation:0036a_*) echo "node:node_projection_delegation:0037_delegation_events_uuid_mixed_representation_guard_before_set_role.sql" ;; *) echo "$1" ;; esac
+}
+
 is_fenced_node_migration() {
-  candidate="$1"
+  candidate="$(node_gate_id "$1")"
   printf '%s\n' "${FENCED_NODE_MIGRATION_IDS}" | grep -Fxq "${candidate}"
 }
 
@@ -556,9 +571,7 @@ if [ ! -f "${GRANDFATHER_MANIFEST}" ]; then
   echo "FATAL: FORCE-RLS grandfather manifest not found: ${GRANDFATHER_MANIFEST}" >&2
   exit 1
 fi
-GRANDFATHERED_FORCE_RLS_IDS="$(sed -n \
-  's/^[[:space:]]*-[[:space:]]*id:[[:space:]]*"\([^"]*\)".*/\1/p' \
-  "${GRANDFATHER_MANIFEST}")"
+GRANDFATHERED_FORCE_RLS_IDS="$(manifest_node_ids "${GRANDFATHER_MANIFEST}")"
 
 is_grandfathered_force_rls_migration() {
   candidate="$1"
@@ -843,7 +856,7 @@ node:node_projection_skill_lifecycle:0002_grant_tenant_projection_writer_skill_e
 esac
 
 is_lane_released_node_migration() {
-  candidate="$1"
+  candidate="$(node_gate_id "$1")"
   # An empty release set holds one empty line, which equals no id, so no guard is needed (OMN-24341).
   printf '%s\n' "${LANE_RELEASED_NODE_MIGRATION_IDS}" | grep -Fxq "${candidate}"
 }
