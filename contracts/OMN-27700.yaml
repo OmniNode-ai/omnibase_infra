@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: "OMN-27700"
+title: "Runner pools that mount the settings store reader carry the lab-store label"
+summary: >-
+  Every general CI runner pool whose container mounts the host settings store reader declares the lab-store label, so a workflow that reads a lane login from the store names that label in runs-on and never lands on a runner rolled before the mount existed.
+delivers: ["AC1"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn27700-lab-store-label"
+    statement: >-
+      A job that needs the settings store reader can select only runners that mount it.
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: a pool file that mounts the store reader declares lab-store on every RUNNER_LABELS line, and a pool file that does not mount it never does -- falsifier: uv run pytest tests/ci/test_runner_lab_store_label_omn27700.py -q fails when a pool file mounts the reader without the label or carries the label without the mount"
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn27700-label-follows-mount"
+    description: >-
+      The label and the mount agree in every general pool file. The test file is absent at the merge base, so the check fails there.
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/ci/test_runner_lab_store_label_omn27700.py tests/ci/test_hp053_pool_omn22111.py -q --no-cov -p no:randomly"
+        cwd: "."
+  - id: "dod-omn27700-live-runners-labelled"
+    description: >-
+      At least one online runner in the organization carries lab-store, read from the live runner list. The check fails while no runner has been labelled or rolled onto the declared labels.
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "command"
+        check_value: "bash -c 'gh api /orgs/OmniNode-ai/actions/runners --paginate --jq \".runners[] | select(.status==\\\"online\\\") | select([.labels[].name] | index(\\\"lab-store\\\")) | .name\" | grep -q .'"
+        cwd: "."
