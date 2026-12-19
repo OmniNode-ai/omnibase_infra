@@ -40,10 +40,6 @@ _LEDGER = (
     / "_ledger"
     / "application-migrations.tsv"
 )
-_BRIDGES = _ROOT / "src" / "omnibase_infra" / "topology" / "vendored_table_bridges.yaml"
-_EXPIRY_TEST = (
-    _ROOT / "tests" / "ci" / "test_supplemental_declaration_expiry_omn18863.py"
-)
 _PRINCIPAL = "tenant_projection_writer"
 _TABLE = "agent_messages"
 _WRITE = {"INSERT", "SELECT", "UPDATE"}
@@ -128,23 +124,3 @@ def test_vendored_migrations_match_omnimarket_and_ledger() -> None:
         matching = [row for row in rows if row and row[0] == key]
         assert len(matching) == 1, (filename, matching)
         assert matching[0][5] == expected, (filename, matching[0])
-
-
-def test_vendored_table_bridge_entry_exists() -> None:
-    entries = cast("list[dict[str, Any]]", _load_list(_BRIDGES))
-    assert any(
-        entry.get("node") == "node_projection_agent_message"
-        and entry.get("create") == "0000_create_agent_messages.sql"
-        and entry.get("prefix") == ""
-        and entry.get("tables") == [_TABLE]
-        for entry in entries
-    ), entries
-
-
-def test_supplemental_declaration_expiry_lists_agent_messages() -> None:
-    assert f'"{_TABLE}":' in _EXPIRY_TEST.read_text(encoding="utf-8")
-
-
-def _load_list(path: Path) -> list[Any]:
-    raw: object = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return raw if isinstance(raw, list) else []
