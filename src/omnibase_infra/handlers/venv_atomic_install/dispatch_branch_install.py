@@ -50,6 +50,7 @@ __all__ = [
     "MAX_HOURS",
     "BranchInstallDeclaration",
     "BranchInstallError",
+    "BranchInstallRequest",
     "declare",
     "declaration_path",
     "pin",
@@ -58,7 +59,7 @@ __all__ = [
 ]
 
 DECLARATION_NAME = ".onex-dispatch-branch-install.json"
-_SCHEMA = "onex.dispatch.branch_install.v1"
+_SCHEMA = "dispatch-branch-install-v1"
 _TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
@@ -88,6 +89,15 @@ class BranchInstallError(ValueError):
 
 
 @dataclass(frozen=True)
+class BranchInstallRequest:
+    """What a lane asks to have declared: a branch, for N hours, under a ticket."""
+
+    branch: str
+    hours: float
+    ticket: str
+
+
+@dataclass(frozen=True)
 class BranchInstallDeclaration:
     """One live declaration."""
 
@@ -111,7 +121,7 @@ class BranchInstallDeclaration:
         }
 
 
-def declaration_path(workspace: str | Path) -> Path:
+def declaration_path(workspace: Path) -> Path:
     """Where the declaration lives for a workspace."""
     return Path(workspace) / DECLARATION_NAME
 
@@ -133,7 +143,7 @@ def _git(
         return None
 
 
-def _clone(workspace: str | Path) -> Path:
+def _clone(workspace: Path) -> Path:
     return Path(workspace) / "omnimarket"
 
 
@@ -163,10 +173,8 @@ def _reachable_from_head(clone: Path, commit: str, timeout: float | None) -> boo
 
 
 def declare(
-    workspace: str | Path,
-    branch: str,
-    hours: float,
-    ticket: str,
+    workspace: Path,
+    request: BranchInstallRequest,
     now: int,
     timeout: float | None,
 ) -> BranchInstallDeclaration:
@@ -176,6 +184,7 @@ def declare(
     are malformed, the tracking ref is absent, or the commit object is not in
     the clone. Nothing is written on a refusal.
     """
+    branch, hours, ticket = request.branch, request.hours, request.ticket
     if not _BRANCH.match(branch) or ".." in branch:
         raise BranchInstallError(f"not a branch name: {branch!r}")
     if not _TICKET.match(ticket):
@@ -230,7 +239,7 @@ def declare(
     )
 
 
-def _load(workspace: str | Path) -> tuple[BranchInstallDeclaration | None, str]:
+def _load(workspace: Path) -> tuple[BranchInstallDeclaration | None, str]:
     """The parsed declaration, or ``None`` and the reason there is none."""
     path = declaration_path(workspace)
     try:
@@ -265,7 +274,7 @@ def _load(workspace: str | Path) -> tuple[BranchInstallDeclaration | None, str]:
 
 
 def read_live(
-    workspace: str | Path, now: int, timeout: float | None
+    workspace: Path, now: int, timeout: float | None
 ) -> tuple[BranchInstallDeclaration | None, str]:
     """The live declaration, or ``None`` and why there is none.
 
@@ -282,7 +291,7 @@ def read_live(
     return declaration, ""
 
 
-def retire(workspace: str | Path) -> bool:
+def retire(workspace: Path) -> bool:
     """Remove the declaration file. True when one was removed."""
     try:
         declaration_path(workspace).unlink()
@@ -291,7 +300,7 @@ def retire(workspace: str | Path) -> bool:
     return True
 
 
-def pin(workspace: str | Path, now: int, timeout: float | None) -> str:
+def pin(workspace: Path, now: int, timeout: float | None) -> str:
     """The commit the dispatch venv is pinned to: the live declaration's sha, else
     the clone HEAD. Empty when neither can be read."""
     declaration, _reason = read_live(workspace, now, timeout)

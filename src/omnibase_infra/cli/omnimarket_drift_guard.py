@@ -146,7 +146,10 @@ from omnibase_infra.cli.model_off_registry_check import ModelOffRegistryCheck
 from omnibase_infra.cli.model_omnimarket_lag_stamp import ModelOmnimarketLagStamp
 from omnibase_infra.cli.protocol_drift_guard_verdict import ProtocolDriftGuardVerdict
 from omnibase_infra.cli.workspace_reconcile import ReconcileFn
-from omnibase_infra.models.delegation.model_clone_ancestry import ModelCloneAncestry
+from omnibase_infra.models.delegation.model_clone_ancestry import (
+    ModelCloneAncestry,
+    ModelGitRun,
+)
 from omnibase_infra.models.delegation.model_floor_marker import ModelFloorMarker
 from omnibase_infra.models.delegation.model_omnimarket_branch_install_stamp import (
     ModelOmnimarketBranchInstallStamp,
@@ -789,7 +792,10 @@ def resolve_ancestor_lag(
     if declared is not None:
         return declared
     ancestry = ModelCloneAncestry.probe(
-        clone, installed, clone_head, _GIT_TIMEOUT_SECONDS, _clean_git_env()
+        clone,
+        installed,
+        clone_head,
+        ModelGitRun(timeout=_GIT_TIMEOUT_SECONDS, env=_clean_git_env()),
     )
     if ancestry is None:
         return None

@@ -17,12 +17,20 @@ network I/O.
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Mapping
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-__all__ = ["ModelCloneAncestry"]
+__all__ = ["ModelCloneAncestry", "ModelGitRun"]
+
+
+class ModelGitRun(BaseModel):
+    """How the probe runs git: a timeout and the environment it runs in."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    timeout: float
+    env: dict[str, str]
 
 
 class ModelCloneAncestry(BaseModel):
@@ -40,8 +48,7 @@ class ModelCloneAncestry(BaseModel):
         clone: Path,
         installed: str,
         clone_head: str,
-        timeout: float,
-        env: Mapping[str, str],
+        run: ModelGitRun,
     ) -> ModelCloneAncestry | None:
         """The ancestry when ``installed`` is a strict ancestor of ``clone_head``."""
         try:
@@ -57,8 +64,8 @@ class ModelCloneAncestry(BaseModel):
                 ],
                 capture_output=True,
                 text=True,
-                timeout=timeout,
-                env=dict(env),
+                timeout=run.timeout,
+                env=run.env,
                 check=False,
             )
         except (subprocess.TimeoutExpired, OSError):
@@ -77,8 +84,8 @@ class ModelCloneAncestry(BaseModel):
                 ],
                 capture_output=True,
                 text=True,
-                timeout=timeout,
-                env=dict(env),
+                timeout=run.timeout,
+                env=run.env,
                 check=True,
             )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):

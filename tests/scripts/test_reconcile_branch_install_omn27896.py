@@ -153,7 +153,7 @@ class _Workspace:
         (self.root / _DECLARATION).write_text(
             json.dumps(
                 {
-                    "schema": "onex.dispatch.branch_install.v1",
+                    "schema": "dispatch-branch-install-v1",
                     "repo": "omnimarket",
                     "branch": "feature",
                     "commit": commit,

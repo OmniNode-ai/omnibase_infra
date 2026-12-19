@@ -81,7 +81,9 @@ class _Workspace:
         self, hours: float = 2.0, at: int | None = None
     ) -> bi.BranchInstallDeclaration:
         stamp = int(time.time()) if at is None else at
-        return bi.declare(self.root, "feature", hours, "OMN-27896", stamp, 30)
+        return bi.declare(
+            self.root, bi.BranchInstallRequest("feature", hours, "OMN-27896"), stamp, 30
+        )
 
 
 @pytest.fixture
@@ -168,13 +170,27 @@ def test_declare_refuses_what_it_cannot_prove_and_writes_nothing(
     ws: _Workspace,
 ) -> None:
     with pytest.raises(bi.BranchInstallError):
-        bi.declare(ws.root, "no-such-branch", 2.0, "OMN-27896", _NOW, 30)
+        bi.declare(
+            ws.root,
+            bi.BranchInstallRequest("no-such-branch", 2.0, "OMN-27896"),
+            _NOW,
+            30,
+        )
     with pytest.raises(bi.BranchInstallError):
-        bi.declare(ws.root, "feature", 0, "OMN-27896", _NOW, 30)
+        bi.declare(
+            ws.root, bi.BranchInstallRequest("feature", 0, "OMN-27896"), _NOW, 30
+        )
     with pytest.raises(bi.BranchInstallError):
-        bi.declare(ws.root, "feature", bi.MAX_HOURS + 1, "OMN-27896", _NOW, 30)
+        bi.declare(
+            ws.root,
+            bi.BranchInstallRequest("feature", bi.MAX_HOURS + 1, "OMN-27896"),
+            _NOW,
+            30,
+        )
     with pytest.raises(bi.BranchInstallError):
-        bi.declare(ws.root, "feature", 2.0, "not a ticket", _NOW, 30)
+        bi.declare(
+            ws.root, bi.BranchInstallRequest("feature", 2.0, "not a ticket"), _NOW, 30
+        )
     assert not bi.declaration_path(ws.root).exists()
 
 

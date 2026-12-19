@@ -70,9 +70,7 @@ def _branch_install(args: argparse.Namespace) -> int:
         try:
             declared = module.declare(
                 args.workspace_root,
-                args.branch,
-                args.hours,
-                args.ticket,
+                module.BranchInstallRequest(args.branch, args.hours, args.ticket),
                 now,
                 args.git_timeout,
             )
