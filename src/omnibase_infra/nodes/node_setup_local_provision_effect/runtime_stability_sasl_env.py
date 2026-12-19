@@ -15,26 +15,31 @@ Run by ``scripts/runtime_build/refresh_stability_lane.sh`` in the same captured 
 as the LLM endpoint env render: ``runtime_stability_sasl_env.py <compose-file>
 <operator-env-file> <plan|execute>``. It prints ``export NAME=value`` lines for the refresh
 to source and names only on stderr. In ``plan`` mode it reads and writes nothing: a dry run
-creates no credential. The store is addressed, from the operator env file, by
-``STABILITY_TEST_SASL_STORE_HOST``, ``_PROJECT_ID``, ``_ENVIRONMENT`` and ``_PATH``, with the
-store's write identity in ``INFISICAL_CLIENT_ID`` and ``INFISICAL_CLIENT_SECRET``. Every one
-is required; none has a default.
+creates no credential. The store is addressed by ``STABILITY_TEST_SASL_STORE_HOST``,
+``_PROJECT_ID``, ``_ENVIRONMENT`` and ``_PATH``. The overlay home's ``runtime_lane_env`` overlay
+declares them for the stability lane, in the clone ``DEPLOY_AGENT_OVERLAY_HOME_CLONE`` names (read at
+its ``origin/main``), the source the deploy agent's stability job reads (OMN-24562). The operator
+env file carries only the store's write identity, ``INFISICAL_CLIENT_ID`` and
+``INFISICAL_CLIENT_SECRET``, and no store address (OMN-26044). Every one is required; none has a default.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import secrets
 import shlex
 import sys
 from collections.abc import Mapping, Sequence
+from importlib import resources
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple, TextIO
 
 from omnibase_infra.handlers.util_runtime_lane_store import (
     build_store,
+    overlay_home_lane_env_declaration,
     parse_dotenv,
     parse_store_location,
     stability_store_location,
@@ -57,6 +62,11 @@ __all__ = [
 ]
 
 PASSWORD_VAR_PREFIX = "STABILITY_TEST_KAFKA_SASL_PASSWORD_"
+_PROVISION_CONTRACT = (
+    resources.files("omnibase_infra.nodes")
+    / "node_setup_local_provision_effect"
+    / "contract.yaml"
+)
 _REFERENCE = re.compile(r"\$\{(" + PASSWORD_VAR_PREFIX + r"[A-Z0-9_]+):\?")
 _PASSWORD_BYTES = 36
 
@@ -170,6 +180,12 @@ def main(argv: Sequence[str]) -> int:
         return 0
     try:
         operator_env = parse_dotenv(operator_env_file.read_text(encoding="utf-8"))
+        operator_env.update(
+            stability_store_location(
+                os.environ,
+                declared=overlay_home_lane_env_declaration(_PROVISION_CONTRACT),
+            )
+        )
         result, values = asyncio.run(resolve(names, build_store(operator_env)))
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
         _say(sys.stderr, f"STABILITY_SASL_RENDER_FAILED {type(exc).__name__}: {exc}")

@@ -13,12 +13,18 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import os
 import shlex
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
+from omnibase_infra.handlers.util_runtime_lane_store import (
+    STORE_LANE_ID,
+    overlay_home_lane_env_declaration,
+)
 from omnibase_infra.nodes.node_setup_local_provision_effect import (
     runtime_stability_sasl_env as renderer,
 )
@@ -180,3 +186,100 @@ def test_main_refuses_an_unreadable_operator_env_and_prints_no_export(
 def test_plan_mode_touches_no_store(capsys: pytest.CaptureFixture[str]) -> None:
     assert renderer.main([str(OVERLAY), "/nonexistent/operator.env", "plan"]) == 0
     assert capsys.readouterr().out == ""
+
+
+_ADDRESS = {
+    "STABILITY_TEST_SASL_STORE_HOST": "http://store.invalid:8880",
+    "STABILITY_TEST_SASL_STORE_PROJECT_ID": "00000000-0000-4000-8000-000000000000",
+    "STABILITY_TEST_SASL_STORE_ENVIRONMENT": "dev",
+    "STABILITY_TEST_SASL_STORE_PATH": "/shared/env",
+}
+
+
+def _git(clone: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(clone), *args],
+        env=scrub_git_location_env(),
+        capture_output=True,
+        check=True,
+    )
+
+
+def _overlay_home(tmp_path: Path) -> Path:
+    """An overlay home whose origin/main declares the stability lane's store address."""
+    declared = overlay_home_lane_env_declaration(renderer._PROVISION_CONTRACT)
+    clone = tmp_path / "overlay-home"
+    overlay = clone / str(declared["overlay_path"])
+    overlay.parent.mkdir(parents=True)
+    overlay.write_text(
+        f"schema_version: runtime_lane_env.v1\nlanes:\n  {STORE_LANE_ID}:\n    env:\n"
+        + "".join(f"      {name}: {value}\n" for name, value in _ADDRESS.items()),
+        encoding="utf-8",
+    )
+    _git(clone, "init", "--quiet")
+    _git(clone, "add", str(overlay.relative_to(clone)))
+    _git(
+        clone,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--quiet",
+        "-m",
+        "declare stability store location",
+    )
+    _git(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return clone
+
+
+def test_main_takes_the_store_address_from_the_declared_overlay_not_the_host_env(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """OMN-26044: a host whose operator env holds only the store identity renders the passwords.
+
+    The four address names are declared in the overlay home's runtime_lane_env overlay, the
+    source the deploy agent already reads; the refresh render read them from the operator env
+    and refused ``operator env lacks: STABILITY_TEST_SASL_STORE_HOST`` on a host that held none.
+    """
+    identity = {
+        "INFISICAL_CLIENT_ID": "synthetic-client",
+        "INFISICAL_CLIENT_SECRET": "synthetic-secret-value",
+    }
+    operator_env = tmp_path / "operator.env"
+    operator_env.write_text(
+        "".join(f"{k}={v}\n" for k, v in identity.items()), encoding="utf-8"
+    )
+    monkeypatch.setenv("DEPLOY_AGENT_OVERLAY_HOME_CLONE", str(_overlay_home(tmp_path)))
+    store = FakeStore()
+    opened: list[dict[str, str]] = []
+
+    def build(env: dict[str, str]) -> FakeStore:
+        opened.append(dict(env))
+        return store
+
+    monkeypatch.setattr(renderer, "build_store", build)
+    assert renderer.main([str(OVERLAY), str(operator_env), "execute"]) == 0
+    assert opened == [{**identity, **_ADDRESS}]
+    assert len(store.writes) == len(
+        renderer.declared_password_vars(OVERLAY.read_text())
+    )
+    assert "synthetic-secret-value" not in capsys.readouterr().err
+
+
+def test_main_without_an_overlay_home_names_the_missing_address(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    operator_env = tmp_path / "operator.env"
+    operator_env.write_text(
+        "INFISICAL_CLIENT_ID=a\nINFISICAL_CLIENT_SECRET=b\n", encoding="utf-8"
+    )
+    monkeypatch.delenv("DEPLOY_AGENT_OVERLAY_HOME_CLONE", raising=False)
+    assert renderer.main([str(OVERLAY), str(operator_env), "execute"]) == 1
+    captured = capsys.readouterr()
+    assert "STABILITY_TEST_SASL_STORE_HOST" in captured.err
+    assert "export " not in captured.out

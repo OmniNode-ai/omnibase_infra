@@ -19,6 +19,12 @@ requirements:
       - id: "AC2"
         statement: >-
           AC2: after the stability deploy, both consumers stay up for 15 minutes with no KafkaConnectionError -- falsifier: docker inspect on omni-201 shows a restart count that rose during the 15 minutes, or the log shows KafkaConnectionError
+  - id: "req-omn26789-store-address-from-overlay"
+    statement: "The refresh's password render addresses the store from the overlay home's runtime_lane_env overlay, so a host whose operator env holds only the store identity renders the passwords."
+    acceptance:
+      - id: "AC3"
+        statement: >-
+          AC3: the render's main reads STABILITY_TEST_SASL_STORE_HOST, _PROJECT_ID, _ENVIRONMENT and _PATH from the overlay home's runtime_lane_env overlay at origin/main and never from the operator env, -- falsifier: uv run --frozen pytest tests/unit/nodes/test_stability_sasl_env_render_omn26789.py -q -n 0 --no-cov fails at the base (the store is built from the operator env alone, which refuses "operator env lacks: STABILITY_TEST_SASL_STORE_HOST") and passes at the fix
 evidence_requirements:
   - kind: "tests"
     description: "The stability client-set test and the compose render test."
@@ -44,6 +50,14 @@ dod_evidence:
     description: "The refresh renders every stability SASL password from the store (generating and storing an absent one, never printing a value) before the deploy; the renderer test fails without the renderer and passes with it."
     source: "manual"
     binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/nodes/test_stability_sasl_env_render_omn26789.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+  - id: "dod-omn26789-ac3-store-address-from-overlay"
+    description: "The render test builds the store from an operator env that holds only the identity and an overlay home whose origin/main declares the address; it fails at the base and passes at the head."
+    source: "manual"
+    binds_ac: ["AC3"]
     checks:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/unit/nodes/test_stability_sasl_env_render_omn26789.py -q -n 0 --no-cov -p no:cacheprovider"
