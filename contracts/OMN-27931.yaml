@@ -1,0 +1,62 @@
+schema_version: 1.0.0
+ticket_id: OMN-27931
+title: DLQ credential redaction keeps delegation token-count fields so delegation terminals can be replayed
+summary: >-
+  The dead-letter field-name redaction read cumulative_input_tokens, cumulative_output_tokens and tokens_to_compliance as credentials because each contains the bare fragment token and none was exempt, so every delegation-completed and delegation-failed dead letter listed them in redacted_fields and the replay engine refused it as an incomplete body. The three names, and the four sibling count names seen on the delegate-skill-failed topic, are now whole-name exemptions. Real credential names are untouched and a test places sentinel credentials beside the counts to prove they are still redacted.
+delivers: [AC1, AC2, AC3, AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27931-token-counts-not-credentials
+    statement: A payload carrying delegation token-count fields is not redacted for them, and every real credential field name beside them still is.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a regression test built from the recorded delegation-completed payload fails on the current code with the three count paths in the redacted list and passes on the fix with them kept and no redacted_fields -- falsifier: uv run pytest tests/unit/utils/test_dlq_token_count_redaction.py -q"
+      - id: AC2
+        statement: "AC2: the same test proves a sentinel credential in access_token, refresh_token, api_key and client_secret fields placed beside the count fields is still redacted and listed in redacted_fields -- falsifier: uv run pytest tests/unit/utils/test_dlq_token_count_redaction.py -q"
+      - id: AC3
+        statement: "AC3: the existing redaction suite stays green with no assertion weakened -- falsifier: uv run pytest tests/unit/event_bus/test_omn18385_dlq_credential_redaction.py tests/unit/nodes/node_dlq_replay_effect/test_omn18385_redacted_body_not_replayed.py -q"
+      - id: AC4
+        statement: "AC4: integrated: after merge and the dev lane roll, the running dev runtime's redaction no longer lists the three count paths for a delegation-completed payload -- falsifier: on a lab host with the dev lane roll in place, run the redaction against a sample delegation-completed payload and read back that redacted_fields is empty, with an access_token beside it still listed"
+evidence_requirements:
+  - kind: tests
+    description: The recorded-sample regression test, the real-credential positive controls and the existing redaction suites.
+    command: uv run --frozen pytest tests/unit/utils/test_dlq_token_count_redaction.py tests/unit/event_bus/test_omn18385_dlq_credential_redaction.py tests/unit/nodes/node_dlq_replay_effect/test_omn18385_redacted_body_not_replayed.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27931-count-fields-kept
+    description: The recorded delegation-completed payload keeps its three count fields and lists no redacted path; the count names are not credential names.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/utils/test_dlq_token_count_redaction.py -q -n 0 --no-cov -k "keeps_its_count_fields or unchanged or count_field_names"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27931-real-credentials-still-redacted
+    description: access_token, refresh_token, api_key and client_secret beside the count fields are still redacted and listed, and the real credential names still match.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/utils/test_dlq_token_count_redaction.py -q -n 0 --no-cov -k "still_redacted or still_credentials"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27931-existing-suite-green
+    description: The OMN-18385 redaction and replay suites pass unchanged.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_omn18385_dlq_credential_redaction.py tests/unit/nodes/node_dlq_replay_effect/test_omn18385_redacted_body_not_replayed.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27931-ac4-integrated
+    description: Check the hosted runner can run, the redaction applied to the recorded payload lists nothing. The live read-back on the rolled dev lane is posted as a pull request comment after the roll; it is not claimed by this check.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: uv run --frozen pytest tests/unit/utils/test_dlq_token_count_redaction.py -q -n 0 --no-cov -k "keeps_its_count_fields"
+        cwd: ${OMNI_HOME}/omnibase_infra
