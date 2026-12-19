@@ -19,6 +19,9 @@ requirements:
       - id: AC2
         statement: >-
           AC2: a stability refresh asked for a dev tag, a bare sha or a dev omnimarket ref is refused before it changes anything -- falsifier: uv run pytest tests/unit/scripts/ -k stability_release_only -q in omnibase_infra
+      - id: AC5
+        statement: >-
+          AC5: a stability refresh whose sibling clones are staged at release tags that equal their lock versions passes the sibling-pin preflight without ALLOW_SIBLING_PIN_DRIFT, and a clone whose version differs from the lock is still refused -- falsifier: uv run pytest tests/unit/scripts/test_check_sibling_lock_pins.py -k release_tag_clone_matches_lock_version -q in omnibase_infra
 evidence_requirements:
   - kind: tests
     description: >-
@@ -56,3 +59,13 @@ dod_evidence:
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_stability_release_only_omn21611.py -q -n 0 -p no:cacheprovider -k "plans_the_pinned_release_set or ref_overrides_the_pinned_infra_tag"
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC1]
+  - id: dod-omn21611-ac5-release-tag-clone-matches-lock
+    description: >-
+      A git-derived sibling clone staged at a release tag whose version equals the version its commit-less lock pins passes the sibling-pin preflight, and a clone whose version differs is still refused. At the merge base the matching clone reads DRIFT, so the test fails.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_check_sibling_lock_pins.py -k release_tag_clone -q -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC5]
+delivers: [AC5]
