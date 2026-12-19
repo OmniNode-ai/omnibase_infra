@@ -81,6 +81,9 @@ logger = logging.getLogger(__name__)
 #: be imported here): infra-migrate from the merged tree, onex-api FROM the runtime image
 #: just built.
 MIGRATE_DOCKERFILE = "docker/Dockerfile.migrate"
+#: OMN-27930. The registry repository (under the merge-build prefix) and the local image name of
+#: the cloud-migrate bundle, built from the overlay tree under the merge tag.
+CLOUD_MIGRATE_IMAGE_NAME = "omninode-cloud-migrate"
 MIGRATE_CONTEXT = "."
 API_DOCKERFILE = "docker/onex-api/Dockerfile"
 API_CONTEXT = "docker/onex-api"
@@ -647,12 +650,30 @@ class LabShadowRollRuntime:
                             error=built.reason,
                         )
                         return
+                    # OMN-27930. The lab roll resolves cloud-migrate to the roll's own
+                    # tag, and a merge build that never pushed it left the roll to take
+                    # the newest older bundle (the missing column of 2026-12-19). It is
+                    # built from the overlay tree just archived, the same recipe the
+                    # repair build uses, and pushed with the rest or not at all.
+                    api_step = "cloud-migrate-build"
+                    cloud_migrate = f"{CLOUD_MIGRATE_IMAGE_NAME}:{request.tag}"
+                    applier.build_and_import(
+                        tree=tree,
+                        dockerfile=MIGRATE_DOCKERFILE,
+                        context=MIGRATE_CONTEXT,
+                        target=cloud_migrate,
+                        timeout=int(self._settings["migrate_build_timeout_seconds"]),
+                    )
                     api_step = "attest"
                     self._attest_one(
                         handler,
                         request.model_copy(
                             update={
-                                "images": {**request.images, "onex-api": built.image}
+                                "images": {
+                                    **request.images,
+                                    "onex-api": built.image,
+                                    CLOUD_MIGRATE_IMAGE_NAME: cloud_migrate,
+                                }
                             }
                         ),
                         job=job,
