@@ -42,7 +42,8 @@ class Pool:
     host: str
     prefix: str
     count: int
-    cache_base: str  # `<base>/<N>/<name>` or `<base>/<N>/cache/<name>`
+    cache_base: str  # `<base>/<N>/<name>`, or one shared `<base>/<name>` (OMN-27865)
+    cache_names: tuple[str, ...] = CACHE_NAMES
 
 
 OMNIBASE_POOL = Pool(
@@ -50,7 +51,8 @@ OMNIBASE_POOL = Pool(
     "h051",
     "hp051-omnibase-ci-runner",
     16,
-    "/mnt/h051-nvme/runners/hp051-omnibase-ci-runner/{n}/cache/{name}",
+    "/mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/{name}",
+    (*CACHE_NAMES, "uv"),
 )
 SCRATCH_POOL = Pool(
     "docker-compose.runners-hp051-ci-runner.yml",
@@ -134,7 +136,7 @@ def _expected_caches(pool: Pool) -> dict[str, tuple[int, str]]:
     return {
         pool.cache_base.format(n=n, name=name): (1001, "755")
         for n in range(1, pool.count + 1)
-        for name in CACHE_NAMES
+        for name in pool.cache_names
     }
 
 
@@ -176,7 +178,7 @@ async def test_runner_cache_dirs_leave_the_workspace_and_foreign_binds_alone() -
 @pytest.mark.asyncio
 async def test_runner_cache_dirs_a_root_owned_readback_refuses_the_install() -> None:
     """A cache directory that reads back root-owned after the install is a named refusal, not a silent pass."""
-    victim = "/mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/cache/npm"
+    victim = "/mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm"
     handler = FakeHostHandler(OMNIBASE_POOL, root_owned=frozenset({victim}))
     result = await handler.handle(_request(OMNIBASE_POOL))
 
