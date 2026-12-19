@@ -26,7 +26,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/scripts/test_node_migration_fence_parity.py -k 'manifest_pins or well_formed or real_vendored' -q"
+        check_value: "uv run --frozen pytest tests/scripts/test_delegation_events_force_fence_omn27718.py -n 0 -q"
         cwd: "."
     binds_ac: ["AC2"]
   - id: "dod-omn27718-ac2-force-applies"
