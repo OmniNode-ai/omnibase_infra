@@ -80,7 +80,10 @@ class _Registry:
         """The capture's recipe: one docker build of the migrate bundle."""
         target = str(kw["target"])
         self.calls.append(["docker", "build", "-f", dockerfile, "-t", target])
-        if self.fail_build == "migrate":
+        if self.fail_build == "migrate" or (
+            self.fail_build == "cloud-migrate"
+            and target.startswith("omninode-cloud-migrate:")
+        ):
             raise subprocess.CalledProcessError(1, "docker build")
 
     def archive_overlay(self, destination: Path) -> str:
@@ -143,8 +146,13 @@ def test_golden_chain_pushes_the_integration_lane_build(tmp_path: Path) -> None:
     tags = [c for c in registry.calls if c[:2] == ["docker", "tag"]]
     assert tags[0][2] == _INTEGRATION_IMAGE
     pushes = [c[2] for c in registry.calls if c[:2] == ["docker", "push"]]
-    assert len(pushes) == 3
-    for name in ("omninode-runtime", "infra-migrate", "onex-api"):
+    assert len(pushes) == 4
+    for name in (
+        "omninode-runtime",
+        "infra-migrate",
+        "onex-api",
+        "omninode-cloud-migrate",
+    ):
         assert any(f"/{_PREFIX}/{name}:" in p and p.endswith(_SHA[:8]) for p in pushes)
     files = list((tmp_path / "lab-attestations").glob("*.json"))
     assert len(files) == 1
@@ -153,6 +161,7 @@ def test_golden_chain_pushes_the_integration_lane_build(tmp_path: Path) -> None:
         "omninode-runtime": _DIGEST,
         "infra-migrate": _DIGEST,
         "onex-api": _DIGEST,
+        "omninode-cloud-migrate": _DIGEST,
     }
     assert record["revision_vector"]["omnibase_infra"] == _SHA
 
@@ -174,13 +183,13 @@ def test_golden_chain_builds_the_api_from_the_runtime_just_built(
     builds = [c for c in registry.calls if c[:2] == ["docker", "build"]]
     migrate = [c for c in builds if "docker/Dockerfile.migrate" in c]
     api = [c for c in builds if "docker/onex-api/Dockerfile" in c]
-    assert len(migrate) == 1
+    assert len(migrate) == 2
     assert len(api) == 1
     runtime_local = next(c[3] for c in registry.calls if c[:2] == ["docker", "tag"])
     assert f"RUNTIME_IMAGE={runtime_local}" in api[0]
 
 
-@pytest.mark.parametrize("failing", ["migrate", "api"])
+@pytest.mark.parametrize("failing", ["migrate", "cloud-migrate", "api"])
 def test_error_chain_a_failed_companion_build_pushes_nothing(
     tmp_path: Path, failing: str
 ) -> None:

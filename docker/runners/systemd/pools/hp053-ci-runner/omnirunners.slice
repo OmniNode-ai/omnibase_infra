@@ -8,11 +8,12 @@ Before=slices.target
 # the 45G high mark had been reached at 43.8 GB in use). MemorySwapMax is 0 and each runner's memswap
 # equals its memory, so nothing in the pool reaches the rotational root volume through swap.
 # Read 2026-11-04 on h053: 125 GiB, 49 to 55 GiB available with the lab-work units running, so the earlier 46G ceiling left
-# 3 to 15 GiB to the lanes; the 92G ceiling is read against the 312 GB available on 2026-12-16, which leaves the lanes the rest.
+# 3 to 15 GiB to the lanes. OMN-27830 adds the eight-runner release-ephemeral pool (hp053-omnibase-ci-runner, 6 GiB each), 136 GiB of
+# limits in all; the host has about 380 GiB, so the slice is raised to a 200G ceiling (operator 2026-12-18), leaving the lanes the rest.
 [Slice]
 MemoryAccounting=yes
-MemoryHigh=90G
-MemoryMax=92G
+MemoryHigh=180G
+MemoryMax=200G
 MemorySwapMax=0
 CPUAccounting=yes
 CPUWeight=25

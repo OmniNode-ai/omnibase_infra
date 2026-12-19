@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The client half of the work-ledger read node's wire contract."""
 
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
@@ -46,6 +47,25 @@ class ModelWorkLedgerQueryClientConfig(BaseModel):
             if kind in self.point_queries
             else self.command_topic
         )
+
+    def payload_for(
+        self, request: dict[str, JsonValue], correlation_id: str, timeout_s: float
+    ) -> dict[str, JsonValue]:
+        """The request as published: its correlation id and the two expiry stamps.
+
+        The node drops a request older than ``max_age_seconds`` from its
+        ``requested_at`` and sends no answer (omnimarket OMN-26433). Without the
+        stamps a request whose caller had stopped waiting was still worked, and on
+        the one partition every live read waited behind the dead ones (OMN-27896:
+        about 100 queued at 27 a minute, one rows read answered after 233 s). The
+        bound is the caller's own timeout; a caller's own stamps are kept.
+        """
+        return {
+            "requested_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "max_age_seconds": timeout_s,
+            **request,
+            "correlation_id": correlation_id,
+        }
 
     def answer_problem(
         self, kind: JsonValue, answer: dict[str, JsonValue]

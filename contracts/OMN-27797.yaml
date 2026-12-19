@@ -1,0 +1,42 @@
+schema_version: 1.0.0
+ticket_id: OMN-27797
+title: The dev broker readiness probe judges the slow dod_verify consumer group against its own declared bound
+summary: >-
+  The dev broker flapped unhealthy on group_not_synced (06:58Z and 07:35:57Z on 2026-12-18) because the DoD verification node commits after a whole command, which takes minutes on a loaded host, so its committed offset sat still past the base 300 s window while the broker served every read. A named slow group prefix now has its own declared bound (1800 s) in the readiness declaration. It is a longer bound, not an exemption. The probe's key parsing is one loop over the declared keys, so the baselined script does not grow.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27797-slow-group-bound
+    statement: A group named by the declared slow prefix is judged against the declared slow window, every other group keeps the base window, and a group frozen past the slow window is still NOT READY.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a unit test fails today because the probe reads a dod_verify group unchanged for 546 s while behind as group_not_synced, and passes once the declared slow window judges it -- falsifier: uv run pytest tests/unit/docker/test_omn27797_slow_group_window.py -k ready_while_one_command_runs"
+      - id: AC2
+        statement: "AC2: a dod_verify group unchanged past the slow window is still NOT READY, and the probe fails closed when a slow key is missing or malformed -- falsifier: uv run pytest tests/unit/docker/test_omn27797_slow_group_window.py -k 'not_ready_past or fails_closed or rejects'"
+evidence_requirements:
+  - kind: tests
+    description: The slow-group bound, its positive controls and the fail-closed declaration checks, beside the existing probe suites.
+    command: uv run --frozen pytest tests/unit/docker/test_omn27797_slow_group_window.py tests/unit/docker/test_omn19998_deploy_agent_deferral_window.py tests/unit/docker/test_omn18789_broker_readiness_probe.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27797-slow-group-ready-inside-bound
+    description: A dod_verify group unchanged for 546 s while behind is READY, and every other group keeps the base window beside it.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_omn27797_slow_group_window.py -q -n 0 --no-cov -k "ready_while_one_command_runs or keeps_the_base_window or without_the_override"
+        cwd: .
+  - id: dod-omn27797-slow-group-not-ready-past-bound
+    description: A dod_verify group frozen past the declared slow window is NOT READY, and a missing or malformed slow key fails closed.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_omn27797_slow_group_window.py -q -n 0 --no-cov -k "not_ready_past or fails_closed or rejects or outlasts"
+        cwd: .
