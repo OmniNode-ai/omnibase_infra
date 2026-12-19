@@ -20,17 +20,17 @@ from __future__ import annotations
 import http.client
 import json
 from collections.abc import Callable, Mapping
-from typing import Any, Final
+from typing import Final
 from urllib.parse import urlsplit
 
 from omnibase_infra.handlers.c16_credential_store import ProbeInputError
 
 HEADER_NAME: Final[str] = "x-api-key"
 
-HttpAnswer = tuple[int | None, Any, str | None]
+HttpAnswer = tuple[int | None, object, str | None]
 
 
-def _maybe_json(raw: str) -> Any:
+def _maybe_json(raw: str) -> object:
     try:
         return json.loads(raw)
     except ValueError:
@@ -43,7 +43,7 @@ def http_request(
     *,
     api_key: str,
     timeout: float,
-    body: Mapping[str, Any] | None = None,
+    body: Mapping[str, object] | None = None,
 ) -> HttpAnswer:
     parsed = urlsplit(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:

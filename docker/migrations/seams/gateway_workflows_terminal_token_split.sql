@@ -62,10 +62,14 @@ SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = :'cloud_data
           ('terminal_cost_usd', 'numeric')
         ) AS declared(name, data_type)
       LOOP
-        SELECT data_type, is_nullable INTO found_type, found_nullable
-          FROM information_schema.columns
-         WHERE table_schema = 'public' AND table_name = 'gateway_workflows'
-           AND column_name = col.name;
+        found_type := (
+          SELECT c.data_type FROM information_schema.columns AS c
+           WHERE c.table_schema = 'public' AND c.table_name = 'gateway_workflows'
+             AND c.column_name = col.name);
+        found_nullable := (
+          SELECT c.is_nullable FROM information_schema.columns AS c
+           WHERE c.table_schema = 'public' AND c.table_name = 'gateway_workflows'
+             AND c.column_name = col.name);
         IF found_type IS NULL THEN
           RAISE EXCEPTION 'gateway_workflows.% is missing after the token split seam ran', col.name;
         END IF;
