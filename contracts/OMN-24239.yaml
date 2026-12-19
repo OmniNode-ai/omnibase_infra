@@ -3,7 +3,7 @@ ticket_id: OMN-24239
 title: Host processes read their settings from the settings store at start, so no lab or runtime host env file holds them
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
-delivers: [AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13]
+delivers: [AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -39,11 +39,16 @@ requirements:
     acceptance:
       - id: AC12
         statement: "AC12: the onex-nightly-sweep unit retries a failed run on failure after a bounded delay, at most a bounded number of times within its start limit interval, never forever -- falsifier: uv run --frozen pytest tests/unit/scripts/test_onex_nightly_sweep_unit_omn20798.py -k 'a_failed_run_is_retried or retry_never_runs_forever' fails when Restart, RestartSec or StartLimitBurst is removed or unbounded"
+  - id: req-omn24239-pin-advance-sql-ownership
+    statement: The omnimarket contract pin carries the ownership declarations of the tables the changed application SQL targets, so the scheduled dev run of Application Database Domain Enforcement does not fail on them.
+    acceptance:
+      - id: AC13
+        statement: "AC13: the omnimarket contract pin, the sibling pin, the inline sibling refs, the OMN-17292 contract title and the pin fixture carry one and the same sha -- falsifier: uv run --frozen pytest tests/ci/test_omnimarket_contract_pin_advance_omn17292.py -n 0 --no-cov -q fails when the fixture names a sha the pin file does not carry"
   - id: req-omn24239-host-unit-retire
     statement: A host unit that a CronJob or node replaced is retired by a declared verb, so the host drift item for it ends by the unit's removal and not by a retry.
     acceptance:
-      - id: AC13
-        statement: "AC13: node_host_unit_retire stops, disables and removes the declared service and timer of one unit stem on one host, reads them back gone, then drops them from deploy/unit-drift-manifest.yaml, and refuses a unit that deploy/retired-host-units.yaml does not declare retired for that host, a name the manifest still declares live, and a dry run writes nothing -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_host_unit_retire_omn24239.py fails when a live unit is removed, a dry run writes, the timer is stopped after the service, or a unit read back present is dropped from the manifest"
+      - id: AC14
+        statement: "AC14: node_host_unit_retire stops, disables and removes the declared service and timer of one unit stem on one host, reads them back gone, then drops them from deploy/unit-drift-manifest.yaml, and refuses a unit that deploy/retired-host-units.yaml does not declare retired for that host, a name the manifest still declares live, and a dry run writes nothing -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_host_unit_retire_omn24239.py fails when a live unit is removed, a dry run writes, the timer is stopped after the service, or a unit read back present is dropped from the manifest"
 evidence_requirements:
   - kind: tests
     description: The host store reader and the deploy agent store settings.
@@ -143,10 +148,18 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/scripts/test_onex_nightly_sweep_unit_omn20798.py -n 0 --no-cov -q -k "a_failed_run_is_retried or retry_never_runs_forever"
         cwd: .
+  - id: dod-omn24239-pin-advance-sql-ownership
+    description: 'Drift cause omnibase_infra dev CI Summary (nightly schedule run 50449885568, Application Database Domain Enforcement): the nightly changed-SQL gate judged migration 0000y of node_projection_delegation_inference_response against the omnimarket ownership manifest at the committed pin cf08ddcc0d10, which declares neither public.projection_delegation_inference_response_text nor the agent message cursor sequence; the omnimarket manifest at 67896ba85dfc declares both. The pin file, the sibling pin, the ten inline sibling refs, the OMN-17292 contract title and the pin fixture now carry 67896ba85dfc, and the pin-advance tests hold them equal. The Lab Probe Windows check reads omnimarket at that pin, whose delegation regression nightly now chains a 5 minute job before its 70 minute one, so the D11 window in config/lab_probe_windows.yaml is 75 minutes.'
+    source: manual
+    binds_ac: [AC13]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_omnimarket_contract_pin_advance_omn17292.py -n 0 --no-cov -q
+        cwd: .
   - id: dod-omn24239-host-unit-retire
     description: 'Drift cause host-drift:h201:unit:onex-nightly-sweep: the lab-nightly-sweep CronJob runs the nightly sweep, so the h201 user unit that published through a Docker container that no longer exists is retired by node_host_unit_retire, which refuses a unit not declared retired, writes nothing in a dry run, reads the units gone and only then drops them from the unit drift manifest; the declaration and the timer installer carry no live nightly-sweep unit.'
     source: manual
-    binds_ac: [AC13]
+    binds_ac: [AC14]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_host_unit_retire_omn24239.py -n 0 --no-cov -q
