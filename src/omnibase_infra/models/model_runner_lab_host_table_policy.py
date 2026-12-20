@@ -174,21 +174,6 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             for key in (self.env_key, self.reader_env_key, self.bootstrap_env_key)
         ):
             prefix += self.compose_env_prefix()
-        else:
-            # OMN-19998: a pool that mounts the store reader and identity copy without the table
-            # still needs both paths exported and the shared settings it names read from the store, or compose refuses them as unset (RUNNER-TMP-DISCOVERY).
-            if self.reader_env_key in compose_text:
-                named = tuple(n for n in self.store_setting_names if n in compose_text)
-                if named:
-                    prefix += self.store_read_fragment(named)
-            prefix += "".join(
-                f"export {key}={self.home_path(path)}; "
-                for key, path in (
-                    (self.reader_env_key, self.store_reader_home_relative),
-                    (self.bootstrap_env_key, self.bootstrap_copy_home_relative),
-                )
-                if key in compose_text
-            )
         return prefix
 
     def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
