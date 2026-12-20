@@ -29,7 +29,6 @@ See Also:
 from __future__ import annotations
 
 import logging
-import time
 from pathlib import Path
 from typing import cast
 
@@ -38,7 +37,9 @@ from pydantic import ValidationError
 
 from omnibase_core.models.contracts.model_handler_contract import ModelHandlerContract
 from omnibase_core.models.errors.model_onex_error import ModelOnexError
+from omnibase_infra.contracts.contract_yaml import read_contract_yaml
 from omnibase_infra.enums import EnumHandlerErrorType, EnumHandlerSourceType
+from omnibase_infra.models.dispatch.model_system_clock import SYSTEM_CLOCK
 from omnibase_infra.models.errors import ModelHandlerValidationError
 from omnibase_infra.models.handlers import (
     LiteralHandlerKind,
@@ -46,6 +47,7 @@ from omnibase_infra.models.handlers import (
     ModelHandlerDescriptor,
     ModelHandlerIdentifier,
 )
+from omnibase_infra.protocols.protocol_clock import ProtocolClock
 from omnibase_infra.runtime.protocol_contract_source import ProtocolContractSource
 
 # Forward Reference Resolution:
@@ -87,8 +89,6 @@ def _sanitize_path_for_logging(path: Path) -> str:
 
     Returns:
         Sanitized path string showing only parent/filename.
-        For example: "/home/user/code/handlers/handler_contract.yaml"
-        becomes "handlers/handler_contract.yaml".
     """
     # Return parent directory name + filename for context
     # This provides enough info for debugging without full path exposure
@@ -325,6 +325,7 @@ class HandlerContractSource(ProtocolContractSource):
         self,
         contract_paths: list[Path],
         graceful_mode: bool = False,
+        clock: ProtocolClock = SYSTEM_CLOCK,
     ) -> None:
         """Initialize the handler contract source.
 
@@ -333,6 +334,7 @@ class HandlerContractSource(ProtocolContractSource):
                 Must not be empty.
             graceful_mode: If True, collect errors and continue discovery.
                 If False (default), raise on first error.
+            clock: Source of the discovery duration reading.
 
         Raises:
             ModelOnexError: If contract_paths is empty.
@@ -345,6 +347,7 @@ class HandlerContractSource(ProtocolContractSource):
 
         self._contract_paths = contract_paths
         self._graceful_mode = graceful_mode
+        self._clock = clock
 
     @property
     def source_type(self) -> str:
@@ -375,13 +378,8 @@ class HandlerContractSource(ProtocolContractSource):
         Raises:
             ModelOnexError: In strict mode, if a path doesn't exist or
                 a contract fails to parse/validate.
-
-        Performance:
-            Discovery is synchronous and scales linearly with the number
-            of files. Telemetry is logged including duration_seconds and
-            contracts_per_second for monitoring.
         """
-        start_time = time.perf_counter()
+        start_time = self._clock.monotonic()
         descriptors: list[ModelHandlerDescriptor] = []
         validation_errors: list[ModelHandlerValidationError] = []
         # Track discovered files to avoid duplicates when paths overlap
@@ -592,7 +590,7 @@ class HandlerContractSource(ProtocolContractSource):
                     validation_errors.append(error)
 
         # Calculate duration and log results
-        duration_seconds = time.perf_counter() - start_time
+        duration_seconds = self._clock.monotonic() - start_time
         self._log_discovery_results(
             len(descriptors), len(validation_errors), duration_seconds
         )
@@ -649,8 +647,7 @@ class HandlerContractSource(ProtocolContractSource):
                 error_code="HANDLER_SOURCE_005",
             )
 
-        with contract_path.open("r", encoding="utf-8") as f:
-            raw_data = yaml.safe_load(f)
+        raw_data = read_contract_yaml(contract_path)
 
         # Normalize YAML data to match core's ModelHandlerContract schema.
         # handler_contract.yaml files in infra use an extended format with fields

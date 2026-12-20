@@ -129,16 +129,16 @@ from __future__ import annotations
 import importlib
 import logging
 import re
-import time
-from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import yaml
 from pydantic import ValidationError
 
+from omnibase_infra.contracts.contract_yaml import read_contract_yaml
 from omnibase_infra.enums import EnumHandlerLoaderError, EnumInfraTransportType
 from omnibase_infra.errors import InfraConnectionError, ProtocolConfigurationError
+from omnibase_infra.models.dispatch.model_system_clock import SYSTEM_CLOCK
 from omnibase_infra.models.errors import ModelInfraErrorContext
 from omnibase_infra.models.runtime import (
     ModelFailedPluginLoad,
@@ -147,6 +147,7 @@ from omnibase_infra.models.runtime import (
     ModelPluginLoadContext,
     ModelPluginLoadSummary,
 )
+from omnibase_infra.protocols.protocol_clock import ProtocolClock
 from omnibase_infra.runtime.protocol_handler_plugin_loader import (
     ProtocolHandlerPluginLoader,
 )
@@ -187,9 +188,6 @@ def _sanitize_exception_message(exception: BaseException) -> str:
         >>> _sanitize_exception_message(e)
         "[Errno 13] Permission denied: '<path>'"
 
-        >>> e = yaml.YAMLError("expected ... in '/home/user/config.yaml', line 10")
-        >>> _sanitize_exception_message(e)
-        "expected ... in '<path>', line 10"
     """
     message = str(exception)
 
@@ -271,7 +269,11 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
         Created as part of OMN-1132 handler plugin loader implementation.
     """
 
-    def __init__(self, allowed_namespaces: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        allowed_namespaces: list[str] | None = None,
+        clock: ProtocolClock = SYSTEM_CLOCK,
+    ) -> None:
         """Initialize the handler plugin loader.
 
         Args:
@@ -292,6 +294,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
 
                 If an empty list is provided, NO namespaces are allowed, effectively
                 blocking all handler imports.
+            clock: Source of the load timings and time stamps.
 
         Example:
             >>> # Restrict to trusted packages
@@ -310,6 +313,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
             called, preventing any module-level side effects from untrusted packages.
         """
         self._allowed_namespaces: list[str] | None = allowed_namespaces
+        self._clock = clock
 
         # Security best practice: warn if no namespace restriction is configured
         if allowed_namespaces is None:
@@ -426,7 +430,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
         correlation_id_str = str(correlation_id)
 
         # Start timing for performance observability
-        start_time = time.perf_counter()
+        start_time = self._clock.monotonic()
 
         logger.debug(
             "Loading handler from contract: %s",
@@ -510,8 +514,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
 
         # Parse YAML contract
         try:
-            with contract_path.open("r", encoding="utf-8") as f:
-                raw_data = yaml.safe_load(f)
+            raw_data = read_contract_yaml(contract_path)
         except yaml.YAMLError as e:
             context = ModelInfraErrorContext(
                 transport_type=EnumInfraTransportType.RUNTIME,
@@ -641,7 +644,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
             ) from e
 
         # Calculate load duration for performance observability
-        load_duration_ms = (time.perf_counter() - start_time) * 1000
+        load_duration_ms = (self._clock.monotonic() - start_time) * 1000
 
         logger.info(
             "Successfully loaded handler from contract: %s -> %s (%.2fms)",
@@ -680,7 +683,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
             handler_class=handler_class_path,
             contract_path=resolved_contract_path,
             capability_tags=capability_tags,
-            loaded_at=datetime.now(UTC),
+            loaded_at=self._clock.now(),
             handler_version=contract.handler_version,
         )
 
@@ -732,7 +735,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
         correlation_id = correlation_id or uuid4()
 
         # Start timing for observability
-        start_time = time.perf_counter()
+        start_time = self._clock.monotonic()
 
         logger.debug(
             "Loading handlers from directory: %s",
@@ -860,7 +863,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
                 continue
 
         # Calculate duration and log summary
-        duration_seconds = time.perf_counter() - start_time
+        duration_seconds = self._clock.monotonic() - start_time
 
         self._log_load_summary(
             ModelPluginLoadContext(
@@ -945,7 +948,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
         correlation_id = correlation_id or uuid4()
 
         # Start timing for observability
-        start_time = time.perf_counter()
+        start_time = self._clock.monotonic()
 
         logger.debug(
             "Discovering handlers with patterns: %s",
@@ -1167,7 +1170,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
                 continue
 
         # Calculate duration and log summary
-        duration_seconds = time.perf_counter() - start_time
+        duration_seconds = self._clock.monotonic() - start_time
 
         # Format patterns as comma-separated string for source
         patterns_str = ", ".join(patterns)
@@ -1235,7 +1238,7 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
             failed_plugins=context.failed_plugins,
             duration_seconds=context.duration_seconds,
             correlation_id=context.correlation_id,
-            completed_at=datetime.now(UTC),
+            completed_at=self._clock.now(),
         )
 
         # Build log message with handler details
@@ -1662,14 +1665,9 @@ class HandlerPluginLoader(ProtocolHandlerPluginLoader):  # ai-slop-ok: pre-exist
             ProtocolConfigurationError: If raise_on_error is True and:
                 - INVALID_YAML_SYNTAX: File contains invalid YAML syntax
                 - FILE_READ_ERROR: Failed to read file (I/O error)
-
-        Note:
-            The error message includes the YAML parser error details which
-            typically contain line and column information for the syntax error.
         """
         try:
-            with path.open("r", encoding="utf-8") as f:
-                yaml.safe_load(f)
+            read_contract_yaml(path)
         except yaml.YAMLError as e:
             # Sanitize exception message to prevent path disclosure
             sanitized_msg = _sanitize_exception_message(e)

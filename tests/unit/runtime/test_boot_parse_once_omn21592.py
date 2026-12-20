@@ -11,6 +11,7 @@ contract name; nothing on the read path is mocked.
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -21,8 +22,14 @@ import yaml
 
 from omnibase_infra.contracts.contract_read_cache import ContractReadCache
 from omnibase_infra.contracts.contract_yaml import read_contract_yaml
+from omnibase_infra.errors import ProtocolConfigurationError
 from omnibase_infra.runtime.event_bus_subcontract_wiring import (
     load_event_bus_subcontract,
+)
+from omnibase_infra.runtime.handler_contract_source import HandlerContractSource
+from omnibase_infra.runtime.handler_plugin_loader import HandlerPluginLoader
+from omnibase_infra.runtime.runtime_contract_config_loader import (
+    _contract_declares_subcontract,
 )
 from omnibase_infra.runtime.runtime_host_process import (
     _discover_package_node_contracts,
@@ -48,8 +55,11 @@ def parses_by_name() -> Iterator[Counter[str]]:
 
     def counted(self: yaml.constructor.BaseConstructor) -> object:
         data = real(self)
-        if isinstance(data, dict) and "name" in data:
-            counts[str(data["name"])] += 1
+        if isinstance(data, dict):
+            for key in ("name", "handler_id", "handler_name"):
+                if key in data:
+                    counts[str(data[key])] += 1
+                    break
         return data
 
     with patch.object(yaml.constructor.BaseConstructor, "get_single_data", counted):
@@ -111,3 +121,111 @@ def test_same_named_directories_are_not_reported_as_one_contract_read_twice(
     counts = ContractReadCache.parse_counts()
 
     assert counts == {str(first): 1, str(second): 1}
+
+
+def _write_handler_contracts(root: Path, *, loader_format: bool) -> list[Path]:
+    paths: list[Path] = []
+    for index in range(_CONTRACT_COUNT):
+        name = f"handler_boot_fixture_{index:02d}"
+        directory = root / name
+        directory.mkdir(parents=True)
+        path = directory / "handler_contract.yaml"
+        if loader_format:
+            body = (
+                f'handler_name: "{name}"\n'
+                'handler_class: "omnibase_infra.runtime.handler_plugin_loader.HandlerPluginLoader"\n'
+                'handler_type: "compute"\n'
+            )
+        else:
+            body = (
+                f'handler_id: "boot.{name}"\n'
+                f'name: "{name}"\n'
+                "contract_version: {major: 1, minor: 0, patch: 0}\n"
+                'descriptor: {node_archetype: "compute"}\n'
+                'input_model: "test.models.Input"\n'
+                'output_model: "test.models.Output"\n'
+            )
+        path.write_text(body, encoding="utf-8")
+        paths.append(path)
+    return paths
+
+
+def test_handler_contract_source_parses_each_contract_once(
+    tmp_path: Path, parses_by_name: Counter[str]
+) -> None:
+    paths = _write_handler_contracts(tmp_path, loader_format=False)
+
+    source = HandlerContractSource(contract_paths=[tmp_path])
+    asyncio.run(source.discover_handlers())
+    for path in paths:
+        read_contract_yaml(path)  # a later boot reader of the same file
+
+    assert len(parses_by_name) == _CONTRACT_COUNT
+    assert {n: c for n, c in parses_by_name.items() if c > 1} == {}
+    counts = ContractReadCache.parse_counts()
+    assert len(counts) == len(paths)
+    assert max(counts.values()) == 1
+
+
+def test_handler_plugin_loader_parses_each_contract_once(
+    tmp_path: Path, parses_by_name: Counter[str]
+) -> None:
+    paths = _write_handler_contracts(tmp_path, loader_format=True)
+
+    loader = HandlerPluginLoader()
+    loader.discover_and_load(["**/handler_contract.yaml"], base_path=tmp_path)
+    for path in paths:
+        read_contract_yaml(path)  # a later boot reader of the same file
+
+    assert len(parses_by_name) == _CONTRACT_COUNT
+    assert {n: c for n, c in parses_by_name.items() if c > 1} == {}
+    counts = ContractReadCache.parse_counts()
+    assert len(counts) == len(paths)
+    assert max(counts.values()) == 1
+
+
+def test_subcontract_probe_shares_the_cached_parse(
+    tmp_path: Path, parses_by_name: Counter[str]
+) -> None:
+    """``_contract_declares_subcontract`` (runtime_contract_config_loader) reads via the cache."""
+    path = _write_contracts(tmp_path)[0]
+
+    assert _contract_declares_subcontract(path, "event_bus") is True
+    read_contract_yaml(path)
+
+    assert parses_by_name == {"node_boot_fixture_00": 1}
+
+
+def test_dlq_replay_topics_read_shares_the_cached_parse(
+    parses_by_name: Counter[str],
+) -> None:
+    """``_dlq_replay_subscribe_topics`` (service_kernel) reads its node contract via the cache."""
+    import omnibase_infra.nodes.node_dlq_replay_effect as dlq_pkg
+    from omnibase_infra.runtime.service_kernel import _dlq_replay_subscribe_topics
+
+    assert _dlq_replay_subscribe_topics()
+    read_contract_yaml(Path(str(dlq_pkg.__file__)).parent / "contract.yaml")
+
+    assert parses_by_name["node_dlq_replay_effect"] == 1
+
+
+def test_gateway_attach_config_read_shares_the_cached_parse(
+    tmp_path: Path, parses_by_name: Counter[str]
+) -> None:
+    """The gateway_attach block read in service_kernel goes through the cache."""
+    import omnibase_infra.nodes.node_gateway_attach_effect as gateway_pkg
+    from omnibase_infra.runtime.service_kernel import (
+        _build_runtime_handler_dependencies,
+    )
+
+    resolver_config = tmp_path / "secret_resolver.yaml"
+    resolver_config.write_text("mappings: []\n", encoding="utf-8")
+
+    with pytest.raises(ProtocolConfigurationError):  # unmapped refs, after the read
+        _build_runtime_handler_dependencies(
+            None, gateway_secret_resolver_config_path=resolver_config
+        )
+    contract = Path(str(gateway_pkg.__file__)).parent / "contract.yaml"
+    read_contract_yaml(contract)
+
+    assert parses_by_name["node_gateway_attach_effect"] == 1

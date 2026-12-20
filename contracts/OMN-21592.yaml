@@ -128,7 +128,7 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/runtime/test_ready_boot_fields_omn21592.py tests/integration/runtime/test_ready_boot_fields_omn21592.py -q --no-cov -n 0 -p no:randomly
         cwd: .
   - id: dod-omn21592-ac14-boot-parse-once
-    description: "Over twenty fixture contracts the package-node scan, the event_bus subcontract loader and a cache read parse each file once (real YAML constructor runs counted per contract), and same-named directories are not reported as one contract read twice; the test file does not exist at the merge base, so the control fails there."
+    description: "Over twenty fixture contracts the package-node scan, the event_bus subcontract loader, the handler contract source, the handler plugin loader, the subcontract probe and the two service_kernel node-contract reads share one parse with a cache read (real YAML constructor runs counted per contract), and same-named directories are not reported as one contract read twice; the test file does not exist at the merge base, so the control fails there."
     source: manual
     binds_ac: [AC14]
     checks:

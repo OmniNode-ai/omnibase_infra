@@ -23,6 +23,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -837,14 +838,18 @@ class TestRaceConditions:
         loader = HandlerPluginLoader()
 
         # Mock the file open to simulate deletion mid-load
-        def delayed_open(self: Path, *args: object, **kwargs: object) -> object:
+        real_open = open
+
+        def delayed_open(file: Any, *args: Any, **kwargs: Any) -> Any:
             # Delete the file after validation but before reading
-            if self == contract_file and contract_file.exists():
-                contract_file.unlink()
-            raise OSError("File was deleted")
+            if Path(str(file)) == contract_file:
+                if contract_file.exists():
+                    contract_file.unlink()
+                raise OSError("File was deleted")
+            return real_open(file, *args, **kwargs)
 
         # Only patch after exists/is_file checks pass
-        with patch.object(Path, "open", delayed_open):
+        with patch("builtins.open", delayed_open):
             with pytest.raises(ProtocolConfigurationError) as exc_info:
                 loader.load_from_contract(contract_file)
 
