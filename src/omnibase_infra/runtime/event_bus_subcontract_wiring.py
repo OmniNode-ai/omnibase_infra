@@ -107,6 +107,7 @@ from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
 from omnibase_core.protocols.event_bus.protocol_event_message import (
     ProtocolEventMessage,
 )
+from omnibase_infra.contracts.contract_yaml import read_contract_yaml
 from omnibase_infra.enums import (
     EnumConsumerGroupPurpose,
     EnumDispatchStatus,
@@ -1394,8 +1395,7 @@ def load_event_bus_subcontract(
         return None
 
     try:
-        with contract_path.open() as f:
-            contract_data = yaml.safe_load(f)
+        contract_data = read_contract_yaml(contract_path)
 
         if contract_data is None:
             _logger.warning(

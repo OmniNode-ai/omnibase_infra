@@ -72,6 +72,7 @@ from omnibase_core.models.dispatch.model_dispatch_bus_terminal_result import (
 )
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_core.types import JsonType
+from omnibase_infra.contracts.contract_yaml import read_contract_yaml
 from omnibase_infra.enums import (
     EnumConsumerGroupPurpose,
     EnumHandlerSourceMode,
@@ -707,11 +708,10 @@ def _discover_package_node_contracts(package_root: Path) -> list[dict[str, objec
     contracts: list[dict[str, object]] = []
     for contract_path in sorted(nodes_dir.glob("*/contract.yaml")):
         try:
-            raw = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
+            raw = read_contract_yaml(contract_path)
             if not isinstance(raw, dict) or "name" not in raw:
                 continue
-            raw["_contract_path"] = str(contract_path)
-            contracts.append(raw)
+            contracts.append({**raw, "_contract_path": str(contract_path)})
         except Exception:  # noqa: BLE001
             logger.warning(
                 "Failed to parse node contract: %s",
@@ -5947,7 +5947,7 @@ class RuntimeHostProcess:
 
             contract_path = Path(contract_path_str)
             try:
-                raw_contract = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
+                raw_contract = read_contract_yaml(contract_path)
             except Exception:  # noqa: BLE001 - loader below reports malformed contracts
                 raw_contract = None
             raw_event_bus = (
