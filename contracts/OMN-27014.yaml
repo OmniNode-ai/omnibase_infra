@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-27014"
 title: "omnibase_infra pull requests pass the dod-verify check: its shared red is fixed at the cause"
 summary: "The five red repo-evidence / dod-verify checks (omnibase_infra 6617, 6625, 6627, 6596, 6036) read from their job logs name five different refusals, not one: 6617 changes only a contract and no test-side file (no test-side change: the bound tests cannot be shown to fail at the merge base), 6625 binds zero checks for OMN-27109, 6627 binds a test that also passes at the merge base, 6596 carries every item of OMN-17427 unchanged, and 6036 has bound tests that pass at the merge base and scoped local_done_gate items. This change holds the 6617 half only: it adds the committed-contract test the contract-only re-accept lacked and binds it, failing at the merge base. The other four heads are owned by their own branches; AC1 is not delivered here."
-delivers: ["AC2"]
+delivers: ["AC2", "AC3"]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -12,6 +12,11 @@ requirements:
     acceptance:
       - id: "AC2"
         statement: "AC2: a test built from the recorded failing run fails before the fix and passes after it -- falsifier: uv run pytest on the test file the fix adds, red at the merge base and green at the head"
+  - id: "req-omn27014-runner-tag-from-lock"
+    statement: "The dod-omn21478-deploy-runner-image-tag check reads its expected runner image tag from the identity lock, so a lock regeneration cannot stale it."
+    acceptance:
+      - id: "AC3"
+        statement: "AC3: the dod-omn21478-deploy-runner-image-tag check of contracts/OMN-21478.yaml reads its expected runner image tag from docker/runners/runner-image.lock.json and not from a literal, so a lock regeneration cannot stale it -- falsifier: `grep -c 'v16-121ce060c4d77a83e61e26c7f7d7fee0' contracts/OMN-21478.yaml` prints 1 at the merge base and 0 at the head, and the check's own command run from the repository root exits 0 at the head"
 evidence_requirements:
   - kind: "tests"
     description: "The committed OMN-21430 contract declares only AC1 and AC2 and retires AC3; at the merge base it declares AC3 and retires nothing."
@@ -29,3 +34,11 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/ci/test_contract_omn21430_deleted_acs_retired.py -q --no-cov -n 0 -p no:randomly"
         cwd: "."
     binds_ac: ["AC2"]
+  - id: "dod-omn27014-runner-tag-from-lock"
+    description: "Hosted probe. The recorded dod-verify refusal on a pull request titled OMN-21478 (the check greps a stale literal tag while the lock renders the current one) is answered by tests/ci/test_contract_omn21478_runner_tag_from_lock.py: green at the head, red at the merge base where the check holds the literal tag."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_contract_omn21478_runner_tag_from_lock.py -q --no-cov -n 0 -p no:randomly"
+        cwd: "."
+    binds_ac: ["AC3"]
