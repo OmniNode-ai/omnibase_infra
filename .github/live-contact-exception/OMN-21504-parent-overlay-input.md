@@ -1,0 +1,1 @@
+Live-contact exception: the change adds one workflow input (OMN-21504). The tests run the refusal script copied verbatim into a fixture over fixture ticket lists; the input is first read on this pull request own run.
