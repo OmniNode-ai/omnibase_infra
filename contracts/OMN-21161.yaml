@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-21161
+title: the usage by-model table splits a model's day by route once the four-column key is in force
+summary: >-
+  Infra half only: vendors usage migration 0005 of node_projection_usage_by_model_day byte for byte from the omnimarket source, which makes the four-column unique index the primary key of usage_by_model_day (the contract step of OMN-21015). The writer and the served exposure are omnimarket's half and carry its own contract. This check proves deployment identity, not page acceptance.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn21161-infra-vendor
+    statement: >-
+      Migration 0005 is deployed byte-identical to the omnimarket source it was copied from, with one checksum-bound ledger row and the contract class the migration class checker reads from its statements.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the usage by-model table keeps one row per tenant, day, model and route once the four-column key is the primary key -- falsifier: the vendored 0005 differs from its omnimarket source, lacks its ledger row, or is declared with a class other than contract'
+evidence_requirements:
+  - kind: tests
+    description: Infra deployment half only; the vendored 0005 bytes, ledger checksum and contract class match the pinned omnimarket source.
+    command: uv run pytest tests/unit/migrations/test_omn21161_usage_tier_primary_key_vendor.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn21161-infra-vendor-0005
+    description: "Infra half of AC1 only. Pins 0005's bytes, primary-key statement, ledger checksum and contract class; does not prove the writer's route split or the page, which omnimarket's contract binds."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/migrations/test_omn21161_usage_tier_primary_key_vendor.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
