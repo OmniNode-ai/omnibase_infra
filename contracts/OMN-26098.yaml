@@ -70,6 +70,14 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "env -u OMNI_HOME uv run --frozen pytest tests/unit/handlers/test_handler_deploy_runners_lab_host_table_omn26098.py tests/ci/test_runner_lab_host_table_installer_omn26098.py -q -n 0 --no-cov"
         cwd: "."
+  - id: "dod-omn26098-ac4-store-reader-pool-exports"
+    description: "AC4 (hosted part): a pool compose that names only the store reader and bootstrap key, gets the store exports ahead of docker compose, so ${RUNNER_LAB_HOST_TABLE} resolves before any runner is created."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "env -u OMNI_HOME uv run --frozen pytest tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py -q -n 0 --no-cov -k omn27700_a_pool_mounting_only_the_store_reader"
+        cwd: "."
   - id: "dod-omn26098-integration-proof"
     description: "Live readback after the install: h051 and h053 name a readable table, an h051 runner container reads the mount, and the ledger holds both STATUS rows. Needs the live hosts, so only the local Done gate runs it."
     source: "manual"
