@@ -9672,19 +9672,20 @@ def _assert_single_owner_command_topics(
     rule is that a strict invariant "lands AFTER all downstream consumers are
     compliant... if a strict gate must ship first, it ships behind an env flag
     (default OFF) and is flipped in a separate PR once compliance is merged"
-    (CLAUDE.md, Testing and CI). Compliance is NOT met today. Measured
-    2026-08-01 by running THIS gate's own detection over
-    ``discover_contracts()`` (109 contracts, omnibase_infra only —
-    ``omnimarket`` is not installed in that venv, so its contracts are not
-    discoverable and are NOT counted here), 3 command topics have more than
-    one in-process owner:
+    (CLAUDE.md, Testing and CI). Compliance is NOT met today. The dev runtime
+    boot log of 2026-12-20, read after the passive skip, still names 7 command
+    topics with two owners:
 
-    - ``onex.cmd.omnibase-infra.build-loop-append.v1``
-      -> node_build_loop_write_effect, node_ledger_projection_compute
     - ``onex.cmd.omnibase-infra.chain-learn.v1``
       -> node_chain_orchestrator, node_chain_retrieval_effect
-    - ``onex.cmd.platform.request-introspection.v1``
-      -> node_ledger_projection_compute, node_registration_orchestrator
+    - ``omniintelligence.content-captured.v1``
+      -> node_hook_tool_outcome_compute, projection_session_content
+    - three omnimarket twin pairs (chain-diff-requested,
+      golden-chain-generation-requested, test-generation-requested), each a
+      node and its ``_compute`` twin
+
+    The ledger projection records ``build-loop-append`` and the commands DLQ
+    topic and lists both as passive, so neither is counted any longer.
 
     A contract that only records a command topic names it in
     ``event_bus.passive_topics`` and is not counted as an owner (OMN-27660).
@@ -9695,8 +9696,8 @@ def _assert_single_owner_command_topics(
     the very next deploy. So: OFF ⇒ log an ERROR naming every violation
     (louder than the pre-existing post-commit WARNING, and now emitted BEFORE
     the subscriptions attach); ON ⇒ raise before any side effect. Flip
-    ``ONEX_SINGLE_OWNER_COMMAND_TOPICS=1`` in a follow-up once those 8 are
-    resolved.
+    ``ONEX_SINGLE_OWNER_COMMAND_TOPICS=1`` in a follow-up once the remaining
+    topics each have one owner.
     """
     from omnibase_infra.enums import EnumMessageCategory
 

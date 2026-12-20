@@ -75,4 +75,8 @@ def test_ledger_projection_declares_its_command_topics_passive() -> None:
     passive = set(bus["passive_topics"])
     assert TOPIC in passive
     assert passive <= set(bus["subscribe_topics"])
-    assert all(".cmd." in topic for topic in passive)
+    # The commands DLQ topic has no ``cmd`` segment; the judge reads it as a command.
+    assert all(
+        ".cmd." in topic or topic == "onex.dlq.omnibase-infra.commands.v1"
+        for topic in passive
+    )

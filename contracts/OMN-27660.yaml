@@ -37,3 +37,11 @@ dod_evidence:
         check_value: "bash -o pipefail -c 'curl --version >/dev/null && grep -F \"event_bus.passive_topics\" src/omnibase_infra/runtime/auto_wiring/handler_wiring.py >/dev/null'"
         cwd: "."
     binds_ac: ["AC2"]
+  - id: "dod-omn27660-ledger-passive-build-loop-dlq"
+    description: "Over the real discovered contracts the boot owner judge names neither build-loop-append nor the commands DLQ topic once the ledger projection lists both as passive. The test file is absent at the merge base."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/runtime/test_passive_recorder_build_loop_dlq_omn27660.py -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC2"]
