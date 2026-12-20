@@ -379,6 +379,6 @@ def test_lab_fleet_delegations_read_host_declaration(file: Path, host: str) -> N
         mount = mounts[0]
         assert mount["source"].endswith(
             "/omnibase_internal/src/omnibase_internal/lab_run_hosts.yaml"
-        )
+        ) or mount["source"].startswith("${RUNNER_LAB_HOST_TABLE:?")
         assert mount["read_only"] is True
         assert mount["bind"]["create_host_path"] is False

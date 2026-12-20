@@ -31,6 +31,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from omnibase_infra.models.model_runner_lab_host_table_policy import (
+    ModelRunnerLabHostTablePolicy,
+)
+
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -249,6 +253,15 @@ def _build_world(tmp_path: Path, prefix: str, count: int) -> World:
     bindir = tmp_path / "bin"
     bindir.mkdir()
     (tmp_path / "home").mkdir()
+    # OMN-26098: the runner host's overlay projection and host-generated env file, under the fake host's HOME.
+    projection = (
+        tmp_path / "home" / ModelRunnerLabHostTablePolicy().projection_home_relative
+    )
+    projection.parent.mkdir(parents=True)
+    projection.write_text("hosts: []\n")
+    env_file = tmp_path / "home" / ".omnibase/runners/docker/.env"
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text("LOCAL_LLM_SHARED_SECRET=x\n")
     ssh = bindir / "ssh"
     # A remote mkdir is recorded, not run: the remote host's home directory
     # does not exist on a hosted CI runner. docker and gh
