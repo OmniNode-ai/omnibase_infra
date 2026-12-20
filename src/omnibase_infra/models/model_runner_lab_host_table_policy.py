@@ -167,7 +167,12 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         for name in names:
             if name in compose_text:
                 prefix += self.store_read_fragment((name,))
-        if self.env_key in compose_text:
+        # OMN-27700: a pool that mounts only the store reader and identity copy (no lab host table) still needs the
+        # exports, or Compose refuses the unset name at the TMPDIR discovery render before any runner is created.
+        if any(
+            key in compose_text
+            for key in (self.env_key, self.reader_env_key, self.bootstrap_env_key)
+        ):
             prefix += self.compose_env_prefix()
         else:
             # OMN-19998: a pool that mounts the store reader and identity copy without the table
