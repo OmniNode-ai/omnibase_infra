@@ -4635,7 +4635,7 @@ jobs:
   dependency-pins:
     uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261219161842-18a7f14ef3f6
     with:
-      omnibase-core-ref: dev-20261213081718-8dc4baccc994
+      omnibase-core-ref: dev-20261219161842-18a7f14ef3f6
     permissions:
       contents: read
 

@@ -72,7 +72,7 @@ x-runner-base: &runner-base
   # The persistent pool's image: omninode-runner-<prefix>:v<image_version>-<identity_digest> from docker/runners/runner-image.lock.json
   # (the tag handler_runner_image_roll.py builds). h053 builds this tag at deploy. A lock change moves this line with it
   # (tests/ci/test_runner_ephemeral_h053_pool_omn27830.py).
-  image: omninode-runner-hp053-omnibase-ci-runner:v17-76dfd5278b2be9f4410343eca2c294c5
+  image: omninode-runner-hp053-omnibase-ci-runner:v17-b2e965d6ad68d54db58d93c69912ccb2
   restart: "no"
   mem_limit: 6g
   memswap_limit: 6g
