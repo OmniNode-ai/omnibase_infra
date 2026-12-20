@@ -1,3 +1,23 @@
+## v0.38.108 (2026-12-20)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.108 by the scheduled release train.
+- 11 release-relevant commit(s) merged since v0.38.107.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.107
+- : the C16 submit is sent once more under the same correlation id when the gateway's answer never arrives (#6823)
+- : role_omnidash reads the FORCE row level security tables the C19 chain probes (#6827)
+- : the work-ledger query client stamps its sender from the caller's lane, launchd label or process (#6826)
+- : a gateway-lane volume whose gateway_workflows predates the token split gets the three columns, so the C16 submit stops answering 500 (#6820)
+- : the host store reader tries an ordered list of store addresses (#6825)
+- feat: vendor the usage_by_model_day route-key migration 0005 (#6822)
+- : ChainPropagationError imports its violation model for type checking only (client import chain, with measured findings) (#6790)
+- : the stability SASL render reads the store location from the declared lane env (#6811)
+- : a declared verb retires a host unit that a CronJob replaced, so the dead h201 nightly sweep unit leaves the host and the manifest (#6814)
+- : the dispatch venv reconciler accepts a declared branch install with an expiry (#6817)
+- : FORCE row security on delegation_events, classified for the fence (#6805)
+
 ## v0.38.107 (2026-12-19)
 
 ### Release
