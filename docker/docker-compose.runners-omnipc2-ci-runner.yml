@@ -78,11 +78,12 @@
 # which mints one short-lived org registration token, installs and reads back
 # the slice, and brings up omnipc2-ci-runner-1..N additively (a runner already
 # online is not touched at all). --limit=1 is the canary step.
+# RUNNER_LAB_HOST_TABLE is not set by hand: every deploy copies the host's overlay projection for the runner user and writes the key (OMN-26098).
 # OMN-18829: the same host-owned declaration is read by native jobs and CI.
 # Refuse container creation when it is absent; never create an empty directory.
 x-lab-host-table: &lab-host-table
   type: bind
-  source: /data/omninode/omnibase_internal/src/omnibase_internal/lab_run_hosts.yaml
+  source: ${RUNNER_LAB_HOST_TABLE:?RUNNER_LAB_HOST_TABLE must name the host's lab host table file (settings store /shared/env, read by the installer)}
   target: /etc/onex/lab_run_hosts.yaml
   read_only: true
   bind:
