@@ -46,6 +46,10 @@ services:
     need_mib: 32
   omnibase-infra-memgraph:
     need_mib: 4096
+  omnidad-ci-mq-runner:
+    need_mib: 2048
+  omni-minipc1-ci-mq-runner:
+    need_mib: 3072
   omninode-contract-resolver:
     need_mib: 512
   omninode-customer-plane-runner:
