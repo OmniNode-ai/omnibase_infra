@@ -176,19 +176,15 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                 named = tuple(n for n in self.store_setting_names if n in compose_text)
                 if named:
                     prefix += self.store_read_fragment(named)
-            prefix += self.store_mount_export_prefix(compose_text)
-        return prefix
-
-    def store_mount_export_prefix(self, compose_text: str) -> str:
-        """The ``export`` words for the store reader and identity copy paths ``compose_text`` names, in the order of :meth:`export_prefix`."""
-        return "".join(
-            f"export {key}={self.home_path(path)}; "
-            for key, path in (
-                (self.reader_env_key, self.store_reader_home_relative),
-                (self.bootstrap_env_key, self.bootstrap_copy_home_relative),
+            prefix += "".join(
+                f"export {key}={self.home_path(path)}; "
+                for key, path in (
+                    (self.reader_env_key, self.store_reader_home_relative),
+                    (self.bootstrap_env_key, self.bootstrap_copy_home_relative),
+                )
+                if key in compose_text
             )
-            if key in compose_text
-        )
+        return prefix
 
     def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
         """The remote shell fragment that exports ``names`` (default :attr:`store_setting_names`) from the settings store.

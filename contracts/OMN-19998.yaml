@@ -2237,3 +2237,12 @@ dod_evidence:
         cwd: "."
     binds_ac:
       - AC1999870
+  - id: dod-omn19998-store-reader-export
+    description: "a pool compose that mounts the store reader without the lab host table gets the reader and identity paths exported and the shared settings it names read from the store"
+    source: manual
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/handlers/test_runner_store_reader_export_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+    binds_ac:
+      - AC1999870
