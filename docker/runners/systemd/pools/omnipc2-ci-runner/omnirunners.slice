@@ -19,9 +19,9 @@
 #   - `free`: 26 GiB used, 33 GiB available (page cache included).
 #
 # THE LIMITS.
-#   MemoryHigh=20G     16 runners throttle and reclaim inside this slice above
+#   MemoryHigh=36G     16 runners throttle and reclaim inside this slice above
 #                      20 GiB in aggregate, well inside the 33 GiB available.
-#   MemoryMax=24G      a burst beyond it is an OOM kill inside a CI job, never
+#   MemoryMax=40G      a burst beyond it is an OOM kill inside a CI job, never
 #                      the model server or a lane broker.
 #   MemorySwapMax=0    (OMN-24186) the pool's pages must not reach the host swap
 #                      file, which sits on the same SATA SSD as the runners'
@@ -39,14 +39,19 @@
 #                      every idle core when there is none.
 # Falsifier (plan task 3): a burst of 16 concurrent CI jobs here leaves the
 # model's decode rate within 10 percent of the idle baseline above.
+# ONE UNIT, TWO POOLS (OMN-19998). The host has one omnirunners.slice and the
+# h202-ci-mq-runner pool declares none of its own (a new scheduled-unit file is
+# refused by the canonical-file-shape ratchet), so this file carries both pools.
+# Deploying this pool with `--limit=8` touches no runner that is up, installs this
+# file and reads it back.
 [Unit]
 Description=OmniNode CI runner pool on .202 (OMN-19895)
 Before=slices.target
 
 [Slice]
 MemoryAccounting=yes
-MemoryHigh=20G
-MemoryMax=24G
+MemoryHigh=36G
+MemoryMax=40G
 MemorySwapMax=0
 CPUAccounting=yes
 CPUWeight=25

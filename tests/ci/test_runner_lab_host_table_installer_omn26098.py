@@ -34,6 +34,8 @@ CONTAINER_PATH = "/etc/onex/lab_run_hosts.yaml"
 
 def test_the_hp_pools_are_the_composes_that_mount_the_table() -> None:
     assert [path.name for path in COMPOSES] == [
+        # OMN-19998: the h202 merge-queue pool is served by the same key write.
+        "docker-compose.runners-h202-ci-mq-runner.yml",
         "docker-compose.runners-hp051-ci-mq-runner.yml",
         "docker-compose.runners-hp051-ci-runner.yml",
         "docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml",

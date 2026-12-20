@@ -179,6 +179,15 @@ hosts:
       - runner_name_prefix: omnipc2-customer-plane-runner
         expected_count: 1
         classes: [customer-plane]
+      # OMN-19998 -- the reserved merge-queue pool, four runners labelled `omnibase-ci-mq` alone. All eleven runners of that label
+      # read busy on 2026-12-20T00:40Z and a private repository's merge_group jobs queued 15 to 30 minutes per rebuild; this host
+      # read 32 cores at load 7 to 10 with 34 GiB available, while h051 and h053 read load per core of 0.86 and 1.07. Class
+      # `merge-queue` counts toward no other class, so `declared_total("action")` does not move. The pool runs in this host's
+      # one omnirunners.slice, whose limits grow by the pool's 16 GiB (the pool's slice file, identical to the general pool's).
+      # Deployed with `deploy-runners.sh --host=<this row's host> --pool=h202-ci-mq-runner`.
+      - runner_name_prefix: h202-ci-mq-runner
+        expected_count: 4
+        classes: [merge-queue]
   # h051 -- HP ProLiant DL560 Gen8 (hp-gen8), amd64, no AVX2 (OMN-17232). Its CI
   # pool of the primary-host offload plan (T2): four runners labelled
   # `omnibase-ci-multiarch` and NEVER `omnibase-ci`, so only a job that opted in

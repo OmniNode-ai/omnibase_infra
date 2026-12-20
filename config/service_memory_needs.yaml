@@ -22,6 +22,8 @@ services:
     need_mib: 64
   gate-runner:
     need_mib: 8192
+  h202-ci-mq-runner:
+    need_mib: 4096
   hp051-ci-mq-runner:
     need_mib: 32768
   hp051-ci-runner:
