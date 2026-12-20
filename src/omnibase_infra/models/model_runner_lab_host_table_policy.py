@@ -169,7 +169,22 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                 prefix += self.store_read_fragment((name,))
         if self.env_key in compose_text:
             prefix += self.compose_env_prefix()
+        else:
+            # OMN-19998: a pool that mounts the store reader and identity copy without the table
+            # still needs both paths exported, or compose refuses them as unset (RUNNER-TMP-DISCOVERY).
+            prefix += self.store_mount_export_prefix(compose_text)
         return prefix
+
+    def store_mount_export_prefix(self, compose_text: str) -> str:
+        """The ``export`` words for the store reader and identity copy paths ``compose_text`` names, in the order of :meth:`export_prefix`."""
+        return "".join(
+            f"export {key}={self.home_path(path)}; "
+            for key, path in (
+                (self.reader_env_key, self.store_reader_home_relative),
+                (self.bootstrap_env_key, self.bootstrap_copy_home_relative),
+            )
+            if key in compose_text
+        )
 
     def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
         """The remote shell fragment that exports ``names`` (default :attr:`store_setting_names`) from the settings store.
