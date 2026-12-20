@@ -5,12 +5,21 @@ summary: A stateful callback built in a running event loop starts its completion
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn19561-ac2-accepted-20261220t1345z:
+      - label: AC2
+        criterion_hash: f94b439e9b76e566723e219197c7ff10f58c21fdb5b2b11edb18a3a4b983fb99
+        proposed_by: lane=dod-closeout-bind-2026-12-20T1345Z-c2
+        accepted_by: lane=dod-closeout-accept-2026-12-20T1345Z-c2
 requirements:
   - id: req-restart-completion-bound
     statement: A restarted runtime must enforce the declared completion bound even when no new dispatch arrives.
     acceptance:
       - id: AC1
         statement: 'AC1: Wiring in a running loop publishes the failure terminal and closes an abandoned persisted row without a dispatch -- falsifier: uv run pytest tests/integration/migrations/test_completion_bound_restart_omn19561.py -q --no-cov'
+      - id: AC2
+        statement: 'AC2: the labelled criterion of the same name on the ticket; its recorded criterion_hash and lane acceptance are retained in context.ac_binding_provenance.'
 evidence_requirements:
   - kind: tests
     description: The real StateStoreAdapter selects an expired row from throwaway Postgres and CAS-finalizes it after the runtime callback publishes its failure terminal without dispatch traffic.
@@ -45,3 +54,12 @@ dod_evidence:
       - check_type: command
         check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/handler_wiring.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -cF 'at wiring when a loop runs, else on dispatch.'
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn19561-ac2-accepted-20261220t1345z
+    description: 'AC2: the stateful dispatch callback wired in a running event loop publishes the failure terminal and CAS-finalizes an abandoned persisted row to FAILED against throwaway Postgres with no dispatch. Fails against the callback at the parent of omnibase_infra#4806, which started the sweeper only on the first dispatch and left the row in flight.'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/migrations/test_completion_bound_restart_omn19561.py::test_restart_sweep_publishes_terminal_and_closes_persisted_row_without_dispatch -q --no-cov
+        cwd: .
+    binds_ac:
+      - AC2
