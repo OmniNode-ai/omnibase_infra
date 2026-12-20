@@ -9,6 +9,7 @@ interfaces_touched: []
 delivers:
   - "AC1"
   - "AC2"
+  - "AC4"
 requirements:
   - id: "req-omn27952-seam-adds-columns"
     statement: "The seam adds the three columns to a warm gateway_workflows, and the recorded admit SELECT's columns all exist."
@@ -19,6 +20,12 @@ requirements:
       - id: "AC2"
         statement: >-
           AC2: applying the seam twice to a Postgres holding the pre-split gateway_workflows leaves the three columns nullable and does not fail -- falsifier: uv run pytest tests/integration/migrations -k terminal_token_split -q
+  - id: "req-omn27952-c16-submit-resend"
+    statement: "A C16 submit whose answer never arrives is sent once more under the same correlation id, and a gateway refusal is not."
+    acceptance:
+      - id: "AC4"
+        statement: >-
+          AC4: a regression test of the probe's submit fails on the base and passes once a submit that ends in a transport failure (no HTTP status) is sent once more with the same correlation id and body (and not a third time), while a gateway refusal is sent once, and the record names whether the submit was resent -- falsifier: uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k "resent or never_answers or not_resent or names_whether" -q --no-cov
 evidence_requirements:
   - kind: "tests"
     description: "The seam unit pins and the live runner test over a scratch Postgres."
@@ -39,4 +46,28 @@ dod_evidence:
     checks:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/integration/migrations/test_gateway_workflows_terminal_token_split_runner_omn27952.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+  - id: "dod-omn27952-ac4-submit-resend"
+    description: "The probe's submit resends once after a transport failure under one correlation id, never a third time, does not resend a gateway refusal, and records that it did; the tests do not exist on the base."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k \"resent or never_answers or not_resent or names_whether\" -q --no-cov -p no:cacheprovider"
+        cwd: "."
+  - id: "dod-omn27952-ac4-resend-over-socket"
+    description: "A loopback gateway that drops the first POST gets the same body again and a refusing one is asked once."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/chain_canary/test_c16_gateway_http_resend_omn27952.py -q --no-cov -p no:cacheprovider"
+        cwd: "."
+  - id: "dod-omn27952-integration-proof-c16-run-live"
+    description: "Local Done gate: the newest C16 receipt identity run on the stability lane concluded success, so the resent submit reached a graded receipt on the running lane. It needs the live lane, so only the local Done gate runs it."
+    source: "manual"
+    execution_scope: "local_done_gate"
+    checks:
+      - check_type: "command"
+        check_value: "onex scm run-list \"$C16_CANARY_REPO\" --workflow chain-canary-c16-receipt-identity.yml --limit 1 | grep -q '\"conclusion\":\"success\"'"
         cwd: "."
