@@ -410,7 +410,7 @@ dod_evidence:
     binds_ac: [AC14]
   - id: dod-omn21279-boot-full-gc-deferred
     description: >-
-      AC15. composed-runtime-boot failed on 12 omnimarket pull requests with 'unsampled held the event loop 1.06 s, over the 1 s bound'. The sampler names a call only while it can run, and a collecting thread holds the interpreter lock, so an unnamed hold just over the bound is a full garbage collection near the end of wiring. bootstrap raises the generation 2 threshold at its start (ModelBootClock.defer_full_gc) and the engine freeze that moves the heap to the permanent generation restores it; the focused regression reads the real helpers through gc.callbacks (no generation 2 collection while the heap grows, with the default-threshold control) and the bootstrap source.
+      AC15, the local label of ticket criterion AC3 (the ticket's own AC3 line is appended to the ticket body; this contract's AC3 label already names the restore-point criterion, so the two are not merged). composed-runtime-boot failed on 12 omnimarket pull requests with 'unsampled held the event loop 1.06 s, over the 1 s bound'. The sampler names a call only while it can run, and a collecting thread holds the interpreter lock, so an unnamed hold just over the bound is a full garbage collection near the end of wiring. bootstrap raises the generation 2 threshold at its start (ModelBootClock.defer_full_gc) and the engine freeze that moves the heap to the permanent generation restores it; the focused regression reads the real helpers through gc.callbacks (no generation 2 collection while the heap grows, with the default-threshold control) and the bootstrap source.
     source: manual
     checks:
       - check_type: test_passes
