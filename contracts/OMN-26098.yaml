@@ -92,6 +92,14 @@ dod_evidence:
       - check_type: "command"
         check_value: "bash -c 'python3 \"$OMNI_PLUGIN_ROOT/skills/lane-brief/scripts/lane_brief.py\" grep RUNNER_LAB_HOST_TABLE | grep STATUS | grep installed=h051 && python3 \"$OMNI_PLUGIN_ROOT/skills/lane-brief/scripts/lane_brief.py\" grep RUNNER_LAB_HOST_TABLE | grep STATUS | grep installed=h053'"
         cwd: "."
+  - id: "dod-omn26098-ac4-real-compose-pool-exports"
+    description: "AC4 (hosted part): every shipped runner compose that names the table, reader or bootstrap key gets the store exports from pool_env_prefix, read from the real files under docker/."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "env -u OMNI_HOME uv run --frozen pytest tests/integration/ci/test_pool_env_prefix_real_composes_omn27700.py -q -n 0 --no-cov"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""
