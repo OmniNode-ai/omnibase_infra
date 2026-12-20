@@ -6,7 +6,10 @@ summary: >-
 is_seam_ticket: true
 interface_change: false
 interfaces_touched: []
-delivers: ["AC1", "AC2", "AC4"]
+delivers:
+  - "AC1"
+  - "AC2"
+  - "AC4"
 requirements:
   - id: "req-omn27952-seam-adds-columns"
     statement: "The seam adds the three columns to a warm gateway_workflows, and the recorded admit SELECT's columns all exist."

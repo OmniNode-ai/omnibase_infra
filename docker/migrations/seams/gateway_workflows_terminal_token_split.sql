@@ -52,30 +52,25 @@ SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = :'cloud_data
     DO $token_split_readback$
     DECLARE
       col record;
-      found_type text;
-      found_nullable text;
     BEGIN
       FOR col IN
-        SELECT * FROM (VALUES
-          ('terminal_prompt_tokens', 'integer'),
-          ('terminal_completion_tokens', 'integer'),
-          ('terminal_cost_usd', 'numeric')
-        ) AS declared(name, data_type)
+        SELECT declared.name AS name, declared.data_type AS data_type,
+               found.data_type AS found_type, found.is_nullable AS found_nullable
+          FROM (VALUES
+            ('terminal_prompt_tokens', 'integer'),
+            ('terminal_completion_tokens', 'integer'),
+            ('terminal_cost_usd', 'numeric')
+          ) AS declared(name, data_type)
+          LEFT JOIN information_schema.columns AS found
+            ON found.table_schema = 'public' AND found.table_name = 'gateway_workflows'
+           AND found.column_name = declared.name
       LOOP
-        found_type := (
-          SELECT c.data_type FROM information_schema.columns AS c
-           WHERE c.table_schema = 'public' AND c.table_name = 'gateway_workflows'
-             AND c.column_name = col.name);
-        found_nullable := (
-          SELECT c.is_nullable FROM information_schema.columns AS c
-           WHERE c.table_schema = 'public' AND c.table_name = 'gateway_workflows'
-             AND c.column_name = col.name);
-        IF found_type IS NULL THEN
+        IF col.found_type IS NULL THEN
           RAISE EXCEPTION 'gateway_workflows.% is missing after the token split seam ran', col.name;
         END IF;
-        IF found_nullable <> 'YES' OR found_type <> col.data_type THEN
+        IF col.found_nullable <> 'YES' OR col.found_type <> col.data_type THEN
           RAISE EXCEPTION 'gateway_workflows.% must be nullable % (found % nullable=%)',
-            col.name, col.data_type, found_type, found_nullable;
+            col.name, col.data_type, col.found_type, col.found_nullable;
         END IF;
       END LOOP;
     END
