@@ -55,6 +55,14 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -k \"resent or never_answers or not_resent or names_whether\" -q --no-cov -p no:cacheprovider"
         cwd: "."
+  - id: "dod-omn27952-ac4-resend-over-socket"
+    description: "A loopback gateway that drops the first POST gets the same body again and a refusing one is asked once."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/chain_canary/test_c16_gateway_http_resend_omn27952.py -q --no-cov -p no:cacheprovider"
+        cwd: "."
   - id: "dod-omn27952-integration-proof-c16-run-live"
     description: "Local Done gate: the newest C16 receipt identity run on the stability lane concluded success, so the resent submit reached a graded receipt on the running lane. It needs the live lane, so only the local Done gate runs it."
     source: "manual"
