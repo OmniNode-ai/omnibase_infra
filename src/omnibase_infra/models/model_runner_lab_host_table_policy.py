@@ -171,7 +171,11 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             prefix += self.compose_env_prefix()
         else:
             # OMN-19998: a pool that mounts the store reader and identity copy without the table
-            # still needs both paths exported, or compose refuses them as unset (RUNNER-TMP-DISCOVERY).
+            # still needs both paths exported and the shared settings it names read from the store, or compose refuses them as unset (RUNNER-TMP-DISCOVERY).
+            if self.reader_env_key in compose_text:
+                named = tuple(n for n in self.store_setting_names if n in compose_text)
+                if named:
+                    prefix += self.store_read_fragment(named)
             prefix += self.store_mount_export_prefix(compose_text)
         return prefix
 

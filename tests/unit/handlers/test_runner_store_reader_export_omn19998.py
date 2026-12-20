@@ -60,3 +60,15 @@ def test_every_compose_that_names_a_store_name_gets_an_export_for_it() -> None:
                 assert name in exported, f"{path.name} names {name}, no export"
                 checked += 1
     assert checked > 10
+
+
+def test_a_compose_without_the_table_reads_the_shared_settings_it_names_from_the_store() -> (
+    None
+):
+    text = (
+        READER_NO_TABLE + "environment:\n"
+        "  LLM_ENDPOINT_CIDR_ALLOWLIST: ${LLM_ENDPOINT_CIDR_ALLOWLIST:?must be set}\n"
+    )
+    prefix = POLICY.pool_env_prefix(text)
+    assert POLICY.store_read_fragment(("LLM_ENDPOINT_CIDR_ALLOWLIST",)) in prefix
+    assert "UV_HTTP_TIMEOUT" not in prefix
