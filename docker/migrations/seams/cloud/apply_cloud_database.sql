@@ -50,6 +50,7 @@ SELECT
 \set cloud_start_db :DBNAME
 \ir ../tenant_identity_schema.sql
 \ir ../tenant_api_keys_expiry.sql
+\ir ../gateway_workflows_terminal_token_split.sql
 \ir ../tenant_identity_schema_readback.sql
 \ir gateway_grants.sql
 \ir tenant_identity_writer_grants.sql

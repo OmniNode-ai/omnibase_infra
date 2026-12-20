@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# The run script of the receipt-gate step "Refuse a pull request that cites only a parent
+# ticket (OMN-21504)", copied verbatim from receipt-gate.yml at
+# receipt-gate-sha: 8d3e8407c31530d5125665e66b9a2a9d27b9d246
+# The test beside it runs the step's own jq expression; re-copy this body when the caller pin moves.
+set -euo pipefail
+if [ -z "${DOD_VERIFY_OVERLAY:-}" ]; then
+  echo "::notice::no dod_verify overlay configured; no parent ticket is listed"
+  exit 0
+fi
+parents="$(jq -c -e 'select(.schema_version == "dod_verify.v1" and ((.parent_tickets // []) | type == "array" and all(.[]; type == "string" and test("^OMN-[0-9]+$")))) | (.parent_tickets // [])' <<< "$DOD_VERIFY_OVERLAY")" || {
+  echo "::error::the dod_verify overlay is not a valid dod_verify.v1 document"
+  exit 1
+}
+task_cited=0
+cited_parents=""
+while IFS= read -r ticket; do
+  if jq -e --arg t "$ticket" 'index($t) != null' <<< "$parents" > /dev/null; then
+    cited_parents="${cited_parents:+$cited_parents, }$ticket"
+  else
+    task_cited=1
+  fi
+done < "$RUNNER_TEMP/dod/tickets.txt"
+if [ "$task_cited" = 0 ] && [ -n "$cited_parents" ]; then
+  echo "::error::pull request cites only parent ticket(s) $cited_parents; cite the task ticket this change belongs to (OMN-21504)"
+  exit 1
+fi

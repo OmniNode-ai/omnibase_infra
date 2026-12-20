@@ -4,11 +4,11 @@
 -- Readback of the tenant identity schema on omninode_cloud (OMN-26121, T14).
 --
 -- Applied by scripts/run-forward-migrations.sh after tenant_identity_schema.sql and
--- tenant_api_keys_expiry.sql, only where the rendered forward-migration service carries
+-- tenant_api_keys_expiry.sql and gateway_workflows_terminal_token_split.sql, only where the rendered forward-migration service carries
 -- ONEX_MIGRATION_GATEWAY_LANE. It compares, for each of the eight tables, every column
 -- (name, data_type, is_nullable, column_default), every constraint (pg_get_constraintdef)
 -- and every index (pg_get_indexdef, as pg_indexes.indexdef) with the final declared set,
--- tenant_api_keys.expires_at and its index included, and raises on any difference in
+-- tenant_api_keys.expires_at, its index and the three gateway_workflows token split columns included, and raises on any difference in
 -- either direction. It only reads: a warm volume that drifted fails the run loudly and
 -- is never altered.
 --
@@ -67,6 +67,8 @@ SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = :'cloud_data
       gateway_workflows|column|status|text|NO|
       gateway_workflows|column|submitted_at|timestamp with time zone|NO|now()
       gateway_workflows|column|tenant_id|uuid|NO|
+      gateway_workflows|column|terminal_completion_tokens|integer|YES|
+      gateway_workflows|column|terminal_cost_usd|numeric|YES|
       gateway_workflows|column|terminal_credential_source|text|YES|
       gateway_workflows|column|terminal_failure_class|text|YES|
       gateway_workflows|column|terminal_failure_code|text|YES|
@@ -74,6 +76,7 @@ SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = :'cloud_data
       gateway_workflows|column|terminal_latency_ms|integer|YES|
       gateway_workflows|column|terminal_model_used|text|YES|
       gateway_workflows|column|terminal_provider|text|YES|
+      gateway_workflows|column|terminal_prompt_tokens|integer|YES|
       gateway_workflows|column|terminal_remediation|text|YES|
       gateway_workflows|column|terminal_route|text|YES|
       gateway_workflows|column|terminal_rule_evaluations|jsonb|YES|

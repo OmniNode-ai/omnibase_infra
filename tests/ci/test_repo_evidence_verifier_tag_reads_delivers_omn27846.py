@@ -42,7 +42,11 @@ def test_verifier_tag_reads_delivers() -> None:
 
 def test_every_input_is_kept() -> None:
     job = _job()
-    assert job["with"] == {
+    inputs = dict(job["with"])
+    # OMN-21504: the dod_verify overlay input is pinned, content included, by
+    # test_repo_evidence_caller_parent_overlay_omn21504.py; here it must only be present.
+    assert inputs.pop("dod-verify-overlay", None)
+    assert inputs == {
         "evidence-source": "caller",
         "verifier-tag": _VERIFIER_TAG,
         "compare-with-occ": "false",

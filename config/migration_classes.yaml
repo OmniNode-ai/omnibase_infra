@@ -554,6 +554,7 @@ migrations:
   forward/nodes/node_renderer_capability_projection/0002_grant_omninode_runtime_renderer_capability_projection.sql: expand-only
   forward/nodes/node_savings_estimation_compute/0001_create_savings_signal_tables.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT SAVINGS_INJECTION_SIGNALS_PKEY; ALTER TABLE ADD CONSTRAINT SAVINGS_INJECTI
   forward/nodes/node_savings_estimation_compute/0002_create_savings_correlation_finalizations.sql: forward-only # ALTER TABLE ADD CONSTRAINT SAVINGS_CORRELATION_FINALIZATIONS_PKEY
+  forward/nodes/node_savings_estimation_compute/0003_grant_role_omnidash_force_rls_select_omn27960.sql: forward-only # DO block with static GRANTs: the grantee is resolved, never named
   intelligence/000_extensions.sql: expand-only
   intelligence/001_create_fsm_state_table.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
   intelligence/002_create_fsm_state_history.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table; DELETE
