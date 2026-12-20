@@ -3,6 +3,7 @@ ticket_id: OMN-21161
 title: the usage by-model table splits a model's day by route once the four-column key is in force
 summary: >-
   Infra half only: vendors usage migration 0005 of node_projection_usage_by_model_day byte for byte from the omnimarket source, which makes the four-column unique index the primary key of usage_by_model_day (the contract step of OMN-21015). The writer and the served exposure are omnimarket's half and carry its own contract. This check proves deployment identity, not page acceptance.
+delivers: [AC1]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
