@@ -16,12 +16,14 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import patch
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from deploy_agent import unit_drift
 from deploy_agent.agent import _unit_drift_report
+from deploy_agent.executor import load_dev_boot_guard
 from deploy_agent.health import create_health_app
 from deploy_agent.job_state import JobStore
 from deploy_agent.unit_drift import (
@@ -35,6 +37,13 @@ from deploy_agent.unit_drift import (
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
+
+
+def _no_store_check(text: str, home: Path) -> None:
+    return None
+
+
+_NO_STORE_CHECK = _no_store_check
 _HOST = "labhost"
 
 
@@ -275,6 +284,7 @@ def test_self_update_sync_installs_the_tracked_unit_keeps_a_backup_and_reloads(
         home=home,
         runner=runner,
         stamp="20260929T000000Z",
+        store_check=_NO_STORE_CHECK,
     )
     assert changed is True
     installed = home / "units" / "x.service"
@@ -301,6 +311,7 @@ def test_self_update_sync_does_nothing_when_the_copies_match_or_unit_unknown(
         "home": home,
         "runner": runner,
         "stamp": "s",
+        "store_check": _NO_STORE_CHECK,
     }
     assert sync_own_unit([_entry()], unit_name="x.service", **kwargs) is False
     assert sync_own_unit([_entry()], unit_name=None, **kwargs) is False
@@ -322,7 +333,95 @@ def test_self_update_sync_does_not_restart_when_the_reload_fails(
             home=home,
             runner=lambda cmd: 1,
             stamp="s",
+            store_check=_NO_STORE_CHECK,
         )
+
+
+_IDENTITY = (
+    "INFISICAL_ADDR=http://store.invalid:8080\n"
+    "INFISICAL_PROJECT_ID=p\nINFISICAL_ENVIRONMENT_SLUG=dev\n"
+    "INFISICAL_CLIENT_ID=c\nINFISICAL_CLIENT_SECRET=s\n"
+)
+_VALUE = "value-that-must-never-print"
+
+
+def _unit_naming(*names: str) -> str:
+    return (
+        "[Service]\nExecStart=/usr/bin/python3 /x/runtime_host_store_env.py "
+        f"%h/.omnibase/.env --folder /shared/env --timeout-seconds 10 {' '.join(names)} "
+        "-- /x/launch.sh\n"
+    )
+
+
+def _reader() -> ModuleType:
+    return load_dev_boot_guard(
+        "nodes.node_setup_local_provision_effect.runtime_host_store_env"
+    )
+
+
+def _store_holding(monkeypatch: pytest.MonkeyPatch, *held: str) -> ModuleType:
+    reader = _reader()
+
+    def call(
+        method: str, url: str, headers: object, body: object, timeout: float
+    ) -> dict[str, object]:
+        if method == "POST":
+            return {"accessToken": "t"}
+        if any(f"/raw/{key}?" in url for key in held):
+            return {"secret": {"secretValue": _VALUE}}
+        raise OSError("store answered HTTP 404")
+
+    monkeypatch.setattr(reader, "_call", call)
+    return reader
+
+
+def _sync(repo: Path, home: Path, reader: ModuleType, calls: list[list[str]]) -> bool:
+    (home / ".omnibase").mkdir(exist_ok=True)
+    (home / ".omnibase" / ".env").write_text(_IDENTITY)
+    return sync_own_unit(
+        [_entry()],
+        unit_name="x.service",
+        repo_root=repo,
+        hostname=_HOST,
+        home=home,
+        runner=lambda cmd: calls.append(cmd) or 0,
+        stamp="s",
+        store_check=reader.refuse_absent_store_names,
+    )
+
+
+@pytest.mark.unit
+def test_a_unit_naming_an_absent_store_key_is_refused_and_the_running_unit_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    running = "PATH=stale\n"
+    repo, home = _tree(tmp_path, _unit_naming("HELD_KEY", "ABSENT_KEY"), running)
+    reader = _store_holding(monkeypatch, "HELD_KEY")
+    calls: list[list[str]] = []
+    with pytest.raises(_reader().UnitStoreNamesAbsentError) as refusal:
+        _sync(repo, home, reader, calls)
+    text = str(refusal.value)
+    assert "ABSENT_KEY" in text
+    assert "/shared/env" in text
+    assert "HELD_KEY" not in text
+    assert _VALUE not in text
+    installed = home / "units" / "x.service"
+    assert installed.read_text() == running
+    assert list(installed.parent.glob("*bak-unit-drift*")) == []
+    assert calls == []
+
+
+@pytest.mark.unit
+def test_a_unit_whose_store_names_are_all_held_installs_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    new = _unit_naming("HELD_KEY", "OTHER_KEY")
+    repo, home = _tree(tmp_path, new, "PATH=stale\n")
+    reader = _store_holding(monkeypatch, "HELD_KEY", "OTHER_KEY")
+    calls: list[list[str]] = []
+    assert _sync(repo, home, reader, calls) is True
+    assert (home / "units" / "x.service").read_text() == new
+    assert ["systemctl", "--user", "daemon-reload"] in calls
 
 
 @pytest.mark.unit
@@ -630,6 +729,7 @@ def test_self_update_sync_leaves_a_pinned_prod_unit_alone(tmp_path: Path) -> Non
         home=home,
         runner=lambda cmd: calls.append(cmd) or 0,
         stamp="s",
+        store_check=_NO_STORE_CHECK,
     )
     assert changed is False
     assert calls == []

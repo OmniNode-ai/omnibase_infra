@@ -76,6 +76,7 @@ def test_rendered_bytes_use_given_home_and_cannot_be_installed(tmp_path: Path) -
             home=home,
             runner=lambda cmd: 0,
             stamp="s",
+            store_check=lambda text, home: None,
         )
     assert installed.read_text() == "stale"
     assert list(home.iterdir()) == [installed]

@@ -52,6 +52,9 @@ __all__ = [
     "FALLBACKS_NAME",
     "IDENTITY_NAMES",
     "HostStoreError",
+    "UnitStoreNamesAbsentError",
+    "declared_store_reads",
+    "refuse_absent_store_names",
     "split_command",
     "main",
     "parse_identity",
@@ -69,6 +72,7 @@ IDENTITY_NAMES = (
 )
 FALLBACKS_NAME = "INFISICAL_ADDR_FALLBACKS"
 _EXIT_FAILED = 1
+_SELF = "runtime_host_store_env.py"
 _EXIT_USAGE = 64
 
 
@@ -229,6 +233,63 @@ def read_host_store(
     if missing:
         raise HostStoreError(f"{folder} does not answer for: {', '.join(missing)}")
     return values
+
+
+class UnitStoreNamesAbsentError(HostStoreError):
+    """A unit names store keys the store does not hold. The message carries names only."""
+
+
+def declared_store_reads(
+    unit_text: str, home: Path
+) -> tuple[Path, str, float, list[str]] | None:
+    """The identity file, folder, timeout and ``NAME[=KEY]`` items a unit's ExecStart= hands this reader.
+
+    ``None`` when no ExecStart= starts through the reader. Names only, never values.
+    """
+    for line in unit_text.replace("\\\n", " ").splitlines():
+        if not line.startswith("ExecStart="):
+            continue
+        words = shlex.split(line.removeprefix("ExecStart="))
+        at = next((i for i, w in enumerate(words) if Path(w).name == _SELF), None)
+        if at is None:
+            continue
+        own = words[at + 1 :]
+        own = own[: own.index("--")] if "--" in own else own
+        folder, timeout, positional = "", 10.0, []
+        index = 0
+        while index < len(own):
+            if own[index] == "--folder":
+                folder, index = own[index + 1], index + 2
+            elif own[index] == "--timeout-seconds":
+                timeout, index = float(own[index + 1]), index + 2
+            elif own[index] == "--only-unset":
+                index += 1
+            else:
+                positional.append(own[index])
+                index += 1
+        identity = Path(positional[0].replace("%h", str(home)))
+        return identity, folder, timeout, positional[1:]
+    return None
+
+
+def refuse_absent_store_names(unit_text: str, home: Path) -> None:
+    """Ask the store, as the unit's own start would, for every name the unit text declares.
+
+    Raises ``UnitStoreNamesAbsentError`` naming the store folder and each key the store
+    does not answer for, never a value. A unit that starts through no reader passes.
+    """
+    reads = declared_store_reads(unit_text, home)
+    if reads is None:
+        return
+    identity_file, folder, timeout, items = reads
+    try:
+        identity = parse_identity(identity_file.read_text(encoding="utf-8"))
+        read_host_store(identity, parse_requests(items), folder, timeout)
+    except (OSError, HostStoreError) as exc:
+        detail = exc if isinstance(exc, HostStoreError) else type(exc).__name__
+        raise UnitStoreNamesAbsentError(
+            f"refusing to replace the running unit: store folder {folder}: {detail}"
+        ) from None
 
 
 def split_command(argv: Sequence[str]) -> tuple[list[str], list[str] | None]:

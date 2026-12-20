@@ -251,10 +251,9 @@ def sync_own_unit(
     home: Path,
     runner: Callable[[list[str]], int],
     stamp: str,
+    store_check: Callable[[str, Path], None],
 ) -> bool:
-    """Back up and atomically replace our drifting unit, then reload, never restart."""
-    if unit_name is None:
-        return False
+    """Back up and replace our drifting unit, then reload; ``store_check`` refuses absent store names first (OMN-27842)."""
     entry = next((entry for entry in entries if entry.name == unit_name), None)
     if entry is None:
         return False
@@ -264,6 +263,7 @@ def sync_own_unit(
     if entry.render_script is not None:
         raise ValueError("render entries cannot be installed by sync_own_unit")
     tracked = _tracked_bytes(entry, repo_root, home)
+    store_check(tracked.decode(), home)
     installed = result.installed_path
     shutil.copy2(installed, f"{installed}.bak-unit-drift-{stamp}")
     with tempfile.NamedTemporaryFile(
