@@ -301,6 +301,18 @@ def test_omn20266_a_pool_prefix_reads_each_name_its_compose_names_in_a_call_of_i
     assert POLICY.pool_env_prefix("services: {}\n") == ""
 
 
+def test_omn27700_a_pool_mounting_only_the_store_reader_and_identity_gets_the_exports() -> (
+    None
+):
+    compose = (
+        f"x-store-reader: ${{{POLICY.reader_env_key}:?unset}}\n"
+        f"x-store-bootstrap: ${{{POLICY.bootstrap_env_key}:?unset}}\n"
+    )
+    assert POLICY.env_key not in compose
+    assert POLICY.pool_env_prefix(compose) == POLICY.compose_env_prefix()
+    assert POLICY.pool_env_prefix("services: {}\n") == ""
+
+
 def test_omn20266_both_merge_queue_composes_name_the_group_and_the_key_the_prefix_reads() -> (
     None
 ):
