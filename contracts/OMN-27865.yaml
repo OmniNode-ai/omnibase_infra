@@ -15,11 +15,16 @@ requirements:
         statement: 'AC2: the runner-job-completed config of each pool compose file removes every entry of the work folder except _tool, _actions, _temp, _PipelineMapping and .pnpm-store, refuses a work folder outside the runner home, and exits 0 when an entry cannot be removed -- falsifier: uv run pytest tests/scripts/test_runner_job_completed_clean_omn27865.py fails on the merge base and passes on the change'
       - id: AC3
         statement: 'AC3: the deploy preparation effect creates each shared cache directory once, runner-owned, and the per-runner work and TMPDIR directories as before -- falsifier: tests/unit/handlers/test_handler_deploy_runners_job_dirs_omn26093.py names a per-runner cache directory or misses a shared one'
+  - id: req-omn27865-entrypoint-owns-cache-mounts
+    statement: The runner entrypoint hands every bind-mounted cache directory nested under the runner's cache home, and the npm cache, to the runner user at container start.
+    acceptance:
+      - id: AC4
+        statement: 'AC4: the entrypoint chown line, run under bash with a stub chown and a fake mount table, takes exactly the mounts at ~/.npm and beneath ~/.cache and none of ~/work, ~/.cachefoo or ~/.runner-creds -- falsifier: uv run pytest tests/ci/test_runner_cache_volumes.py -k hands_every_cache_bind_mount fails on the merge base and passes on the change'
 evidence_requirements:
   - kind: tests
     description: The compose files, the hook text in them and the deploy preparation effect are read by the test files; no host, token or credential is used.
     command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_shared_cache_omn27865.py tests/scripts/test_runner_job_completed_clean_omn27865.py tests/unit/handlers/test_handler_deploy_runners_job_dirs_omn26093.py -q -n 0 --no-cov
-delivers: [AC1, AC2, AC3]
+delivers: [AC1, AC2, AC3, AC4]
 emergency_bypass:
   enabled: false
   justification: ''
@@ -41,3 +46,11 @@ dod_evidence:
       - check_type: command
         check_value: "bash -c 'for f in docker/docker-compose.runners-hp053-ci-runner.yml docker/docker-compose.runners-hp051-omnibase-ci-runner.yml; do if command -v docker >/dev/null 2>&1; then docker compose -f $f config --no-interpolate | grep -q runner-job-completed && docker compose -f $f config --no-interpolate | grep -q shared-cache/uv; else grep -q runner-job-completed $f && grep -q shared-cache/uv $f; fi || exit 1; done'"
         cwd: .
+  - id: dod-omn27865-entrypoint-owns-cache-mounts
+    description: The entrypoint's chown line is run under bash over a fake mount table and takes exactly the cache mounts at ~/.npm and beneath ~/.cache; the test fails at the merge base, where the nested mounts are missed.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_cache_volumes.py -k hands_every_cache_bind_mount -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
