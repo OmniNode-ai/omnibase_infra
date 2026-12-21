@@ -20,8 +20,9 @@ length, the dispatch engine is a mock and the server is a loopback socket.
 The heap that earlier tests left in the worker is frozen for the measured pass.
 A worker that has run a few thousand tests holds 0.8 to 0.95 million tracked
 objects, and one full collection of them took 0.55 to 0.81 s on an 80-core
-host. A collection landing inside the pass was charged to wiring (1.48 s read
-against the 0.8 s limit) although wiring had not held the loop (OMN-28024).
+host. A collection landing inside the pass is charged to wiring. A CI split read
+1.48 s against the 0.8 s limit, while the longest recorded stretch of the replay
+is about 0.3 s (OMN-28024).
 """
 
 from __future__ import annotations
@@ -367,16 +368,24 @@ async def test_startup_wiring_error_fails_startup(
 async def test_startup_wiring_off_loop_measures_with_the_earlier_heap_frozen(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A full collection during the pass must not scan what earlier tests left."""
-    frozen_during_wiring: list[int] = []
+    """A full collection during the pass must not scan what earlier tests left.
+
+    ``gc.get_objects`` leaves out frozen objects. The freeze count cannot serve:
+    a fresh interpreter already reports frozen objects.
+    """
+    earlier: list[object] = []
+    collectable_during_wiring: list[bool] = []
+
+    def collectable() -> bool:
+        return any(item is earlier for item in gc.get_objects())
 
     async def record(manifest: ModelAutoWiringManifest) -> list[float]:
-        frozen_during_wiring.append(gc.get_freeze_count())
+        collectable_during_wiring.append(collectable())
         return [0.0]
 
+    assert collectable()
     monkeypatch.setattr(sys.modules[__name__], "_wire_while_probing", record)
     await test_startup_wiring_off_loop()
 
-    assert frozen_during_wiring
-    assert frozen_during_wiring[0] > 0
-    assert gc.get_freeze_count() == 0
+    assert collectable_during_wiring == [False]
+    assert collectable()
