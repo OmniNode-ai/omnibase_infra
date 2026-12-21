@@ -2,6 +2,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-27474"
 title: "The shared Postgres savings view prices free and local runs at $0"
 summary: "omnimarket#8140 adds savings migration 103, which replaces public.projection_delegation_savings so a run on a route the routing settings declare free or local, with a cost of 0 or none and tokens recorded, counts as priced at $0 only when the routing settings declare its route free or local (operator rulings 2026-12-17, limited by Jonah 2026-12-18). It changes only the view's unpriced_run flag: no table or grant changes. This vendors 103 byte-identical with its tenant ledger row and forward-only class, the way #5763 vendored 101."
+delivers: [AC31]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -12,6 +13,12 @@ requirements:
     acceptance:
       - id: "AC7"
         statement: "AC7: the savings view, model routing and the headline count free and local runs as one population; this is the infra delivery half -- falsifier: uv run pytest tests/unit/migrations/test_omn27474_savings_free_runs_zero_vendored.py -q fails on omnibase_infra dev and passes on the fix branch"
+  - id: "req-omn27474-skip-fails-boot"
+    statement: |-
+      A discovery skip that leaves a topic in an active domain without its consumer fails a strict-mode boot instead of sending that topic's records to the DLQ.
+    acceptance:
+      - id: "AC31"
+        statement: "AC31 (OMN-26044 outage, 2026-12-21): under ONEX_WIRING_STRICT_MODE the runtime refuses to boot when discovery skips a contract for an inactive runtime package domain while that contract consumes a topic in an active domain, unless the contract is on the shrink-only list measured in the d7a0a44f and b6a4e169 images; without strict mode it logs the same refusal at ERROR -- falsifier: tests/unit/runtime/auto_wiring/test_serving_skip_guard_omn27474.py, built from the 34 skip lines the dev runtime logged on sha256:f3300500 and the 33 it logged on sha256:d7a0a44f, red at the merge base (checker_serving_skip does not exist there)"
 evidence_requirements:
   - kind: "tests"
     description: "Infra deployment half only: the vendored 103 bytes, tenant ledger checksum and forward-only class."
@@ -28,4 +35,12 @@ dod_evidence:
     checks:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/unit/migrations/test_omn27474_savings_free_runs_zero_vendored.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: "dod-omn27474-ac31-serving-skip-fails-boot"
+    description: "The f3300500 skip set (34 recorded lines, node_delegation_orchestrator the extra one) raises under strict mode naming onex.cmd.omnibase-infra.delegation-request.v1; the d7a0a44f set (33) boots; the acknowledged list equals the serving skips measured on d7a0a44f; a real discovery skip of the #8237 orchestrator shape fails boot_manifest and its compatibility_publish_topics control boots. Absent at the merge base."
+    source: "manual"
+    binds_ac: ["AC31"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_serving_skip_guard_omn27474.py -q"
         cwd: "${OMNI_HOME}/omnibase_infra"
