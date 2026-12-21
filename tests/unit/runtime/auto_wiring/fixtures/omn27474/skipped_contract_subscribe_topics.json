@@ -1,0 +1,125 @@
+{
+  "measured": "discover_contracts() in the dev runtime image d7a0a44f, packages omnibase_infra and omnimarket active; node_delegation_orchestrator as omnimarket#8237 declared it",
+  "subscribe_topics": {
+    "beacon_trace_capture_effect": [],
+    "dispatch_outcome_bridge_effect": [
+      "onex.evt.omniclaude.dispatch_worker-completed.v1"
+    ],
+    "emit_daemon": [
+      "onex.cmd.omnimarket.emit-daemon-lifecycle.v1"
+    ],
+    "node_agent_coordinator_orchestrator": [
+      "onex.cmd.omnimemory.coordination-subscribe.v1",
+      "onex.cmd.omnimemory.coordination-unsubscribe.v1",
+      "onex.cmd.omnimemory.coordination-list-subscriptions.v1",
+      "onex.cmd.omnimemory.coordination-notify.v1"
+    ],
+    "node_agent_learning_retrieval_effect": [
+      "onex.cmd.omnimemory.agent-learning-retrieval-requested.v1"
+    ],
+    "node_context_compaction_orchestrator": [
+      "onex.cmd.omniintelligence.context-compaction-requested.v1"
+    ],
+    "node_context_pack_orchestrator": [
+      "onex.cmd.omniintelligence.context-pack-requested.v1"
+    ],
+    "node_delegation_orchestrator": [
+      "onex.cmd.omnibase-infra.delegation-request.v1",
+      "onex.cmd.omnibase-infra.invocation.v1",
+      "onex.evt.omnibase-infra.routing-decision.v1",
+      "onex.evt.omnibase-infra.routing-decision-failed.v1",
+      "onex.evt.omnibase-infra.inference-response.v1",
+      "onex.evt.omnibase-infra.inference-response-failed.v1",
+      "onex.evt.omnibase-infra.agent-task-lifecycle.v1",
+      "onex.evt.omnibase-infra.quality-gate-result.v1",
+      "onex.evt.omnibase-infra.quality-gate-result-failed.v1"
+    ],
+    "node_extraction_rung_harness_compute": [
+      "onex.cmd.omniintelligence.extraction-rung-harness-requested.v1"
+    ],
+    "node_filesystem_crawler_effect": [
+      "onex.cmd.omnimarket.filesystem-crawl-start.v1"
+    ],
+    "node_intent_event_consumer_effect": [
+      "onex.evt.omniintelligence.intent-classified.v1"
+    ],
+    "node_intent_query_effect": [
+      "onex.cmd.omnimemory.intent-query-requested.v1"
+    ],
+    "node_intent_storage_effect": [
+      "onex.cmd.omnimemory.intent-storage.v1"
+    ],
+    "node_kreuzberg_parse_effect": [
+      "onex.evt.omnimemory.document-discovered.v1",
+      "onex.evt.omnimemory.document-changed.v1"
+    ],
+    "node_lane_brief_section_compute": [
+      "onex.cmd.omniintelligence.lane-brief-section-requested.v1"
+    ],
+    "node_lane_gh_read_guard_effect": [
+      "onex.cmd.omniclaude.lane-github-read-check.v1",
+      "onex.cmd.omniclaude.runner-placement-snapshot-check.v1"
+    ],
+    "node_llm_inference_effect": [
+      "onex.cmd.omnibase-infra.llm-inference-request.v1"
+    ],
+    "node_memory_lifecycle_orchestrator": [
+      "onex.cmd.omnimemory.runtime-tick.v1",
+      "onex.cmd.omnimemory.archive-memory.v1",
+      "onex.cmd.omnimemory.expire-memory.v1"
+    ],
+    "node_memory_retrieval_effect": [
+      "onex.cmd.omnimemory.memory-retrieval-requested.v1"
+    ],
+    "node_memory_storage_effect": [
+      "onex.cmd.omnimemory.memory-storage.v1"
+    ],
+    "node_navigation_history_reducer": [
+      "onex.evt.omnimemory.navigation-session-completed.v1"
+    ],
+    "node_persona_builder_compute": [
+      "onex.cmd.omnimemory.persona-builder.v1"
+    ],
+    "node_persona_lifecycle_orchestrator": [
+      "onex.cmd.omnimemory.runtime-tick.v1",
+      "onex.cmd.omnimemory.build-persona.v1"
+    ],
+    "node_persona_retrieval_effect": [
+      "onex.cmd.omnimemory.persona-retrieval.v1"
+    ],
+    "node_persona_storage_effect": [
+      "onex.cmd.omnimemory.persona-storage.v1"
+    ],
+    "node_prompt_intent_classify_compute": [
+      "onex.cmd.omniintelligence.content-captured.v1"
+    ],
+    "node_reward_binder_effect": [],
+    "node_semantic_analyzer_compute": [
+      "onex.cmd.omnimemory.semantic-analyzer.v1"
+    ],
+    "node_similarity_compute": [
+      "onex.cmd.omnimemory.similarity-compute.v1"
+    ],
+    "node_tool_result_reduce_compute": [
+      "onex.cmd.omniintelligence.tool-result-reduce-compute-requested.v1"
+    ],
+    "node_waste_detection_compute": [
+      "onex.evt.omniintelligence.llm-call-completed.v1"
+    ],
+    "pattern_b_broker": [
+      "onex.cmd.omniclaude.delegate-task.v1",
+      "onex.evt.omnimarket.pattern-b-dispatch-completed.v1"
+    ],
+    "projection_agent_actions": [
+      "onex.evt.omniclaude.agent-actions.v1",
+      "onex.evt.omniclaude.agent-transformation.v1",
+      "onex.evt.omniclaude.performance-metrics.v1",
+      "onex.evt.omniclaude.detection-failure.v1",
+      "onex.evt.omniclaude.agent-execution-logs.v1",
+      "onex.evt.omniclaude.agent-status.v1"
+    ],
+    "version_skew_detector": [
+      "onex.cmd.omniclaude.version-skew-check.v1"
+    ]
+  }
+}
