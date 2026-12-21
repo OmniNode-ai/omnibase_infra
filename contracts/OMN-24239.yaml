@@ -3,7 +3,7 @@ ticket_id: OMN-24239
 title: Host processes read their settings from the settings store at start, so no lab or runtime host env file holds them
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
-delivers: [AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14, AC15]
+delivers: [AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14, AC15, AC17]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -54,6 +54,11 @@ requirements:
     acceptance:
       - id: AC15
         statement: "AC15: the host store reader tries each address of an ordered list from the host's identity file and answers from the first that signs in, naming every address tried when none does -- falsifier: uv run --frozen pytest tests/unit/nodes/test_runtime_host_store_env_fallback_omn24239.py -q fails at the merge base"
+  - id: req-omn24239-factory-floor-access-log-race
+    statement: The factory floor gate test reads the source address only from the access line of its own request.
+    acceptance:
+      - id: AC17
+        statement: "AC17: the factory floor test's source address comes from the access line of its own logged request, waiting for it while the container log holds only image start lines -- falsifier: uv run --frozen pytest tests/unit/docker/test_factory_floor_web_compose.py -n 0 --no-cov -q -k source_address_waits fails when the last log line is taken as it is"
 evidence_requirements:
   - kind: tests
     description: The host store reader and the deploy agent store settings.
@@ -182,4 +187,12 @@ dod_evidence:
         cwd: .
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/nodes/test_host_store_env_fallback_live_omn24239.py -n 0 --no-cov -q
+        cwd: .
+  - id: dod-omn24239-factory-floor-access-log-race
+    description: 'The factory floor gate test took the first word of the last container log line as the source address, after asking for /healthz, which is not logged: with no earlier logged request in the module it wrote /docker-entrypoint.sh: into the nginx allow line and the reload failed (CI run 50912148790, Tests split 7/15, on omnibase_infra#6853). It now asks for a logged path and waits for that request line.'
+    source: manual
+    binds_ac: [AC17]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_factory_floor_web_compose.py -n 0 --no-cov -q -k source_address_waits
         cwd: .
