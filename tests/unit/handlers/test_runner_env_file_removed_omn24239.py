@@ -7,6 +7,10 @@ table key from ``docker/.env`` but left the file; the drift check still flags it
 whether it serves every name the file still assigns and removes the file when it does. A file holding any other line
 (a hand-placed value the store does not serve), a store that cannot answer, and a store reader that is not installed
 yet each leave the file in place, key stripped, bytes otherwise untouched.
+
+A file that stays because it holds some other line still loses its signing-key line once the store answers for that
+key (drift cause host-drift:h202:env-file:host-env: a verify runner's store identity lines beside the key kept the
+key on the host for good). Every other line keeps its bytes.
 """
 
 from __future__ import annotations
@@ -172,3 +176,60 @@ def test_the_value_the_reader_prints_never_reaches_the_commands_or_the_result(
     assert result.success is True, result.error_message
     assert all("export X=1" not in command for command in lab.commands)
     assert "export X=1" not in (result.error_message or "")
+
+
+#: The shape h202 held on 2026-12-21: the signing key beside a verify runner's store identity lines. Values are fake.
+SECRET_LINE = "LOCAL_LLM_SHARED_SECRET=hunter2\n"
+KEPT_BEFORE = "LLM_ENDPOINT_CIDR_ALLOWLIST=allowed-range-a\n# verify runner reader\n"
+KEPT_AFTER = "INFISICAL_ADDR=http://store.example\nINFISICAL_CLIENT_ID=id-a"
+#: Answers only a read that asks the store folder for the signing key and nothing else.
+READER_ONLY_SIGNING_KEY = (
+    "import sys\n"
+    "names = [a for a in sys.argv[1:] if a.isupper()]\n"
+    "sys.exit(0 if names == ['LOCAL_LLM_SHARED_SECRET'] else 1)\n"
+)
+
+
+@pytest.mark.parametrize("prefix", ["", "export ", "  "])
+def test_the_signing_key_line_leaves_a_file_that_keeps_other_lines(
+    lab: LocalHostHandler, compose: Path, prefix: str
+) -> None:
+    _projection(lab.home)
+    _reader(lab.home, READER_ONLY_SIGNING_KEY)
+    env = _env_file(lab.home, KEPT_BEFORE + prefix + SECRET_LINE + KEPT_AFTER)
+
+    result = asyncio.run(lab.handle(_request(lab.home, compose)))
+
+    assert result.success is True, result.error_message
+    assert env.read_bytes().decode() == KEPT_BEFORE + KEPT_AFTER
+    assert not any("rm -f" in command for command in lab.commands)
+    assert all("hunter2" not in command for command in lab.commands)
+
+
+@pytest.mark.parametrize("reader", [READER_REFUSES, None], ids=["refuses", "absent"])
+def test_the_signing_key_line_stays_when_the_store_does_not_answer(
+    lab: LocalHostHandler, compose: Path, reader: str | None
+) -> None:
+    _projection(lab.home)
+    if reader is not None:
+        _reader(lab.home, reader)
+    env = _env_file(lab.home, KEPT_BEFORE + SECRET_LINE + KEPT_AFTER + "\n" + STALE)
+
+    result = asyncio.run(lab.handle(_request(lab.home, compose)))
+
+    assert result.success is True, result.error_message
+    assert env.read_bytes().decode() == KEPT_BEFORE + SECRET_LINE + KEPT_AFTER + "\n"
+
+
+def test_a_commented_signing_key_is_no_assignment_and_the_store_is_never_asked(
+    lab: LocalHostHandler, compose: Path
+) -> None:
+    _projection(lab.home)
+    _reader(lab.home, READER_OK)
+    env = _env_file(lab.home, "A=1\n# " + SECRET_LINE)
+
+    result = asyncio.run(lab.handle(_request(lab.home, compose)))
+
+    assert result.success is True, result.error_message
+    assert env.read_bytes().decode() == "A=1\n# " + SECRET_LINE
+    assert not any(READER in command for command in lab.commands)

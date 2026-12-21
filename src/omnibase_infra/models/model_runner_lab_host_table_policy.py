@@ -101,6 +101,19 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             if not line.startswith(f"{self.env_key}=")
         )
 
+    def without_signing_key(self, content: str) -> str:
+        """``content`` with every ``signing_key_setting`` assignment removed and every other byte untouched.
+
+        An assignment is a line whose stripped text matches ``^(?:export\\s+)?NAME=``; a commented line is not
+        one. Lines are split on LF alone, so a last line with no newline keeps none.
+        """
+        pattern = re.compile(rf"^(?:export\s+)?{re.escape(self.signing_key_setting)}=")
+        return "".join(
+            line
+            for line in re.findall(r"[^\n]*\n|[^\n]+", content)
+            if not pattern.match(line.strip())
+        )
+
     def held_names(self, content: str) -> tuple[str, ...] | None:
         """The served names ``content`` assigns, or ``None`` when any line holds anything else.
 
@@ -233,7 +246,8 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         empty projection refuses, naming the path; nothing is created. The result's path is what the caller exports
         (:meth:`export_prefix`); the file is only ever cleaned, and an absent file is not an error. A file whose every
         remaining line is a served name the store answers for is removed outright; a file holding anything else keeps
-        its bytes minus the key.
+        its bytes minus the key. A file kept for holding another line still loses its signing-key line when the store
+        answers for that key alone.
         """
         timeout = self.timeout_seconds
         uid = self.reader_uid
@@ -292,6 +306,28 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                         env_file,
                         held,
                     )
+            elif held is None:
+                stripped = self.without_signing_key(updated)
+                if stripped != updated:
+                    lines = (
+                        (
+                            await run(
+                                host,
+                                self.store_answer_script((self.signing_key_setting,)),
+                                timeout,
+                            )
+                        )
+                        .strip()
+                        .splitlines()
+                    )
+                    if lines[-1:] == ["STORE-OK"]:
+                        await write(host, env_word, stripped, timeout)
+                        _LOG.info(
+                            "RUNNER-ENV-FILE-KEY-REMOVED host=%s path=%s name=%s",
+                            host,
+                            env_file,
+                            self.signing_key_setting,
+                        )
         except (OSError, TimeoutError, ValueError):
             return self._refusal(
                 f"ENV host={host} path={env_file}: cannot update the key."
