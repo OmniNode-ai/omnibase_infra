@@ -32,17 +32,15 @@ from omnibase_core.errors.error_service_resolution import ServiceResolutionError
 from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
     ProtocolEventBusSubscriber,
 )
+from omnibase_infra.contracts.contract_c28_lane_settings import c28_lane_settings
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.kafka_transport import create_offset_consumer
 from omnibase_infra.event_bus.models.model_event_headers import ModelEventHeaders
+from omnibase_infra.handlers._c28_lane_constants import LIVE_WINDOW_SQL
+from omnibase_infra.handlers._error_c28_lane_input import C28LaneInputError
 from omnibase_infra.models.model_c28_bus_access import ModelC28BusAccess
 from omnibase_infra.models.model_c28_lane_readers import ModelC28LaneReaders
-from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_constants import (
-    LIVE_WINDOW_SQL,
-)
-from omnibase_infra.nodes.node_board_probe_effect.handlers._error_consumer_flow_input import (
-    ConsumerFlowInputError,
-)
+from omnibase_infra.models.model_c28_lane_settings import ModelC28LaneSettings
 from omnibase_infra.protocols.protocol_c28_bus_reader import ProtocolC28BusReader
 from omnibase_infra.protocols.protocol_c28_exposure_reader import (
     ProtocolC28ExposureReader,
@@ -107,7 +105,7 @@ class C28BusReaderOverKafkaConfig(ProtocolC28BusReader):
         )
         found = consumer.partitions_for_topic(physical)
         if not found:
-            raise ConsumerFlowInputError(f"topic {physical} is not readable")
+            raise C28LaneInputError(f"topic {physical} is not readable")
         return sorted(found)
 
     async def _high_watermarks(self, topic: str) -> dict[int, int]:
@@ -124,7 +122,7 @@ class C28BusReaderOverKafkaConfig(ProtocolC28BusReader):
             )
             return {tp.partition: int(offset) for tp, offset in ends.items()}
         except (KafkaError, OSError, TimeoutError) as exc:
-            raise ConsumerFlowInputError(
+            raise C28LaneInputError(
                 f"bus read of {topic} failed: {type(exc).__name__}"
             ) from exc
         finally:
@@ -134,7 +132,7 @@ class C28BusReaderOverKafkaConfig(ProtocolC28BusReader):
         highs = await self._high_watermarks(topic)
         partition, high = max(highs.items(), key=lambda item: item[1])
         if high <= 0:
-            raise ConsumerFlowInputError(f"topic {topic} holds no message to copy")
+            raise C28LaneInputError(f"topic {topic} holds no message to copy")
         physical = self._physical(topic)
         consumer = create_offset_consumer(self._config)
         try:
@@ -148,13 +146,13 @@ class C28BusReaderOverKafkaConfig(ProtocolC28BusReader):
                 consumer.getone(), timeout=self._access.bus_call_timeout_seconds
             )
         except (KafkaError, OSError, TimeoutError) as exc:
-            raise ConsumerFlowInputError(
+            raise C28LaneInputError(
                 f"bus read of {topic} failed: {type(exc).__name__}"
             ) from exc
         finally:
             await consumer.stop()
         if message.value is None:
-            raise ConsumerFlowInputError(f"newest {topic} message was not readable")
+            raise C28LaneInputError(f"newest {topic} message was not readable")
         headers = {
             str(key): raw.decode("utf-8", "replace")
             if isinstance(raw, bytes)
@@ -184,7 +182,7 @@ class C28BusReaderOverKafkaConfig(ProtocolC28BusReader):
                 timeout=self._access.bus_call_timeout_seconds,
             )
         except Exception as exc:
-            raise ConsumerFlowInputError(
+            raise C28LaneInputError(
                 f"publish to {topic} was not delivered: {type(exc).__name__}"
             ) from exc
         return receipt.offset
@@ -214,9 +212,7 @@ class C28BusReaderOverKafkaConfig(ProtocolC28BusReader):
             deadline = time.monotonic() + self._access.bus_range_read_seconds
             while any(count > 0 for count in remaining.values()):
                 if time.monotonic() >= deadline:
-                    raise ConsumerFlowInputError(
-                        f"bus range read of {topic} did not finish"
-                    )
+                    raise C28LaneInputError(f"bus range read of {topic} did not finish")
                 batch = await consumer.getmany(
                     timeout_ms=self._access.bus_poll_milliseconds
                 )
@@ -232,7 +228,7 @@ class C28BusReaderOverKafkaConfig(ProtocolC28BusReader):
                             remaining[record.partition] -= 1
             return values
         except (KafkaError, OSError) as exc:
-            raise ConsumerFlowInputError(
+            raise C28LaneInputError(
                 f"bus read of {topic} failed: {type(exc).__name__}"
             ) from exc
         finally:
@@ -254,9 +250,7 @@ class C28ExposureReaderOverHttpProvider(ProtocolC28ExposureReader):
             response.raise_for_status()
             return response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise ConsumerFlowInputError(
-                f"GET {url}: {type(exc).__name__}: {exc}"
-            ) from exc
+            raise C28LaneInputError(f"GET {url}: {type(exc).__name__}: {exc}") from exc
         finally:
             await ProviderHttpClient.close(client)
 
@@ -280,7 +274,7 @@ class C28LiveGroupsReaderOverPostgresProvider(ProtocolC28LiveGroupsReader):
                 timeout=self._access.database_connect_timeout_seconds,
             )
         except (asyncpg.PostgresError, OSError, TimeoutError) as exc:
-            raise ConsumerFlowInputError(
+            raise C28LaneInputError(
                 f"analytics connect failed: {type(exc).__name__}"
             ) from exc
         try:
@@ -290,7 +284,7 @@ class C28LiveGroupsReaderOverPostgresProvider(ProtocolC28LiveGroupsReader):
             )
             return [str(row[0]) for row in rows]
         except (asyncpg.PostgresError, OSError, TimeoutError) as exc:
-            raise ConsumerFlowInputError(
+            raise C28LaneInputError(
                 f"analytics read failed: {type(exc).__name__}"
             ) from exc
         finally:
@@ -321,7 +315,7 @@ async def resolve_c28_lane_readers(
     """The three readers of one lane check, from the container, or built and registered here.
 
     Raises:
-        ConsumerFlowInputError: a reader is neither registered nor buildable; the message
+        C28LaneInputError: a reader is neither registered nor buildable; the message
             names the missing setting or service and never a value.
     """
     settings = os.environ if env is None else env
@@ -330,7 +324,7 @@ async def resolve_c28_lane_readers(
         runtime_bus_key: type[object] = ProtocolEventBusSubscriber
         runtime_bus = container.get_service(runtime_bus_key)
         if not isinstance(runtime_bus, EventBusKafka):
-            raise ConsumerFlowInputError(_KAFKA_ONLY)
+            raise C28LaneInputError(_KAFKA_ONLY)
         return C28BusReaderOverKafkaConfig(
             runtime_bus, asyncio.get_running_loop(), access
         )
@@ -338,14 +332,14 @@ async def resolve_c28_lane_readers(
     def groups() -> ProtocolC28LiveGroupsReader:
         dsn = settings.get(ANALYTICS_DSN_SETTING, "")
         if not dsn:
-            raise ConsumerFlowInputError(
+            raise C28LaneInputError(
                 f"the analytics database login {ANALYTICS_DSN_SETTING} is not in the environment"
             )
         try:
             config = ModelPostgresPoolConfig.from_dsn(dsn, min_size=1, max_size=1)
         except ValueError as exc:
             # The message of a parse error can quote the login; the type is enough.
-            raise ConsumerFlowInputError(
+            raise C28LaneInputError(
                 f"{ANALYTICS_DSN_SETTING} is not a database address: "
                 f"{type(exc).__name__}"
             ) from exc
@@ -360,8 +354,11 @@ async def resolve_c28_lane_readers(
                 C28ExposureReaderOverHttpProvider,
             ),
             groups=await _resolved(container, ProtocolC28LiveGroupsReader, groups),
+            settings=await _resolved(
+                container, ModelC28LaneSettings, c28_lane_settings
+            ),
         )
     except ServiceResolutionError as exc:
-        raise ConsumerFlowInputError(
+        raise C28LaneInputError(
             f"the runtime's container does not carry a C28 lane reader: {type(exc).__name__}"
         ) from exc

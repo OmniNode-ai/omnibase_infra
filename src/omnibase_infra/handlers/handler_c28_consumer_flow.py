@@ -25,6 +25,7 @@ from omnibase_infra.handlers._c28_bus_observer import (
     grade_consumer_flow_bus,
 )
 from omnibase_infra.handlers._c28_lane_readers import resolve_c28_lane_readers
+from omnibase_infra.handlers._error_c28_lane_input import C28LaneInputError
 from omnibase_infra.handlers._probe_record_runner import run_probe
 from omnibase_infra.models.model_c28_consumer_flow_request import (
     ModelC28ConsumerFlowRequest,
@@ -32,13 +33,7 @@ from omnibase_infra.models.model_c28_consumer_flow_request import (
 from omnibase_infra.models.model_c28_consumer_flow_result import (
     ModelC28ConsumerFlowResult,
 )
-from omnibase_infra.nodes.node_board_probe_effect.handlers._error_consumer_flow_input import (
-    ConsumerFlowInputError,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models import EnumBoardProbeOutcome
-from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_request import (
-    ModelConsumerFlowRequest,
-)
+from omnibase_infra.models.model_c28_lane_request import ModelC28LaneRequest
 
 
 def _probe_argv(request: ModelC28ConsumerFlowRequest) -> list[str]:
@@ -116,8 +111,7 @@ class HandlerC28ConsumerFlow:
         self, request: ModelC28ConsumerFlowRequest
     ) -> ModelC28ConsumerFlowResult:
         try:
-            flow_request = ModelConsumerFlowRequest(
-                subject_lane=request.compose_project,
+            flow_request = ModelC28LaneRequest(
                 compose_project=request.compose_project,
                 base_url=request.base_url,
             )
@@ -127,7 +121,7 @@ class HandlerC28ConsumerFlow:
             readers = await resolve_c28_lane_readers(
                 self._container, request.bus_access
             )
-        except ConsumerFlowInputError as exc:
+        except C28LaneInputError as exc:
             return _could_not_run(f"C28 lane readers unavailable: {exc}")
         target = ConsumerFlowBusObserver(readers=readers, access=request.bus_access)
         try:
@@ -138,7 +132,7 @@ class HandlerC28ConsumerFlow:
             return _could_not_run(
                 f"C28 bus check did not finish in {request.timeout_seconds:.0f}s"
             )
-        graded = grade_consumer_flow_bus(flow_request, observation)
+        graded = grade_consumer_flow_bus(observation, readers.settings)
         if request.record_path:
             Path(request.record_path).write_text(
                 json.dumps(
@@ -155,9 +149,9 @@ class HandlerC28ConsumerFlow:
                 + "\n",
                 encoding="utf-8",
             )
-        if graded.outcome is EnumBoardProbeOutcome.INDETERMINATE:
+        if graded.outcome == "indeterminate":
             return _could_not_run("; ".join(graded.reasons))
-        passed = graded.outcome is EnumBoardProbeOutcome.PASS
+        passed = graded.outcome == "pass"
         detail = "; ".join(graded.reasons)
         return ModelC28ConsumerFlowResult(
             success=passed,

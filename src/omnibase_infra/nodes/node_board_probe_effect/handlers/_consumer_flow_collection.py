@@ -56,9 +56,6 @@ from omnibase_infra.nodes.node_board_probe_effect.models.typed_dict_consumer_flo
     TypedDictConsumerFlowRun,
     TypedDictConsumerFlowWalk,
 )
-from omnibase_infra.nodes.node_board_probe_effect.protocols.protocol_consumer_flow_pager import (
-    ProtocolConsumerFlowPager,
-)
 
 
 def natural_validation_errors(
@@ -107,9 +104,7 @@ def junit_outcomes(xml_text: str) -> dict[str, str]:
     return out
 
 
-def walk(
-    lane: ProtocolConsumerFlowPager, max_pages: int = 200
-) -> TypedDictConsumerFlowWalk:
+def walk(lane: ConsumerFlowLane, max_pages: int = 200) -> TypedDictConsumerFlowWalk:
     pages: list[TypedDictConsumerFlowPage] = []
     rows: list[TypedDictConsumerFlowRow] = []
     cursor: str | None = None

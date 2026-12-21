@@ -18,6 +18,7 @@ from typing import Literal
 import pytest
 
 from omnibase_core.container import ModelONEXContainer
+from omnibase_infra.contracts.contract_c28_lane_settings import c28_lane_settings
 from omnibase_infra.handlers import _probe_record_runner as runner_module
 from omnibase_infra.handlers import handler_c28_consumer_flow as handler_module
 from omnibase_infra.handlers._c28_bus_observer import (
@@ -30,13 +31,9 @@ from omnibase_infra.handlers.handler_c28_consumer_flow import (
 from omnibase_infra.models.model_c28_consumer_flow_request import (
     ModelC28ConsumerFlowRequest,
 )
+from omnibase_infra.models.model_c28_lane_observation import ModelC28LaneObservation
 from omnibase_infra.models.model_c28_lane_readers import ModelC28LaneReaders
-from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_observation import (
-    ModelConsumerFlowObservation,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_request import (
-    ModelConsumerFlowRequest,
-)
+from omnibase_infra.models.model_c28_lane_request import ModelC28LaneRequest
 
 pytestmark = pytest.mark.unit
 
@@ -81,7 +78,12 @@ class _Nothing:
         raise AssertionError("the database must not be read in this test")
 
 
-_READERS = ModelC28LaneReaders(bus=_Nothing(), exposure=_Nothing(), groups=_Nothing())
+_READERS = ModelC28LaneReaders(
+    bus=_Nothing(),
+    exposure=_Nothing(),
+    groups=_Nothing(),
+    settings=c28_lane_settings(),
+)
 
 
 class _Target(ConsumerFlowBusObserver):
@@ -90,14 +92,12 @@ class _Target(ConsumerFlowBusObserver):
     def __init__(self, *, delay: float = 0.0) -> None:
         super().__init__(readers=_READERS)
         self.delay = delay
-        self.asked: list[ModelConsumerFlowRequest] = []
+        self.asked: list[ModelC28LaneRequest] = []
 
-    async def observe(
-        self, request: ModelConsumerFlowRequest
-    ) -> ModelConsumerFlowObservation:
+    async def observe(self, request: ModelC28LaneRequest) -> ModelC28LaneObservation:
         self.asked.append(request)
         await asyncio.sleep(self.delay)
-        return ModelConsumerFlowObservation(read_ok=False, read_error="bus refused")
+        return ModelC28LaneObservation(read_ok=False, read_error="bus refused")
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, target: _Target) -> _Target:

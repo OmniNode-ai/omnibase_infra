@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""The three readers one C28 lane check takes from the runtime's container (OMN-28024)."""
+"""The three readers and the settings one C28 lane check takes from the runtime's container (OMN-28024)."""
 
 from pydantic import BaseModel, ConfigDict
 
+from omnibase_infra.models.model_c28_lane_settings import ModelC28LaneSettings
 from omnibase_infra.protocols.protocol_c28_bus_reader import ProtocolC28BusReader
 from omnibase_infra.protocols.protocol_c28_exposure_reader import (
     ProtocolC28ExposureReader,
@@ -21,3 +22,4 @@ class ModelC28LaneReaders(BaseModel):
     bus: ProtocolC28BusReader
     exposure: ProtocolC28ExposureReader
     groups: ProtocolC28LiveGroupsReader
+    settings: ModelC28LaneSettings

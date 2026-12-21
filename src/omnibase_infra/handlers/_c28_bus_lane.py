@@ -22,27 +22,17 @@ from collections.abc import Callable
 from typing import cast
 
 from omnibase_infra.handlers._c28_bus_grading import kind_rows
+from omnibase_infra.handlers._c28_lane_walk import probe_correlation_id, walk
+from omnibase_infra.handlers._error_c28_lane_input import C28LaneInputError
 from omnibase_infra.models.model_c28_bus_access import ModelC28BusAccess
-from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_collection import (
-    probe_correlation_id,
-    walk,
-)
-from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_constants import (
-    APPLIED_TOPIC,
-    EXPOSURE_TOPIC,
-    KINDS,
-    SEAM_DLQ,
-)
-from omnibase_infra.nodes.node_board_probe_effect.handlers._error_consumer_flow_input import (
-    ConsumerFlowInputError,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models.typed_dict_consumer_flow import (
-    TypedDictConsumerFlowBoot,
-    TypedDictConsumerFlowCollected,
-    TypedDictConsumerFlowCursor,
-    TypedDictConsumerFlowInjection,
-    TypedDictConsumerFlowResponse,
-    TypedDictConsumerFlowRow,
+from omnibase_infra.models.model_c28_lane_settings import ModelC28LaneSettings
+from omnibase_infra.models.typed_dict_c28_lane import (
+    TypedDictC28LaneBoot,
+    TypedDictC28LaneCollected,
+    TypedDictC28LaneCursor,
+    TypedDictC28LaneInjection,
+    TypedDictC28LaneResponse,
+    TypedDictC28LaneRow,
 )
 from omnibase_infra.protocols.protocol_c28_bus_reader import ProtocolC28BusReader
 from omnibase_infra.protocols.protocol_c28_exposure_reader import (
@@ -60,7 +50,7 @@ def lane_environment(compose_project: str) -> str:
     """The consumer-group environment segment of the lane ``compose_project`` names."""
     match = _LANE_PROJECT.match(compose_project)
     if match is None:
-        raise ConsumerFlowInputError(
+        raise C28LaneInputError(
             "bus lane access needs a lane compose project (omnibase-infra-<lane>), "
             f"got {compose_project!r}"
         )
@@ -79,6 +69,7 @@ class ConsumerFlowBusLane:
         exposure: ProtocolC28ExposureReader,
         live_groups_reader: ProtocolC28LiveGroupsReader,
         access: ModelC28BusAccess,
+        settings: ModelC28LaneSettings,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -87,18 +78,19 @@ class ConsumerFlowBusLane:
         self.kafka = kafka
         self.exposure = exposure
         self.access = access
+        self.settings = settings
         self._live_groups_reader = live_groups_reader
         self.sleep = sleep
         self.monotonic = monotonic
 
-    def page(self, query: dict[str, str]) -> TypedDictConsumerFlowResponse:
-        url = f"{self.base_url.rstrip('/')}/projection/{EXPOSURE_TOPIC}"
+    def page(self, query: dict[str, str]) -> TypedDictC28LaneResponse:
+        url = f"{self.base_url.rstrip('/')}/projection/{self.settings.exposure_topic}"
         if query:
             url += "?" + urllib.parse.urlencode(query)
         body = self.exposure.get_json(url, self.access.http_timeout_seconds)
         if not isinstance(body, dict) or not isinstance(body.get("rows"), list):
-            raise ConsumerFlowInputError(f"GET {url}: no rows list in the response")
-        return cast("TypedDictConsumerFlowResponse", body)
+            raise C28LaneInputError(f"GET {url}: no rows list in the response")
+        return cast("TypedDictC28LaneResponse", body)
 
     def live_groups(self) -> list[str]:
         """The graded lane's consumer groups with a window in the last ten minutes."""
@@ -108,19 +100,16 @@ class ConsumerFlowBusLane:
         )
 
 
-def inject(lane: ConsumerFlowBusLane) -> TypedDictConsumerFlowInjection:
+def inject(lane: ConsumerFlowBusLane) -> TypedDictC28LaneInjection:
+    applied = lane.settings.applied_topic
     """Publish one malformed trigger, envelope copied from the newest real one."""
-    offset, raw, headers = lane.kafka.newest_message(APPLIED_TOPIC)
+    offset, raw, headers = lane.kafka.newest_message(applied)
     try:
         envelope = json.loads(raw)
     except ValueError as exc:
-        raise ConsumerFlowInputError(
-            f"newest {APPLIED_TOPIC} message is not an envelope"
-        ) from exc
+        raise C28LaneInputError(f"newest {applied} message is not an envelope") from exc
     if not isinstance(envelope, dict):
-        raise ConsumerFlowInputError(
-            f"newest {APPLIED_TOPIC} message is not an envelope"
-        )
+        raise C28LaneInputError(f"newest {applied} message is not an envelope")
     marker = f"c28-probe-{uuid.uuid4().hex}"
     cid = probe_correlation_id()
     eid = str(uuid.uuid4())
@@ -137,7 +126,7 @@ def inject(lane: ConsumerFlowBusLane) -> TypedDictConsumerFlowInjection:
         "correlation_id": cid,
         "timestamp": now.isoformat(),
     }
-    injected: TypedDictConsumerFlowInjection = {
+    injected: TypedDictC28LaneInjection = {
         "marker": marker,
         "correlation_id": cid,
         "published_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -145,11 +134,11 @@ def inject(lane: ConsumerFlowBusLane) -> TypedDictConsumerFlowInjection:
     }
     try:
         injected["offset"] = lane.kafka.publish(
-            APPLIED_TOPIC,
+            applied,
             json.dumps(envelope, separators=(",", ":")).encode("utf-8"),
             sent_headers,
         )
-    except ConsumerFlowInputError as exc:
+    except C28LaneInputError as exc:
         # A publish the bus refuses is a finding about the seam, not a lane that could not be read.
         injected["publish_error"] = str(exc)
     return injected
@@ -157,19 +146,21 @@ def inject(lane: ConsumerFlowBusLane) -> TypedDictConsumerFlowInjection:
 
 def observe_injection(
     lane: ConsumerFlowBusLane,
-    injected: TypedDictConsumerFlowInjection,
+    injected: TypedDictC28LaneInjection,
     dlq_before: dict[int, int],
     wait_seconds: float,
-) -> TypedDictConsumerFlowInjection:
+) -> TypedDictC28LaneInjection:
     """Wait for the seam to dead-letter the marked payload, up to ``wait_seconds``."""
     deadline = lane.monotonic() + wait_seconds
     marker = str(injected.get("marker", "")).encode("utf-8")
     copies = 0
     dlq_after = dlq_before
     while injected.get("offset") is not None:
-        dlq_after = lane.kafka.high_watermarks(SEAM_DLQ)
+        dlq_after = lane.kafka.high_watermarks(lane.settings.seam_dlq_topic)
         if dlq_after != dlq_before:
-            values = lane.kafka.values_between(SEAM_DLQ, dlq_before, dlq_after)
+            values = lane.kafka.values_between(
+                lane.settings.seam_dlq_topic, dlq_before, dlq_after
+            )
             copies = sum(1 for value in values if marker in value)
         if copies or lane.monotonic() >= deadline:
             break
@@ -188,28 +179,36 @@ def observe_bus_lane(
     samples: int,
     interval: float,
     injection_wait: float,
-) -> TypedDictConsumerFlowCollected:
+) -> TypedDictC28LaneCollected:
     """The kinds, cursor and boot clauses of one lane, taken with no container runtime."""
-    dlq_start = lane.kafka.high_watermarks(SEAM_DLQ)
-    hwm_before = sum(lane.kafka.high_watermarks(APPLIED_TOPIC).values())
+    dlq_start = lane.kafka.high_watermarks(lane.settings.seam_dlq_topic)
+    hwm_before = sum(lane.kafka.high_watermarks(lane.settings.applied_topic).values())
     t0 = lane.monotonic()
-    kind_samples: list[list[TypedDictConsumerFlowRow]] = []
-    kind_view: list[dict[str, list[TypedDictConsumerFlowRow]]] = []
+    kind_samples: list[list[TypedDictC28LaneRow]] = []
+    kind_view: list[dict[str, list[TypedDictC28LaneRow]]] = []
     for i in range(samples):
         if i:
             lane.sleep(interval)
-        rows = walk(lane)["rows"]
+        rows = walk(lane.page)["rows"]
         kind_samples.append(rows)
-        kind_view.append({k: kind_rows(rows, p, t) for k, p, t, _c in KINDS})
+        kind_view.append(
+            {
+                k: kind_rows(rows, p, t)
+                for k, p, t, _c in (
+                    (r.kind, r.group_prefix, r.topic, r.counter)
+                    for r in lane.settings.kinds
+                )
+            }
+        )
     # At least a minute on the applied topic, as the docker access takes it.
     remaining = 60.0 - (lane.monotonic() - t0)
     if remaining > 0:
         lane.sleep(remaining)
-    hwm_after = sum(lane.kafka.high_watermarks(APPLIED_TOPIC).values())
+    hwm_after = sum(lane.kafka.high_watermarks(lane.settings.applied_topic).values())
     applied_window = round(lane.monotonic() - t0)
 
     live = lane.live_groups()
-    walked = walk(lane)
+    walked = walk(lane.page)
     control_page1 = lane.page({})
     control_cursor = (
         lane.page({"cursor": str(control_page1["next_cursor"])})
@@ -219,11 +218,11 @@ def observe_bus_lane(
 
     # Whatever reached the seam's dead-letter topic before this probe published anything
     # was a refusal the seam made on its own: the bus form of the logs' natural errors.
-    dlq_before_injection = lane.kafka.high_watermarks(SEAM_DLQ)
+    dlq_before_injection = lane.kafka.high_watermarks(lane.settings.seam_dlq_topic)
     natural = [
         value[:160].decode("utf-8", "replace")
         for value in lane.kafka.values_between(
-            SEAM_DLQ, dlq_start, dlq_before_injection
+            lane.settings.seam_dlq_topic, dlq_start, dlq_before_injection
         )
     ]
     injection = observe_injection(
@@ -231,7 +230,7 @@ def observe_bus_lane(
     )
 
     walked_rows = walked["rows"]
-    cursor: TypedDictConsumerFlowCursor = {
+    cursor: TypedDictC28LaneCursor = {
         "pages": walked["pages"],
         "terminated": walked["terminated"],
         "second_page_differs": walked["second_page_differs"],
@@ -248,7 +247,7 @@ def observe_bus_lane(
             == control_page1["rows"][:3]
         },
     }
-    boot: TypedDictConsumerFlowBoot = {
+    boot: TypedDictC28LaneBoot = {
         "applied_hwm_before": hwm_before,
         "applied_hwm_after": hwm_after,
         "applied_window_seconds": applied_window,

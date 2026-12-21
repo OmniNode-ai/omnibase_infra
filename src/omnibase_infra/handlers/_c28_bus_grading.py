@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 """The kinds and cursor clause graders of the C28 bus lane access (OMN-28024).
 
-These are the pure graders of ``handler_consumer_flow``, held here because a handler
-module may not import another handler module. They grade the same wire rows by the
-same expectations; the tests of both hold the two to the same cases.
+These are the pure graders of the board probe's ``handler_consumer_flow``, held here because an
+infra handler may not import a node's modules. They grade the same wire rows by the same
+expectations; a test holds the two to the same cases.
 """
 
 from __future__ import annotations
@@ -12,25 +12,21 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TypeGuard
 
-from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_constants import (
-    KINDS,
-    LIVE_WINDOW_MINUTES,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_check import (
-    ModelConsumerFlowCheck,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models.typed_dict_consumer_flow import (
-    TypedDictConsumerFlowCursor,
-    TypedDictConsumerFlowPage,
-    TypedDictConsumerFlowRow,
+from omnibase_infra.handlers._c28_lane_constants import LIVE_WINDOW_MINUTES
+from omnibase_infra.models.model_c28_lane_check import ModelC28LaneCheck
+from omnibase_infra.models.model_c28_lane_kind import ModelC28LaneKind
+from omnibase_infra.models.typed_dict_c28_lane import (
+    TypedDictC28LaneCursor,
+    TypedDictC28LanePage,
+    TypedDictC28LaneRow,
 )
 
 
 def add_check(
-    rec: list[ModelConsumerFlowCheck], clause: str, name: str, ok: bool, evidence: str
+    rec: list[ModelC28LaneCheck], clause: str, name: str, ok: bool, evidence: str
 ) -> None:
     rec.append(
-        ModelConsumerFlowCheck(clause=clause, name=name, ok=bool(ok), evidence=evidence)
+        ModelC28LaneCheck(clause=clause, name=name, ok=bool(ok), evidence=evidence)
     )
 
 
@@ -39,8 +35,8 @@ def is_int(value: object) -> TypeGuard[int]:
 
 
 def kind_rows(
-    rows: Sequence[TypedDictConsumerFlowRow], prefix: str, topic: str
-) -> list[TypedDictConsumerFlowRow]:
+    rows: Sequence[TypedDictC28LaneRow], prefix: str, topic: str
+) -> list[TypedDictC28LaneRow]:
     return [
         r
         for r in rows
@@ -51,8 +47,9 @@ def kind_rows(
 
 
 def grade_kinds(
-    rec: list[ModelConsumerFlowCheck],
-    samples: Sequence[Sequence[TypedDictConsumerFlowRow]],
+    rec: list[ModelC28LaneCheck],
+    samples: Sequence[Sequence[TypedDictC28LaneRow]],
+    kinds: Sequence[ModelC28LaneKind],
 ) -> None:
     """CLAUSE 1 over ``samples``: each is every row one full walk returned."""
     add_check(
@@ -62,7 +59,13 @@ def grade_kinds(
         len(samples) >= 2,
         f"{len(samples)} sample(s); one sample cannot show a window advancing",
     )
-    for kind, prefix, topic, counter in KINDS:
+    for row in kinds:
+        kind, prefix, topic, counter = (
+            row.kind,
+            row.group_prefix,
+            row.topic,
+            row.counter,
+        )
         per_sample = [kind_rows(s, prefix, topic) for s in samples]
         present = [bool(rows) for rows in per_sample]
         add_check(
@@ -116,11 +119,9 @@ def grade_kinds(
         )
 
 
-def grade_cursor(
-    rec: list[ModelConsumerFlowCheck], cur: TypedDictConsumerFlowCursor
-) -> None:
+def grade_cursor(rec: list[ModelC28LaneCheck], cur: TypedDictC28LaneCursor) -> None:
     """CLAUSE 3 over one full walk and the live window read before it."""
-    pages: list[TypedDictConsumerFlowPage] = cur.get("pages") or []
+    pages: list[TypedDictC28LanePage] = cur.get("pages") or []
     add_check(
         rec,
         "cursor",

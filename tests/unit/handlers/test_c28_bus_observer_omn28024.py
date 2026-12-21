@@ -24,6 +24,7 @@ from omnibase_core.container import ModelONEXContainer
 from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
     ProtocolEventBusSubscriber,
 )
+from omnibase_infra.contracts.contract_c28_lane_settings import c28_lane_settings
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.handlers._c28_bus_lane import (
     lane_environment,
@@ -32,34 +33,26 @@ from omnibase_infra.handlers._c28_bus_observer import (
     ConsumerFlowBusObserver,
     grade_consumer_flow_bus,
 )
+from omnibase_infra.handlers._c28_lane_constants import PROBE_CID_PREFIX
 from omnibase_infra.handlers._c28_lane_readers import (
     ANALYTICS_DSN_SETTING,
     resolve_c28_lane_readers,
 )
+from omnibase_infra.handlers._error_c28_lane_input import C28LaneInputError
 from omnibase_infra.models.model_c28_bus_access import ModelC28BusAccess
+from omnibase_infra.models.model_c28_lane_observation import ModelC28LaneObservation
 from omnibase_infra.models.model_c28_lane_readers import ModelC28LaneReaders
-from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_constants import (
-    APPLIED_TOPIC,
-    KINDS,
-    PROBE_CID_PREFIX,
-)
-from omnibase_infra.nodes.node_board_probe_effect.handlers._error_consumer_flow_input import (
-    ConsumerFlowInputError,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models import EnumBoardProbeOutcome
-from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_observation import (
-    ModelConsumerFlowObservation,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_request import (
-    ModelConsumerFlowRequest,
-)
+from omnibase_infra.models.model_c28_lane_request import ModelC28LaneRequest
 from omnibase_infra.protocols.protocol_c28_bus_reader import ProtocolC28BusReader
 
 pytestmark = pytest.mark.unit
 
+SETTINGS = c28_lane_settings()
+APPLIED_TOPIC = SETTINGS.applied_topic
+
 ENV = "sample"
 PROJECT = "omnibase-infra-sample"
-KIND_TOPIC = {kind: topic for kind, _prefix, topic, _counter in KINDS}
+KIND_TOPIC = {row.kind: row.topic for row in SETTINGS.kinds}
 AUDIT = f"{ENV}.omnibase_infra.node_ledger_projection_compute.consume.1.6.1"
 REDUCER = f"{ENV}.omnimarket.projection_consumer_flow.consume.1.0.1"
 
@@ -149,9 +142,7 @@ class _Kafka:
 
     def publish(self, topic: str, value: bytes, headers: Mapping[str, str]) -> int:
         if self.publish_refused:
-            raise ConsumerFlowInputError(
-                f"publish to {topic} was not delivered: denied"
-            )
+            raise C28LaneInputError(f"publish to {topic} was not delivered: denied")
         self.published.append((topic, value, headers))
         if self.seam_answers:
             self.dlq.append(value)
@@ -163,9 +154,8 @@ class _Kafka:
         return self.dlq[lows.get(0, 0) : highs.get(0, 0)]
 
 
-def _request() -> ModelConsumerFlowRequest:
-    return ModelConsumerFlowRequest(
-        subject_lane=PROJECT,
+def _request() -> ModelC28LaneRequest:
+    return ModelC28LaneRequest(
         compose_project=PROJECT,
         base_url="http://lane.invalid:1",
         samples=3,
@@ -176,7 +166,7 @@ def _request() -> ModelConsumerFlowRequest:
 
 def _observe(
     kafka: _Kafka | None = None, live: list[str] | None = None
-) -> tuple[ModelConsumerFlowObservation, _Kafka]:
+) -> tuple[ModelC28LaneObservation, _Kafka]:
     clock = _Clock()
     bus = kafka or _Kafka()
     target = ConsumerFlowBusObserver(
@@ -184,6 +174,7 @@ def _observe(
             bus=bus,
             exposure=_Exposure(),
             groups=_Groups(live if live is not None else [AUDIT, REDUCER]),
+            settings=SETTINGS,
         ),
         sleep=clock.sleep,
         monotonic=clock.monotonic,
@@ -193,19 +184,19 @@ def _observe(
 
 def _grade(
     kafka: _Kafka | None = None, live: list[str] | None = None
-) -> tuple[EnumBoardProbeOutcome, tuple[str, ...]]:
+) -> tuple[str, tuple[str, ...]]:
     observation, _ = _observe(kafka, live)
-    result = grade_consumer_flow_bus(_request(), observation)
+    result = grade_consumer_flow_bus(observation, SETTINGS)
     return result.outcome, result.reasons
 
 
 def test_a_lane_that_behaves_reads_pass_and_names_the_clause_it_did_not_take() -> None:
     outcome, reasons = _grade()
 
-    assert outcome is EnumBoardProbeOutcome.PASS, reasons
+    assert outcome == "pass", reasons
     assert "negative" in reasons[0]
     observation, _ = _observe()
-    result = grade_consumer_flow_bus(_request(), observation)
+    result = grade_consumer_flow_bus(observation, SETTINGS)
     assert not any(item.startswith("negative/") for item in result.evidence_items)
 
 
@@ -222,14 +213,14 @@ def test_the_check_publishes_one_marked_trigger_and_nothing_else() -> None:
 def test_a_seam_that_dead_letters_nothing_reads_fail_not_could_not_run() -> None:
     outcome, reasons = _grade(_Kafka(seam_answers=False))
 
-    assert outcome is EnumBoardProbeOutcome.FAIL
+    assert outcome == "fail"
     assert any("injected_marker_durably_on_the_dlq" in r for r in reasons)
 
 
 def test_a_refused_publish_reads_fail_with_its_reason() -> None:
     outcome, reasons = _grade(_Kafka(publish_refused=True))
 
-    assert outcome is EnumBoardProbeOutcome.FAIL
+    assert outcome == "fail"
     assert any("denied" in r for r in reasons)
 
 
@@ -239,7 +230,7 @@ def test_a_natural_dead_letter_before_the_injection_reads_fail() -> None:
 
     outcome, reasons = _grade(kafka)
 
-    assert outcome is EnumBoardProbeOutcome.FAIL
+    assert outcome == "fail"
     assert any("zero_natural_seam_dead_letters" in r for r in reasons)
 
 
@@ -248,32 +239,32 @@ def test_a_live_group_the_exposure_does_not_serve_reads_fail() -> None:
         live=[AUDIT, REDUCER, f"{ENV}.omnimarket.unserved.consume.1"]
     )
 
-    assert outcome is EnumBoardProbeOutcome.FAIL
+    assert outcome == "fail"
     assert any("every_live_group_reachable" in r for r in reasons)
 
 
 def test_live_groups_are_scoped_to_the_graded_lane() -> None:
     outcome, reasons = _grade(live=[AUDIT, REDUCER, "local.omnibase_infra.x.consume.1"])
 
-    assert outcome is EnumBoardProbeOutcome.PASS, reasons
+    assert outcome == "pass", reasons
 
 
 def test_a_lane_the_bus_cannot_read_is_indeterminate_with_the_reason() -> None:
     class _Refusing(_Kafka):
         def high_watermarks(self, topic: str) -> dict[int, int]:
-            raise ConsumerFlowInputError(f"bus read of {topic} failed: KafkaError")
+            raise C28LaneInputError(f"bus read of {topic} failed: KafkaError")
 
     observation, _ = _observe(_Refusing())
-    result = grade_consumer_flow_bus(_request(), observation)
+    result = grade_consumer_flow_bus(observation, SETTINGS)
 
-    assert result.outcome is EnumBoardProbeOutcome.INDETERMINATE
+    assert result.outcome == "indeterminate"
     assert "bus read of" in result.reasons[0]
 
 
 def test_lane_environment_is_the_compose_project_suffix() -> None:
     assert lane_environment("omnibase-infra-sample") == "sample"
     assert lane_environment("omnibase-infra-second") == "second"
-    with pytest.raises(ConsumerFlowInputError):
+    with pytest.raises(C28LaneInputError):
         lane_environment("omnibase-infra")
 
 
@@ -308,7 +299,7 @@ def test_a_reader_the_container_carries_is_the_one_the_check_takes() -> None:
 def test_a_missing_analytics_login_names_the_setting_and_never_a_value() -> None:
     container = _container_with(bus=_Kafka())
 
-    with pytest.raises(ConsumerFlowInputError) as caught:
+    with pytest.raises(C28LaneInputError) as caught:
         asyncio.run(resolve_c28_lane_readers(container, ModelC28BusAccess(), env={}))
 
     assert ANALYTICS_DSN_SETTING in str(caught.value)
@@ -319,7 +310,7 @@ def test_an_analytics_login_that_is_not_an_address_is_refused_without_quoting_it
 ):
     container = _container_with(bus=_Kafka())
 
-    with pytest.raises(ConsumerFlowInputError) as caught:
+    with pytest.raises(C28LaneInputError) as caught:
         asyncio.run(
             resolve_c28_lane_readers(
                 container,
@@ -335,7 +326,7 @@ def test_an_analytics_login_that_is_not_an_address_is_refused_without_quoting_it
 def test_a_runtime_whose_bus_is_not_kafka_has_no_broker_to_read() -> None:
     container = _container_with(subscriber=object())
 
-    with pytest.raises(ConsumerFlowInputError) as caught:
+    with pytest.raises(C28LaneInputError) as caught:
         asyncio.run(
             resolve_c28_lane_readers(
                 container,

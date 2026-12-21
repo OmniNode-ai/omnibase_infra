@@ -14,6 +14,7 @@ import asyncio
 import subprocess
 import time
 from collections.abc import Callable
+from typing import Literal
 
 from omnibase_infra.handlers._c28_bus_grading import (
     add_check,
@@ -26,36 +27,17 @@ from omnibase_infra.handlers._c28_bus_lane import (
     lane_environment,
     observe_bus_lane,
 )
+from omnibase_infra.handlers._error_c28_lane_input import C28LaneInputError
 from omnibase_infra.models.model_c28_bus_access import ModelC28BusAccess
+from omnibase_infra.models.model_c28_lane_check import ModelC28LaneCheck
+from omnibase_infra.models.model_c28_lane_grade import ModelC28LaneGrade
+from omnibase_infra.models.model_c28_lane_observation import ModelC28LaneObservation
 from omnibase_infra.models.model_c28_lane_readers import ModelC28LaneReaders
-from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_constants import (
-    APPLIED_TOPIC,
-    SEAM_DLQ,
-)
-from omnibase_infra.nodes.node_board_probe_effect.handlers._error_consumer_flow_input import (
-    ConsumerFlowInputError,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models import (
-    EnumBoardCheckId,
-    EnumBoardCheckSurfaceClass,
-    EnumBoardProbeOutcome,
-    ModelBoardProbeResult,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_check import (
-    ModelConsumerFlowCheck,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_observation import (
-    ModelConsumerFlowObservation,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_request import (
-    ModelConsumerFlowRequest,
-)
-from omnibase_infra.nodes.node_board_probe_effect.models.typed_dict_consumer_flow import (
-    TypedDictConsumerFlowBoot,
-    TypedDictConsumerFlowInjection,
-)
-from omnibase_infra.nodes.node_board_probe_effect.protocols.protocol_consumer_flow_target import (
-    ProtocolConsumerFlowTarget,
+from omnibase_infra.models.model_c28_lane_request import ModelC28LaneRequest
+from omnibase_infra.models.model_c28_lane_settings import ModelC28LaneSettings
+from omnibase_infra.models.typed_dict_c28_lane import (
+    TypedDictC28LaneBoot,
+    TypedDictC28LaneInjection,
 )
 
 #: The clauses this access cannot take, named in every result it grades.
@@ -63,7 +45,9 @@ NOT_TAKEN_ON_BUS = ("negative",)
 
 
 def grade_boot_bus(
-    rec: list[ModelConsumerFlowCheck], boot: TypedDictConsumerFlowBoot
+    rec: list[ModelC28LaneCheck],
+    boot: TypedDictC28LaneBoot,
+    settings: ModelC28LaneSettings,
 ) -> None:
     """The boot clause from the bus alone: the applied topic advances and the seam dead-letters the marked payload."""
     before, after = boot.get("applied_hwm_before"), boot.get("applied_hwm_after")
@@ -72,7 +56,7 @@ def grade_boot_bus(
         "boot",
         "applied_event_on_this_boot",
         isinstance(before, int) and isinstance(after, int) and after > before,
-        f"{APPLIED_TOPIC} high-watermark {before} -> {after} over "
+        f"{settings.applied_topic} high-watermark {before} -> {after} over "
         f"{boot.get('applied_window_seconds')}s, before this probe published anything",
     )
     natural = boot.get("natural_dead_letters")
@@ -81,16 +65,16 @@ def grade_boot_bus(
         "boot",
         "zero_natural_seam_dead_letters_in_the_window",
         natural == 0,
-        f"{SEAM_DLQ} messages from the start of the run to just before the injection: "
+        f"{settings.seam_dlq_topic} messages from the start of the run to just before the injection: "
         f"{natural} {boot.get('natural_dead_letters_first') or ''}",
     )
-    inj: TypedDictConsumerFlowInjection = boot.get("injection") or {}
+    inj: TypedDictC28LaneInjection = boot.get("injection") or {}
     add_check(
         rec,
         "boot",
         "injected_payload_published",
         is_int(inj.get("offset")),
-        f"offset {inj.get('offset')} on {APPLIED_TOPIC}, correlation {inj.get('correlation_id')}"
+        f"offset {inj.get('offset')} on {settings.applied_topic}, correlation {inj.get('correlation_id')}"
         + (f"; {inj['publish_error']}" if inj.get("publish_error") else ""),
     )
     dlq_copies = inj.get("dlq_copies")
@@ -99,36 +83,34 @@ def grade_boot_bus(
         "boot",
         "injected_marker_durably_on_the_dlq",
         is_int(dlq_copies) and dlq_copies > 0,
-        f"{SEAM_DLQ} messages carrying the marker: {dlq_copies}",
+        f"{settings.seam_dlq_topic} messages carrying the marker: {dlq_copies}",
     )
 
 
 def grade_consumer_flow_bus(
-    request: ModelConsumerFlowRequest, observation: ModelConsumerFlowObservation
-) -> ModelBoardProbeResult:
+    observation: ModelC28LaneObservation, settings: ModelC28LaneSettings
+) -> ModelC28LaneGrade:
     """Grade the clauses the bus access takes; unreadable or empty is indeterminate."""
-    checks: list[ModelConsumerFlowCheck] = []
+    checks: list[ModelC28LaneCheck] = []
+    outcome: Literal["pass", "fail", "indeterminate"]
     if not observation.read_ok:
-        outcome = EnumBoardProbeOutcome.INDETERMINATE
+        outcome = "indeterminate"
         reasons: tuple[str, ...] = (
             f"consumer flow unreadable: {observation.read_error}",
         )
     else:
-        grade_kinds(checks, observation.kinds.get("samples") or [])
+        grade_kinds(checks, observation.kinds.get("samples") or [], settings.kinds)
         grade_cursor(checks, observation.cursor)
-        grade_boot_bus(checks, observation.boot)
+        grade_boot_bus(checks, observation.boot, settings)
         failures = tuple(
             f"{c.clause}/{c.name}: {c.evidence}" for c in checks if not c.ok
         )
-        outcome = EnumBoardProbeOutcome.FAIL if failures else EnumBoardProbeOutcome.PASS
+        outcome = "fail" if failures else "pass"
         reasons = failures or (
             f"all {len(checks)} consumer-flow checks held; "
             f"not taken by bus lane access: {', '.join(NOT_TAKEN_ON_BUS)}",
         )
-    return ModelBoardProbeResult(
-        check_id=EnumBoardCheckId.CONSUMER_FLOW,
-        surface_class=EnumBoardCheckSurfaceClass.LAB_HARDWARE,
-        subject=request.subject_lane,
+    return ModelC28LaneGrade(
         outcome=outcome,
         reasons=reasons,
         evidence_items=tuple(f"{c.clause}/{c.name}: {c.evidence}" for c in checks),
@@ -136,7 +118,7 @@ def grade_consumer_flow_bus(
     )
 
 
-class ConsumerFlowBusObserver(ProtocolConsumerFlowTarget):
+class ConsumerFlowBusObserver:
     """Collect one lane through the runtime's three readers, off the event loop."""
 
     def __init__(
@@ -152,15 +134,11 @@ class ConsumerFlowBusObserver(ProtocolConsumerFlowTarget):
         self._sleep = sleep
         self._monotonic = monotonic
 
-    async def observe(
-        self, request: ModelConsumerFlowRequest
-    ) -> ModelConsumerFlowObservation:
+    async def observe(self, request: ModelC28LaneRequest) -> ModelC28LaneObservation:
         """Return an unreadable observation for every input or transport failure."""
         return await asyncio.to_thread(self._observe, request)
 
-    def _observe(
-        self, request: ModelConsumerFlowRequest
-    ) -> ModelConsumerFlowObservation:
+    def _observe(self, request: ModelC28LaneRequest) -> ModelC28LaneObservation:
         try:
             lane = ConsumerFlowBusLane(
                 base_url=request.base_url,
@@ -169,6 +147,7 @@ class ConsumerFlowBusObserver(ProtocolConsumerFlowTarget):
                 exposure=self._readers.exposure,
                 live_groups_reader=self._readers.groups,
                 access=self._access,
+                settings=self._readers.settings,
                 sleep=self._sleep,
                 monotonic=self._monotonic,
             )
@@ -178,9 +157,9 @@ class ConsumerFlowBusObserver(ProtocolConsumerFlowTarget):
                 interval=request.sample_interval,
                 injection_wait=request.injection_wait,
             )
-            return ModelConsumerFlowObservation(read_ok=True, **collected)
+            return ModelC28LaneObservation(read_ok=True, **collected)
         except (
-            ConsumerFlowInputError,
+            C28LaneInputError,
             OSError,
             subprocess.SubprocessError,
             ValueError,
@@ -189,6 +168,6 @@ class ConsumerFlowBusObserver(ProtocolConsumerFlowTarget):
             IndexError,
             AttributeError,
         ) as exc:
-            return ModelConsumerFlowObservation(
+            return ModelC28LaneObservation(
                 read_ok=False, read_error=f"{type(exc).__name__}: {exc}"
             )
