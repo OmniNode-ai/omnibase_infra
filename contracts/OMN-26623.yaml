@@ -26,6 +26,14 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/unit/migrations/test_omn26623_quality_weekly_view_vendor.py -q -n 0 --no-cov"
         cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: "dod-omn26623-length-guard-vendor-identity"
+    description: "AC7, the weekly view's current definition: 0073, which replaces the view 0070 created with its array length inside a CASE and repeats its SELECT grants, is carried with omnimarket's exact bytes (sha256 80568a5251713ab907b6597e3fa79e980a6f911b257a247f2ce6cc3807c6a833), one tenant ledger row and the forward-only class; fails at the merge base, where 0073 is absent, and when a byte, the ledger binding or the class is wrong."
+    source: "manual"
+    binds_ac: ["AC7"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/migrations/test_omn26623_quality_weekly_view_vendor.py -q -n 0 --no-cov -k 0073_delegation_quality"
+        cwd: "${OMNI_HOME}/omnibase_infra"
   - id: "dod-omn26623-catalog-parity"
     description: "Local Done gate only, so it binds no criterion here: the nine docker catalog profiles equal what scripts/render_application_database_topology.py renders from the topology instances, so each lists the view for the writer; it passes at the merge base as well, so it proves no criterion."
     source: "manual"
