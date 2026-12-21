@@ -16,15 +16,15 @@ requirements:
 evidence_requirements:
   - kind: tests
     description: The script carries no address of the removed endpoint and its unit tests still pass.
-    command: uv run --frozen pytest tests/unit/scripts/test_disk_watermark_inodes_omn17427.py -q --no-cov -n 0
+    command: uv run --frozen pytest tests/unit/scripts/test_disk_watermark_no_removed_endpoint_omn28088.py -q --no-cov -n 0
 dod_evidence:
   - id: dod-omn28088-no-removed-docker-port
     description: The script names no address of the removed Docker projection endpoint. Fails at the merge base, where the comment names it.
     source: manual
     binds_ac: [AC1]
     checks:
-      - check_type: command
-        check_value: test "$(grep -c :3002/api/events scripts/disk-watermark-check.sh)" = 0
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_disk_watermark_no_removed_endpoint_omn28088.py -q --no-cov -n 0
         cwd: .
 emergency_bypass:
   enabled: false
