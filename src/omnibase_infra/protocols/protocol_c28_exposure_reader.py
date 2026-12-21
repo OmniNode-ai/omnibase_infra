@@ -4,13 +4,13 @@
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from abc import ABC, abstractmethod
 
 
-@runtime_checkable
-class ProtocolC28ExposureReader(Protocol):
+class ProtocolC28ExposureReader(ABC):
     """The runtime's HTTP client, as the C28 check reads the exposure."""
 
+    @abstractmethod
     def get_json(self, url: str, timeout_seconds: float) -> object:
         """GET ``url`` and return its decoded JSON body.
 

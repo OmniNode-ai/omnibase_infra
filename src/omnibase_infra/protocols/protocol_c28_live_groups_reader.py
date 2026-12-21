@@ -4,13 +4,13 @@
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from abc import ABC, abstractmethod
 
 
-@runtime_checkable
-class ProtocolC28LiveGroupsReader(Protocol):
+class ProtocolC28LiveGroupsReader(ABC):
     """The runtime's database reader, as the C28 check reads the live groups."""
 
+    @abstractmethod
     def live_groups(self) -> list[str]:
         """The consumer groups with a window in the last ten minutes.
 

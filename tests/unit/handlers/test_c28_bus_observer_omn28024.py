@@ -44,6 +44,12 @@ from omnibase_infra.models.model_c28_lane_observation import ModelC28LaneObserva
 from omnibase_infra.models.model_c28_lane_readers import ModelC28LaneReaders
 from omnibase_infra.models.model_c28_lane_request import ModelC28LaneRequest
 from omnibase_infra.protocols.protocol_c28_bus_reader import ProtocolC28BusReader
+from omnibase_infra.protocols.protocol_c28_exposure_reader import (
+    ProtocolC28ExposureReader,
+)
+from omnibase_infra.protocols.protocol_c28_live_groups_reader import (
+    ProtocolC28LiveGroupsReader,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -68,7 +74,7 @@ class _Clock:
         return self.now
 
 
-class _Exposure:
+class _Exposure(ProtocolC28ExposureReader):
     """The lane's exposure: one page whose windows advance on every read."""
 
     def __init__(self) -> None:
@@ -105,7 +111,7 @@ class _Exposure:
         }
 
 
-class _Groups:
+class _Groups(ProtocolC28LiveGroupsReader):
     """The database reader: the consumer groups with a window in the last ten minutes."""
 
     def __init__(self, groups: list[str]) -> None:
@@ -115,7 +121,7 @@ class _Groups:
         return list(self._groups)
 
 
-class _Kafka:
+class _Kafka(ProtocolC28BusReader):
     """The bus: the applied topic grows by itself, the seam dead-letters what it is sent."""
 
     def __init__(

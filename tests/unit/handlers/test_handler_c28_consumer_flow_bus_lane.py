@@ -34,6 +34,13 @@ from omnibase_infra.models.model_c28_consumer_flow_request import (
 from omnibase_infra.models.model_c28_lane_observation import ModelC28LaneObservation
 from omnibase_infra.models.model_c28_lane_readers import ModelC28LaneReaders
 from omnibase_infra.models.model_c28_lane_request import ModelC28LaneRequest
+from omnibase_infra.protocols.protocol_c28_bus_reader import ProtocolC28BusReader
+from omnibase_infra.protocols.protocol_c28_exposure_reader import (
+    ProtocolC28ExposureReader,
+)
+from omnibase_infra.protocols.protocol_c28_live_groups_reader import (
+    ProtocolC28LiveGroupsReader,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -54,7 +61,9 @@ def _request(
     )
 
 
-class _Nothing:
+class _Nothing(
+    ProtocolC28BusReader, ProtocolC28ExposureReader, ProtocolC28LiveGroupsReader
+):
     """A reader the handler never calls: the target below answers for the lane."""
 
     def high_watermarks(self, topic: str) -> dict[int, int]:
