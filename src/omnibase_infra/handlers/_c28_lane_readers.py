@@ -22,7 +22,7 @@ from uuid import UUID
 
 import asyncpg
 import httpx
-from aiokafka import AIOKafkaConsumer
+from aiokafka.admin import AIOKafkaAdminClient
 from aiokafka.errors import KafkaError
 from aiokafka.structs import TopicPartition
 
@@ -34,6 +34,7 @@ from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
 )
 from omnibase_infra.contracts.contract_c28_lane_settings import c28_lane_settings
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
+from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs
 from omnibase_infra.event_bus.kafka_transport import create_offset_consumer
 from omnibase_infra.event_bus.models.model_event_headers import ModelEventHeaders
 from omnibase_infra.handlers._c28_lane_constants import LIVE_WINDOW_SQL
@@ -99,14 +100,36 @@ class C28BusReaderOverKafkaConfig(ProtocolC28BusReader):
     ) -> list[bytes]:
         return asyncio.run(self._values_between(topic, lows, highs))
 
-    async def _partitions(self, consumer: AIOKafkaConsumer, physical: str) -> list[int]:
-        await asyncio.wait_for(
-            consumer.topics(), timeout=self._access.bus_call_timeout_seconds
+    async def _partitions(self, physical: str) -> list[int]:
+        """The topic's partitions, from the admin client's own metadata request.
+
+        A group-less offset consumer that has subscribed to nothing answers ``partitions_for_topic``
+        with None, so the partitions are never read off it.
+        """
+        admin = AIOKafkaAdminClient(
+            bootstrap_servers=self._config.bootstrap_servers,
+            request_timeout_ms=int(self._access.bus_call_timeout_seconds * 1000),
+            **build_aiokafka_auth_kwargs(self._config),
         )
-        found = consumer.partitions_for_topic(physical)
+        try:
+            await asyncio.wait_for(
+                admin.start(), timeout=self._access.bus_call_timeout_seconds
+            )
+            described = await asyncio.wait_for(
+                admin.describe_topics([physical]),
+                timeout=self._access.bus_call_timeout_seconds,
+            )
+        finally:
+            await admin.close()
+        found = sorted(
+            int(part["partition"])
+            for entry in described
+            if entry.get("error_code") == 0
+            for part in entry.get("partitions", [])
+        )
         if not found:
             raise C28LaneInputError(f"topic {physical} is not readable")
-        return sorted(found)
+        return found
 
     async def _high_watermarks(self, topic: str) -> dict[int, int]:
         physical = self._physical(topic)
@@ -115,7 +138,7 @@ class C28BusReaderOverKafkaConfig(ProtocolC28BusReader):
             await asyncio.wait_for(
                 consumer.start(), timeout=self._access.bus_call_timeout_seconds
             )
-            partitions = await self._partitions(consumer, physical)
+            partitions = await self._partitions(physical)
             ends = await asyncio.wait_for(
                 consumer.end_offsets([TopicPartition(physical, p) for p in partitions]),
                 timeout=self._access.bus_call_timeout_seconds,
