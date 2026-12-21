@@ -32,6 +32,13 @@ class ModelGatewayHttpsInboundConfig(BaseModel):
     # machine attached with. The cloud answers 403 runtime-not-in-tenant for any
     # other value, and for a machine whose attach session has lapsed.
     edge_instance: str = Field(alias="runtime_id", min_length=1, max_length=255)
+    # OMN-28106: this machine's own OpenAI-compatible model endpoint. The attach
+    # names the models it lists, so the cloud can address a request to this
+    # machine. Absent, the attach names none.
+    model_endpoint_url: str | None = None
+    # The models to announce, when not all of them; each must be one the endpoint
+    # lists, or the machine does not attach.
+    served_models: tuple[str, ...] = ()
     max_batch_records: int = Field(ge=1)
     wait_seconds: int = Field(ge=1)
     request_timeout_seconds: float = Field(gt=0)
@@ -49,6 +56,18 @@ class ModelGatewayHttpsInboundConfig(BaseModel):
             raise ValueError("gateway pull_url must name a host and the route path")
         return value
 
+    @field_validator("model_endpoint_url")
+    @classmethod
+    def _validate_model_endpoint_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("model_endpoint_url must be an http or https URL")
+        if parsed.username or parsed.password:
+            raise ValueError("model_endpoint_url must not carry a credential")
+        return value
+
     @field_validator("pull_url_ref")
     @classmethod
     def _validate_reference(cls, value: str) -> str:
@@ -64,6 +83,23 @@ class ModelGatewayHttpsInboundConfig(BaseModel):
                 "pull times out on the client before the cloud answers it"
             )
         return self
+
+    @model_validator(mode="after")
+    def _validate_served_models_have_a_source(self) -> ModelGatewayHttpsInboundConfig:
+        if self.served_models and self.model_endpoint_url is None:
+            raise ValueError(
+                "served_models needs model_endpoint_url: a model is announced only "
+                "when this machine's own endpoint lists it"
+            )
+        return self
+
+    @property
+    def model_list_url(self) -> str | None:
+        """The endpoint's ``/v1/models``, whether or not its URL already ends in ``/v1``."""
+        if self.model_endpoint_url is None:
+            return None
+        base = self.model_endpoint_url.rstrip("/").removesuffix("/v1")
+        return f"{base}/v1/models"
 
     def session_url(self, route: str) -> str:
         """A session route (``attach``, ``heartbeat``, ``detach``) beside the pull route.

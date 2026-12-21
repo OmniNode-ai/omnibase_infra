@@ -46,6 +46,9 @@ class ModelGatewaySession(BaseModel):
     # session-consuming path since OMN-16022 (it was previously written at
     # attach and read by nothing).
     expires_at: datetime
+    # OMN-28106: the models the machine named at attach, carried through every
+    # heartbeat so the newest session event always says what it can answer.
+    served_models: tuple[str, ...] = ()
 
 
 __all__ = ["ModelGatewaySession"]
