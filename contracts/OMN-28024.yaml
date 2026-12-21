@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: "OMN-28024"
+title: "C28 consumer flow check reads its lane without docker and ships its probe in the image"
+summary: >-
+  The C28 check consumer read could_not_run on every tick of the lab dev bus: the runtime image carried no probe script, and the probe read its lane through docker, which the runtime pod has no socket for. The image now copies the probe, and the handler reads the lane in its own process through the bus reader, the HTTP client and the database reader its container hands it, naming the clause a pod cannot take.
+delivers: ["AC1", "AC2", "AC3", "AC4"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn28024-no-docker-lane-access"
+    statement: >-
+      The C28 check reads its lane with no container runtime and the image ships the probe, so a tick on the lab dev bus reads pass or fail.
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: the runtime image copies scripts/ci/c28_consumer_flow_probe.py to /app/scripts/ci/ -- falsifier: uv run pytest tests/unit/docker/test_runtime_image_ships_c28_probe.py -q fails when the COPY is absent"
+      - id: "AC2"
+        statement: "AC2: the bus lane access grades the kinds, cursor and boot clauses from the container's bus reader, HTTP client and database reader and names the clauses it did not take -- falsifier: uv run pytest tests/unit/handlers/test_c28_bus_observer_omn28024.py -q fails when a refusal reads pass or the negative clause is graded as held"
+      - id: "AC3"
+        statement: "AC3: the handler takes its three readers from the container, selects bus lane access by default, runs no probe script for it, and runs the probe script off the event loop for docker access -- falsifier: uv run pytest tests/unit/handlers/test_handler_c28_consumer_flow_bus_lane.py -q"
+      - id: "AC4"
+        integrated: true
+        statement: "AC4: integrated: the database reader the bus lane access takes reads the consumer groups with a window wholly inside the last ten minutes from a real PostgreSQL and reads a cluster with no analytics table as a refusal -- falsifier: uv run pytest tests/integration/migrations/test_c28_live_groups_reader_omn28024.py -q fails when the reader or its query is absent or reads a stale group as live"
+evidence_requirements:
+  - kind: "tests"
+    description: "The image COPY, the bus observer, the handler selection and the database reader are held by tests that are absent at the merge base."
+    command: "uv run --frozen pytest tests/unit/docker/test_runtime_image_ships_c28_probe.py tests/unit/handlers/test_c28_bus_observer_omn28024.py tests/unit/handlers/test_handler_c28_consumer_flow_bus_lane.py tests/unit/handlers/test_c28_lane_parity_omn28024.py tests/integration/handlers/test_c28_consumer_flow_bus_lane_omn28024.py tests/integration/migrations/test_c28_live_groups_reader_omn28024.py -q --no-cov -n 0 -p no:randomly"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn28024-image-ships-probe"
+    description: "The runtime Dockerfile copies the probe script to the path the handler runs; the test file is absent at the merge base."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/docker/test_runtime_image_ships_c28_probe.py -q --no-cov"
+        cwd: "."
+  - id: "dod-omn28024-bus-observer"
+    description: "A lane that behaves reads pass with the negative clause named as not taken; a seam that dead-letters nothing, a refused publish, a natural dead letter and an unserved live group each read fail."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/handlers/test_c28_bus_observer_omn28024.py -q --no-cov"
+        cwd: "."
+  - id: "dod-omn28024-lane-parity"
+    description: "The bus lane's constants, wire shapes and clause graders read the same as the board probe's docker access; the test file is absent at the merge base."
+    source: "manual"
+    binds_ac: ["AC2"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/handlers/test_c28_lane_parity_omn28024.py -q --no-cov"
+        cwd: "."
+  - id: "dod-omn28024-handler-selection"
+    description: "The handler reads the lane in process through the readers its container hands it for bus access, reads could_not_run for a project that names no lane, a missing reader or a run past its budget, and keeps the probe script off the event loop."
+    source: "manual"
+    binds_ac: ["AC3"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/handlers/test_handler_c28_consumer_flow_bus_lane.py tests/unit/handlers/test_c28_lane_parity_omn28024.py tests/integration/handlers/test_c28_consumer_flow_bus_lane_omn28024.py tests/integration/migrations/test_c28_live_groups_reader_omn28024.py -q --no-cov -n 0 -p no:randomly"
+        cwd: "."
+  - id: "dod-omn28024-deploy-image-copy"
+    description: "Hosted-runner probe that reads the committed Dockerfile from GitHub at the checked-out commit and requires the probe COPY in it."
+    source: "manual"
+    binds_ac: ["AC1", "AC3"]
+    checks:
+      - check_type: "command"
+        check_value: >-
+          gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/Dockerfile.runtime?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | awk 'index($0, "/app/scripts/ci/c28_consumer_flow_probe.py") { found = 1 } END { exit !found }'
+        cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: "dod-omn28024-live-groups-database"
+    description: "The database reader reads the live groups from a real PostgreSQL; the test file is absent at the merge base."
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/migrations/test_c28_live_groups_reader_omn28024.py -q --no-cov -n 0 -p no:randomly"
+        cwd: "."
+  - id: "dod-omn28024-integration-proof-lab-reading"
+    execution_scope: "local_done_gate"
+    description: "The last reading on the C28 terminal topic, read from the running check consumer pod, is a pass or a fail and not could_not_run. It reads the lab member after a tick, which a hosted runner does not have, so only the local Done gate runs it and it binds no acceptance criterion."
+    source: "manual"
+    checks:
+      - check_type: "behavior_proven"
+        check_value: "${LAB_KUBECTL} -n ${LAB_NAMESPACE} exec deploy/${CHECK_CONSUMER_MEMBER} -c omninode-runtime -- /app/.venv/bin/python /tmp/readout.py | grep -q '\"outcome\": \"\\(pass\\|fail\\)\"'"
+        cwd: "."

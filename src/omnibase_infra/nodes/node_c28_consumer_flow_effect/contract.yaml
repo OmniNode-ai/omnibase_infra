@@ -33,6 +33,25 @@ handler_routing:
         name: ModelC28ConsumerFlowRequest
         module: omnibase_infra.models.model_c28_consumer_flow_request
       output_events: [ModelC28ConsumerFlowResult]
+# These are observed through the projection API, the bus reader and the database reader of the bus lane access
+# (OMN-28024); this node does not subscribe to or publish on them. A test holds them equal to the board probe's.
+consumer_flow_topics:
+  audit_projection: "onex.evt.platform.node-heartbeat.v1"
+  publishing_reducer: "onex.evt.platform.node-heartbeat.v1"
+  applied: "onex.evt.omnimarket.projection-consumer-flow-applied.v1"
+  exposure: "onex.snapshot.projection.consumer-flow.v1"
+  seam_dlq: "onex.dlq.omnimarket.consumer-flow-stall-alert-malformed.v1"
+# The consumer-group kinds the bus lane access grades: the prefix of the group after the environment segment, the topic it
+# subscribes (a key of consumer_flow_topics) and the counter that must move.
+consumer_flow_kinds:
+  - kind: audit_projection_consumer
+    group_prefix: "omnibase_infra.node_ledger_projection_compute.consume."
+    topic: audit_projection
+    counter: messages_in
+  - kind: publishing_reducer
+    group_prefix: "omnimarket.projection_consumer_flow.consume."
+    topic: publishing_reducer
+    counter: messages_out
 capabilities:
   - name: c28_consumer_flow.check
     description: "Red when a subscription kind is uninstrumented or stalled, the cursor walk misses a live group, or the boot shows no applied event."

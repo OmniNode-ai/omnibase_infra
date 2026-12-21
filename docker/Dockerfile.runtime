@@ -1001,6 +1001,15 @@ COPY --chown=omniinfra:omniinfra \
     scripts/seed-keycloak-clients.py \
     /app/scripts/seed-keycloak-clients.py
 
+# OMN-28024: the C28 consumer-flow probe. node_c28_consumer_flow_effect runs it as
+# `python /app/scripts/ci/c28_consumer_flow_probe.py` from workingDir /app, and the
+# runtime image carried no `scripts/ci/`, so every tick on the lab dev bus read
+# could_not_run ("can't open file '/app/scripts/ci/c28_consumer_flow_probe.py'").
+# tests/unit/docker/test_runtime_image_ships_c28_probe.py pins the COPY.
+COPY --chown=omniinfra:omniinfra \
+    scripts/ci/c28_consumer_flow_probe.py \
+    /app/scripts/ci/c28_consumer_flow_probe.py
+
 # OMN-15217: semantic container healthcheck, installed at a stable path.
 # Same file as omnibase_infra/runtime/health/container_healthcheck.py — copied
 # rather than invoked via `python -m` on purpose: importing the omnibase_infra
