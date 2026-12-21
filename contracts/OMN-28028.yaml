@@ -1,0 +1,51 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-28028"
+title: "A strict boot and a CI run fail when discovery skips a contract whose topic an active domain publishes to, so a skipped contract no longer sends delegation requests to the dead-letter queue unseen"
+summary: "On 2026-12-21 the cloud dev runtime discovery skipped node_delegation_orchestrator (34 skip lines on sha256:f3300500 against 33 on d7a0a44f) and every delegation request went to the dead-letter queue with no refusal. This is the infra half: a strict-mode boot refuses a discovery skip that leaves a topic in an active domain without its consumer, with a shrink-only list of the skips already measured on dev. The CI half is omnimarket's AC2 on the same ticket."
+delivers: [AC1, AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn28028-skip-fails-boot"
+    statement: |-
+      A discovery skip that leaves a topic in an active domain without its consumer fails a strict-mode boot instead of sending that topic's records to the DLQ.
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: under ONEX_WIRING_STRICT_MODE the runtime refuses to boot when discovery skips a contract for an inactive runtime package domain while that contract consumes a topic in an active domain, unless the contract is on the shrink-only list measured in the d7a0a44f and b6a4e169 images; without strict mode it logs the same refusal at ERROR -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_serving_skip_guard_omn27474.py -q, built from the 34 skip lines logged on f3300500 and the 33 logged on d7a0a44f, red at the merge base where checker_serving_skip does not exist"
+      - id: "AC3"
+        statement: "AC3: integrated: on the dev runtime after the deploy of a build that carries AC1, the boot manifest step imports the serving-skip checker and the runtime boots with the 4 acknowledged skips only -- falsifier: docker exec omninode-runtime python -c 'from omnibase_infra.validation.checker_serving_skip import enforce_serving_skip_guard' fails on an image built from the base, or the dev runtime start log names a skip outside the acknowledged list"
+evidence_requirements:
+  - kind: "tests"
+    description: "The serving-skip guard test passes at the pushed head."
+    command: "uv run pytest tests/unit/runtime/auto_wiring/test_serving_skip_guard_omn27474.py -q"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn28028-ac1-serving-skip-fails-boot"
+    description: "The f3300500 skip set (34 recorded lines, node_delegation_orchestrator the extra one) raises under strict mode naming onex.cmd.omnibase-infra.delegation-request.v1; the d7a0a44f set (33) boots; the acknowledged list equals the serving skips measured on d7a0a44f; a real discovery skip of the #8237 orchestrator shape fails boot_manifest and its compatibility_publish_topics control boots. Absent at the merge base."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_serving_skip_guard_omn27474.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: "dod-omn28028-ac3-guard-importable"
+    description: "The serving-skip checker the boot manifest step runs imports from the built package; the import fails at the merge base where the module does not exist."
+    source: "manual"
+    binds_ac: ["AC3"]
+    checks:
+      - check_type: "command"
+        check_value: "uv run --frozen python -c 'from omnibase_infra.validation.checker_serving_skip import enforce_serving_skip_guard'"
+        cwd: "."
+  - id: "dod-omn28028-integration-proof"
+    description: "Post-deploy read, local Done gate only (hosted CI has no dev lane container). The rebuilt dev runtime container imports the serving-skip checker the boot manifest step runs; the import fails on an image built from the base."
+    source: "manual"
+    execution_scope: "local_done_gate"
+    binds_ac: []
+    checks:
+      - check_type: "command"
+        check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'from omnibase_infra.validation.checker_serving_skip import enforce_serving_skip_guard'"
+        cwd: "."

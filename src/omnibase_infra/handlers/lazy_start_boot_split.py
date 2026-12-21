@@ -30,6 +30,9 @@ from omnibase_infra.runtime.auto_wiring.models import (
     ModelAutoWiringManifest,
     ModelDiscoveredContract,
 )
+from omnibase_infra.validation.checker_serving_skip import (
+    enforce_serving_skip_guard,
+)
 
 if TYPE_CHECKING:
     from omnibase_core.models.core.model_deployment_topology import (
@@ -223,7 +226,12 @@ def boot_manifest(
     environ: Mapping[str, str] | None = None,
     topology: ModelDeploymentTopology | None = None,
 ) -> ModelAutoWiringManifest:
-    """The kernel's boot manifest: the boot set on a lazy-start lane, else unchanged."""
+    """The kernel's boot manifest: the boot set on a lazy-start lane, else unchanged.
+
+    Every boot first runs the serving-skip guard (OMN-28028): a discovery skip that
+    leaves a topic in an active domain without its consumer fails a strict boot.
+    """
+    enforce_serving_skip_guard(manifest, environ)
     policy = lazy_start_policy_of_this_lane(environ)
     if policy is None:
         return manifest
