@@ -19,10 +19,8 @@ import pytest
 from omnibase_infra.handlers._c28_lane_readers import (
     C28LiveGroupsReaderOverPostgresProvider,
 )
+from omnibase_infra.handlers._error_c28_lane_input import C28LaneInputError
 from omnibase_infra.models.model_c28_bus_access import ModelC28BusAccess
-from omnibase_infra.nodes.node_board_probe_effect.handlers._error_consumer_flow_input import (
-    ConsumerFlowInputError,
-)
 from omnibase_infra.runtime.models.model_postgres_pool_config import (
     ModelPostgresPoolConfig,
 )
@@ -76,7 +74,7 @@ def test_only_a_group_with_a_window_wholly_inside_the_last_ten_minutes_is_live(
 def test_a_cluster_with_no_analytics_table_is_a_refusal_not_an_empty_lane(
     ephemeral_postgres: EphemeralPostgres,
 ) -> None:
-    with pytest.raises(ConsumerFlowInputError) as caught:
+    with pytest.raises(C28LaneInputError) as caught:
         _reader(ephemeral_postgres).live_groups()
 
     assert "analytics read failed" in str(caught.value)
