@@ -1,3 +1,14 @@
+## v0.38.109 (2026-12-21)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.109 by the scheduled release train.
+- 2 release-relevant commit(s) merged since v0.38.108.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.108
+- : omnipc2-ci-runner binds RUNNER_LAB_HOST_TABLE, and pool_env_prefix exports the store for a compose that names only the reader (#6839)
+- fix: the Sibling Release Compatibility Gate check refuses pull requests whose omnibase-core pin is newer than the dev tag infra locks (#6835)
+
 ## v0.38.108 (2026-12-20)
 
 ### Release
