@@ -16,12 +16,20 @@ loop, and read how long each probe waited.
 
 Needs no services: the blocking calls are replaced by sleeps of the recorded
 length, the dispatch engine is a mock and the server is a loopback socket.
+
+The heap that earlier tests left in the worker is frozen for the measured pass.
+A worker that has run a few thousand tests holds 0.8 to 0.95 million tracked
+objects, and one full collection of them took 0.55 to 0.81 s on an 80-core
+host. A collection landing inside the pass was charged to wiring (1.48 s read
+against the 0.8 s limit) although wiring had not held the loop (OMN-28024).
 """
 
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
+import sys
 import threading
 import time
 import urllib.request
@@ -186,6 +194,17 @@ def _replayed_blocking_calls(
         yield
 
 
+@contextmanager
+def _earlier_heap_frozen() -> Iterator[None]:
+    """Keep objects allocated before the measured pass out of its collections."""
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
 async def _serve_health() -> tuple[asyncio.Server, int]:
     async def answer(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -255,7 +274,7 @@ async def test_startup_wiring_off_loop() -> None:
     assert len(prepare) == 807
     assert len(imports) == 1834
     manifest, import_seconds = _manifest(prepare, imports)
-    with _replayed_blocking_calls(prepare, import_seconds):
+    with _replayed_blocking_calls(prepare, import_seconds), _earlier_heap_frozen():
         waits = await _wire_while_probing(manifest)
 
     assert waits, "no /health probe completed during startup wiring"
@@ -342,3 +361,22 @@ async def test_startup_wiring_error_fails_startup(
         ):
             turns = await _wire_expecting_error(manifest, ModelOnexError, failing)
         assert turns >= 5, f"loop was not handed back before the error ({turns} turns)"
+
+
+@pytest.mark.asyncio
+async def test_startup_wiring_off_loop_measures_with_the_earlier_heap_frozen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A full collection during the pass must not scan what earlier tests left."""
+    frozen_during_wiring: list[int] = []
+
+    async def record(manifest: ModelAutoWiringManifest) -> list[float]:
+        frozen_during_wiring.append(gc.get_freeze_count())
+        return [0.0]
+
+    monkeypatch.setattr(sys.modules[__name__], "_wire_while_probing", record)
+    await test_startup_wiring_off_loop()
+
+    assert frozen_during_wiring
+    assert frozen_during_wiring[0] > 0
+    assert gc.get_freeze_count() == 0
