@@ -10,9 +10,11 @@ never a pass.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import subprocess
 import sys
+import tempfile
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.model_chain_canary_check_request import (
@@ -40,13 +42,15 @@ _FLAGS = (
 )
 
 
-def _skill_argv(request: ModelChainCanaryCheckRequest) -> list[str]:
+def _skill_argv(request: ModelChainCanaryCheckRequest, state_root: str) -> list[str]:
     argv = [
         sys.executable,
         "-m",
         "omnibase_core.cli.cli_commands",
         "skill",
         "chain_canary",
+        "--state-root",
+        state_root,
     ]
     for field, flag in _FLAGS:
         value = getattr(request, field)
@@ -65,13 +69,18 @@ def _receipt_text(request: ModelChainCanaryCheckRequest) -> str:
     if request.replay_path:
         with open(request.replay_path, encoding="utf-8") as handle:
             return handle.read()
-    done = subprocess.run(
-        _skill_argv(request),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=request.timeout_seconds,
-    )
+    # OMN-28023: the skill writes its capture files under a state root that defaults to
+    # ``.onex_state`` in the working directory, which is read-only in a runtime pod. A per-run
+    # directory under the system temp directory (the pod's writable volume) is its own and is
+    # removed with the run, so no state outlives a tick.
+    with tempfile.TemporaryDirectory(prefix="chain-canary-") as state_root:
+        done = subprocess.run(
+            _skill_argv(request, state_root),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=request.timeout_seconds,
+        )
     return done.stdout
 
 
@@ -90,7 +99,9 @@ class HandlerChainCanaryCheck:
         self, request: ModelChainCanaryCheckRequest
     ) -> ModelChainCanaryCheckResult:
         try:
-            envelope = json.loads(_receipt_text(request))
+            # The canary runs for up to the request's timeout; off the loop, so the runtime's
+            # health probe and every other node keep running while it does (OMN-28023).
+            envelope = json.loads(await asyncio.to_thread(_receipt_text, request))
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             return _could_not_run(f"chain canary left no readable receipt: {exc}")
         result = envelope.get("result") if isinstance(envelope, dict) else None
