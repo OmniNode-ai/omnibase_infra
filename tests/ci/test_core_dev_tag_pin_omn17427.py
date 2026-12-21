@@ -16,15 +16,15 @@ from packaging.requirements import Requirement
 from scripts.ci.check_sibling_compatible_range import violations
 
 ROOT = Path(__file__).resolve().parents[2]
-TAG = "dev-20261219161842-18a7f14ef3f6"
-COMMIT = "18a7f14ef3f62bbd4fa346840262b22608988b90"
+TAG = "dev-20261221092308-c0b38edbe005"
+COMMIT = "c0b38edbe005433ded0e31522e18d9cb3d87f278"
 OMNIMARKET_LINEAGE_TAG = "dev-20261118215158-8bb5b8be7316"
 # The published floor is the release that first ships every core module the infra
 # nodes import (OMN-21924: node_architecture_validator); the lock tracks the dev tag.
 VERSION = "0.47.62"
 # The floor the retained core recording was made against; the recording is not remade.
 RECORDED_FLOOR = "0.47.58"
-LOCKED_VERSION = "0.47.96.dev5+g18a7f14e"
+LOCKED_VERSION = "0.47.97.dev1+gc0b38edb"
 GIT_URL = "https://github.com/OmniNode-ai/omnibase_core.git"
 # The tag and commit the retained core recording was made against; the recording is
 # not remade when the pin advances (a remake needs live contact with GitHub).
