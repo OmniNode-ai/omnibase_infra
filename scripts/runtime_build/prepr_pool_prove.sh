@@ -170,37 +170,30 @@ for kind, items in (("missing", missing), ("differ", differ), ("stale-py", stale
 PY
 
 # What a node's contract says about where it runs (OMN-18893), run by the host's
-# python3 over one contract.yaml: prints "<contract name or -> <local|runtime>".
+# python3 over one contract.yaml: prints "<contract name or -> <local|runtime> [<lab_proof_surface block, compact JSON>]".
 # A node is local only when its contract declares no topic under any event_bus key
 # and no runtime profile (top level or descriptor): it is invoked directly, so no
 # runtime ever logs it. Anything else, and every contract this cannot read (no
 # PyYAML, a parse error, an unexpected shape), is runtime: a node is only waived
 # on evidence, never for want of it.
 IFS= read -r -d '' NODE_CONTRACT_PY <<'PY' || :
-import re, sys
-name, kind = "-", "runtime"
+import json, re, sys
+name, kind, block = "-", "runtime", ""
 try:
     import yaml
-    with open(sys.argv[1], encoding="utf-8") as fh:
-        doc = yaml.safe_load(fh)
+    doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
     if isinstance(doc, dict):
         given = doc.get("name")
-        if isinstance(given, str) and re.fullmatch(r"[A-Za-z0-9_]+", given):
-            name = given
-        def empty(value):
-            return value is None or value == [] or value == {} or value == ""
-        bus = doc.get("event_bus")
-        descriptor = doc.get("descriptor")
-        profiles = [doc.get("runtime_profiles")]
-        if descriptor is not None:
-            profiles.append(descriptor.get("runtime_profiles") if isinstance(descriptor, dict) else "?")
-        no_topics = bus is None or (
-            isinstance(bus, dict) and all(empty(v) for k, v in bus.items() if k != "version"))
-        if no_topics and all(empty(p) for p in profiles):
-            kind = "local"
+        name = given if isinstance(given, str) and re.fullmatch(r"[A-Za-z0-9_]+", given) else "-"
+        empty = lambda value: value is None or value in ([], {}, "")
+        bus, descriptor = doc.get("event_bus"), doc.get("descriptor")
+        profiles = [doc.get("runtime_profiles")] + ([] if descriptor is None else [descriptor.get("runtime_profiles") if isinstance(descriptor, dict) else "?"])
+        no_topics = bus is None or (isinstance(bus, dict) and all(empty(v) for k, v in bus.items() if k != "version"))
+        kind = "local" if no_topics and all(empty(p) for p in profiles) else "runtime"
+        block = json.dumps(doc["lab_proof_surface"], sort_keys=True, separators=(",", ":")) if isinstance(doc.get("lab_proof_surface"), dict) else ""
 except Exception:
-    name, kind = "-", "runtime"
-print(name, kind)
+    name, kind, block = "-", "runtime", ""
+print(name, kind, block)
 PY
 
 # The facts a pr-head lab-proof receipt binds (OMN-19566): the proven head, the
@@ -247,7 +240,7 @@ derive_live_grep() { # repo... (each checked out at the tree under proof in $R)
   local repo n cname kind
   for repo in "$@"; do
     for n in $(changed_nodes "$repo"); do
-      read -r cname kind <<<"$(node_contract_facts "$repo" "$n")"
+      read -r cname kind _ <<<"$(node_contract_facts "$repo" "$n")"
       if [ "$kind" = local ]; then continue; fi
       if [ "$cname" = "-" ] || [ "$cname" = "$n" ]; then printf '[.]%s[.] ' "$n"
       else printf '[.](%s|%s)[.] ' "$n" "$cname"; fi
@@ -258,10 +251,15 @@ derive_live_not_applicable() { # repo... -> the changed nodes that run in no run
   local repo n cname kind
   for repo in "$@"; do
     for n in $(changed_nodes "$repo"); do
-      read -r cname kind <<<"$(node_contract_facts "$repo" "$n")"
+      read -r cname kind _ <<<"$(node_contract_facts "$repo" "$n")"
       if [ "$kind" = local ]; then printf '%s ' "$n"; fi
     done
   done
+}
+
+derive_live_declared() { # repo... -> "<node> <json>" per changed node whose contract declares lab_proof_surface (OMN-28119)
+  local repo n cname kind block
+  for repo in "$@"; do for n in $(changed_nodes "$repo"); do read -r cname kind block <<<"$(node_contract_facts "$repo" "$n")"; if [ -n "$block" ]; then echo "$n $block"; fi; done; done
 }
 
 test_merge_head() { # dir repo -> merges FETCH_HEAD into dev (no-ff), falls back to the raw head on conflict
@@ -628,6 +626,7 @@ print("status",d.get("status"),"healthy",det.get("healthy"),"failed_handlers",de
     LIVE_NA=$(derive_live_not_applicable $SUBJECTS)
     echo "live-grep derived from the diff: ${LIVE_GREP:-none (${LIVE_NA:+every changed node declares no topics and no runtime profile}${LIVE_NA:-the PR changes no node that exists at its head})}"
     if [ -n "$LIVE_NA" ]; then echo "live-grep not-applicable: ${LIVE_NA% } (contract declares no topics and no runtime profile)"; fi
+    derive_live_declared $SUBJECTS | while IFS= read -r line; do echo "live-grep declared: $line"; done
   fi
   echo "== wiring"
   for c in $M $E; do L=$(docker logs $c 2>&1); echo "$c lines=$(echo "$L" | wc -l | tr -d ' ') autowire-fail=$(echo "$L" | grep -c 'Auto-wiring failed for') dup-dispatcher=$(echo "$L" | grep -c 'Cannot register duplicate dispatcher ID') ERROR=$(echo "$L" | grep -c ERROR) Traceback=$(echo "$L" | grep -c Traceback)"

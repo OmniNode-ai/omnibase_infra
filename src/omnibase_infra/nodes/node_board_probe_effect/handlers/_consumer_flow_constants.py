@@ -5,18 +5,48 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Final
 
 import yaml
 
+_CONTRACT: Final[Path] = Path(__file__).resolve().parents[1] / "contract.yaml"
+
+
+@lru_cache(maxsize=1)
+def _contract_mapping() -> dict[str, object]:
+    """This node's contract, read once."""
+    raw = yaml.safe_load(_CONTRACT.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"contract {_CONTRACT} must contain a mapping")
+    return raw
+
+
+def contract_timeout(section: str, key: str) -> float:
+    """Return the positive number the contract declares at ``section.key`` (OMN-28043).
+
+    Code holds no default of its own: a missing section or key, or a value that is not a
+    positive number, raises, so a probe never runs on a value this module made up.
+
+    Raises:
+        ValueError: the section or key is absent, or the value is not a positive number.
+    """
+    values = _contract_mapping().get(section)
+    if not isinstance(values, dict):
+        raise ValueError(f"contract {_CONTRACT} must declare {section}")
+    value = values.get(key)
+    if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+        raise ValueError(
+            f"contract {_CONTRACT} must declare {section}.{key} as a positive number"
+        )
+    return float(value)
+
 
 def _contract_topic(name: str, kind: str = "evt") -> str:
     """Read an observed topic of one ``onex.<kind>.`` family from this node's contract."""
-    contract = Path(__file__).resolve().parents[1] / "contract.yaml"
-    raw = yaml.safe_load(contract.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError(f"contract {contract} must contain a mapping")
+    contract = _CONTRACT
+    raw = _contract_mapping()
     topics = raw.get("consumer_flow_topics")
     if not isinstance(topics, dict):
         raise ValueError(f"contract {contract} must declare consumer_flow_topics")
@@ -117,6 +147,35 @@ BOUNDARY_RE: Final[re.Pattern[str]] = re.compile(
 #: error pairs with its own boundary first and is never excused by a later one.
 PAIRING_LOOKAHEAD: Final[int] = 5000
 PROBE_CID_PREFIX: Final[str] = "c28c28c2-c28c-"
+
+# ---- timeouts and poll interval (OMN-28043): this node's contract declares them ----
+NEGATIVE_PYTEST_TIMEOUT_SECONDS: Final[float] = contract_timeout(
+    "consumer_flow_timeouts", "negative_pytest_seconds"
+)
+DOCKER_INSPECT_TIMEOUT_SECONDS: Final[float] = contract_timeout(
+    "consumer_flow_timeouts", "docker_inspect_seconds"
+)
+DOCKER_LOGS_TIMEOUT_SECONDS: Final[float] = contract_timeout(
+    "consumer_flow_timeouts", "docker_logs_seconds"
+)
+DOCKER_RUN_TIMEOUT_SECONDS: Final[float] = contract_timeout(
+    "consumer_flow_timeouts", "docker_run_seconds"
+)
+LIVE_GROUPS_TIMEOUT_SECONDS: Final[float] = contract_timeout(
+    "consumer_flow_timeouts", "live_groups_seconds"
+)
+RPK_TIMEOUT_SECONDS: Final[float] = contract_timeout(
+    "consumer_flow_timeouts", "rpk_seconds"
+)
+SEAM_DLQ_CONSUME_TIMEOUT_SECONDS: Final[float] = contract_timeout(
+    "consumer_flow_timeouts", "seam_dlq_consume_seconds"
+)
+SEAM_DLQ_POLL_SECONDS: Final[float] = contract_timeout(
+    "consumer_flow_timeouts", "seam_dlq_poll_seconds"
+)
+HTTP_TIMEOUT_SECONDS: Final[float] = contract_timeout(
+    "consumer_flow_timeouts", "http_seconds"
+)
 
 # ---- clause 2 ---------------------------------------------------------------
 NEGATIVE_TESTS: Final[tuple[str, ...]] = (
