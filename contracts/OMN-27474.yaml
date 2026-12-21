@@ -44,3 +44,11 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_serving_skip_guard_omn27474.py -q"
         cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: "dod-omn27474-ac31-deploy-runtime-carries-guard"
+    description: "Post-deploy read, local Done gate only (hosted CI has no dev lane container). The rebuilt dev runtime container imports the serving-skip checker the boot manifest step runs; the import fails on an image built from the base."
+    source: "manual"
+    execution_scope: "local_done_gate"
+    binds_ac: []
+    checks:
+      - check_type: "command"
+        check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'from omnibase_infra.validation.checker_serving_skip import enforce_serving_skip_guard'"
