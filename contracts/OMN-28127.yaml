@@ -49,3 +49,14 @@ dod_evidence:
       - check_type: command
         check_value: uv run pytest tests/ci/test_deploy_lane_verify_route_omn19507.py -q -p no:cacheprovider
         cwd: .
+  - id: dod-omn28127-integration-proof-committed-table
+    description: >-
+      The real resolver reads the committed routing table end to end and each instance yields its lane environment.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/ci/test_deploy_lane_verify_committed_table_omn28127.py -q -p no:cacheprovider
+        cwd: .

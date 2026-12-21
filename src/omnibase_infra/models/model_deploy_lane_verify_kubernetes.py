@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
-from omnibase_infra.models.model_deploy_lane_verify_kubernetes_service import (
-    ModelDeployLaneVerifyKubernetesService,
+from omnibase_infra.models.model_deploy_lane_verify_kubernetes_endpoint import (
+    ModelDeployLaneVerifyKubernetesEndpoint,
 )
 
 
@@ -21,5 +21,5 @@ class ModelDeployLaneVerifyKubernetes(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     namespace: str
-    main: ModelDeployLaneVerifyKubernetesService
-    projection: ModelDeployLaneVerifyKubernetesService
+    main: ModelDeployLaneVerifyKubernetesEndpoint
+    projection: ModelDeployLaneVerifyKubernetesEndpoint
