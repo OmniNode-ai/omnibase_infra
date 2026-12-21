@@ -15,6 +15,7 @@ from typing import Any, cast
 import pytest
 import yaml
 
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -137,14 +138,12 @@ def test_the_fleet_declares_h053_with_the_general_class() -> None:
 def test_the_pool_slice_bounds_the_whole_pool() -> None:
     services = _compose(H053)["services"]
     limits = _limits(POOLS / H053 / "omnirunners.slice")
-    ram = sum(_bytes(s["mem_limit"]) for s in services.values())
-    swap = sum(
-        _bytes(s["memswap_limit"]) - _bytes(s["mem_limit"]) for s in services.values()
-    )
+    block = ModelRunnerMemoryPolicy.from_contract().containers[H053]
+    ram = len(services) * block.limit_bytes
     assert limits["CPUWeight"] == "25"
     assert ram <= _bytes(limits["MemoryHigh"]) <= _bytes(limits["MemoryMax"])
     # OMN-19998: nothing in the pool may swap to the rotational root volume.
-    assert swap == 0
+    assert all(s["memswap_limit"] == s["mem_limit"] for s in services.values())
     assert limits["MemorySwapMax"] == "0"
 
 
@@ -181,11 +180,11 @@ def test_the_h053_service_blocks_are_the_h051_blocks_with_the_h053_names() -> No
     for key in ("image", "restart", "pids_limit"):
         assert h053[key] == h051[key], key
     # OMN-19998 and OMN-26093: the limits are h053's own, from the reads of 2026-11-04 and 2026-11-19 (see the compose header).
-    assert (h053["mem_limit"], h053["memswap_limit"], h053["cpus"]) == (
-        "6g",
-        "6g",
-        "5.0",
+    assert h053["mem_limit"] == h053["memswap_limit"]
+    assert h053["mem_limit"].startswith(
+        f"${{{ModelRunnerMemoryPolicy.variable(H053)}:?"
     )
+    assert h053["cpus"] == "5.0"
     assert h053["group_add"] == h051["group_add"] == ["988"]
     assert h053["healthcheck"] == h051["healthcheck"]
     # OMN-27865: the h053 general pool shares one uv cache and cleans its work folder after a job; the h051 mq pool does neither.

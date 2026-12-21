@@ -125,11 +125,10 @@ x-runner-lab-credentials: &runner-lab-credentials
 x-runner-base: &runner-base
   image: omninode-runner:latest
   restart: unless-stopped
-  mem_limit: 6g
-  # RAM plus swap, and equal to mem_limit, so the runner has no swap and nothing in the pool reaches the rotational root
-  # volume through swap. The slice's MemoryHigh of 90G and MemoryMax of 92G bound the twelve runners together with the
-  # four merge-queue runners that share the slice (twelve times 6g plus four times 4g is 88g; OMN-25640).
-  memswap_limit: 6g
+  # OMN-28045: the limit is node_runner_image_roll's runtime_resources default for this pool, overridable in the
+  # settings store, sized from measurement (its comment states the reads). RAM plus swap equals it: no swap.
+  mem_limit: ${RUNNER_MEM_LIMIT_HP053_CI_RUNNER:?rendered from node_runner_image_roll runtime_resources}
+  memswap_limit: ${RUNNER_MEM_LIMIT_HP053_CI_RUNNER:?rendered from node_runner_image_roll runtime_resources}
   # Five CPUs, not the 2.0 of the other pools. Measured 2026-11-04 (OMN-19998): the Xeon E5-2680 v4 here ran a fixed
   # single-thread Python benchmark in 0.71 s against 0.20 s on the primary host's Ryzen 9 9950X3D, so a shard that takes
   # 8 minutes there wants about 3.5 times the core time, and on the h051 merge-queue pool a quota of 2.0 was throttled in

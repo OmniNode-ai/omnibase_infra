@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from omnibase_infra.models.model_runner_lab_host_table_result import (
     ModelRunnerLabHostTableResult,
 )
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
 
 _LOG = logging.getLogger(__name__)
 
@@ -159,7 +160,10 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             for key in (self.env_key, self.reader_env_key, self.bootstrap_env_key)
         ):
             prefix += self.compose_env_prefix()
-        return prefix
+        # OMN-28045: the pool's memory default from the node contract, or the store's override.
+        return prefix + ModelRunnerMemoryPolicy.from_contract().env_prefix(
+            compose_text, self.store_read_fragment
+        )
 
     def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
         """The remote shell fragment that exports ``names`` (default :attr:`store_setting_names`) from the settings store.

@@ -18,6 +18,7 @@ from typing import Any, cast
 import pytest
 import yaml
 
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -123,23 +124,21 @@ def test_the_limits_are_the_ones_the_host_memory_reads_allow() -> None:
     services = _services()
     assert len(services) == 12
     for name, service in services.items():
-        assert service["mem_limit"] == service["memswap_limit"] == "6g", name
+        assert service["mem_limit"] == service["memswap_limit"], name
+        assert service["mem_limit"].startswith("${RUNNER_MEM_LIMIT_HP053_CI_RUNNER:?")
         assert float(service["cpus"]) == 5.0, name
-    total = sum(_size_bytes_of_limit(s["mem_limit"]) for s in services.values())
+    # OMN-28045: the limit is the node contract default, not a literal in the Compose file.
+    block = ModelRunnerMemoryPolicy.from_contract().containers["hp053-ci-runner"]
+    total = len(services) * block.limit_bytes
     # The slice read from disk must admit every runner at its limit, and cap it with headroom for job containers.
     assert total <= _slice_limit("MemoryHigh") <= _slice_limit("MemoryMax")
     assert _slice_limit("MemoryMax") - total >= 1 * GIB
     # OMN-26093: the pool shares the slice with the four merge-queue runners (4 GiB each, read 2026-11-19), so all
-    # sixteen at their limits are 88 GiB (OMN-25640: twelve general runners), which the slice's MemoryMax admits.
+    # sixteen at their limits are 184 GiB (OMN-28045: 14 GiB each), which the slice's MemoryMax admits.
     assert total + 4 * 4 * GIB <= _slice_limit("MemoryMax")
     # OMN-27830: the release-ephemeral pool (eight 6 GiB runners) shares the slice, so the cap is 200 GiB (operator
     # 2026-12-18) against the host's roughly 380 GiB, and it still admits every limit of both pools.
     assert _slice_limit("MemoryMax") <= 200 * GIB
-
-
-def _size_bytes_of_limit(value: str) -> int:
-    assert value.endswith("g"), value
-    return int(value[:-1]) * GIB
 
 
 def test_every_runner_reads_the_host_timezone_database_read_only() -> None:

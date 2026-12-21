@@ -1,0 +1,33 @@
+schema_version: 1.0.0
+ticket_id: OMN-28045
+title: The CI runner containers take their memory from a measured contract default, so a job is no longer OOM-killed at 6 GiB
+summary: "The three CI runner pools that were OOM-killed on the two large lab hosts name one Compose variable per pool. node_runner_image_roll's runtime_resources block holds the measured default, the settings store overrides it, and every compose command of the pool exports it."
+delivers:
+  - AC5
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28045-runner-pool-memory
+    statement: The three killed CI runner pools carry no literal memory limit.
+    acceptance:
+      - id: AC5
+        statement: "AC5: the hp051-ci-runner, hp051-omnibase-ci-runner and hp053-ci-runner pools carry no literal mem_limit; each is rendered from the node_runner_image_roll contract default, overridable in the settings store -- falsifier: uv run pytest tests/ci/test_runner_pool_memory_from_contract.py -q fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: The pool Compose files name the pool variable, the default covers the measured need, and the store value overrides it.
+    command: "uv run --frozen pytest tests/ci/test_runner_pool_memory_from_contract.py -q --no-cov -n 0 -p no:cacheprovider"
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28045-ac5
+    description: The pool Compose files name the pool variable, the default covers the measured need, and the store value overrides it.
+    source: manual
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_runner_pool_memory_from_contract.py -q --no-cov -n 0 -p no:cacheprovider"
+        cwd: .

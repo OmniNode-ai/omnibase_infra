@@ -599,7 +599,7 @@ if [[ -n "${TARGET_HOST}" && "${TARGET_HOST}" != "${RUNNER_HOST}" ]]; then
     # OMN-19998: a host row (never a pool) may declare `compose_file` and
     # `compose_service_prefix`; an undeclared field keeps the derived name.
     COMPOSE_FILE="docker/$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_file) 2>/dev/null || echo "docker-compose.runners-${RUNNER_NAME_PREFIX}${EPHEMERAL_SUFFIX}.yml")"
-    COMPOSE_SERVICE_PREFIX="$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_service_prefix) 2>/dev/null || echo "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}")"; [[ -z "${EPHEMERAL_INFIX}" ]] || RUNNER_BUILD_TAG="omninode-runner-${RUNNER_NAME_PREFIX}:v$(jq -r '"\(.image_version)-\(.identity_digest)"' docker/runners/runner-image.lock.json)"
+    COMPOSE_SERVICE_PREFIX="$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_service_prefix) 2>/dev/null || echo "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}")"; [[ -z "${EPHEMERAL_INFIX}" ]] || RUNNER_BUILD_TAG="omninode-runner-${RUNNER_NAME_PREFIX}:v$(jq -r '"\(.image_version)-\(.identity_digest)"' docker/runners/runner-image.lock.json)"; ! grep -q RUNNER_MEM_LIMIT_ "${REPO_ROOT}/${COMPOSE_FILE}" || RUNNER_MEM_ENV="$(uv run --frozen --project "${REPO_ROOT}" python -c 'import sys; from pathlib import Path; from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy as M; from omnibase_infra.models.model_runner_lab_host_table_policy import ModelRunnerLabHostTablePolicy as T; print(M.from_contract().env_prefix(Path(sys.argv[1]).read_text(), T().store_read_fragment))' "${REPO_ROOT}/${COMPOSE_FILE}")"
     # OMN-19998: an ephemeral pool builds and runs the persistent pool's own versioned image (the tag handler_runner_image_roll.py derives from the lock), never an omninode-runner:latest the host does not hold.
     [[ -f "${COMPOSE_FILE}" ]] || {
         echo "[deploy-runners] ERROR: host ${RUNNER_HOST} declares prefix ${RUNNER_NAME_PREFIX} but ${COMPOSE_FILE} does not exist" >&2
@@ -706,7 +706,7 @@ REMOTE_STORE_ENV='r="$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup
 ssh_token_stdin() {
     local token="${1}" script="${2}" prefix="${3:-}"
     if "${DRY_RUN}"; then log "[DRY RUN] ssh ${RUNNER_HOST}: ${script} (registration token on stdin)"; return 0; fi
-    printf '%s' "${token}" | ssh "${RUNNER_HOST}" "${prefix}${REMOTE_STORE_ENV}${script}"
+    printf '%s' "${token}" | ssh "${RUNNER_HOST}" "${prefix}${REMOTE_STORE_ENV}${RUNNER_MEM_ENV-}${script}"
 }
 
 # ---------------------------------------------------------------------------
@@ -2042,7 +2042,7 @@ secondary_ssh() {
     # stdin from /dev/null: the per-runner loop below reads its targets from a
     # here-string, and an ssh that inherits stdin swallows every line after the
     # first (the first 16-runner run on .202 created one runner and waited on 15).
-    ssh "${RUNNER_HOST}" "${SECONDARY_PATH_PREAMBLE} ${REMOTE_STORE_ENV}$1" </dev/null
+    ssh "${RUNNER_HOST}" "${SECONDARY_PATH_PREAMBLE} ${REMOTE_STORE_ENV}${RUNNER_MEM_ENV-}$1" </dev/null
 }
 
 # The compose variables this file reads a registration token from. The .200 and
@@ -2221,7 +2221,7 @@ relabel_remote() {
     if "${SECONDARY_HOST}"; then
         preamble="${SECONDARY_PATH_PREAMBLE} "
     fi
-    ssh "${RUNNER_HOST}" "${preamble}${REMOTE_STORE_ENV}$1" </dev/null
+    ssh "${RUNNER_HOST}" "${preamble}${REMOTE_STORE_ENV}${RUNNER_MEM_ENV-}$1" </dev/null
 }
 
 relabel_compose_cmd() {

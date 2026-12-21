@@ -223,14 +223,13 @@ dod_evidence:
           rendered = json.loads(result.stdout)["services"]
           declared = yaml.safe_load(compose.read_text())["services"]
           assert set(rendered) == set(declared) == {f"hp051-ci-runner-{n}" for n in range(1, 5)}
-          def memory_bytes(value):
-              return value if isinstance(value, int) else int(value[:-1]) * 1024**3 if value[-1].lower() == "g" else int(value)
           for name, service in rendered.items():
               assert service["environment"] == declared[name]["environment"]
               assert set(service["environment"]["RUNNER_LABELS"].split(",")) == {"self-hosted", "omnibase-ci-multiarch", "hp-canary", "linux", "x64", "arch-amd64"}
               assert service["cgroup_parent"] == declared[name]["cgroup_parent"] == "omnirunners.slice"
-              assert memory_bytes(service["mem_limit"]) == memory_bytes(declared[name]["mem_limit"]) == 6 * 1024**3
-              assert memory_bytes(service["memswap_limit"]) == memory_bytes(declared[name]["memswap_limit"]) == 12 * 1024**3
+              # OMN-28045: the limit is the rendered contract value, never a literal in the Compose file.
+              assert service["mem_limit"] == service["memswap_limit"] == declared[name]["mem_limit"]
+              assert declared[name]["mem_limit"].startswith("${RUNNER_MEM_LIMIT_HP051_CI_RUNNER:?")
           pool = pathlib.Path("docker/runners/systemd/pools/hp051-ci-runner")
           def directives(name):
               return dict(line.split("=", 1) for line in (pool / name).read_text().replace("\\\n", " ").splitlines() if "=" in line and not line.lstrip().startswith(("#", "[")))
