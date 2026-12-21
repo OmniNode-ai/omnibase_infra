@@ -130,6 +130,7 @@ class TypedDictConsumerFlowInjection(TypedDict, total=False):
     dlq_copies: JsonValue
     seam_dlq_before: int
     seam_dlq_after: int
+    publish_error: str
 
 
 @with_config(ConfigDict(extra="allow"))
@@ -142,6 +143,8 @@ class TypedDictConsumerFlowBoot(TypedDict, total=False):
     natural: dict[str, TypedDictConsumerFlowNatural]
     injection: TypedDictConsumerFlowInjection
     seam_dlq_hwm: list[int]
+    natural_dead_letters: JsonValue
+    natural_dead_letters_first: list[str]
 
 
 class TypedDictConsumerFlowCollected(TypedDict, total=False):
