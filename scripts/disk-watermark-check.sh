@@ -51,7 +51,9 @@
 #   2. curl POST to ONEX_BUS_PUBLISH_URL (thin-publish over HTTP; used on the Mac)
 #   3. Log-only if neither is available (event is durable in the log for replay)
 # ONEX_BUS_PUBLISH_URL must be the full endpoint URL from the contract (Rule 6 / Rule 8):
-#   e.g. http://192.168.86.201:3002/api/events   # onex-allow-internal-ip
+#   shape: http://<publish host>:<port>/api/events
+# The Docker dev runtime's endpoint is removed; the dev projection API now answers on the lab Kubernetes Service
+# address the operator's settings carry (OMN-28088, parent OMN-24239).
 # Never hardcode LAN IPs in source; the operator exports ONEX_BUS_PUBLISH_URL.
 #
 # Usage:

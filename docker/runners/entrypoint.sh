@@ -91,10 +91,17 @@ _fix_docker_socket_gid() {
 # mounts, and let mkdir/chown failures stop startup with their original errors.
 # Existing descendants retain their owners: Docker seeds the cache from the
 # runner-owned image directory, and a new workspace volume starts empty.
+#
+# OMN-19998: the same chown also takes every cache BIND mount nested beneath ~/.cache (the
+# shared pip, pre-commit, pnpm, ms-playwright, ci-envs and uv directories) and ~/.npm, read
+# from the container's own mount table. A host source that did not exist at `compose up` (the
+# 2026-12-20 h051 roll by `deploy-runners.sh --rolling`, which creates no bind source as the
+# runner user) is created root-owned by Docker, and every job's uv and pre-commit call then
+# failed with permission denied. Top level only, as above.
 RUNNER_USER_HOME="${RUNNER_USER_HOME:-/home/runner}"
 if [[ "$(id -u)" -eq 0 ]]; then
     _fix_docker_socket_gid
-    mkdir -p "${RUNNER_USER_HOME}/.cache" "${RUNNER_HOME:-${RUNNER_USER_HOME}/actions-runner}/${RUNNER_WORK_DIR:-_work}" && chown runner:runner "${RUNNER_USER_HOME}/.cache" "${RUNNER_HOME:-${RUNNER_USER_HOME}/actions-runner}/${RUNNER_WORK_DIR:-_work}" || exit "$?"
+    mkdir -p "${RUNNER_USER_HOME}/.cache" "${RUNNER_HOME:-${RUNNER_USER_HOME}/actions-runner}/${RUNNER_WORK_DIR:-_work}" && chown runner:runner "${RUNNER_USER_HOME}/.cache" "${RUNNER_HOME:-${RUNNER_USER_HOME}/actions-runner}/${RUNNER_WORK_DIR:-_work}" $(awk -v h="${RUNNER_USER_HOME}" '$5 == h "/.npm" || index($5, h "/.cache/") == 1 { print $5 }' "${RUNNER_MOUNTINFO:-/proc/self/mountinfo}") || exit "$?"
 fi
 
 # ---------------------------------------------------------------------------

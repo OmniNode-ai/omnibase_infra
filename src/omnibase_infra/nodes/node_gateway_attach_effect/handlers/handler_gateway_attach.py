@@ -86,9 +86,13 @@ from omnibase_infra.nodes.node_gateway_attach_effect.services.protocol_gateway_s
 )
 from omnibase_infra.runtime.secret_resolver import SecretResolver
 
-__all__ = ["HandlerGatewayAttach"]
+__all__ = ["HandlerGatewayAttach", "ServedModelsLimitError"]
 
 logger = logging.getLogger(__name__)
+
+
+class ServedModelsLimitError(Exception):
+    """Raised when an attach names more models than the contract allows."""
 
 
 class HandlerGatewayAttach:
@@ -125,6 +129,11 @@ class HandlerGatewayAttach:
     async def handle(
         self, request: ModelGatewayAttachRequest
     ) -> ModelGatewayAttachResponse:
+        named, limit = len(request.served_models), self._config.max_served_models
+        if named > limit:
+            raise ServedModelsLimitError(
+                f"attach names {named} models, more than {limit}"
+            )
         issuer_secret = await self._secret_resolver.get_secret_async(
             self._config.keycloak_issuer_ref,
             required=True,
@@ -190,6 +199,7 @@ class HandlerGatewayAttach:
             attached_at=now,
             last_heartbeat_at=now,
             expires_at=expires_at,
+            served_models=request.served_models,
         )
         await self._session_store.put(session)
 
@@ -222,6 +232,7 @@ class HandlerGatewayAttach:
             principal_id=session.principal_id,
             edge_instance_id=session.edge_instance_id,
             emitted_at=now,
+            served_models=session.served_models,
         )
         # OMN-15952: hand the runtime its renewal cycle in the same response
         # that gives it the session. The alternative -- publishing the terms

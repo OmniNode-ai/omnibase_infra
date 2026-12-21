@@ -85,6 +85,33 @@ consumer_flow_endpoints:
 consumer_flow_execution:
   node_timeout_seconds: 1700
   process_timeout_seconds: 1800
+# OMN-28043: the consumer-flow probe's timeouts and poll interval, in seconds. The
+# handlers read them through handlers/_consumer_flow_constants.py (contract_timeout) and hold no default.
+consumer_flow_timeouts:
+  negative_pytest_seconds: 900
+  docker_inspect_seconds: 30
+  docker_logs_seconds: 180
+  docker_run_seconds: 120
+  live_groups_seconds: 120
+  rpk_seconds: 60
+  seam_dlq_consume_seconds: 120
+  seam_dlq_poll_seconds: 10
+  http_seconds: 30
+# OMN-28043: the forwarder state reader's bound on one Docker CLI call, in seconds.
+forwarder_state_timeouts:
+  docker_seconds: 30
+# OMN-28119: where this node runs and what proves it, read by the landing lab proof (the probe prints this block and the
+# judge validates it). The node subscribes to no topic: the chain canary workflow runs it as a command against the lane under
+# proof, so no lab runtime logs it and the changed-path read can never see it run.
+lab_proof_surface:
+  runs_by: "workflow"
+  reason: >-
+    Runs from the C28 chain canary workflow (.github/workflows/chain-canary-c28-consumer-flow.yml invokes it with python -m omnibase_core.cli.cli_commands node node_board_probe_effect) against the lane under proof; its contract subscribes to no topic, so no runtime consumes or logs it.
+  substitute_proof:
+    how: >-
+      The node's own unit tests at the change's exact head on a lab host, recorded as a receipt with the host, the command, the exit code and the log.
+    host_classes:
+      - "lab"
 capabilities:
   - name: "board_probe.consumer_flow"
     description: "Observe and grade C28 consumer-flow observability on the lab lane"
