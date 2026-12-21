@@ -16,6 +16,7 @@ class ModelRunnerRenderedConfig(BaseModel):
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
+    mem_limit: int | None = None
     volumes: tuple[ModelRunnerRenderedVolume, ...] = ()
     tmpfs: tuple[str, ...] = ()
     environment: dict[str, str | None] = Field(default_factory=dict)

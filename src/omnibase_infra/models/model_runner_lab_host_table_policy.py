@@ -146,7 +146,10 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         The signing key and the merge-queue group are each read in a call of their own, and only when the file names
         them (``signing_key=False`` leaves the key to a caller whose script must not name it); the shared settings and the table path follow when it mounts the table. Empty for a file that needs none.
         """
-        prefix = ""
+        # OMN-28045: first, the pool's memory default from the node contract or the store's override.
+        prefix = ModelRunnerMemoryPolicy.from_contract().env_prefix(
+            compose_text, self.store_read_fragment
+        )
         names = ((self.signing_key_setting,) if signing_key else ()) + (
             self.mq_group_setting,
         )
@@ -160,10 +163,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             for key in (self.env_key, self.reader_env_key, self.bootstrap_env_key)
         ):
             prefix += self.compose_env_prefix()
-        # OMN-28045: the pool's memory default from the node contract, or the store's override.
-        return prefix + ModelRunnerMemoryPolicy.from_contract().env_prefix(
-            compose_text, self.store_read_fragment
-        )
+        return prefix
 
     def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
         """The remote shell fragment that exports ``names`` (default :attr:`store_setting_names`) from the settings store.

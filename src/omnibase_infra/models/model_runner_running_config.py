@@ -16,6 +16,7 @@ class ModelRunnerRunningConfig(BaseModel):
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
+    memory: int | None = None
     mounts: tuple[ModelRunnerInspectMount, ...] = ()
     tmpfs: dict[str, str] = Field(default_factory=dict)
     environment: dict[str, str] = Field(default_factory=dict)

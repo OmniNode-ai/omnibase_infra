@@ -26,7 +26,8 @@ _MountFact = tuple[str, str, bool]
 
 
 class ModelRunnerConfigDriftPolicy(BaseModel):
-    """OMN-26105: a running runner differs from its synced Compose service when a mount or a declared env key does.
+    """OMN-26105: a running runner differs from its synced Compose service when a mount, a declared env key or its
+    memory limit does.
 
     ``env_keys`` is the whole declared set, sorted: adding a key is a code change that this model's tests see. It holds
     no secret and no value minted per render. The rendered ``RUNNER_TOKEN`` is a fresh registration token on every
@@ -60,11 +61,11 @@ class ModelRunnerConfigDriftPolicy(BaseModel):
     )
 
     RENDERED_FILTER: ClassVar[str] = (
-        "[.services[$n] | {volumes: (.volumes // []), tmpfs: (.tmpfs // []), environment: ((.environment // {})"
+        "[.services[$n] | {mem_limit: (.mem_limit // null), volumes: (.volumes // []), tmpfs: (.tmpfs // []), environment: ((.environment // {})"
         " | with_entries(select(.key as $k | $keys | index($k))))}][0]"
     )
     RUNNING_FILTER: ClassVar[str] = (
-        ".[0] | {mounts: (.Mounts // []), tmpfs: (.HostConfig.Tmpfs // {}), environment: ((.Config.Env // [])"
+        ".[0] | {memory: .HostConfig.Memory, mounts: (.Mounts // []), tmpfs: (.HostConfig.Tmpfs // {}), environment: ((.Config.Env // [])"
         ' | map(select(index("=") != null) | {key: .[:index("=")], value: .[index("=")+1:]}) | from_entries'
         " | with_entries(select(.key as $k | $keys | index($k))))}"
     )
@@ -103,7 +104,7 @@ class ModelRunnerConfigDriftPolicy(BaseModel):
 
     @classmethod
     def drift(cls, rendered_json: str, running_json: str) -> tuple[str, ...]:
-        """Return ``mount:<target>`` and ``env:<KEY>`` labels for each difference; ``()`` means no drift.
+        """Return ``mount:<target>``, ``env:<KEY>`` and ``memory`` labels for each difference; ``()`` means no drift.
 
         Raises ``ValueError`` when either document does not parse: an unreadable runner is never reported as in sync.
         """
@@ -122,4 +123,7 @@ class ModelRunnerConfigDriftPolicy(BaseModel):
             if rendered.environment.get(key) is not None
             and rendered.environment[key] != running.environment.get(key)
         ]
+        # OMN-28045: a running runner keeps the limit it was created with, so a changed default is drift.
+        if rendered.mem_limit is not None and rendered.mem_limit != running.memory:
+            labels.append("memory")
         return tuple(labels)

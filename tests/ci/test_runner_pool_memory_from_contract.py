@@ -9,12 +9,16 @@ holds its default, and the settings store overrides it.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
+from omnibase_infra.models.model_runner_config_drift_policy import (
+    ModelRunnerConfigDriftPolicy,
+)
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
 )
@@ -114,3 +118,20 @@ def test_the_installer_script_exports_the_pool_variable_for_its_compose_commands
     script = (REPO_ROOT / "scripts" / "deploy-runners.sh").read_text()
     assert "ModelRunnerMemoryPolicy" in script
     assert script.count("${RUNNER_MEM_ENV-}") == 3
+
+
+@pytest.mark.parametrize(
+    ("running", "expected"), [(6 * GIB, ("memory",)), (14 * GIB, ())]
+)
+def test_a_running_runner_on_another_limit_reads_as_drifted(
+    running: int, expected: tuple[str, ...]
+) -> None:
+    """The roll recreates a runner on the current image only when it drifted, so a limit must count as drift."""
+    rendered = json.dumps({"mem_limit": str(14 * GIB)})
+    observed = json.dumps({"memory": running})
+    assert ModelRunnerConfigDriftPolicy.drift(rendered, observed) == expected
+
+
+def test_the_drift_filters_read_the_memory_limit_on_both_sides() -> None:
+    assert "mem_limit" in ModelRunnerConfigDriftPolicy.RENDERED_FILTER
+    assert "HostConfig.Memory" in ModelRunnerConfigDriftPolicy.RUNNING_FILTER
