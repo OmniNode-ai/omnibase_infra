@@ -2235,5 +2235,3 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/integration/handlers/test_small_mq_pool_env_forward_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
-    binds_ac:
-      - AC1999870
