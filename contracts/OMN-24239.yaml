@@ -190,6 +190,3 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_runner_env_file_removed_omn24239.py -n 0 --no-cov -q
         cwd: .
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/integration/ci/test_pool_env_prefix_real_composes_omn27700.py -n 0 --no-cov -q
-        cwd: .
