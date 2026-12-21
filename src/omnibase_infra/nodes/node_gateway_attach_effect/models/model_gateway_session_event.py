@@ -36,6 +36,8 @@ class ModelGatewaySessionEvent(BaseModel):
     principal_id: str
     edge_instance_id: str
     emitted_at: datetime
+    # OMN-28106: what the machine named at attach; empty when it named nothing.
+    served_models: tuple[str, ...] = ()
 
 
 __all__ = ["ModelGatewaySessionEvent"]

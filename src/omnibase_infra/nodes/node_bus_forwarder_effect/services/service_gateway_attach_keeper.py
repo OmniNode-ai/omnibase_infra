@@ -12,7 +12,10 @@ closing stops heartbeating, so its session lapses on the cloud's own clock.
 
 The attach response is read through the gateway client's own model
 (``ModelGatewayAttachment``), so the wire shape is the one ``GatewaySessionKeeper``
-already parses. This class differs from it only in the credential: the forwarder
+already parses. With a ``model_endpoint_url`` configured, the attach also names the
+models that endpoint lists (OMN-28106): the list is read from this machine before
+every attach, and a machine whose endpoint does not answer, or does not list a
+model the deployment named, does not attach. This class differs from it only in the credential: the forwarder
 holds a bearer token, not a client credential to exchange for one.
 
 Named ``Node*`` for the reason ``NodeGatewayHttpsInboundSource`` is.
@@ -139,9 +142,11 @@ class NodeGatewayAttachKeeper:
             )
 
     async def _attach(self, client: httpx.AsyncClient) -> ModelGatewayAttachment:
-        response = await self._post(
-            client, _ATTACH, {"edge_instance_id": self._config.edge_instance}
-        )
+        body: dict[str, object] = {"edge_instance_id": self._config.edge_instance}
+        url = self._config.model_list_url
+        if url is not None:
+            body["served_models"] = await self._served_models(client, url)
+        response = await self._post(client, _ATTACH, body)
         try:
             return ModelGatewayAttachment.model_validate_json(response.content)
         except ValidationError as exc:
@@ -152,6 +157,35 @@ class NodeGatewayAttachKeeper:
             raise InfraUnavailableError(
                 f"gateway attach answer breaks the wire contract ({faults})"
             ) from None
+
+    async def _served_models(self, client: httpx.AsyncClient, url: str) -> list[str]:
+        """The models to announce, each one listed by this machine's own endpoint."""
+        try:
+            # No bearer header: the credential this keeper holds is the cloud's.
+            response = await client.get(
+                url, timeout=self._config.request_timeout_seconds
+            )
+        except httpx.HTTPError as exc:
+            raise InfraUnavailableError(
+                f"model endpoint unreachable: {type(exc).__name__}"
+            ) from exc
+        if response.status_code != 200:
+            raise InfraUnavailableError(
+                f"model endpoint answered {response.status_code}"
+            )
+        try:
+            listed = {str(entry["id"]) for entry in response.json()["data"]}
+        except (ValueError, KeyError, TypeError) as exc:
+            raise InfraUnavailableError(
+                f"model endpoint answered no model list: {type(exc).__name__}"
+            ) from None
+        named = set(self._config.served_models)
+        missing = sorted(named - listed)
+        if missing:
+            raise InfraUnavailableError(
+                f"model endpoint does not serve {', '.join(missing)}"
+            )
+        return sorted(named or listed)
 
     async def _detach(
         self, client: httpx.AsyncClient, attachment: ModelGatewayAttachment
@@ -170,7 +204,7 @@ class NodeGatewayAttachKeeper:
             logger.warning("gateway detach not confirmed: %s", exc)
 
     async def _post(
-        self, client: httpx.AsyncClient, route: str, body: dict[str, str]
+        self, client: httpx.AsyncClient, route: str, body: dict[str, object]
     ) -> httpx.Response:
         # Resolved per call: the bearer token expires and is re-read from its store.
         token = await self._resolve_token()

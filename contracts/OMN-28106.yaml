@@ -1,0 +1,57 @@
+schema_version: 1.0.0
+ticket_id: OMN-28106
+title: A machine attaching to the cloud gateway declares the models it serves, and the gateway session event carries them
+summary: >-
+  An attach request may name the models the machine serves; the gateway stores them on the session and repeats them on the attach event and on every heartbeat event, bounded by a contract limit. The forwarder's attach keeper reads the list from the machine's own model endpoint before every attach and does not attach when a model the deployment named is not listed there. Delivers AC1 and AC2; AC3 (integrated on cloud dev) stays unbound.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28106-session-event-served-models
+    statement: The gateway session event says which models the attached machine serves.
+    acceptance:
+      - id: AC1
+        statement: "AC1: an attach request that names the models the machine serves is stored with them and the gateway session event for that attach, and each heartbeat after it, carries served_models; an attach with no list carries an empty list -- falsifier: uv run pytest tests -q -k attach_carries_served_models fails at the merge base and passes on the change"
+  - id: req-omn28106-keeper-sends-served-models
+    statement: The forwarder announces only models its own configured endpoint serves.
+    acceptance:
+      - id: AC2
+        statement: "AC2: the forwarder attach keeper sends the model ids its configured local endpoint serves on attach and refuses to attach naming a model its endpoint does not serve -- falsifier: uv run pytest tests -q -k attach_keeper_sends_served_models fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: The attach event and attach keeper served-model tests.
+    command: uv run --frozen pytest tests/unit/nodes/node_gateway_attach_effect/test_attach_carries_served_models.py tests/unit/nodes/node_bus_forwarder_effect/test_attach_keeper_sends_served_models.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28106-session-event-carries-served-models
+    description: The real gateway contract is wired by wire_from_manifest on the runtime's in-memory bus with the real handlers; the records on the session topic for the attach and for the heartbeat after it carry the named models, an attach with no list carries an empty list, and a list past the contract limit is refused before anything is stored.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_gateway_attach_effect/test_attach_carries_served_models.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac: [AC1]
+  - id: dod-omn28106-keeper-reads-its-own-endpoint
+    description: The real HTTPS inbound source and attach keeper announce exactly what the machine's own endpoint lists, or the subset the deployment names, and do not attach when a named model is not listed or the endpoint does not answer; the cloud's bearer token never reaches the model endpoint.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_attach_keeper_sends_served_models.py -q -n 0 --no-cov
+        cwd: .
+    binds_ac: [AC2]
+  - id: dod-omn28106-deploy-served-models-in-container
+    description: Both served-model test files run in a clean container against the source as shipped.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/unit/nodes/node_gateway_attach_effect/test_attach_carries_served_models.py tests/unit/nodes/node_bus_forwarder_effect/test_attach_keeper_sends_served_models.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    binds_ac: [AC1, AC2]
