@@ -56,6 +56,7 @@ dod_evidence:
           gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_chain_canary_check.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | awk 'index($0, "--state-root") { found = 1 } END { exit !found }'
         cwd: "${OMNI_HOME}/omnibase_infra"
   - id: "dod-omn28023-lab-reading"
+    execution_scope: "local_done_gate"
     description: "The last reading on the C15 terminal topic, read from the running member pod on the lab host, is a pass or a fail and not could_not_run."
     source: "manual"
     binds_ac: ["AC3"]
