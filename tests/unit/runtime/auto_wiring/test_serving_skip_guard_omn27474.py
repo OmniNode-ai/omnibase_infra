@@ -118,7 +118,7 @@ def test_the_acknowledged_list_is_exactly_the_serving_skips_measured_on_d7a0a44f
     tmp_path: Path,
 ) -> None:
     manifest = _recorded_manifest("dev_runtime_skip_lines_d7a0a44f.txt", tmp_path)
-    measured = {s.contract_name for s in find_serving_skips(manifest, _DEV_ACTIVE)}
+    measured = {s.skipped_contract for s in find_serving_skips(manifest, _DEV_ACTIVE)}
     assert measured == set(ACKNOWLEDGED_SERVING_SKIPS)
 
 
@@ -130,7 +130,7 @@ def test_non_strict_logs_at_error_and_boots(
         new = enforce_serving_skip_guard(
             manifest, {"ONEX_ACTIVE_RUNTIME_PACKAGES": _DEV_PACKAGES}
         )
-    assert [s.contract_name for s in new] == [_ORCHESTRATOR]
+    assert [s.skipped_contract for s in new] == [_ORCHESTRATOR]
     assert _DELEGATION_REQUEST in new[0].active_subscribe_topics
     assert any(SERVING_SKIP_MARKER in r.getMessage() for r in caplog.records)
 

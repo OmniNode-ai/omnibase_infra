@@ -47,20 +47,14 @@ _STRICT_ENV: Final = "ONEX_WIRING_STRICT_MODE"
 # one (sha256:b6a4e169) on 2026-12-21, under both package sets a cloud runtime declares
 # (omnibase_infra,omnimarket and omnibase_infra). Each is a topic that has had no
 # consumer on those runtimes. Shrink-only: remove an entry in the change that fixes it.
-ACKNOWLEDGED_SERVING_SKIPS: Final[Mapping[str, str]] = {
-    "node_llm_inference_effect": (
-        "consumes onex.cmd.omnibase-infra.llm-inference-request.v1, publishes into omniintelligence"
-    ),
-    "emit_daemon": (
-        "consumes onex.cmd.omnimarket.emit-daemon-lifecycle.v1, publishes into omniclaude and omniintelligence"
-    ),
-    "node_filesystem_crawler_effect": (
-        "consumes onex.cmd.omnimarket.filesystem-crawl-start.v1, publishes into omnimemory"
-    ),
-    "pattern_b_broker": (
-        "consumes onex.evt.omnimarket.pattern-b-dispatch-completed.v1, publishes into omniclaude"
-    ),
-}
+ACKNOWLEDGED_SERVING_SKIPS: Final[frozenset[str]] = frozenset(
+    {
+        "node_llm_inference_effect",
+        "emit_daemon",
+        "node_filesystem_crawler_effect",
+        "pattern_b_broker",
+    }
+)
 
 
 def _consumer_side(raw: object, fallback_name: str) -> tuple[str, tuple[str, ...]]:
@@ -96,7 +90,7 @@ def find_serving_skips(
         if active_topics:
             found.append(
                 ModelServingSkip(
-                    contract_name=name,
+                    skipped_contract=name,
                     contract_path=skip.contract_path,
                     active_subscribe_topics=active_topics,
                 )
@@ -118,12 +112,12 @@ def enforce_serving_skip_guard(
     new = tuple(
         s
         for s in find_serving_skips(manifest, active)
-        if s.contract_name not in ACKNOWLEDGED_SERVING_SKIPS
+        if s.skipped_contract not in ACKNOWLEDGED_SERVING_SKIPS
     )
     if not new:
         return new
     detail = "; ".join(
-        f"{s.contract_name} ({s.contract_path}) consumes "
+        f"{s.skipped_contract} ({s.contract_path}) consumes "
         f"{', '.join(s.active_subscribe_topics)}"
         for s in new
     )

@@ -20,7 +20,7 @@ class ModelServingSkip(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
-    contract_name: str = Field(..., description="The skipped contract's name")
+    skipped_contract: str = Field(..., description="The skipped contract's name")
     contract_path: Path = Field(..., description="The skipped contract.yaml")
     active_subscribe_topics: tuple[str, ...] = Field(
         ...,
