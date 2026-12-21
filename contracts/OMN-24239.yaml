@@ -184,9 +184,8 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/integration/nodes/test_host_store_env_fallback_live_omn24239.py -n 0 --no-cov -q
         cwd: .
   - id: dod-omn24239-runner-env-kept-file-key
-    description: 'Drift cause host-drift:h202:env-file:host-env, the runners/docker/.env part: on 2026-12-21 the h202 runner host file held the fleet signing key beside a verify runner''s store identity lines, and the converge left a file with any other line whole, so the key stayed although the store serves it. The converge now removes the signing-key line from a kept file when the store answers for that name, keeps every other byte, and leaves the file unchanged when the store does not answer. The other two h202 env files of the item are hand-placed and are not covered.'
+    description: 'Drift cause host-drift:h202:env-file:host-env, the runners/docker/.env part: on 2026-12-21 the h202 runner host file held the fleet signing key beside a verify runner''s store identity lines, and the converge left a file with any other line whole, so the key stayed although the store serves it. The converge now removes the signing-key line from a kept file when the store answers for that name, keeps every other byte, and leaves the file unchanged when the store does not answer. The other two h202 env files of the item are hand-placed and are not covered. It binds no acceptance criterion: the live ticket lists none for this file.'
     source: manual
-    binds_ac: [AC8]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_runner_env_file_removed_omn24239.py -n 0 --no-cov -q
