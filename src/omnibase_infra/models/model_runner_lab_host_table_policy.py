@@ -101,19 +101,6 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             if not line.startswith(f"{self.env_key}=")
         )
 
-    def without_signing_key(self, content: str) -> str:
-        """``content`` with every ``signing_key_setting`` assignment removed and every other byte untouched.
-
-        An assignment is a line whose stripped text matches ``^(?:export\\s+)?NAME=``; a commented line is not
-        one. Lines are split on LF alone, so a last line with no newline keeps none.
-        """
-        pattern = re.compile(rf"^(?:export\s+)?{re.escape(self.signing_key_setting)}=")
-        return "".join(
-            line
-            for line in re.findall(r"[^\n]*\n|[^\n]+", content)
-            if not pattern.match(line.strip())
-        )
-
     def held_names(self, content: str) -> tuple[str, ...] | None:
         """The served names ``content`` assigns, or ``None`` when any line holds anything else.
 
@@ -307,7 +294,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                         held,
                     )
             elif held is None:
-                stripped = self.without_signing_key(updated)
+                stripped = without_signing_key(self, updated)
                 if stripped != updated:
                     lines = (
                         (
@@ -346,6 +333,20 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         return ModelRunnerLabHostTableResult(
             success=False, error_message=f"RUNNER-LAB-HOST-TABLE-{detail}"
         )
+
+
+def without_signing_key(policy: ModelRunnerLabHostTablePolicy, content: str) -> str:
+    """``content`` with every ``signing_key_setting`` assignment removed and every other byte untouched.
+
+    An assignment is a line whose stripped text matches ``^(?:export\\s+)?NAME=``; a commented line is not
+    one. Lines are split on LF alone, so a last line with no newline keeps none.
+    """
+    pattern = re.compile(rf"^(?:export\s+)?{re.escape(policy.signing_key_setting)}=")
+    return "".join(
+        line
+        for line in re.findall(r"[^\n]*\n|[^\n]+", content)
+        if not pattern.match(line.strip())
+    )
 
 
 def bootstrap_copy_script(policy: ModelRunnerLabHostTablePolicy) -> str:
