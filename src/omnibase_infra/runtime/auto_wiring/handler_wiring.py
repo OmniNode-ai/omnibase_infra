@@ -158,9 +158,8 @@ from omnibase_infra.models.dispatch.model_injected_request import ModelInjectedR
 from omnibase_infra.models.model_contract_hotload_lane_overlay import (
     lane_defers_topics_to_first_request,
 )
-from omnibase_infra.models.model_reconciliation_detail import (
-    ModelReconciliationDetail,
-)
+from omnibase_infra.models.model_deployment_database import ModelDeploymentDatabase
+from omnibase_infra.models.model_reconciliation_detail import ModelReconciliationDetail
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
 from omnibase_infra.models.projection import ModelProjectionDerivedWriteRequest
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_topic_transform import (
@@ -2557,7 +2556,7 @@ def _resolve_projection_binding(
     return ProjectionDatabaseBindingTarget(
         binding_ref=binding_ref,
         database_ref=database_ref,
-        physical_database=database.physical_name,
+        physical_database=ModelDeploymentDatabase.resolve(database.physical_name),
         principal=binding.principal,
         dsn_env=binding.dsn_env,
         secret_ref=binding.secret_ref,
