@@ -1,12 +1,13 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""One lane read over HTTP, the bus and the analytics database, with no container runtime (OMN-28024).
+"""One lane read through the runtime's bus, HTTP client and database reader, with no container runtime (OMN-28024).
 
 The docker access reads the exposure over HTTP, ``rpk`` through the broker's container, ``psql``
 through the postgres container and the runtime containers' logs. This one makes the same reads
-without a socket: HTTP for the exposure, the bus client for the applied topic and the seam's
-dead-letter topic, the database client for the live consumer groups. What the logs showed (a
-natural refusal of the seam, the injected refusal) is read from the seam's dead-letter topic.
+without a socket, through three readers the runtime's container hands it: the HTTP client for
+the exposure, the bus reader for the applied topic and the seam's dead-letter topic, the
+database reader for the live consumer groups. What the logs showed (a natural refusal of the
+seam, the injected refusal) is read from the seam's dead-letter topic.
 """
 
 from __future__ import annotations
@@ -15,18 +16,12 @@ import datetime
 import json
 import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 from collections.abc import Callable
-from contextlib import AbstractContextManager
-from typing import IO, cast
+from typing import cast
 
 from omnibase_infra.handlers._c28_bus_grading import kind_rows
-from omnibase_infra.handlers._c28_bus_kafka import (
-    ConsumerFlowBusKafka,
-)
 from omnibase_infra.models.model_c28_bus_access import ModelC28BusAccess
 from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_collection import (
     probe_correlation_id,
@@ -48,6 +43,13 @@ from omnibase_infra.nodes.node_board_probe_effect.models.typed_dict_consumer_flo
     TypedDictConsumerFlowInjection,
     TypedDictConsumerFlowResponse,
     TypedDictConsumerFlowRow,
+)
+from omnibase_infra.protocols.protocol_c28_bus_reader import ProtocolC28BusReader
+from omnibase_infra.protocols.protocol_c28_exposure_reader import (
+    ProtocolC28ExposureReader,
+)
+from omnibase_infra.protocols.protocol_c28_live_groups_reader import (
+    ProtocolC28LiveGroupsReader,
 )
 
 #: A lane's name after the base compose project; its consumer groups start with it.
@@ -73,21 +75,19 @@ class ConsumerFlowBusLane:
         *,
         base_url: str,
         environment: str,
-        kafka: ConsumerFlowBusKafka,
+        kafka: ProtocolC28BusReader,
+        exposure: ProtocolC28ExposureReader,
+        live_groups_reader: ProtocolC28LiveGroupsReader,
         access: ModelC28BusAccess,
-        live_groups_reader: Callable[[], list[str]],
-        urlopen: Callable[
-            ..., AbstractContextManager[IO[bytes]]
-        ] = urllib.request.urlopen,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.base_url = base_url
         self.environment = environment
         self.kafka = kafka
+        self.exposure = exposure
         self.access = access
         self._live_groups_reader = live_groups_reader
-        self.urlopen = urlopen
         self.sleep = sleep
         self.monotonic = monotonic
 
@@ -95,13 +95,7 @@ class ConsumerFlowBusLane:
         url = f"{self.base_url.rstrip('/')}/projection/{EXPOSURE_TOPIC}"
         if query:
             url += "?" + urllib.parse.urlencode(query)
-        try:
-            with self.urlopen(url, timeout=self.access.http_timeout_seconds) as resp:
-                body = json.load(resp)
-        except (urllib.error.URLError, OSError, ValueError) as exc:
-            raise ConsumerFlowInputError(
-                f"GET {url}: {type(exc).__name__}: {exc}"
-            ) from exc
+        body = self.exposure.get_json(url, self.access.http_timeout_seconds)
         if not isinstance(body, dict) or not isinstance(body.get("rows"), list):
             raise ConsumerFlowInputError(f"GET {url}: no rows list in the response")
         return cast("TypedDictConsumerFlowResponse", body)
@@ -109,7 +103,9 @@ class ConsumerFlowBusLane:
     def live_groups(self) -> list[str]:
         """The graded lane's consumer groups with a window in the last ten minutes."""
         prefix = f"{self.environment}."
-        return sorted(g for g in self._live_groups_reader() if g.startswith(prefix))
+        return sorted(
+            g for g in self._live_groups_reader.live_groups() if g.startswith(prefix)
+        )
 
 
 def inject(lane: ConsumerFlowBusLane) -> TypedDictConsumerFlowInjection:

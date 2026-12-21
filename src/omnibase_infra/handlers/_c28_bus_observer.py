@@ -11,13 +11,9 @@ pod has not, so it is named in the result as not taken and is never graded as he
 from __future__ import annotations
 
 import asyncio
-import os
 import subprocess
 import time
-import urllib.request
-from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager
-from typing import IO
+from collections.abc import Callable
 
 from omnibase_infra.handlers._c28_bus_grading import (
     add_check,
@@ -25,18 +21,15 @@ from omnibase_infra.handlers._c28_bus_grading import (
     grade_kinds,
     is_int,
 )
-from omnibase_infra.handlers._c28_bus_kafka import (
-    ConsumerFlowBusKafka,
-)
 from omnibase_infra.handlers._c28_bus_lane import (
     ConsumerFlowBusLane,
     lane_environment,
     observe_bus_lane,
 )
 from omnibase_infra.models.model_c28_bus_access import ModelC28BusAccess
+from omnibase_infra.models.model_c28_lane_readers import ModelC28LaneReaders
 from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_constants import (
     APPLIED_TOPIC,
-    LIVE_WINDOW_SQL,
     SEAM_DLQ,
 )
 from omnibase_infra.nodes.node_board_probe_effect.handlers._error_consumer_flow_input import (
@@ -67,41 +60,6 @@ from omnibase_infra.nodes.node_board_probe_effect.protocols.protocol_consumer_fl
 
 #: The clauses this access cannot take, named in every result it grades.
 NOT_TAKEN_ON_BUS = ("negative",)
-#: The setting that names the analytics database login in the runtime's environment.
-ANALYTICS_DSN_SETTING = "OMNIDASH_ANALYTICS_DB_URL"
-
-
-def analytics_live_groups(
-    env: Mapping[str, str], access: ModelC28BusAccess
-) -> Callable[[], list[str]]:
-    """A reader of the consumer groups with a window in the last ten minutes."""
-
-    def read() -> list[str]:
-        dsn = env.get(ANALYTICS_DSN_SETTING, "")
-        if not dsn:
-            raise ConsumerFlowInputError(
-                f"the analytics database login {ANALYTICS_DSN_SETTING} is not in the environment"
-            )
-        import psycopg2
-
-        try:
-            conn = psycopg2.connect(
-                dsn,
-                connect_timeout=access.database_connect_timeout_seconds,
-                options=f"-c statement_timeout={access.database_statement_timeout_ms}",
-            )
-            try:
-                with conn.cursor() as cursor:
-                    cursor.execute(LIVE_WINDOW_SQL)
-                    return [str(row[0]) for row in cursor.fetchall()]
-            finally:
-                conn.close()
-        except psycopg2.Error as exc:
-            raise ConsumerFlowInputError(
-                f"analytics read failed: {type(exc).__name__}"
-            ) from exc
-
-    return read
 
 
 def grade_boot_bus(
@@ -179,26 +137,18 @@ def grade_consumer_flow_bus(
 
 
 class ConsumerFlowBusObserver(ProtocolConsumerFlowTarget):
-    """Collect one lane over HTTP, the bus and the analytics database, off the event loop."""
+    """Collect one lane through the runtime's three readers, off the event loop."""
 
     def __init__(
         self,
         *,
-        env: Mapping[str, str] | None = None,
+        readers: ModelC28LaneReaders,
         access: ModelC28BusAccess | None = None,
-        kafka: ConsumerFlowBusKafka | None = None,
-        live_groups_reader: Callable[[], list[str]] | None = None,
-        urlopen: Callable[
-            ..., AbstractContextManager[IO[bytes]]
-        ] = urllib.request.urlopen,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._env: Mapping[str, str] = os.environ if env is None else env
+        self._readers = readers
         self._access = access or ModelC28BusAccess()
-        self._kafka = kafka
-        self._live_groups_reader = live_groups_reader
-        self._urlopen = urlopen
         self._sleep = sleep
         self._monotonic = monotonic
 
@@ -215,11 +165,10 @@ class ConsumerFlowBusObserver(ProtocolConsumerFlowTarget):
             lane = ConsumerFlowBusLane(
                 base_url=request.base_url,
                 environment=lane_environment(request.compose_project),
-                kafka=self._kafka or ConsumerFlowBusKafka(self._env, self._access),
+                kafka=self._readers.bus,
+                exposure=self._readers.exposure,
+                live_groups_reader=self._readers.groups,
                 access=self._access,
-                live_groups_reader=self._live_groups_reader
-                or analytics_live_groups(self._env, self._access),
-                urlopen=self._urlopen,
                 sleep=self._sleep,
                 monotonic=self._monotonic,
             )

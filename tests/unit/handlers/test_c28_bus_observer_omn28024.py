@@ -15,16 +15,16 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager
-from types import TracebackType
-from typing import IO, Self, cast
+from collections.abc import Mapping
+from typing import cast
 
 import pytest
 
-from omnibase_infra.handlers._c28_bus_kafka import (
-    ConsumerFlowBusKafka,
+from omnibase_core.container import ModelONEXContainer
+from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
+    ProtocolEventBusSubscriber,
 )
+from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.handlers._c28_bus_lane import (
     lane_environment,
 )
@@ -32,7 +32,12 @@ from omnibase_infra.handlers._c28_bus_observer import (
     ConsumerFlowBusObserver,
     grade_consumer_flow_bus,
 )
+from omnibase_infra.handlers._c28_lane_readers import (
+    ANALYTICS_DSN_SETTING,
+    resolve_c28_lane_readers,
+)
 from omnibase_infra.models.model_c28_bus_access import ModelC28BusAccess
+from omnibase_infra.models.model_c28_lane_readers import ModelC28LaneReaders
 from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_constants import (
     APPLIED_TOPIC,
     KINDS,
@@ -48,6 +53,7 @@ from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_obs
 from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_request import (
     ModelConsumerFlowRequest,
 )
+from omnibase_infra.protocols.protocol_c28_bus_reader import ProtocolC28BusReader
 
 pytestmark = pytest.mark.unit
 
@@ -69,39 +75,13 @@ class _Clock:
         return self.now
 
 
-class _Response:
-    def __init__(self, body: Mapping[str, object]) -> None:
-        self._raw = json.dumps(body).encode("utf-8")
-        self._offset = 0
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(
-        self,
-        _type: type[BaseException] | None,
-        _value: BaseException | None,
-        _trace: TracebackType | None,
-    ) -> None:
-        return None
-
-    def read(self, size: int = -1) -> bytes:
-        chunk = (
-            self._raw[self._offset :]
-            if size < 0
-            else self._raw[self._offset : self._offset + size]
-        )
-        self._offset += len(chunk)
-        return chunk
-
-
 class _Exposure:
     """The lane's exposure: one page whose windows advance on every read."""
 
     def __init__(self) -> None:
         self.reads = 0
 
-    def __call__(self, url: str, timeout: float) -> _Response:
+    def get_json(self, url: str, timeout_seconds: float) -> object:
         self.reads += 1
         window = f"2026-12-21T10:{self.reads:02d}:00+00:00"
         rows = [
@@ -124,17 +104,25 @@ class _Exposure:
                 "flow_state": "FLOWING",
             },
         ]
-        return _Response(
-            {
-                "rows": rows,
-                "row_count": len(rows),
-                "row_limit": 500,
-                "next_cursor": None,
-            }
-        )
+        return {
+            "rows": rows,
+            "row_count": len(rows),
+            "row_limit": 500,
+            "next_cursor": None,
+        }
 
 
-class _Kafka(ConsumerFlowBusKafka):
+class _Groups:
+    """The database reader: the consumer groups with a window in the last ten minutes."""
+
+    def __init__(self, groups: list[str]) -> None:
+        self._groups = groups
+
+    def live_groups(self) -> list[str]:
+        return list(self._groups)
+
+
+class _Kafka:
     """The bus: the applied topic grows by itself, the seam dead-letters what it is sent."""
 
     def __init__(
@@ -192,10 +180,11 @@ def _observe(
     clock = _Clock()
     bus = kafka or _Kafka()
     target = ConsumerFlowBusObserver(
-        env={},
-        kafka=bus,
-        live_groups_reader=lambda: live if live is not None else [AUDIT, REDUCER],
-        urlopen=cast("Callable[..., AbstractContextManager[IO[bytes]]]", _Exposure()),
+        readers=ModelC28LaneReaders(
+            bus=bus,
+            exposure=_Exposure(),
+            groups=_Groups(live if live is not None else [AUDIT, REDUCER]),
+        ),
         sleep=clock.sleep,
         monotonic=clock.monotonic,
     )
@@ -270,13 +259,15 @@ def test_live_groups_are_scoped_to_the_graded_lane() -> None:
 
 
 def test_a_lane_the_bus_cannot_read_is_indeterminate_with_the_reason() -> None:
-    target = ConsumerFlowBusObserver(env={})
+    class _Refusing(_Kafka):
+        def high_watermarks(self, topic: str) -> dict[int, int]:
+            raise ConsumerFlowInputError(f"bus read of {topic} failed: KafkaError")
 
-    observation = asyncio.run(target.observe(_request()))
+    observation, _ = _observe(_Refusing())
     result = grade_consumer_flow_bus(_request(), observation)
 
     assert result.outcome is EnumBoardProbeOutcome.INDETERMINATE
-    assert "KAFKA_SASL_USERNAME" in result.reasons[0]
+    assert "bus read of" in result.reasons[0]
 
 
 def test_lane_environment_is_the_compose_project_suffix() -> None:
@@ -286,11 +277,114 @@ def test_lane_environment_is_the_compose_project_suffix() -> None:
         lane_environment("omnibase-infra")
 
 
-def test_a_missing_bus_login_names_the_setting_and_never_a_value() -> None:
+def _container_with(**services: object) -> ModelONEXContainer:
+    container = ModelONEXContainer()
+    for protocol, instance in services.items():
+        key: type[object] = {
+            "bus": ProtocolC28BusReader,
+            "subscriber": ProtocolEventBusSubscriber,
+        }[protocol]
+        asyncio.run(container.service_registry.register_instance(key, instance))
+    return container
+
+
+def test_a_reader_the_container_carries_is_the_one_the_check_takes() -> None:
+    bus = _Kafka()
+    container = _container_with(bus=bus)
+
+    readers = asyncio.run(
+        resolve_c28_lane_readers(
+            container,
+            ModelC28BusAccess(),
+            env={
+                ANALYTICS_DSN_SETTING: "postgresql://reader:secret@db.invalid:5432/analytics"
+            },
+        )
+    )
+
+    assert readers.bus is bus
+
+
+def test_a_missing_analytics_login_names_the_setting_and_never_a_value() -> None:
+    container = _container_with(bus=_Kafka())
+
     with pytest.raises(ConsumerFlowInputError) as caught:
-        ConsumerFlowBusKafka(
-            {"KAFKA_BOOTSTRAP_SERVERS": "broker.invalid:9092"}, ModelC28BusAccess()
+        asyncio.run(resolve_c28_lane_readers(container, ModelC28BusAccess(), env={}))
+
+    assert ANALYTICS_DSN_SETTING in str(caught.value)
+
+
+def test_an_analytics_login_that_is_not_an_address_is_refused_without_quoting_it() -> (
+    None
+):
+    container = _container_with(bus=_Kafka())
+
+    with pytest.raises(ConsumerFlowInputError) as caught:
+        asyncio.run(
+            resolve_c28_lane_readers(
+                container,
+                ModelC28BusAccess(),
+                env={ANALYTICS_DSN_SETTING: "not-a-database-address-sentinel"},
+            )
         )
 
-    assert "KAFKA_SASL_USERNAME" in str(caught.value)
-    assert "broker.invalid" not in str(caught.value)
+    assert ANALYTICS_DSN_SETTING in str(caught.value)
+    assert "sentinel" not in str(caught.value)
+
+
+def test_a_runtime_whose_bus_is_not_kafka_has_no_broker_to_read() -> None:
+    container = _container_with(subscriber=object())
+
+    with pytest.raises(ConsumerFlowInputError) as caught:
+        asyncio.run(
+            resolve_c28_lane_readers(
+                container,
+                ModelC28BusAccess(),
+                env={
+                    ANALYTICS_DSN_SETTING: "postgresql://reader:secret@db.invalid:5432/analytics"
+                },
+            )
+        )
+
+    assert "not a Kafka bus" in str(caught.value)
+
+
+def test_the_bus_reader_publishes_through_the_runtime_bus_on_the_loop_it_runs_on() -> (
+    None
+):
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from omnibase_infra.handlers._c28_lane_readers import C28BusReaderOverKafkaConfig
+
+    ran_on: list[asyncio.AbstractEventLoop] = []
+
+    class _Receipt:
+        offset = 77
+
+    class _Bus:
+        config = object()
+
+        async def publish(
+            self, topic: str, key: bytes | None, value: bytes, headers: object
+        ) -> _Receipt:
+            ran_on.append(asyncio.get_running_loop())
+            return _Receipt()
+
+    async def scenario() -> tuple[int, asyncio.AbstractEventLoop]:
+        loop = asyncio.get_running_loop()
+        reader = C28BusReaderOverKafkaConfig(
+            cast("EventBusKafka", _Bus()), loop, ModelC28BusAccess()
+        )
+        headers = {
+            "correlation_id": str(uuid4()),
+            "message_id": str(uuid4()),
+            "timestamp": datetime.now(UTC).isoformat(),
+        }
+        offset = await asyncio.to_thread(reader.publish, APPLIED_TOPIC, b"{}", headers)
+        return offset, loop
+
+    offset, loop = asyncio.run(scenario())
+
+    assert offset == 77
+    assert ran_on == [loop]

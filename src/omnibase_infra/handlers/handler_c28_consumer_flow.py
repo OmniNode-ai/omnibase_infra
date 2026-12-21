@@ -4,9 +4,9 @@
 
 Docker access (and a replay) runs the probe script the chain-canary C28 workflow runs, so
 the scheduled node and the workflow grade identically. Bus access (OMN-28024) reads the lane
-over HTTP, the bus and the analytics database in this process, for a runtime with no
-container runtime socket. Only a pass reads success; a check that could not look is
-``could_not_run``, never a pass.
+in this process through the bus reader, the HTTP client and the database reader the runtime's
+container hands the handler, for a runtime with no container runtime socket. Only a pass
+reads success; a check that could not look is ``could_not_run``, never a pass.
 """
 
 from __future__ import annotations
@@ -18,17 +18,22 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from omnibase_core.container import ModelONEXContainer
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.handlers._c28_bus_observer import (
     ConsumerFlowBusObserver,
     grade_consumer_flow_bus,
 )
+from omnibase_infra.handlers._c28_lane_readers import resolve_c28_lane_readers
 from omnibase_infra.handlers._probe_record_runner import run_probe
 from omnibase_infra.models.model_c28_consumer_flow_request import (
     ModelC28ConsumerFlowRequest,
 )
 from omnibase_infra.models.model_c28_consumer_flow_result import (
     ModelC28ConsumerFlowResult,
+)
+from omnibase_infra.nodes.node_board_probe_effect.handlers._error_consumer_flow_input import (
+    ConsumerFlowInputError,
 )
 from omnibase_infra.nodes.node_board_probe_effect.models import EnumBoardProbeOutcome
 from omnibase_infra.nodes.node_board_probe_effect.models.model_consumer_flow_request import (
@@ -59,6 +64,9 @@ def _could_not_run(reason: str) -> ModelC28ConsumerFlowResult:
 
 class HandlerC28ConsumerFlow:
     """Grade C28 over the lane; only a pass reads success."""
+
+    def __init__(self, container: ModelONEXContainer) -> None:
+        self._container = container
 
     @property
     def handler_type(self) -> EnumHandlerType:
@@ -115,7 +123,13 @@ class HandlerC28ConsumerFlow:
             )
         except ValidationError as exc:
             return _could_not_run(f"C28 request names no readable lane: {exc}")
-        target = ConsumerFlowBusObserver(access=request.bus_access)
+        try:
+            readers = await resolve_c28_lane_readers(
+                self._container, request.bus_access
+            )
+        except ConsumerFlowInputError as exc:
+            return _could_not_run(f"C28 lane readers unavailable: {exc}")
+        target = ConsumerFlowBusObserver(readers=readers, access=request.bus_access)
         try:
             observation = await asyncio.wait_for(
                 target.observe(flow_request), timeout=request.timeout_seconds

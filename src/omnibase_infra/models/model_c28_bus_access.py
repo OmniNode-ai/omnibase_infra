@@ -21,6 +21,11 @@ class ModelC28BusAccess(BaseModel):
         gt=0,
         description="Reading an offset range of the seam's dead-letter topic.",
     )
+    bus_poll_milliseconds: int = Field(
+        default=5000,
+        gt=0,
+        description="One poll of an offset-range read of the seam's dead-letter topic.",
+    )
     dlq_poll_seconds: float = Field(
         default=5.0,
         gt=0,
