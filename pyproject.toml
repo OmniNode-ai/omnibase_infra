@@ -201,17 +201,19 @@ node = "omnibase_infra.cli.cli_node:run_node_by_name"
 profile = "omnibase_infra.cli.cli_profile:profile_group"
 skill = "omnibase_infra.cli.cli_skill:run_skill_by_name"
 
-# onex --help reads each command's one-line help from this table instead of importing the
-# command (OMN-26615). Keep it equal to the command's own help; the drift test enforces it.
+# onex --help reads each command's one-line help from the string each entry names instead of importing
+# the command (OMN-26615). The value is a module:attribute reference, not the text, because importlib_metadata 8.x
+# parses every entry point value that way and raises ValueError on help text (OMN-24239). Keep each string equal to
+# the command's own help; the drift test enforces it.
 [project.entry-points."onex.cli.help"]
-auth = "Manage the gateway credential and the tokens minted from it."
-delegate = "Send one task to your models and print the answer."
-identity = "Runtime-identity stamp: what code ran, where, against what config."
-kafka = "Kafka utilities — publish to command topics without SSH."
-ledger = "Read the cloud hook ledger and the dev work ledger."
-node = "Run a packaged onex node on the local runtime, resolved by NAME."
-profile = "Per-developer defaults in ~/.onex/config.yaml (OMN-19973)."
-skill = "Dispatch a skill to its backing node and print one typed result."
+auth = "omnibase_infra.models.model_cli_help_lines:AUTH"
+delegate = "omnibase_infra.models.model_cli_help_lines:DELEGATE"
+identity = "omnibase_infra.models.model_cli_help_lines:IDENTITY"
+kafka = "omnibase_infra.models.model_cli_help_lines:KAFKA"
+ledger = "omnibase_infra.models.model_cli_help_lines:LEDGER"
+node = "omnibase_infra.models.model_cli_help_lines:NODE"
+profile = "omnibase_infra.models.model_cli_help_lines:PROFILE"
+skill = "omnibase_infra.models.model_cli_help_lines:SKILL"
 
 [project.entry-points."onex.backends"]
 event_bus_kafka = "omnibase_infra.event_bus.event_bus_kafka:EventBusKafka"
