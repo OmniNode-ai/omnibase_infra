@@ -2750,36 +2750,6 @@ entries:
   - path: src/omnibase_infra/nodes/node_architecture_validator/validators/scanner_orchestration_monolith_ratchet.py
     family: F
     content_sha1: fe0713ebc05b05073b778e1c695209b4a9e0a31c
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_collection.py
-    family: O
-    content_sha1: 21fd9338cd40a474e6a1c2dc8ce2ee29312e6fe5
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_collection.py
-    family: O
-    content_sha1: 4737c5a169f06502239b747fba9a32f98e9237f3
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_collection.py
-    family: O
-    content_sha1: bc2d74b348b9a1c61ede79a10fe0746a3d911379
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_lane.py
-    family: O
-    content_sha1: 0ddaf7201e6cd25f213c668a905696d7e8fe84f4
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_lane.py
-    family: O
-    content_sha1: 1e942263faa5c7f5c89ffe3db84ec63b36188ca6
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_lane.py
-    family: O
-    content_sha1: 602ae3c96af70fd70a7940e69fec6bef5949a61e
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_lane.py
-    family: O
-    content_sha1: 9084e85f901b60188594a231c6c4f6e4ea12d9de
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_lane.py
-    family: O
-    content_sha1: babc64218eca9274e8f6576b3fc05dc029fafbe6
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_lane.py
-    family: O
-    content_sha1: d082a44149762f69d4c6232b8ce7771935c55d18
-  - path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/handler_docker_forwarder_state_reader.py
-    family: O
-    content_sha1: 3212107661a199b76ba8bef18452451fd1d61349
   - path: src/omnibase_infra/nodes/node_broker_disk_watermark_compute/handlers/handler_broker_disk_watermark.py
     family: O
     content_sha1: 98dcf908ae4dc997ea61a084a877f58bcef75ce1
