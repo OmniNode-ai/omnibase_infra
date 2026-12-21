@@ -59,3 +59,21 @@ dod_evidence:
       - check_type: command
         check_value: docker exec omninode-runtime python -c 'from omnibase_infra.handlers.handler_dev_boot_guard import CANDIDATE_ROUTE_PREFLIGHT_SCRIPT'
         cwd: .
+  - id: dod-omn26883-ac1-active-package-routes
+    description: 'AC1: a bad route in an ONEX_ACTIVE_RUNTIME_PACKAGES package is refused naming its contract path, and a valid one passes (the refusal fails before this change).'
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest scripts/deploy-agent/tests/unit/test_candidate_route_preflight_omn26883.py -q --no-cov -n 0 -p no:randomly -k active_package
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26883-deploy-preflight-reads-mounts
+    description: Post-deploy probe, the rebuilt dev runtime carries the preflight script that reads active packages and http_mount blocks. A pull request runner has no such container, so only the local Done gate runs it and it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: docker exec omninode-runtime python -c 'from omnibase_infra.handlers.handler_dev_boot_guard import CANDIDATE_ROUTE_PREFLIGHT_SCRIPT as s; assert "ModelHttpMount" in s'
+        cwd: .

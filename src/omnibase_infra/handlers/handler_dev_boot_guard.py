@@ -712,6 +712,7 @@ def run_compose_up_steps(
 # http_route / http_routes block of its contracts must parse through the model the
 # runtime ingress uses, so a contract the ingress would skip refuses the candidate.
 CANDIDATE_ROUTE_PREFLIGHT_SCRIPT: Final = r"""
+import importlib.util
 import sys
 
 import yaml
@@ -720,56 +721,91 @@ from pydantic import ValidationError
 from omnibase_infra.models.http_ingress.model_http_ingress_route import (
     ModelHttpIngressRoute,
 )
+from omnibase_infra.models.model_http_mount import ModelHttpMount
 
 roots = [Path(extra) for extra in sys.argv[1:]]
-spec = importlib.util.find_spec("omnibase_infra")
-if spec is not None and spec.submodule_search_locations:
-    roots.append(Path(next(iter(spec.submodule_search_locations))) / "nodes")
-bad = 0
+# active_packages is bound by the executor's script, which this one follows.
+for package in dict.fromkeys(["omnibase_infra", *map(str.strip, active_packages)]):
+    if not package:
+        continue
+    try:
+        spec = importlib.util.find_spec(package)
+    except (ImportError, ValueError, AttributeError):
+        spec = None
+    if spec is None:
+        raise SystemExit("ONEX_ACTIVE_RUNTIME_PACKAGES points to missing package: " + package)
+    roots.extend(Path(where) / "nodes" for where in spec.submodule_search_locations or ())
+
+contracts = []
 for root in roots:
     for path in sorted(root.rglob("contract.yaml")):
         text = path.read_text(encoding="utf-8")
-        if "http_route" not in text:
+        if "http_route" not in text and "http_mount" not in text:
             continue
-        problems = []
         try:
-            data = yaml.safe_load(text)
+            contracts.append((path, yaml.safe_load(text), None))
         except yaml.YAMLError as exc:
-            data = None
-            problems.append("unreadable yaml: " + type(exc).__name__)
-        if isinstance(data, dict):
-            blocks = []
-            if data.get("http_route") is not None:
-                blocks.append(data["http_route"])
-            many = data.get("http_routes")
-            if isinstance(many, list):
-                blocks.extend(many)
-            elif many is not None:
-                problems.append("http_routes is not a list of mappings")
-            for block in blocks:
-                if (
-                    isinstance(block, dict)
-                    and "handler" not in block
-                    and isinstance(data.get("handler"), dict)
-                ):
-                    block = {**block, "handler": data["handler"]}
-                try:
-                    ModelHttpIngressRoute.model_validate(block)
-                except ValidationError as exc:
-                    where = block.get("path") if isinstance(block, dict) else None
-                    problems.append(
-                        "route " + str(where) + ": "
-                        + "; ".join(
-                            ".".join(str(x) for x in e["loc"]) + ": " + str(e["msg"])
-                            for e in exc.errors()
-                        )
+            contracts.append((path, None, type(exc).__name__))
+
+# The ingress leaves a path an http_mount serves out before it reads the route: any
+# mount with a literal prefix covers it, a settings-prefixed mount covers its own.
+prefixed, deferred = [], set()
+for path, data, _ in contracts:
+    try:
+        mount = ModelHttpMount.from_contract_block(
+            data.get("http_mount") if isinstance(data, dict) else None
+        )
+    except ValueError:
+        continue
+    if mount is None:
+        continue
+    if mount.path_prefix is None:
+        deferred.add(path)
+    else:
+        prefixed.append(mount)
+
+bad = 0
+for path, data, unreadable in contracts:
+    problems = []
+    if unreadable:
+        problems.append("unreadable yaml: " + unreadable)
+    if isinstance(data, dict):
+        blocks = []
+        if data.get("http_route") is not None:
+            blocks.append(data["http_route"])
+        many = data.get("http_routes")
+        if isinstance(many, list):
+            blocks.extend(many)
+        elif many is not None:
+            problems.append("http_routes is not a list of mappings")
+        for block in blocks:
+            where = block.get("path") if isinstance(block, dict) else None
+            if isinstance(where, str) and (
+                path in deferred or any(m.covers(where) for m in prefixed)
+            ):
+                continue
+            if (
+                isinstance(block, dict)
+                and "handler" not in block
+                and isinstance(data.get("handler"), dict)
+            ):
+                block = {**block, "handler": data["handler"]}
+            try:
+                ModelHttpIngressRoute.model_validate(block)
+            except ValidationError as exc:
+                problems.append(
+                    "route " + str(where) + ": "
+                    + "; ".join(
+                        ".".join(str(x) for x in e["loc"]) + ": " + str(e["msg"])
+                        for e in exc.errors()
                     )
-        if problems:
-            bad += 1
-            print(
-                "HTTP_ROUTE_CONTRACT " + str(path) + ": " + " | ".join(problems).replace("\n", " "),
-                file=sys.stderr,
-            )
+                )
+    if problems:
+        bad += 1
+        print(
+            "HTTP_ROUTE_CONTRACT " + str(path) + ": " + " | ".join(problems).replace("\n", " "),
+            file=sys.stderr,
+        )
 if bad:
     raise SystemExit(1)
 """

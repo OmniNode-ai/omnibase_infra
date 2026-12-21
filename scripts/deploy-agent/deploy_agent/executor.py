@@ -143,7 +143,6 @@ if TYPE_CHECKING:
 # Run in the candidate image with its compose environment and mounts, before
 # any live service is replaced. No kernel, broker or package install is run.
 IMAGE_PREFLIGHT_SCRIPT = r"""
-import importlib.util
 import os
 from pathlib import Path
 
@@ -153,16 +152,7 @@ if os.environ.get("BIFROST_CONTRACT_PATH", ""):
         raise SystemExit("BIFROST_BASE_CONTRACT_PATH is unset or blank; there is no default")
     if not Path(value).is_file():
         raise SystemExit("BIFROST_BASE_CONTRACT_PATH points to a missing file/package")
-for package in os.environ.get("ONEX_ACTIVE_RUNTIME_PACKAGES", "").split(","):
-    package = package.strip()
-    if not package:
-        continue
-    try:
-        present = importlib.util.find_spec(package) is not None
-    except (ImportError, ValueError, AttributeError):
-        present = False
-    if not present:
-        raise SystemExit("ONEX_ACTIVE_RUNTIME_PACKAGES points to missing package: " + package)
+active_packages = os.environ.get("ONEX_ACTIVE_RUNTIME_PACKAGES", "").split(",")
 """
 
 
