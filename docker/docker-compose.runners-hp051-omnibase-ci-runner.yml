@@ -26,9 +26,11 @@
 # config/runner_fleet.yaml (0 of 193 shards cancelled at under 20 busy jobs per 32 cores) puts 80 threads at about 50 busy
 # jobs, of which this pool and the two others take 24 at most.
 #
-# DIRECTORIES. The job workspace, TMPDIR and the tool caches are bind mounts under /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/<N>/ on the NVMe
+# DIRECTORIES. The job workspace and TMPDIR are bind mounts under /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/<N>/ on the NVMe
 # (/mnt/h051-nvme, ext4, 758 GiB free), not tmpfs and not the root volume, so a job's size is bounded by the disk and
-# not charged to the runner's memory. The runner entrypoint chowns the work and cache directories at their top level; the
+# not charged to the runner's memory. OMN-27865: the tool caches (pip, pre-commit, pnpm, ms-playwright, ci-envs, npm and uv) are ONE copy
+# per pool, bind mounts under .../hp051-omnibase-ci-runner/shared-cache/, not 16 copies; each job's work folder is removed when the job
+# ends (the runner-job-completed config below, run as the runner's job-completed hook). The runner entrypoint chowns the work and cache directories at their top level; the
 # TMPDIR directory is created owned by the runner user with mode 1777 by the declared installer's preparation effect
 # (node_deploy_runners), which discovers it from this file.
 #
@@ -91,7 +93,7 @@ x-runner-base: &runner-base
     # OMN-18829: the host row, not the container install identity, owns lab delegations.
     ONEX_LANE_HOST: h051
     ONEX_LAB_RUN_HOSTS: /etc/onex/lab_run_hosts.yaml
-    RUNNER_LABELS: self-hosted,omnibase-ci,omnibase-ci-multiarch,linux,x64,arch-amd64
+    RUNNER_LABELS: self-hosted,omnibase-ci,omnibase-ci-multiarch,lab-store,linux,x64,arch-amd64
     GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (settings store /shared/env, read by the installer)}
     KUBECONFIG: ${RUNNER_USER_HOME:-/home/runner}/.lab-credentials/lab-ci-reader.kubeconfig
     LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
@@ -103,15 +105,21 @@ x-runner-base: &runner-base
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
     UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (settings store /shared/env, read by the installer)}
-    # OMN-19998: the uv cache lives INSIDE the job-workspace mount (the per-runner _work directory),
-    # so uv hardlinks wheel contents into a venv instead of copying them. See the header.
-    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
+    # OMN-27865: ONE uv cache per pool, `shared-cache/uv` on the host, mounted into every runner. OMN-19998 kept a uv cache inside
+    # each runner's _work mount so uv could hardlink out of it; that is 8 to 21 GiB of the same wheels per runner (measured 2026-12-18:
+    # 8 GiB per runner here, 20.6 GiB on the oldest h053 runner). A hardlink cannot cross a mount, so uv copies instead
+    # (UV_LINK_MODE=copy, which also stops uv trying the hardlink first and logging a warning). Measured on h053 the same day, one
+    # 445 MB environment, warm cache, load 40: 0.42 s hardlinked, 1.02 s copied from a cache on another mount of the same NVMe.
+    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+    UV_LINK_MODE: copy
+    ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
     TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
     # OMN-24299: the runner reads this cache first and downloads an action
     # archive from GitHub only when it is absent here (fail-open).
     ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE: /opt/onex-action-archives
-    # OMN-19998: the image's baked Actions tool cache (CPython preloaded), on a named volume per runner
-    # so it is filled from the image on first start and survives a recreate. Same path as the Dockerfile's OMNI_TOOLCACHE_DIR.
+    # OMN-27865: the image's baked Actions tool cache (CPython preloaded), at the Dockerfile's OMNI_TOOLCACHE_DIR. No named volume per
+    # runner holds a copy any more: the image layers are the one read-only copy per host, and a version a job downloads on top lands in
+    # that container's own layer and leaves with it (the 16 per-runner volumes held about 7 GiB each, identical copies, measured 2026-12-18).
     AGENT_TOOLSDIRECTORY: /opt/hostedtoolcache
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
@@ -122,6 +130,9 @@ x-runner-base: &runner-base
     - *store-reader
     - *store-bootstrap
     - /data/scratch/action-archives:/opt/onex-action-archives:ro
+  configs:
+    - source: runner-job-completed
+      target: /usr/local/bin/runner-job-completed.sh
   group_add:
     - "988" # h051 docker group GID (getent group docker on the host, read 2026-10-29)
   healthcheck:
@@ -152,16 +163,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-1-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-2:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-2
@@ -178,16 +189,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-2-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-3:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-3
@@ -204,16 +215,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-3-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-3-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-4:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-4
@@ -230,16 +241,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-4-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-4-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-5:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-5
@@ -256,16 +267,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-5-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-5-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-6:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-6
@@ -282,16 +293,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-6-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-6-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-7:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-7
@@ -308,16 +319,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-7-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-7-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-8:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-8
@@ -334,16 +345,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-8-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-8-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-9:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-9
@@ -360,16 +371,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-9-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-9-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-10:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-10
@@ -386,16 +397,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-10-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-10-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-11:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-11
@@ -412,16 +423,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-11-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-11-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-12:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-12
@@ -438,16 +449,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-12-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-12-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-13:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-13
@@ -464,16 +475,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-13-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-13-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-14:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-14
@@ -490,16 +501,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-14-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-14-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-15:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-15
@@ -516,16 +527,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-15-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-15-toolcache:/opt/hostedtoolcache
   hp051-omnibase-ci-runner-16:
     !!merge <<: *runner-base
     container_name: hp051-omnibase-ci-runner-16
@@ -542,16 +553,16 @@ services:
       - *store-reader
       - *store-bootstrap
       - /data/scratch/action-archives:/opt/onex-action-archives:ro
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-16-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
-      - hp051-omnibase-ci-runner-16-toolcache:/opt/hostedtoolcache
 volumes:
   hp051-omnibase-ci-runner-1-creds:
     name: hp051-omnibase-ci-runner-1-creds
@@ -585,35 +596,29 @@ volumes:
     name: hp051-omnibase-ci-runner-15-creds
   hp051-omnibase-ci-runner-16-creds:
     name: hp051-omnibase-ci-runner-16-creds
-  hp051-omnibase-ci-runner-1-toolcache:
-    name: hp051-omnibase-ci-runner-1-toolcache
-  hp051-omnibase-ci-runner-2-toolcache:
-    name: hp051-omnibase-ci-runner-2-toolcache
-  hp051-omnibase-ci-runner-3-toolcache:
-    name: hp051-omnibase-ci-runner-3-toolcache
-  hp051-omnibase-ci-runner-4-toolcache:
-    name: hp051-omnibase-ci-runner-4-toolcache
-  hp051-omnibase-ci-runner-5-toolcache:
-    name: hp051-omnibase-ci-runner-5-toolcache
-  hp051-omnibase-ci-runner-6-toolcache:
-    name: hp051-omnibase-ci-runner-6-toolcache
-  hp051-omnibase-ci-runner-7-toolcache:
-    name: hp051-omnibase-ci-runner-7-toolcache
-  hp051-omnibase-ci-runner-8-toolcache:
-    name: hp051-omnibase-ci-runner-8-toolcache
-  hp051-omnibase-ci-runner-9-toolcache:
-    name: hp051-omnibase-ci-runner-9-toolcache
-  hp051-omnibase-ci-runner-10-toolcache:
-    name: hp051-omnibase-ci-runner-10-toolcache
-  hp051-omnibase-ci-runner-11-toolcache:
-    name: hp051-omnibase-ci-runner-11-toolcache
-  hp051-omnibase-ci-runner-12-toolcache:
-    name: hp051-omnibase-ci-runner-12-toolcache
-  hp051-omnibase-ci-runner-13-toolcache:
-    name: hp051-omnibase-ci-runner-13-toolcache
-  hp051-omnibase-ci-runner-14-toolcache:
-    name: hp051-omnibase-ci-runner-14-toolcache
-  hp051-omnibase-ci-runner-15-toolcache:
-    name: hp051-omnibase-ci-runner-15-toolcache
-  hp051-omnibase-ci-runner-16-toolcache:
-    name: hp051-omnibase-ci-runner-16-toolcache
+configs:
+  # OMN-27865: the runner runs this when a job's steps are done (ACTIONS_RUNNER_HOOK_JOB_COMPLETED) and it removes every checkout the job
+  # left in the work folder, so a runner's _work holds nothing between jobs. runner-job-started.sh has always reset the job's own
+  # workspace BEFORE a job; nothing removed it after, so each runner kept its last job's tree and every sibling checkout (5 to 26 GiB of
+  # _work per runner, read 2026-12-18). It keeps the runner's own state (_tool, _actions, _temp, _PipelineMapping) and the pnpm store,
+  # refuses a work folder that is not under the runner home, and always exits 0: a job that finished is never failed by its own tidy-up,
+  # and anything left is read again by the next job's reset and by the runner_work retention class. The text is the config's content so
+  # it needs no new script file; `$$` is Compose's escape for a literal `$`. Compose ignores a config's `mode` outside Swarm, so the file is not
+  # executable; the runner runs a `.sh` hook as `bash -e <path>` (the template `-e {0}` is in Runner.Worker.dll), which does not need the bit.
+  runner-job-completed:
+    content: |
+      #!/usr/bin/env bash
+      home="$${RUNNER_HOME:-}"
+      [ -n "$${home}" ] || home="$${HOME:-}/actions-runner"
+      home="$$(realpath -m -- "$${home}")"
+      work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
+      case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
+      [ -d "$${work}" ] || exit 0
+      if find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store -exec rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work}"
+      elif find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store -exec sudo -n /bin/rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work} (scoped sudo)"
+      else
+        echo "[runner-job-completed] could not remove everything under $${work}" >&2
+      fi
+      exit 0

@@ -80,3 +80,6 @@ jobs:
       compare-with-occ: "false"
       shadow: "false"
       check-timeout-seconds: "180"
+      # OMN-21504: the dod_verify overlay the reusable's parent-ticket refusal reads. A pull
+      # request citing only these umbrella tickets is refused; it has no task contract of its own.
+      dod-verify-overlay: '{"schema_version":"dod_verify.v1","parent_tickets":["OMN-19998","OMN-17427"]}'

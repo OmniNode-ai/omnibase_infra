@@ -339,6 +339,9 @@ jobs:
       - name: Runner roll config drift and pool retire (OMN-26105)
         run: uv run --frozen pytest tests/unit/handlers/test_handler_runner_config_drift_omn26105.py tests/unit/handlers/test_handler_runner_pool_retire_omn26105.py -q -n 0 --no-cov
 
+      - name: Host unit retire (OMN-24239)
+        run: uv run --frozen pytest tests/unit/handlers/test_handler_host_unit_retire_omn24239.py -q -n 0 --no-cov
+
       - name: Caller-owned imperative guard regression (OMN-21004)
         run: uv run --frozen pytest tests/ci/test_imperative_contract_guard_caller_omn21004.py -q -n 0
 
@@ -4630,9 +4633,9 @@ jobs:
   # OMN-23246: the validator and policy are read from the same omnibase_core dev-merge
   # tag as the workflow file is called at; no hook rev is exempt from the 14-tag bound.
   dependency-pins:
-    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261213081718-8dc4baccc994
+    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261219161842-18a7f14ef3f6
     with:
-      omnibase-core-ref: dev-20261213081718-8dc4baccc994
+      omnibase-core-ref: dev-20261219161842-18a7f14ef3f6
     permissions:
       contents: read
 

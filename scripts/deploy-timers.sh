@@ -8,8 +8,6 @@
 # Units installed:
 #   onex-build-loop.timer   — fires at 02:00, publishes to onex.cmd.build.loop-requested.v1
 #   onex-build-loop.service — oneshot service triggered by timer
-#   onex-nightly-sweep.timer   — fires at 03:00, publishes to onex.cmd.verification.sweep-requested.v1
-#   onex-nightly-sweep.service — oneshot service triggered by timer
 
 set -euo pipefail
 
@@ -20,8 +18,6 @@ SYSTEMD_DEST="/etc/systemd/system"
 UNITS=(
     "onex-build-loop.timer"
     "onex-build-loop.service"
-    "onex-nightly-sweep.timer"
-    "onex-nightly-sweep.service"
 )
 
 echo "==> Copying unit files to $SYSTEMD_DEST"
@@ -40,13 +36,11 @@ sudo systemctl daemon-reload
 
 echo "==> Enabling and starting timers"
 sudo systemctl enable --now onex-build-loop.timer
-sudo systemctl enable --now onex-nightly-sweep.timer
 
 echo "==> Verifying timer state"
-systemctl list-timers --no-pager | grep -E "onex-(build-loop|nightly-sweep)" || {
+systemctl list-timers --no-pager | grep -E "onex-build-loop" || {
     echo "WARNING: timers not found in list-timers output" >&2
 }
 
 echo "==> Done. Active timer status:"
 systemctl is-enabled onex-build-loop.timer
-systemctl is-enabled onex-nightly-sweep.timer

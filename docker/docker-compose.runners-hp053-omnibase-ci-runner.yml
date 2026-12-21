@@ -45,7 +45,7 @@ x-runner-base: &runner-base
   # The persistent pool's image: omninode-runner-<prefix>:v<image_version>-<identity_digest> from docker/runners/runner-image.lock.json
   # (the tag handler_runner_image_roll.py builds). h053 builds this tag at deploy. A lock change moves this line with it
   # (tests/ci/test_runner_ephemeral_h053_pool_omn27830.py).
-  image: omninode-runner-hp053-omnibase-ci-runner:v17-bf33b185aa66aa11ffe7e7b83fb65914
+  image: omninode-runner-hp053-omnibase-ci-runner:v17-2a22d2f16383f62caf06813adb1a3815
   restart: unless-stopped
   mem_limit: 6g
   memswap_limit: 6g
@@ -57,7 +57,7 @@ x-runner-base: &runner-base
   environment: &runner-env
     ONEX_LANE_HOST: h053
     ONEX_LAB_RUN_HOSTS: /etc/onex/lab_run_hosts.yaml
-    RUNNER_LABELS: self-hosted,omnibase-ci,linux,x64,arch-amd64
+    RUNNER_LABELS: self-hosted,omnibase-ci,lab-store,linux,x64,arch-amd64
     GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (settings store /shared/env, read by the installer)}
     KUBECONFIG: ${RUNNER_USER_HOME:-/home/runner}/.lab-credentials/lab-ci-reader.kubeconfig
     LOCAL_LLM_SHARED_SECRET: ${LOCAL_LLM_SHARED_SECRET:?LOCAL_LLM_SHARED_SECRET must be set for the omnibase-ci fleet (settings store /shared/env, read by the installer) - see scripts/deploy-runners.sh CONSOLIDATED REQUIRED ENV VARS}
