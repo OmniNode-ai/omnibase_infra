@@ -29,7 +29,7 @@ services:
   hp051-omnibase-ci-runner:
     need_mib: 6554
   hp051-omnibase-ci-runner-eph:
-    need_mib: 6144
+    need_mib: 6554
   hp053-ci-mq-runner:
     need_mib: 4096
   hp053-ci-runner:

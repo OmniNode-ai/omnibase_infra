@@ -17,6 +17,7 @@ from typing import Any, cast
 import pytest
 import yaml
 
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -313,9 +314,8 @@ def test_the_memory_limit_covers_the_tmpfs_working_set_it_is_charged_for(
     limit bounds their combined working set and the job. Equal swap and memory limits prevent swapping to disk.
     """
     general, prefix, _ = POOLS[host]
-    job_memory = max(
-        _bytes(s["mem_limit"]) for s in _compose(general)["services"].values()
-    )
+    # OMN-28045: the general pool's limit is the node contract default, not a literal in its Compose file.
+    job_memory = ModelRunnerMemoryPolicy.from_contract().containers[general].limit_bytes
     measured_workspace_budget = 4 << 30
     for name, service in _compose(prefix)["services"].items():
         limit = _bytes(service["mem_limit"])
