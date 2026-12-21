@@ -138,6 +138,9 @@ class ModelGatewayAttachConfig(BaseModel):
     # from "Keycloak said inactive" (real revocation).
     circuit_breaker_threshold: int = Field(default=5, gt=0)
     circuit_breaker_reset_timeout_seconds: float = Field(default=30.0, gt=0)
+    # OMN-28106: how many models one machine may name. Every heartbeat event
+    # repeats the list, so an unbounded one is an unbounded record per interval.
+    max_served_models: int = Field(default=256, gt=0)
 
 
 __all__ = ["ModelGatewayAttachConfig"]
