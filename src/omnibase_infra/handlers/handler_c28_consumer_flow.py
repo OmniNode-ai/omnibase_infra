@@ -57,10 +57,17 @@ def _could_not_run(reason: str) -> ModelC28ConsumerFlowResult:
     )
 
 
+_LOCAL_RUNTIME_CONTAINER = ModelONEXContainer()
+
+
 class HandlerC28ConsumerFlow:
     """Grade C28 over the lane; only a pass reads success."""
 
-    def __init__(self, container: ModelONEXContainer) -> None:
+    def __init__(
+        self, container: ModelONEXContainer = _LOCAL_RUNTIME_CONTAINER
+    ) -> None:
+        # The local runtime instantiates a handler with no arguments but state_root
+        # and event_bus; this process-wide container serves it. The kernel passes its own.
         self._container = container
 
     @property
