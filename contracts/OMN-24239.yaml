@@ -3,7 +3,7 @@ ticket_id: OMN-24239
 title: Host processes read their settings from the settings store at start, so no lab or runtime host env file holds them
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
-delivers: [AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14, AC15]
+delivers: [AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14, AC15, AC16]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -54,6 +54,11 @@ requirements:
     acceptance:
       - id: AC15
         statement: "AC15: the host store reader tries each address of an ordered list from the host's identity file and answers from the first that signs in, naming every address tried when none does -- falsifier: uv run --frozen pytest tests/unit/nodes/test_runtime_host_store_env_fallback_omn24239.py -q fails at the merge base"
+  - id: req-omn24239-runner-env-kept-file-key
+    statement: A runner host docker/.env that stays because it holds another line does not keep the signing key the settings store serves.
+    acceptance:
+      - id: AC16
+        statement: "AC16: in a runner host docker/.env kept for another line, the converge removes the signing-key line when the store answers for that name, keeps every other byte, and leaves the file unchanged when the store does not answer -- falsifier: uv run --frozen pytest tests/unit/handlers/test_runner_env_file_removed_omn24239.py -n 0 --no-cov -q fails at the merge base"
 evidence_requirements:
   - kind: tests
     description: The host store reader and the deploy agent store settings.
@@ -184,8 +189,9 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/integration/nodes/test_host_store_env_fallback_live_omn24239.py -n 0 --no-cov -q
         cwd: .
   - id: dod-omn24239-runner-env-kept-file-key
-    description: 'Drift cause host-drift:h202:env-file:host-env, the runners/docker/.env part: on 2026-12-21 the h202 runner host file held the fleet signing key beside a verify runner''s store identity lines, and the converge left a file with any other line whole, so the key stayed although the store serves it. The converge now removes the signing-key line from a kept file when the store answers for that name, keeps every other byte, and leaves the file unchanged when the store does not answer. The other two h202 env files of the item are hand-placed and are not covered. It binds no acceptance criterion: the live ticket lists none for this file.'
+    description: 'Drift cause host-drift:h202:env-file:host-env, the runners/docker/.env part: on 2026-12-21 the h202 runner host file held the fleet signing key beside a verify runner''s store identity lines, and the converge left a file with any other line whole, so the key stayed although the store serves it. The converge now removes the signing-key line from a kept file when the store answers for that name, keeps every other byte, and leaves the file unchanged when the store does not answer. The other two h202 env files of the item are hand-placed and are not covered.'
     source: manual
+    binds_ac: [AC16]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_runner_env_file_removed_omn24239.py -n 0 --no-cov -q
