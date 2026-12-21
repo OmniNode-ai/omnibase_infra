@@ -28,6 +28,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKER = REPO_ROOT / "docker"
 FLEET = REPO_ROOT / "config" / "runner_fleet.yaml"
 COUNT = 4
+# OMN-19998: the h202 pool is declared and held to its own rules in test_h202_ci_mq_pool_omn19998.py.
+H202_MQ = "h202-ci-mq-runner"
 RESERVED = {"self-hosted", "omnibase-ci-mq", "linux", "x64", "arch-amd64"}
 # host -> (general pool prefix on that host, merge-queue pool prefix, action runners the host declared before OMN-22123)
 POOLS = {
@@ -334,7 +336,7 @@ def test_the_fleet_declares_four_merge_queue_runners_on_each_host() -> None:
         pool
         for row in document["hosts"]
         for pool in row.get("pools", [])
-        if "merge-queue" in pool["classes"]
+        if "merge-queue" in pool["classes"] and pool["runner_name_prefix"] != H202_MQ
     ]
     assert sorted(p["runner_name_prefix"] for p in declared) == sorted(
         prefix for _, prefix, _ in POOLS.values()
@@ -353,12 +355,12 @@ def test_the_merge_queue_pools_move_no_other_class_count() -> None:
 
 
 def _merge_queue_hosts(document: dict[str, Any]) -> set[str]:
-    """The hosts of the fleet declaration that carry a pool of the ``merge-queue`` class."""
+    """The hosts of the OMN-22123 declaration that carry a pool of the ``merge-queue`` class (not the OMN-19998 h202 pool)."""
     return {
         str(row["host"])
         for row in document["hosts"]
         for pool in row.get("pools", [])
-        if "merge-queue" in pool["classes"]
+        if "merge-queue" in pool["classes"] and pool["runner_name_prefix"] != H202_MQ
     }
 
 

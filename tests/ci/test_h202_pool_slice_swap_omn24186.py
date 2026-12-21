@@ -10,7 +10,7 @@ as the runners' scratch directories. Read on 2026-11-13, 22 hours after the host
 (45 percent) and 9,479,792 of its 30,216,307 swap-out pages (31 percent); the lane admission refused a lane at
 11:49Z on swap-in 43,800 KB/s against its 20,000 bar. The hp053 pool already declares ``MemorySwapMax=0``
 (``tests/ci/test_hp053_pool_omn22111.py``); this file holds the same rule for the shared-host pool, and the
-ceilings it keeps (``MemoryHigh`` 20G, ``MemoryMax`` 24G) stay where they were.
+ceilings it keeps (``MemoryHigh`` 36G, ``MemoryMax`` 40G) include the merge-queue pool (OMN-19998).
 """
 
 from __future__ import annotations
@@ -85,8 +85,8 @@ def test_the_shared_host_pool_slice_allows_no_swap(prefix: str) -> None:
 @pytest.mark.parametrize("prefix", _shared_host_pool_prefixes())
 def test_the_shared_host_pool_slice_keeps_its_memory_ceilings(prefix: str) -> None:
     limits = _limits(POOLS / prefix / SLICE_NAME)
-    assert limits["MemoryHigh"] == "20G", prefix
-    assert limits["MemoryMax"] == "24G", prefix
+    assert limits["MemoryHigh"] == "36G", prefix
+    assert limits["MemoryMax"] == "40G", prefix
     assert limits["CPUWeight"] == "25", prefix
     assert _bytes(limits["MemoryHigh"]) <= _bytes(limits["MemoryMax"]), prefix
 

@@ -26,3 +26,6 @@ class ModelDeployRunnersRequest(BaseModel):
     # runner host user's home). deploy-runners.sh fills it from RUNNER_LAB_HOST_TABLE_PROJECTION; unset keeps the
     # declared default of ModelRunnerLabHostTablePolicy.
     lab_host_table_projection: str = ""
+    # OMN-19998: the merge-queue group and org URL the installer's own environment holds, passed on so the compose
+    # preflight renders when the settings store cannot be read (ModelRunnerLabHostTablePolicy.forwarded_setting_names).
+    forwarded_environment: dict[str, str] = Field(default_factory=dict)
