@@ -58,6 +58,10 @@ from typing import Any, Final
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from omnibase_infra.models.model_deploy_lane_verify_targets import (
+    ModelDeployLaneVerifyTargets,
+)
+
 _REPO_ROOT: Final = Path(__file__).resolve().parents[2]
 ROUTING_TABLE: Final = _REPO_ROOT / "config" / "deploy_lane_routing.yaml"
 
@@ -69,31 +73,13 @@ class VerifyRouteError(RuntimeError):
     """The table cannot say which instance, or how to verify it."""
 
 
-class ModelVerifyTargets(BaseModel):
-    """One instance's ``verify:`` block."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    receipt_lane: str
-    runner_labels: tuple[str, ...]
-    deploy_agent_url: str
-    main_url: str
-    effects_url: str
-    projection_url: str
-    compose_project: str
-    runtime_container: str
-    effects_container: str
-    postgres_container: str
-    broker_container: str
-
-
 class ModelVerifyRoute(BaseModel):
     """The routed instance and its verify targets."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     instance: str
-    targets: ModelVerifyTargets
+    targets: ModelDeployLaneVerifyTargets
 
 
 def requester_repository(requested_by: str) -> str | None:
@@ -141,7 +127,9 @@ def route(table: dict[str, Any], runtime_lane: str, repository: str | None) -> s
     return default
 
 
-def verify_targets(table: dict[str, Any], instance: str) -> ModelVerifyTargets:
+def verify_targets(
+    table: dict[str, Any], instance: str
+) -> ModelDeployLaneVerifyTargets:
     instances = table.get("instances")
     if not isinstance(instances, dict) or instance not in instances:
         raise VerifyRouteError(f"instance {instance!r} is not declared")
@@ -150,7 +138,7 @@ def verify_targets(table: dict[str, Any], instance: str) -> ModelVerifyTargets:
     if not isinstance(block, dict):
         raise VerifyRouteError(f"instance {instance!r} declares no verify: block")
     try:
-        return ModelVerifyTargets.model_validate(block)
+        return ModelDeployLaneVerifyTargets.model_validate(block)
     except ValidationError as exc:
         raise VerifyRouteError(
             f"instance {instance!r} verify: block is invalid: {exc}"
@@ -166,7 +154,7 @@ def resolve(
 
 def targets_for_receipt_lane(
     table: dict[str, Any], receipt_lane: str
-) -> ModelVerifyTargets:
+) -> ModelDeployLaneVerifyTargets:
     """The verify targets of the one instance that emits ``receipt_lane``."""
     instances = table.get("instances")
     if not isinstance(instances, dict):
@@ -197,20 +185,9 @@ def job_outputs(resolved: ModelVerifyRoute) -> dict[str, str]:
     }
 
 
-def job_env(targets: ModelVerifyTargets) -> dict[str, str]:
+def job_env(targets: ModelDeployLaneVerifyTargets) -> dict[str, str]:
     """The verify job's lane environment, written once to ``$GITHUB_ENV``."""
-    return {
-        "RECEIPT_LANE": targets.receipt_lane,
-        "DEPLOY_AGENT_URL": targets.deploy_agent_url,
-        "DEV_LANE_MAIN_URL": targets.main_url,
-        "DEV_LANE_EFFECTS_URL": targets.effects_url,
-        "DEV_LANE_PROJECTION_URL": targets.projection_url,
-        "DEV_LANE_COMPOSE_PROJECT": targets.compose_project,
-        "DEV_LANE_RUNTIME_CONTAINER": targets.runtime_container,
-        "DEV_LANE_EFFECTS_CONTAINER": targets.effects_container,
-        "DEV_LANE_POSTGRES_CONTAINER": targets.postgres_container,
-        "DEV_LANE_BROKER_CONTAINER": targets.broker_container,
-    }
+    return targets.lane_env()
 
 
 def _append(path_var: str, values: dict[str, str]) -> None:
