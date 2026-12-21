@@ -20,16 +20,24 @@ import json
 import subprocess
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from typing import Final
 
 import yaml
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
+from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_constants import (
+    contract_timeout,
+)
 from omnibase_infra.nodes.node_board_probe_effect.models import (
     ModelForwarderRefusedTopicRequest,
     ModelForwarderStateObservation,
 )
 from omnibase_infra.nodes.node_board_probe_effect.protocols import (
     ProtocolForwarderStateReader,
+)
+
+FORWARDER_STATE_TIMEOUT_SECONDS: Final[float] = contract_timeout(
+    "forwarder_state_timeouts", "docker_seconds"
 )
 
 
@@ -64,7 +72,7 @@ class HandlerDockerForwarderStateReader(ProtocolForwarderStateReader):
         runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         docker: str = "docker",
-        timeout_seconds: float = 30.0,
+        timeout_seconds: float = FORWARDER_STATE_TIMEOUT_SECONDS,
         window_margin_seconds: int = 60,
     ) -> None:
         self._runner = runner

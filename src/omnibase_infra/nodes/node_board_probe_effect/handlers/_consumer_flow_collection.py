@@ -25,10 +25,13 @@ from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_consta
     BRANCHES,
     CURSOR_FIELD,
     KINDS,
+    NEGATIVE_PYTEST_TIMEOUT_SECONDS,
     NEGATIVE_TESTS,
     PAIRING_LOOKAHEAD,
     PROBE_CID_PREFIX,
     SEAM_DLQ,
+    SEAM_DLQ_CONSUME_TIMEOUT_SECONDS,
+    SEAM_DLQ_POLL_SECONDS,
     VALIDATION_ERROR_RE,
     WIRING_MODULE,
 )
@@ -234,7 +237,12 @@ def run_negative(
         ]
         try:
             proc = runner(
-                cmd, cwd=repo, capture_output=True, text=True, timeout=900, check=False
+                cmd,
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                timeout=NEGATIVE_PYTEST_TIMEOUT_SECONDS,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ConsumerFlowInputError(
@@ -349,7 +357,7 @@ def observe_injection(
                 f"{seam_dlq_before}:{seam_dlq_after}",
                 "-f",
                 "%o\\t%v\\n",
-                timeout=120,
+                timeout=SEAM_DLQ_CONSUME_TIMEOUT_SECONDS,
             )
             copies = sum(1 for ln in out.splitlines() if inj["marker"] in ln)
         if (errors and boundaries and copies) or lane.monotonic() >= deadline:
@@ -361,7 +369,7 @@ def observe_injection(
                 "seam_dlq_before": seam_dlq_before,
                 "seam_dlq_after": seam_dlq_after,
             }
-        lane.sleep(10)
+        lane.sleep(SEAM_DLQ_POLL_SECONDS)
 
 
 def _changed_boot_containers(
