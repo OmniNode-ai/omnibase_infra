@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-28088
+title: The disk watermark script comment names no removed Docker projection endpoint
+summary: >-
+  The comment of scripts/disk-watermark-check.sh that shows the shape of ONEX_BUS_PUBLISH_URL named the removed Docker dev runtime projection port on the lab server. The example now shows the shape of the URL and says the Docker endpoint is removed. Comment only.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28088-no-removed-docker-port
+    statement: scripts/disk-watermark-check.sh names no address of the removed Docker projection endpoint.
+    acceptance:
+      - id: AC1
+        statement: "AC1: scripts/disk-watermark-check.sh names no removed Docker projection endpoint address -- falsifier: grep -c :3002/api/events scripts/disk-watermark-check.sh prints 0"
+evidence_requirements:
+  - kind: tests
+    description: The script carries no address of the removed endpoint and its unit tests still pass.
+    command: uv run --frozen pytest tests/unit/scripts/test_disk_watermark_inodes_omn17427.py -q --no-cov -n 0
+dod_evidence:
+  - id: dod-omn28088-no-removed-docker-port
+    description: The script names no address of the removed Docker projection endpoint. Fails at the merge base, where the comment names it.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: test "$(grep -c :3002/api/events scripts/disk-watermark-check.sh)" = 0
+        cwd: .
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
