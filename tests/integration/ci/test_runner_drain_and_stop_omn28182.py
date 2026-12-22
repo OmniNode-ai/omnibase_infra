@@ -8,7 +8,9 @@ its processes, as the end of a container does. The job that was lost on 2026-12-
 
 from __future__ import annotations
 
+import contextlib
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -50,6 +52,7 @@ def test_a_job_taken_just_before_the_roll_is_not_killed(
     listener = subprocess.Popen(
         [str(home / "bin/Runner.Listener")], start_new_session=True
     )
+    groups = [listener.pid]
     try:
         roll = subprocess.Popen(
             [
@@ -60,7 +63,9 @@ def test_a_job_taken_just_before_the_roll_is_not_killed(
                 ModelRunnerDrainPolicy(wait_seconds=wait).drain_then_stop("abc", 42),
             ],
             env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            start_new_session=True,
         )
+        groups.append(roll.pid)
         if wait == 0:
             assert roll.wait(timeout=30) == 42
             assert listener.poll() is None
@@ -76,4 +81,6 @@ def test_a_job_taken_just_before_the_roll_is_not_killed(
         assert listener.wait(timeout=10) != 0
         assert (tmp_path / "stops").read_text() == "stopped\n"
     finally:
-        subprocess.run(["pkill", "-KILL", "-f", str(home)], check=False)
+        for group in groups:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(group, signal.SIGKILL)

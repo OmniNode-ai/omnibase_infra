@@ -9,7 +9,9 @@ are the ones the runner of version 2.338.2 wrote that day.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -23,6 +25,7 @@ from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPoli
 
 pytestmark = pytest.mark.ci
 
+_GROUPS: list[int] = []
 JOB = "2fc26854-b93a-58b0-9b2c-076fbbc50bbe"
 BUSY, NO_LISTENER = 42, 43
 
@@ -60,8 +63,18 @@ def home(tmp_path: Path) -> Iterator[Path]:
     _script(home / "run.sh", f'"{home}/bin/Runner.Listener" &\nwait $!')
     for name in (".runner", ".credentials"):
         (home / name).write_text("{}\n", encoding="utf-8")
+    _GROUPS.clear()
     yield home
-    subprocess.run(["pkill", "-KILL", "-f", str(home)], check=False)
+    for group in _GROUPS:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(group, signal.SIGKILL)
+
+
+def _open(argv: list[str], **stdin: int) -> subprocess.Popen[bytes]:
+    """A process in a group of its own, which the fixture ends."""
+    process = subprocess.Popen(argv, start_new_session=True, **stdin)
+    _GROUPS.append(process.pid)
+    return process
 
 
 def _log(home: Path, *lines: str) -> None:
@@ -71,9 +84,7 @@ def _log(home: Path, *lines: str) -> None:
 
 
 def _listener(home: Path) -> subprocess.Popen[bytes]:
-    return subprocess.Popen(
-        [str(home / "bin" / "Runner.Listener")], start_new_session=True
-    )
+    return _open([str(home / "bin" / "Runner.Listener")])
 
 
 def _state(pid: int) -> str:
@@ -89,7 +100,7 @@ def _start(home: Path, *numbers: float) -> subprocess.Popen[bytes]:
     """``numbers``: how long to wait, how long to settle and when to thaw. Sent on stdin to an isolated Python, as the
     roll sends it into the runner's container."""
     wait, *rest = numbers or (0,)
-    drain = subprocess.Popen(
+    drain = _open(
         [sys.executable, "-I", "-", str(wait), str(home), *map(str, rest)],
         stdin=subprocess.PIPE,
     )
@@ -136,7 +147,7 @@ def test_a_job_taken_while_the_listener_is_being_frozen_lets_it_go_on(
 def test_a_worker_is_busy_whatever_the_log_says(home: Path) -> None:
     _log(home, _taken(60), _finished())
     listener = _listener(home)
-    worker = subprocess.Popen([str(home / "bin" / "Runner.Worker")])
+    worker = _open([str(home / "bin" / "Runner.Worker")])
     assert _drain(home) == BUSY
     assert _state(listener.pid) != "T"
     worker.kill()
