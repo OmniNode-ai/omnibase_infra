@@ -66,7 +66,8 @@ def home(tmp_path: Path) -> Iterator[Path]:
     _GROUPS.clear()
     yield home
     for group in _GROUPS:
-        with contextlib.suppress(ProcessLookupError):
+        # A group whose processes have ended reads as not permitted on macOS.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(group, signal.SIGKILL)
 
 
