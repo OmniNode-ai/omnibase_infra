@@ -81,11 +81,10 @@ x-runner-lab-credentials: &runner-lab-credentials
 x-runner-base: &runner-base
   image: omninode-runner:latest
   restart: unless-stopped
-  mem_limit: 6g
-  # This is a per-container upper bound (RAM plus swap). The parent slice's 2G swap cap is shared by every runner in it,
-  # so aggregate swap can never reach the sum of this allowance. The slice's 128G/144G parent RAM bounds are the host's
-  # aggregate for all three h051 pools (see the header); the sixteen runner containers themselves total at most 96G.
-  memswap_limit: 12g
+  # OMN-28045: the limit is node_runner_image_roll's runtime_resources default for this pool, overridable in the
+  # settings store, sized from measurement (its comment states the reads). RAM plus swap equals it: no swap.
+  mem_limit: ${RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER:?rendered from node_runner_image_roll runtime_resources}
+  memswap_limit: ${RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER:?rendered from node_runner_image_roll runtime_resources}
   cpus: "2.0"
   pids_limit: 4096
   cgroup_parent: omnirunners.slice

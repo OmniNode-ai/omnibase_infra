@@ -66,8 +66,8 @@ x-runner-base: &runner-base
   # (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py).
   image: omninode-runner-hp051-omnibase-ci-runner:v17-90fec81ddc748bcb03c4d44a519b751a
   restart: "no"
-  mem_limit: 6g
-  memswap_limit: 12g
+  mem_limit: ${RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER:?rendered from node_runner_image_roll runtime_resources}
+  memswap_limit: ${RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER:?rendered from node_runner_image_roll runtime_resources}
   cpus: "2.0"
   pids_limit: 4096
   cgroup_parent: omnirunners.slice

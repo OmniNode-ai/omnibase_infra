@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from omnibase_infra.models.model_runner_lab_host_table_result import (
     ModelRunnerLabHostTableResult,
 )
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
 
 _LOG = logging.getLogger(__name__)
 
@@ -160,6 +161,10 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             f"export {name}={shlex.quote(env[name])}; "
             for name in self.forwarded_setting_names
             if name in compose_text and env.get(name)
+        )
+        # OMN-28045: before the shared store reads, the pool's memory default from the node contract or the store's override.
+        prefix += ModelRunnerMemoryPolicy.from_contract().env_prefix(
+            compose_text, self.store_read_fragment
         )
         names = ((self.signing_key_setting,) if signing_key else ()) + (
             self.mq_group_setting,

@@ -34,6 +34,24 @@ handler_routing:
 capabilities:
   - name: runner.image.roll
     description: Recreate and verify one idle runner at a time on a declared secondary pool.
+# OMN-28045: the memory of each runner container, by pool (operator ruling 2026-12-21T12:03:22Z: a limit is a contract
+# default, overridable in the settings store as RUNNER_MEM_LIMIT_<POOL> in /shared/env, never a literal in Compose).
+# need is measured, 2026-12-21: 6.4 GiB was the largest non-reclaimable charge at a kernel OOM kill in 7 days (anon
+# 1.43 plus shmem 4.97), a lower bound because the former 6 GiB cap cut the job off. limit is 14 GiB: an uncapped
+# all-files pre-commit run in a runner image (one hook partition per host thread, 893 s) peaked at 13.02 GiB of cgroup
+# memory with page cache, 5.22 GiB of it non-reclaimable; 2x the need is 12.8 GiB. The twelve runners of the pool that
+# shares its slice with the merge-queue runners stay, with them, at 184 GiB under the slice's 200 GiB.
+runtime_resources:
+  containers:
+    hp051-ci-runner:
+      limits: {memory: 14Gi}
+      need: {memory: 6554Mi}
+    hp051-omnibase-ci-runner:
+      limits: {memory: 14Gi}
+      need: {memory: 6554Mi}
+    hp053-ci-runner:
+      limits: {memory: 14Gi}
+      need: {memory: 6554Mi}
 metadata:
   ticket: OMN-25796
   description: Roll a secondary runner pool from the declared image lock.
