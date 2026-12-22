@@ -19,5 +19,5 @@ def roomy_volumes(command: str) -> str:
     lines = ["volumes\t"]
     for path in asked_paths(command):
         mount = next((m for m in _MOUNTS if path.startswith(f"{m}/")), "/")
-        lines.append(f"{path}\t{mount}\t50\t400000000")
+        lines.append(f"{path}\t{mount}\t50\t400000000\t/dev/x")
     return "\n".join(lines) + "\n"

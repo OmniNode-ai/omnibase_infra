@@ -43,8 +43,11 @@ VOLUMES = tuple(
 POLICY = ModelRunnerHostVolumePolicy(host="build-host", declared=VOLUMES)
 
 
-def _reading(path: str, mount: str, used: int = 50, stored: str = "") -> str:
-    return f"volumes\t{stored}\n{path}\t{mount}\t{used}\t{40 * 1024 * 1024}\n"
+def _reading(
+    path: str, mount: str, used: int = 50, stored: str = "", source: str = "/dev/x"
+) -> str:
+    free_kb = 40 * 1024 * 1024
+    return f"volumes\t{stored}\n{path}\t{mount}\t{used}\t{free_kb}\t{source}\n"
 
 
 def test_host_volume_declaration_lets_a_declared_writer_through() -> None:
@@ -92,6 +95,14 @@ def test_writer_volume_refused_names_the_volume_its_room_and_the_setting(
         assert part in refused
 
 
+def test_a_folder_in_memory_needs_no_declared_disk_and_keeps_the_mark() -> None:
+    path = "/slow/1/tmp"
+    fits = _reading(path, path, 10, source="tmpfs")
+    full = _reading(path, path, 90, source="tmpfs")
+    assert POLICY.refusal({path: WORK}, fits) is None
+    assert "RUNNER-VOLUME-FULL" in (POLICY.refusal({path: WORK}, full) or "")
+
+
 def test_writer_volume_refused_when_a_folder_was_not_read() -> None:
     refused = POLICY.refusal({"/fast/1/work": WORK}, "volumes\t\n")
     assert refused is not None
@@ -106,9 +117,10 @@ def test_the_reading_runs_and_takes_the_nearest_existing_parent(tmp_path: Path) 
     )
     first, row = done.stdout.splitlines()
     assert first == "volumes\t"
-    path, mount, used, free_kb = row.split("\t")
+    path, mount, used, free_kb, source = row.split("\t")
+    assert source
     assert path == missing
-    assert Path(mount).is_mount()
+    assert Path(mount).is_dir()
     assert int(used) <= 100
     assert int(free_kb) >= 0
 

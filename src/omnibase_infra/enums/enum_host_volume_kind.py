@@ -9,6 +9,7 @@ class EnumHostVolumeKind(StrEnum):
     NVME = "nvme"
     SSD = "ssd"
     ROTATIONAL = "rotational"
+    RAM = "ram"
 
 
 __all__ = ["EnumHostVolumeKind"]
