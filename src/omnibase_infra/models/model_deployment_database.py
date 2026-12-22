@@ -16,6 +16,13 @@ bindings are resolved at wiring time, so a typo stops the writer at boot
 instead of pointing its check elsewhere. The check then requires exactly the
 selected name, so a selection can only fail closed. With no setting the
 topology's own name stands.
+
+The setting names one database: the one it is listed as an alternate for. A
+runtime resolves bindings on several databases (the main runtime also attaches
+projection_infra_routing_decisions, on omnibase_infra), so a binding whose
+topology name lists no alternates keeps that name and ignores the setting. Before
+this, the setting was checked against every binding, and cloud dev's main runtime
+failed every boot from 2026-12-22T12:29Z (OMN-28159).
 """
 
 from __future__ import annotations
@@ -67,6 +74,10 @@ class ModelDeploymentDatabase(BaseModel):
         cls, declared: str, environ: Mapping[str, str] | None = None
     ) -> ModelDeploymentDatabase:
         """Read the selection from ``environ`` (default: the process environment)."""
+        # The selection names the database it is an alternate for; any other
+        # database keeps its topology name (OMN-28159, 2026-12-22 dev boot failure).
+        if declared not in DEPLOYMENT_PHYSICAL_DATABASE_ALTERNATES:
+            return cls(declared=declared)
         env = os.environ if environ is None else environ
         # Read by key, never ``.get``: a lookup that answers every name with one
         # value (a stubbed environment getter handing out a DSN) is no selection.
