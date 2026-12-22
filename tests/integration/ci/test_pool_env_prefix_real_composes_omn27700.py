@@ -37,3 +37,13 @@ def test_a_compose_naming_a_store_key_gets_the_exports(path: Path) -> None:
         assert POLICY.compose_env_prefix() in prefix
     else:
         assert POLICY.compose_env_prefix() not in prefix
+
+
+@pytest.mark.parametrize("path", COMPOSES, ids=lambda p: p.name)
+def test_a_compose_naming_the_signing_key_reads_it_from_the_store(path: Path) -> None:
+    """The converge removes the key's line from the host's ``docker/.env`` (OMN-24239), so no pool may rely on it."""
+    text = path.read_text(encoding="utf-8")
+    key_read = POLICY.store_read_fragment((POLICY.signing_key_setting,))
+    assert (key_read in POLICY.pool_env_prefix(text)) is (
+        POLICY.signing_key_setting in text
+    )
