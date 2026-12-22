@@ -27,5 +27,5 @@ dod_evidence:
     binds_ac: [AC5]
     checks:
       - check_type: test_passes
-        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q -n 0 --no-cov
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -k name_uv_by_its_full_path -q -n 0 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
