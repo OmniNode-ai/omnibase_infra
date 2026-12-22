@@ -21,7 +21,7 @@ requirements:
     statement: "omnibase_infra declares and locks omnibase-spi 0.23.7 exactly, and every exact-version follower of that pin agrees."
     acceptance:
       - id: "AC102"
-        statement: "AC102: pyproject.toml declares omnibase-spi==0.23.7 in [project.dependencies] and override-dependencies, uv.lock resolves omnibase-spi 0.23.7 from PyPI, the fallback matrix floor is 0.23.7, the runner image lock digests match, and the installed spi carries ProtocolContextSource -- falsifier: the tests below fail at the merge base, whose pins and followers still name 0.23.5, and the import fails at spi 0.23.5"
+        statement: "AC2: pyproject.toml declares omnibase-spi==0.23.7 in [project.dependencies] and override-dependencies, uv.lock resolves omnibase-spi 0.23.7 from PyPI, the fallback matrix floor is 0.23.7, the runner image lock digests match, and the installed spi carries ProtocolContextSource -- falsifier: the tests below fail at the merge base, whose pins and followers still name 0.23.5, and the import fails at spi 0.23.5"
 evidence_requirements:
   - kind: "tests"
     description: "The skill publishes an enveloped command and hosts nothing; a failed build is a failed receipt; no consumer refuses before publishing."
@@ -55,7 +55,7 @@ dod_evidence:
           uv run --frozen python -c 'from omnibase_infra.cli.cli_skill import load_skill_registry as r; m = r().get("context_pack"); assert m is not None and m.remote_dispatch is not None and m.remote_dispatch.lane == "dev"'
         cwd: "${OMNI_HOME}/omnibase_infra"
   - id: "dod-omn21110-core-fallback-check"
-    description: "AC101: exercise both core boundary assertions with the installed SPI version."
+    description: "AC1: exercise both core boundary assertions with the installed SPI version."
     source: "manual"
     checks:
       - check_type: "test_passes"
@@ -64,7 +64,7 @@ dod_evidence:
       - check_type: "command"
         check_value: "python3 -c 'from pathlib import Path; s = Path(\"tests/integration/runtime/test_omn17802_core_pin_fallback_matrix.py\").read_text(); assert s.count(\"version(\\\"omnibase-spi\\\")\") == 2'"
         cwd: "${OMNI_HOME}/omnibase_infra"
-    binds_ac: ["AC101"]
+    binds_ac: ["AC1"]
   - id: "dod-omn21110-deploy-probe-core-fallback-check"
     description: "Hosted-runner readback of the test-only change: require both core fallback proofs to read the installed SPI distribution version. Fails on the base's fixed SPI 0.23.5 fixtures; no runtime deployment is claimed."
     source: "manual"
@@ -72,9 +72,9 @@ dod_evidence:
       - check_type: "command"
         check_value: "python3 -c 'from pathlib import Path; s = Path(\"tests/integration/runtime/test_omn17802_core_pin_fallback_matrix.py\").read_text(); assert s.count(\"version(\\\"omnibase-spi\\\")\") == 2'"
         cwd: "${OMNI_HOME}/omnibase_infra"
-    binds_ac: ["AC101"]
+    binds_ac: ["AC1"]
   - id: "dod-omn21110-ac1-spi-pin-followers"
-    description: "AC102. The spi 0.23.7 pin, its lock, its fallback floor and the runner image lock agree, and the installed spi exposes ProtocolContextSource."
+    description: "AC2. The spi 0.23.7 pin, its lock, its fallback floor and the runner image lock agree, and the installed spi exposes ProtocolContextSource."
     source: "manual"
     checks:
       - check_type: "test_passes"
@@ -83,7 +83,7 @@ dod_evidence:
       - check_type: "command"
         check_value: "uv run --frozen python -c \"from omnibase_spi.protocols.intelligence.protocol_context_source import ProtocolContextSource\""
         cwd: "${OMNI_HOME}/omnibase_infra"
-    binds_ac: ["AC102"]
+    binds_ac: ["AC2"]
   - id: "dod-omn21110-deploy-probe-spi-pin"
     description: "Deploy probe for the pin change: read pyproject.toml from GitHub at the evaluated checkout's commit and require the omnibase-spi==0.23.7 pin the next release publishes. This does not deploy a service or claim that a runtime has been promoted. The probe fails on the merge-base pyproject.toml, which pins 0.23.5."
     source: "manual"
@@ -91,7 +91,7 @@ dod_evidence:
       - check_type: "command"
         check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/pyproject.toml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F '\"omnibase-spi==0.23.7\",'"
         cwd: "${OMNI_HOME}/omnibase_infra"
-    binds_ac: ["AC102"]
+    binds_ac: ["AC2"]
   - id: "dod-omn21110-spi-floor-supersedes-exact-pin"
     description: "Replaces the earlier slice's exact-pin probe, which asserts omnibase-spi==0.23.7 and cannot pass since dev moved the requirement to >=0.23.15. The replacement requires a floor of at least 0.23.15 below 0.24.0 and that the installed spi still exposes ProtocolContextSource."
     source: "manual"
