@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import re
 import shlex
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -66,6 +66,9 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     mq_group_setting: str = "MQ_RUNNER_GROUP"
     #: The fleet's local LLM signing key; read in a call of its own, only by a compose that names it.
     signing_key_setting: str = "LOCAL_LLM_SHARED_SECRET"
+    #: OMN-19998: the two names an installer's own environment may supply when the store cannot be read. Neither is a
+    #: secret, which matters because the remote command string is an ssh argv; the signing key is never in this list.
+    forwarded_setting_names: tuple[str, ...] = ("MQ_RUNNER_GROUP", "GITHUB_ORG_URL")
     store_reader_home_relative: str = ".omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
     store_folder: str = "/shared/env"
     store_timeout_seconds: int = Field(default=10, gt=0)
@@ -140,14 +143,27 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         """The store read and the key export a compose command of a pool that mounts the table starts with."""
         return self.store_read_fragment() + self.export_prefix()
 
-    def pool_env_prefix(self, compose_text: str, *, signing_key: bool = True) -> str:
+    def pool_env_prefix(
+        self,
+        compose_text: str,
+        *,
+        signing_key: bool = True,
+        environ: Mapping[str, str] | None = None,
+    ) -> str:
         """Every store read and export the commands of the pool whose Compose file is ``compose_text`` start with.
 
         The signing key and the merge-queue group are each read in a call of their own, and only when the file names
         them (``signing_key=False`` leaves the key to a caller whose script must not name it); the shared settings and the table path follow when it mounts the table. Empty for a file that needs none.
+        ``environ`` (the installer's own environment) supplies the forwarded names ahead of every read as ``export NAME=value;`` words, each only when the compose names it and ``environ`` sets it non-empty (no default is supplied). They lead the store reads, which run with ``--only-unset`` and so keep them.
         """
-        # OMN-28045: first, the pool's memory default from the node contract or the store's override.
-        prefix = ModelRunnerMemoryPolicy.from_contract().env_prefix(
+        env = environ or {}
+        prefix = "".join(
+            f"export {name}={shlex.quote(env[name])}; "
+            for name in self.forwarded_setting_names
+            if name in compose_text and env.get(name)
+        )
+        # OMN-28045: before the shared store reads, the pool's memory default from the node contract or the store's override.
+        prefix += ModelRunnerMemoryPolicy.from_contract().env_prefix(
             compose_text, self.store_read_fragment
         )
         names = ((self.signing_key_setting,) if signing_key else ()) + (

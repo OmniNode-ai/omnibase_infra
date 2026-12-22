@@ -31,6 +31,10 @@
 #   crontab entry per host would replace the primary's), --remove-orphans, the
 #   stale report. Refuses --soft, --rolling, --retire-surplus and --add, which
 #   are written against the primary host's compose file.
+#   OMN-19998, a host the settings store cannot serve: MQ_RUNNER_GROUP and GITHUB_ORG_URL set in this
+#   script's environment lead every remote command (the store read keeps them); no default is baked in.
+#   The registration token is read from --token-file=<file>, or the file REG_TOKEN_FILE names, when given
+#   (never an argument or a log line); without one it is minted through gh as before.
 #   --pool=<prefix> selects one of the host row's `pools:` (config/runner_fleet.yaml)
 #   instead of the row's own prefix. Pools on the PRIMARY host live in the
 #   primary compose file and are stood up with --add, so --pool refuses it.
@@ -509,7 +513,8 @@ RELABEL_DEFAULT_LABEL="omnibase-ci-multiarch"
 RELABEL_DRAIN_TIMEOUT_SECONDS="${RELABEL_DRAIN_TIMEOUT_SECONDS:-1800}"
 # An operator-supplied file is an alternative to DEPLOY_RUNNER_TOKEN.
 # This script only reads it; it never obtains or persists a registration token.
-TOKEN_FILE=""
+# OMN-19998: REG_TOKEN_FILE names the file when --token-file is not given, so the path (never the token) can be set in the environment.
+TOKEN_FILE="${REG_TOKEN_FILE:-}"
 
 for arg in "$@"; do
     case "${arg}" in
@@ -701,6 +706,14 @@ REMOTE_READ_TOKEN='RUNNER_TOKEN=$(cat); if [ -z "${RUNNER_TOKEN}" ]; then echo "
 # OMN-20266: the merge-queue pools' runner group name (MQ_RUNNER_GROUP) is read between the two, in a call of its own, so a
 # store that lacks it blanks neither the key nor the shared settings, and compose refuses the unset name, naming it.
 REMOTE_STORE_ENV='r="$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME/.omnibase/.env" LOCAL_LLM_SHARED_SECRET)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env MQ_RUNNER_GROUP)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env GITHUB_ORG_URL LLM_ENDPOINT_CIDR_ALLOWLIST UV_HTTP_TIMEOUT)"; fi; export RUNNER_LAB_HOST_TABLE="$HOME"/.omnibase/runners/lab-host-table/lab_run_hosts.yaml; export RUNNER_STORE_READER="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; export RUNNER_STORE_BOOTSTRAP="$HOME"/.omnibase/runners/store-bootstrap/bootstrap.env; '
+
+# OMN-19998: the merge-queue group and the org URL the settings store serves, taken from this installer's own environment
+# when it sets them, so a pool can be stood up while the store host is down. Each is exported ahead of the store reads, which
+# run with --only-unset and so keep it; a name left unset or empty is not exported and no default is supplied. The two are not
+# secrets (this text is an ssh argv); the signing key is never forwarded. The names in the loop are held equal to
+# ModelRunnerLabHostTablePolicy.forwarded_setting_names by tests/unit/scripts/test_deploy_runners_env_fallback_omn19998.py.
+fwd=""; for fwd_name in MQ_RUNNER_GROUP GITHUB_ORG_URL; do [[ -z "${!fwd_name:-}" ]] || fwd+="export ${fwd_name}=$(printf %q "${!fwd_name}"); "; done
+REMOTE_STORE_ENV="${fwd}${REMOTE_STORE_ENV}"
 
 # ssh_token_stdin <token> <remote script> [<prefix for the remote script>]
 ssh_token_stdin() {
@@ -2061,7 +2074,7 @@ secondary_target_names() {
 
 # OMN-19998: dispatch preparation through the contract-backed effect.
 ensure_runner_tmp_dirs() {
-    jq -n --arg host "${RUNNER_HOST}" --arg host_dir "${RUNNER_HOST_DIR}" --arg compose_file "${REPO_ROOT}/${COMPOSE_FILE}" --arg prefix "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}" --argjson count "${RUNNER_COUNT}" --argjson dry_run "${DRY_RUN}" --argjson secondary "${SECONDARY_HOST}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg clone_root "${OMNI_HOME:-}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" '$ARGS.named | with_entries(select(.value != ""))' | uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_deploy_runners --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_deploy_runners/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-tmp"
+    jq -n --arg host "${RUNNER_HOST}" --arg host_dir "${RUNNER_HOST_DIR}" --arg compose_file "${REPO_ROOT}/${COMPOSE_FILE}" --arg prefix "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}" --argjson count "${RUNNER_COUNT}" --argjson dry_run "${DRY_RUN}" --argjson secondary "${SECONDARY_HOST}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg clone_root "${OMNI_HOME:-}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg MQ_RUNNER_GROUP "${MQ_RUNNER_GROUP:-}" --arg GITHUB_ORG_URL "${GITHUB_ORG_URL:-}" '$ARGS.named | {forwarded_environment: ({MQ_RUNNER_GROUP, GITHUB_ORG_URL} | with_entries(select(.value != "")))} + del(.MQ_RUNNER_GROUP, .GITHUB_ORG_URL) | with_entries(select(.value != ""))' | uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_deploy_runners --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_deploy_runners/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-tmp"
 }
 
 # One registry read, then "<name> <status>" per target name ("unknown" when the
@@ -2124,11 +2137,10 @@ secondary_deploy() {
     fi
 
     local reg_handle
-    if "${DRY_RUN}"; then
-        reg_handle="dry-run-handle"
-    else
-        reg_handle="$(fetch_registration_token)"
-    fi
+    # OMN-19998: a token file is the operator-minted token, never one minted here; it reaches the host on ssh stdin (an empty one is refused there).
+    if "${DRY_RUN}"; then reg_handle="dry-run-handle"
+    elif [[ -n "${TOKEN_FILE}" ]]; then reg_handle=$(tr -d '[:space:]' < "${TOKEN_FILE}")
+    else reg_handle="$(fetch_registration_token)"; fi
     local exports=""
     local v
     for v in ${token_vars}; do

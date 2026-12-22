@@ -79,6 +79,8 @@ PRE_CHANGE_201 = {
     "effects_container": "omninode-runtime",
     "postgres_container": "omnibase-infra-postgres",
     "broker_container": "omnibase-infra-redpanda",
+    # OMN-28127: a Docker lane declares no Kubernetes Services.
+    "kubernetes": None,
 }
 
 REQUESTERS = (
