@@ -132,13 +132,13 @@ def test_sibling_compose_dev_202_other_siblings_refuse_a_202_pass(
 # --- AC2 ----------------------------------------------------------------------
 
 
-def test_own_sha_requires_compose_dev_and_never_names_202() -> None:
+def test_own_sha_requires_k8s_dev_and_never_names_202() -> None:
     code = _code_lines(_step_run(OWN_SHA_STEP))
-    assert "--require-lane compose-dev" in code
+    assert "--require-lane k8s-dev" in code
     assert "compose-dev-202" not in code
 
 
-def test_own_sha_requires_compose_dev_a_202_pass_alone_refuses(
+def test_own_sha_requires_k8s_dev_a_202_pass_alone_refuses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     surface = FakeSurface()
@@ -150,20 +150,20 @@ def test_own_sha_requires_compose_dev_a_202_pass_alone_refuses(
         surface,
         monkeypatch,
         lanes=list(ANY_OF_DEFAULT_LANES),
-        required=[EnumLabLane.COMPOSE_DEV],
+        required=[EnumLabLane.K8S_DEV],
     )
     assert code != 0
 
 
-def test_own_sha_requires_compose_dev_positive_control(
+def test_own_sha_requires_k8s_dev_positive_control(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     surface = FakeSurface()
-    surface.add(receipt(SHA_4ACA, EnumLabLane.COMPOSE_DEV))
+    surface.add(receipt(SHA_4ACA, EnumLabLane.K8S_DEV))
     code = _gate(
         surface,
         monkeypatch,
         lanes=list(ANY_OF_DEFAULT_LANES),
-        required=[EnumLabLane.COMPOSE_DEV],
+        required=[EnumLabLane.K8S_DEV],
     )
     assert code == 0

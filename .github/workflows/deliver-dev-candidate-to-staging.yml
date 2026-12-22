@@ -1481,42 +1481,61 @@ jobs:
             "${DRILL_ARGS[@]}" \
             | tee /tmp/lab-pass-gate-d11.txt
 
-      # OMN-19233, operator ruling 2026-09-23 (decision S of the unified
-      # verification plan): delivery requires the compose-dev PRIMARY receipt of
-      # the delivered sha's proof subject (PS-1: the sha itself when it is
-      # runtime-affecting, else its nearest runtime-affecting first-parent
-      # ancestor, where a merged PR's runtime_change label counts). Another
-      # lane's PASS never substitutes (PS-2). Measured before this: all ten
-      # successful deliveries 2026-09-22T19:27Z..2026-09-23T06:20Z passed on the
-      # kind-cluster onex-lab receipt alone.
+      # OMN-19233 (decision S) as moved by OMN-18145: delivery requires the
+      # k8s-dev receipt (the lab Kubernetes dev lane) of the delivered sha's
+      # proof subject (PS-1: the sha itself when it is runtime-affecting, else
+      # its nearest runtime-affecting first-parent ancestor). Another lane's
+      # PASS never substitutes (PS-2).
+      #
+      # WHERE THE RECEIPT IS WRITTEN (OMN-18145). This repository is public, so
+      # its jobs run on GitHub-hosted runners, which cannot reach the lab. The
+      # receipt's one writer is k8s-dev-lab-pass-receipt.yml in the private CI
+      # overlay repository (the variable the D11 step reads): on a runner that
+      # reaches the lab it reads the revision and the image digest from the
+      # running pod, runs the sign-in and answer check against it, and holds the
+      # receipt in that repository's artifacts. This step only reads it
+      # (--receipt-repo). Nothing here can write one, and a receipt held in this
+      # repository is not read.
       #
       # The bounded wait is PS-5, not a wait in this 10-minute job: no receipt
-      # refuses PENDING (rebuild in flight) or ABSENT; the compose-dev emitter
-      # (runtime-rebuild-trigger.yml, job rerun-refused-deliveries) re-runs this
-      # job once it uploads a PASS for the subject; and a read more than
-      # 14,400 s after this run's first gate read refuses TIMED_OUT, never a
-      # pass. The verdict JSON is uploaded below for that re-run selector.
+      # refuses ABSENT; the writer re-runs this job once it holds a PASS for the
+      # subject; and a read more than 14,400 s after this run's first gate read
+      # refuses TIMED_OUT, never a pass.
       #
       # OMN-23508 (operator ruling 2026-11-10): the k3s lab overlay job is
       # retired and its receipt is no longer waited on, so the exact-sha premise
       # is the gate's default any-of read of the delivered sha, and the required
       # proof subject is resolved separately. No `if:`, no force, skip or override
       # (tests/scripts/ci/test_lab_pass_gate_no_force_skip.py).
+      - name: Obtain a read-only token for the lab receipts (OMN-18145)
+        id: receipt-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.ONEXBOT_OCC_APP_ID }}
+          private-key: ${{ secrets.ONEXBOT_OCC_PRIVATE_KEY }}
+          owner: OmniNode-ai
+          repositories: |
+            ${{ steps.d11-repo.outputs.name }}
+            omnibase_infra
+          permission-actions: read
+          permission-pull-requests: read
+
       - name: Read the lab-pass receipt for the delivered sha
         id: own-sha-gate
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.receipt-token.outputs.token }}
+          RECEIPT_REPO: ${{ steps.d11-repo.outputs.name }}
         run: |
           set -euo pipefail
           uv run --no-project --with pydantic --with pyyaml \
             python3 scripts/ci/lab_pass_receipt.py gate \
             --sha "${GITHUB_SHA}" \
             --repo "${GITHUB_REPOSITORY}" \
-            --require-lane compose-dev \
+            --require-lane k8s-dev \
+            --receipt-repo "OmniNode-ai/${RECEIPT_REPO}" \
             --resolve-runtime-ancestor \
             --clone . \
             --runtime-path-validator .deploy-gate-source/.github/actions/deploy-gate/validate_pr_deploy_required.py \
-            --detect-pending \
             --overall-bound-seconds 14400 \
             --run-id "${GITHUB_RUN_ID}" \
             --run-attempt "${GITHUB_RUN_ATTEMPT}" \
@@ -1629,14 +1648,48 @@ jobs:
       # naming the run. `--event schedule` admits re-runs of scheduled runs
       # (same event, default inputs) and not manual dispatches, whose inputs
       # can point the probe somewhere other than the lane. No `if:`, no force.
+      #
+      # WHERE IT RUNS (OMN-26940). The canary moved to a private repository, and
+      # this repository's copy is switched off: every run of it concludes
+      # `skipped`, which this reader refuses. The read follows the move, as the
+      # receiver's own gate already did. The repository is named by the Actions
+      # variable OMNI_CHAIN_CANARY_REPO, a bare repository name; an unset or
+      # malformed one fails the job and is never a skip.
+      - name: Resolve the repository that runs the chain canary (OMN-18866)
+        id: canary-repo
+        env:
+          CANARY_REPO: ${{ vars.OMNI_CHAIN_CANARY_REPO }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CANARY_REPO}" ]; then
+            echo "::error::OMNI_CHAIN_CANARY_REPO is unset, so no repository is named for the chain canary. That is red, not a skip."
+            exit 1
+          fi
+          if [[ ! "${CANARY_REPO}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::OMNI_CHAIN_CANARY_REPO must be a bare repository name, got '${CANARY_REPO}'"
+            exit 1
+          fi
+          echo "name=${CANARY_REPO}" >> "$GITHUB_OUTPUT"
+
+      - name: Obtain a read-only Actions token for the chain canary (OMN-18866)
+        id: canary-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.ONEXBOT_OCC_APP_ID }}
+          private-key: ${{ secrets.ONEXBOT_OCC_PRIVATE_KEY }}
+          owner: OmniNode-ai
+          repositories: ${{ steps.canary-repo.outputs.name }}
+          permission-actions: read
+
       - name: Require a fresh green chain canary (C15, OMN-18866)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.canary-token.outputs.token }}
+          CANARY_REPO: ${{ steps.canary-repo.outputs.name }}
         run: |
           set -euo pipefail
           uv run --no-project --with pydantic \
             python3 scripts/ci/lab_pass_receipt.py workflow-verdict \
-            --repo "${GITHUB_REPOSITORY}" \
+            --repo "OmniNode-ai/${CANARY_REPO}" \
             --workflow chain-canary.yml \
             --branch dev \
             --max-age-hours 3 \

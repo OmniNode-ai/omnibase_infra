@@ -230,10 +230,11 @@ evidence_artifacts:
     rationale: >-
       The ephemeral kind candidate render/wiring smoke receipt for the delivered sha. Its absence remains fatal to candidate-boot-gate, but it cannot satisfy the persistent lab-pass gate.
   # OMN-19233: the staging delivery gate's own verdict, one per run attempt.
-  # The compose-dev emitter's re-run selector (runtime-rebuild-trigger.yml,
-  # job rerun-refused-deliveries) reads it to decide whether a refused delivery
-  # is re-run once the subject's compose-dev PASS uploads, so its absence would
-  # silently leave a refused sha un-re-read.
+  # The lab receipt writer's re-run selector (lab_pass_receipt.py
+  # rerun-refused-deliveries, run from the private CI overlay repository,
+  # OMN-18145) reads it to decide whether a refused delivery is re-run once the
+  # subject's k8s-dev PASS is held, so its absence would silently leave a
+  # refused sha un-re-read.
   - id: lab-pass-gate-verdict
     workflow: .github/workflows/deliver-dev-candidate-to-staging.yml
     job: lab-pass-gate
@@ -242,7 +243,7 @@ evidence_artifacts:
     required_paths:
       - /tmp/lab-pass-gate-verdict/verdict.json
     rationale: >-
-      The staging delivery gate's verdict for one run attempt (token, proof subject, first gate read). The compose-dev emitter re-runs a delivery refused PENDING, ABSENT or INDETERMINATE only on the strength of this record (plan PS-5, decision S).
+      The staging delivery gate's verdict for one run attempt (token, proof subject, first gate read). The k8s-dev receipt writer re-runs a delivery refused PENDING, ABSENT or INDETERMINATE only on the strength of this record (plan PS-5, decision S).
   - id: lab-pass-receipt-compose-dev-sibling
     workflow: .github/workflows/runtime-rebuild-trigger-reusable.yml
     job: verify-sibling-converged

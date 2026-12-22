@@ -90,13 +90,12 @@ class TestNoOverride:
                 )
 
 
-class TestOwnShaStepRequiresComposeDev:
-    def test_the_step_requires_compose_dev_of_the_proof_subject(self) -> None:
+class TestOwnShaStepRequiresK8sDev:
+    def test_the_step_requires_k8s_dev_of_the_proof_subject(self) -> None:
         run = _own_sha_step()["run"]
         assert "lab_pass_receipt.py gate" in run
-        assert "--require-lane compose-dev" in run
+        assert "--require-lane k8s-dev" in run
         assert "--resolve-runtime-ancestor" in run
-        assert "--detect-pending" in run
         assert f"--overall-bound-seconds {DELIVERY_OVERALL_BOUND_SECONDS}" in run
         assert "--verdict-out" in run
         assert '--run-attempt "${GITHUB_RUN_ATTEMPT}"' in run

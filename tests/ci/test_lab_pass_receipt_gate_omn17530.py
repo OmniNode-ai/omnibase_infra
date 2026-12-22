@@ -30,6 +30,7 @@ import pytest
 
 from scripts.ci.lab_pass_receipt import (
     RECEIPT_VERSION,
+    REQUIRED_DEV_LANE_CHECKS,
     EnumLabLane,
     EnumLabPassResult,
     ModelLabPassCheck,
@@ -77,7 +78,14 @@ def _receipt(
         lane=lane,
         started_at=STARTED,
         finished_at=FINISHED,
-        checks=_checks(ok=ok),
+        checks=[
+            *_checks(ok=ok),
+            *(
+                ModelLabPassCheck(name=name, ok=True, evidence=f"{name} read")
+                for name in REQUIRED_DEV_LANE_CHECKS
+                if lane is EnumLabLane.K8S_DEV
+            ),
+        ],
         agent_command_id="bdf92958-8ee6-4be4-9df0-04d3e15d9c59",
     )
 
@@ -492,19 +500,19 @@ def _run_gate(surface: _Surface, monkeypatch: Any, sha: str = SHA) -> tuple[int,
 
 class TestGate:
     def test_present_pass_continues(self, monkeypatch: Any) -> None:
-        receipt = _receipt()
+        receipt = _receipt(lane=EnumLabLane.K8S_DEV)
         surface = _Surface({artifact_name(receipt.lane, SHA): receipt.to_json()})
         code, output = _run_gate(surface, monkeypatch)
         assert code == 0
         # AC: the gate PRINTS sha, lane, result and checks.
         assert SHA in output
-        assert "compose-dev" in output
+        assert "k8s-dev" in output
         assert "PASS" in output
         assert "ready_main" in output
         assert "health_dimensions" in output
 
     def test_fail_receipt_fails_and_names_the_sha(self, monkeypatch: Any) -> None:
-        receipt = _receipt(ok=False)
+        receipt = _receipt(ok=False, lane=EnumLabLane.K8S_DEV)
         surface = _Surface({artifact_name(receipt.lane, SHA): receipt.to_json()})
         code, output = _run_gate(surface, monkeypatch)
         assert code == 1
@@ -520,9 +528,7 @@ class TestGate:
         assert "This is not a skip" in output
 
     def test_malformed_receipt_fails(self, monkeypatch: Any) -> None:
-        surface = _Surface(
-            {artifact_name(EnumLabLane.COMPOSE_DEV, SHA): '{"sha": "nope"}'}
-        )
+        surface = _Surface({artifact_name(EnumLabLane.K8S_DEV, SHA): '{"sha": "nope"}'})
         code, output = _run_gate(surface, monkeypatch)
         assert code == 1
         assert "malformed" in output
@@ -532,7 +538,7 @@ class TestGate:
         payload = json.loads(_receipt().to_json())
         payload["receipt_version"] = "lab_pass_receipt.v2"
         surface = _Surface(
-            {artifact_name(EnumLabLane.COMPOSE_DEV, SHA): json.dumps(payload)}
+            {artifact_name(EnumLabLane.K8S_DEV, SHA): json.dumps(payload)}
         )
         code, _ = _run_gate(surface, monkeypatch)
         assert code == 1
@@ -546,10 +552,8 @@ class TestGate:
         commit is a name/payload disagreement, and the gate refuses it. There
         is no descendant window: the plan of record grants none.
         """
-        wrong = _receipt(sha=OTHER_SHA)
-        surface = _Surface(
-            {artifact_name(EnumLabLane.COMPOSE_DEV, SHA): wrong.to_json()}
-        )
+        wrong = _receipt(sha=OTHER_SHA, lane=EnumLabLane.K8S_DEV)
+        surface = _Surface({artifact_name(EnumLabLane.K8S_DEV, SHA): wrong.to_json()})
         code, output = _run_gate(surface, monkeypatch)
         assert code == 1
         assert "the name and the payload disagree" in output
