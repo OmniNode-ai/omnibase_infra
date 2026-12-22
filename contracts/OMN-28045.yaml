@@ -36,5 +36,5 @@ dod_evidence:
     source: manual
     checks:
       - check_type: command
-        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -q 'mem_limit: ${RUNNER_MEM_LIMIT_HP053_CI_RUNNER:?'"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F 'mem_limit: ${RUNNER_MEM_LIMIT_HP053_CI_RUNNER:?' >/dev/null"
         cwd: .
