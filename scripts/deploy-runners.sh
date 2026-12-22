@@ -528,7 +528,7 @@ for arg in "$@"; do
         --retire-pool) RETIRE_POOL=true ;;
         --relabel)    RELABEL_ROLL=true; RELABEL_LABEL="${RELABEL_DEFAULT_LABEL}" ;;
         --relabel=*)  RELABEL_ROLL=true; RELABEL_LABEL="${arg#*=}" ;;
-        --drain-timeout=*) RELABEL_DRAIN_TIMEOUT_SECONDS="${arg#*=}" ;;
+        --drain-timeout=*) RELABEL_DRAIN_TIMEOUT_SECONDS="${arg#*=}"; ROLL_DRAIN_WAIT_SECONDS="${arg#*=}" ;;
         --limit=*)    ROLL_LIMIT="${arg#*=}" ;;
         --only=*)     ROLL_ONLY="${arg#*=}" ;;
         --token-file=*) TOKEN_FILE="${arg#*=}" ;;
@@ -555,7 +555,7 @@ for arg in "$@"; do
             echo "  --relabel[=LABEL]  Drain-then-relabel roll: re-register the ONLINE pool with"
             echo "                the labels its compose renders (must carry LABEL, default"
             echo "                ${RELABEL_DEFAULT_LABEL}), one idle runner at a time, count unchanged."
-            echo "  --drain-timeout=SECONDS  With --relabel: wait for busy runners (default 1800). --token-file=PATH: registration token file (over SSH stdin)."
+            echo "  --drain-timeout=SECONDS  With --relabel: wait for busy runners (default 1800). With --host and --rolling: wait at each runner for the gap between two jobs, at most 3600 (default 0). --token-file=PATH: registration token file (over SSH stdin)."
             echo "  --host=NAME   Select a declared fleet host (default: the primary; a secondary stands up additively)."
             echo "  --pool=PREFIX Select a declared additional pool of a secondary host."
             echo "  --ephemeral   With --host and --pool: stand the pool up as throwaway runners (<prefix>-eph-N), same labels."
@@ -2625,7 +2625,7 @@ main() {
         if "${RELABEL_ROLL}" || "${SOFT_DEPLOY}" || "${RETIRE_SURPLUS}" || "${ARTIFACTS_ONLY}" || [[ -n "${ADD_SERVICES}" ]]; then err "Secondary --rolling is mutually exclusive with every other deploy mode."; fi
         # OMN-26105: no --token-file is allowed. The roll then recreates only runners whose credential volume holds a
         # cached registration and refuses any other naming --token-file (HandlerRunnerImageRoll).
-        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | if .token_path == "" then del(.token_path) else . end' |
+        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --arg drain_wait_seconds "${ROLL_DRAIN_WAIT_SECONDS:-0}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | .drain_wait_seconds |= tonumber | if .token_path == "" then del(.token_path) else . end' |
             uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_runner_image_roll --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --timeout 9600 --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-image-roll"
         return
     fi
