@@ -54,7 +54,6 @@ JOBS = (
     ("release-train-nightly.yml", "cut"),
     ("release-train-nightly.yml", "decide"),
     ("runner-image-build-smoke.yml", "runner-image-multiarch-smoke"),
-    ("runtime-rebuild-trigger.yml", "rerun-refused-deliveries"),
     ("runtime-rebuild-trigger-reusable.yml", "deliver-sibling-candidate"),
     ("sibling-lock-refresh.yml", "refresh"),
 )

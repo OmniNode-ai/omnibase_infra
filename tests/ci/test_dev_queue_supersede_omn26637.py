@@ -475,7 +475,7 @@ class TestPrHeadNotPublishedToDev:
 
     @pytest.mark.parametrize(
         "workflow",
-        ["runtime-rebuild-trigger.yml", "runtime-rebuild-trigger-reusable.yml"],
+        ["runtime-rebuild-trigger-reusable.yml"],
     )
     def test_pr_head_not_published_to_dev_every_publisher_passes_the_event_facts(
         self, workflow: str
@@ -495,24 +495,6 @@ class TestPrHeadNotPublishedToDev:
         assert '--pr-head-sha "$PR_HEAD_SHA"' in step["run"]
         assert step["env"]["PR_MERGED"] == "${{ github.event.pull_request.merged }}"
         assert step["env"]["PR_HEAD_SHA"] == "${{ github.event.pull_request.head.sha }}"
-
-    def test_pr_head_not_published_to_dev_the_own_publisher_runs_on_merged_prs_only(
-        self,
-    ) -> None:
-        document = yaml.safe_load(
-            (WORKFLOWS / "runtime-rebuild-trigger.yml").read_text()
-        )
-        job = document["jobs"]["trigger-rebuild"]
-
-        assert job["if"] == "github.event.pull_request.merged == true"
-        step = next(
-            s for s in job["steps"] if "trigger_rebuild_on_merge.py" in s.get("run", "")
-        )
-        assert (
-            step["env"]["PR_MERGE_SHA"]
-            == "${{ github.event.pull_request.merge_commit_sha }}"
-        )
-        assert '--source-sha "$PR_MERGE_SHA"' in step["run"]
 
 
 def test_the_two_readbacks_agree_on_the_shape_of_a_superseded_record(

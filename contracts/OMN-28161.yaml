@@ -1,0 +1,34 @@
+schema_version: 1.0.0
+ticket_id: OMN-28161
+title: Retire the redeploy trigger that cannot publish from this public repository
+summary: >-
+  The workflow's publish job runs on a hosted runner in this public repository, and the publisher refuses to publish from one, so it failed on runtime merges. Its three other jobs consumed that job's outputs and were skipped. The workflow is removed with the tests that asserted it. This change delivers AC1 only; the base image build step and the integrated deploy readback are not part of it.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28161-no-failing-trigger
+    statement: A merge of a runtime path starts no job that publishes the redeploy command from a hosted runner.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: a merge of a runtime path to omnibase_infra dev produces no failing "Trigger node_redeploy Start" run; the publish job is removed with the tests that assert it -- falsifier: onex scm run-list OmniNode-ai/omnibase_infra --workflow runtime-rebuild-trigger.yml shows a failure for a merge after the change'
+evidence_requirements:
+  - kind: tests
+    description: No workflow triggered by a push or pull request runs the redeploy publisher.
+    command: uv run --frozen pytest tests/ci/test_retired_redeploy_trigger_omn28161.py -q --no-cov -n 0 -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28161-publish-job-gone
+    description: >-
+      Scans every push and pull request workflow for a step running the redeploy publisher, with a positive control. It fails at the merge base naming the trigger workflow's publish job.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_retired_redeploy_trigger_omn28161.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

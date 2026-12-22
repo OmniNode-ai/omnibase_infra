@@ -250,12 +250,6 @@ def test_reread_waits_for_persistent_pass(monkeypatch, state) -> None:
     assert bool(posted) is (state == "pass")
 
 
-def test_reread_is_ordered_after_the_compose_dev_receipt_upload() -> None:
-    job = _workflow("runtime-rebuild-trigger.yml")["jobs"]["rerun-refused-deliveries"]
-    assert "verify-lane-converged" in job["needs"]
-    assert "verify-lab-overlay-converged" not in job["needs"]
-
-
 @pytest.mark.parametrize("state", ["fail", "unreadable"])
 def test_a_persistent_health_or_read_failure_is_never_retried_as_timing(
     monkeypatch, tmp_path, state

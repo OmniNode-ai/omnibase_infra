@@ -116,7 +116,7 @@ class TestLiveOverlayBinding:
         model = mod.load_ci_bus_overlay(Path(declared))
 
         assert "dev" in model.lanes, (
-            "runtime-rebuild-trigger.yml publishes with --bus-lane dev. An "
+            "runtime-rebuild-trigger-reusable.yml publishes with --bus-lane dev. An "
             f"overlay without a `dev` lane fails that run: {sorted(model.lanes)}"
         )
 

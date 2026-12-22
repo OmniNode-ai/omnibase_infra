@@ -55,7 +55,6 @@ pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
-DIRECT = WORKFLOWS / "runtime-rebuild-trigger.yml"
 REUSABLE = WORKFLOWS / "runtime-rebuild-trigger-reusable.yml"
 DEV_202_OVERLAY = REPO_ROOT / "docker" / "docker-compose.dev-202.yml"
 
@@ -483,14 +482,13 @@ def test_recorded_sibling_probes_do_not_promote_an_unproven_revision(
 @pytest.mark.parametrize(
     ("path", "verify_job", "requester"),
     [
-        (DIRECT, "verify-lane-converged", "gha/omnibase_infra/pr-$PR_NUMBER"),
         (
             REUSABLE,
             "verify-sibling-converged",
             "gha/${SOURCE_REPO}/pr-${PR_NUMBER}",
         ),
     ],
-    ids=["direct", "reusable"],
+    ids=["reusable"],
 )
 class TestTheWorkflowsReadTheRoute:
     def test_the_trigger_job_resolves_the_route_with_the_published_requester(

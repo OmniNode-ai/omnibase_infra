@@ -22,7 +22,6 @@ from click.testing import CliRunner
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "trigger_rebuild_on_merge.py"
-WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger.yml"
 RUNTIME_PATH_VALIDATOR = REPO_ROOT / "tests" / "fixtures" / "runtime_path_classifier.py"
 
 
@@ -180,37 +179,6 @@ class TestRebuildTriggerLogic:
             self.mod.classify_runtime_paths(
                 ["docker/docker-compose.infra.yml"], invalid_classifier
             )
-
-
-@pytest.mark.unit
-def test_workflow_uses_authoritative_overlay_not_raw_kafka_secrets() -> None:
-    """The post-merge producer must resolve its target from checked-in truth.
-
-    CONFIG vs CREDENTIAL, and why only one of them is a secret here (OMN-18012).
-    The broker address and the transport are CONFIG: both are declared in
-    omnimarket's ``config/ci_bus_lanes.yaml``, which the job checks out, so
-    neither may arrive as an opaque secret — a ``KAFKA_BOOTSTRAP_SERVERS``
-    injection is exactly what let a silent dev->stability repoint run green
-    (OMN-14800). The SCRAM principal is a CREDENTIAL and can only arrive as a
-    secret. The lane now declares ``SASL_PLAINTEXT`` / ``SCRAM-SHA-256``, and
-    the publisher refuses to downgrade a declared SASL transport, so these two
-    secrets MUST be injected — their absence is the failure this asserts against.
-    """
-    workflow = WORKFLOW_PATH.read_text()
-
-    assert "repository: OmniNode-ai/omnimarket" in workflow
-    assert "repository: OmniNode-ai/omniclaude" in workflow
-    assert "config/ci_bus_lanes.yaml" in workflow
-    assert "model_redeploy_start_command.py" in workflow
-    assert "validate_pr_deploy_required.py" in workflow
-    assert '--bus-lane "dev"' in workflow
-    assert "--bus-overlay" in workflow
-    assert "--consumer-model" in workflow
-    assert "--runtime-path-validator" in workflow
-    assert "secrets.KAFKA_BOOTSTRAP_SERVERS" not in workflow
-    assert "secrets.KAFKA_SASL_USERNAME" in workflow
-    assert "secrets.KAFKA_SASL_PASSWORD" in workflow
-    assert "secrets.DEPLOY_AGENT_HMAC_SECRET" not in workflow
 
 
 @pytest.mark.unit

@@ -70,7 +70,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 LANE = "compose-dev"
 
 WORKFLOWS = (
-    REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger.yml",
     REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger-reusable.yml",
 )
 

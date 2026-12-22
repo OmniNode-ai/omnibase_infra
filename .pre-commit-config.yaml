@@ -1139,14 +1139,21 @@ repos:
         name: Lab-pass criterion bindings and closer pin gate (OMN-18488)
         entry: uv run --frozen pytest tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488.py -q
         language: system
-        files: ^(scripts/ci/lab_pass_receipt\.py|src/omnibase_infra/nodes/node_evidence_autoclose_sweep_effect/.*|tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488\.py|\.github/workflows/(runtime-rebuild-trigger|deliver-dev-candidate-to-staging)\.yml)$
+        files: ^(scripts/ci/lab_pass_receipt\.py|src/omnibase_infra/nodes/node_evidence_autoclose_sweep_effect/.*|tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488\.py|\.github/workflows/deliver-dev-candidate-to-staging\.yml)$
         pass_filenames: false
         stages: [pre-commit]
       - id: persistent-lab-receipt
         name: Persistent lab apply receipt and candidate smoke isolation (OMN-18276)
         entry: uv run --frozen pytest tests/scripts/ci/test_persistent_lab_receipt_omn18276.py -q --no-cov
         language: system
-        files: ^(scripts/ci/(lab_pass_receipt|fetch_lab_overlay_record)\.py|tests/scripts/ci/test_persistent_lab_receipt_omn18276\.py|\.github/workflows/(runtime-rebuild-trigger|deliver-dev-candidate-to-staging|ci)\.yml|\.pre-commit-config\.yaml)$
+        files: ^(scripts/ci/(lab_pass_receipt|fetch_lab_overlay_record)\.py|tests/scripts/ci/test_persistent_lab_receipt_omn18276\.py|\.github/workflows/(deliver-dev-candidate-to-staging|ci)\.yml|\.pre-commit-config\.yaml)$
+        pass_filenames: false
+        stages: [pre-commit]
+      - id: retired-redeploy-trigger
+        name: No event-triggered job publishes the redeploy command (OMN-28161)
+        entry: uv run --frozen pytest tests/ci/test_retired_redeploy_trigger_omn28161.py -q --no-cov
+        language: system
+        files: ^(\.github/workflows/.*\.yml|tests/ci/test_retired_redeploy_trigger_omn28161\.py|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
       - id: d11-workflow-verdict-regression

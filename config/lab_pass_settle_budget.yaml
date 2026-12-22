@@ -31,8 +31,8 @@
 #
 # HOW A VALUE IS SIZED. Bounded BELOW by the worst boot this lane has been
 # OBSERVED to take (an observation is a floor on the real cost, never an
-# estimate of it -- the same reasoning `test_rebuild_trigger_ceiling_omn18200.py`
-# applies to the publisher's ceiling), and bounded ABOVE by the lane's own
+# estimate of it -- the same reasoning the retired publisher ceiling test
+# applied), and bounded ABOVE by the lane's own
 # declared compose `start_period`, which is the point docker itself stops
 # treating a slow boot as a boot. Both bounds are asserted mechanically against
 # the parsed compose model; neither is a comment.

@@ -460,7 +460,6 @@ CALLERS = {
     "scripts/deploy-agent/deploy_agent/executor.py": "agent-compose-env",
     # Read as YAML (declared_consumer_groups.py imports no subprocess): no compose call.
     ".github/workflows/reusable-runtime-boot.yml": "reads-yaml-only",
-    ".github/workflows/runtime-rebuild-trigger.yml": "reads-yaml-only",
 }
 SCAN_ROOTS = ("scripts", "src", ".github/workflows")
 SCAN_SUFFIXES = {".sh", ".py", ".yml", ".yaml"}

@@ -89,11 +89,6 @@ MOVED_JOBS = (
     # runs between 2026-09-15T22:49Z and 2026-09-17T15:39Z, holding the single
     # deploy runner a median 25.0 min per run while it polled.
     (
-        "runtime-rebuild-trigger.yml",
-        "verify-lane-converged",
-        "Verify dev lane applied the redeploy",
-    ),
-    (
         "runtime-rebuild-trigger-reusable.yml",
         "verify-sibling-converged",
         "Verify the dev lane vendors the merged sibling revision",
@@ -224,7 +219,6 @@ OVERLAY_JOBS = frozenset(
 )
 ROUTED_JOBS = frozenset(
     {
-        ("runtime-rebuild-trigger.yml", "verify-lane-converged"),
         ("runtime-rebuild-trigger-reusable.yml", "verify-sibling-converged"),
     }
 )

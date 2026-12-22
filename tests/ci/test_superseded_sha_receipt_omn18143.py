@@ -51,11 +51,6 @@ RUNNER_SHA = "6b3cfb0d47f249500c0dbb9e537c0d94f357ae9c"
 CORRELATION = "52e430b2-1f1e-4d2a-9a3e-8f4b2c1d0e77"
 RUNNER_CORRELATION = "6402141d-3b2c-4e5f-8a91-0c7d6e5f4a3b"
 
-WORKFLOW = (
-    Path(__file__).resolve().parents[2]
-    / ".github/workflows/runtime-rebuild-trigger.yml"
-)
-
 
 @pytest.fixture(scope="module")
 def staleness() -> Any:
@@ -299,40 +294,6 @@ class TestASameRefCoalesceOMN19499:
 
 
 class TestTheEmittedCheck:
-    def _verify_job(self) -> dict[str, Any]:
-        workflow = yaml.safe_load(WORKFLOW.read_text())
-        return workflow["jobs"]["verify-lane-converged"]
-
-    def _emit_step(self) -> dict[str, Any]:
-        return next(
-            step
-            for step in self._verify_job()["steps"]
-            if "lab_pass_receipt.py emit" in str(step.get("run", ""))
-        )
-
-    def test_the_receipt_carries_the_superseded_check(self) -> None:
-        run = str(self._emit_step()["run"])
-        assert '--check "superseded_by_newer_rebuild:' in run, (
-            "without this check a superseded sha's receipt is four green "
-            "checks about a tree nothing built"
-        )
-
-    def test_the_outcome_and_evidence_come_from_the_guard_through_env(self) -> None:
-        step = self._emit_step()
-        rendered = yaml.dump(step)
-        assert "steps.converge.outputs.superseded_outcome" in rendered
-        assert "steps.converge.outputs.superseded_evidence" in rendered
-        assert "steps.converge.outputs.superseded_evidence" not in str(step["run"]), (
-            "expression-interpolating a value into a run block is the script "
-            "injection shape; pass it through env and dereference the variable"
-        )
-
-    def test_an_unwritten_outcome_falls_back_to_indeterminate(self) -> None:
-        """A guard that died before deciding established nothing."""
-        run = str(self._emit_step()["run"])
-        assert "SUPERSEDED_OUTCOME=indeterminate" in run
-        assert "ok|fail|indeterminate)" in run
-
     def test_the_guard_writes_all_three_outputs(self) -> None:
         source = (
             Path(__file__).resolve().parents[2]
