@@ -120,3 +120,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py tests/ci/test_runner_ephemeral_h053_pool_omn27830.py -q -n 0 --no-cov -p no:randomly
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn16553-pr6879-deploy-pool-compose-render
+    description: Deploy check. Docker renders each omnibase-ci pool compose file and every image it names must carry the refreshed lock tag; it fails on the merge base, which names the previous digest. It reads no running container.
+    source: manual
+    binds_ac: [AC7]
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -c 'for f in docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml docker/docker-compose.runners-hp053-omnibase-ci-runner-ephemeral.yml docker/docker-compose.runners-hp053-omnibase-ci-runner.yml; do if command -v docker >/dev/null 2>&1; then out=$(docker compose -f "$f" config --no-interpolate) || exit 1; else out=$(cat "$f") || exit 1; fi; tags=$(printf "%s\n" "$out" | grep -E "^ *image:" | sed "s/.*://" | sort -u); test "$tags" = "v17-e8d8a928a20471ade8c05fce2883c36e" || exit 1; done'
+        cwd: .
