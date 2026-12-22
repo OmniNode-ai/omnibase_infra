@@ -790,6 +790,22 @@
       "package": "omnibase_infra",
       "type_scoped": true
     },
+    "dispatcher.auto.node_deploy_runners.HandlerRunnerEphemeralCompletion.runner_ephemeral_completion_01ea39b7": {
+      "category": "command",
+      "contract_name": "node_deploy_runners",
+      "event_model_module": "omnibase_infra.models.model_runner_ephemeral_completion_request",
+      "event_model_name": "ModelRunnerEphemeralCompletionRequest",
+      "handler_id": "dispatcher.auto.node_deploy_runners.HandlerRunnerEphemeralCompletion.runner_ephemeral_completion_01ea39b7",
+      "handler_module": "omnibase_infra.handlers.handler_runner_ephemeral_completion",
+      "handler_name": "HandlerRunnerEphemeralCompletion",
+      "message_types": [
+        "ModelRunnerEphemeralCompletionRequest",
+        "${topic:contract:platform.CMD_RUNNER_TMP_PREPARE_V1}",
+        "platform.runner-tmp-prepare"
+      ],
+      "package": "omnibase_infra",
+      "type_scoped": true
+    },
     "dispatcher.auto.node_deploy_runners.HandlerRunnerHookMountDrift.runner_hook_mount_check_2b805ab2": {
       "category": "command",
       "contract_name": "node_deploy_runners",
@@ -3859,10 +3875,10 @@
       "contracts_discovered": 224,
       "discovery_errors": 0,
       "distinct_subscribe_topics": 112,
-      "probe_count": 1061,
-      "registered_dispatchers": 153,
-      "registered_routes": 134,
-      "type_scoped_dispatchers": 97
+      "probe_count": 1062,
+      "registered_dispatchers": 154,
+      "registered_routes": 135,
+      "type_scoped_dispatchers": 98
     },
     "duplicate_winners": [],
     "epic": "OMN-12525",
@@ -3908,10 +3924,10 @@
       "onex-change-control"
     ],
     "fixture_version": "v2",
-    "generated_at_utc": "2026-12-19T10:38:54.448067+00:00",
+    "generated_at_utc": "2026-12-22T08:18:08.456896+00:00",
     "installed_package_versions": {
-      "omnibase-core": "0.47.93",
-      "omnibase-infra": "0.38.107",
+      "omnibase-core": "0.47.97.dev1+gc0b38edb",
+      "omnibase-infra": "0.38.110",
       "omniclaude": null,
       "omniintelligence": null,
       "omnimarket": null,
@@ -8192,6 +8208,26 @@
       "selection": {
         "dispatcher_ids": [
           "dispatcher.auto.node_deploy_runners.HandlerRunnerCacheOwnershipRestore.runner_cache_ownership_restore_74b91b24"
+        ],
+        "dlq_topic": null,
+        "message_category": "command",
+        "message_type": "platform.runner-tmp-prepare",
+        "status": "success"
+      },
+      "topic": "${topic:contract:platform.CMD_RUNNER_TMP_PREPARE_V1}"
+    },
+    "P4::dispatcher.auto.node_deploy_runners.HandlerRunnerEphemeralCompletion.runner_ephemeral_completion_01ea39b7::${topic:contract:platform.CMD_RUNNER_TMP_PREPARE_V1}": {
+      "construct_only": true,
+      "dispatcher_id": "dispatcher.auto.node_deploy_runners.HandlerRunnerEphemeralCompletion.runner_ephemeral_completion_01ea39b7",
+      "event_model": "omnibase_infra.models.model_runner_ephemeral_completion_request.ModelRunnerEphemeralCompletionRequest",
+      "family": "P4_payload_type_scoping",
+      "input": {
+        "event_type": "platform.runner-tmp-prepare",
+        "payload": "ModelRunnerEphemeralCompletionRequest"
+      },
+      "selection": {
+        "dispatcher_ids": [
+          "dispatcher.auto.node_deploy_runners.HandlerRunnerEphemeralCompletion.runner_ephemeral_completion_01ea39b7"
         ],
         "dlq_topic": null,
         "message_category": "command",
@@ -24475,6 +24511,16 @@
       "handler_id": "dispatcher.auto.node_deploy_runners.HandlerRunnerCacheOwnershipRestore.runner_cache_ownership_restore_74b91b24",
       "message_category": "command",
       "route_id": "route.auto.node_deploy_runners.HandlerRunnerCacheOwnershipRestore.runner_cache_ownership_restore_74b91b24.onex_cmd_platform_runner_tmp_prepare_v1",
+      "topic": "${topic:contract:platform.CMD_RUNNER_TMP_PREPARE_V1}",
+      "topic_pattern": "*.cmd.platform.runner-tmp-prepare.*",
+      "type_scoped": true
+    },
+    {
+      "contract_name": "node_deploy_runners",
+      "dispatcher_id": "dispatcher.auto.node_deploy_runners.HandlerRunnerEphemeralCompletion.runner_ephemeral_completion_01ea39b7",
+      "handler_id": "dispatcher.auto.node_deploy_runners.HandlerRunnerEphemeralCompletion.runner_ephemeral_completion_01ea39b7",
+      "message_category": "command",
+      "route_id": "route.auto.node_deploy_runners.HandlerRunnerEphemeralCompletion.runner_ephemeral_completion_01ea39b7.onex_cmd_platform_runner_tmp_prepare_v1",
       "topic": "${topic:contract:platform.CMD_RUNNER_TMP_PREPARE_V1}",
       "topic_pattern": "*.cmd.platform.runner-tmp-prepare.*",
       "type_scoped": true
