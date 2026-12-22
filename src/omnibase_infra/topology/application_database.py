@@ -194,7 +194,6 @@ _EXPECTED_BINDING_DSN_ENVS = {
     },
     "onex-prod": {
         "onex_api": "OMNINODE_CLOUD_DB_URL",
-        "tenant_projection": "ONEX_TENANT_DB_URL",
         "app_dashboard": "DATABASE_URL",
         "omninode_runtime_service": "OMNINODE_INTERNAL_DB_URL",
     },
@@ -203,8 +202,8 @@ _EXPECTED_BINDING_DSN_ENVS = {
 # process env var. Pinned per instance exactly as the env carriers above are,
 # so a silent carrier swap in either direction is drift and fails this check.
 #
-# Only `onex-dev`/`tenant_projection` has moved. That is deliberate and is the
-# whole migration for this ticket:
+# Only `tenant_projection` has moved: in OMN-17556 for staging's instance and in
+# OMN-28185 for production's, so that both start the same way:
 #
 #   * It is the binding with no env carrier anywhere on the plane -- no
 #     onex-dev manifest ever bound ONEX_TENANT_DB_URL, which is what held the
@@ -214,14 +213,16 @@ _EXPECTED_BINDING_DSN_ENVS = {
 #     incident driving it.
 #   * `local` keeps `dsn_env` because the compose lanes materialize it from the
 #     host .env, and the compose files are OMN-17562's lane, not this one.
-#   * `onex-prod` keeps `dsn_env` because a prod credential-path change needs a
-#     prod promotion gate this ticket does not open.
+#   * `onex-prod` kept `dsn_env` until OMN-28185. The main runtime opens this
+#     binding at start since OMN-20154, so with two carriers a runtime that
+#     started on staging could not start on production. A production pin of a
+#     runtime with this change needs the key in production's secret store first.
 _EXPECTED_BINDING_SECRET_REFS = {
     "local": {},
     "onex-dev": {
         "tenant_projection": "database.tenant_projection.dsn",
     },
-    "onex-prod": {},
+    "onex-prod": {"tenant_projection": "database.tenant_projection.dsn"},
 }
 
 

@@ -11,6 +11,11 @@
 # migration (104, OMN-17792) is RETIRED until OMN-17923 carries this principal
 # to the provisioning seam -- the declaration stays; see
 # docker/migrations/forward/_ledger/retired-flat-migrations.tsv.
+# `tenant_projection` (OMN-28185) carries `secret_ref`, as staging's does since
+# OMN-17556, so staging and production start the same way. The production
+# resolver config must map `database.tenant_projection.dsn` to a key its secret
+# store holds BEFORE a runtime with this file is pinned there: the main runtime
+# reads this binding at start and does not start without it.
 active_preset: application-cloud
 databases:
   application:
@@ -29,8 +34,8 @@ databases:
         principal: onex_api
       tenant_projection:
         database_ref: application
-        dsn_env: ONEX_TENANT_DB_URL
         principal: tenant_projection_writer
+        secret_ref: database.tenant_projection.dsn
     checksum_ledger: canonical
     checksum_ledgers:
       canonical:

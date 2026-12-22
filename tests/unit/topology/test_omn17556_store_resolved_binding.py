@@ -3,6 +3,8 @@
 
 """The ``tenant_projection`` DSN is store-carried on onex-dev (OMN-17556).
 
+onex-prod carries it the same way since OMN-28185.
+
 No onex-dev pod may hold a ``tenant_projection_writer`` DSN in its environment
 (operator ruling, 2026-09-03: no credential env var on ANY pod -- shared
 runtime, effects, AND dedicated writer pods). The binding therefore declares a
@@ -13,7 +15,7 @@ the VALUE.
 These tests pin the three things that make that safe, and each one fails for a
 DIFFERENT real regression rather than restating the same fact three ways:
 
-1. The onex-dev binding really is store-carried, and carries NO env fallback.
+1. Both cloud bindings really are store-carried, and carry NO env fallback.
    A regression here is someone "fixing" a boot failure by adding
    ``dsn_env: ONEX_TENANT_DB_URL`` back -- the exact move the ruling forbids.
 2. ``_resolve_binding_dsn`` reads the declared carrier and ONLY that carrier.
@@ -23,10 +25,9 @@ DIFFERENT real regression rather than restating the same fact three ways:
    carrier. A regression here is the store branch degrading to a warning while
    the handler wires with an empty DSN.
 
-The ``local`` and ``onex-prod`` instances deliberately keep ``dsn_env`` and are
-asserted to, so this migration cannot silently widen: ``local`` is fed by the
-compose lanes (OMN-17562's scope, not this ticket's) and ``onex-prod`` would
-need a prod promotion gate this ticket does not open.
+The ``local`` instance deliberately keeps ``dsn_env`` and is asserted to, so
+this migration cannot silently widen: it is fed by the compose lanes
+(OMN-17562's scope).
 """
 
 from __future__ import annotations
@@ -80,10 +81,23 @@ def test_onex_dev_tenant_projection_binding_is_store_carried() -> None:
     assert binding.principal == "tenant_projection_writer"
 
 
-@pytest.mark.parametrize("instance", ["local", "onex-prod"])
-def test_unmigrated_instances_keep_their_env_carrier(instance: str) -> None:
-    """Only onex-dev moved. The other two are asserted, not assumed."""
-    topology = load_environment_topology(instance, None)
+def test_onex_prod_tenant_projection_binding_is_store_carried() -> None:
+    """Production reads the address as staging does, with no variable (OMN-28185).
+
+    With two carriers a runtime that started on staging could not start on
+    production: the main runtime opens this binding at start (OMN-20154).
+    """
+    topology = load_environment_topology("onex-prod", None)
+    binding = topology.databases[_APPLICATION].bindings[_BINDING]
+
+    assert binding.secret_ref == _EXPECTED_SECRET_REF
+    assert binding.dsn_env is None
+    assert binding.principal == "tenant_projection_writer"
+
+
+def test_the_local_instance_keeps_its_env_carrier() -> None:
+    """The cloud instances moved. ``local`` is asserted, not assumed."""
+    topology = load_environment_topology("local", None)
     binding = topology.databases[_APPLICATION].bindings[_BINDING]
 
     assert binding.dsn_env == "ONEX_TENANT_DB_URL"
