@@ -1,0 +1,19 @@
+{
+  "_provenance": {
+    "source": "lab registry, GET of the image manifest and config blob for the tag; trimmed to the config digest and the revision label",
+    "captured_utc": "2026-12-22T06:56:20Z"
+  },
+  "tag": "20261222T063003Z-624d0cab",
+  "manifest": {
+    "config": {
+      "digest": "sha256:dc3cc938c98a3565f5b2e113ea8eca91baa122936566aeee5400f37ce773f26c"
+    }
+  },
+  "config_blob": {
+    "config": {
+      "Labels": {
+        "org.opencontainers.image.revision": "7eb306d38cb74eb41523ca09e352eccdb20e640d"
+      }
+    }
+  }
+}

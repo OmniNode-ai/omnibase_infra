@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_k8s_dev_lab_pass_effect
+contract_name: node_k8s_dev_lab_pass_effect
+node_name: node_k8s_dev_lab_pass_effect
+node_type: EFFECT_GENERIC
+runtime_profiles: [main]
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+description: "OMN-18145: from inside the lab, publish the k8s-dev lab-pass receipt for the omnibase_infra sha of a build the lab Kubernetes dev lane proved."
+input_model:
+  name: ModelK8sDevLabPassRequest
+  module: omnibase_infra.models.model_k8s_dev_lab_pass_request
+  description: "The rollout's proven-build record, the lab registry that holds its image and the publishing workflow."
+output_model:
+  name: ModelK8sDevLabPassResult
+  module: omnibase_infra.models.model_k8s_dev_lab_pass_result
+  description: "Dispatched for one sha, or a named refusal; never a lab verdict of its own."
+event_bus:
+  subscribe_topics: ["onex.cmd.platform.k8s-dev-lab-pass.v1"]
+  publish_topics: ["onex.evt.platform.k8s-dev-lab-pass-published.v1"]
+terminal_event: "onex.evt.platform.k8s-dev-lab-pass-published.v1"
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: k8s_dev_lab_pass.publish
+      handler:
+        name: HandlerK8sDevLabPass
+        module: omnibase_infra.handlers.handler_k8s_dev_lab_pass
+      event_model:
+        name: ModelK8sDevLabPassRequest
+        module: omnibase_infra.models.model_k8s_dev_lab_pass_request
+      output_events: [ModelK8sDevLabPassResult]
+capabilities:
+  - name: k8s_dev_lab_pass.publish
+    description: "Read the proven build and its image revision, then dispatch the receipt workflow for that sha."
+metadata:
+  ticket: OMN-18145
+  author: OmniNode Team
+  description: "Lab-side producer of the k8s-dev lab-pass receipt that staging delivery requires."
+  tags: [effect, ci, lab]

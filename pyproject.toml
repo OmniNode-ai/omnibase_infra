@@ -817,6 +817,7 @@ node_sync_revert_watchdog_effect = "omnibase_infra.nodes.node_sync_revert_watchd
 node_table_grant_derivation = "omnibase_infra.nodes.node_table_grant_derivation"
 node_tenant_visibility_compute = "omnibase_infra.nodes.node_tenant_visibility_compute"
 node_ticket_contract_compose_effect = "omnibase_infra.nodes.node_ticket_contract_compose_effect"
+node_k8s_dev_lab_pass_effect = "omnibase_infra.nodes.node_k8s_dev_lab_pass_effect"
 node_topic_migration_executor_effect = "omnibase_infra.nodes.node_topic_migration_executor_effect"
 node_topic_migration_projection = "omnibase_infra.nodes.node_topic_migration_projection"
 node_update_plan_reducer = "omnibase_infra.nodes.node_update_plan_reducer"

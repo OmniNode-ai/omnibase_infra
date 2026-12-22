@@ -1481,21 +1481,16 @@ jobs:
             "${DRILL_ARGS[@]}" \
             | tee /tmp/lab-pass-gate-d11.txt
 
-      # OMN-19233, operator ruling 2026-09-23 (decision S of the unified
-      # verification plan): delivery requires the compose-dev PRIMARY receipt of
-      # the delivered sha's proof subject (PS-1: the sha itself when it is
-      # runtime-affecting, else its nearest runtime-affecting first-parent
-      # ancestor, where a merged PR's runtime_change label counts). Another
-      # lane's PASS never substitutes (PS-2). Measured before this: all ten
-      # successful deliveries 2026-09-22T19:27Z..2026-09-23T06:20Z passed on the
-      # kind-cluster onex-lab receipt alone.
+      # OMN-19233 (decision S) as moved by OMN-18145: delivery requires the
+      # k8s-dev receipt (the lab Kubernetes dev lane) of the delivered sha's
+      # proof subject (PS-1: the sha itself when it is runtime-affecting, else
+      # its nearest runtime-affecting first-parent ancestor). Another lane's
+      # PASS never substitutes (PS-2).
       #
       # The bounded wait is PS-5, not a wait in this 10-minute job: no receipt
-      # refuses PENDING (rebuild in flight) or ABSENT; the compose-dev emitter
-      # (runtime-rebuild-trigger.yml, job rerun-refused-deliveries) re-runs this
-      # job once it uploads a PASS for the subject; and a read more than
-      # 14,400 s after this run's first gate read refuses TIMED_OUT, never a
-      # pass. The verdict JSON is uploaded below for that re-run selector.
+      # refuses ABSENT; k8s-dev-lab-pass-receipt.yml re-runs this job once it
+      # uploads a PASS for the subject; and a read more than 14,400 s after this
+      # run's first gate read refuses TIMED_OUT, never a pass.
       #
       # OMN-23508 (operator ruling 2026-11-10): the k3s lab overlay job is
       # retired and its receipt is no longer waited on, so the exact-sha premise
@@ -1512,11 +1507,10 @@ jobs:
             python3 scripts/ci/lab_pass_receipt.py gate \
             --sha "${GITHUB_SHA}" \
             --repo "${GITHUB_REPOSITORY}" \
-            --require-lane compose-dev \
+            --require-lane k8s-dev \
             --resolve-runtime-ancestor \
             --clone . \
             --runtime-path-validator .deploy-gate-source/.github/actions/deploy-gate/validate_pr_deploy_required.py \
-            --detect-pending \
             --overall-bound-seconds 14400 \
             --run-id "${GITHUB_RUN_ID}" \
             --run-attempt "${GITHUB_RUN_ATTEMPT}" \

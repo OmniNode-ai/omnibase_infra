@@ -298,7 +298,7 @@ def lab_evidence_lanes(evidence: EnumLabEvidence, repo: str) -> tuple[Any, ...]:
         row["read_instance_lanes"] and instance_receipt_lanes.receipt_lanes_for(repo)
     ) or ()
     try:
-        return (*(lanes.COMPOSE_DEV,) * row["read_compose_dev"], *map(lanes, declared))
+        return (*(lanes.K8S_DEV,) * row["read_compose_dev"], *map(lanes, declared))
     except ValueError as exc:
         msg = f"config/deploy_lane_routing.yaml names a receipt lane the receipt enum does not declare: {exc}"
         raise ReleaseTrainConfigError(msg) from exc
@@ -1423,13 +1423,13 @@ def classify_lab_receipt(
 
     WHICH LANES (OMN-19508)
     -----------------------
-    ``lanes`` defaults to ``compose-dev`` alone. A repo whose policy names
+    ``lanes`` defaults to ``k8s-dev`` alone (OMN-18145). A repo whose policy names
     ``compose-dev-or-instance-lanes`` is read on ``compose-dev`` first, then on
     each instance lane that proves it (``compose-dev-202``, ``compose-dev-200``,
     in routing-table order), and a PASS on any satisfies the premise. When none
     passes, the refusal is the FIRST lane's, with the others' outcomes appended.
     """
-    read = tuple(lanes) if lanes else (lab_pass_receipt.EnumLabLane.COMPOSE_DEV,)
+    read = tuple(lanes) if lanes else (lab_pass_receipt.EnumLabLane.K8S_DEV,)
     outcomes: list[tuple[EnumTrainReason | None, str]] = []
     for lane in read:
         reason, detail = _classify_lab_receipt_on_lane(
@@ -1462,8 +1462,8 @@ def _classify_lab_receipt_on_lane(
     """One lane's receipt for ``sha``, resolved into a reason, or None on PASS."""
     full_repo = f"OmniNode-ai/{repo}"
     label = (
-        "compose dev lane"
-        if lane is lab_pass_receipt.EnumLabLane.COMPOSE_DEV
+        "k8s dev lane"
+        if lane is lab_pass_receipt.EnumLabLane.K8S_DEV
         else f"{lane.value} lane"
     )
     name = lab_pass_receipt.artifact_name(lane, sha)
