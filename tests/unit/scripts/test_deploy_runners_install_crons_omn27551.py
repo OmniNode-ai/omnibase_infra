@@ -36,7 +36,7 @@ def run_mode(
 ) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    for name in ("crontab", "ssh", "rsync", "docker", "gh", "sudo"):
+    for name in ("crontab", "ssh", "rsync", "docker", "gh", "sudo", "uv"):
         tool = bindir / name
         tool.write_text(FAKE_TOOL)
         tool.chmod(0o755)
@@ -84,3 +84,21 @@ def test_install_crons_dry_run_writes_no_crontab(tmp_path) -> None:
     result, crontab, _ = run_mode(tmp_path, "--install-crons", "--dry-run")
     assert result.returncode == 0, result.stdout + result.stderr
     assert crontab.read_text() == "0 0 * * * keep-me\n"
+
+
+def test_install_crons_name_uv_by_its_full_path(tmp_path) -> None:
+    """OMN-28172: cron runs with PATH=/usr/bin:/bin, where a user's uv is not found, so every line that said ``uv run``
+    failed at once and the runner pools kept their old settings. Each line names the uv the installer found."""
+    result, crontab, _ = run_mode(tmp_path, "--install-crons")
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = [
+        line
+        for line in crontab.read_text().splitlines()
+        if "# runner-host-" in line and " run python " in line
+    ]
+    assert len(lines) == 4, lines
+    uv = tmp_path / "bin" / "uv"
+    for line in lines:
+        assert f"{uv} run python " in line, line
+        assert " uv run " not in line, line
+        assert "(uv run " not in line, line

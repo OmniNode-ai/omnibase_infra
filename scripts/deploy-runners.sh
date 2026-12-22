@@ -1380,27 +1380,27 @@ install_host_artifact_freshness_cron() {
     local log_dir="${repo_root}/.onex_state/runner-fleet-logs"
     mkdir -p "${log_dir}"
 
-    local cron_line="*/30 * * * * cd ${repo_root} && uv run python scripts/ci/check_runner_host_artifact_freshness.py --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/freshness.log 2>&1 # runner-host-artifact-freshness-check"
+    local cron_line="*/30 * * * * cd ${repo_root} && $(command -v uv) run python scripts/ci/check_runner_host_artifact_freshness.py --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/freshness.log 2>&1 # runner-host-artifact-freshness-check"
 
     # The converge half. Reporting drift and not fixing it is what left a
     # merged hook sitting un-deployed until somebody copied it by hand.
     # Resolved from origin/dev, so an in-flight local edit is never pushed to
     # the fleet; the fetch is part of the entry so the ref is not itself stale.
-    local converge_line="*/30 * * * * cd ${repo_root} && git fetch --quiet origin dev && uv run python scripts/ci/check_runner_host_artifact_freshness.py --mode converge --ref origin/dev --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/converge.log 2>&1 # runner-host-hook-converge"
+    local converge_line="*/30 * * * * cd ${repo_root} && git fetch --quiet origin dev && $(command -v uv) run python scripts/ci/check_runner_host_artifact_freshness.py --mode converge --ref origin/dev --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/converge.log 2>&1 # runner-host-hook-converge"
 
     # OMN-22478: the hook mount drift check, tracked here. It reads the hook
     # path each runner container EXECUTES (not the unused copy baked into the
     # image) and alerts on a change in the finding count, as the host-only
     # script it replaces did. That script's crontab entry (tag hook-mount-drift)
     # is dropped below in the same write, so the alert has one source.
-    local drift_line="*/15 * * * * cd ${repo_root} && (uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_hook_mount_drift --hook-dir ${RUNNER_HOST_DIR}/docker/runners --container-match '^omninode-(runner-|deploy-runner$|verify-runner-|customer-plane-runner-)' --state-file ${log_dir}/hook-mount-drift.state --alert-env-file ${RUNNER_HOST_DIR}/.monitor-env --docker-timeout 60 --notify-timeout 20) >> ${log_dir}/hook-mount-drift.log 2>&1 # runner-host-hook-mount-drift"
+    local drift_line="*/15 * * * * cd ${repo_root} && ($(command -v uv) run python -m omnibase_infra.nodes.node_deploy_runners.runtime_hook_mount_drift --hook-dir ${RUNNER_HOST_DIR}/docker/runners --container-match '^omninode-(runner-|deploy-runner$|verify-runner-|customer-plane-runner-)' --state-file ${log_dir}/hook-mount-drift.state --alert-env-file ${RUNNER_HOST_DIR}/.monitor-env --docker-timeout 60 --notify-timeout 20) >> ${log_dir}/hook-mount-drift.log 2>&1 # runner-host-hook-mount-drift"
 
     # OMN-26105: the config drift pass. Host drift counts running containers per pool, so a runner created before a
     # pool Compose change (the OMN-19311 store mounts) reads healthy for weeks. Each pass reads every secondary CI
     # pool's mounts and declared env against the synced Compose (ModelRunnerConfigDriftPolicy), rolls ONE idle runner of
     # a pool that differs with no registration token (a runner holding cached credentials needs none; any other is
     # refused naming --token-file), and appends one ledger STATUS carrying installed= and the observed= readback.
-    local config_drift_line="*/15 * * * * set -a && . ~/.omnibase/.env && set +a && cd ${repo_root} && uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_config_drift --repo-root ${repo_root} --fleet-config ${RUNNER_FLEET_CONFIG} --ledger-append-cmd \"\${ONEX_RUNNER_DRIFT_LEDGER_CMD:-}\" >> ${log_dir}/config-drift.log 2>&1 # runner-host-config-drift"
+    local config_drift_line="*/15 * * * * set -a && . ~/.omnibase/.env && set +a && cd ${repo_root} && $(command -v uv) run python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_config_drift --repo-root ${repo_root} --fleet-config ${RUNNER_FLEET_CONFIG} --ledger-append-cmd \"\${ONEX_RUNNER_DRIFT_LEDGER_CMD:-}\" >> ${log_dir}/config-drift.log 2>&1 # runner-host-config-drift"
 
     local existing
     existing=$(crontab -l 2>/dev/null || true)
