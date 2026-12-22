@@ -19,7 +19,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_event_type import (
+from omnibase_infra.enums.enum_gateway_session_event_type import (
     EnumGatewaySessionEventType,
 )
 
