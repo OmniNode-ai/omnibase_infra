@@ -948,8 +948,6 @@ hosted_runner_allowlist:
     reason: "OMN-22867: a static gate that touches no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so every job is pinned to a literal GitHub-hosted label."
   - path: .github/workflows/s6-runtime-seam-gate.yml
     reason: "OMN-22867: a static gate that touches no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so every job is pinned to a literal GitHub-hosted label."
-  - path: .github/workflows/k8s-dev-lab-pass-receipt.yml
-    reason: "OMN-18145: writes the k8s-dev lab-pass receipt from a dispatched record and reaches no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z); omnibase_core's check-public-runner-placement refuses a computed runs-on, so the job is pinned to a literal GitHub-hosted label."
   - path: .github/workflows/shellcheck-gate.yml
     reason: "OMN-22867: a static gate that touches no lab service. This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so every job is pinned to a literal GitHub-hosted label."
   - path: .github/workflows/shared-env-runner-parity.yml

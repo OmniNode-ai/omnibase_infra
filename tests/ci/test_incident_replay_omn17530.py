@@ -174,11 +174,12 @@ def test_the_same_guard_accepts_a_sha_that_does_carry_a_pass_receipt(
             ModelLabPassCheck(
                 name="deployed_revision",
                 ok=True,
-                evidence=(
-                    "check_dev_lane_staleness.py --expect-revision "
-                    f"{ANNOUNCED_SHA} against the lab Kubernetes dev lane"
-                ),
-            )
+                evidence=f"the running pod names revision {ANNOUNCED_SHA}",
+            ),
+            ModelLabPassCheck(name="sign_in", ok=True, evidence="submitted, 202"),
+            ModelLabPassCheck(
+                name="delegation_answer", ok=True, evidence="answer row recorded"
+            ),
         ],
         agent_command_id=None,
     )

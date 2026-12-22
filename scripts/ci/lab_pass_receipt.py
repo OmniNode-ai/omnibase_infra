@@ -106,9 +106,10 @@ Subcommands
     ``--lane`` is ANY-OF: one PASS among them satisfies it. ``--require-lane``
     (OMN-19312) is ALL-OF: every named lane must carry its own PASS, and no
     other lane's PASS substitutes. The distinction is load-bearing: the push
-    delivery call selects only onex-lab-k3s for the exact sha; the compose-dev
-    primary receipt remains required for its resolved runtime subject. Candidate
-    boot smoke receipts cannot satisfy the lab premise (OMN-18276).
+    delivery call requires the lab Kubernetes dev lane's receipt (k8s-dev,
+    OMN-18145) for its resolved runtime subject, read in the repository
+    ``--receipt-repo`` names. A receipt of the retired compose dev lane satisfies
+    neither set. Candidate boot smoke receipts cannot satisfy the lab premise (OMN-18276).
     ``--wait-seconds`` polls, bounded, for a required receipt that has not
     landed yet, and expiry refuses. ``--resolve-runtime-ancestor`` asks required
     lanes about the nearest runtime-affecting ancestor, by the release train's
@@ -385,6 +386,12 @@ class EnumLabLane(StrEnum):
     Which repositories an instance lane may prove is read from ``config/deploy_lane_routing.yaml``
     (``scripts/ci/instance_receipt_lanes.py``), not from this enum.
 
+    ``K8S_DEV`` (OMN-18145) is the lab Kubernetes dev lane, the dev-lane proof
+    since the compose dev lane was retired. Its one emitter runs in the private
+    CI overlay repository, on a runner that reaches the lab, and its artifacts
+    are held there: this public repository runs hosted and only reads them
+    (``gate --receipt-repo``).
+
     ``PR_HEAD`` (OMN-19566) is the pre-merge proof lane. Its one emitter is the
     PR-head verifier, which mints a proof for one exact pull-request head and
     profile. It is NOT in ``ANY_OF_DEFAULT_LANES``: a PR-head proof is not a
@@ -408,15 +415,32 @@ class EnumLabLane(StrEnum):
     PR_HEAD = "pr-head"
 
 
+#: The dev-lane receipt delivery requires: the lab Kubernetes dev lane (OMN-18145).
+REQUIRED_DEV_LANE: Final[EnumLabLane] = EnumLabLane.K8S_DEV
+
+
+#: What a PASS on that lane must have established, by check name (OMN-18145): the
+#: running pod named the receipt's sha as its revision before and after the check,
+#: and the sign-in and the delegation answer both passed against it. A PASS that
+#: lacks one of them is a statement about something else and is not read as one.
+REQUIRED_DEV_LANE_CHECKS: Final[tuple[str, ...]] = (
+    "deployed_revision",
+    "sign_in",
+    "delegation_answer",
+)
+
+
+#: The one branch of the writer's repository whose runs may write a receipt that is
+#: read. A pull request there runs the same workflow, and its artifact is not a pass.
+RECEIPT_BRANCH: Final[str] = "main"
+
+
 #: The lanes an unqualified ``gate`` reads with ANY-OF semantics: the persistent lab
 #: surfaces rule 24(b) means by "a passing lab receipt". The OMN-19312 verdict
 #: lanes are deliberately absent -- a chain canary PASS is not evidence that the
 #: candidate booted, and must never be able to stand in for that premise.
 #: ``COMPOSE_DEV_202`` is absent too (OMN-19507): it proves omnimarket changes
 #: only, so no unqualified read may take it for the any-of premise.
-#: The dev-lane receipt delivery requires: the lab Kubernetes dev lane (OMN-18145).
-REQUIRED_DEV_LANE: Final[EnumLabLane] = EnumLabLane.K8S_DEV
-
 ANY_OF_DEFAULT_LANES: Final[tuple[EnumLabLane, ...]] = (
     REQUIRED_DEV_LANE,
     EnumLabLane.ONEX_LAB_K3S,
@@ -4930,7 +4954,7 @@ class EnumGateToken(StrEnum):
     """Why the gate refused, one token per outcome a reader acts on (OMN-19233).
 
     Plan PS-5 (decision S, 2026-09-23) separates the refusals that a later
-    compose-dev PASS can change from the ones it cannot:
+    dev-lane PASS can change from the ones it cannot:
 
     * ``PENDING``: no receipt for the subject, and its rebuild is in flight;
     * ``ABSENT``: no receipt for the subject, and nothing is in flight (the
@@ -4967,7 +4991,7 @@ _TOKEN_SEVERITY: Final[tuple[EnumGateToken, ...]] = (
     EnumGateToken.PENDING,
 )
 
-#: The refusals a later compose-dev PASS for the same subject can turn into a
+#: The refusals a later dev-lane PASS for the same subject can turn into a
 #: pass, and so the only ones the emitter re-runs a delivery for (PS-5 item 2).
 RERUN_ELIGIBLE_TOKENS: Final[frozenset[EnumGateToken]] = frozenset(
     {EnumGateToken.PENDING, EnumGateToken.ABSENT, EnumGateToken.INDETERMINATE}
@@ -5037,8 +5061,13 @@ class ModelLaneRead:
         return self.kind in {"absent", "unreadable"}
 
 
-def read_lane(repo: str, lane: EnumLabLane, sha: str) -> ModelLaneRead:
-    """Read the newest receipt for one lane and one EXACT sha. Never raises."""
+def read_lane(
+    repo: str, lane: EnumLabLane, sha: str, *, branch: str = ""
+) -> ModelLaneRead:
+    """Read the newest receipt for one lane and one EXACT sha. Never raises.
+
+    With ``branch``, an artifact written by a run of any other branch is not read.
+    """
     name = artifact_name(lane, sha)
     try:
         artifacts = list_artifacts(repo, name)
@@ -5049,6 +5078,12 @@ def read_lane(repo: str, lane: EnumLabLane, sha: str) -> ModelLaneRead:
         # reported as "unreadable" against the named lane and fails the gate,
         # which is the same verdict as a missing receipt.
         return ModelLaneRead(lane, sha, "unreadable", problem=f"{lane.value}: {exc}")
+    if branch:
+        artifacts = [
+            a
+            for a in artifacts
+            if (a.get("workflow_run") or {}).get("head_branch") == branch
+        ]
     if not artifacts:
         return ModelLaneRead(
             lane,
@@ -5083,7 +5118,31 @@ def read_lane(repo: str, lane: EnumLabLane, sha: str) -> ModelLaneRead:
                 "the name and the payload disagree"
             ),
         )
+    if lane is REQUIRED_DEV_LANE and receipt.result is EnumLabPassResult.PASS:
+        held = {check.name for check in receipt.checks}
+        lacking = [name for name in REQUIRED_DEV_LANE_CHECKS if name not in held]
+        if lacking:
+            return ModelLaneRead(
+                lane,
+                sha,
+                "mismatch",
+                problem=(
+                    f"{lane.value}: artifact {name} says PASS without the check(s) "
+                    f"{', '.join(lacking)}; it does not show the sha ran and passed"
+                ),
+            )
     return ModelLaneRead(lane, sha, "receipt", receipt=receipt)
+
+
+def read_dev_lane(repo: str, sha: str, *, receipt_repo: str) -> ModelLaneRead:
+    """The lab Kubernetes dev lane's receipt, in the repository that writes it.
+
+    Its emitter is the only one that runs outside the delivered repository. With
+    no ``receipt_repo`` the read stays in ``repo``.
+    """
+    if not receipt_repo:
+        return read_lane(repo, REQUIRED_DEV_LANE, sha)
+    return read_lane(receipt_repo, REQUIRED_DEV_LANE, sha, branch=RECEIPT_BRANCH)
 
 
 def _read_all(
@@ -5092,14 +5151,20 @@ def _read_all(
     lanes: Sequence[EnumLabLane],
     required: Sequence[EnumLabLane],
     required_sha: str,
+    receipt_repo: str = "",
 ) -> tuple[list[ModelLaneRead], list[ModelLaneRead]]:
-    any_of = [read_lane(repo, lane, sha) for lane in lanes]
+    def read(lane: EnumLabLane, subject: str) -> ModelLaneRead:
+        if lane is REQUIRED_DEV_LANE:
+            return read_dev_lane(repo, subject, receipt_repo=receipt_repo)
+        return read_lane(repo, lane, subject)
+
+    any_of = [read(lane, sha) for lane in lanes]
     cache = {(r.lane, r.subject_sha): r for r in any_of}
     all_of: list[ModelLaneRead] = []
     for lane in required:
         key = (lane, required_sha)
         if key not in cache:
-            cache[key] = read_lane(repo, lane, required_sha)
+            cache[key] = read(lane, required_sha)
         all_of.append(cache[key])
     return any_of, all_of
 
@@ -5126,6 +5191,7 @@ def evaluate_gate(
     verdict_out: Path | None = None,
     run_id: int | None = None,
     run_attempt: int | None = None,
+    receipt_repo: str = "",
 ) -> int:
     """Fail closed unless the lab-pass premise holds for the EXACT sha.
 
@@ -5141,6 +5207,9 @@ def evaluate_gate(
       substitution is the defect this requirement exists to remove: before it,
       the onex-lab boot receipt alone satisfied every push delivery.
 
+    ``receipt_repo`` (OMN-18145) names the repository that holds the lab
+    Kubernetes dev lane's receipts; every other lane is read in ``repo``.
+
     ``wait_seconds`` bounds a poll for REQUIRED lanes whose receipt is absent or
     unreadable; the gate re-reads until the verdict passes, until no required
     lane can still change by waiting, or until the bound expires. Expiry is a
@@ -5150,8 +5219,8 @@ def evaluate_gate(
     (:class:`EnumGateToken`). With ``overall_bound_seconds``, a read more
     than that many seconds after ``first_read_at`` (the delivery run's first
     gate read; this read when ``None``) refuses TIMED_OUT whatever the receipts
-    say. ``verdict_out`` receives the verdict as JSON, which the compose-dev
-    emitter's re-run selector reads.
+    say. ``verdict_out`` receives the verdict as JSON, which the receipt
+    writer's re-run selector reads.
 
     Every terminal branch prints the sha. "The gate failed" with no commit named
     is unactionable at 3am, and the whole point of a sha-keyed receipt is that
@@ -5231,7 +5300,7 @@ def evaluate_gate(
     polls = 0
     while True:
         polls += 1
-        any_of, all_of = _read_all(repo, sha, lanes, required, subject)
+        any_of, all_of = _read_all(repo, sha, lanes, required, subject, receipt_repo)
         if _verdict(any_of, all_of):
             break
         waiting_on = [r for r in all_of if r.may_still_arrive]
@@ -5268,6 +5337,11 @@ def evaluate_gate(
 
     print(f"lab-pass gate (rule 24(b), OMN-17530) for sha {sha}", file=out)
     print(f"  repository : {repo}", file=out)
+    if receipt_repo:
+        print(
+            f"  receipts   : {REQUIRED_DEV_LANE.value} is read in {receipt_repo}",
+            file=out,
+        )
     if overall_bound_seconds is not None:
         print(
             f"  bound      : first gate read {_utc_stamp(first)}, this read "
@@ -5764,47 +5838,6 @@ def read_delivery_runs(
     return runs
 
 
-def endpoint_reemit_eligibility(
-    subject: str,
-    *,
-    repo: str,
-    workflow: str,
-    branch: str,
-    bound_seconds: float,
-    now: datetime,
-    read_runs: Callable[[str, str, str], list[ModelDeliveryRun]] = read_delivery_runs,
-) -> str:
-    """Decide whether an absent lower-endpoint receipt may be recovered.
-
-    OMN-19563. A queued verify run emits no receipt. When its command deploys
-    after that run ends, the next convergence observes the queued sha as its
-    exact initial revision -- the bounded lower endpoint -- rather than inside
-    the open re-emission window. The caller has already re-established live
-    containment for that endpoint; this second predicate proves the newest
-    staging delivery is waiting for the same exact subject inside its bound.
-
-    Any unreadable delivery surface stays closed. This function only admits an
-    absent receipt; unreadable or health-failing receipts are rejected by the
-    existing eligibility path before this function is called.
-    """
-    if not _SHA_RE.match(subject):
-        return "skip:endpoint-subject-invalid"
-    try:
-        runs = read_runs(repo, workflow, branch)
-    except Exception as exc:  # noqa: BLE001 - refusal is the fail-closed result
-        detail = " ".join(str(exc).split()) or type(exc).__name__
-        return f"skip:endpoint-delivery-unreadable {detail}"
-    selected, _reasons = select_refused_deliveries(
-        subject,
-        runs,
-        now=now,
-        bound_seconds=bound_seconds,
-    )
-    if selected:
-        return "reemit:absent-endpoint-delivery-waiting"
-    return "skip:endpoint-has-no-waiting-delivery"
-
-
 def rerun_refused_deliveries(
     repo: str,
     subjects: Sequence[str],
@@ -5814,6 +5847,7 @@ def rerun_refused_deliveries(
     bound_seconds: float,
     out: Any,
     now: Callable[[], datetime],
+    receipt_repo: str = "",
 ) -> int:
     """The dev-lane emitter's half of PS-5: re-run what a PASS unblocks.
 
@@ -5835,7 +5869,7 @@ def rerun_refused_deliveries(
             )
             failures += 1
             continue
-        read = read_lane(repo, REQUIRED_DEV_LANE, subject)
+        read = read_dev_lane(repo, subject, receipt_repo=receipt_repo)
         if not read.passed:
             state = read.receipt.result.value if read.receipt is not None else read.kind
             line = (
@@ -6662,42 +6696,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reemit.add_argument("--out", required=True, type=Path)
 
-    elig = sub.add_parser(
-        "reemit-eligible",
-        help="decide whether a candidate sha may be answered for",
-    )
-    elig.add_argument(
-        "--existing",
-        type=Path,
-        default=None,
-        help="the candidate's existing receipt, or omitted when it has none",
-    )
-    elig.add_argument(
-        "--endpoint",
-        action="store_true",
-        help=(
-            "this candidate is the window's LOWER endpoint, the revision the "
-            "lane was already on. An endpoint with no receipt is eligible only "
-            "when the newest staging delivery is waiting for its exact sha."
-        ),
-    )
-    elig.add_argument(
-        "--endpoint-subject",
-        default="",
-        help=(
-            "OMN-19563: exact lower-endpoint sha. When its receipt is absent, "
-            "re-emission is allowed only while the newest staging delivery is "
-            "waiting for this subject."
-        ),
-    )
-    elig.add_argument("--repo", default=DEFAULT_REPO)
-    elig.add_argument(
-        "--delivery-workflow",
-        default="deliver-dev-candidate-to-staging.yml",
-    )
-    elig.add_argument("--delivery-branch", default="dev")
-    elig.add_argument("--overall-bound-seconds", type=float, default=14_400)
-
     gate = sub.add_parser("gate", help="fail closed unless a PASS receipt exists")
     gate.add_argument("--sha", required=True)
     gate.add_argument("--repo", default=DEFAULT_REPO)
@@ -6756,6 +6754,15 @@ def build_parser() -> argparse.ArgumentParser:
             "--clone and --runtime-path-validator"
         ),
     )
+    gate.add_argument(
+        "--receipt-repo",
+        default="",
+        metavar="OWNER/REPO",
+        help=(
+            "OMN-18145: the repository holding the k8s-dev lane's receipts; every "
+            "other lane is read in --repo. Empty reads all of them in --repo"
+        ),
+    )
     gate.add_argument("--clone", type=Path, default=None)
     gate.add_argument("--runtime-path-validator", type=Path, default=None)
     gate.add_argument(
@@ -6789,10 +6796,23 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     rerun.add_argument("--repo", default=DEFAULT_REPO)
+    rerun.add_argument("--receipt-repo", default="", metavar="OWNER/REPO")
     rerun.add_argument("--subject", action="append", required=True)
     rerun.add_argument("--workflow", required=True)
     rerun.add_argument("--branch", default="dev")
     rerun.add_argument("--overall-bound-seconds", type=float, required=True)
+
+    subject = sub.add_parser(
+        "proof-subject",
+        help=(
+            "OMN-18145: print the commit a required lane's receipt is asked for "
+            "when --sha is delivered, by the rule the gate itself uses"
+        ),
+    )
+    subject.add_argument("--sha", required=True)
+    subject.add_argument("--repo", default=DEFAULT_REPO)
+    subject.add_argument("--clone", type=Path, required=True)
+    subject.add_argument("--runtime-path-validator", type=Path, required=True)
 
     verdict = sub.add_parser(
         "workflow-verdict",
@@ -7443,47 +7463,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         return 0
 
-    if args.command == "reemit-eligible":
-        # Prints one word, because the workflow branches on it and a decision
-        # a shell has to parse out of prose is a decision nothing tests.
-        existing = args.existing
-        if existing is None or not existing.is_file():
-            if args.endpoint:
-                if not args.endpoint_subject:
-                    print("skip:endpoint-has-no-receipt")
-                    return 0
-                print(
-                    endpoint_reemit_eligibility(
-                        args.endpoint_subject,
-                        repo=args.repo,
-                        workflow=args.delivery_workflow,
-                        branch=args.delivery_branch,
-                        bound_seconds=args.overall_bound_seconds,
-                        now=datetime.now(UTC),
-                    )
-                )
-                return 0
-            print("reemit:absent")
-            return 0
-        try:
-            receipt = ModelLabPassReceipt.from_json(
-                existing.read_text(encoding="utf-8")
-            )
-        except (ValueError, TypeError, KeyError, OSError) as exc:
-            # Unreadable is NOT eligible. A receipt nobody can parse might be a
-            # real FAIL, and guessing in the permissive direction is the one
-            # mistake this feature must not make.
-            print(f"skip:unreadable-existing-receipt: {exc}")
-            return 0
-        if receipt.result is EnumLabPassResult.PASS:
-            print("skip:already-passing")
-            return 0
-        if is_binding_only_failure(receipt):
-            print("reemit:binding-failure")
-            return 0
-        failed = sorted(c.name for c in receipt.checks if not c.ok)
-        print(f"skip:health-failure {failed}")
-        return 0
     if args.command == "reemit":
         try:
             source = ModelLabPassReceipt.from_json(
@@ -7595,7 +7574,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             verdict_out=args.verdict_out,
             run_id=args.run_id,
             run_attempt=args.run_attempt,
+            receipt_repo=args.receipt_repo,
         )
+    if args.command == "proof-subject":
+        resolved, note = resolve_required_subject_from_clone(
+            args.sha, args.clone, args.runtime_path_validator, args.repo
+        )
+        print(note, file=sys.stderr)
+        print(resolved)
+        return 0
     if args.command == "rerun-refused-deliveries":
         return rerun_refused_deliveries(
             args.repo,
@@ -7605,6 +7592,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             bound_seconds=args.overall_bound_seconds,
             out=sys.stdout,
             now=lambda: datetime.now(UTC),
+            receipt_repo=args.receipt_repo,
         )
     if args.command == "workflow-verdict":
         return evaluate_workflow_verdict(

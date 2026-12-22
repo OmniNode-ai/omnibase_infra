@@ -31,7 +31,6 @@ class EnumPlatformTopic(str, Enum):
     CMD_CHAIN_CANARY_CHECK_V1 = contract_topic_value('nodes/node_chain_canary_check_effect/contract.yaml', 'platform', 'CMD_CHAIN_CANARY_CHECK_V1')  # onex.cmd.platform.chain-canary-check.v1
     CMD_CI_LIVE_CONTACT_CHECK_V1 = contract_topic_value('nodes/node_ci_live_contact_effect/contract.yaml', 'platform', 'CMD_CI_LIVE_CONTACT_CHECK_V1')  # onex.cmd.platform.ci-live-contact-check.v1
     CMD_HOTPATCH_LEDGER_RECONCILE_V1 = contract_topic_value('nodes/node_hotpatch_ledger_reconcile_effect/contract.yaml', 'platform', 'CMD_HOTPATCH_LEDGER_RECONCILE_V1')  # onex.cmd.platform.hotpatch-ledger-reconcile.v1
-    CMD_K8S_DEV_LAB_PASS_V1 = contract_topic_value('nodes/node_k8s_dev_lab_pass_effect/contract.yaml', 'platform', 'CMD_K8S_DEV_LAB_PASS_V1')  # onex.cmd.platform.k8s-dev-lab-pass.v1
     CMD_LEDGER_APPEND_V1 = contract_topic_value('nodes/node_ledger_write_effect/contract.yaml', 'platform', 'CMD_LEDGER_APPEND_V1')  # onex.cmd.platform.ledger-append.v1
     CMD_NODE_REGISTRATION_ACKED_V1 = contract_topic_value('nodes/node_registration_orchestrator/contract.yaml', 'platform', 'CMD_NODE_REGISTRATION_ACKED_V1')  # onex.cmd.platform.node-registration-acked.v1
     CMD_NODE_START_REQUESTED_V1 = contract_topic_value('nodes/node_lazy_start_ingress/contract.yaml', 'platform', 'CMD_NODE_START_REQUESTED_V1')  # onex.cmd.platform.node-start-requested.v1
@@ -56,7 +55,6 @@ class EnumPlatformTopic(str, Enum):
     EVT_FEATURE_FLAG_CHANGED_V1 = contract_topic_value('services/topics.yaml', 'platform', 'EVT_FEATURE_FLAG_CHANGED_V1')  # onex.evt.platform.feature-flag-changed.v1
     EVT_FSM_STATE_TRANSITIONS_V1 = contract_topic_value('nodes/node_ledger_projection_compute/contract.yaml', 'platform', 'EVT_FSM_STATE_TRANSITIONS_V1')  # onex.evt.platform.fsm-state-transitions.v1
     EVT_HOTPATCH_LEDGER_RECONCILED_V1 = contract_topic_value('nodes/node_hotpatch_ledger_reconcile_effect/contract.yaml', 'platform', 'EVT_HOTPATCH_LEDGER_RECONCILED_V1')  # onex.evt.platform.hotpatch-ledger-reconciled.v1
-    EVT_K8S_DEV_LAB_PASS_PUBLISHED_V1 = contract_topic_value('nodes/node_k8s_dev_lab_pass_effect/contract.yaml', 'platform', 'EVT_K8S_DEV_LAB_PASS_PUBLISHED_V1')  # onex.evt.platform.k8s-dev-lab-pass-published.v1
     EVT_LEDGER_APPENDED_V1 = contract_topic_value('nodes/node_ledger_write_effect/contract.yaml', 'platform', 'EVT_LEDGER_APPENDED_V1')  # onex.evt.platform.ledger-appended.v1
     EVT_LEDGER_QUERY_RESULT_V1 = contract_topic_value('nodes/node_ledger_write_effect/contract.yaml', 'platform', 'EVT_LEDGER_QUERY_RESULT_V1')  # onex.evt.platform.ledger-query-result.v1
     EVT_MERGE_GATE_DECISION_V1 = contract_topic_value('nodes/node_merge_gate_effect/contract.yaml', 'platform', 'EVT_MERGE_GATE_DECISION_V1')  # onex.evt.platform.merge-gate-decision.v1

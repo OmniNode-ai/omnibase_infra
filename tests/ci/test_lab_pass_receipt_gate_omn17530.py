@@ -30,6 +30,7 @@ import pytest
 
 from scripts.ci.lab_pass_receipt import (
     RECEIPT_VERSION,
+    REQUIRED_DEV_LANE_CHECKS,
     EnumLabLane,
     EnumLabPassResult,
     ModelLabPassCheck,
@@ -77,7 +78,14 @@ def _receipt(
         lane=lane,
         started_at=STARTED,
         finished_at=FINISHED,
-        checks=_checks(ok=ok),
+        checks=[
+            *_checks(ok=ok),
+            *(
+                ModelLabPassCheck(name=name, ok=True, evidence=f"{name} read")
+                for name in REQUIRED_DEV_LANE_CHECKS
+                if lane is EnumLabLane.K8S_DEV
+            ),
+        ],
         agent_command_id="bdf92958-8ee6-4be4-9df0-04d3e15d9c59",
     )
 

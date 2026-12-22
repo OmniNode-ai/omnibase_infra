@@ -4,44 +4,42 @@ schema_version: 1.0.0
 ticket_id: OMN-18145
 title: Staging delivery requires the lab Kubernetes dev lane's lab-pass receipt
 summary: >-
-  Staging delivery required the Docker-lane receipt, which names the retired Docker dev lane. It now requires a k8s-dev receipt. A node in the lab reads the build the rollout proved and the omnibase_infra revision on its image, and dispatches a workflow that writes the receipt. AC4 is a live integrated criterion and is not delivered by this change.
+  Staging delivery required the receipt of the retired Docker dev lane, which nothing writes any more, and a chain canary whose copy in this repository is switched off. It now requires the k8s-dev receipt, read in the private repository whose scheduled job writes it on a runner that reaches the lab, and reads the canary where it runs. AC4 is read live after the first delivery and AC6 is the private repository's change; neither is delivered here.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers: []
+delivers: ["AC5"]
 requirements:
-  - id: req-omn18145-required-lane
-    statement: A missing, stale or failed k8s-dev receipt refuses, and a Docker-lane PASS does not satisfy the requirement.
+  - id: req-omn18145-ac5
+    statement: The staging delivery gate passes only on the lab Kubernetes dev lane's own proof of the delivered commit.
+    acceptance:
+      - id: AC5
+        statement: "AC5: the staging delivery gate requires the lab Kubernetes dev lane's receipt for the delivered sha's proof subject, read in the private repository that writes it, and refuses an absent receipt, one of another sha, one of the retired Docker lane, a FAIL and a PASS that lacks a proof check -- falsifier: uv run pytest tests/ci/test_k8s_dev_required_receipt_omn18145.py fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
-    description: The required-lane and lab producer tests.
-    command: uv run --frozen pytest tests/ci/test_k8s_dev_required_receipt_omn18145.py tests/ci/test_k8s_dev_lab_pass_producer_omn18145.py -q
+    description: The required-lane tests.
+    command: uv run --frozen pytest tests/ci/test_k8s_dev_required_receipt_omn18145.py -q
 emergency_bypass:
   enabled: false
   justification: ""
   follow_up_ticket_id: ""
 dod_evidence:
   - id: dod-omn18145-required-lane
-    description: Missing, stale and failed k8s-dev receipts refuse; the delivery workflow names k8s-dev.
+    description: >-
+      Absent, other-sha, retired-lane, FAIL and thin PASS receipts each refuse, a receipt held outside the writer's repository is not read, and the delivery workflow names the lane, the repository and a read-only token.
     source: manual
+    binds_ac: ["AC5"]
     execution_scope: hosted_and_local
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_k8s_dev_required_receipt_omn18145.py -q -p no:randomly
         cwd: .
-  - id: dod-omn18145-deploy-producer
-    description: The lab producer dispatches only for a proven build whose image names its revision.
+  - id: dod-omn18145-canary-read
+    description: The chain canary verdict is read in the repository where the canary runs, not in the switched-off copy.
     source: manual
+    binds_ac: ["AC5"]
     execution_scope: hosted_and_local
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_k8s_dev_lab_pass_producer_omn18145.py -q -p no:randomly
+        check_value: uv run --frozen pytest tests/ci/test_lab_pass_workflow_verdict_omn18866.py -q -p no:randomly
         cwd: .
-  - id: dod-omn18145-deploy-probe
-    description: >-
-      The producer handler is read from the PR branch of the live repository; the read fails when the file or the class is absent. It is not a rollout observation.
-    source: manual
-    execution_scope: hosted_and_local
-    checks:
-      - check_type: command
-        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_k8s_dev_lab_pass.py?ref=omn-18145-k8s-dev-lab-receipt --jq .content | base64 -d | grep -q 'class HandlerK8sDevLabPass'
