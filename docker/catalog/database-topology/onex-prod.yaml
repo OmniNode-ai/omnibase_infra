@@ -15,8 +15,8 @@ databases:
         principal: onex_api
       tenant_projection:
         database_ref: application
-        dsn_env: ONEX_TENANT_DB_URL
         principal: tenant_projection_writer
+        secret_ref: database.tenant_projection.dsn
     checksum_ledger: canonical
     checksum_ledgers:
       canonical:
@@ -599,5 +599,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: ec9994136bbe8059337604ea0d7ffc5f6ba9953e481872bafd0e96db3141b68f
+  sha256: 9973ddf07202f887685f57dedd570995a25056252eea1a224e1b18a8410378b1
 topology_instance: onex-prod
