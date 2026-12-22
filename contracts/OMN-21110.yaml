@@ -92,3 +92,12 @@ dod_evidence:
         check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/pyproject.toml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F '\"omnibase-spi==0.23.7\",'"
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: ["AC102"]
+  - id: "dod-omn21110-spi-floor-supersedes-exact-pin"
+    description: "Replaces the earlier slice's exact-pin probe, which asserts omnibase-spi==0.23.7 and cannot pass since dev moved the requirement to >=0.23.15. The replacement requires a floor of at least 0.23.15 below 0.24.0 and that the installed spi still exposes ProtocolContextSource."
+    source: "manual"
+    evidence_artifact: "supersedes_dod_evidence:dod-omn21110-deploy-probe-spi-pin"
+    checks:
+      - check_type: "command"
+        check_value: |-
+          uv run --frozen python -c 'import tomllib; from omnibase_spi.protocols.intelligence.protocol_context_source import ProtocolContextSource; deps = tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]; assert "omnibase-spi>=0.23.15,<0.24.0" in deps'
+        cwd: "${OMNI_HOME}/omnibase_infra"
