@@ -81,23 +81,10 @@ def test_onex_dev_tenant_projection_binding_is_store_carried() -> None:
     assert binding.principal == "tenant_projection_writer"
 
 
-def test_onex_prod_tenant_projection_binding_is_store_carried() -> None:
-    """Production reads the address as staging does, with no variable (OMN-28185).
-
-    With two carriers a runtime that started on staging could not start on
-    production: the main runtime opens this binding at start (OMN-20154).
-    """
-    topology = load_environment_topology("onex-prod", None)
-    binding = topology.databases[_APPLICATION].bindings[_BINDING]
-
-    assert binding.secret_ref == _EXPECTED_SECRET_REF
-    assert binding.dsn_env is None
-    assert binding.principal == "tenant_projection_writer"
-
-
-def test_the_local_instance_keeps_its_env_carrier() -> None:
-    """The cloud instances moved. ``local`` is asserted, not assumed."""
-    topology = load_environment_topology("local", None)
+@pytest.mark.parametrize("instance", ["local", "onex-prod"])
+def test_unmigrated_instances_keep_their_env_carrier(instance: str) -> None:
+    """Only staging's instance moved. The other two are asserted, not assumed."""
+    topology = load_environment_topology(instance, None)
     binding = topology.databases[_APPLICATION].bindings[_BINDING]
 
     assert binding.dsn_env == "ONEX_TENANT_DB_URL"
