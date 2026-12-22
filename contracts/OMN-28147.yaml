@@ -47,5 +47,5 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28147 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/integration/test_runner_ephemeral_completion_cli_omn28147.py -q --no-cov -n 0 -p no:randomly'
+        check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28147 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/integration/test_runner_ephemeral_completion_cli_omn28147.py -q --no-cov -n 0 -p no:randomly'
         cwd: .
