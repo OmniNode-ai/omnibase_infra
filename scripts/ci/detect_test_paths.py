@@ -778,13 +778,7 @@ def compute_selection(
     # the exemption and falls through to the normal smart-selection/fallback
     # path below, so ambiguous or mixed changes still escalate.
     if changed_files and all(_is_docs_only_path(p) for p in changed_files):
-        return ModelTestSelection(
-            selected_paths=[],
-            split_count=1,
-            is_full_suite=False,
-            full_suite_reason=None,
-            matrix=[1],
-        )
+        return _selection([], 1)
 
     # 6. Smart selection.
     #
@@ -798,32 +792,29 @@ def compute_selection(
     except ScriptReferenceEscalationError as exc:
         return _full_suite(exc.reason)
     if not selected:
-        # Conservative one-shard fallback over the full tests/unit/ tree. This
-        # is NOT a no-op — it runs ~3-5 min of unit tests. It fires for changes
-        # that have no test mapping at all (an unrecognised config file, a new
-        # top-level directory) and are NOT provably docs-only (step 5 above
-        # already exempted the pure-docs case). Per Selector Truth Boundary:
-        # safer to run something than nothing. `.github/workflows/**` is NOT in
-        # this population — it maps positively to CI_CONTRACT_TEST_ROOT.
+        # Fallback for changes with no test mapping (not provably docs-only,
+        # see step 5): run the tests/unit/ tree, sharded to its population.
+        # `.github/workflows/**` maps positively to CI_CONTRACT_TEST_ROOT.
         selected = ["tests/unit/"]
-    split_count = split_count_for_selection(selected)
-
-    return ModelTestSelection(
-        selected_paths=selected,
-        split_count=split_count,
-        is_full_suite=False,
-        full_suite_reason=None,
-        matrix=list(range(1, split_count + 1)),
-    )
+    split_count = split_count_for_selection(selected, ceiling=_FULL_SUITE_SPLIT_COUNT)
+    if split_count == _FULL_SUITE_SPLIT_COUNT:
+        return _full_suite(EnumFullSuiteReason.SELECTION_NEEDS_FULL_PARITY)
+    return _selection(selected, split_count)
 
 
 def _full_suite(reason: EnumFullSuiteReason) -> ModelTestSelection:
+    return _selection(["tests/"], _FULL_SUITE_SPLIT_COUNT, reason)
+
+
+def _selection(
+    paths: list[str], splits: int, reason: EnumFullSuiteReason | None = None
+) -> ModelTestSelection:
     return ModelTestSelection(
-        selected_paths=["tests/"],
-        split_count=_FULL_SUITE_SPLIT_COUNT,
-        is_full_suite=True,
+        selected_paths=paths,
+        split_count=splits,
+        is_full_suite=reason is not None,
         full_suite_reason=reason,
-        matrix=list(range(1, _FULL_SUITE_SPLIT_COUNT + 1)),
+        matrix=list(range(1, splits + 1)),
     )
 
 
@@ -873,7 +864,9 @@ def full_suite_test_file_count(repo_root: Path = REPO_ROOT) -> int:
 
 
 def split_count_for_selection(
-    selected_paths: list[str], repo_root: Path = REPO_ROOT
+    selected_paths: list[str],
+    repo_root: Path = REPO_ROOT,
+    ceiling: int = _MAX_NARROWED_SPLIT_COUNT,
 ) -> int:
     """Size the shard matrix to the test population, never to the path count.
 
@@ -896,9 +889,10 @@ def split_count_for_selection(
     counted from the working tree, so the ratio calibrates itself as the suite
     grows instead of ageing into the same defect.
 
-    The result is capped at `_MAX_NARROWED_SPLIT_COUNT`, one below the
-    full-suite count, so a narrowed run can never mint the full-suite shard
-    denominator. See that constant for why that gap has to stay.
+    The result is capped at `ceiling`, by default one below the full-suite
+    count, so a narrowed run can never mint the full-suite shard denominator.
+    `compute_selection` asks with the full-suite count and escalates a selection
+    that needs it to a real full-suite run.
 
     Fails CLOSED. If the full-suite population reads back as zero -- a wrong
     root, a checkout that has not materialised -- the selection cannot be sized,
@@ -908,13 +902,13 @@ def split_count_for_selection(
     """
     full_suite_files = full_suite_test_file_count(repo_root)
     if full_suite_files <= 0:
-        return _MAX_NARROWED_SPLIT_COUNT
+        return ceiling
     target_per_split = math.ceil(full_suite_files / _FULL_SUITE_SPLIT_COUNT)
 
     selected_files = collectable_test_file_count(selected_paths, repo_root)
     if selected_files <= 0:
         return 1
-    return min(_MAX_NARROWED_SPLIT_COUNT, math.ceil(selected_files / target_per_split))
+    return min(ceiling, math.ceil(selected_files / target_per_split))
 
 
 def main(argv: list[str] | None = None) -> int:
