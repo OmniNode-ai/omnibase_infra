@@ -29,3 +29,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/topology/test_omn17556_store_resolved_binding.py -q -n 0 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn28185-integration-proof
+    description: In the lab namespace named by LAB_NAMESPACE on the cluster host named by LAB_HOST, a main runtime built from this change is Ready on profile onex-prod with no ONEX_TENANT_DB_URL in its environment. It reads a cluster a hosted runner cannot reach, so only the local Done gate runs it and it binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: ssh "$LAB_HOST" "sudo -n k3s kubectl -n $LAB_NAMESPACE rollout status deploy/omninode-runtime --timeout=60s && sudo -n k3s kubectl -n $LAB_NAMESPACE exec deploy/omninode-runtime -- sh -c 'test \"\$ONEX_DATABASE_TOPOLOGY_PROFILE\" = onex-prod && test -z \"\$ONEX_TENANT_DB_URL\"'"
+        cwd: ${OMNI_HOME}/omnibase_infra
