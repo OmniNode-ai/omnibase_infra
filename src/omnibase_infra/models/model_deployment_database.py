@@ -68,10 +68,10 @@ class ModelDeploymentDatabase(BaseModel):
     ) -> ModelDeploymentDatabase:
         """Read the selection from ``environ`` (default: the process environment)."""
         env = os.environ if environ is None else environ
-        return cls(
-            declared=declared,
-            selected=env.get(DEPLOYMENT_PHYSICAL_DATABASE_ENV, "").strip(),
-        )
+        # Read by key, never ``.get``: a lookup that answers every name with one
+        # value (a stubbed environment getter handing out a DSN) is no selection.
+        key = DEPLOYMENT_PHYSICAL_DATABASE_ENV
+        return cls(declared=declared, selected=env[key].strip() if key in env else "")
 
     @classmethod
     def resolve(cls, declared: str) -> str:
