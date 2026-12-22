@@ -15,27 +15,9 @@ import sys
 from omnibase_infra.handlers.handler_runner_ephemeral_completion import (
     HandlerRunnerEphemeralCompletion,
 )
-from omnibase_infra.models.model_runner_container_observation import (
-    ModelRunnerContainerObservation,
-)
 from omnibase_infra.models.model_runner_ephemeral_completion_request import (
     ModelRunnerEphemeralCompletionRequest,
 )
-
-
-def _observations(text: str) -> tuple[ModelRunnerContainerObservation, ...]:
-    """A line of any other shape is a container that was not read."""
-    rows = (line.split() for line in text.splitlines())
-    return tuple(
-        ModelRunnerContainerObservation(
-            runner_name=row[0],
-            status=row[1],
-            exit_code=int(row[2]),
-            finished_line_count=int(row[3]),
-        )
-        for row in rows
-        if len(row) == 4 and row[2].isdigit() and row[3].isdigit()
-    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -49,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     result = handler.handle(
         ModelRunnerEphemeralCompletionRequest(
             runner_names=tuple(args.runner_names),
-            observations=_observations(sys.stdin.read()),
+            container_lines=tuple(sys.stdin.read().splitlines()),
         )
     )
     sys.stdout.write("".join(f"{name}\n" for name in result.pending))

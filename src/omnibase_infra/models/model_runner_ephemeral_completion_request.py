@@ -4,18 +4,15 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from omnibase_infra.models.model_runner_container_observation import (
-    ModelRunnerContainerObservation,
-)
-
 
 class ModelRunnerEphemeralCompletionRequest(BaseModel):
     """The awaited runners and what was read of their containers.
 
-    A runner with no observation was not read and stays pending.
+    Each line is ``<name> <status> <exit code> <finished-line count>``. A runner
+    with no line of that shape was not read and stays pending.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     runner_names: tuple[str, ...] = Field(min_length=1)
-    observations: tuple[ModelRunnerContainerObservation, ...] = ()
+    container_lines: tuple[str, ...] = ()

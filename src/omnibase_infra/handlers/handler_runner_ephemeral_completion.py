@@ -38,12 +38,14 @@ class HandlerRunnerEphemeralCompletion:
     def handle(
         self, request: ModelRunnerEphemeralCompletionRequest
     ) -> ModelRunnerEphemeralCompletionResult:
+        rows = (line.split() for line in request.container_lines)
         done = {
-            seen.runner_name
-            for seen in request.observations
-            if seen.status == "exited"
-            and seen.exit_code == 0
-            and seen.finished_line_count > 0
+            row[0]
+            for row in rows
+            if len(row) == 4
+            and row[1:3] == ["exited", "0"]
+            and row[3].isdigit()
+            and int(row[3]) > 0
         }
         return ModelRunnerEphemeralCompletionResult(
             finished=tuple(n for n in request.runner_names if n in done),
