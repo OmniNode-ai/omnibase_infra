@@ -1,0 +1,31 @@
+schema_version: "1.0.0"
+ticket_id: OMN-28172
+title: Every cache and work folder on a lab host has a size limit that is enforced
+summary: The job that rolls merged runner settings onto the pools could not run from cron on a host whose uv is in the user's own folder, because each line said "uv run" and cron's PATH does not hold it. The installer now writes the full path of the uv it found.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28172-cron-finds-uv
+    statement: Each runner upkeep cron line the installer writes can find its interpreter launcher under cron's own PATH.
+    acceptance:
+      - id: AC5
+        statement: "AC5: each cron line that deploy-runners.sh --install-crons writes names uv by its full path -- falsifier: uv run pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -k name_uv_by_its_full_path fails when a line says uv run"
+evidence_requirements:
+  - kind: tests
+    description: The shipped installer writes a crontab in a temporary folder; no host, token or credential is used.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q -n 0 --no-cov
+delivers: [AC5]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28172-cron-finds-uv
+    description: The new case fails at the merge base, where each line says "uv run", and passes at the head.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -k name_uv_by_its_full_path -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
