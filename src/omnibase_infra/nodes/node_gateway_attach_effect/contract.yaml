@@ -95,6 +95,10 @@
 #     served_models, the models the machine reads from its own endpoint. An
 #     attach with no list carries an empty one. Minor bump: wire-additive, and
 #     the HTTPS edge (onex-api) must accept the field before this node emits it.
+#   - OMN-28109: ModelGatewaySessionEvent and EnumGatewaySessionEventType live
+#     in omnibase_infra.models.gateway and omnibase_infra.enums, so clients read
+#     the attach answer without importing from this node. No model, wire or
+#     topic change.
 name: "node_gateway_attach_effect"
 contract_name: "node_gateway_attach_effect"
 node_name: "node_gateway_attach_effect"
