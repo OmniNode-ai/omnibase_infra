@@ -2174,7 +2174,7 @@ secondary_deploy() {
     local elapsed=0 pending
     while true; do
         pending=$(secondary_registry_states | awk '$2 != "online" {print $1}')
-        [[ -z "${EPHEMERAL_INFIX}" || -z "${pending}" ]] || pending=$(uv run --frozen --project "${REPO_ROOT}" python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_ephemeral_completion --host "${RUNNER_HOST}" ${pending})
+        [[ -z "${EPHEMERAL_INFIX}" || -z "${pending}" ]] || pending=$({ secondary_ssh "for n in $(echo ${pending}); do echo \$n \$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' \$n) \$(docker logs \$n 2>&1 | grep -cF '[entrypoint] Ephemeral runner finished (exit 0)'); done" || true; } | uv run --frozen --project "${REPO_ROOT}" python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_ephemeral_completion ${pending})
         if [[ -z "${pending}" ]]; then
             log "All targeted ${RUNNER_NAME_PREFIX} runners are online or finished (~${elapsed}s)."
             return 0

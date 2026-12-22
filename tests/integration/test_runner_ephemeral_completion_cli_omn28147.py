@@ -2,15 +2,14 @@
 # SPDX-License-Identifier: MIT
 """The ``runner.ephemeral.completion`` entry, run as the installer runs it (OMN-28147).
 
-``python -m`` in a child process against a stub ``ssh``: no host is touched.
+``python -m`` in a child process fed the container states on stdin: no host is
+touched.
 """
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -19,19 +18,21 @@ MODULE = "omnibase_infra.nodes.node_deploy_runners.runtime_runner_ephemeral_comp
 
 
 @pytest.mark.parametrize(
-    ("ssh_body", "pending"),
-    [("echo eph-1", ["eph-2"]), ("exit 255", ["eph-1", "eph-2"])],
-    ids=["one-finished", "host-unread"],
+    ("observed", "pending"),
+    [
+        ("eph-1 exited 0 1\neph-2 running 0 0\n", ["eph-2"]),
+        ("eph-1 exited 1 1\neph-2 exited 0 0\n", ["eph-1", "eph-2"]),
+        ("eph-1 0\n", ["eph-1", "eph-2"]),
+        ("", ["eph-1", "eph-2"]),
+    ],
+    ids=["one-finished", "failed-or-no-job", "inspect-failed", "host-unread"],
 )
 def test_prints_only_the_runners_still_awaited(
-    tmp_path: Path, ssh_body: str, pending: list[str]
+    observed: str, pending: list[str]
 ) -> None:
-    ssh = tmp_path / "ssh"
-    ssh.write_text(f"#!/bin/sh\n{ssh_body}\n")
-    ssh.chmod(0o755)
     result = subprocess.run(
-        [sys.executable, "-m", MODULE, "--host", "runner-host", "eph-1", "eph-2"],
-        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        [sys.executable, "-m", MODULE, "eph-1", "eph-2"],
+        input=observed,
         capture_output=True,
         text=True,
         timeout=120,

@@ -1,15 +1,21 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""Request to read which throwaway runners have finished their job (OMN-28147)."""
+"""Request to tell which throwaway runners have finished their job (OMN-28147)."""
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from omnibase_infra.models.model_runner_container_observation import (
+    ModelRunnerContainerObservation,
+)
+
 
 class ModelRunnerEphemeralCompletionRequest(BaseModel):
-    """The runner host and the containers, named as their runners are."""
+    """The awaited runners and what was read of their containers.
+
+    A runner with no observation was not read and stays pending.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    host: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.@-]*$")
     runner_names: tuple[str, ...] = Field(min_length=1)
-    ssh_timeout_seconds: int = Field(default=60, gt=0)
+    observations: tuple[ModelRunnerContainerObservation, ...] = ()

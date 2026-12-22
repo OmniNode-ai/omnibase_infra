@@ -29,7 +29,10 @@ SSH = r"""#!/bin/sh
 for last; do :; done
 case "$last" in
   'systemctl show'*) printf '%s\n' "$SLICE_LIVE" ;;
-  *'docker inspect'*) [ -z "$SSH_STATE_READ_FAILS" ] || exit 255; exec sh -c "$last" ;;
+  *'docker inspect'*)
+    [ -z "$SSH_STATE_READ_FAILS" ] || exit 255
+    # A function, not PATH: the script's own preamble prepends /usr/local/bin.
+    exec sh -c "docker() { \"$STUB_BIN/docker\" \"\$@\"; }; $last" ;;
   *'printf %s "$HOME"'*) printf /srv/runner ;;
   *) cat >/dev/null ;;
 esac
@@ -99,6 +102,8 @@ def _stand_up(
         env={
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "STUB_BIN": str(bin_dir),
             "PYTHONPATH": str(ROOT / "src"),
             "RUNNER_FLEET_CONFIG_PATH": str(ROOT / "config/runner_fleet.yaml"),
             "ONEX_STATE_DIR": str(tmp_path / "state"),
