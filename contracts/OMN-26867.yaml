@@ -1,0 +1,32 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26867
+title: "Integration pass batch lanes (continued from OMN-24562)"
+summary: >-
+  The deploy, roll, host check and rebuild changes of omnibase_infra that the hourly integration pass reads NOT RUNNING are sorted by what the repository declares: a caller the test names, or a dead candidate whose name no file outside its own change holds.
+delivers: [AC22]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26867-deploy-triggers
+    statement: "Each of the 8 deploy, roll, host check and rebuild changes has a declared caller or is held as a dead candidate by a test that fails when a caller appears."
+    acceptance:
+      - id: AC22
+        statement: "AC22: each of the 8 merged changes of the deploy, roll, host check and rebuild triggers (see this change) either has a producer, schedule, timer or caller declared in the repository that makes it run, with one run line of it read on the lab dev runtime after the build, or is listed in the pull request body as a dead candidate with the grep that found no caller -- falsifier: the integration ledger's L0 lines for omnibase_infra 6670, 6674, 6137, 6585, 6709, 6697, 6222, 6176 read NOT RUNNING with a missing trigger at the merge base (`grep -c -E '^- L0 omnibase_infra (6670|6674|6137|6585|6709|6697|6222|6176) .*NOT RUNNING'` over the ledger file of the session-start state prints 8) and, at the head, the next hourly pass reads each RUN SEEN or lists it as a dead candidate"
+evidence_requirements:
+  - kind: tests
+    description: "The deploy trigger sort test passes at the pushed head."
+    command: uv run --frozen pytest tests/ci/test_deploy_triggers_omn26867.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn26867-ac22-deploy-trigger-sort
+    description: "The sort test passes: the queued tail fold and the dev member redeploy each name a caller file that holds them, and the host check, the dev-member standby overlay, the runner deploy and roll and the pre-PR pool driver have no caller, schedule or timer outside their own change."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_deploy_triggers_omn26867.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC22]
