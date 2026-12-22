@@ -82,14 +82,14 @@ def chunks(items: list[str], size: int) -> Iterable[list[str]]:
         yield items[start : start + size]
 
 
-class Server(NamedTuple):
+class SlotRoute(NamedTuple):
     """One shared server: run its client inside it, or reach it by name."""
 
     container: str
     by_name: bool
 
 
-class SharedServers:
+class SlotRoutes:
     """Resolve each shared server once per run, and build its client commands.
 
     ``checked`` runs one command and returns its output, or appends to
@@ -101,13 +101,13 @@ class SharedServers:
     ) -> None:
         self._checked = checked
         self._errors = errors
-        self._servers: dict[str, Server | None] = {}
+        self._servers: dict[str, SlotRoute | None] = {}
         #: Servers nothing answers for and no container ever ran. A slot could
         #: not have written to one, so its axis is zero by absence; the report
         #: names it rather than print a number nobody read.
         self.absent: set[str] = set()
 
-    def resolve(self, service: str) -> Server | None:
+    def resolve(self, service: str) -> SlotRoute | None:
         if service not in self._servers:
             self._servers[service] = self._find(service)
         return self._servers[service]
@@ -138,7 +138,7 @@ class SharedServers:
         out = self._checked([*argv, "--format", "{{.Names}}"], what)
         return sorted({line.strip() for line in out.splitlines() if line.strip()})
 
-    def _find(self, service: str) -> Server | None:
+    def _find(self, service: str) -> SlotRoute | None:
         before = len(self._errors)
         labels = [
             "--filter",
@@ -158,7 +158,7 @@ class SharedServers:
         if len(self._errors) != before:
             return None
         if len(names) == 1:
-            return Server(names[0], by_name)
+            return SlotRoute(names[0], by_name)
         if names:
             self._errors.append(
                 f"ambiguous running {service} containers {where}: "
@@ -225,8 +225,8 @@ __all__: list[str] = [
     "POSTGRES_SERVICE",
     "SLOT_NETWORK",
     "VALKEY_SERVICE",
-    "Server",
-    "SharedServers",
+    "SlotRoute",
+    "SlotRoutes",
     "chunks",
     "parse_rpk_column",
     "select_slot_names",

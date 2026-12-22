@@ -210,7 +210,7 @@ class _Teardown:
         self.env.setdefault("PGPASSWORD", self.env.get("POSTGRES_PASSWORD", ""))
         self.errors: list[str] = []
         self.names = node_module("slot_servers")
-        self.servers = self.names.SharedServers(self._checked, self.errors)
+        self.servers = self.names.SlotRoutes(self._checked, self.errors)
         self.tenant_authentication: dict[str, Any] | None = None
 
     # -- helpers ----------------------------------------------------------
