@@ -10,10 +10,13 @@ compose service that declares a memory limit. A service with no declared need fa
 from __future__ import annotations
 
 from fnmatch import fnmatchcase
+from math import ceil
 from pathlib import Path
 
 import pytest
+import yaml
 
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
 from omnibase_infra.validation.validator_service_memory_need import (
     MemoryNeedError,
     check_memory_limit,
@@ -69,6 +72,21 @@ def test_every_compose_memory_limit_covers_its_declared_need() -> None:
         except MemoryNeedError as error:
             failures.append(f"{source}: {error}")
     assert not failures, "\n".join(failures)
+
+
+@pytest.mark.parametrize("pool", ["hp051-ci-runner", "hp053-ci-runner"])
+def test_runner_pool_need_is_a_measured_working_set_times_a_stated_margin(
+    pool: str,
+) -> None:
+    """OMN-28074: the row states its measurement and margin, and the need is their product."""
+    document = yaml.safe_load(
+        (REPO_ROOT / "config" / "service_memory_needs.yaml").read_text(encoding="utf-8")
+    )
+    row = document["services"][pool]
+    measured = ModelRunnerMemoryPolicy.from_contract().containers[pool].need_bytes
+    assert row["working_set_mib"] << 20 == measured
+    assert row["margin"] > 1
+    assert row["need_mib"] == ceil(row["working_set_mib"] * row["margin"])
 
 
 def test_every_declared_need_belongs_to_a_service_with_a_limit() -> None:
