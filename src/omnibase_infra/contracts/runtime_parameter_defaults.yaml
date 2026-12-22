@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# Contract defaults for runtime limits, timeouts, intervals and batch sizes (OMN-28055).
+# Code reads these through contract_parameter_defaults and holds no default of its own.
+event_bus_kafka:
+  dlq_rewind_backoff_s: 1.0
+  drain_poll_s: 0.01
+  metadata_backoff_s: 2.0
+kafka_transport:
+  prime_poll_ms: 500
+  prime_max_polls: 10
+  prime_max_records: 500
+topic_demand_source:
+  offset_chunk: 100
+auto_wiring:
+  state_io_sweep_s: 30.0
+  bound_sweep_min_s: 15.0
+  projection_max_rows: 125000
+  projection_max_inflight: 8
+  projection_pool:
+    min_size: 1
+    max_size: 5
+  drain_poll_s: 0.1
+  not_ready_initial_s: 30.0
+  not_ready_backoff_s: 30.0
+  persistent_retry_s: 60.0
+service_kernel:
+  health_host: "0.0.0.0"
+  nofile_cap: 1048576
+  reporting_pool:
+    min_size: 1
+    max_size: 2
+prepr_runtime_pool:
+  exit_lease_refused: 4
+  exit_lease_lost_remote: 97
+  renew_margin_s: 300
+  host_kill_grace_s: 30
+  main_port: 8085
+  effects_port: 8086
+  evidence_limit: 600
+  tests_budget_s: 2400
+  verify_ttl_minutes: 150
+  suite_budget_s: 3600
+  suite_workers: 4

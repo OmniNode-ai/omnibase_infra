@@ -26,6 +26,7 @@ from omnibase_core.container import ModelONEXContainer
 from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
     ProtocolEventBusSubscriber,
 )
+from omnibase_infra.contracts.contract_parameter_defaults import DEMAND as _P
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs
@@ -45,7 +46,6 @@ logger = logging.getLogger(__name__)
 
 # Partitions per offset request; one request across a whole broker timed out on
 # the lab (measured by the topic-activity sampler, 2026-09-26).
-_OFFSET_CHUNK = 100
 
 
 class HandlerKafkaTopicDemandSource:
@@ -139,8 +139,8 @@ class HandlerKafkaTopicDemandSource:
             # Assigning first loads the metadata the offset requests wait on;
             # bounded chunks keep one request from timing out on a large broker.
             consumer.assign(partitions)
-            for start in range(0, len(partitions), _OFFSET_CHUNK):
-                chunk = partitions[start : start + _OFFSET_CHUNK]
+            for start in range(0, len(partitions), _P["offset_chunk"]):
+                chunk = partitions[start : start + _P["offset_chunk"]]
                 low.update(await consumer.beginning_offsets(chunk))
                 high.update(await consumer.end_offsets(chunk))
         except BaseException:

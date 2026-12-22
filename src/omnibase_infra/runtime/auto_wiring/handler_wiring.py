@@ -90,6 +90,7 @@ from omnibase_core.services.service_local_handler_ownership_query import (
     ServiceLocalHandlerOwnershipQuery,
 )
 from omnibase_infra.contracts.contract_completion_bound import read_completion_bound
+from omnibase_infra.contracts.contract_parameter_defaults import WIRING as _P
 from omnibase_infra.contracts.contract_yaml import read_contract_yaml
 from omnibase_infra.errors import (
     ProjectionNotMaterializedError,
@@ -516,7 +517,7 @@ except (ImportError, ValueError):
 # seconds have passed since the last run. select_recoverable_batches() is a
 # cheap empty partial-index scan in steady state (docstring above), so a
 # 30s interval costs nothing while bounding the self-heal window.
-_STATE_IO_RECOVERY_SWEEP_INTERVAL_SECONDS = 30.0
+_STATE_IO_RECOVERY_SWEEP_INTERVAL_SECONDS = _P["state_io_sweep_s"]
 # OMN-14721: terminal FSM states for the state_io emission-completeness guard.
 # Mirrors the adapter's give-up sweep predicate (state_store_adapter.py
 # recover_stale_rows: ``state NOT IN ('COMPLETED', 'FAILED')``) and migration
@@ -532,7 +533,7 @@ _STATE_IO_TERMINAL_STATE_NAMES = frozenset({"COMPLETED", "FAILED"})
 # the sweeper into a busy loop.
 _TERMINAL_FSM_STATE_FAILED = "FAILED"
 _BOUND_SWEEP_DIVISOR = 4.0
-_BOUND_SWEEP_MIN_INTERVAL_SECONDS = 15.0
+_BOUND_SWEEP_MIN_INTERVAL_SECONDS = _P["bound_sweep_min_s"]
 # OMN-16924: ``state_io.key`` names both a wire payload field and a SQL
 # identifier (the row's primary-key column), so it is validated the same way
 # StateStoreAdapter validates its table name before interpolating it into SQL.
@@ -941,8 +942,7 @@ def _make_dispatch_callback(
     perform side-effect publishes inside ``handle_async`` (e.g. FSM-driven swarm
     coordinators that flush command topics after each transition) to participate
     correctly in the event-bus dispatch loop.  ``handle`` stays the test/
-    standalone entry point; ``handle_async`` is the runtime entry point.
-    See OMN-12002.
+    standalone entry point; ``handle_async`` is the runtime entry point. See OMN-12002.
     """
     # Prefer handle_async when the handler class explicitly declares it.
     # Performed once at wiring time so the per-message hot path has no overhead.
@@ -2382,14 +2382,14 @@ class ProjectionDatabaseBindingTarget:
 # capability added on this seam below). No caller in the tree now asks this
 # seam an unbounded question. MAX_ROWS is a backstop against the NEXT such
 # caller, not a schedule; when it fires, the repair is that caller.
-PROJECTION_QUERY_MAX_ROWS: Final[int] = 125_000
+PROJECTION_QUERY_MAX_ROWS: Final[int] = _P["projection_max_rows"]
 
 # `asyncio.to_thread` dispatches onto the running loop's DEFAULT executor,
 # whose worker count is `min(32, os.cpu_count() + 4)` -- 32 in this container.
 # That made the per-call allocation's multiplier a property of the host's core
 # count rather than a declared number, and py-spy caught 32 live `asyncio_N`
 # threads with 86% of sampled stacks inside one projection query.
-PROJECTION_HANDLER_MAX_INFLIGHT: Final[int] = 8
+PROJECTION_HANDLER_MAX_INFLIGHT: Final[int] = _P["projection_max_inflight"]
 
 # OMN-17888 second pass. Streaming the cursor removed the PYTHON-object term of
 # the per-call allocation but not the libpq one: a psycopg2 cursor with no
@@ -5743,7 +5743,7 @@ def _make_stateful_dispatch_callback(
     codec_cls = _import_handler_class(str(codec_ref["module"]), str(codec_ref["name"]))
     codec = codec_cls()
 
-    pool_config = ModelPostgresPoolConfig.from_dsn(db_url, min_size=1, max_size=5)
+    pool_config = ModelPostgresPoolConfig.from_dsn(db_url, **_P["projection_pool"])
     pool_provider = ProviderPostgresPool(pool_config)
     adapter = StateStoreAdapter(
         db_url,
@@ -8374,7 +8374,7 @@ async def _wait_for_dispatch_engine_freeze(
                 timeout_seconds,
             )
             return False
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(_P["drain_poll_s"])
 
     logger.info(
         "Auto-wiring callback resumed after MessageDispatchEngine freeze: topic=%s",
@@ -10614,10 +10614,10 @@ async def _interleave_contract(
 
 
 # Bounded background NOT_READY reconciliation (OMN-15215, OMN-13237 follow-up).
-DEFAULT_NOT_READY_RETRY_INITIAL_DELAY_SECONDS: float = 30.0
-DEFAULT_NOT_READY_RETRY_BACKOFF_SECONDS: float = 30.0
+DEFAULT_NOT_READY_RETRY_INITIAL_DELAY_SECONDS: float = _P["not_ready_initial_s"]
+DEFAULT_NOT_READY_RETRY_BACKOFF_SECONDS: float = _P["not_ready_backoff_s"]
 # OMN-27237: cadence of retries after the bounded budget is spent.
-DEFAULT_PERSISTENT_RETRY_INTERVAL_SECONDS: float = 60.0
+DEFAULT_PERSISTENT_RETRY_INTERVAL_SECONDS: float = _P["persistent_retry_s"]
 
 
 async def reattach_not_ready_contracts(

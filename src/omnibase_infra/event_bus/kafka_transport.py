@@ -71,6 +71,7 @@ from aiokafka.errors import (
 from aiokafka.structs import TopicPartition
 
 from omnibase_core.models.runtime.model_transport_message import ModelTransportMessage
+from omnibase_infra.contracts.contract_parameter_defaults import TRANSPORT as _P
 from omnibase_infra.enums import EnumInfraTransportType
 from omnibase_infra.errors import (
     ModelInfraErrorContext,
@@ -126,9 +127,8 @@ class KafkaTransport:
 
     # Bounds for the post-position-change prefetch (see _prime). One batch only —
     # never the whole backlog — so priming is a latency optimization, not a load.
-    _PRIME_POLL_MS = 500
-    _PRIME_MAX_POLLS = 10
-    _PRIME_MAX_RECORDS = 500
+    _PRIME_POLL_MS = _P["prime_poll_ms"]
+    _PRIME_MAX_POLLS = _P["prime_max_polls"]
 
     def __init__(
         self,
@@ -499,7 +499,7 @@ class KafkaTransport:
         empty_after_assignment = 0
         for _ in range(self._PRIME_MAX_POLLS):
             raw = await consumer.getmany(
-                timeout_ms=self._PRIME_POLL_MS, max_records=self._PRIME_MAX_RECORDS
+                timeout_ms=self._PRIME_POLL_MS, max_records=_P["prime_max_records"]
             )
             if raw:
                 for topic_partition in sorted(

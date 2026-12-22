@@ -104,6 +104,7 @@ from typing import Any, Protocol
 
 import yaml
 
+from omnibase_infra.contracts.contract_parameter_defaults import POOL as _P
 from omnibase_infra.handlers.handler_ledger_rows import (
     bus_row_appender,
     rows_from_environment,
@@ -150,12 +151,12 @@ EXIT_PASS = 0
 EXIT_FAIL = 1
 EXIT_INCONCLUSIVE = 2
 EXIT_NO_FREE_HOST = 3
-EXIT_LEASE_REFUSED = 4
+EXIT_LEASE_REFUSED = _P["exit_lease_refused"]
 EXIT_USAGE = 5
 LEASE_LOST = "LEASE-LOST"
-EXIT_LEASE_LOST_REMOTE = 97
-RENEW_MARGIN_S = 300
-HOST_KILL_GRACE_S = 30
+EXIT_LEASE_LOST_REMOTE = _P["exit_lease_lost_remote"]
+RENEW_MARGIN_S = _P["renew_margin_s"]
+HOST_KILL_GRACE_S = _P["host_kill_grace_s"]
 
 PHASES = ("snap-pre", "clone", "build", "probe", "tests", "teardown", "snap-post")
 NO_FOCUSED_TESTS_MARKER = "no-focused-tests: the PR changes no test files"
@@ -196,8 +197,8 @@ class PoolHost:
     # derived at load: the project, ports and lease this member owns
     compose_project: str = ""
     ports: tuple[int, ...] = ()
-    main_port: int = 8085
-    effects_port: int = 8086
+    main_port: int = _P["main_port"]
+    effects_port: int = _P["effects_port"]
     lease_dir: str = ""
     port_offset: int = 0  # OMN-19998: included in ports, main_port, effects_port
 
@@ -1552,8 +1553,6 @@ def _check_map(
 #: the PR either way (the readback's INCONCLUSIVE).
 _STACK_INDEPENDENT = frozenset({"head_matches", "group_built", "stack_built"})
 
-_EVIDENCE_LIMIT = 600
-
 
 def receipt_checks(
     rb: Readback, outputs: Mapping[str, str], ports: tuple[int, int]
@@ -1568,13 +1567,13 @@ def receipt_checks(
         evidence = lines or f"no line for {key} in the phase output"
         if key == "changed_path_live" and rb.changed_path:
             evidence = rb.changed_path["evidence"]
-        evidence = f"prepr_runtime_pool.judge {key}: {evidence}"[:_EVIDENCE_LIMIT]
+        evidence = f"prepr_runtime_pool.judge {key}: {evidence}"[: _P["evidence_limit"]]
         if not built and key not in _STACK_INDEPENDENT:
             rows.append(
                 receipts.ModelLabPassCheck.indeterminate_check(
                     name,
                     "INDETERMINATE: the stack never built, so this was not "
-                    f"established. {evidence}"[:_EVIDENCE_LIMIT],
+                    f"established. {evidence}"[: _P["evidence_limit"]],
                 )
             )
         else:
@@ -2134,7 +2133,7 @@ def _run_stack(
     log: Callable[[str], None],
     overlay: Path | None = None,
     post_up_command: str | None = None,
-    tests_budget: float = 2400,
+    tests_budget: float = _P["tests_budget_s"],
     outputs_sink: dict[str, str] | None = None,
     renew: Callable[[float], str] | None = None,
 ) -> dict[str, str]:
@@ -2282,9 +2281,9 @@ TEST_SPEC_RE = re.compile(r"^(omnibase_infra|omnimarket):[A-Za-z0-9_./:\[\]-]+$"
 HOLDER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 VERIFY_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 EXIT_SIGNAL_BASE = 128
-DEFAULT_VERIFY_TTL_MINUTES = 150
-DEFAULT_SUITE_BUDGET_S = 3600
-DEFAULT_SUITE_WORKERS = 4
+DEFAULT_VERIFY_TTL_MINUTES = _P["verify_ttl_minutes"]
+DEFAULT_SUITE_BUDGET_S = _P["suite_budget_s"]
+DEFAULT_SUITE_WORKERS = _P["suite_workers"]
 
 
 class RefUnresolvedError(ValueError):

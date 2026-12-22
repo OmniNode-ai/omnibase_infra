@@ -19,6 +19,6 @@ jobs:
   imperative-contract-guard:
     # OMN-21004: the caller owns its unchanged, shrink-only allowlist.
     # self-gating-ok: central guard is intentionally shared across repos; caller PRs do not modify the referenced workflow.
-    uses: OmniNode-ai/omnibase_core/.github/workflows/imperative-contract-guard.yml@dev-20261221092308-c0b38edbe005
+    uses: OmniNode-ai/omnibase_core/.github/workflows/imperative-contract-guard.yml@dev-20261221164321-b7e02cb1805d
     with:
       allowlist-path: imperative-contract-allowlist.yaml

@@ -10,12 +10,18 @@ omnibase_core block of ``.pre-commit-config.yaml``; the workflow reads it.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+
+from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
 
 pytestmark = pytest.mark.unit
 
@@ -224,6 +230,104 @@ def test_the_tag_has_one_home() -> None:
     block_ids = {hook["id"] for hook in block["hooks"]}
     assert set(WIRED_HOOK_IDS) <= block_ids
     assert DEV_MERGE_TAG.fullmatch(block["rev"])
+
+
+def test_every_core_ref_names_the_locked_core_tag() -> None:
+    """Every core hook rev and the CI core ref name the tag pyproject.toml pins."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))
+    tag = pyproject["tool"]["uv"]["sources"]["omnibase-core"]["tag"]
+    revs = [block["rev"] for block in _repo_blocks() if block["repo"] == CORE_URL]
+    assert revs
+    assert set(revs) == {tag}
+    pins = _workflow_jobs()["dependency-pins"]
+    assert pins["uses"].rpartition("@")[2] == tag
+    assert pins["with"]["omnibase-core-ref"] == tag
+
+
+@pytest.mark.parametrize(
+    "literal",
+    [
+        "fetch(limit=100)",
+        "Breaker(circuit_breaker_threshold=5)",
+        "Breaker(circuit_breaker_reset_timeout=60)",
+        "Poller(poll_interval=30)",
+    ],
+)
+def test_model_config_hook_refuses_a_new_parameter_literal(
+    literal: str, tmp_path: Path
+) -> None:
+    """The pinned rule set sees limit, threshold, timeout and interval literals."""
+    (tmp_path / "planted.py").write_text(f"{literal}\n", encoding="utf-8")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "omnibase_core.validation.hardcoded_model_config."
+            "runtime_hardcoded_model_config",
+            "planted.py",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "planted.py" in result.stdout
+
+
+def test_model_config_baseline_admits_only_lines_that_stood_at_the_base(
+    tmp_path: Path,
+) -> None:
+    """A regenerated baseline takes a line the base held and refuses an added one."""
+
+    def git(*args: str) -> None:
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+        subprocess.run(
+            ["git", *identity, *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+            env=scrub_git_location_env(os.environ),
+        )
+
+    def ratchet(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "omnibase_core.validation.hardcoded_model_config."
+                "runtime_hardcoded_model_config",
+                "--all",
+                "--baseline",
+                "baseline.yaml",
+                *args,
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=scrub_git_location_env(os.environ),
+        )
+
+    source = tmp_path / "standing.py"
+    source.write_text("fetch(limit=100)\n", encoding="utf-8")
+    (tmp_path / "baseline.yaml").write_text(
+        "schema_version: 1\nentries: []\n", encoding="utf-8"
+    )
+    git("init", "--quiet")
+    git("add", ".")
+    git("commit", "--quiet", "--no-gpg-sign", "-m", "base")
+
+    assert ratchet("--write-baseline").returncode == 0
+    assert "standing.py" in (tmp_path / "baseline.yaml").read_text("utf-8")
+    admitted = ratchet("--base", "HEAD")
+    assert admitted.returncode == 0, admitted.stdout + admitted.stderr
+
+    source.write_text("fetch(limit=100)\nfetch(limit=250)\n", encoding="utf-8")
+    assert ratchet("--write-baseline").returncode == 0
+    refused = ratchet("--base", "HEAD")
+    assert refused.returncode == 1, refused.stdout + refused.stderr
+    assert "added against HEAD" in refused.stdout
 
 
 def _handler_di_entries() -> dict[str, int]:

@@ -35,8 +35,7 @@ Environment Variables:
             Range: 1-300
             Example: "60"
 
-        KAFKA_MAX_RETRY_ATTEMPTS: Maximum publish retry attempts
-            Default: 3
+        KAFKA_MAX_RETRY_ATTEMPTS: Maximum publish retry attempts. Default: 3
             Range: 0-10
             Example: "5"
 
@@ -223,6 +222,7 @@ from omnibase_core.models.event_bus.model_bus_binding import ModelBusBinding
 from omnibase_core.models.event_bus.model_resolved_bus_bindings import (
     ModelResolvedBusBindings,
 )
+from omnibase_infra.contracts.contract_parameter_defaults import BUS as _P
 from omnibase_infra.enums import (
     EnumConsumerGroupPurpose,
     EnumDlqFailureClass,
@@ -393,7 +393,7 @@ _IDEMPOTENT_PRODUCER_FATAL_ERRORS: Final[tuple[type[KafkaError], ...]] = (
 # OMN-15232: pause between fail-closed rewinds so a persistently unreachable DLQ
 # does not turn the consume loop into a hot spin over the same offset. The
 # rewind itself is what keeps the data safe; this only bounds the retry rate.
-DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS: float = 1.0
+DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS: float = _P["dlq_rewind_backoff_s"]
 
 
 def _record_coordinate(msg: object) -> tuple[int, int] | None:
@@ -2227,7 +2227,7 @@ class EventBusKafka(
                 if live:
                     await asyncio.wait(live)
                 while (topic, group_id) in self._active_serial_batches:
-                    await asyncio.sleep(0.01)
+                    await asyncio.sleep(_P["drain_poll_s"])
                 accounting = {task for task in self._record_tasks if not task.done()}
                 if accounting:
                     await asyncio.wait(accounting)
@@ -2762,7 +2762,8 @@ class EventBusKafka(
         metadata_retry_deadline = (
             asyncio.get_event_loop().time() + self._timeout_seconds
         )
-        metadata_retry_backoff = 2.0  # seconds; doubles each attempt, capped at 10s
+        # seconds; doubles each attempt, capped at 10s
+        metadata_retry_backoff = _P["metadata_backoff_s"]
 
         while True:
             try:

@@ -1,0 +1,69 @@
+schema_version: "1.0.0"
+ticket_id: OMN-28055
+title: omnibase_infra runs the widened hard-coded-parameter rule set and a baseline taken at it
+summary: >-
+  Every omnibase_core hook rev, the CI core ref and the uv source move to the dev tag that carries the widened check-hardcoded-model-config-compute rule set. The baseline is regenerated at it. The literals the widened rules found in the audited files, which may never be baselined, are contract defaults the code reads.
+delivers:
+  - AC1
+  - AC2
+  - AC3
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28055-widened-ratchet
+    statement: The repository runs the widened rule set at one core pin, against a baseline that admits only lines that stood at the merge base.
+    acceptance:
+      - id: AC1
+        statement: "AC1: every core hook rev in .pre-commit-config.yaml and the CI core_ref name the omnibase_core release that carries the widened rule set, and the pin parity checks pass -- falsifier: uv run pytest tests/ci/test_core_validators_wired_omn21538.py -q fails when one hook rev still names the old tag"
+      - id: AC2
+        statement: "AC2: the baseline is regenerated once at the widened rule set and the whole-tree check passes on it and fails on a new limit, threshold or interval literal added to a scanned file -- falsifier: the whole-tree runtime_hardcoded_model_config check exits non-zero on a tree with one added literal and zero on the baseline tree"
+      - id: AC3
+        statement: "AC3: the regenerated baseline admits only lines that stood in their file at the merge base, so no line a change adds enters it -- falsifier: the same command with --base origin/dev exits non-zero when an added line is baselined"
+evidence_requirements:
+  - kind: tests
+    description: Core pin parity, planted-literal and baseline-growth tests.
+    command: uv run pytest tests/ci/test_core_validators_wired_omn21538.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28055-ac1-one-pin
+    description: Every core hook rev and the CI core ref name the tag pyproject.toml pins.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_core_validators_wired_omn21538.py tests/ci/test_core_dev_tag_pin_omn17427.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28055-ac2-new-literal-refused
+    description: The pinned rule set refuses a planted limit, threshold, timeout and interval literal. The whole-tree run is over the hosted verifier's budget and runs in the required ratchet job.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_core_validators_wired_omn21538.py -q -p no:cacheprovider -k refuses_a_new_parameter_literal
+        cwd: .
+  - id: dod-omn28055-ac3-standing-lines-only
+    description: A regenerated baseline takes a line the base held, and --base refuses an entry for an added line.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_core_validators_wired_omn21538.py -q -p no:cacheprovider -k stood_at_the_base
+        cwd: .
+  - id: dod-omn28055-deploy-runtime-parameters
+    description: >-
+      Deploy-scope probe: the runtime parameter defaults, read from the repository contents API on this branch, declare the service_kernel and auto_wiring sections the runtime modules read. It fails at the merge base, where the file is absent.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: command
+        check_value: |-
+          bash -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/contracts/runtime_parameter_defaults.yaml?ref=omn-28055-widened-hardcoded-rules" --jq .content | base64 -d | grep -q "^auto_wiring:" && grep -q "^service_kernel:" src/omnibase_infra/contracts/runtime_parameter_defaults.yaml'
+        cwd: .

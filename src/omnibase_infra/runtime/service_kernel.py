@@ -113,6 +113,7 @@ from omnibase_core.protocols.event_bus import ProtocolEventBusPublisher
 from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
     ProtocolEventBusSubscriber,
 )
+from omnibase_infra.contracts.contract_parameter_defaults import KERNEL as _P
 from omnibase_infra.enums import (
     EnumCircuitState,
     EnumConsumerGroupPurpose,
@@ -1488,8 +1489,7 @@ def resolve_embedded_runtime_config(
 
     Returns:
         ``(config, provenance)`` — the resolved config and a human-readable
-        provenance string naming WHICH authority answered, for logging and
-        receipts.
+        provenance string naming WHICH authority answered, for logging and receipts.
 
     Raises:
         ProtocolConfigurationError: the pointed-at, workspace or shipped
@@ -2418,7 +2418,7 @@ async def bootstrap() -> int:
                         os.environ.get("BASELINES_COMPUTE_INTERVAL", "300")
                     )
                     _baselines_pool = await _asyncpg.create_pool(
-                        _baselines_dsn, min_size=1, max_size=2
+                        _baselines_dsn, **_P["reporting_pool"]
                     )
 
                     from omnibase_infra.topics import topic_keys as _bl_topic_keys
@@ -2590,7 +2590,7 @@ async def bootstrap() -> int:
                         os.environ.get("SAVINGS_CORRELATION_INTERVAL", "60")
                     )
                     _savings_correlation_pool = await _savings_asyncpg.create_pool(
-                        _savings_dsn, min_size=1, max_size=2
+                        _savings_dsn, **_P["reporting_pool"]
                     )
 
                     async def _savings_publish(
@@ -5176,7 +5176,7 @@ async def bootstrap() -> int:
                 if auto_wiring_report is not None
                 else "Auto-wiring: disabled (no contracts discovered)"
             ),
-            f"Health endpoint: http://0.0.0.0:{http_port}/health",
+            f"Health endpoint: http://{_P['health_host']}:{http_port}/health",
             f"Bootstrap time: {bootstrap_duration:.3f}s",
             f"Correlation ID: {correlation_id}",
             "=" * 60,
@@ -5880,7 +5880,7 @@ def configure_logging() -> None:
 
 # Linux refuses a soft RLIMIT_NOFILE of infinity above fs.nr_open, so an
 # unlimited hard limit is raised to this finite target instead.
-_NOFILE_INFINITY_CAP: int = 1_048_576
+_NOFILE_INFINITY_CAP: int = _P["nofile_cap"]
 
 
 def raise_nofile_soft_limit() -> None:
