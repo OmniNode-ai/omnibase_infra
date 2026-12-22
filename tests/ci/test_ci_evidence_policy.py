@@ -88,6 +88,7 @@ EXPECTED_EVIDENCE_IDS: tuple[str, ...] = (
     "lab-pass-receipt-compose-dev-onex-api",
     # OMN-18268: the same lane, keyed by a SIBLING repository's merged sha.
     "lab-pass-receipt-compose-dev-sibling",
+    "lab-pass-receipt-k8s-dev",
     "nonrequired-check-report",
     # OMN-19258: the zombie detector's receipt; its `scanned` map is the only
     # record that tells a clean detector run from a blind one.

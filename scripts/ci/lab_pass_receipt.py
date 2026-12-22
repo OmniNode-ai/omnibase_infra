@@ -397,6 +397,7 @@ class EnumLabLane(StrEnum):
     """
 
     COMPOSE_DEV = "compose-dev"
+    K8S_DEV = "k8s-dev"
     ONEX_LAB = "onex-lab"
     ONEX_LAB_K3S = "onex-lab-k3s"
     CANDIDATE_BOOT = "candidate-boot"
@@ -413,8 +414,11 @@ class EnumLabLane(StrEnum):
 #: candidate booted, and must never be able to stand in for that premise.
 #: ``COMPOSE_DEV_202`` is absent too (OMN-19507): it proves omnimarket changes
 #: only, so no unqualified read may take it for the any-of premise.
+#: The dev-lane receipt delivery requires: the lab Kubernetes dev lane (OMN-18145).
+REQUIRED_DEV_LANE: Final[EnumLabLane] = EnumLabLane.K8S_DEV
+
 ANY_OF_DEFAULT_LANES: Final[tuple[EnumLabLane, ...]] = (
-    EnumLabLane.COMPOSE_DEV,
+    REQUIRED_DEV_LANE,
     EnumLabLane.ONEX_LAB_K3S,
 )
 
@@ -3859,7 +3863,7 @@ def receipt_evidence_for_ticket(
     holds rather than treating a new receipt as legacy unpinned evidence.
     """
     records: list[dict[str, Any]] = []
-    for lane in ANY_OF_DEFAULT_LANES:
+    for lane in (*ANY_OF_DEFAULT_LANES, EnumLabLane.COMPOSE_DEV):
         read = read_lane(repo, lane, sha)
         if read.kind == "absent":
             continue
@@ -5116,7 +5120,6 @@ def evaluate_gate(
     required_note: str = "",
     wait_seconds: float = 0.0,
     poll_seconds: float = DEFAULT_POLL_SECONDS,
-    rebuild_pending: Callable[[str], bool] | None = None,
     first_read_at: datetime | None = None,
     overall_bound_seconds: float | None = None,
     now: Callable[[], datetime] | None = None,
@@ -5144,9 +5147,7 @@ def evaluate_gate(
     refusal, never a pass. There is no force, skip or override of any kind.
 
     OMN-19233 (plan PS-5, decision S): every refusal carries one token
-    (:class:`EnumGateToken`). A required compose-dev read with no receipt is
-    PENDING when ``rebuild_pending(subject)`` says the subject's rebuild is in
-    flight and ABSENT otherwise. With ``overall_bound_seconds``, a read more
+    (:class:`EnumGateToken`). With ``overall_bound_seconds``, a read more
     than that many seconds after ``first_read_at`` (the delivery run's first
     gate read; this read when ``None``) refuses TIMED_OUT whatever the receipts
     say. ``verdict_out`` receives the verdict as JSON, which the compose-dev
@@ -5247,7 +5248,6 @@ def evaluate_gate(
 
     # OMN-19233: one token per required lane, and the overall bound.
     lane_tokens: dict[str, EnumGateToken] = {}
-    lane_notes: dict[str, str] = {}
     # OMN-18276: a singleton persistent-lab selection is an exact-sha
     # requirement, independently of the compose-dev ancestor subject. Record
     # its actual failure class so absence can be re-read and a FAIL stands.
@@ -5258,24 +5258,7 @@ def evaluate_gate(
         elif read.receipt is not None:
             lane_tokens[read.lane.value] = classify_receipt_token(read.receipt)
         elif read.kind == "absent":
-            token = EnumGateToken.ABSENT
-            if read.lane is EnumLabLane.COMPOSE_DEV and rebuild_pending is not None:
-                try:
-                    if rebuild_pending(read.subject_sha):
-                        token = EnumGateToken.PENDING
-                        lane_notes[read.lane.value] = (
-                            "a rebuild run for this subject is in flight"
-                        )
-                    else:
-                        lane_notes[read.lane.value] = (
-                            "no rebuild run for this subject is in flight"
-                        )
-                except Exception as exc:  # noqa: BLE001 - named, and still refuses
-                    lane_notes[read.lane.value] = (
-                        f"whether a rebuild is in flight could not be read ({exc}), "
-                        "so this is ABSENT, not PENDING"
-                    )
-            lane_tokens[read.lane.value] = token
+            lane_tokens[read.lane.value] = EnumGateToken.ABSENT
         else:
             lane_tokens[read.lane.value] = EnumGateToken.UNREADABLE
     read_at = clock()
@@ -5373,9 +5356,6 @@ def evaluate_gate(
             )
         else:
             why = read.problem
-        note = lane_notes.get(read.lane.value)
-        if note:
-            why = f"{why} ({note})"
         print(
             f"::error::lab-pass gate: REQUIRED lane {read.lane.value} does not pass "
             f"for sha {read.subject_sha}: {why}. "
@@ -5648,7 +5628,7 @@ def _ineligible(
     if verdict is None:
         return (
             f"attempt {run.run_attempt} uploaded no gate verdict (the gate step "
-            "did not run), so nothing says it refused on compose-dev timing"
+            "did not run), so nothing says it refused on k8s-dev timing"
         )
     if (
         verdict.get("run_id") != run.run_id
@@ -5664,7 +5644,7 @@ def _ineligible(
     if token not in {t.value for t in RERUN_ELIGIBLE_TOKENS}:
         if token == EnumGateToken.FAIL.value:
             return "it refused on a FAIL check, which stands until the subject changes"
-        return f"it refused {token}, which a compose-dev PASS does not change"
+        return f"it refused {token}, which a k8s-dev PASS does not change"
     first = _parse_utc(verdict.get("first_read_at"))
     if first is None:
         return "its verdict carries no readable first_read_at"
@@ -5684,7 +5664,7 @@ def select_refused_deliveries(
     now: datetime,
     bound_seconds: float,
 ) -> tuple[list[ModelDeliveryRun], list[str]]:
-    """The delivery runs a compose-dev PASS for ``subject`` should re-run.
+    """The delivery runs a k8s-dev PASS for ``subject`` should re-run.
 
     PS-5 item 2: a run is re-run when its latest attempt's gate refused
     PENDING, ABSENT or INDETERMINATE for this exact subject, inside the bound.
@@ -5707,7 +5687,7 @@ def select_refused_deliveries(
         reasons.append(
             f"delivery run {run.run_id}: RE-RUN: attempt {run.run_attempt} refused "
             f"{run.verdict.get('token') if run.verdict else ''} for subject "
-            f"{subject}, which now carries a compose-dev PASS"
+            f"{subject}, which now carries a k8s-dev PASS"
         )
     return selected, reasons
 
@@ -5835,9 +5815,9 @@ def rerun_refused_deliveries(
     out: Any,
     now: Callable[[], datetime],
 ) -> int:
-    """The compose-dev emitter's half of PS-5: re-run what a PASS unblocks.
+    """The dev-lane emitter's half of PS-5: re-run what a PASS unblocks.
 
-    For each subject that now carries a compose-dev PASS (read back through the
+    For each subject that now carries a k8s-dev PASS (read back through the
     same reader the gate uses, never assumed from the emitting job), re-run the
     failed jobs of the delivery runs :func:`select_refused_deliveries` picks. A
     subject whose receipt is not PASS re-runs nothing. An unreadable surface or
@@ -5855,11 +5835,11 @@ def rerun_refused_deliveries(
             )
             failures += 1
             continue
-        read = read_lane(repo, EnumLabLane.COMPOSE_DEV, subject)
+        read = read_lane(repo, REQUIRED_DEV_LANE, subject)
         if not read.passed:
             state = read.receipt.result.value if read.receipt is not None else read.kind
             line = (
-                f"subject {subject}: compose-dev receipt is {state}, not PASS; "
+                f"subject {subject}: k8s-dev receipt is {state}, not PASS; "
                 "no delivery is re-run for it"
             )
             if read.kind in {"unreadable", "mismatch"}:
@@ -5885,14 +5865,14 @@ def rerun_refused_deliveries(
             subject, runs, now=now(), bound_seconds=bound_seconds
         )
         print(
-            f"subject {subject}: compose-dev receipt is PASS; required lane "
-            "compose-dev (OMN-19233)",
+            f"subject {subject}: k8s-dev receipt is PASS; required lane "
+            "k8s-dev (OMN-19233)",
             file=out,
         )
         for reason in reasons:
             print(f"  {reason}", file=out)
         for run in selected:
-            # OMN-18276: the compose-dev PASS does not replace the persistent
+            # OMN-18276: the k8s-dev PASS does not replace the persistent
             # apply. Re-read the exact delivered sha only after both receipts
             # have arrived. Old verdicts with no exact requirement retain
             # their existing selection semantics.
@@ -6728,7 +6708,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=[e.value for e in EnumLabLane],
         help=(
             "repeatable, ANY-OF: one PASS among these satisfies the rule 24(b) "
-            "premise. Defaults to compose-dev and onex-lab-k3s"
+            "premise. Defaults to ANY_OF_DEFAULT_LANES"
         ),
     )
     gate.add_argument(
@@ -6779,14 +6759,6 @@ def build_parser() -> argparse.ArgumentParser:
     gate.add_argument("--clone", type=Path, default=None)
     gate.add_argument("--runtime-path-validator", type=Path, default=None)
     gate.add_argument(
-        "--detect-pending",
-        action="store_true",
-        help=(
-            "OMN-19233: a required compose-dev receipt that is absent refuses "
-            "PENDING while the subject's rebuild run is in flight, ABSENT otherwise"
-        ),
-    )
-    gate.add_argument(
         "--overall-bound-seconds",
         type=float,
         default=None,
@@ -6812,7 +6784,7 @@ def build_parser() -> argparse.ArgumentParser:
     rerun = sub.add_parser(
         "rerun-refused-deliveries",
         help=(
-            "OMN-19233 (PS-5 item 2): after a compose-dev PASS, re-run the staging "
+            "OMN-19233 (PS-5 item 2): after a k8s-dev PASS, re-run the staging "
             "delivery that refused PENDING, ABSENT or INDETERMINATE for it"
         ),
     )
@@ -7608,14 +7580,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                         run_attempt=args.run_attempt,
                     )
                 return 1
-        rebuild_pending: Callable[[str], bool] | None = None
-        if args.detect_pending:
-            repo_name = args.repo.split("/")[-1]
-
-            def rebuild_pending(subject: str) -> bool:
-                train = _load_release_train()
-                return bool(train.default_rebuild_pending(repo_name, subject))
-
         return evaluate_gate(
             args.repo,
             args.sha,
@@ -7626,7 +7590,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             required_note=required_note,
             wait_seconds=args.wait_seconds,
             poll_seconds=args.poll_seconds,
-            rebuild_pending=rebuild_pending,
             first_read_at=first_read_at,
             overall_bound_seconds=args.overall_bound_seconds,
             verdict_out=args.verdict_out,

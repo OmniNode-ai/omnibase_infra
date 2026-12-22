@@ -243,6 +243,15 @@ evidence_artifacts:
       - /tmp/lab-pass-gate-verdict/verdict.json
     rationale: >-
       The staging delivery gate's verdict for one run attempt (token, proof subject, first gate read). The compose-dev emitter re-runs a delivery refused PENDING, ABSENT or INDETERMINATE only on the strength of this record (plan PS-5, decision S).
+  - id: lab-pass-receipt-k8s-dev
+    workflow: .github/workflows/k8s-dev-lab-pass-receipt.yml
+    job: publish
+    producer_step: "Write the receipt"
+    artifact_name: ${{ steps.emit.outputs.artifact }}
+    required_paths:
+      - ${RUNNER_TEMP}/receipt/receipt.json
+    rationale: >-
+      The lab Kubernetes dev lane's lab pass for an omnibase_infra sha (OMN-18145), the dev-lane receipt staging delivery and the release train require. An absent or empty one leaves the delivery refused.
   - id: lab-pass-receipt-compose-dev-sibling
     workflow: .github/workflows/runtime-rebuild-trigger-reusable.yml
     job: verify-sibling-converged
