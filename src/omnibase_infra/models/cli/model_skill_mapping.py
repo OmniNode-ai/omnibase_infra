@@ -32,6 +32,9 @@ from omnibase_infra.cli.model_skill_arg_spec import ModelSkillArgSpec
 from omnibase_infra.cli.model_skill_task_class_resolution import (
     ModelSkillTaskClassResolution,
 )
+from omnibase_infra.models.cli.model_skill_remote_dispatch import (
+    ModelSkillRemoteDispatch,
+)
 
 __all__ = ["ModelSkillMapping"]
 
@@ -75,6 +78,14 @@ class ModelSkillMapping(BaseModel):
             "contract's terminal_event topic on this lane's broker. Fail-soft: "
             "a failed publish never changes the result or the exit code. None "
             "publishes nothing."
+        ),
+    )
+    remote_dispatch: ModelSkillRemoteDispatch | None = Field(
+        default=None,
+        description=(
+            "OMN-21110: when set, the command is published to this lane and the "
+            "correlated reply awaited, with no handler hosted in this process. "
+            "None dispatches in this process on ``event_bus``."
         ),
     )
     timeout: int = Field(

@@ -19,7 +19,7 @@ import pytest
 from pydantic import ValidationError
 
 from omnibase_infra.cli.cli_skill import load_skill_registry
-from omnibase_infra.cli.model_skill_mapping import ModelSkillMapping
+from omnibase_infra.models.cli.model_skill_mapping import ModelSkillMapping
 
 pytestmark = pytest.mark.unit
 

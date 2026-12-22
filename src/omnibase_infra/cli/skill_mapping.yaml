@@ -854,3 +854,22 @@ skills:
       - {name: max-mode, payload_field: max_mode, arg_type: string}
       - {name: plugin-name, payload_field: plugin_name, arg_type: string}
       - {name: supported-probe-rows, payload_field: supported_probe_rows, arg_type: string_list}
+  # OMN-21110: the context package is built by the deployed lane. The command is
+  # published there and its correlated reply awaited; this process hosts no node
+  # and imports no handler. Package text travels only on the contract's restricted
+  # command-family topics. With no consumer bound the run is refused.
+  - skill_name: context_pack
+    node_name: node_context_pack_orchestrator
+    remote_dispatch: {lane: dev}
+    timeout: 120
+    args:
+      - {name: profile, payload_field: profile_name, arg_type: string, required: true}
+      - {name: caller-scope, payload_field: caller_scope, arg_type: json}
+      - {name: session-id, payload_field: session_id, arg_type: string}
+      - {name: newest-turn, payload_field: newest_turn, arg_type: string}
+      - {name: session-barrier, payload_field: session_barrier, arg_type: string}
+      - {name: token-budget, payload_field: token_budget_override, arg_type: integer}
+      - {name: mode, payload_field: mode, arg_type: string}
+      - {name: manifest-case, payload_field: manifest_case, arg_type: string}
+      - {name: tier-revisions, payload_field: tier_revisions, arg_type: json}
+      - {name: cited-refs, payload_field: cited_refs, arg_type: string_list}

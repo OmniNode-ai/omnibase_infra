@@ -9,7 +9,7 @@ from click.testing import CliRunner
 from omnibase_infra.cli import cli_skill
 from omnibase_infra.cli.enum_skill_arg_type import EnumSkillArgType
 from omnibase_infra.cli.model_skill_arg_spec import ModelSkillArgSpec
-from omnibase_infra.cli.model_skill_mapping import ModelSkillMapping
+from omnibase_infra.models.cli.model_skill_mapping import ModelSkillMapping
 
 pytestmark = pytest.mark.unit
 
