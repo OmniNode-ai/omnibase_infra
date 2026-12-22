@@ -12,7 +12,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -20,11 +19,10 @@ from pathlib import Path
 
 import pytest
 
-from omnibase_infra.nodes.node_runner_image_roll import runner_drain as module
+from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
 
 pytestmark = pytest.mark.ci
 
-DRAIN = Path(module.__file__)
 JOB = "2fc26854-b93a-58b0-9b2c-076fbbc50bbe"
 BUSY, NO_LISTENER = 42, 43
 
@@ -87,16 +85,22 @@ def _state(pid: int) -> str:
     ).stdout.strip()[:1]
 
 
-def _start(home: Path, wait: int = 0) -> subprocess.Popen[bytes]:
-    # Sent on stdin to an isolated Python, as the roll sends it into the runner's container.
-    return subprocess.Popen(
-        [sys.executable, "-I", "-", str(wait), str(home)],
-        stdin=DRAIN.open("rb"),
+def _start(home: Path, *numbers: float) -> subprocess.Popen[bytes]:
+    """``numbers``: how long to wait, how long to settle and when to thaw. Sent on stdin to an isolated Python, as the
+    roll sends it into the runner's container."""
+    wait, *rest = numbers or (0,)
+    drain = subprocess.Popen(
+        [sys.executable, "-I", "-", str(wait), str(home), *map(str, rest)],
+        stdin=subprocess.PIPE,
     )
+    assert drain.stdin is not None
+    drain.stdin.write(ModelRunnerDrainPolicy.PROGRAM.encode())
+    drain.stdin.close()
+    return drain
 
 
-def _drain(home: Path, wait: int = 0) -> int:
-    return _start(home, wait).wait(timeout=60)
+def _drain(home: Path, *numbers: float) -> int:
+    return _start(home, *numbers).wait(timeout=60)
 
 
 def test_an_idle_listener_is_frozen(home: Path) -> None:
@@ -119,20 +123,13 @@ def test_a_job_taken_while_the_listener_is_being_frozen_lets_it_go_on(
 ) -> None:
     _log(home, _finished())
     listener = _listener(home)
-    answers: list[int] = []
-    drain = threading.Thread(
-        target=lambda: answers.append(
-            module.RunnerDrain(home, settle_seconds=2).hold(0)
-        )
-    )
-    drain.start()
+    drain = _start(home, 0, 2)
     deadline = time.monotonic() + 10
     while _state(listener.pid) != "T" and time.monotonic() < deadline:
         time.sleep(0.02)
     assert _state(listener.pid) == "T"
     _log(home, _finished(), _taken())
-    drain.join(timeout=20)
-    assert answers == [BUSY]
+    assert drain.wait(timeout=20) == BUSY
     assert _state(listener.pid) != "T"
 
 
@@ -168,7 +165,7 @@ def test_a_job_github_gave_to_another_runner_does_not_hold_the_runner_for_ever(
 def test_a_frozen_listener_goes_on_when_nobody_stops_it(home: Path) -> None:
     _log(home, _finished())
     listener = _listener(home)
-    assert module.RunnerDrain(home, thaw_seconds=1).hold(0) == 0
+    assert _drain(home, 0, 0.2, 1) == 0
     deadline = time.monotonic() + 10
     while _state(listener.pid) == "T" and time.monotonic() < deadline:
         time.sleep(0.1)
@@ -189,10 +186,16 @@ def test_the_host_stops_only_a_runner_that_was_drained(
     _script(
         tmp_path / "docker",
         f'echo "$*" >> {calls}\n'
-        f'if [ "$1" = exec ]; then grep -q RunnerDrain || exit 9; exit {answer}; fi',
+        f'if [ "$1" = exec ]; then grep -q SIGSTOP || exit 9; exit {answer}; fi',
     )
     done = subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", module.drain_then_stop("abc123", 7, BUSY)],
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            ModelRunnerDrainPolicy(wait_seconds=7).drain_then_stop("abc123", BUSY),
+        ],
         env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
         check=False,
     )

@@ -264,7 +264,7 @@ case "$1" in
         if [[ "$*" == *Labels* ]]; then echo hp053-ci-runner-2; else echo old-id; fi ;;
     exec)
         # OMN-28182: the drain answers whether the listener is frozen with no job.
-        [[ "$*" == "exec -i old-id python3 -I - 0" ]] && grep -q RunnerDrain || exit 98
+        [[ "$*" == "exec -i old-id python3 -I - 0" ]] && grep -q SIGSTOP || exit 98
         case "$PROCESS_STATE" in idle) ;; worker) exit 42 ;; *) exit 1 ;; esac
         ;;
     stop) printf '%s\\n' "$*" >> "$EFFECTS" ;;

@@ -22,6 +22,7 @@ from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.model_runner_config_drift_policy import (
     ModelRunnerConfigDriftPolicy,
 )
+from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
 from omnibase_infra.models.model_runner_image_roll_request import (
     ModelRunnerImageRollRequest,
 )
@@ -31,7 +32,6 @@ from omnibase_infra.models.model_runner_image_roll_result import (
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
 )
-from omnibase_infra.nodes.node_runner_image_roll.runner_drain import drain_then_stop
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -844,7 +844,9 @@ class HandlerRunnerImageRoll:
         else:
             # OMN-28182: a check and a stop with a grace killed a job the listener took in between.
             guard = "true"
-            stop = drain_then_stop('"$current"', request.drain_wait_seconds, _BUSY)
+            stop = ModelRunnerDrainPolicy(
+                wait_seconds=request.drain_wait_seconds
+            ).drain_then_stop('"$current"', _BUSY)
         # OMN-26105: with no token the entrypoint restores the cached registration; the handle stays empty.
         token_guard = 'test -n "$handle"' if token else "true"
         script = f"""

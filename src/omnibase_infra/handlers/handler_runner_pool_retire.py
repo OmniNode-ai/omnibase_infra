@@ -12,13 +12,13 @@ import shlex
 from typing import cast
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
+from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
 from omnibase_infra.models.model_runner_pool_retire_request import (
     ModelRunnerPoolRetireRequest,
 )
 from omnibase_infra.models.model_runner_pool_retire_result import (
     ModelRunnerPoolRetireResult,
 )
-from omnibase_infra.nodes.node_runner_image_roll.runner_drain import drain_then_stop
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -298,7 +298,7 @@ current=$(docker inspect --type container --format '{{{{.Id}}}}' {shlex.quote(na
 test "$current" = {shlex.quote(container_id)} || exit {_BUSY}
 running=$(docker inspect --format '{{{{.State.Running}}}}' {shlex.quote(container_id)}) || exit {_UNREADABLE}
 if [ "$running" = true ]; then
-{drain_then_stop(shlex.quote(container_id), 0, _BUSY)}
+{ModelRunnerDrainPolicy().drain_then_stop(shlex.quote(container_id), _BUSY)}
 fi
 """
         try:
