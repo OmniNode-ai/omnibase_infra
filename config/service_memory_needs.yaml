@@ -26,16 +26,26 @@ services:
     need_mib: 4096
   hp051-ci-mq-runner:
     need_mib: 32768
+  # OMN-28074: need_mib = working_set_mib x margin. working_set_mib is the largest non-reclaimable charge measured at a
+  # kernel OOM kill (OMN-28045, 6.4 GiB, a lower bound). A 20-job sample of one container of this pool under a 16 GiB
+  # limit (2026-12-21, no new kill) read a maximum working set of 1497 MiB, below it.
   hp051-ci-runner:
-    need_mib: 6554
+    need_mib: 13108
+    working_set_mib: 6554
+    margin: 2.0
   hp051-omnibase-ci-runner:
     need_mib: 6554
   hp051-omnibase-ci-runner-eph:
     need_mib: 6554
   hp053-ci-mq-runner:
     need_mib: 4096
+  # OMN-28074: need_mib = working_set_mib x margin. working_set_mib is the largest non-reclaimable charge measured at a
+  # kernel OOM kill (OMN-28045, 6.4 GiB, a lower bound). A 20-job sample of one container of this pool under a 16 GiB
+  # limit (2026-12-21, no new kill) read a maximum working set of 3170 MiB, below it.
   hp053-ci-runner:
-    need_mib: 6554
+    need_mib: 13108
+    working_set_mib: 6554
+    margin: 2.0
   hp053-omnibase-ci-runner:
     need_mib: 6144
   hp053-omnibase-ci-runner-eph:
