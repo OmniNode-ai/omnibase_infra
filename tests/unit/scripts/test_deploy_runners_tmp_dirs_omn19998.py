@@ -98,6 +98,9 @@ elif tool == "sudo":
     if not state.get("ignore_install"):
         state["dirs"][args[-1]] = {"uid": owner, "mode": mode}
     state_path.write_text(json.dumps(state))
+elif tool == "df":  # OMN-28173: every folder sits on a declared volume with room
+    print("Filesystem 1024-blocks Used Available Capacity Mounted on")
+    print("/dev/x 900000000 450000000 450000000 50% /mnt/h053-nvme")
 elif tool == "stat" and args[-1] in state.get("files", {}):
     mode = os.stat(args[-1]).st_mode & 0o7777
     print("regular file:" + str(state["files"][args[-1]]) + ":" + format(mode, "o"))
@@ -115,7 +118,7 @@ else:
 def host(tmp_path: Path) -> tuple[Path, Path, Path]:
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    for name in ("ssh", "rsync", "docker", "sudo", "stat", "uv"):
+    for name in ("ssh", "rsync", "docker", "sudo", "stat", "uv", "df"):
         tool = bindir / name
         tool.write_text(HOST_TOOL)
         tool.chmod(0o755)
