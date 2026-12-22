@@ -33,6 +33,11 @@ requirements:
         statement: The development requirement in pyproject.toml and uv.lock is ruff>=0.14.7,<0.18.0.
       - id: AC6
         statement: The runner image identity verifies against the manifests carrying the widened Ruff requirement.
+  - id: req-omn16553-pr6879-pool-image-tags
+    statement: The runner pool compose files that pin a versioned image name the tag of the committed runner image lock.
+    acceptance:
+      - id: AC7
+        statement: The h051 ephemeral, h053 ephemeral and h053 persistent omnibase-ci pool compose files name image version and identity digest from docker/runners/runner-image.lock.json.
 evidence_requirements:
   - kind: tests
     description: The FastAPI dependency bound admits the updated upper limit.
@@ -47,6 +52,7 @@ evidence_requirements:
   - kind: manual
     description: Deploy artifact check scoped to the runner image binding; no running container is required.
     command: "deploy: python3 scripts/ci/runner_image_identity.py --mode verify"
+delivers: [AC7]
 emergency_bypass:
   enabled: false
   justification: ''
@@ -105,4 +111,12 @@ dod_evidence:
       - check_type: command
         check_value: >-
           python3 -c 'import tomllib; p=tomllib.load(open("pyproject.toml", "rb")); assert "ruff>=0.14.7,<0.18.0" in p["dependency-groups"]["dev"]' && python3 scripts/ci/runner_image_identity.py --mode verify
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn16553-pr6879-pool-image-tags
+    description: The pool compose tests compare each pinned image with the tag derived from the committed lock; they fail when a lock refresh leaves a compose file on the old digest.
+    source: manual
+    binds_ac: [AC7]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py tests/ci/test_runner_ephemeral_h053_pool_omn27830.py -q -n 0 --no-cov -p no:randomly
         cwd: ${OMNI_HOME}/omnibase_infra
