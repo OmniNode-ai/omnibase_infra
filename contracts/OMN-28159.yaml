@@ -1,0 +1,66 @@
+schema_version: 1.0.0
+ticket_id: OMN-28159
+title: A deployment names its own application database for the projection identity check
+summary: >-
+  The topology names the application database omnidash_analytics, and ProjectionBindingConnections.get requires a connection's current_database() to equal that name. Cloud dev shares its topology profile with staging but its database is omnidash_analytics_dev, so every dev projection write that checks identity is refused. A deployment may now select a listed alternate through ONEX_APPLICATION_DATABASE_PHYSICAL_NAME; the projection binding target then expects exactly that name, an unlisted selection fails validation at wiring time, and no selection keeps today's behaviour. The ticket's live acceptance check (zero identity errors on cloud dev after the overlay selects the dev database) is read at the Done gate by the local-only item below, because hosted CI holds no cloud read role.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28159-deployment-database
+    statement: A deployment that selects a listed alternate database is attested against that name, and every other connection is still refused.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a binding whose deployment selects omnidash_analytics_dev attests a connection to omnidash_analytics_dev -- falsifier: uv run pytest tests/unit -k devdb_physical_name -q fails at the merge base and passes on the change"
+      - id: AC2
+        statement: "AC2: the check still refuses a database other than the selected one, including omnidash_analytics when omnidash_analytics_dev is selected -- falsifier: uv run pytest tests/unit -k devdb_physical_name -q"
+      - id: AC3
+        statement: "AC3: with no selection the expected identity is unchanged (omnidash_analytics), and an unlisted selection fails validation when the bindings resolve -- falsifier: uv run pytest tests/unit -k devdb_physical_name -q"
+evidence_requirements:
+  - kind: tests
+    description: The deployment database tests and the projection domain adapter tests they sit beside.
+    command: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_devdb_physical_name_omn28159.py tests/integration/runtime/test_devdb_physical_name_pg_omn28159.py -q --no-cov -n 0 -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28159-selected-database
+    description: >-
+      A selected listed alternate is attested, any other database is refused, no selection keeps the topology name, and an unlisted selection fails validation. Six of the eleven tests fail with the wiring change removed.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1, AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_devdb_physical_name_omn28159.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn28159-deploy-binding-target
+    description: >-
+      The tool probe runs and the tree's handler_wiring.py resolves the binding target's database through ModelDeploymentDatabase; the symbol is absent at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1, AC3]
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'curl --version >/dev/null && grep -F \"ModelDeploymentDatabase.resolve(\" src/omnibase_infra/runtime/auto_wiring/handler_wiring.py >/dev/null'"
+        cwd: .
+  - id: dod-omn28159-integration-proof-pg
+    description: >-
+      On a throwaway PostgreSQL cluster holding both databases, the real identity query attests sessions to the selected database, refuses the topology database while the dev one is selected, and with no selection refuses the dev database and accepts the topology one. The test file is absent at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1, AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_devdb_physical_name_pg_omn28159.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn28159-live-identity-errors
+    description: >-
+      Reads the nonproduction cluster's container logs for the last 30 minutes and requires zero projection writer identity errors naming the selected database. Hosted CI holds no cloud read role, so only the local Done gate runs this check.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'n=$(aws --profile omninode-nonprod logs filter-log-events --log-group-name /aws/eks/omninode-nonproduction/containers --start-time $(( ($(date +%s) - 1800) * 1000 )) --filter-pattern \"tenant_projection_writer omnidash_analytics expected\" --query \"length(events)\" --output text) && test \"$n\" = 0'"
+        cwd: .
