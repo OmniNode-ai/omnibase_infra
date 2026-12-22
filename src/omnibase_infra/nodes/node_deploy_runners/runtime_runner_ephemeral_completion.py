@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from omnibase_infra.handlers.handler_runner_ephemeral_completion import (
+from omnibase_infra.handlers.handler_runner_ephemeral_completion.handler import (
     HandlerRunnerEphemeralCompletion,
 )
 from omnibase_infra.models.model_runner_ephemeral_completion_request import (

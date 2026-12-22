@@ -58,7 +58,7 @@ handler_routing:
     - operation: runner.ephemeral.completion
       handler:
         name: HandlerRunnerEphemeralCompletion
-        module: omnibase_infra.handlers.handler_runner_ephemeral_completion
+        module: omnibase_infra.handlers.handler_runner_ephemeral_completion.handler
       event_model:
         name: ModelRunnerEphemeralCompletionRequest
         module: omnibase_infra.models.model_runner_ephemeral_completion_request

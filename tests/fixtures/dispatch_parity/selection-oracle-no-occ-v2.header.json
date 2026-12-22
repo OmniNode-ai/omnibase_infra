@@ -46,7 +46,7 @@
     "omnimemory",
     "onex-change-control"
   ],
-  "generated_at_utc": "2026-12-22T08:18:08.456896+00:00",
+  "generated_at_utc": "2026-12-22T10:52:34.220949+00:00",
   "installed_package_versions": {
     "omnibase-core": "0.47.97.dev1+gc0b38edb",
     "omnibase-infra": "0.38.110",
