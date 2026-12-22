@@ -42,5 +42,5 @@ dod_evidence:
       - AC1
     checks:
       - check_type: command
-        check_value: "GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x RUNNER_STORE_BOOTSTRAP=x RUNNER_STORE_READER=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images 2>/dev/null | grep -Fxq \"omninode-runner-hp051-omnibase-ci-runner:v$(python3 -c \"import json; d = json.load(open('docker/runners/runner-image.lock.json')); print('%d-%s' % (d['image_version'], d['identity_digest']))\")\""
+        check_value: "GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER=1g RUNNER_STORE_BOOTSTRAP=x RUNNER_STORE_READER=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images 2>/dev/null | grep -Fxq \"omninode-runner-hp051-omnibase-ci-runner:v$(python3 -c \"import json; d = json.load(open('docker/runners/runner-image.lock.json')); print('%d-%s' % (d['image_version'], d['identity_digest']))\")\""
         cwd: .
