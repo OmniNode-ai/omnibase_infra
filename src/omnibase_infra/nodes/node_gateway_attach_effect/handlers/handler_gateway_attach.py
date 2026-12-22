@@ -49,13 +49,16 @@ from omnibase_infra.enums import (
     EnumHandlerTypeCategory,
     EnumInfraTransportType,
 )
+from omnibase_infra.enums.enum_gateway_session_event_type import (
+    EnumGatewaySessionEventType,
+)
 from omnibase_infra.errors import InfraUnavailableError, ModelInfraErrorContext
+from omnibase_infra.models.gateway.model_gateway_session_event import (
+    ModelGatewaySessionEvent,
+)
 from omnibase_infra.nodes.node_gateway_attach_effect.handlers._keycloak_introspection import (
     GatewayCircuitBreakerGuard,
     introspect_token,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_event_type import (
-    EnumGatewaySessionEventType,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_status import (
     EnumGatewaySessionStatus,
@@ -71,9 +74,6 @@ from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_attach
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session import (
     ModelGatewaySession,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session_event import (
-    ModelGatewaySessionEvent,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.services import (
     service_gateway_renewal_policy as renewal_policy,

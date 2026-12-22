@@ -8,11 +8,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from omnibase_infra.models.gateway.model_gateway_session_event import (
+    ModelGatewaySessionEvent,
+)
 from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_status import (
     EnumGatewaySessionStatus,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session_event import (
-    ModelGatewaySessionEvent,
 )
 
 

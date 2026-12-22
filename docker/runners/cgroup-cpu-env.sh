@@ -21,10 +21,10 @@
 #   PRE_COMMIT_NO_CONCURRENCY=1      when N is below the host's thread count, or
 #                                    N <= 2. pre-commit has no numeric knob: it
 #                                    starts one process per host thread, so a
-#                                    5-CPU runner on a 56-thread host started 56
-#                                    and was OOM-killed (OMN-28045). Serial
-#                                    costs hooks without `require_serial` their
-#                                    parallelism inside the quota.
+#                                    5-CPU runner on a 56-thread host would
+#                                    start 56 (OMN-28045). Serial costs hooks
+#                                    without `require_serial` their parallelism
+#                                    inside the quota.
 #
 # An unlimited quota (`max`), a missing or unreadable file (cgroup v1, or no
 # cgroup mount), or a malformed line exports nothing: no guess.

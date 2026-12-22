@@ -250,6 +250,16 @@ class FakeCloud:
                     "margin_seconds": margin,
                     "jitter_seconds": 30,
                 },
+                # The edge's wire model of the node's session event (OMN-28109).
+                "session_event": {
+                    "event_type": "ATTACHED",
+                    "session_id": str(self.session_id),
+                    "tenant_id": str(TENANT_ID),
+                    "tenant_slug": TENANT_SLUG,
+                    "principal_id": PRINCIPAL_ID,
+                    "edge_instance_id": RUNTIME_ID,
+                    "emitted_at": now.isoformat(),
+                },
             },
         )
 
