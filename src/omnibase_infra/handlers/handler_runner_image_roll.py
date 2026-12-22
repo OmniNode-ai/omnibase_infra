@@ -170,6 +170,7 @@ class HandlerRunnerImageRoll:
                 return await self._report_drift(request, targets, token_vars)
             if not token:
                 await self._require_cached_credentials(request, targets, token_vars)
+                await self._require_listed_registrations(request, org, targets)
             version, identity = self._image_lock(request.repo_root)
             image_tag = f"omninode-runner-{request.prefix}:v{version}-{identity}"
             if request.dry_run:
@@ -789,6 +790,29 @@ class HandlerRunnerImageRoll:
             raise RunnerRollError(
                 f"No registration token was given and no cached credentials were confirmed for {', '.join(missing)}; "
                 "pass --token-file so the entrypoint can register them."
+            )
+
+    async def _require_listed_registrations(
+        self,
+        request: ModelRunnerImageRollRequest,
+        org: str,
+        targets: tuple[str, ...],
+    ) -> None:
+        """OMN-24239: a cached credential is only usable while GitHub still lists the runner.
+
+        GitHub removes a runner that stays offline, and its credential volume keeps the entry. Recreating it with no
+        token would start a runner that can never come online, so a target the registry does not list refuses
+        before any host change.
+        """
+        unlisted = [
+            name
+            for name in targets
+            if (await self._registry(org, name, request))[0] == "unknown"
+        ]
+        if unlisted:
+            raise RunnerRollError(
+                f"GitHub lists no registration for {', '.join(unlisted)}, so a cached credential cannot bring "
+                "the runner back; pass --token-file so the entrypoint can register it."
             )
 
     async def _recreate(
