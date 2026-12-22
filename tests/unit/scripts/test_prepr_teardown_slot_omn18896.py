@@ -47,6 +47,8 @@ def _load(name: str, path: Path) -> Any:
 policy = _load("prepr_slot_policy", POLICY_PATH)
 teardown = _load("prepr_teardown_slot", TEARDOWN_PY)
 
+slot_servers = teardown.node_module("slot_servers")
+
 SLOT1 = policy.SLOTS[1]
 
 # Listings in the exact column shape rpk prints, dev names beside slot names.
@@ -78,8 +80,8 @@ GROUP_LISTING = """BROKER  GROUP                                   STATE
 
 def test_topic_selection_takes_only_the_slot_prefix() -> None:
     sel = teardown.selectors_for(SLOT1)
-    names = teardown.parse_rpk_column(TOPIC_LISTING, "NAME")
-    assert teardown.select_slot_names(names, sel.name_prefixes) == [
+    names = slot_servers.parse_rpk_column(TOPIC_LISTING, "NAME")
+    assert slot_servers.select_slot_names(names, sel.name_prefixes) == [
         "prepr1.onex.cmd.omnimarket.x.v1",
         "prepr1.onex.evt.platform.node-heartbeat.v1",
     ]
@@ -87,15 +89,15 @@ def test_topic_selection_takes_only_the_slot_prefix() -> None:
 
 def test_group_selection_takes_only_the_slot_prefix() -> None:
     sel = teardown.selectors_for(SLOT1)
-    names = teardown.parse_rpk_column(GROUP_LISTING, "GROUP")
-    assert teardown.select_slot_names(names, sel.name_prefixes) == [
+    names = slot_servers.parse_rpk_column(GROUP_LISTING, "GROUP")
+    assert slot_servers.select_slot_names(names, sel.name_prefixes) == [
         "prepr1.omnimarket.writer.project.v1",
         "prepr1.omninode-runtime.node.consume.v1",
     ]
 
 
 def test_the_rpk_parser_reads_the_named_column_not_a_position() -> None:
-    names = teardown.parse_rpk_column(GROUP_LISTING, "GROUP")
+    names = slot_servers.parse_rpk_column(GROUP_LISTING, "GROUP")
     assert "local.omninode-runtime.node.consume.v1" in names
     assert "0" not in names and "Stable" not in names
 
@@ -103,7 +105,7 @@ def test_the_rpk_parser_reads_the_named_column_not_a_position() -> None:
 def test_the_rpk_parser_refuses_a_listing_without_its_header() -> None:
     """A listing that is an error message must not parse as an empty pool."""
     with pytest.raises(ValueError):
-        teardown.parse_rpk_column(
+        slot_servers.parse_rpk_column(
             "unable to request metadata: is SASL missing?\n", "NAME"
         )
 
@@ -168,6 +170,8 @@ class FakeHost:
         leave_topic: bool = False,
         dev_topics: int = 2,
         servers: dict[str, list[str]] | None = None,
+        network: dict[str, list[str]] | None = None,
+        stopped: dict[str, list[str]] | None = None,
         refuse_rm: bool = False,
         slot_topics: int = 0,
         unhealthy_after_topic_deletes: int | None = None,
@@ -184,6 +188,10 @@ class FakeHost:
         }
         if servers is not None:
             self.servers.update(servers)
+        #: Container name -> the names it answers on the slots' shared network.
+        self.network = network or {}
+        #: Labelled server containers that exist and do not run.
+        self.stopped = stopped or {}
         self.refuse_rm = refuse_rm
         self.containers = {
             "omnibase-infra-prepr-1": {"c1", "c2"},
@@ -210,6 +218,18 @@ class FakeHost:
     def _ok(self, out: str = "") -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess([], 0, out, "")
 
+    @staticmethod
+    def _client_target(argv: list[str]) -> str:
+        """The server name a one-off client was pointed at."""
+        assert argv[argv.index("--network") + 1] == slot_servers.SLOT_NETWORK, argv
+        assert "--rm" in argv, argv
+        for i, arg in enumerate(argv):
+            if arg == "-X" and argv[i + 1].startswith("brokers="):
+                return argv[i + 1].split("=", 1)[1].split(":")[0]
+            if arg == "-h":
+                return argv[i + 1]
+        raise AssertionError(f"a client with no server: {argv}")
+
     def __call__(
         self, argv: list[str], env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
@@ -228,6 +248,21 @@ class FakeHost:
                     "",
                     f"Error response from daemon: No such container: {container}",
                 )
+        if argv[:2] == ["docker", "run"]:
+            # A one-off client: it reaches a server only by a name something
+            # on the slots' network answers.
+            target = self._client_target(argv)
+            if not any(target in names for names in self.network.values()):
+                return subprocess.CompletedProcess(
+                    argv, 1, "", f"lookup {target}: no such host"
+                )
+        if argv[:2] == ["docker", "inspect"]:
+            assert slot_servers.SLOT_NETWORK in argv[argv.index("--format") + 1]
+            return self._ok(
+                "\n".join(
+                    f"/{name} {json.dumps(self.network[name])}" for name in argv[4:]
+                )
+            )
         if argv[:2] == ["bash", str(teardown.PROVISION_DB)]:
             assert env is not None
             slot = env["ONEX_DB_SLOT"]
@@ -238,6 +273,22 @@ class FakeHost:
         label = next(
             (a.rsplit("=", 1)[1] for a in argv if a.startswith("label=")), None
         )
+        if f"network={slot_servers.SLOT_NETWORK}" in argv:
+            assert "status=running" in argv
+            return self._ok("\n".join(sorted(self.network)))
+        if argv[:3] == ["docker", "ps", "-a"] and any(
+            a.startswith("label=com.docker.compose.service=") for a in argv
+        ):
+            service = next(
+                a.split("=", 2)[2]
+                for a in argv
+                if a.startswith("label=com.docker.compose.service=")
+            )
+            return self._ok(
+                "\n".join(
+                    [*self.servers.get(service, []), *self.stopped.get(service, [])]
+                )
+            )
         if argv[:3] == ["docker", "ps", "--filter"]:
             service = next(
                 a.split("=", 2)[2]
@@ -341,6 +392,7 @@ def _run(
             "RPK_PASS": "p",
             "RPK_SASL_MECHANISM": "SCRAM-SHA-256",
             "REDISCLI_AUTH": "x",
+            "POSTGRES_PASSWORD": "x",
         },
         plan_only=plan_only,
         report_path=report_path,
@@ -611,6 +663,122 @@ def test_group_retry_does_not_treat_an_unreadable_listing_as_empty(
     code, report = _run(UnreadableHost(), tmp_path)
     assert code == policy.EXIT_TEARDOWN_INCOMPLETE
     assert report["residue"]["groups"] == -1
+
+
+# ---------------------------------------------------------------------------
+# The shared servers left the compose project (2026-12-19).
+#
+# The dev lane's broker and database moved to Kubernetes. What stays on the
+# host is a bridge container per server, which carries no service label and
+# answers the server's NAME on the slots' network, the way a slot reaches it.
+# The reaper looked for a label, found nothing, and refused both abandoned
+# slots once a minute for three days.
+# ---------------------------------------------------------------------------
+
+BRIDGES = {
+    "omnibase-infra-redpanda-bridge": ["redpanda"],
+    "omnibase-infra-postgres-bridge": ["postgres", "omnibase-infra-postgres"],
+    "slot-runtime": ["slot-runtime", "omninode-runtime"],
+}
+MOVED: dict[str, list[str]] = {"redpanda": [], "postgres": [], "valkey": []}
+
+
+def test_servers_behind_a_bridge_are_reached_by_the_name_the_slot_uses(
+    tmp_path: Path,
+) -> None:
+    host = FakeHost(servers=MOVED, network=BRIDGES)
+    code, report = _run(host, tmp_path)
+    assert code == policy.EXIT_OK, report
+    assert report["verdict"] == "CLEAN"
+    assert all(v == 0 for v in report["residue"].values()), report["residue"]
+    assert all(v > 0 for v in report["controls"].values()), report["controls"]
+    assert host.topics == {"onex.dev.t0", "onex.dev.t1", "prepr2.onex.a"}
+    assert host.groups == {"local.g", "prepr2.g"}
+    assert host.databases == {"omnibase_infra"}
+    assert not any(argv[:2] == ["docker", "exec"] for argv in host.calls)
+
+
+def test_a_server_no_container_ever_ran_is_named_absent_not_read_as_zero(
+    tmp_path: Path,
+) -> None:
+    """Nothing answers `valkey` on the slot's network, so the slot wrote no key."""
+    host = FakeHost(servers=MOVED, network=BRIDGES)
+    code, report = _run(host, tmp_path)
+    assert code == policy.EXIT_OK, report
+    assert report["absent_servers"] == ["valkey"]
+    assert "valkey_index0_keys" not in report["controls"]
+    assert not any("valkey-cli" in argv for argv in host.calls)
+
+
+def test_a_stopped_valkey_is_an_outage_and_still_refused(tmp_path: Path) -> None:
+    host = FakeHost(
+        servers=MOVED,
+        network=BRIDGES,
+        stopped={"valkey": ["omnibase-infra-valkey"]},
+    )
+    code, report = _run(host, tmp_path)
+    assert code == policy.EXIT_TEARDOWN_INCOMPLETE
+    assert report["verdict"] == "INCOMPLETE"
+    assert any("valkey" in error for error in report["errors"])
+    assert host.containers[SLOT1.compose_project] == {"c1", "c2"}
+
+
+@pytest.mark.parametrize("service", ["redpanda", "postgres"])
+def test_a_broker_or_database_nothing_answers_for_is_never_absent(
+    tmp_path: Path, service: str
+) -> None:
+    """Every slot writes to both, so their absence is always an unread axis."""
+    network = {k: v for k, v in BRIDGES.items() if service not in v}
+    host = FakeHost(servers=MOVED, network=network)
+    code, report = _run(host, tmp_path)
+    assert code == policy.EXIT_TEARDOWN_INCOMPLETE
+    assert report["verdict"] == "INCOMPLETE"
+    assert host.containers[SLOT1.compose_project] == {"c1", "c2"}
+
+
+def test_two_containers_answering_one_server_name_are_ambiguous(
+    tmp_path: Path,
+) -> None:
+    network = {**BRIDGES, "other-bridge": ["redpanda"]}
+    host = FakeHost(servers=MOVED, network=network)
+    code, report = _run(host, tmp_path)
+    assert code == policy.EXIT_TEARDOWN_INCOMPLETE
+    assert any(
+        "ambiguous" in error and "other-bridge" in error for error in report["errors"]
+    )
+    assert host.containers[SLOT1.compose_project] == {"c1", "c2"}
+
+
+def test_a_network_client_carries_its_credentials_by_environment(
+    tmp_path: Path,
+) -> None:
+    host = FakeHost(servers=MOVED, network=BRIDGES)
+    _run(host, tmp_path)
+    clients = [
+        (argv, env)
+        for argv, env in zip(host.calls, host.envs, strict=True)
+        if argv[:2] == ["docker", "run"]
+    ]
+    assert clients
+    for argv, env in clients:
+        assert env is not None
+        for i, arg in enumerate(argv):
+            if arg == "-e":
+                assert "=" not in argv[i + 1], argv
+                assert argv[i + 1] in env, argv
+
+
+def test_the_script_and_the_node_name_the_same_servers() -> None:
+    for name in ("BROKER_SERVICE", "VALKEY_SERVICE", "POSTGRES_SERVICE", "DEV_PROJECT"):
+        assert getattr(teardown, name) == getattr(slot_servers, name)
+
+
+def test_the_client_images_are_the_ones_the_lane_runs() -> None:
+    text = (REPO_ROOT / "docker" / "docker-compose.infra.yml").read_text(
+        encoding="utf-8"
+    )
+    for image in slot_servers.CLIENT_IMAGES.values():
+        assert image in text, image
 
 
 # ---------------------------------------------------------------------------

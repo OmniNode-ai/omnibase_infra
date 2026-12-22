@@ -465,6 +465,31 @@ class TestBootWiresOnlyTheBootSet:
         assert boot_universe_warm_enabled() is True
 
 
+class TestSelectedMemberWithoutTheIngress:
+    """A member that runs only the nodes its selection names (OMN-26396 AC7)."""
+
+    def test_selected_member_wakes_its_dormant_contract_by_wiring_it_at_boot(
+        self,
+    ) -> None:
+        """No ingress in the process means no wake, so no owned contract is left dormant."""
+        selected = ModelAutoWiringManifest(
+            contracts=(_contract(BOOT_PRIORITY), _contract(TARGET, two_topics=True))
+        )
+        boot = lazy.boot_manifest(selected)
+        assert {c.name for c in boot.contracts} == {BOOT_PRIORITY, TARGET}
+        assert set(StoreLazyStartDormant.contracts()) == set()
+
+    def test_selected_member_with_the_ingress_still_leaves_the_rest_dormant(
+        self,
+    ) -> None:
+        """The member that carries the ingress is unchanged, so one member alone consumes its topic."""
+        boot = lazy.boot_manifest(
+            ModelAutoWiringManifest(contracts=(_contract(INGRESS), _contract(TARGET)))
+        )
+        assert [c.name for c in boot.contracts] == [INGRESS]
+        assert set(StoreLazyStartDormant.contracts()) == {TARGET}
+
+
 class TestFirstRequestStartsTheNode:
     """(b) AC2: provision, confirm, attach, deliver; within budget; built once."""
 

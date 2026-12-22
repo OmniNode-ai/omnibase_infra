@@ -13,11 +13,15 @@ from pathlib import Path
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.enums.enum_compose_mount_type import EnumComposeMountType
+from omnibase_infra.enums.enum_host_volume_writer import EnumHostVolumeWriter
 from omnibase_infra.models.model_action_archive_cache_fill_result import (
     ModelActionArchiveCacheFillResult,
 )
 from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
 from omnibase_infra.models.model_deploy_runners_result import ModelDeployRunnersResult
+from omnibase_infra.models.model_runner_host_volume_policy import (
+    ModelRunnerHostVolumePolicy,
+)
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
 )
@@ -32,6 +36,7 @@ from omnibase_infra.observability.runner_health.model_runner_fleet_config import
 
 _LOG = logging.getLogger(__name__)
 _PAUSE_DIR_TARGET_SUFFIX = "/.onex-disk-admission-pause"
+_WORK_TARGET_SUFFIX = "/actions-runner/_work"
 # The node's runtime entry for the cache fill, run as a file so this handler names no
 # node module (the node-boundary gate keeps handlers from importing their node).
 _FILL_ENTRY = (
@@ -221,6 +226,37 @@ class HandlerDeployRunners:
             return None
         return row.job_dir_host_root
 
+    async def _volume_refusal(
+        self,
+        request: ModelDeployRunnersRequest,
+        writers: dict[str, EnumHostVolumeWriter],
+        timeout: int,
+    ) -> tuple[str | None, tuple[str, ...]]:
+        """OMN-28173: refuse a work folder or cache on a volume the host does not declare for it, or one past its mark."""
+        try:
+            fleet = load_runner_fleet_config(Path(request.fleet_config or ""))
+        except (OSError, ValueError):
+            return None, ()
+        row = next((h for h in fleet.hosts if h.host == request.host), None)
+        if row is None or not writers:
+            return None, ()
+        if not row.volumes:
+            return None, (
+                f"RUNNER-VOLUME-UNCHECKED host={request.host}: its row declares no volumes.",
+            )
+        volumes = ModelRunnerHostVolumePolicy(host=request.host, declared=row.volumes)
+        script = volumes.reading_script(
+            tuple(sorted(writers)), ModelRunnerLabHostTablePolicy().store_read_fragment
+        )
+        try:
+            reading = await self._remote(request.host, script, timeout)
+            return volumes.refusal(writers, reading), ()
+        except (OSError, TimeoutError, ValueError):
+            return (
+                f"RUNNER-VOLUME-UNREAD host={request.host}: its volumes could not be read.",
+                (),
+            )
+
     async def handle(
         self, request: ModelDeployRunnersRequest
     ) -> ModelDeployRunnersResult:
@@ -281,10 +317,18 @@ class HandlerDeployRunners:
             services = ModelRunnerTmpCompose.model_validate_json(rendered).services
             job_root = self._job_dir_root(request)
             directories: dict[str, str] = {}
+            writers: dict[str, EnumHostVolumeWriter] = {}
             for number in range(1, request.count + 1):
                 service = services[f"{request.prefix}-{number}"]
                 tmpdir = service.environment.get("TMPDIR")
                 for volume in service.volumes:
+                    if volume.type is EnumComposeMountType.BIND:
+                        if policy.is_cache_target(volume.target):
+                            writers[volume.source] = EnumHostVolumeWriter.RUNNER_CACHE
+                        elif volume.target == tmpdir or volume.target.endswith(
+                            _WORK_TARGET_SUFFIX
+                        ):
+                            writers[volume.source] = EnumHostVolumeWriter.RUNNER_WORK
                     # OMN-25674: the disk-admission pause directory is a bind source too;
                     # Docker creates it root-owned and the hook writes its marker as runner.
                     # OMN-26093: every other bind whose source is under the pool's declared
@@ -319,6 +363,12 @@ class HandlerDeployRunners:
                 success=False,
                 error_message=f"RUNNER-TMP-DISCOVERY host={request.host}: cannot resolve TMPDIR binds.",
             )
+
+        refused, unchecked = await self._volume_refusal(
+            request, writers, policy.timeout_seconds
+        )
+        if refused is not None:
+            return ModelDeployRunnersResult(success=False, error_message=refused)
 
         prepared: list[str] = []
         for directory, mode in sorted(directories.items()):
@@ -375,5 +425,5 @@ class HandlerDeployRunners:
             request, policy.timeout_seconds
         )
         return ModelDeployRunnersResult(
-            success=True, prepared=tuple(prepared), warnings=warnings
+            success=True, prepared=tuple(prepared), warnings=(*unchecked, *warnings)
         )

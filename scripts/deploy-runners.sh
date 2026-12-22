@@ -528,7 +528,7 @@ for arg in "$@"; do
         --retire-pool) RETIRE_POOL=true ;;
         --relabel)    RELABEL_ROLL=true; RELABEL_LABEL="${RELABEL_DEFAULT_LABEL}" ;;
         --relabel=*)  RELABEL_ROLL=true; RELABEL_LABEL="${arg#*=}" ;;
-        --drain-timeout=*) RELABEL_DRAIN_TIMEOUT_SECONDS="${arg#*=}" ;;
+        --drain-timeout=*) RELABEL_DRAIN_TIMEOUT_SECONDS="${arg#*=}"; ROLL_DRAIN_WAIT_SECONDS="${arg#*=}" ;;
         --limit=*)    ROLL_LIMIT="${arg#*=}" ;;
         --only=*)     ROLL_ONLY="${arg#*=}" ;;
         --token-file=*) TOKEN_FILE="${arg#*=}" ;;
@@ -555,7 +555,7 @@ for arg in "$@"; do
             echo "  --relabel[=LABEL]  Drain-then-relabel roll: re-register the ONLINE pool with"
             echo "                the labels its compose renders (must carry LABEL, default"
             echo "                ${RELABEL_DEFAULT_LABEL}), one idle runner at a time, count unchanged."
-            echo "  --drain-timeout=SECONDS  With --relabel: wait for busy runners (default 1800). --token-file=PATH: registration token file (over SSH stdin)."
+            echo "  --drain-timeout=SECONDS  With --relabel: wait for busy runners (default 1800). With --host and --rolling: wait at each runner for the gap between two jobs, at most 3600 (default 0). --token-file=PATH: registration token file (over SSH stdin)."
             echo "  --host=NAME   Select a declared fleet host (default: the primary; a secondary stands up additively)."
             echo "  --pool=PREFIX Select a declared additional pool of a secondary host."
             echo "  --ephemeral   With --host and --pool: stand the pool up as throwaway runners (<prefix>-eph-N), same labels."
@@ -1377,30 +1377,30 @@ install_host_artifact_freshness_cron() {
     # OMN-18819: logs live under the workspace, never /tmp -- a standing rule
     # on this host, and self-defeating besides, because the evidence of a
     # drift run should outlive a reboot.
-    local log_dir="${repo_root}/.onex_state/runner-fleet-logs"
-    mkdir -p "${log_dir}"
+    local log_dir="${repo_root}/.onex_state/runner-fleet-logs" uv_dir
+    mkdir -p "${log_dir}"; uv_dir="$(command -v uv)"; uv_dir="${uv_dir%/*}" # OMN-28172: cron's PATH lacks a user's uv
 
-    local cron_line="*/30 * * * * cd ${repo_root} && uv run python scripts/ci/check_runner_host_artifact_freshness.py --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/freshness.log 2>&1 # runner-host-artifact-freshness-check"
+    local cron_line="*/30 * * * * cd ${repo_root} && ${uv_dir}/uv run python scripts/ci/check_runner_host_artifact_freshness.py --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/freshness.log 2>&1 # runner-host-artifact-freshness-check"
 
     # The converge half. Reporting drift and not fixing it is what left a
     # merged hook sitting un-deployed until somebody copied it by hand.
     # Resolved from origin/dev, so an in-flight local edit is never pushed to
     # the fleet; the fetch is part of the entry so the ref is not itself stale.
-    local converge_line="*/30 * * * * cd ${repo_root} && git fetch --quiet origin dev && uv run python scripts/ci/check_runner_host_artifact_freshness.py --mode converge --ref origin/dev --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/converge.log 2>&1 # runner-host-hook-converge"
+    local converge_line="*/30 * * * * cd ${repo_root} && git fetch --quiet origin dev && ${uv_dir}/uv run python scripts/ci/check_runner_host_artifact_freshness.py --mode converge --ref origin/dev --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/converge.log 2>&1 # runner-host-hook-converge"
 
     # OMN-22478: the hook mount drift check, tracked here. It reads the hook
     # path each runner container EXECUTES (not the unused copy baked into the
     # image) and alerts on a change in the finding count, as the host-only
     # script it replaces did. That script's crontab entry (tag hook-mount-drift)
     # is dropped below in the same write, so the alert has one source.
-    local drift_line="*/15 * * * * cd ${repo_root} && (uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_hook_mount_drift --hook-dir ${RUNNER_HOST_DIR}/docker/runners --container-match '^omninode-(runner-|deploy-runner$|verify-runner-|customer-plane-runner-)' --state-file ${log_dir}/hook-mount-drift.state --alert-env-file ${RUNNER_HOST_DIR}/.monitor-env --docker-timeout 60 --notify-timeout 20) >> ${log_dir}/hook-mount-drift.log 2>&1 # runner-host-hook-mount-drift"
+    local drift_line="*/15 * * * * cd ${repo_root} && (${uv_dir}/uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_hook_mount_drift --hook-dir ${RUNNER_HOST_DIR}/docker/runners --container-match '^omninode-(runner-|deploy-runner$|verify-runner-|customer-plane-runner-)' --state-file ${log_dir}/hook-mount-drift.state --alert-env-file ${RUNNER_HOST_DIR}/.monitor-env --docker-timeout 60 --notify-timeout 20) >> ${log_dir}/hook-mount-drift.log 2>&1 # runner-host-hook-mount-drift"
 
     # OMN-26105: the config drift pass. Host drift counts running containers per pool, so a runner created before a
     # pool Compose change (the OMN-19311 store mounts) reads healthy for weeks. Each pass reads every secondary CI
     # pool's mounts and declared env against the synced Compose (ModelRunnerConfigDriftPolicy), rolls ONE idle runner of
     # a pool that differs with no registration token (a runner holding cached credentials needs none; any other is
     # refused naming --token-file), and appends one ledger STATUS carrying installed= and the observed= readback.
-    local config_drift_line="*/15 * * * * set -a && . ~/.omnibase/.env && set +a && cd ${repo_root} && uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_config_drift --repo-root ${repo_root} --fleet-config ${RUNNER_FLEET_CONFIG} --ledger-append-cmd \"\${ONEX_RUNNER_DRIFT_LEDGER_CMD:-}\" >> ${log_dir}/config-drift.log 2>&1 # runner-host-config-drift"
+    local config_drift_line="*/15 * * * * set -a && . ~/.omnibase/.env && set +a && cd ${repo_root} && ${uv_dir}/uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_config_drift --repo-root ${repo_root} --fleet-config ${RUNNER_FLEET_CONFIG} --ledger-append-cmd \"\${ONEX_RUNNER_DRIFT_LEDGER_CMD:-}\" >> ${log_dir}/config-drift.log 2>&1 # runner-host-config-drift"
 
     local existing
     existing=$(crontab -l 2>/dev/null || true)
@@ -2625,7 +2625,7 @@ main() {
         if "${RELABEL_ROLL}" || "${SOFT_DEPLOY}" || "${RETIRE_SURPLUS}" || "${ARTIFACTS_ONLY}" || [[ -n "${ADD_SERVICES}" ]]; then err "Secondary --rolling is mutually exclusive with every other deploy mode."; fi
         # OMN-26105: no --token-file is allowed. The roll then recreates only runners whose credential volume holds a
         # cached registration and refuses any other naming --token-file (HandlerRunnerImageRoll).
-        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | if .token_path == "" then del(.token_path) else . end' |
+        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --arg drain_wait_seconds "${ROLL_DRAIN_WAIT_SECONDS:-0}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | .drain_wait_seconds |= tonumber | if .token_path == "" then del(.token_path) else . end' |
             uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_runner_image_roll --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --timeout 9600 --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-image-roll"
         return
     fi

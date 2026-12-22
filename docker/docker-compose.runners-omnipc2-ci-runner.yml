@@ -33,38 +33,15 @@
 #     apart by prefix.
 #   - its own compose project (`-p omnipc2-ci-runner`), so it shares no project
 #     with omnipc2-verify-runner, which lives in the same directory on this host.
-#   - the tool caches (pip, pre-commit, pnpm, playwright, ci-envs, npm) are
-#     per-runner bind mounts under /scratch/cache/runners/<N>/<tool>, at the
-#     tools' default in-container paths, so they stop growing each runner's
-#     writable layer on the host's root disk (10 to 17 GB per runner before this)
-#     and recreating a runner frees them. The image bakes the shared ci-env
-#     under one of those paths, and a bind mount hides baked content, so seed
-#     /scratch/cache/runners/<N>/ci-envs from the image and chown it to uid 1001
-#     before the first recreate (the runner user).
-#   - the uv cache is NOT one of those mounts (OMN-19998). It is
-#     UV_CACHE_DIR=$RUNNER_USER_HOME/actions-runner/_work/.uv-cache, a directory inside
-#     the job-workspace mount below, because uv installs a wheel by hardlinking
-#     its files out of the cache, and a hardlink cannot cross a mount: with the
-#     cache on its own bind mount every install fell back to copying each file,
-#     which on this host's single SATA SSD under full IO pressure (PSI full
-#     avg10 about 65) turned a warm `uv sync --locked` of a private repository
-#     into 262 s, against 32 s with the cache beside the venv (measured 2026-10-16
-#     on this host in a throwaway runner-image container, same ambient load, same
-#     lock, cache pre-warmed in both). UV_LINK_MODE is therefore left at uv's
-#     default. A venv built outside the work mount (the shared ci-env under
-#     ci-envs) still falls back to copying with a uv warning, which is correct.
-#     To keep a warm cache across the change, move the old directory in before
-#     the runner is recreated (same filesystem, so the rename is instant):
-#     mv /scratch/cache/runners/<N>/uv /scratch/runners/<N>/work/.uv-cache
-#   - each runner's job workspace (actions-runner/_work: checkouts, venvs,
-#     builds) and its TMPDIR ($RUNNER_USER_HOME/tmp, which pytest and uv builds use)
-#     are bind mounts under /scratch/runners/<N>/, so job IO stops landing on the
-#     boot NVMe (OMN-20210: nvme1n1 at 95 percent util and 200-700 ms write
-#     await with these in the writable layer). TMPDIR is a path of its own, not
-#     /tmp, because the image bakes the omni-ci-bin and omni-ci-metadata trees
-#     under /tmp and a bind mount there would hide them. Create both dirs owned
-#     by uid 1001 (tmp mode 1777) before the first recreate. Everything under
-#     /scratch/runners is disposable: a job re-checks-out what it needs.
+#   - OMN-28173: the job workspace, TMPDIR and the tool caches are bind mounts on this host's fast volume, under
+#     /data/runners/general/: `<N>/work` and `<N>/tmp` per runner, and one copy of each cache (pip, pre-commit,
+#     pnpm, ms-playwright, ci-envs, npm, uv) per pool under `shared-cache/`. They sat on the host's one SATA SSD, one copy
+#     per runner: that disk was past its 85 percent mark and 90 percent busy on 2026-12-22 while the fast volume had 338 GB
+#     free. OMN-20210 had moved them off the fast volume on 2026-10 when job IO in the containers' writable layers kept it
+#     95 percent busy; here they are bind mounts, the checkouts go when a job ends, and one cache copy replaces 16.
+#     The volumes of the host, and what each may hold, are declared in config/runner_fleet.yaml, and the installer refuses a
+#     path on any other. TMPDIR is a path of its own, not /tmp, because the image bakes trees under /tmp that a mount hides.
+#     The installer's preparation effect creates the folders. Everything under them is disposable.
 #
 # WHAT NO JOB HERE CAN SEE. The container binds nothing from the host except
 # the docker socket, the three hook scripts, the disk-admission marker
@@ -128,9 +105,11 @@ x-runner-base: &runner-base
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
     UV_HTTP_TIMEOUT: "600"
-    # OMN-19998: the uv cache lives INSIDE the job-workspace mount (/scratch/runners/<N>/work),
-    # so uv hardlinks wheel contents into a venv instead of copying them. See the header.
-    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
+    # OMN-28173: one uv cache per pool, as the other hosts' pools have it since OMN-27865 (the reasons are in their files): a copy in each
+    # runner's work folder was 8 to 25 GiB of the same wheels per runner. A hardlink cannot cross a mount, so uv copies.
+    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+    UV_LINK_MODE: copy
+    ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
     TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
@@ -140,6 +119,9 @@ x-runner-base: &runner-base
     - *lab-host-table
     - *store-reader
     - *store-bootstrap
+  configs:
+    - source: runner-job-completed
+      target: /usr/local/bin/runner-job-completed.sh
   group_add:
     - "984" # .202 docker group GID (getent group docker, read 2026-09-28), the same value as the primary host
   healthcheck:
@@ -169,14 +151,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/1/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/1/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/1/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/1/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/1/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/1/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-1:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-2:
     !!merge <<: *runner-base
@@ -193,14 +176,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/2/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/2/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/2/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/2/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/2/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/2/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-2:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-3:
     !!merge <<: *runner-base
@@ -217,14 +201,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/3/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/3/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/3/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/3/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/3/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/3/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-3:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-4:
     !!merge <<: *runner-base
@@ -241,14 +226,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/4/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/4/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/4/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/4/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/4/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/4/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-4:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-5:
     !!merge <<: *runner-base
@@ -265,14 +251,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/5/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/5/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/5/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/5/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/5/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/5/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/5/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/5/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-5:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-6:
     !!merge <<: *runner-base
@@ -289,14 +276,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/6/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/6/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/6/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/6/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/6/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/6/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-6:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-7:
     !!merge <<: *runner-base
@@ -313,14 +301,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/7/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/7/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/7/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/7/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/7/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/7/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-7:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-8:
     !!merge <<: *runner-base
@@ -337,14 +326,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/8/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/8/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/8/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/8/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/8/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/8/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-8:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-9:
     !!merge <<: *runner-base
@@ -361,14 +351,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/9/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/9/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/9/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/9/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/9/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/9/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/9/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/9/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/9/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/9/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-9:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-10:
     !!merge <<: *runner-base
@@ -385,14 +376,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/10/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/10/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/10/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/10/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/10/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/10/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/10/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/10/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/10/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/10/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-10:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-11:
     !!merge <<: *runner-base
@@ -409,14 +401,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/11/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/11/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/11/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/11/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/11/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/11/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/11/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/11/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/11/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/11/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-11:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-12:
     !!merge <<: *runner-base
@@ -433,14 +426,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/12/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/12/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/12/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/12/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/12/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/12/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/12/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/12/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/12/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/12/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-12:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-13:
     !!merge <<: *runner-base
@@ -457,14 +451,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/13/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/13/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/13/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/13/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/13/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/13/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/13/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/13/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/13/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/13/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-13:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-14:
     !!merge <<: *runner-base
@@ -481,14 +476,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/14/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/14/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/14/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/14/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/14/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/14/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/14/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/14/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/14/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/14/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-14:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-15:
     !!merge <<: *runner-base
@@ -505,14 +501,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/15/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/15/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/15/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/15/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/15/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/15/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/15/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/15/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/15/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/15/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-15:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-16:
     !!merge <<: *runner-base
@@ -529,14 +526,15 @@ services:
       - *lab-host-table
       - *store-reader
       - *store-bootstrap
-      - /scratch/cache/runners/16/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
-      - /scratch/cache/runners/16/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
-      - /scratch/cache/runners/16/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
-      - /scratch/cache/runners/16/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
-      - /scratch/cache/runners/16/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
-      - /scratch/cache/runners/16/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /scratch/runners/16/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /scratch/runners/16/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /data/runners/general/shared-cache/pip:${RUNNER_USER_HOME:-/home/runner}/.cache/pip
+      - /data/runners/general/shared-cache/pre-commit:${RUNNER_USER_HOME:-/home/runner}/.cache/pre-commit
+      - /data/runners/general/shared-cache/pnpm:${RUNNER_USER_HOME:-/home/runner}/.cache/pnpm
+      - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
+      - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
+      - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
+      - /data/runners/general/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
+      - /data/runners/general/16/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /data/runners/general/16/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-16:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
 volumes:
   creds-1:
@@ -571,3 +569,23 @@ volumes:
     name: omnipc2-ci-runner-15-creds
   creds-16:
     name: omnipc2-ci-runner-16-creds
+configs:
+  # OMN-27865: removes the checkouts a job left in the work folder when its steps are done; the reasons are in the first pool file that
+  # carries it. It keeps the runner's own state and always exits 0.
+  runner-job-completed:
+    content: |
+      #!/usr/bin/env bash
+      home="$${RUNNER_HOME:-}"
+      [ -n "$${home}" ] || home="$${HOME:-}/actions-runner"
+      home="$$(realpath -m -- "$${home}")"
+      work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
+      case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
+      [ -d "$${work}" ] || exit 0
+      if find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store -exec rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work}"
+      elif find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store -exec sudo -n /bin/rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work} (scoped sudo)"
+      else
+        echo "[runner-job-completed] could not remove everything under $${work}" >&2
+      fi
+      exit 0

@@ -12,6 +12,7 @@ import shlex
 from typing import cast
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
+from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
 from omnibase_infra.models.model_runner_pool_retire_request import (
     ModelRunnerPoolRetireRequest,
 )
@@ -290,16 +291,14 @@ class HandlerRunnerPoolRetire:
         container_id: str,
         name: str,
     ) -> bool:
-        """Stop new jobs: the worker check and the stop run back-to-back on the host, on the inspected id."""
+        """Stop new jobs: the drain and the stop run back-to-back on the host, on the inspected id (OMN-28182)."""
         script = f"""
 set -euo pipefail
 current=$(docker inspect --type container --format '{{{{.Id}}}}' {shlex.quote(name)}) || exit {_UNREADABLE}
 test "$current" = {shlex.quote(container_id)} || exit {_BUSY}
 running=$(docker inspect --format '{{{{.State.Running}}}}' {shlex.quote(container_id)}) || exit {_UNREADABLE}
 if [ "$running" = true ]; then
-    processes=$(docker top {shlex.quote(container_id)}) || exit {_BUSY}
-    case "$processes" in *Runner.Worker*) exit {_BUSY} ;; esac
-    docker stop -t 60 {shlex.quote(container_id)}
+{ModelRunnerDrainPolicy().drain_then_stop(shlex.quote(container_id), _BUSY)}
 fi
 """
         try:

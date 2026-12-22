@@ -55,13 +55,13 @@ from omnibase_infra.cli.enum_skill_terminal_publish_outcome import (
     EnumSkillTerminalPublishOutcome,
 )
 from omnibase_infra.cli.model_skill_arg_spec import ModelSkillArgSpec
-from omnibase_infra.cli.model_skill_mapping import ModelSkillMapping
 from omnibase_infra.cli.model_skill_mapping_registry import ModelSkillMappingRegistry
 from omnibase_infra.cli.receipt_mode import create_receipt_artifact_store
 from omnibase_infra.cli.skill_terminal_publish import (
     publish_skill_terminal_event,
     resolve_skill_terminal_target,
 )
+from omnibase_infra.models.cli.model_skill_mapping import ModelSkillMapping
 from omnibase_infra.runtime_identity import collect_runtime_identity
 from tests.fixtures.handler_correlated_noop import (
     HandlerCorrelatedNoop,

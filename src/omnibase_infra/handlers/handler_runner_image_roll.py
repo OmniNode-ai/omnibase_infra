@@ -22,6 +22,7 @@ from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.model_runner_config_drift_policy import (
     ModelRunnerConfigDriftPolicy,
 )
+from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
 from omnibase_infra.models.model_runner_image_roll_request import (
     ModelRunnerImageRollRequest,
 )
@@ -657,12 +658,12 @@ class HandlerRunnerImageRoll:
         self, request: ModelRunnerImageRollRequest, name: str, org: str
     ) -> tuple[str, str] | None:
         container = await self._container(request, name)
-        if container is None or await self._registry(org, name, request) != (
-            "online",
-            False,
-        ):
+        if container is None:
             return None
-        return container
+        status, busy = await self._registry(org, name, request)
+        # OMN-28182: with a wait the runner's own drain decides, and it takes the gap after the job that runs now.
+        idle = busy is False or (request.drain_wait_seconds > 0 and busy is True)
+        return container if status == "online" and idle else None
 
     async def _config_drift(
         self,
@@ -841,11 +842,11 @@ class HandlerRunnerImageRoll:
             )
             stop = "true"
         else:
-            guard = (
-                f'processes=$(docker top "$current") || exit {_BUSY}\n'
-                f'[[ "$processes" == *Runner.Listener* && "$processes" != *Runner.Worker* ]] || exit {_BUSY}'
-            )
-            stop = 'docker stop -t 30 "$current"'
+            # OMN-28182: a check and a stop with a grace killed a job the listener took in between.
+            guard = "true"
+            stop = ModelRunnerDrainPolicy(
+                wait_seconds=request.drain_wait_seconds
+            ).drain_then_stop('"$current"', _BUSY)
         # OMN-26105: with no token the entrypoint restores the cached registration; the handle stays empty.
         token_guard = 'test -n "$handle"' if token else "true"
         script = f"""
@@ -881,7 +882,10 @@ fi
 """
         try:
             rc, _ = await self._remote(
-                request.host, script, stdin=token, timeout=_STAGE_LIMIT_SECONDS
+                request.host,
+                script,
+                stdin=token,
+                timeout=_STAGE_LIMIT_SECONDS + request.drain_wait_seconds,
             )
         except (OSError, TimeoutError) as exc:
             raise RunnerUncertainRecreateError(

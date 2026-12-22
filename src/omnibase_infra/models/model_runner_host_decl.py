@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from omnibase_infra.models.model_runner_host_volume import ModelRunnerHostVolume
+
 
 class ModelRunnerHostDecl(BaseModel):
     """Fields of a runner host row that name where its runners are declared.
@@ -26,6 +28,8 @@ class ModelRunnerHostDecl(BaseModel):
     )
     action_archive_host_root: str | None = Field(default=None, pattern=r"^/")
     job_dir_host_root: str | None = Field(default=None, pattern=r"^/")
+    # OMN-28173: the host's volumes and what each may hold. A row that declares none is installed unchecked, with a warning.
+    volumes: tuple[ModelRunnerHostVolume, ...] = ()
 
 
 __all__ = ["ModelRunnerHostDecl"]

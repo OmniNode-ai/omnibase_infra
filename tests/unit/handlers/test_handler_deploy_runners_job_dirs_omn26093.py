@@ -24,6 +24,7 @@ from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunner
 from omnibase_infra.models.model_runner_lab_host_table_result import (
     ModelRunnerLabHostTableResult,
 )
+from tests.helpers.runner_volumes import roomy_volumes
 
 pytestmark = pytest.mark.unit
 
@@ -87,6 +88,8 @@ class FakeHostHandler(HandlerDeployRunners):
         )  # OMN-26098: covered by test_handler_deploy_runners_lab_host_table_omn26098
 
     async def _remote(self, host: str, command: str, timeout: int) -> str:
+        if "df -Pk" in command:
+            return roomy_volumes(command)  # OMN-28173: covered by its own test
         if "compose" in command and "config" in command:
             return self._rendered
         if " install " in f" {command} ":

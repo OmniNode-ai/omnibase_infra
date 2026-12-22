@@ -34,7 +34,6 @@ from omnibase_infra.cli.cli_skill import (
 )
 from omnibase_infra.cli.enum_skill_arg_type import EnumSkillArgType
 from omnibase_infra.cli.model_skill_arg_spec import ModelSkillArgSpec
-from omnibase_infra.cli.model_skill_mapping import ModelSkillMapping
 from omnibase_infra.cli.model_skill_mapping_registry import ModelSkillMappingRegistry
 from omnibase_infra.cli.model_skill_task_class_resolution import (
     ModelSkillTaskClassResolution,
@@ -43,6 +42,7 @@ from omnibase_infra.cli.omnimarket_drift_guard import (
     DRIFT_OVERRIDE_ENV,
     check_omnimarket_drift,
 )
+from omnibase_infra.models.cli.model_skill_mapping import ModelSkillMapping
 from tests.helpers.cli_registry_stand_in import (
     StandInTaskClassAuthority,
     install_stand_in_registry,

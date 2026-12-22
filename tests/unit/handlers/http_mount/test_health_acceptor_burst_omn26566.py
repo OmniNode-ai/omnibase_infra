@@ -17,7 +17,6 @@ import asyncio
 import http.client
 import socket
 import threading
-import time
 
 import pytest
 
@@ -29,7 +28,6 @@ pytestmark = pytest.mark.unit
 
 _BURST = 96
 _WAIT_BUDGET_SECONDS = 0.3
-_HOLD_SECONDS = 1.2
 
 
 def _free_port() -> int:
@@ -72,9 +70,11 @@ async def test_burst_of_workflow_posts_is_answered_not_closed() -> None:
         await asyncio.sleep(0.3)
         for client in clients:
             client.start()
-        time.sleep(_HOLD_SECONDS)  # synchronous work holding the loop
+        # Synchronous work holding the loop until every client has its answer. A
+        # connection routed after a fixed hold ended was claimed by the freed
+        # loop, which _NeverServedProtocol never answers, so it read as closed.
         for client in clients:
-            await asyncio.to_thread(client.join, 5.0)
+            client.join(10.0)
     finally:
         await acceptor.stop()
 
