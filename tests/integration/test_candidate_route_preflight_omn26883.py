@@ -31,10 +31,18 @@ _OLD = (
 )
 
 
-def _run(*roots: Path) -> subprocess.CompletedProcess[str]:
+_PACKAGE = "candidate_pkg_omn26883_live"
+
+
+def _run(*roots: Path, site: Path | None = None) -> subprocess.CompletedProcess[str]:
     env = {**os.environ}
     env.pop("BIFROST_CONTRACT_PATH", None)
     env.pop("ONEX_ACTIVE_RUNTIME_PACKAGES", None)
+    if site is not None:
+        env["ONEX_ACTIVE_RUNTIME_PACKAGES"] = f"omnibase_infra,{_PACKAGE}"
+        env["PYTHONPATH"] = os.pathsep.join(
+            x for x in (str(site), env.get("PYTHONPATH", "")) if x
+        )
     return subprocess.run(
         [
             sys.executable,
@@ -66,6 +74,18 @@ def test_preflight_refuses_old_dialect_and_accepts_valid_tree(tmp_path: Path) ->
     done = _run(bad)
     assert done.returncode != 0
     assert f"HTTP_ROUTE_CONTRACT {path}" in done.stderr
+
+
+def test_preflight_scans_the_nodes_of_an_active_package(tmp_path: Path) -> None:
+    nodes = tmp_path / _PACKAGE / "nodes"
+    path = _node(nodes, "node_bad", _OLD)
+    (tmp_path / _PACKAGE / "__init__.py").touch()
+    done = _run(site=tmp_path)
+    assert done.returncode != 0
+    assert f"HTTP_ROUTE_CONTRACT {path}" in done.stderr
+    path.write_text(_VALID)
+    accepted = _run(site=tmp_path)
+    assert accepted.returncode == 0, accepted.stderr
 
 
 def test_preflight_accepts_every_in_repo_contract() -> None:

@@ -410,7 +410,7 @@ def test_candidate_preflight_replays_unset_and_missing_package_settings(
         env["ONEX_ACTIVE_RUNTIME_PACKAGES"] = "required_package_absent_omn21279"
         expected = "ONEX_ACTIVE_RUNTIME_PACKAGES"
     done = subprocess.run(
-        [sys.executable, "-c", executor_mod.IMAGE_PREFLIGHT_SCRIPT],
+        [sys.executable, "-c", guard_mod.candidate_preflight_script(executor_mod)],
         env=env,
         capture_output=True,
         text=True,
@@ -431,7 +431,7 @@ def test_candidate_with_existing_contract_and_package_passes(tmp_path: Path) -> 
         "ONEX_ACTIVE_RUNTIME_PACKAGES": "json",
     }
     done = subprocess.run(
-        [sys.executable, "-c", executor_mod.IMAGE_PREFLIGHT_SCRIPT],
+        [sys.executable, "-c", guard_mod.candidate_preflight_script(executor_mod)],
         env=env,
         capture_output=True,
         text=True,
