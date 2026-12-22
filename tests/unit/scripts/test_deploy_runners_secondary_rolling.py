@@ -262,10 +262,10 @@ case "$1" in
     inspect)
         # OMN-19998: the recreate also reads the old container's compose service label.
         if [[ "$*" == *Labels* ]]; then echo hp053-ci-runner-2; else echo old-id; fi ;;
-    top)
-        [[ "$PROCESS_STATE" != unreadable ]] || exit 1
-        echo Runner.Listener
-        if [[ "$PROCESS_STATE" == worker ]]; then echo Runner.Worker; fi
+    exec)
+        # OMN-28182: the drain answers whether the listener is frozen with no job.
+        [[ "$*" == "exec -i old-id python3 -I - 0" ]] && grep -q RunnerDrain || exit 98
+        case "$PROCESS_STATE" in idle) ;; worker) exit 42 ;; *) exit 1 ;; esac
         ;;
     stop) printf '%s\\n' "$*" >> "$EFFECTS" ;;
     compose)
@@ -318,7 +318,7 @@ esac
     assert recreated is (process_state == "idle")
     if recreated:
         stop, compose, override = effects.read_text().splitlines()
-        assert stop == "stop -t 30 old-id"
+        assert stop == "stop -t 0 old-id"
         assert compose.endswith(
             f"-f - up -d --force-recreate --no-deps --no-build --pull never {target}"
         )
