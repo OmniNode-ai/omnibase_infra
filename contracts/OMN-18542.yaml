@@ -32,7 +32,17 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/scripts/ci/test_full_parity_escalation_omn18542.py -q --no-cov -k ten_path_selection
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn18542-ac1-accepted
+    description: 'AC1: the binding of the ten-path selection case, accepted by a second lane that re-ran it at head and against the merge base.'
+    source: manual
+    execution_scope: hosted_and_local
     ac_bindings:
       - label: AC1
         criterion_hash: sha256:99d8ca4b59ac5b38aacace942d1c757d317f80fc10f67629c9797a446fffd487
         proposed_by: lane=q-fl18542-1650
+        accepted_by: lane=landing-L68591
+        accepted_at: '2026-12-22T09:36:00Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/ci/test_full_parity_escalation_omn18542.py -q --no-cov -k ten_path_selection
+        cwd: ${OMNI_HOME}/omnibase_infra
