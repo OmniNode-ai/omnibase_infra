@@ -101,11 +101,11 @@ kinds:
       - {path: src/omnibase_infra/observability/runner_health/collector_network_pool.py, rule: R_VALIDATOR, lines: [20, 93]}
       - {path: src/omnibase_infra/utils/util_dsn_validation.py, rule: R_VALIDATOR, lines: [486, 505, 507, 509]}
   host_names:
-    count_lines: 613
-    count_files: 227
+    count_lines: 606
+    count_files: 226
     by_home:
       contract-shape: 305
-      overlay: 308
+      overlay: 301
     files:
       - {path: .github/actions/resolve-lab-lane/resolve_lab_lane.py, rule: R_HOST_OVERLAY, lines: [78]}
       - {path: .github/live-contact-exception/OMN-25796.md, rule: R_HOST_OVERLAY, lines: [1]}
@@ -123,7 +123,6 @@ kinds:
       - {path: .github/workflows/msk-bastion-canary.yml, rule: R_HOST_OVERLAY, lines: [95]}
       - {path: .github/workflows/onex-api-lab-delivery-reusable.yml, rule: R_HOST_OVERLAY, lines: [118, 121, 358, 364, 394, 395, 398, 472]} # retired onex-api surface
       - {path: .github/workflows/runtime-rebuild-trigger-reusable.yml, rule: R_HOST_OVERLAY, lines: [130, 133, 576, 584]}
-      - {path: .github/workflows/runtime-rebuild-trigger.yml, rule: R_HOST_OVERLAY, lines: [79, 82, 324, 793, 806, 813, 822]}
       - {path: .github/workflows/shellcheck-gate.yml, rule: R_HOST_OVERLAY, lines: [52, 53, 59, 60, 61, 62]}
       - {path: .gitignore, rule: R_HOST_OVERLAY, lines: [203, 280]}
       - {path: .pre-commit-config.yaml, rule: R_HOST_OVERLAY, lines: [1640]}
@@ -335,10 +334,10 @@ kinds:
       - {path: src/omnibase_infra/validation/validation_exemptions.yaml, rule: R_SRC_SHAPE, lines: [2542, 2548, 3331, 3337]}
       - {path: src/omnibase_infra/validation/validator_registration_security.py, rule: R_SRC_SHAPE, lines: [393]}
   ports:
-    count_lines: 1302
-    count_files: 350
+    count_lines: 1298
+    count_files: 349
     by_home:
-      contract-shape: 1183
+      contract-shape: 1179
       overlay: 119
     files:
       - {path: .env.example, rule: R_PORT_OVERLAY, lines: [51, 68, 74]}
@@ -352,7 +351,6 @@ kinds:
       - {path: .github/workflows/pr-merged-event.yml, rule: R_PORT_CONTAINER, lines: [16]}
       - {path: .github/workflows/reusable-runtime-boot.yml, rule: R_PORT_CONTAINER, lines: [361, 364, 390, 424, 426, 530, 717, 1114, 1375, 1525, 1579]}
       - {path: .github/workflows/runtime-rebuild-trigger-reusable.yml, rule: R_PORT_CONTAINER, lines: [584]}
-      - {path: .github/workflows/runtime-rebuild-trigger.yml, rule: R_PORT_CONTAINER, lines: [680, 813, 822, 835]}
       - {path: .github/workflows/sibling-lock-refresh.yml, rule: R_PORT_CONTAINER, lines: [92]}
       - {path: .secretresolver_allowlist, rule: R_PORT_SHAPE, lines: [49, 122, 123, 124, 125, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205]}
       - {path: CLAUDE.md, rule: R_PORT_OVERLAY, lines: [51, 52]}
