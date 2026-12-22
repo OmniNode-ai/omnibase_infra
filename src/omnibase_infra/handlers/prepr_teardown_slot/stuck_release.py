@@ -15,9 +15,9 @@ from __future__ import annotations
 import uuid
 from typing import Final, NamedTuple
 
-#: How long one release may stay unfinished before the reaper says so. The
-#: longest release measured took 8 min 21 s (slot 2, 3158 topics,
-#: 2026-12-22T13:28:25Z to 13:36:46Z); one tick gives a teardown 10 minutes and
+#: How long one release may stay unfinished before the reaper says so. The two
+#: full releases measured took 8 min 21 s (3158 topics) and 11 min 9 s (3601
+#: topics, two ticks) on 2026-12-22. One tick gives a teardown 10 minutes and
 #: the next carries on, so three ticks' worth without a clean slot is a release
 #: that is not progressing.
 ALARM_AFTER_S: Final = 1800.0
