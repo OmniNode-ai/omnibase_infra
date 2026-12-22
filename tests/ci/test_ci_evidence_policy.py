@@ -82,13 +82,10 @@ EXPECTED_EVIDENCE_IDS: tuple[str, ...] = (
     "lab-pass-gate-verdict",
     # OMN-18976: the lane observed on a merge that published no rebuild, the
     # source the re-emission job re-keys onto merges no run answered for.
-    "lab-pass-observation-compose-dev",
-    "lab-pass-receipt-compose-dev",
     # OMN-18572: the same lane, keyed by the OMNINODE_INFRA commit that changed
     # its onex-api image. A third claim about a third repository's commits; the
     # three artifact names cannot collide because each carries its own sha.
     "lab-pass-receipt-compose-dev-onex-api",
-    "lab-pass-receipt-compose-dev-reemitted",
     # OMN-18268: the same lane, keyed by a SIBLING repository's merged sha.
     "lab-pass-receipt-compose-dev-sibling",
     "nonrequired-check-report",

@@ -609,28 +609,3 @@ def test_a_receipt_with_a_non_passing_lane_sync_ends_the_emit_step_red(
     ]
     assert receipt_main(argv) == 1
     assert json.loads(out.read_text(encoding="utf-8"))["result"] == "FAIL"
-
-
-def test_the_emitting_job_is_a_post_merge_job_outside_ci_summary() -> None:
-    """The red lands on a post-merge job that no required context reads.
-
-    The workflow runs on a closed pull request, so it is not a check of the PR
-    under review, and the one required context of dev, CI Summary, is a job of
-    ci.yml with no ``needs`` that reads only its own run's jobs.
-    """
-    workflows = REPO_ROOT / ".github" / "workflows"
-    rebuild = yaml.safe_load((workflows / "runtime-rebuild-trigger.yml").read_text())
-    trigger = rebuild.get("on", rebuild.get(True))
-    assert trigger == {
-        "pull_request": {"types": ["closed"], "branches": ["main", "dev"]}
-    }
-    assert "verify-lane-converged" in rebuild["jobs"]
-    ci = yaml.safe_load((workflows / "ci.yml").read_text())
-    summary = ci["jobs"]["ci-summary"]
-    assert summary["name"] == "CI Summary"
-    assert "needs" not in summary
-    assert not [
-        name
-        for name, job in ci["jobs"].items()
-        if "lab_pass_receipt.py emit" in json.dumps(job)
-    ]

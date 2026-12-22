@@ -26,7 +26,6 @@ pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[3]
 _DELIVER = _ROOT / ".github" / "workflows" / "deliver-dev-candidate-to-staging.yml"
-_REBUILD = _ROOT / ".github" / "workflows" / "runtime-rebuild-trigger.yml"
 
 _BANNED = ("force", "skip", "allow", "ignore", "warn", "bypass", "override")
 
@@ -133,32 +132,3 @@ class TestOwnShaStepRequiresComposeDev:
         assert name == (
             "lab-pass-gate-verdict-${{ github.run_id }}-${{ github.run_attempt }}"
         )
-
-
-class TestEmitterRerun:
-    def _job(self) -> dict[str, Any]:
-        job = _workflow(_REBUILD)["jobs"]["rerun-refused-deliveries"]
-        assert isinstance(job, dict)
-        return job
-
-    def test_the_rerun_job_holds_actions_write_and_nothing_wider(self) -> None:
-        permissions = self._job()["permissions"]
-        assert permissions == {"contents": "read", "actions": "write"}
-
-    def test_no_other_job_in_the_emitter_gains_actions_write(self) -> None:
-        for name, job in _workflow(_REBUILD)["jobs"].items():
-            if name == "rerun-refused-deliveries":
-                continue
-            permissions = job.get("permissions") or {}
-            assert permissions.get("actions") != "write", name
-
-    def test_the_rerun_job_runs_after_the_compose_dev_emitters(self) -> None:
-        needs = self._job()["needs"]
-        assert "verify-lane-converged" in needs
-        assert "reemit-queued-receipts" in needs
-
-    def test_the_rerun_step_uses_the_same_bound_as_the_gate(self) -> None:
-        runs = "\n".join(str(s.get("run", "")) for s in self._job()["steps"])
-        assert "lab_pass_receipt.py rerun-refused-deliveries" in runs
-        assert f"--overall-bound-seconds {DELIVERY_OVERALL_BOUND_SECONDS}" in runs
-        assert "--workflow deliver-dev-candidate-to-staging.yml" in runs

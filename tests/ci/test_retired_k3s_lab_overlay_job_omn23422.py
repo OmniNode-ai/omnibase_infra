@@ -31,7 +31,6 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 EVIDENCE_POLICY = REPO_ROOT / "config" / "ci_evidence_policy.yaml"
-REBUILD_TRIGGER = WORKFLOWS_DIR / "runtime-rebuild-trigger.yml"
 RETIRED_JOB = "verify-lab-overlay-converged"
 
 # `--lane X` as its own flag, never the tail of `--require-lane X`.
@@ -89,19 +88,6 @@ def test_every_needs_target_names_a_job_in_the_same_workflow(path: Path) -> None
         f"{path.name}: needs targets that name no job in the same workflow: "
         + ", ".join(f"{job} -> {target}" for job, target in dangling)
     )
-
-
-def test_the_retired_job_is_gone() -> None:
-    assert RETIRED_JOB not in (_load(REBUILD_TRIGGER).get("jobs") or {}), (
-        f"{REBUILD_TRIGGER.name} still defines the retired job {RETIRED_JOB}"
-    )
-
-
-def test_the_delivery_reread_waits_only_on_jobs_that_exist() -> None:
-    jobs = _load(REBUILD_TRIGGER)["jobs"]
-    needs = jobs["rerun-refused-deliveries"]["needs"]
-    assert RETIRED_JOB not in needs
-    assert set(needs) <= set(jobs)
 
 
 def test_the_evidence_policy_names_no_producer_for_the_retired_job() -> None:

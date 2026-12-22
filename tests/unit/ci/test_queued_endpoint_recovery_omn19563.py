@@ -26,12 +26,6 @@ pytestmark = pytest.mark.unit
 QUEUED_SHA = "a" * 40
 LATER_SHA = "b" * 40
 NOW = datetime(2026, 9, 25, 17, 0, tzinfo=UTC)
-WORKFLOW = (
-    Path(__file__).resolve().parents[3]
-    / ".github"
-    / "workflows"
-    / "runtime-rebuild-trigger.yml"
-)
 
 
 def _delivery(
@@ -235,16 +229,3 @@ def test_the_cli_wires_the_endpoint_subject_and_delivery_bound(
         "now": observed["now"],
     }
     assert isinstance(observed["now"], datetime)
-
-
-def test_reemission_runs_after_a_completed_failed_verify_that_wrote_a_receipt() -> None:
-    text = WORKFLOW.read_text(encoding="utf-8")
-    job = text.split("  reemit-queued-receipts:", 1)[1].split(
-        "\n  rerun-refused-deliveries:", 1
-    )[0]
-    condition = job.split("    runs-on:", 1)[0]
-
-    assert "always()" in condition
-    assert "needs.verify-lane-converged.result != 'skipped'" in condition
-    assert "needs.verify-lane-converged.result != 'cancelled'" in condition
-    assert "needs.verify-lane-converged.result == 'success'" not in condition

@@ -33,9 +33,6 @@ ARTIFACT_RECONCILIATION_WEBHOOK_WORKFLOW = (
     REPO_ROOT / ".github" / "workflows" / "artifact-reconciliation-webhook.yml"
 )
 PR_MERGED_EVENT_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pr-merged-event.yml"
-RUNTIME_REBUILD_TRIGGER_WORKFLOW = (
-    REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger.yml"
-)
 # OMN-18268: the sibling half of the same publisher, held to the same invariant.
 RUNTIME_REBUILD_SIBLING_WORKFLOW = (
     REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger-reusable.yml"
@@ -859,7 +856,6 @@ def test_webhook_workflows_use_ci_python_environment() -> None:
     workflow_paths = (
         ARTIFACT_RECONCILIATION_WEBHOOK_WORKFLOW,
         PR_MERGED_EVENT_WORKFLOW,
-        RUNTIME_REBUILD_TRIGGER_WORKFLOW,
         RUNTIME_REBUILD_SIBLING_WORKFLOW,
     )
 

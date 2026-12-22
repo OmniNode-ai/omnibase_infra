@@ -786,50 +786,6 @@ def test_the_delegation_check_is_declared_unwired_again(tmp_path: Path) -> None:
     )
 
 
-def test_the_emitting_job_no_longer_dispatches_the_chain_canary() -> None:
-    """The workflow, not just the module, must have stopped doing it.
-
-    Asserting only the module's constant would pass while the job still fired
-    a dispatch whose failure took the receipt with it.
-    """
-    workflow = Path(".github/workflows/runtime-rebuild-trigger.yml").read_text(
-        encoding="utf-8"
-    )
-    verify = workflow.split("verify-lane-converged:", 1)[1]
-    assert "onex skill chain_canary" not in verify
-    assert "--chain-canary-receipt" not in verify
-
-
-def test_the_deriver_is_invoked_from_the_repository_root() -> None:
-    """The `cd` into a subdirectory is what died silently in CI.
-
-    Every working step in that job calls `uv run python <path-from-root>`, and
-    the one step that did otherwise exited 1 in 0.086s having printed nothing.
-    Pinned so nobody reintroduces the subdirectory form.
-    """
-    raw = Path(".github/workflows/runtime-rebuild-trigger.yml").read_text(
-        encoding="utf-8"
-    )
-    # COMMENT LINES ARE STRIPPED FIRST, and that is not a convenience. The
-    # comment beside the fixed step QUOTES the broken form in order to explain
-    # it, so a naive substring assertion over the whole file fails on the
-    # documentation of the very thing it is checking for. That is the rule-15
-    # shape -- prose mentioning a literal a matcher reacts to -- reproduced in
-    # a test rather than in a PR body, and the fix is the same: judge the
-    # executable text, not the prose about it.
-    executable = "\n".join(
-        line for line in raw.splitlines() if not line.lstrip().startswith("#")
-    )
-    assert "cd scripts/runtime_build" not in executable
-    assert (
-        "uv run python scripts/runtime_build/declared_consumer_groups.py" in executable
-    )
-    # And the result must travel as a file, not a step output.
-    assert "declared-groups.txt" in executable
-    assert "--consumer-groups-file" in executable
-    assert "steps.groups.outputs.groups" not in executable
-
-
 def unwired_claim_disagreement(
     workflow_text: str, unwired: tuple[str, ...]
 ) -> str | None:
@@ -864,7 +820,7 @@ def test_the_workflow_prose_agrees_with_the_unwired_set() -> None:
     check name sits on it, which is what shipped on 2026-09-20 and what no
     test here could see.
     """
-    workflow = Path(".github/workflows/runtime-rebuild-trigger.yml").read_text(
+    workflow = Path(".github/workflows/runtime-rebuild-trigger-reusable.yml").read_text(
         encoding="utf-8"
     )
     assert unwired_claim_disagreement(workflow, PROBES_NOT_YET_WIRED) is None
