@@ -1,0 +1,48 @@
+schema_version: 1.0.0
+ticket_id: OMN-18542
+title: The test-split selector never packs a whole-suite selection onto fewer shards than the full-suite path
+summary: A selection too wide for the narrowed shard ceiling runs as the full suite. Delivers AC1 only; the other criteria of the ticket stay unbound here.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn18542-full-parity
+    statement: A selection covering the whole suite is never given fewer shards than the full-suite path gives the same input.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: a selection covering the whole suite is never given fewer shards than the full-suite path gives the same input -- falsifier: `uv run pytest` over a case that runs the selector against the ten-path selection of `#3652` and asserts the returned split_count is not below the full-suite constant; the pre-change value of 3 reproduces with the fix reverted, red first'
+evidence_requirements:
+  - kind: tests
+    description: The ten-path selection is given the full-suite shard count.
+    command: uv run pytest tests/unit/scripts/ci/test_full_parity_escalation_omn18542.py -q --no-cov -k ten_path_selection
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn18542-ac1-full-parity
+    description: 'AC1: the ten-path selection is given 15 shards as a full-suite run; the same case returns 14 at the merge base.'
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/ci/test_full_parity_escalation_omn18542.py -q --no-cov -k ten_path_selection
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn18542-ac1-accepted
+    description: 'AC1: the binding of the ten-path selection case, accepted by a second lane that re-ran it at head and against the merge base.'
+    source: manual
+    execution_scope: hosted_and_local
+    ac_bindings:
+      - label: AC1
+        criterion_hash: sha256:99d8ca4b59ac5b38aacace942d1c757d317f80fc10f67629c9797a446fffd487
+        proposed_by: lane=q-fl18542-1650
+        accepted_by: lane=landing-L68591
+        accepted_at: '2026-12-22T09:36:00Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/ci/test_full_parity_escalation_omn18542.py -q --no-cov -k ten_path_selection
+        cwd: ${OMNI_HOME}/omnibase_infra
