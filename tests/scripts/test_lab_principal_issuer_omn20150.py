@@ -252,7 +252,8 @@ def test_only_the_commands_and_the_delegate_terminals_are_writable(
     # ground-state run (OMN-20673) adds write on its start command, its two terminals (as
     # for the delegate terminals) and the delegation request.
     # The morning friction sweep caller (OMN-21400) adds write on its start command only: the
-    # lab runtime writes the two terminals.
+    # lab runtime writes the two terminals. The same holds for the omnimarket sweep's start
+    # command and terminals.
     # The DoD closeout proof (OMN-21048) adds write on the decide command only.
     # The work-ledger query path (OMN-21339) adds write on the query request only:
     # the lab runtime writes the completed terminal.
@@ -306,6 +307,7 @@ def test_only_the_commands_and_the_delegate_terminals_are_writable(
         "onex.cmd.omnimarket.pr-polish-start.v1",
         "onex.cmd.omnimarket.morning-ground-state-start.v1",
         "onex.cmd.omnibase-internal.morning-friction-sweep.v1",
+        "onex.cmd.omnimarket.morning-friction-sweep-start.v1",
         "onex.evt.omnimarket.morning-ground-state-completed.v1",
         "onex.evt.omnimarket.morning-ground-state-failed.v1",
         "onex.cmd.omnibase-infra.delegation-request.v1",
