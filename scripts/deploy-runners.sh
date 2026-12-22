@@ -26,7 +26,7 @@
 #      (`up -d --no-deps --force-recreate`), under its own compose project
 #      (`-p <prefix>`) so it never shares one with another file in the same
 #      directory
-#   5. Wait until every targeted runner reads online, one registry read per poll
+#   5. Wait until every targeted runner reads online (--ephemeral: or has finished its job and exited 0)
 #   Skips: every cron install (they belong to the primary host and a local
 #   crontab entry per host would replace the primary's), --remove-orphans, the
 #   stale report. Refuses --soft, --rolling, --retire-surplus and --add, which
@@ -2058,10 +2058,6 @@ secondary_ssh() {
     ssh "${RUNNER_HOST}" "${SECONDARY_PATH_PREAMBLE} ${REMOTE_STORE_ENV}${RUNNER_MEM_ENV-}$1" </dev/null
 }
 
-# The compose variables this file reads a registration token from. The .200 and
-# .202 verify files predate this function and each named their own; reading the
-# names from the file keeps them working without editing a live runner's file.
-
 secondary_target_names() {
     local count="${RUNNER_COUNT}" i
     if [[ "${ROLL_LIMIT}" -gt 0 && "${ROLL_LIMIT}" -lt "${count}" ]]; then
@@ -2136,13 +2132,11 @@ secondary_deploy() {
         [[ -n "${states}" ]] || err "the org runner registry read came back empty; refusing to decide what to create"
     fi
 
-    local reg_handle
+    local reg_handle exports="" v
     # OMN-19998: a token file is the operator-minted token, never one minted here; it reaches the host on ssh stdin (an empty one is refused there).
     if "${DRY_RUN}"; then reg_handle="dry-run-handle"
     elif [[ -n "${TOKEN_FILE}" ]]; then reg_handle=$(tr -d '[:space:]' < "${TOKEN_FILE}")
     else reg_handle="$(fetch_registration_token)"; fi
-    local exports=""
-    local v
     for v in ${token_vars}; do
         exports="${exports} ${v}=\"\${handle}\"; export ${v};"
     done
@@ -2180,8 +2174,9 @@ secondary_deploy() {
     local elapsed=0 pending
     while true; do
         pending=$(secondary_registry_states | awk '$2 != "online" {print $1}')
+        [[ -z "${EPHEMERAL_INFIX}" || -z "${pending}" ]] || pending=$(uv run --frozen --project "${REPO_ROOT}" python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_ephemeral_completion --host "${RUNNER_HOST}" ${pending})
         if [[ -z "${pending}" ]]; then
-            log "All targeted ${RUNNER_NAME_PREFIX} runners are online (~${elapsed}s)."
+            log "All targeted ${RUNNER_NAME_PREFIX} runners are online or finished (~${elapsed}s)."
             return 0
         fi
         if [[ "${elapsed}" -ge "${POLL_MAX_SECONDS}" ]]; then

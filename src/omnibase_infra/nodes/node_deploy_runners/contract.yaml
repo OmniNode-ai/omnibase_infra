@@ -55,6 +55,14 @@ handler_routing:
         name: ModelActionArchiveCacheFillRequest
         module: omnibase_infra.models.model_action_archive_cache_fill_request
       output_events: [ModelActionArchiveCacheFillResult]
+    - operation: runner.ephemeral.completion
+      handler:
+        name: HandlerRunnerEphemeralCompletion
+        module: omnibase_infra.handlers.handler_runner_ephemeral_completion
+      event_model:
+        name: ModelRunnerEphemeralCompletionRequest
+        module: omnibase_infra.models.model_runner_ephemeral_completion_request
+      output_events: [ModelRunnerEphemeralCompletionResult]
 capabilities:
   - name: runner.tmp.prepare
     description: Prepare normalized Compose TMPDIR bind sources and refuse failed readback.
@@ -64,6 +72,8 @@ capabilities:
     description: Restore ownership of each idle runner container's declared cache bind mounts to the runner user; never runs where a Runner.Worker is running (OMN-26113).
   - name: runner.action-archive-cache.fill
     description: Write the runner action archive cache (<owner>_<repo>/<sha>.tar.gz) from the canonical clones and once-per-run source mirrors (OMN-24299).
+  - name: runner.ephemeral.completion
+    description: Name the throwaway runners that have not yet registered, taken their job and exited 0, from container state and log on the runner host (OMN-28147).
 metadata:
   ticket: OMN-19998
   description: "Prepare and verify declared runner TMPDIR binds before registration or recreation."
