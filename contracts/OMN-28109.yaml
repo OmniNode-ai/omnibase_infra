@@ -4,8 +4,8 @@ schema_version: 1.0.0
 ticket_id: OMN-28109
 title: The attach keeper parses the attach answer the cloud gateway really sends
 summary: >-
-  The gateway node and the edge both answer attach with session_event beside the session, and the client model refused it, so no attach on cloud dev parsed. The model now declares session_event with the node's own event model and still refuses every other key. Neither AC1 nor AC2 is bound here: AC1 is bound by the manifest change in the deployment repository, and AC2 is read on a running lab runtime that holds an image with this change.
-delivers: []
+  The gateway node and the edge both answer attach with session_event beside the session, and the client model refused it, so no attach on cloud dev parsed. The model now declares session_event with the node's own event model and still refuses every other key. AC2 is claimed here as a draft only, with no accepted ac_bindings record: these checks cover the parse step the running runtime needs, not the live cloud dev reading, which needs an image holding this change on the lab cluster. Do not accept the binding on these checks. AC1 is bound by the manifest change in the deployment repository.
+delivers: [AC2]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -20,9 +20,10 @@ emergency_bypass:
 dod_evidence:
   - id: dod-omn28109-attach-answer-parses
     description: >-
-      The node's serialised attach answer and the edge's re-serialised one both parse, an unknown key is still refused, and the keeper attaches against a cloud that sends session_event. Fails at the merge base with session_event refused.
+      The node's serialised attach answer and the edge's re-serialised one both parse, an unknown key is still refused, and the keeper attaches against a cloud that sends session_event. Fails at the merge base with session_event refused. Covers only the parse step of AC2; it does not read the live session list.
     source: manual
     execution_scope: hosted_and_local
+    binds_ac: [AC2]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_attach_answer_session_event_omn28109.py tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov
@@ -31,6 +32,7 @@ dod_evidence:
     description: The same two test files run in a clean container against the source as shipped.
     source: manual
     execution_scope: hosted_and_local
+    binds_ac: [AC2]
     checks:
       - check_type: command
         check_value: >-
