@@ -1,0 +1,35 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26867
+title: "Integration pass batch lanes (continued from OMN-24562)"
+summary: >-
+  The chain canary, stability probe and census producers of nine merged changes are read for a declared trigger. Seven have one in the repository (five scheduled workflows, four systemd timers for the node calls, the lane census wiring); the C16 and C11 credential-store option and the C13 grader have no caller and are listed as dead candidates. No run line from the lab dev runtime is read here.
+delivers: [AC21]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26867-canary-producers-declared
+    statement: >-
+      Each producer change names its declared trigger or is listed as a dead candidate.
+    acceptance:
+      - id: AC21
+        statement: >-
+          AC21: each of the 9 merged changes of the chain canary, stability probe and census producers (see this change) either has a producer, schedule, timer or caller declared in the repository that makes it run, with one run line of it read on the lab dev runtime after the build, or is listed in the pull request body as a dead candidate with the grep that found no caller -- falsifier: the integration ledger's L0 lines for omnibase_infra 6751, 6643, 6580, 6264, 6215, 6196, 6214, 6199, 6502 read NOT RUNNING with a missing trigger at the merge base (`grep -c -E '^- L0 omnibase_infra (6751|6643|6580|6264|6215|6196|6214|6199|6502) .*NOT RUNNING'` over the ledger file of the session-start state prints 9) and, at the head, the next hourly pass reads each RUN SEEN or lists it as a dead candidate
+evidence_requirements:
+  - kind: tests
+    description: The declared triggers of the canary producers and the two dead candidates are pinned by a focused test.
+    command: uv run --frozen pytest tests/unit/scripts/test_canary_producers_declared_omn26867.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26867-canary-producers-declared
+    description: >-
+      The four node-call timers name their service and node, the five canary workflows declare a schedule, and the credential-store option and the C13 probe still have no caller. This proves the declared triggers and the dead-candidate grep only; the run line on the lab dev runtime is not claimed here.
+    source: manual
+    binds_ac: [AC21]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_canary_producers_declared_omn26867.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
