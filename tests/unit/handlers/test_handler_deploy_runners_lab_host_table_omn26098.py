@@ -41,6 +41,7 @@ from omnibase_infra.models.model_runner_lab_host_table_policy import (
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
+from tests.helpers.runner_volumes import roomy_volumes
 
 pytestmark = pytest.mark.unit
 
@@ -133,6 +134,8 @@ class LocalHostHandler(HandlerDeployRunners):
         return self.host.commands
 
     async def _remote(self, host: str, command: str, timeout: int) -> str:
+        if "df -Pk" in command:
+            return roomy_volumes(command)  # OMN-28173: covered by its own test
         if "compose" in command and "config" in command:
             self.host.commands.append("compose config")
             return json.dumps({"services": {"x-1": {"environment": {}, "volumes": []}}})

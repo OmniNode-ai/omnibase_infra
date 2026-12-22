@@ -147,6 +147,12 @@ hosts:
   # runner under another user and outside this inventory.
   - host: 192.168.86.202
     arch: amd64
+    # OMN-28173 -- the host's volumes and what each may hold. The installer refuses a runner folder on a volume that is not
+    # listed, does not name the writer, or is past page_percent. RUNNER_HOST_VOLUMES in the host's settings store (a JSON
+    # list of the same shape) replaces this list.
+    volumes:
+      - {mount: /, kind: nvme, writers: [runner_work, runner_cache, image_store, swap]}
+      - {mount: /scratch, kind: ssd, writers: [lane_workspace]}
     runner_name_prefix: omnipc2-verify-runner
     expected_count: 1
     classes: [verify]
@@ -208,6 +214,11 @@ hosts:
   # this host alone; it is not a production label).
   - host: h051
     arch: amd64
+    # OMN-28173 -- see the row above.
+    volumes:
+      - {mount: /, kind: rotational, writers: [swap]}
+      - {mount: /data, kind: rotational, writers: [runner_work, runner_cache, lane_workspace, image_store]}
+      - {mount: /mnt/h051-nvme, kind: nvme, writers: [runner_work, runner_cache]}
     runner_name_prefix: hp051-ci-runner
     expected_count: 4
     classes: [action-multiarch]
@@ -249,6 +260,11 @@ hosts:
   # with `deploy-runners.sh --host=h053`.
   - host: h053
     arch: amd64
+    # OMN-28173 -- see the first row that declares volumes.
+    volumes:
+      - {mount: /, kind: rotational, writers: [swap]}
+      - {mount: /mnt/h053-nvme, kind: nvme, writers: [runner_work, runner_cache, lane_workspace]}
+      - {mount: /mnt/h053-nvme2, kind: nvme, writers: [runner_work, runner_cache, lane_workspace, image_store]}
     runner_name_prefix: hp053-ci-runner
     # OMN-25640 (RULING 2026-12-16T15:57:28Z): 5 -> 12. All 29 omninode_infra-eligible runners were busy at 2026-12-16T16:20Z
     # while this host read load 33 of 56 cores with 312 GB available; the pool slice's high mark moves with it (45G -> 90G:

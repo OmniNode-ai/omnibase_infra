@@ -25,6 +25,7 @@ from omnibase_infra.models.model_runner_lab_host_table_result import (
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
+from tests.helpers.runner_volumes import roomy_volumes
 
 ROOT = Path(__file__).resolve().parents[3]
 FLEET = ROOT / "config" / "runner_fleet.yaml"
@@ -84,6 +85,8 @@ class RecordingHostHandler(HandlerDeployRunners):
         return ModelRunnerLabHostTableResult(success=True)
 
     async def _remote(self, host: str, command: str, timeout: int) -> str:
+        if "df -Pk" in command:
+            return roomy_volumes(command)  # OMN-28173: covered by its own test
         if "compose" in command and "config" in command:
             return self._rendered
         if " install " in f" {command} ":

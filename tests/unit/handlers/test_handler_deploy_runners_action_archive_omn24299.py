@@ -18,6 +18,7 @@ import yaml
 
 from omnibase_infra.handlers.handler_deploy_runners import HandlerDeployRunners
 from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
+from tests.helpers.runner_volumes import roomy_volumes
 from tests.unit.handlers.test_handler_action_archive_cache_fill_omn24299 import (
     _make_fleet_yaml,
     _setup_fixtures,
@@ -35,6 +36,8 @@ class RecordingHandler(HandlerDeployRunners):
         self._fail_on = fail_on
 
     async def _remote(self, host: str, command: str, timeout: int) -> str:
+        if "df -Pk" in command:
+            return roomy_volumes(command)  # OMN-28173: covered by its own test
         self.calls.append(("ssh", host, command))
         if self._fail_on == "ssh":
             raise OSError("ssh refused")

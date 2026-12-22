@@ -1,0 +1,44 @@
+schema_version: "1.0.0"
+ticket_id: OMN-28173
+title: Each lab host declares its volumes and writers once, and a writer on a wrong or full volume is refused
+summary: A runner host row declares its volumes with their kind, their mark and the writers each may hold, and a settings store value replaces the list. The runner installer refuses a work folder or cache on an undeclared volume, on one that does not name the writer, or on one past its mark. The two pools that sat on a slow disk past its mark declare their folders on the host's fast volume, with one cache copy per pool.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28173-declaration
+    statement: One declaration says which volumes a runner host has and what may be written to each.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the host contract declares each volume of a host by mount, with its kind, its marks and the writers it may hold, and a store value overrides it -- falsifier: uv run pytest tests -k host_volume_declaration fails when a store value does not win over the contract default"
+  - id: req-omn28173-refusal
+    statement: No runner folder is installed on a volume that is not declared for it or is past its mark.
+    acceptance:
+      - id: AC3
+        statement: "AC3: an install that points a writer at an undeclared volume, or at one past its mark, is refused with the volume, its free space and the setting -- falsifier: uv run pytest tests -k writer_volume_refused fails when the install succeeds"
+evidence_requirements:
+  - kind: tests
+    description: The policy, the shipped fleet file and the install effect are tested with ssh replaced; no host, token or credential is used.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/handlers/test_handler_deploy_runners_host_volumes_omn28173.py -q -n 0 --no-cov
+delivers: [AC1, AC3]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28173-declaration
+    description: A store value replaces the declared list, and a volume only the store declares takes the writer.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/handlers/test_handler_deploy_runners_host_volumes_omn28173.py -k host_volume_declaration -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn28173-refusal
+    description: An undeclared, a wrong and a full volume each refuse the install by name before any folder is made.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/handlers/test_handler_deploy_runners_host_volumes_omn28173.py -k writer_volume_refused -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
