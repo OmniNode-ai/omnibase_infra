@@ -57,6 +57,9 @@ EXPECTED_HOSTS: tuple[tuple[str, str, int], ...] = (
     ("h051", "amd64", 4),
     # OMN-22111: the HP ProLiant Gen9 (h053), eight `omnibase-ci` runners on an AVX2 CPU.
     ("h053", "amd64", 12),
+    # OMN-19998: two 7 GiB hosts, each a small merge-queue pool (the row is the pool).
+    ("omnidad", "amd64", 2),
+    ("omni-minipc1", "amd64", 1),
 )
 
 

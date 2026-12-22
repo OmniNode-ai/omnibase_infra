@@ -221,17 +221,9 @@ def resolve_lane_target(
             container or DEV_LANE_CONTAINER,
             compose_project or DEV_LANE_COMPOSE_PROJECT,
         )
-    targets = targets_for_receipt_lane(load_table(), lane)
-    for given, declared, flag in (
-        (container, targets.runtime_container, "--container"),
-        (compose_project, targets.compose_project, "--compose-project"),
-    ):
-        if given is not None and given != declared:
-            raise ValueError(
-                f"{flag}={given!r} contradicts lane {lane!r}, whose declared "
-                f"value is {declared!r}"
-            )
-    return targets.runtime_container, targets.compose_project
+    return targets_for_receipt_lane(load_table(), lane).docker_target(
+        lane, container, compose_project
+    )
 
 
 REVISION_LABEL = "org.opencontainers.image.revision"

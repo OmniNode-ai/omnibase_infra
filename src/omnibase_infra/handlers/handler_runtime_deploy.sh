@@ -2651,10 +2651,9 @@ sync_files() {
     log_info "Syncing migration scripts..."
     mkdir -p "${deploy_target}/scripts"
     rsync -a \
-        --include='run-forward-migrations.sh' \
-        --include='check_migrations_complete.sh' \
-        --include='run-intelligence-migrations.sh' \
-        --include='seed-keycloak-clients.py' \
+        --include='run-forward-migrations.sh' --include='check_migrations_complete.sh' \
+        --include='run-intelligence-migrations.sh' --include='seed-keycloak-clients.py' \
+        --include='ci/' --include='ci/c28_consumer_flow_probe.py' \
         --exclude='*' \
         "${repo_root}/scripts/" "${deploy_target}/scripts/"
 

@@ -517,11 +517,20 @@ def _set_include(name: str, access: Path, text: str | None) -> None:
 
 def _source_address_seen_by_nginx(name: str, host: str, port: int) -> str:
     """The source address nginx logs for a request from this test: what an allow line must name to admit it."""
-    _fetch(host, port, "GET", "/healthz")
-    lines = subprocess.run(
-        ["docker", "logs", name], capture_output=True, text=True, check=False
-    ).stdout.splitlines()
-    return lines[-1].split()[0]
+    # /healthz is not logged (access_log off), so ask for a logged path and find this request's own line: the
+    # image's start lines share stdout, and the line can reach the log after the response does (OMN-24239).
+    marker = f"/?source-probe={uuid.uuid4().hex}"
+    _fetch(host, port, "GET", marker)
+    deadline = time.monotonic() + 30
+    while True:
+        lines = subprocess.run(
+            ["docker", "logs", name], capture_output=True, text=True, check=False
+        ).stdout.splitlines()
+        requests = [line for line in lines if marker in line]
+        if requests:
+            return requests[-1].split()[0]
+        assert time.monotonic() < deadline, lines
+        time.sleep(0.1)
 
 
 @pytest.mark.parametrize("path", GATED_PATHS)
@@ -629,3 +638,26 @@ def test_running_nginx_refuses_every_method_but_get_and_head(
     assert code == 403
     assert headers["cache-control"] == "no-store"
     assert _fetch(*nginx_address, "HEAD", "/")[0] == 200
+
+
+def test_source_address_waits_for_the_access_line_of_its_own_logged_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = "/docker-entrypoint.sh: Configuration complete; ready for start up\n"
+    paths: list[str] = []
+    reads: list[int] = []
+
+    def fetch(_host: str, _port: int, _method: str, path: str) -> None:
+        paths.append(path)
+
+    def logs(*args: Any, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        reads.append(1)
+        line = f'192.0.2.7 - - [t] "GET {paths[-1]} HTTP/1.1" 200 3\n'
+        return subprocess.CompletedProcess(
+            args, 0, started + (line if len(reads) > 1 else ""), ""
+        )
+
+    monkeypatch.setitem(globals(), "_fetch", fetch)
+    monkeypatch.setattr(subprocess, "run", logs)
+    assert _source_address_seen_by_nginx("name", "host", 1) == "192.0.2.7"
+    assert paths[0] != "/healthz"
