@@ -90,6 +90,10 @@
 # (RequestResponseWiring); a developer machine's env token is `local`. The prefix
 # `local.rr.friction-run-` names the caller's instances only. The lab runtime publishes both
 # terminals, so a developer principal gets no write on them.
+# The `omnimarket` sweep node (`node_morning_friction_sweep_orchestrator`) declares its own
+# start command and two terminals. A caller of that node reads them under the same
+# `local.rr.friction-run-` prefix, and again gets no write on a terminal. The
+# `omnibase-internal` rows stay while the scheduled caller still sends them.
 # DOD CLOSEOUT PROOF (OMN-21048): a machine proves the DoD closeout sweep by publishing
 # `dod-closeout-sweep-decide-requested` and reading the one `dod-closeout-sweep-decided`
 # event the node's contract declares as its terminal event, by correlation id. The
@@ -250,6 +254,9 @@ bindings:
   - {broker: dev, physical_topic: onex.cmd.omnibase-internal.morning-friction-sweep.v1, direction: produce}
   - {broker: dev, physical_topic: onex.evt.omnibase-internal.morning-friction-sweep-completed.v1, direction: consume, consumer_group: local.rr.friction-run-.call}
   - {broker: dev, physical_topic: onex.evt.omnibase-internal.morning-friction-sweep-failed.v1, direction: consume, consumer_group: local.rr.friction-run-.call}
+  - {broker: dev, physical_topic: onex.cmd.omnimarket.morning-friction-sweep-start.v1, direction: produce}
+  - {broker: dev, physical_topic: onex.evt.omnimarket.morning-friction-sweep-completed.v1, direction: consume, consumer_group: local.rr.friction-run-.call}
+  - {broker: dev, physical_topic: onex.evt.omnimarket.morning-friction-sweep-failed.v1, direction: consume, consumer_group: local.rr.friction-run-.call}
   - {broker: dev, physical_topic: onex.cmd.omnimarket.dod-closeout-sweep-decide-requested.v1, direction: produce}
   - {broker: dev, physical_topic: onex.evt.omnimarket.dod-closeout-sweep-decided.v1, direction: consume, consumer_group: local.omnimarket.dod_closeout_probe.consume.v1.call}
   - {broker: dev, physical_topic: onex.evt.omnimarket.projection-delegation-applied.v1, direction: consume, consumer_group: local.omnibase_core.runtime_local_terminal}
