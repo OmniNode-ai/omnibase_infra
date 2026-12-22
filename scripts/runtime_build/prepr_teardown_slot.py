@@ -51,8 +51,10 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -66,25 +68,35 @@ REPO_ROOT = SCRIPT_DIR.parent.parent
 PROVISION_DB = REPO_ROOT / "scripts" / "provision_db_slot.sh"
 
 
-def _load_policy() -> Any:
-    name = "prepr_slot_policy"
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, SCRIPT_DIR / f"{name}.py")
+NODE_HANDLERS = "src/omnibase_infra/handlers/prepr_teardown_slot/"
+
+
+def _load(path: Path) -> Any:
+    """A sibling file by path: this script runs from a snapshot, not a package."""
+    if path.stem in sys.modules:
+        return sys.modules[path.stem]
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
+    sys.modules[path.stem] = module
     spec.loader.exec_module(module)
     return module
 
 
-policy = _load_policy()
+def node_module(name: str) -> Any:
+    """A module of node_prepr_teardown_slot, loaded when a teardown or an alarm needs it.
+
+    Not at import: the pool copies this script to a host beside the slot policy
+    alone, to hold and check leases there.
+    """
+    return _load(REPO_ROOT / NODE_HANDLERS / f"{name}.py")
+
+
+policy = _load(SCRIPT_DIR / "prepr_slot_policy.py")
 
 #: The dev lane's dependency servers, which a slot borrows. Read and written
-#: here only through the slot's own selectors. Resolve by compose label
-#: (project + service), not by container name: a timed-out compose recreate
-#: leaves a hash-prefixed container name. Same pattern as compose_container()
-#: in scripts/smoke/smoke_delegation.sh.
+#: here only through the slot's own selectors, and reached the way the slot
+#: reaches them (node_prepr_teardown_slot, slot_servers.py).
 BROKER_SERVICE = "redpanda"
 VALKEY_SERVICE = "valkey"
 POSTGRES_SERVICE = "postgres"
@@ -108,9 +120,6 @@ GROUP_DRAIN_POLL_S = 2.0
 TOPIC_DELETE_CHUNK = 25
 BROKER_HEALTH_ATTEMPTS = 12
 BROKER_HEALTH_POLL_SECONDS = 5.0
-
-RPK_ENV = ("RPK_USER", "RPK_PASS", "RPK_SASL_MECHANISM")
-VALKEY_ENV = ("REDISCLI_AUTH",)
 
 Runner = Callable[
     [list[str], "dict[str, str] | None"], "subprocess.CompletedProcess[str]"
@@ -174,36 +183,6 @@ def resolve_staging_root(slot_policy: Any, override: str | None) -> Path:
     return candidate
 
 
-def parse_rpk_column(listing: str, column: str) -> list[str]:
-    """Read one named column of an rpk table.
-
-    Refuses output with no header row, because an rpk error printed in place
-    of a table must not parse as "the slot owns nothing".
-    """
-    lines = [line for line in listing.splitlines() if line.strip()]
-    if not lines or column not in lines[0].split():
-        raise ValueError(f"rpk output has no '{column}' header: {listing[:200]!r}")
-    index = lines[0].split().index(column)
-    names: list[str] = []
-    for line in lines[1:]:
-        fields = line.split()
-        if len(fields) > index:
-            names.append(fields[index])
-    return names
-
-
-def select_slot_names(names: Iterable[str], prefixes: Iterable[str]) -> list[str]:
-    wanted = tuple(prefixes)
-    if not wanted or any(not p or not p.endswith(".") for p in wanted):
-        raise ValueError(f"refusing unanchored prefixes {wanted!r}")
-    return sorted({n for n in names if n.startswith(wanted)})
-
-
-def _chunks(items: list[str], size: int) -> Iterable[list[str]]:
-    for start in range(0, len(items), size):
-        yield items[start : start + size]
-
-
 def default_runner(
     argv: list[str], env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -228,55 +207,13 @@ class _Teardown:
         self.sel = sel
         self.run = runner
         self.env = dict(base_env)
+        self.env.setdefault("PGPASSWORD", self.env.get("POSTGRES_PASSWORD", ""))
         self.errors: list[str] = []
-        self._servers: dict[str, str | None] = {}
+        self.names = node_module("slot_servers")
+        self.servers = self.names.SlotRoutes(self._checked, self.errors)
         self.tenant_authentication: dict[str, Any] | None = None
 
     # -- helpers ----------------------------------------------------------
-    def server(self, service: str) -> str | None:
-        if service not in self._servers:
-            names = self._lines(
-                self._checked(
-                    [
-                        "docker",
-                        "ps",
-                        "--filter",
-                        f"label=com.docker.compose.project={DEV_PROJECT}",
-                        "--filter",
-                        f"label=com.docker.compose.service={service}",
-                        "--filter",
-                        "status=running",
-                        "--format",
-                        "{{.Names}}",
-                    ],
-                    f"resolve {service} in compose project {DEV_PROJECT}",
-                )
-            )
-            self._servers[service] = None
-            if not names:
-                self.errors.append(
-                    f"no running {service} container in compose project {DEV_PROJECT}"
-                )
-            elif len(names) > 1:
-                self.errors.append(
-                    f"ambiguous running {service} containers in compose project "
-                    f"{DEV_PROJECT}: {', '.join(names)}; refusing to guess"
-                )
-            else:
-                self._servers[service] = names[0]
-        return self._servers[service]
-
-    def _exec(
-        self, service: str, names: tuple[str, ...], *cmd: str
-    ) -> list[str] | None:
-        container = self.server(service)
-        if container is None:
-            return None
-        argv = ["docker", "exec"]
-        for name in names:
-            argv += ["-e", name]
-        return argv + [container, *cmd]
-
     def _checked(
         self, argv: list[str] | None, what: str, env: dict[str, str] | None = None
     ) -> str:
@@ -300,64 +237,39 @@ class _Teardown:
             return -1
 
     # -- listings ---------------------------------------------------------
-    def containers(self, project: str) -> list[str]:
+    def _labelled(self, project: str, what: str, *listing: str) -> list[str]:
+        label = f"label=com.docker.compose.project={project}"
         return self._lines(
             self._checked(
-                [
-                    "docker",
-                    "ps",
-                    "-a",
-                    "-q",
-                    "--filter",
-                    f"label=com.docker.compose.project={project}",
-                ],
-                f"list containers of {project}",
+                ["docker", *listing, "-q", "--filter", label],
+                f"list {what} of {project}",
             )
         )
+
+    def containers(self, project: str) -> list[str]:
+        return self._labelled(project, "containers", "ps", "-a")
 
     def volumes(self, project: str) -> list[str]:
-        return self._lines(
-            self._checked(
-                [
-                    "docker",
-                    "volume",
-                    "ls",
-                    "-q",
-                    "--filter",
-                    f"label=com.docker.compose.project={project}",
-                ],
-                f"list volumes of {project}",
-            )
-        )
+        return self._labelled(project, "volumes", "volume", "ls")
 
     def images(self, project: str) -> list[str]:
-        return self._lines(
-            self._checked(
-                [
-                    "docker",
-                    "images",
-                    "-q",
-                    "--filter",
-                    f"label=com.docker.compose.project={project}",
-                ],
-                f"list images of {project}",
-            )
-        )
+        return self._labelled(project, "images", "images")
 
     def _rpk_names(self, kind: str, column: str) -> list[str] | None:
         out = self._checked(
-            self._exec(BROKER_SERVICE, RPK_ENV, "rpk", kind, "list"),
+            self.servers.client(BROKER_SERVICE, "rpk", kind, "list"),
             f"rpk {kind} list",
         )
         try:
-            return parse_rpk_column(out, column)
+            names: list[str] = self.names.parse_rpk_column(out, column)
+            return names
         except ValueError as exc:
             self.errors.append(f"rpk {kind} list unreadable: {exc}")
             return None
 
     def broker_healthy(self) -> bool:
         """The shared broker reports ``Healthy: true``, polled a bounded number of times."""
-        argv = self._exec(BROKER_SERVICE, RPK_ENV, "rpk", "cluster", "health")
+        argv = self.servers.client(BROKER_SERVICE, "rpk", "cluster", "health")
         if argv is None:
             return False
         for attempt in range(BROKER_HEALTH_ATTEMPTS):
@@ -377,11 +289,13 @@ class _Teardown:
         return self._rpk_names("group", "GROUP")
 
     def valkey_size(self, index: int) -> int:
+        self.servers.resolve(VALKEY_SERVICE)
+        if VALKEY_SERVICE in self.servers.absent:
+            return 0
         return self._scalar(
             self._checked(
-                self._exec(
+                self.servers.client(
                     VALKEY_SERVICE,
-                    VALKEY_ENV,
                     "valkey-cli",
                     "-n",
                     str(index),
@@ -398,26 +312,10 @@ class _Teardown:
                 "POSTGRES_USER is not set; the Postgres readback cannot run"
             )
             return -1
-        container = self.server(POSTGRES_SERVICE)
-        if container is None:
-            return -1
-        return self._scalar(
-            self._checked(
-                [
-                    "docker",
-                    "exec",
-                    container,
-                    "psql",
-                    "-U",
-                    user,
-                    "-d",
-                    "postgres",
-                    "-tAc",
-                    sql,
-                ],
-                "postgres readback",
-            )
+        argv = self.servers.client(
+            POSTGRES_SERVICE, "psql", "-U", user, "-d", "postgres", "-tAc", sql
         )
+        return self._scalar(self._checked(argv, "postgres readback"))
 
     def slot_databases(self) -> int:
         return self._psql(
@@ -440,8 +338,8 @@ class _Teardown:
             "containers": self.containers(self.sel.compose_project),
             "volumes": self.volumes(self.sel.compose_project),
             "images": self.images(self.sel.compose_project),
-            "topics": select_slot_names(topics, self.sel.name_prefixes),
-            "groups": select_slot_names(groups, self.sel.name_prefixes),
+            "topics": self.names.select_slot_names(topics, self.sel.name_prefixes),
+            "groups": self.names.select_slot_names(groups, self.sel.name_prefixes),
             "valkey_index": self.sel.valkey_db_index,
             "valkey_keys": self.valkey_size(self.sel.valkey_db_index),
             "databases": self.slot_databases(),
@@ -464,9 +362,9 @@ class _Teardown:
             if len(self.errors) != before:
                 return
         self.drain_groups(planned["groups"])
-        for chunk in _chunks(planned["topics"], TOPIC_DELETE_CHUNK):
+        for chunk in self.names.chunks(planned["topics"], TOPIC_DELETE_CHUNK):
             self._checked(
-                self._exec(BROKER_SERVICE, RPK_ENV, "rpk", "topic", "delete", *chunk),
+                self.servers.client(BROKER_SERVICE, "rpk", "topic", "delete", *chunk),
                 "delete topics",
             )
             if not self.broker_healthy():
@@ -477,9 +375,8 @@ class _Teardown:
                 )
                 break
         self._checked(
-            self._exec(
+            self.servers.client(
                 VALKEY_SERVICE,
-                VALKEY_ENV,
                 "valkey-cli",
                 "-n",
                 str(self.sel.valkey_db_index),
@@ -521,9 +418,9 @@ class _Teardown:
             return
         deadline = time.monotonic() + GROUP_DRAIN_TIMEOUT_S
         while True:
-            for chunk in _chunks(pending, DELETE_CHUNK):
-                command = self._exec(
-                    BROKER_SERVICE, RPK_ENV, "rpk", "group", "delete", *chunk
+            for chunk in self.names.chunks(pending, DELETE_CHUNK):
+                command = self.servers.client(
+                    BROKER_SERVICE, "rpk", "group", "delete", *chunk
                 )
                 if command is None:
                     return
@@ -531,7 +428,7 @@ class _Teardown:
             groups = self.groups()
             if groups is None:
                 return
-            pending = select_slot_names(groups, self.sel.name_prefixes)
+            pending = self.names.select_slot_names(groups, self.sel.name_prefixes)
             if not pending:
                 return
             remaining = deadline - time.monotonic()
@@ -603,10 +500,10 @@ class _Teardown:
             "images": len(self.images(self.sel.compose_project)),
             "topics": -1
             if topics is None
-            else len(select_slot_names(topics, self.sel.name_prefixes)),
+            else len(self.names.select_slot_names(topics, self.sel.name_prefixes)),
             "groups": -1
             if groups is None
-            else len(select_slot_names(groups, self.sel.name_prefixes)),
+            else len(self.names.select_slot_names(groups, self.sel.name_prefixes)),
             "valkey_keys": self.valkey_size(self.sel.valkey_db_index),
             "databases": self.slot_databases(),
             "roles": self.slot_roles(),
@@ -616,9 +513,11 @@ class _Teardown:
             "dev_containers": len(self.containers(DEV_PROJECT)),
             "other_topics": -1 if topics is None else len(topics) - residue["topics"],
             "other_groups": -1 if groups is None else len(groups) - residue["groups"],
-            "valkey_index0_keys": self.valkey_size(0),
             "databases": self.all_databases(),
         }
+        # An absent server has no control to read: the report names it instead.
+        if VALKEY_SERVICE not in self.servers.absent:
+            controls["valkey_index0_keys"] = self.valkey_size(0)
         return residue, controls
 
 
@@ -661,6 +560,7 @@ def run_teardown(
             else policy.EXIT_TEARDOWN_INCOMPLETE
         )
     report["errors"] = td.errors
+    report["absent_servers"] = sorted(td.servers.absent)
     if td.tenant_authentication is not None:
         report["tenant_authentication"] = td.tenant_authentication
     text = json.dumps(report, indent=2, sort_keys=True)
@@ -703,8 +603,15 @@ FILES = tuple(
         "lane_lock.py",
         "lane_lock.sh",
     )
-) + ("scripts/provision_db_slot.sh", "scripts/smoke/smoke_delegation.sh")
+) + (
+    "scripts/provision_db_slot.sh",
+    "scripts/smoke/smoke_delegation.sh",
+    NODE_HANDLERS + "slot_servers.py",
+    NODE_HANDLERS + "stuck_release.py",
+)
 UNIT = "onex-prepr-slot-reaper"
+#: The host's ledger append command, which takes the row on standard input.
+ALARM_COMMAND_ENV = "ONEX_LEDGER_BUS_APPEND_COMMAND"
 
 
 def _unit_quote(value: str) -> str:
@@ -715,15 +622,20 @@ def _unit_quote(value: str) -> str:
     )
 
 
-def install_reaper(prefix: Path, unit_dir: Path, *, enable: bool) -> dict[str, object]:
+def install_reaper(
+    prefix: Path, unit_dir: Path, *, enable: bool, alarm_command: str = ""
+) -> dict[str, object]:
     """Install an immutable pre-PR slot reaper and its systemd user timer.
 
     Run on a Linux host offering the numbered shared-service slots. No sudo and no credentials are installed.
     --no-enable prepares the same artifacts without contacting systemd, for review and hosted-runner smoke
     tests.
 
+    --alarm-command is the host's ledger append command. A reaper that cannot raise an alarm is
+    not enabled: one failed in silence for three days (2026-12-19).
+
     On the slot host, with the operator's existing ~/.omnibase/.env and Docker:
-        python3 scripts/runtime_build/prepr_teardown_slot.py install-reaper
+        python3 scripts/runtime_build/prepr_teardown_slot.py install-reaper --alarm-command "$CMD"
         systemctl --user start onex-prepr-slot-reaper.service
         systemctl --user list-timers onex-prepr-slot-reaper.timer
         journalctl --user -u onex-prepr-slot-reaper.service -n 30
@@ -763,6 +675,7 @@ KillMode=control-group
 UMask=0077
 NoNewPrivileges=true
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment={_unit_quote(f"{ALARM_COMMAND_ENV}={alarm_command}")}
 """
     timer = f"""[Unit]
 Description=Inspect numbered pre-PR slot leases every minute
@@ -1090,6 +1003,60 @@ def reap_slot(
         return {**result, "reason": type(exc).__name__}
 
 
+def alarm_on_stuck_release(
+    root: Path, result: Mapping[str, Any], command: str, *, now: float
+) -> str | None:
+    """Keep a slot's release episode, and send its one alarm once it is due.
+
+    The alarm counts as raised only when the command accepted the row, so a
+    ledger that is down delays it and never loses it.
+    """
+    stuck_release = node_module("stuck_release")
+    path = root / f"slot-{result['slot']}.stuck.json"
+    try:
+        episode = stuck_release.Episode(**json.loads(path.read_text()))
+    except (OSError, ValueError, TypeError):
+        episode = None
+    verdict = result["verdict"]
+    episode = stuck_release.follow(
+        episode, verdict=verdict, holder=result.get("holder"), now=now
+    )
+    if episode is None:
+        path.unlink(missing_ok=True)
+        return None
+    state = "RAISED" if episode.raised else "WAITING"
+    if stuck_release.due(episode, now=now):
+        host = socket.gethostname().split(".", 1)[0]
+        request, row = stuck_release.alarm(
+            episode,
+            slot=result["slot"],
+            verdict=verdict,
+            host=host,
+            report=str(root / f"slot-{result['slot']}.teardown.json"),
+            at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+        )
+        argv = [*shlex.split(command), "--lane", stuck_release.LANE, "--host", host]
+        try:
+            sent = (
+                bool(command)
+                and not subprocess.run(
+                    [*argv, "--request-id", str(request)],
+                    input=row,
+                    text=True,
+                    stdout=sys.stderr,
+                    check=False,
+                ).returncode
+            )
+        except (OSError, subprocess.SubprocessError):
+            sent = False
+        episode = episode._replace(raised=sent)
+        state = "RAISED" if sent else "UNDELIVERED"
+    temporary = path.with_suffix(f".{os.getpid()}.tmp")
+    temporary.write_text(json.dumps(episode._asdict()) + "\n")
+    temporary.replace(path)
+    return state
+
+
 RUN_GATE = """import os, sys
 fd = int(sys.argv[1])
 if os.read(fd, 1) != b"1":
@@ -1192,14 +1159,18 @@ def lease_main(argv: list[str] | None = None) -> int:
         "--unit-dir", type=Path, default=Path.home() / ".config/systemd/user"
     )
     install.add_argument("--no-enable", action="store_true")
+    install.add_argument("--alarm-command", default="")
     args = parser.parse_args(argv)
     if args.action == "install-reaper":
+        if not args.no_enable and not args.alarm_command:
+            parser.error("install-reaper requires --alarm-command unless --no-enable")
         sys.stdout.write(
             json.dumps(
                 install_reaper(
                     args.prefix.resolve(),
                     args.unit_dir.resolve(),
                     enable=not args.no_enable,
+                    alarm_command=args.alarm_command,
                 ),
                 sort_keys=True,
             )
@@ -1223,6 +1194,13 @@ def lease_main(argv: list[str] | None = None) -> int:
             reap_slot(state_root(), slot, plan_only=args.plan_only)
             for slot in sorted(policy.SLOTS)
         ]
+        command = os.environ.get(ALARM_COMMAND_ENV, "")
+        for result in () if args.plan_only else results:
+            alarm = alarm_on_stuck_release(
+                state_root(), result, command, now=time.time()
+            )
+            if alarm is not None:
+                result["alarm"] = alarm
         report = (
             json.dumps(
                 {

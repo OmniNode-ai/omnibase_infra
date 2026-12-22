@@ -562,6 +562,8 @@ def test_installer_propagates_systemd_enable_failure(tmp_path: Path) -> None:
             str(tmp_path / "installed"),
             "--unit-dir",
             str(tmp_path / "units"),
+            "--alarm-command",
+            "true",
         ],
         env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"},
         capture_output=True,
@@ -601,3 +603,181 @@ def test_run_command_starts_only_after_its_pid_is_in_the_lease(
         command=["--", sys.executable, "-c", check, str(tmp_path / "slot-1.json")],
     )
     assert reaper.run_command(args) == 0
+
+
+# ---------------------------------------------------------------------------
+# A release that never finishes raises one alarm.
+#
+# 2026-12-19 to 2026-12-22: the reaper retried two dead slots every minute,
+# ended INCOMPLETE every time and exited 1 into a journal nobody reads. Half
+# the pool was gone for twelve hours, one slot for three days.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def sent(tmp_path: Path) -> tuple[str, Path, Path]:
+    """The ledger append command's shape: options on argv, the row on stdin.
+
+    It keeps one row per request id, as the ledger does, records what it was
+    given, and fails while ``down`` exists.
+    """
+    log, down = tmp_path / "alarms.txt", tmp_path / "down"
+    script = tmp_path / "alarm.py"
+    script.write_text(
+        "import argparse, pathlib, sys\n"
+        "p = argparse.ArgumentParser(); p.add_argument('verb')\n"
+        "for o in ('--lane', '--host', '--request-id'): p.add_argument(o, required=True)\n"
+        "a = p.parse_args(); row = sys.stdin.read()\n"
+        f"if pathlib.Path({str(down)!r}).exists(): sys.exit(3)\n"
+        "assert f'| req={a.request_id}' in row and f'lane={a.lane}' in row\n"
+        f"open({str(log)!r}, 'a').write(row + '\\n')\n"
+    )
+    return f"{sys.executable} {script} append", log, down
+
+
+def _stuck(verdict: str = "INCOMPLETE", holder: str = "run-a") -> dict[str, Any]:
+    return {"slot": 1, "verdict": verdict, "holder": holder}
+
+
+def _rows(log: Path) -> list[str]:
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def test_a_release_stuck_past_the_bound_raises_exactly_one_alarm(
+    reaper: Any, tmp_path: Path, sent: tuple[str, Path, Path]
+) -> None:
+    command, log, _ = sent
+    bound = reaper.node_module("stuck_release").ALARM_AFTER_S
+    reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=0.0)
+    reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=bound - 1)
+    assert _rows(log) == []
+    for tick in range(5):
+        reaper.alarm_on_stuck_release(
+            tmp_path, _stuck(), command, now=bound + 60 * tick
+        )
+    (row,) = _rows(log)
+    cells = [cell.strip() for cell in row.split(" | ")]
+    assert cells[1] == "FRICTION"
+    assert {"ticket=OMN-18896", "class=slot-release-stuck", "slot=1"} <= set(cells)
+    assert "run-a" in row
+
+
+@pytest.mark.parametrize("cleared", ["REAPED", "ABSENT", "HELD"])
+def test_a_released_slot_rearms_the_alarm(
+    reaper: Any, tmp_path: Path, sent: tuple[str, Path, Path], cleared: str
+) -> None:
+    command, log, _ = sent
+    bound = reaper.node_module("stuck_release").ALARM_AFTER_S
+    for now in (0.0, bound):
+        reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=now)
+    reaper.alarm_on_stuck_release(tmp_path, _stuck(cleared), command, now=bound + 60)
+    reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=bound + 120)
+    assert len(_rows(log)) == 1, "a new episode starts its own clock"
+    reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=2 * bound + 120)
+    assert len(_rows(log)) == 2
+
+
+def test_another_holder_is_another_episode(
+    reaper: Any, tmp_path: Path, sent: tuple[str, Path, Path]
+) -> None:
+    command, log, _ = sent
+    bound = reaper.node_module("stuck_release").ALARM_AFTER_S
+    reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=0.0)
+    reaper.alarm_on_stuck_release(tmp_path, _stuck(holder="run-b"), command, now=bound)
+    assert _rows(log) == []
+
+
+def test_a_teardown_still_at_work_keeps_the_clock_running(
+    reaper: Any, tmp_path: Path, sent: tuple[str, Path, Path]
+) -> None:
+    """BUSY is a teardown that outlived its tick: not clean, and not a reset."""
+    command, log, _ = sent
+    reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=0.0)
+    reaper.alarm_on_stuck_release(
+        tmp_path,
+        _stuck("BUSY"),
+        command,
+        now=reaper.node_module("stuck_release").ALARM_AFTER_S,
+    )
+    assert len(_rows(log)) == 1
+
+
+def test_an_undelivered_alarm_is_sent_again_until_it_is_accepted(
+    reaper: Any, tmp_path: Path, sent: tuple[str, Path, Path]
+) -> None:
+    command, log, down = sent
+    bound = reaper.node_module("stuck_release").ALARM_AFTER_S
+    down.touch()
+    reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=0.0)
+    state = reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=bound)
+    assert state == "UNDELIVERED"
+    down.unlink()
+    assert (
+        reaper.alarm_on_stuck_release(tmp_path, _stuck(), command, now=bound + 60)
+        == "RAISED"
+    )
+    assert len(_rows(log)) == 1
+
+
+def test_the_reap_report_says_what_became_of_the_alarm(
+    reaper: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sent: tuple[str, Path, Path],
+) -> None:
+    command, log, _ = sent
+    monkeypatch.setenv("ONEX_PREPR_LEASE_DIR", str(tmp_path))
+    monkeypatch.setenv(reaper.ALARM_COMMAND_ENV, command)
+    monkeypatch.setattr(reaper.node_module("stuck_release"), "ALARM_AFTER_S", 0.0)
+    reaper.record_path(tmp_path, 1).write_text("broken")
+    assert reaper.lease_main(["reap", "--plan-only"]) == 1
+    assert _rows(log) == [], "a plan raises nothing"
+    assert reaper.lease_main(["reap"]) == 1
+    report = json.loads((tmp_path / "last-reap.json").read_text())
+    assert report["slots"][0]["alarm"] == "RAISED"
+    assert "alarm" not in report["slots"][1]
+    assert len(_rows(log)) == 1
+
+
+def test_a_reaper_that_cannot_alarm_is_not_enabled(tmp_path: Path) -> None:
+    base = [sys.executable, str(HELPER), "install-reaper"]
+    base += ["--prefix", str(tmp_path / "p"), "--unit-dir", str(tmp_path / "u")]
+    refused = subprocess.run(
+        base, capture_output=True, text=True, timeout=20, check=False
+    )
+    assert refused.returncode != 0
+    assert "--alarm-command" in refused.stderr
+    assert not (tmp_path / "u").exists()
+    accepted = subprocess.run(
+        [*base, "--no-enable", "--alarm-command", "/opt/tool append --lane dev"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert accepted.returncode == 0, accepted.stderr
+    unit = (tmp_path / "u" / "onex-prepr-slot-reaper.service").read_text()
+    assert (
+        'Environment="ONEX_LEDGER_BUS_APPEND_COMMAND=/opt/tool append --lane dev"'
+        in unit
+    )
+
+
+def test_the_lease_half_runs_from_the_two_files_the_pool_copies(
+    tmp_path: Path,
+) -> None:
+    """The pool puts this script on a host as slot-lease.py beside the policy only."""
+    host = tmp_path / "host"
+    host.mkdir()
+    (host / "slot-lease.py").write_bytes(HELPER.read_bytes())
+    policy = HELPER.parent / "prepr_slot_policy.py"
+    (host / policy.name).write_bytes(policy.read_bytes())
+    proc = subprocess.run(
+        [sys.executable, str(host / "slot-lease.py"), "clear", "--slot", "1"],
+        env={**os.environ, "ONEX_PREPR_LEASE_DIR": str(tmp_path / "leases")},
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
