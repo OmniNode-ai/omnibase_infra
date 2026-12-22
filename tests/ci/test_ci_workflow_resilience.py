@@ -124,12 +124,12 @@ def test_migration_integration_resolves_reachable_postgres_host() -> None:
         step for step in steps if step.get("name") == "Resolve Postgres service host"
     )
     assert resolve_step["id"] == "postgres_host"
-    assert (
-        resolve_step["env"]["POSTGRES_PORT"]
-        == "${{ job.services.postgres.ports['5432'] }}"
-    )
-    assert "socket.create_connection" in resolve_step["run"]
-    assert "/proc/net/route" in resolve_step["run"]
+    assert resolve_step["uses"] == "./.github/actions/resolve-service-host"
+    assert resolve_step["with"]["port"] == "${{ job.services.postgres.ports['5432'] }}"
+    action = _load_yaml(REPO_ROOT / ".github/actions/resolve-service-host/action.yml")
+    (action_step,) = action["runs"]["steps"]
+    assert "socket.create_connection" in action_step["run"]
+    assert "/proc/net/route" in action_step["run"]
 
     apply_step = next(
         step for step in steps if step.get("name") == "Apply all migrations"
