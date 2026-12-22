@@ -10,7 +10,9 @@ no workflow routing changes.
 
 from __future__ import annotations
 
+import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -132,3 +134,27 @@ def test_deploy_runners_persistent_mode_still_builds_latest() -> None:
     result = _deploy("--host=h051", f"--pool={PREFIX}", "--dry-run", "--limit=1")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "build_runner_image.sh --tag omninode-runner:latest" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "manifest"),
+    [
+        pytest.param([], PERSISTENT, id="persistent"),
+        pytest.param(["--ephemeral"], EPHEMERAL, id="ephemeral"),
+    ],
+)
+def test_dry_run_compose_services_match_the_manifest_once_per_slot(
+    extra_args: list[str], manifest: Path
+) -> None:
+    """OMN-27731: every declared service is launched by name, once, in both modes."""
+    result = _deploy(
+        "--host=h051",
+        f"--pool={PREFIX}",
+        *extra_args,
+        "--dry-run",
+        "--skip-build",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    launched = re.findall(r"\bup -d --no-deps --force-recreate (\S+)", result.stdout)
+    assert Counter(launched) == Counter(_services(manifest).keys())
+    assert f"/{manifest.name} up -d" in result.stdout

@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-27731
+title: Preserve the ephemeral runner service name in the secondary installer
+summary: The secondary runner installer dry run is compared, launch line by launch line, with the service keys of the h051 general pool's persistent and ephemeral manifests. The installer behaviour was already corrected on dev; this change adds the regression test.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27731-declared-services
+    statement: The secondary installer launches the services the selected manifest declares.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the secondary installer renders the exact services declared for the selected h051 pool in both ephemeral and persistent mode, once per slot -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -k compose_services"
+      - id: AC2
+        statement: "AC2: a regression test compares the actual dry-run launch lines with the service keys in docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml and fails before the fix -- falsifier: uv run pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -k compose_services on the original script passes the ephemeral case"
+evidence_requirements:
+  - kind: tests
+    description: The installer runs with --dry-run, so no host is contacted and no runner is registered.
+    command: uv run --frozen pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -k compose_services
+delivers: [AC1, AC2]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27731-compose-services
+    description: Dry-run launch lines equal the manifest service keys, once each, in persistent and ephemeral mode.
+    source: manual
+    binds_ac: [AC1, AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -q -k compose_services
+        cwd: ${OMNI_HOME}/omnibase_infra
