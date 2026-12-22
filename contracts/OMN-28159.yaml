@@ -55,6 +55,16 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/runtime/test_devdb_physical_name_pg_omn28159.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn28159-selection-application-database-only
+    description: >-
+      The deployment's selection applies to the application database it is listed for, and a binding on any other database keeps its topology name. Built from the 2026-12-22 cloud dev boot failure (projection_infra_routing_decisions, on omnibase_infra, failed to resolve while omnidash_analytics_dev was selected); the three other-database cases fail at the merge base. An unlisted selection still fails on the application database.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_devdb_other_database_omn28159.py tests/unit/runtime/auto_wiring/test_devdb_physical_name_omn28159.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
   - id: dod-omn28159-live-identity-errors
     description: >-
       Reads the nonproduction cluster's container logs for the last 30 minutes and requires zero projection writer identity errors naming the selected database. Hosted CI holds no cloud read role, so only the local Done gate runs this check.
