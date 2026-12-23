@@ -46,7 +46,7 @@ def test_compose_dev_202_is_a_lab_lane_value() -> None:
 def test_compose_dev_202_is_not_in_the_any_of_default_lanes() -> None:
     assert LANE not in ANY_OF_DEFAULT_LANES
     assert (
-        EnumLabLane.COMPOSE_DEV,
+        EnumLabLane.K8S_DEV,
         EnumLabLane.ONEX_LAB_K3S,
     ) == ANY_OF_DEFAULT_LANES, "adding the lane must not widen the any-of premise"
 

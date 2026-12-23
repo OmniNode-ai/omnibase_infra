@@ -140,7 +140,9 @@ def test_check_supplies_every_variable_the_compose_file_requires() -> None:
     compose = (
         _ROOT / "docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml"
     ).read_text(encoding="utf-8")
-    required = set(re.findall(r"\$\{([A-Z_]+):\?", compose))
+    # Every ``${NAME:?...}``, whatever NAME holds: a letters-only pattern skipped
+    # RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER, so the check exited 1 unnoticed.
+    required = set(re.findall(r"\$\{([^}:]+):\?", compose))
     assert required, "compose file declares no required variables"
     missing = {name for name in required if f"{name}=" not in _check_value()}
     assert not missing, missing

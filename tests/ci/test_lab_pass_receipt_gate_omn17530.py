@@ -30,6 +30,7 @@ import pytest
 
 from scripts.ci.lab_pass_receipt import (
     RECEIPT_VERSION,
+    REQUIRED_DEV_LANE_CHECKS,
     EnumLabLane,
     EnumLabPassResult,
     ModelLabPassCheck,
@@ -77,7 +78,14 @@ def _receipt(
         lane=lane,
         started_at=STARTED,
         finished_at=FINISHED,
-        checks=_checks(ok=ok),
+        checks=[
+            *_checks(ok=ok),
+            *(
+                ModelLabPassCheck(name=name, ok=True, evidence=f"{name} read")
+                for name in REQUIRED_DEV_LANE_CHECKS
+                if lane is EnumLabLane.K8S_DEV
+            ),
+        ],
         agent_command_id="bdf92958-8ee6-4be4-9df0-04d3e15d9c59",
     )
 
@@ -492,19 +500,19 @@ def _run_gate(surface: _Surface, monkeypatch: Any, sha: str = SHA) -> tuple[int,
 
 class TestGate:
     def test_present_pass_continues(self, monkeypatch: Any) -> None:
-        receipt = _receipt()
+        receipt = _receipt(lane=EnumLabLane.K8S_DEV)
         surface = _Surface({artifact_name(receipt.lane, SHA): receipt.to_json()})
         code, output = _run_gate(surface, monkeypatch)
         assert code == 0
         # AC: the gate PRINTS sha, lane, result and checks.
         assert SHA in output
-        assert "compose-dev" in output
+        assert "k8s-dev" in output
         assert "PASS" in output
         assert "ready_main" in output
         assert "health_dimensions" in output
 
     def test_fail_receipt_fails_and_names_the_sha(self, monkeypatch: Any) -> None:
-        receipt = _receipt(ok=False)
+        receipt = _receipt(ok=False, lane=EnumLabLane.K8S_DEV)
         surface = _Surface({artifact_name(receipt.lane, SHA): receipt.to_json()})
         code, output = _run_gate(surface, monkeypatch)
         assert code == 1
@@ -520,9 +528,7 @@ class TestGate:
         assert "This is not a skip" in output
 
     def test_malformed_receipt_fails(self, monkeypatch: Any) -> None:
-        surface = _Surface(
-            {artifact_name(EnumLabLane.COMPOSE_DEV, SHA): '{"sha": "nope"}'}
-        )
+        surface = _Surface({artifact_name(EnumLabLane.K8S_DEV, SHA): '{"sha": "nope"}'})
         code, output = _run_gate(surface, monkeypatch)
         assert code == 1
         assert "malformed" in output
@@ -532,7 +538,7 @@ class TestGate:
         payload = json.loads(_receipt().to_json())
         payload["receipt_version"] = "lab_pass_receipt.v2"
         surface = _Surface(
-            {artifact_name(EnumLabLane.COMPOSE_DEV, SHA): json.dumps(payload)}
+            {artifact_name(EnumLabLane.K8S_DEV, SHA): json.dumps(payload)}
         )
         code, _ = _run_gate(surface, monkeypatch)
         assert code == 1
@@ -546,10 +552,8 @@ class TestGate:
         commit is a name/payload disagreement, and the gate refuses it. There
         is no descendant window: the plan of record grants none.
         """
-        wrong = _receipt(sha=OTHER_SHA)
-        surface = _Surface(
-            {artifact_name(EnumLabLane.COMPOSE_DEV, SHA): wrong.to_json()}
-        )
+        wrong = _receipt(sha=OTHER_SHA, lane=EnumLabLane.K8S_DEV)
+        surface = _Surface({artifact_name(EnumLabLane.K8S_DEV, SHA): wrong.to_json()})
         code, output = _run_gate(surface, monkeypatch)
         assert code == 1
         assert "the name and the payload disagree" in output
@@ -634,21 +638,6 @@ class TestGateWiring:
         # or cancelled gate leave the dispatch unfired.
         assert "if" not in workflow["jobs"]["dispatch-to-staging"]
 
-    def test_both_lab_emitters_publish_a_receipt_artifact(self) -> None:
-        from pathlib import Path
-
-        deliver = Path(
-            ".github/workflows/deliver-dev-candidate-to-staging.yml"
-        ).read_text(encoding="utf-8")
-        rebuild = Path(".github/workflows/runtime-rebuild-trigger.yml").read_text(
-            encoding="utf-8"
-        )
-        # Candidate smoke from kind; persistent lab and compose-dev from the agent.
-        assert "lab_pass_receipt.py emit" in deliver
-        assert "--lane candidate-boot" in deliver
-        assert "lab_pass_receipt.py emit" in rebuild
-        assert "--lane compose-dev" in rebuild
-
 
 class TestComposeDevProbeReachesTheLane:
     """The compose-dev emitter must probe the lane at an address it can reach.
@@ -689,38 +678,6 @@ class TestComposeDevProbeReachesTheLane:
     This test pins that so the wrong address cannot come back.
     """
 
-    def _probe_env(self) -> dict[str, str]:
-        from pathlib import Path
-
-        import yaml
-
-        workflow = yaml.safe_load(
-            Path(".github/workflows/runtime-rebuild-trigger.yml").read_text(
-                encoding="utf-8"
-            )
-        )
-        step = next(
-            candidate
-            for candidate in workflow["jobs"]["verify-lane-converged"]["steps"]
-            if candidate.get("id") == "probe"
-        )
-        # OMN-19507 AC2: the step binds each address from the job environment,
-        # which the routed instance's verify: block fills; the committed table
-        # routes this workflow's merges to dev-201. So the address a probe
-        # actually uses is that block's, read here through the same resolver.
-        from scripts.ci.deploy_lane_verify_route import (
-            job_env,
-            load_table,
-            targets_for_receipt_lane,
-        )
-
-        routed = job_env(targets_for_receipt_lane(load_table(), "compose-dev"))
-        resolved: dict[str, str] = {}
-        for name, value in dict(step["env"]).items():
-            match = re.fullmatch(r"\$\{\{ env\.(\w+) \}\}", str(value))
-            resolved[name] = routed[match.group(1)] if match else value
-        return resolved
-
     def test_no_instance_addresses_its_lane_as_localhost(self) -> None:
         """Every routed instance's probe runs in a runner container too."""
         from scripts.ci.deploy_lane_verify_route import load_table
@@ -730,46 +687,6 @@ class TestComposeDevProbeReachesTheLane:
                 if isinstance(url, str) and "://" in url:
                     assert "localhost" not in url, (name, key, url)
                     assert "127.0.0.1" not in url, (name, key, url)
-
-    def test_the_probe_does_not_address_the_lane_as_localhost(self) -> None:
-        # Only the address-carrying entries; the step also carries numeric
-        # budget knobs, and a URL assertion over an int is a broken test rather
-        # than a finding.
-        addresses = {
-            name: value
-            for name, value in self._probe_env().items()
-            if isinstance(value, str) and "://" in value
-        }
-        assert addresses, "the probe step names no lane address at all"
-        for name, url in addresses.items():
-            assert "localhost" not in url, (
-                f"{name}={url!r}: the compose-dev probe runs inside the "
-                "omninode-deploy-runner container, where localhost is the "
-                "container itself. Measured Errno 111 on every one of the "
-                "fourteen receipts emitted 2026-09-08T16:01Z..2026-09-10T09:36Z."
-            )
-            assert "127.0.0.1" not in url, (
-                f"{name}={url!r}: a loopback literal has the same defect as "
-                "localhost, spelled differently."
-            )
-
-    def test_the_probe_uses_the_host_gateway_alias(self) -> None:
-        env = self._probe_env()
-        assert env["DEV_LANE_MAIN_URL"] == "http://host.docker.internal:8085"
-        assert env["DEV_LANE_EFFECTS_URL"] == "http://host.docker.internal:8086"
-
-    def test_the_workflow_no_longer_claims_the_job_runs_on_the_lane_host(
-        self,
-    ) -> None:
-        from pathlib import Path
-
-        text = Path(".github/workflows/runtime-rebuild-trigger.yml").read_text(
-            encoding="utf-8"
-        )
-        assert "this job runs ON the lane's host" not in text, (
-            "the comment that justified the localhost probe is the false "
-            "premise itself; leaving it in place invites the revert."
-        )
 
 
 class TestHealthDimensionProbeReadsTheShapeTheRuntimeServes:
@@ -1047,23 +964,6 @@ class TestTheProbeDoesNotRaceTheComposeRecreate:
         assert "settle" in readiness.evidence.lower(), (
             "a probe that raced because it had no budget must be "
             "distinguishable from one that waited and still failed"
-        )
-
-    def test_the_workflow_hands_the_probe_a_budget(self) -> None:
-        """OMN-18436 changed WHICH budget, not whether there is one.
-
-        It was ``--settle-timeout-seconds "$SETTLE"``, a job-ceiling remainder
-        computed in shell. It is now the lane's DECLARED budget, resolved by a
-        tested Python step; the remainder could be smaller than the lane's own
-        measured boot, which failed the receipt on timing alone.
-        """
-        from pathlib import Path
-
-        text = Path(".github/workflows/runtime-rebuild-trigger.yml").read_text(
-            encoding="utf-8"
-        )
-        assert "--settle-budget-json" in text, (
-            "the probe step must pass a budget, or it races the recreate again"
         )
 
 

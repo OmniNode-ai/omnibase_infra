@@ -126,6 +126,7 @@ from omnibase_infra.handlers.boot_topic_provisioning import (
     provision_unattached_publish_topics,
 )
 from omnibase_infra.handlers.contract_dispatch_cost import attach_contract_dispatcher
+from omnibase_infra.handlers.dispatch_run_line import bind_handling_module
 from omnibase_infra.handlers.entry_method_offload import invoke_entry_method, yield_each
 from omnibase_infra.handlers.handler_projection_derived_write import (
     HandlerProjectionDerivedWrite,
@@ -158,9 +159,8 @@ from omnibase_infra.models.dispatch.model_injected_request import ModelInjectedR
 from omnibase_infra.models.model_contract_hotload_lane_overlay import (
     lane_defers_topics_to_first_request,
 )
-from omnibase_infra.models.model_reconciliation_detail import (
-    ModelReconciliationDetail,
-)
+from omnibase_infra.models.model_deployment_database import ModelDeploymentDatabase
+from omnibase_infra.models.model_reconciliation_detail import ModelReconciliationDetail
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
 from omnibase_infra.models.projection import ModelProjectionDerivedWriteRequest
 from omnibase_infra.nodes.node_bus_forwarder_effect.services.service_gateway_topic_transform import (
@@ -943,7 +943,6 @@ def _make_dispatch_callback(
     coordinators that flush command topics after each transition) to participate
     correctly in the event-bus dispatch loop.  ``handle`` stays the test/
     standalone entry point; ``handle_async`` is the runtime entry point.
-    See OMN-12002.
     """
     # Prefer handle_async when the handler class explicitly declares it.
     # Performed once at wiring time so the per-message hot path has no overhead.
@@ -2557,7 +2556,7 @@ def _resolve_projection_binding(
     return ProjectionDatabaseBindingTarget(
         binding_ref=binding_ref,
         database_ref=database_ref,
-        physical_database=database.physical_name,
+        physical_database=ModelDeploymentDatabase.resolve(database.physical_name),
         principal=binding.principal,
         dsn_env=binding.dsn_env,
         secret_ref=binding.secret_ref,
@@ -12232,7 +12231,7 @@ def _prepare_handler_wiring(
 
     return PreparedWiring(
         dispatcher_id=dispatcher_id,
-        dispatcher=callback,
+        dispatcher=bind_handling_module(callback, handler_ref.module),
         category=category,
         message_types=message_types,
         handler_name=handler_ref.name,

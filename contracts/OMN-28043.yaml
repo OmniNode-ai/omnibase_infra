@@ -1,0 +1,73 @@
+schema_version: 1.0.0
+ticket_id: OMN-28043
+title: The board probe node's consumer-flow timeouts are contract defaults the handlers read, not literals in handler code
+summary: >-
+  The board probe node held ten operational numbers (timeouts of 900, 120, 30, 180 and 60 seconds, a 10 second poll) as literals in its consumer-flow handlers, listed as family O debt in config/hardcoded_model_config_baseline.yaml. Its contract now declares them under consumer_flow_timeouts and forwarder_state_timeouts, the handlers read them through contract_timeout and hold no default, a missing or non-positive entry raises, and the ten baseline entries are gone (family O 688 to 678).
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28043-contract-timeouts
+    statement: A timeout or poll interval of the board probe node is a contract default and the handler code holds none.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the ten literals are declared in the node_board_probe_effect contract.yaml and the handlers read them from the contract, so the handler source files hold none of them -- falsifier: uv run pytest tests/unit/nodes/node_board_probe_effect/test_consumer_flow_contract_timeouts.py -q fails at the merge base and passes on the change"
+      - id: AC2
+        statement: "AC2: the baseline file holds ten fewer family O entries than at the merge base and the whole-tree check passes on it -- falsifier: the whole-tree runtime_hardcoded_model_config check with --base origin/main exits non-zero when the entries are left in place and zero after they are removed"
+      - id: AC3
+        statement: "AC3: a contract timeout that is missing or not a positive number raises at load instead of falling back to a value in code -- falsifier: uv run pytest tests/unit/nodes/node_board_probe_effect/test_consumer_flow_contract_timeouts.py -q -k missing_or_invalid fails at the merge base and passes on the change"
+      - id: AC4
+        statement: "AC4: integrated: on the merged main commit the required CI Summary run lists the pre-commit job, which runs check-hardcoded-model-config-compute, as success against the reduced baseline -- falsifier: a read-back of that job's conclusion on the merge commit that shows anything but success"
+evidence_requirements:
+  - kind: tests
+    description: The board probe contract timeout tests.
+    command: uv run pytest tests/unit/nodes/node_board_probe_effect/test_consumer_flow_contract_timeouts.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28043-ac1-contract-timeouts
+    description: >-
+      The contract declares the ten numbers, the constants equal them, and no handler source holds a numeric timeout literal. The test file is absent at the merge base, so the check fails there.
+    source: manual
+    binds_ac:
+      - AC1
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/nodes/node_board_probe_effect/test_consumer_flow_contract_timeouts.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28043-ac2-baseline-shrinks
+    description: >-
+      The baseline holds 678 family O entries, ten fewer than the 688 at the merge base, and no baseline entry is stale.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: command
+        check_value: |-
+          bash -c 'test "$(grep -c "family: O" config/hardcoded_model_config_baseline.yaml)" -le 678 && uv run pytest tests/ci/test_model_config_baseline_no_stale_omn17427.py -q -p no:cacheprovider'
+        cwd: .
+  - id: dod-omn28043-ac4-integrated
+    description: >-
+      Deploy check the hosted runner can run: the baseline is at most 678 family O entries and the baseline staleness test passes at this head. The CI Summary read-back on the merge commit is posted as a pull request comment naming the head; it is not claimed by this check.
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: command
+        check_value: |-
+          bash -c 'test "$(grep -c "family: O" config/hardcoded_model_config_baseline.yaml)" -le 678'
+        cwd: .
+  - id: dod-omn28043-deploy-node-contract-timeouts
+    description: >-
+      Deploy-scope probe: the board probe node contract on this branch, read from the repository contents API, declares consumer_flow_timeouts and forwarder_state_timeouts, and the checked-out tree agrees. It fails at the merge base, where the contract declares neither section.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: command
+        check_value: |-
+          bash -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_board_probe_effect/contract.yaml?ref=jonah/omn-28043-board-probe-contract-timeouts" --jq .content | base64 -d | grep -q consumer_flow_timeouts && grep -q forwarder_state_timeouts src/omnibase_infra/nodes/node_board_probe_effect/contract.yaml'
+        cwd: .

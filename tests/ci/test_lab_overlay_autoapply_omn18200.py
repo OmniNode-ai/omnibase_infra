@@ -23,7 +23,6 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger.yml"
 READER = REPO_ROOT / "scripts" / "ci" / "fetch_lab_overlay_record.py"
 SHA = "a" * 40
 
@@ -45,33 +44,6 @@ def test_the_retired_apply_is_not_wired_in_the_agent() -> None:
     assert "_apply_lab_overlay" not in agent
     assert agent.count("self._build_onex_api_image(") == 1
     assert '"handler_onex_api_image_build"' in agent
-
-
-# --------------------------------------------------------------------------- #
-# the lane value is distinct from the boot gate's                             #
-# --------------------------------------------------------------------------- #
-def test_the_k3s_lane_does_not_share_the_boot_gates_artifact_name() -> None:
-    """The candidate smoke and persistent apply have distinct artifact keys.
-
-    Only the persistent apply may satisfy delivery's exact-sha lab premise.
-    """
-    sys.path.insert(0, str(REPO_ROOT / "scripts" / "ci"))
-    try:
-        from lab_pass_receipt import EnumLabLane, artifact_name
-    finally:
-        sys.path.pop(0)
-
-    assert artifact_name(EnumLabLane.CANDIDATE_BOOT, SHA) != artifact_name(
-        EnumLabLane.ONEX_LAB_K3S, SHA
-    )
-
-    delivery = (
-        REPO_ROOT / ".github" / "workflows" / "deliver-dev-candidate-to-staging.yml"
-    ).read_text(encoding="utf-8")
-    assert "candidate-boot-receipt-${{ github.sha }}" in delivery
-    assert "lab-pass-receipt-onex-lab-${{ github.sha }}" not in delivery
-    trigger = WORKFLOW.read_text(encoding="utf-8")
-    assert "lab-pass-receipt-onex-lab-${{" not in trigger
 
 
 # --------------------------------------------------------------------------- #

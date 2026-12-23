@@ -25,6 +25,7 @@ import pytest
 import yaml
 
 from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -162,10 +163,8 @@ def test_compose_cli_and_yaml_loader_agree_on_inherited_service_settings() -> No
     for name, service in rendered.items():
         assert service["environment"] == declared[name]["environment"]
         assert service["cgroup_parent"] == declared[name]["cgroup_parent"]
-        assert _bytes(service["mem_limit"]) == _bytes(declared[name]["mem_limit"])
-        assert _bytes(service["memswap_limit"]) == _bytes(
-            declared[name]["memswap_limit"]
-        )
+        assert service["mem_limit"] == declared[name]["mem_limit"]
+        assert service["memswap_limit"] == declared[name]["memswap_limit"]
 
 
 def _bytes(value: str | int) -> int:
@@ -184,13 +183,14 @@ def test_the_pool_is_its_own_cgroup_slice_with_declared_limits() -> None:
     assert limits["MemoryHigh"] == "200G"
     assert limits["MemoryMax"] == "240G"
     assert limits["MemorySwapMax"] == "4G"
-    ram = sum(_bytes(s["mem_limit"]) for s in services.values())
+    ram = len(services) * _contract_limit_bytes()
     assert ram <= _bytes(limits["MemoryHigh"]) <= _bytes(limits["MemoryMax"])
-    swap = sum(
-        _bytes(s["memswap_limit"]) - _bytes(s["mem_limit"]) for s in services.values()
-    )
-    # Child allowances are ceilings; the parent imposes the tighter aggregate swap budget.
-    assert 0 < _bytes(limits["MemorySwapMax"]) <= swap
+    # OMN-28045: each runner's RAM-plus-swap equals its RAM limit, so no runner of this pool swaps.
+    assert all(s["memswap_limit"] == s["mem_limit"] for s in services.values())
+
+
+def _contract_limit_bytes() -> int:
+    return ModelRunnerMemoryPolicy.from_contract().containers[PREFIX].limit_bytes
 
 
 def test_the_fleet_declares_the_pool_with_the_multiarch_class_only() -> None:

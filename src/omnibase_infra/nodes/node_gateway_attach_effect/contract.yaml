@@ -91,18 +91,26 @@
 #     (session_id, tenant_id, tenant_slug, edge_instance_id, plus expires_at
 #     on attach and session_status on heartbeat); the access token stays a
 #     SecretStr with one unwrap point per handler, per OMN-18385 above.
+#   - OMN-28106: the attach request, the session and the session event carry
+#     served_models, the models the machine reads from its own endpoint. An
+#     attach with no list carries an empty one. Minor bump: wire-additive, and
+#     the HTTPS edge (onex-api) must accept the field before this node emits it.
+#   - OMN-28109: ModelGatewaySessionEvent and EnumGatewaySessionEventType live
+#     in omnibase_infra.models.gateway and omnibase_infra.enums, so clients read
+#     the attach answer without importing from this node. No model, wire or
+#     topic change.
 name: "node_gateway_attach_effect"
 contract_name: "node_gateway_attach_effect"
 node_name: "node_gateway_attach_effect"
 node_type: "EFFECT_GENERIC"
 contract_version:
   major: 0
-  minor: 6
+  minor: 7
   patch: 0
 node_version:
   major: 0
-  minor: 4
-  patch: 2
+  minor: 5
+  patch: 0
 descriptor:
   node_archetype: "effect"
 runtime_profiles:
@@ -150,6 +158,7 @@ config:
     renewal_jitter_seconds: 30
     circuit_breaker_threshold: 5
     circuit_breaker_reset_timeout_seconds: 30.0
+    max_served_models: 256
 handler_routing:
   routing_strategy: "operation_match"
   handlers:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from omnibase_infra.cli.model_skill_mapping import ModelSkillMapping
+from omnibase_infra.models.cli.model_skill_mapping import ModelSkillMapping
 
 __all__ = ["ModelSkillMappingRegistry"]
 

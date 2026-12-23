@@ -16,6 +16,7 @@ Failure modes, listed before the fix:
 
 from __future__ import annotations
 
+import importlib
 import re
 import tomllib
 from pathlib import Path
@@ -155,6 +156,8 @@ def test_the_line_onex_help_prints_matches() -> None:
     """H8."""
     root = Path(__file__).resolve().parents[3]
     table = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    declared = table["project"]["entry-points"]["onex.cli.help"]["delegate"]
+    reference = table["project"]["entry-points"]["onex.cli.help"]["delegate"]
+    module_name, attr = reference.split(":", 1)
+    declared = getattr(importlib.import_module(module_name), attr)
     assert declared == _FIRST_LINE
     assert click.Command("delegate", help=declared).get_short_help_str(80) == declared

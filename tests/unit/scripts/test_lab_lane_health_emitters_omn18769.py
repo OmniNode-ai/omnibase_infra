@@ -450,7 +450,6 @@ def test_ac3_this_script_never_opens_a_broker_connection_itself() -> None:
 # warn is not a mechanism; it is a comment that runs.
 
 PUBLISHER = REPO_ROOT / "scripts" / "ci" / "publish_lab_fact_event.py"
-REBUILD_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger.yml"
 
 
 def test_ac3_the_publisher_exists_as_its_own_script() -> None:
@@ -503,27 +502,3 @@ def test_ac3_an_unreachable_broker_reports_zero_and_never_fails_the_lab_pass() -
     publisher = _load(PUBLISHER, "omn18769_publish_lab_fact_event")
     assert publisher.EXIT_OK == 0
     assert publisher.main(["--event", "/nonexistent/event.json"]) == 0
-
-
-def test_ac3_the_workflow_calls_the_publisher_and_not_raw_rpk() -> None:
-    """The step that publishes is the one that can actually publish."""
-    body = REBUILD_WORKFLOW.read_text()
-    assert "scripts/ci/publish_lab_fact_event.py" in body
-    assert "rpk topic produce onex.evt.omnibase-infra.lab-pass-receipt.v1" not in body
-
-
-def test_ac3_the_publishing_step_is_given_the_sasl_credentials() -> None:
-    """A SASL lane cannot be published to without them.
-
-    The publisher refuses to downgrade the declared transport, so omitting the
-    credentials here would turn every publish into a loud no-op -- which is
-    precisely the failure this section was written to remove.
-    """
-    body = REBUILD_WORKFLOW.read_text()
-    publish_step = body.split("Publish the compose-dev lab-pass verdict to the bus", 1)
-    assert len(publish_step) == 2, "the publishing step must still exist"
-    step = publish_step[1].split("- name:", 1)[0]
-    assert "KAFKA_SASL_USERNAME" in step
-    assert "KAFKA_SASL_PASSWORD" in step
-    assert "--bus-lane" in step
-    assert "--bus-overlay" in step

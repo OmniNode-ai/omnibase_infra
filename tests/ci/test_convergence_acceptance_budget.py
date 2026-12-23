@@ -645,68 +645,6 @@ def test_the_indeterminate_refusal_is_not_the_same_text_as_a_fail(
     assert marker in indeterminate_text
 
 
-# ---------------------------------------------------------------------------
-# The wiring, pinned. A fix that lives only in a Python function and is never
-# reached by the job is the shape rule 5 calls detection rather than
-# enforcement, so the workflow's own flags are asserted here.
-# ---------------------------------------------------------------------------
-WORKFLOW = REPO_ROOT / ".github/workflows/runtime-rebuild-trigger.yml"
-
-
-def _converge_step() -> dict:
-    import yaml
-
-    model = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    steps = model["jobs"]["verify-lane-converged"]["steps"]
-    step = next(s for s in steps if s.get("id") == "converge")
-    assert isinstance(step, dict)
-    return step
-
-
-def test_the_convergence_step_is_handed_the_agent_surface_and_the_correlation_id() -> (
-    None
-):
-    body = _converge_step()["run"]
-    assert "--agent-url" in body
-    assert "--correlation-id" in body
-    assert "--wall-clock-seconds" in body
-    # The lane's budget is unchanged (AC6): the flags above bound the WAIT, and
-    # a fix that quietly widened the grant would show up right here.
-    assert "--wait-timeout 25m" in body
-
-
-def test_the_convergence_wall_clock_is_derived_not_typed() -> None:
-    body = _converge_step()["run"]
-    assert "lane_settle_budget.py" in body
-    assert "--converge-wall-clock" in body
-
-
-def test_the_trigger_job_publishes_the_correlation_id() -> None:
-    import yaml
-
-    model = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    outputs = model["jobs"]["trigger-rebuild"]["outputs"]
-    assert "correlation_id" in outputs
-
-
-def test_the_emit_step_reads_the_three_valued_verdict() -> None:
-    import yaml
-
-    model = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    steps = model["jobs"]["verify-lane-converged"]["steps"]
-    emit = next(s for s in steps if "emit" in str(s.get("name", "")).lower())
-    assert "steps.converge.outputs.verdict" in emit["env"]["CONVERGE_VERDICT"]
-    assert "indeterminate" in emit["run"]
-
-
-def test_the_job_ceiling_is_unchanged_by_this_ticket() -> None:
-    """AC6, as a value rather than a promise."""
-    import yaml
-
-    model = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    assert model["jobs"]["verify-lane-converged"]["timeout-minutes"] == 45
-
-
 def test_the_declared_settle_budget_is_unchanged_by_this_ticket() -> None:
     import yaml
 

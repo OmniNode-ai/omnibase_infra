@@ -42,3 +42,11 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/ci/test_contract_omn21478_runner_tag_from_lock.py -q --no-cov -n 0 -p no:randomly"
         cwd: "."
     binds_ac: ["AC3"]
+  - id: "dod-omn27014-runner-check-required-vars"
+    description: "Hosted probe. The recorded failing run: the OMN-21478 runner image tag check exits 1 once the compose file requires RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER, which the check did not set. The test compares every variable the compose file requires with the check's own env: red at the merge base, green at the head."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_contract_omn21478_runner_tag_from_lock.py -k supplies_every_variable -q --no-cov -n 0 -p no:randomly"
+        cwd: "."
+    binds_ac: ["AC2", "AC3"]

@@ -119,6 +119,7 @@ from omnibase_infra.errors import (
     ProtocolConfigurationError,
 )
 from omnibase_infra.handlers.delegate_plain_failure import scrub_capture_file
+from omnibase_infra.handlers.receipt_json_fields import json_str, json_uuid
 from omnibase_infra.models.delegation.model_delegate_phase_durations import (
     ModelDelegatePhaseDurations,
 )
@@ -415,37 +416,6 @@ def _close_capture_logging(capture_handler: logging.Handler) -> None:
     capture_handler.flush()
     capture_handler.close()
     root.addHandler(logging.NullHandler())
-
-
-def _json_str(value: JsonValue) -> str:
-    """Render a workflow-result field as a string, or "" when it is absent.
-
-    Absence is reported as empty rather than as a placeholder like "unknown":
-    a receipt written by a runtime that predates the field genuinely does not
-    know, and inventing a value there would be the fabricated-claim shape this
-    whole change exists to remove.
-    """
-    return value if isinstance(value, str) else ""
-
-
-def _json_uuid(value: JsonValue) -> uuid.UUID | None:
-    """Parse a workflow-result field as a UUID, or ``None`` when it is not one.
-
-    A malformed value is reported as absent rather than propagated: this field
-    is a join key, and a receipt that carries an unparseable one invites a
-    downstream query that silently matches nothing.
-    """
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        return uuid.UUID(value)
-    except ValueError:
-        logger.warning(
-            "receipt_mode: workflow_result.json declares a non-UUID "
-            "wire_correlation_id (%r); reporting it as absent",
-            value,
-        )
-        return None
 
 
 def _format_dispatch_target(decision: ModelDelegateLocusDecision) -> str:
@@ -1208,6 +1178,7 @@ def run_receipt_mode(
     receipt_renderer: Callable[[object], bool] | None = None,
     phase_stopwatch: DelegatePhaseStopwatch | None = None,
     run_id: uuid.UUID | None = None,
+    runtime_factory: Callable[..., RuntimeLocal] | None = None,
 ) -> int:
     """Serialize receipt mode and restore its process-global state on exit."""
     with _RECEIPT_MODE_LOCK_STATE.lock:
@@ -1236,6 +1207,7 @@ def run_receipt_mode(
                 receipt_renderer=receipt_renderer,
                 phase_stopwatch=phase_stopwatch,
                 run_id=run_id,
+                runtime_factory=runtime_factory,
             )
         except BaseException as exc:
             operation_error = exc
@@ -1295,6 +1267,7 @@ def _run_receipt_mode(
     receipt_renderer: Callable[[object], bool] | None = None,
     phase_stopwatch: DelegatePhaseStopwatch | None = None,
     run_id: uuid.UUID | None = None,
+    runtime_factory: Callable[..., RuntimeLocal] | None = None,
 ) -> int:
     """Execute the node and print exactly one ``ModelSkillResult`` JSON.
 
@@ -1397,7 +1370,7 @@ def _run_receipt_mode(
     previous_onex_state_dir = os.environ.get("ONEX_STATE_DIR")
     os.environ["ONEX_STATE_DIR"] = str(state_root.resolve())
     try:
-        runtime = _runtime_factory(phase_stopwatch)(
+        runtime = (runtime_factory or _runtime_factory(phase_stopwatch))(
             workflow_path=contract_path,
             # OMN-16533: private to this run. RuntimeLocal writes its workflow
             # result to a FIXED filename under whatever root it is given, and
@@ -1658,8 +1631,8 @@ def _run_receipt_mode(
             # OMN-17295 AC2: read back from the runtime's OWN durable record,
             # not from the caller's request — a receipt must report what the
             # run did, not what it was asked to do.
-            handler_locus=_json_str(workflow_data.get("handler_locus")),
-            wire_correlation_id=_json_uuid(workflow_data.get("wire_correlation_id")),
+            handler_locus=json_str(workflow_data.get("handler_locus")),
+            wire_correlation_id=json_uuid(workflow_data.get("wire_correlation_id")),
             orchestrator_distribution=(
                 locus_decision.orchestrator_distribution
                 if locus_decision is not None
@@ -1709,10 +1682,8 @@ def _run_receipt_mode(
                 ),
                 exit_code=1,
                 workflow=str(contract_path),
-                handler_locus=_json_str(workflow_data.get("handler_locus")),
-                wire_correlation_id=_json_uuid(
-                    workflow_data.get("wire_correlation_id")
-                ),
+                handler_locus=json_str(workflow_data.get("handler_locus")),
+                wire_correlation_id=json_uuid(workflow_data.get("wire_correlation_id")),
                 orchestrator_distribution=(
                     locus_decision.orchestrator_distribution
                     if locus_decision is not None

@@ -7,13 +7,14 @@ from __future__ import annotations
 import logging
 import re
 import shlex
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from omnibase_infra.models.model_runner_lab_host_table_result import (
     ModelRunnerLabHostTableResult,
 )
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
 
 _LOG = logging.getLogger(__name__)
 
@@ -65,6 +66,9 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     mq_group_setting: str = "MQ_RUNNER_GROUP"
     #: The fleet's local LLM signing key; read in a call of its own, only by a compose that names it.
     signing_key_setting: str = "LOCAL_LLM_SHARED_SECRET"
+    #: OMN-19998: the two names an installer's own environment may supply when the store cannot be read. Neither is a
+    #: secret, which matters because the remote command string is an ssh argv; the signing key is never in this list.
+    forwarded_setting_names: tuple[str, ...] = ("MQ_RUNNER_GROUP", "GITHUB_ORG_URL")
     store_reader_home_relative: str = ".omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
     store_folder: str = "/shared/env"
     store_timeout_seconds: int = Field(default=10, gt=0)
@@ -139,13 +143,29 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         """The store read and the key export a compose command of a pool that mounts the table starts with."""
         return self.store_read_fragment() + self.export_prefix()
 
-    def pool_env_prefix(self, compose_text: str, *, signing_key: bool = True) -> str:
+    def pool_env_prefix(
+        self,
+        compose_text: str,
+        *,
+        signing_key: bool = True,
+        environ: Mapping[str, str] | None = None,
+    ) -> str:
         """Every store read and export the commands of the pool whose Compose file is ``compose_text`` start with.
 
         The signing key and the merge-queue group are each read in a call of their own, and only when the file names
         them (``signing_key=False`` leaves the key to a caller whose script must not name it); the shared settings and the table path follow when it mounts the table. Empty for a file that needs none.
+        ``environ`` (the installer's own environment) supplies the forwarded names ahead of every read as ``export NAME=value;`` words, each only when the compose names it and ``environ`` sets it non-empty (no default is supplied). They lead the store reads, which run with ``--only-unset`` and so keep them.
         """
-        prefix = ""
+        env = environ or {}
+        prefix = "".join(
+            f"export {name}={shlex.quote(env[name])}; "
+            for name in self.forwarded_setting_names
+            if name in compose_text and env.get(name)
+        )
+        # OMN-28045: before the shared store reads, the pool's memory default from the node contract or the store's override.
+        prefix += ModelRunnerMemoryPolicy.from_contract().env_prefix(
+            compose_text, self.store_read_fragment
+        )
         names = ((self.signing_key_setting,) if signing_key else ()) + (
             self.mq_group_setting,
         )
@@ -233,7 +253,8 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         empty projection refuses, naming the path; nothing is created. The result's path is what the caller exports
         (:meth:`export_prefix`); the file is only ever cleaned, and an absent file is not an error. A file whose every
         remaining line is a served name the store answers for is removed outright; a file holding anything else keeps
-        its bytes minus the key.
+        its bytes minus the key. A file kept for holding another line still loses its signing-key line when the store
+        answers for that key alone.
         """
         timeout = self.timeout_seconds
         uid = self.reader_uid
@@ -292,6 +313,28 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                         env_file,
                         held,
                     )
+            elif held is None:
+                stripped = without_signing_key(self, updated)
+                if stripped != updated:
+                    lines = (
+                        (
+                            await run(
+                                host,
+                                self.store_answer_script((self.signing_key_setting,)),
+                                timeout,
+                            )
+                        )
+                        .strip()
+                        .splitlines()
+                    )
+                    if lines[-1:] == ["STORE-OK"]:
+                        await write(host, env_word, stripped, timeout)
+                        _LOG.info(
+                            "RUNNER-ENV-FILE-KEY-REMOVED host=%s path=%s name=%s",
+                            host,
+                            env_file,
+                            self.signing_key_setting,
+                        )
         except (OSError, TimeoutError, ValueError):
             return self._refusal(
                 f"ENV host={host} path={env_file}: cannot update the key."
@@ -310,6 +353,20 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         return ModelRunnerLabHostTableResult(
             success=False, error_message=f"RUNNER-LAB-HOST-TABLE-{detail}"
         )
+
+
+def without_signing_key(policy: ModelRunnerLabHostTablePolicy, content: str) -> str:
+    """``content`` with every ``signing_key_setting`` assignment removed and every other byte untouched.
+
+    An assignment is a line whose stripped text matches ``^(?:export\\s+)?NAME=``; a commented line is not
+    one. Lines are split on LF alone, so a last line with no newline keeps none.
+    """
+    pattern = re.compile(rf"^(?:export\s+)?{re.escape(policy.signing_key_setting)}=")
+    return "".join(
+        line
+        for line in re.findall(r"[^\n]*\n|[^\n]+", content)
+        if not pattern.match(line.strip())
+    )
 
 
 def bootstrap_copy_script(policy: ModelRunnerLabHostTablePolicy) -> str:

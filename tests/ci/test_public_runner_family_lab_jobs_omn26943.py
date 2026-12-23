@@ -21,13 +21,11 @@ import yaml
 pytestmark = pytest.mark.unit
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
-HOSTED = "ubuntu-latest"
 GUARD = re.compile(
     r"^\$\{\{\s*github\.event\.repository\.private\s*&&\s*\(.*\)"
     r"\s*\|\|\s*fromJSON\('\[\"ubuntu-latest\"\]'\)\s*\}\}$",
     re.DOTALL,
 )
-HOSTED_JOBS = (("runtime-rebuild-trigger.yml", "reemit-queued-receipts"),)
 GUARDED_JOBS = (
     ("onex-api-lab-delivery-reusable.yml", "trigger-delivery"),
     ("onex-api-lab-delivery-reusable.yml", "verify-onex-api-delivered"),
@@ -35,19 +33,12 @@ GUARDED_JOBS = (
     ("release-train-lab.yml", "deploy"),
     ("runtime-rebuild-trigger-reusable.yml", "trigger-rebuild"),
     ("runtime-rebuild-trigger-reusable.yml", "verify-sibling-converged"),
-    ("runtime-rebuild-trigger.yml", "trigger-rebuild"),
-    ("runtime-rebuild-trigger.yml", "verify-lane-converged"),
 )
 
 
 def _runs_on(workflow: str, job: str) -> object:
     document = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))
     return document["jobs"][job]["runs-on"]
-
-
-@pytest.mark.parametrize(("workflow", "job"), HOSTED_JOBS)
-def test_lab_free_job_selects_the_hosted_label(workflow: str, job: str) -> None:
-    assert _runs_on(workflow, job) == HOSTED
 
 
 @pytest.mark.parametrize(("workflow", "job"), GUARDED_JOBS)

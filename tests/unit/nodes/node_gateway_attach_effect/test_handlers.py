@@ -48,6 +48,9 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from omnibase_infra.enums.enum_gateway_session_event_type import (
+    EnumGatewaySessionEventType,
+)
 from omnibase_infra.errors import InfraUnavailableError
 from omnibase_infra.nodes.node_gateway_attach_effect.handlers._keycloak_introspection import (
     introspect_token,
@@ -66,9 +69,6 @@ from omnibase_infra.nodes.node_gateway_attach_effect.handlers.handler_gateway_he
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.handlers.handler_gateway_heartbeat import (
     SessionNotFoundError as HeartbeatSessionNotFoundError,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_event_type import (
-    EnumGatewaySessionEventType,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_status import (
     EnumGatewaySessionStatus,

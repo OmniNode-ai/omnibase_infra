@@ -13,6 +13,8 @@ from pathlib import Path
 
 import yaml
 
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
+
 _SIZE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([kmgtp]?)i?b?\s*$", re.IGNORECASE)
 _UNIT = {"": 1, "k": 1 << 10, "m": 1 << 20, "g": 1 << 30, "t": 1 << 40, "p": 1 << 50}
 _INTERPOLATED = re.compile(r"^\$\{(\w+)(?::[-?][^}]*)?\}(.*)$")
@@ -76,7 +78,8 @@ def _policy(docker_dir: Path) -> dict[str, str]:
         if "=" in line and not line.startswith("#"):
             name, _, value = line.partition("=")
             values[name.strip()] = value.strip()
-    return values
+    # OMN-28045: the runner pools' limits are contract defaults, rendered into the compose environment.
+    return {**values, **ModelRunnerMemoryPolicy.from_contract().defaults()}
 
 
 def _resolve(raw: str, policy: dict[str, str]) -> str:

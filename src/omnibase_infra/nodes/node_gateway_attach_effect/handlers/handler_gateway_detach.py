@@ -25,10 +25,13 @@ from omnibase_infra.enums import (
     EnumHandlerTypeCategory,
     EnumInfraTransportType,
 )
+from omnibase_infra.enums.enum_gateway_session_event_type import (
+    EnumGatewaySessionEventType,
+)
 from omnibase_infra.errors import InfraUnavailableError, ModelInfraErrorContext
 from omnibase_infra.mixins import MixinAsyncCircuitBreaker
-from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_event_type import (
-    EnumGatewaySessionEventType,
+from omnibase_infra.models.gateway.model_gateway_session_event import (
+    ModelGatewaySessionEvent,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_status import (
     EnumGatewaySessionStatus,
@@ -41,9 +44,6 @@ from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_detach
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_detach_response import (
     ModelGatewayDetachResponse,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session_event import (
-    ModelGatewaySessionEvent,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.services import (
     service_gateway_session_policy as session_policy,

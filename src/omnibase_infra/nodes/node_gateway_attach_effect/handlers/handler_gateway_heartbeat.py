@@ -74,13 +74,16 @@ from omnibase_infra.enums import (
     EnumHandlerTypeCategory,
     EnumInfraTransportType,
 )
+from omnibase_infra.enums.enum_gateway_session_event_type import (
+    EnumGatewaySessionEventType,
+)
 from omnibase_infra.errors import InfraUnavailableError, ModelInfraErrorContext
+from omnibase_infra.models.gateway.model_gateway_session_event import (
+    ModelGatewaySessionEvent,
+)
 from omnibase_infra.nodes.node_gateway_attach_effect.handlers._keycloak_introspection import (
     GatewayCircuitBreakerGuard,
     introspect_token,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_event_type import (
-    EnumGatewaySessionEventType,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_status import (
     EnumGatewaySessionStatus,
@@ -99,9 +102,6 @@ from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_heartb
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session import (
     ModelGatewaySession,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session_event import (
-    ModelGatewaySessionEvent,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.services import (
     service_gateway_session_policy as session_policy,
@@ -344,6 +344,7 @@ class HandlerGatewayHeartbeat:
             principal_id=updated_session.principal_id,
             edge_instance_id=updated_session.edge_instance_id,
             emitted_at=now,
+            served_models=updated_session.served_models,
         )
         return ModelGatewayHeartbeatResponse(
             session=updated_session, termination_reason=None, session_event=event
@@ -377,6 +378,7 @@ class HandlerGatewayHeartbeat:
             principal_id=session.principal_id,
             edge_instance_id=session.edge_instance_id,
             emitted_at=now,
+            served_models=session.served_models,
         )
         return ModelGatewayHeartbeatResponse(
             session=terminated_session,

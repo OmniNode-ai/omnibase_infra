@@ -4633,9 +4633,9 @@ jobs:
   # OMN-23246: the validator and policy are read from the same omnibase_core dev-merge
   # tag as the workflow file is called at; no hook rev is exempt from the 14-tag bound.
   dependency-pins:
-    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261219161842-18a7f14ef3f6
+    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261221092308-c0b38edbe005
     with:
-      omnibase-core-ref: dev-20261219161842-18a7f14ef3f6
+      omnibase-core-ref: dev-20261221092308-c0b38edbe005
     permissions:
       contents: read
 
@@ -5575,43 +5575,11 @@ jobs:
 
       - name: Resolve Postgres service host
         id: postgres_host
-        env:
-          POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
-        run: |
-          python - <<'PY' >> "$GITHUB_OUTPUT"
-          import os
-          import socket
-
-          port = int(os.environ["POSTGRES_PORT"])
-
-          def can_connect(host: str) -> bool:
-              try:
-                  with socket.create_connection((host, port), timeout=1.0):
-                      return True
-              except OSError:
-                  return False
-
-          if can_connect("127.0.0.1"):
-              print("host=127.0.0.1")
-              raise SystemExit(0)
-
-          with open("/proc/net/route", encoding="utf-8") as routes:
-              for line in routes.readlines()[1:]:
-                  fields = line.split()
-                  if len(fields) >= 3 and fields[1] == "00000000":
-                      gateway_hex = fields[2]
-                      gateway = ".".join(
-                          str(int(gateway_hex[i : i + 2], 16))
-                          for i in (6, 4, 2, 0)
-                      )
-                      if can_connect(gateway):
-                          print(f"host={gateway}")
-                          raise SystemExit(0)
-
-          raise SystemExit(
-              f"could not reach Postgres service on localhost or default gateway port {port}"
-          )
-          PY
+        uses: ./.github/actions/resolve-service-host
+        with:
+          service: Postgres
+          port: ${{ job.services.postgres.ports['5432'] }}
+          container: ${{ job.services.postgres.id }}
 
       - name: Apply all migrations
         env:
@@ -5797,6 +5765,7 @@ jobs:
             tests/integration/migrations/test_102_tenant_projection_writer_role_omn15425.py \
             tests/integration/migrations/test_omn18992_projection_zero_rows.py \
             tests/integration/migrations/test_contract_persistence_handlers_sql_live.py \
+            tests/integration/migrations/test_c28_live_groups_reader_omn28024.py \
             -m ephemeral_pg \
             -v -rs --tb=short -p no:randomly
 
@@ -6023,43 +5992,11 @@ jobs:
 
       - name: Resolve Postgres service host
         id: postgres_host
-        env:
-          POSTGRES_PORT: ${{ steps.start_postgres.outputs.port }}
-        run: |
-          python - <<'PY' >> "$GITHUB_OUTPUT"
-          import os
-          import socket
-
-          port = int(os.environ["POSTGRES_PORT"])
-
-          def can_connect(host: str) -> bool:
-              try:
-                  with socket.create_connection((host, port), timeout=1.0):
-                      return True
-              except OSError:
-                  return False
-
-          if can_connect("127.0.0.1"):
-              print("host=127.0.0.1")
-              raise SystemExit(0)
-
-          with open("/proc/net/route", encoding="utf-8") as routes:
-              for line in routes.readlines()[1:]:
-                  fields = line.split()
-                  if len(fields) >= 3 and fields[1] == "00000000":
-                      gateway_hex = fields[2]
-                      gateway = ".".join(
-                          str(int(gateway_hex[i : i + 2], 16))
-                          for i in (6, 4, 2, 0)
-                      )
-                      if can_connect(gateway):
-                          print(f"host={gateway}")
-                          raise SystemExit(0)
-
-          raise SystemExit(
-              f"could not reach Postgres service on localhost or default gateway port {port}"
-          )
-          PY
+        uses: ./.github/actions/resolve-service-host
+        with:
+          service: Postgres
+          port: ${{ steps.start_postgres.outputs.port }}
+          container: ${{ env.GUARD_PG_CONTAINER }}
 
       - name: Apply all migrations
         id: apply_migrations
@@ -6289,6 +6226,9 @@ jobs:
           done
           echo "Postgres ready on host port ${port}."
 
+      # OMN-20543: checked out here so the local action below exists.
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
       - name: Resolve the interface this runner reaches published ports on
         id: service_host
         # Same two-candidate resolution integration-guard uses: a runner that IS
@@ -6297,50 +6237,12 @@ jobs:
         # Qdrant is the probe because it listens immediately, and the answer is
         # then reused for Redpanda's ADVERTISED address, which must be decided
         # before the broker boots.
-        env:
-          QDRANT_PORT: ${{ steps.start_qdrant.outputs.port }}
-        run: |
-          python - <<'PY' >> "$GITHUB_OUTPUT"
-          import os
-          import socket
-          import time
-
-          port = int(os.environ["QDRANT_PORT"])
-
-          def can_connect(host: str) -> bool:
-              try:
-                  with socket.create_connection((host, port), timeout=1.0):
-                      return True
-              except OSError:
-                  return False
-
-          def gateway() -> str | None:
-              try:
-                  with open("/proc/net/route", encoding="utf-8") as routes:
-                      for line in routes.readlines()[1:]:
-                          fields = line.split()
-                          if len(fields) >= 3 and fields[1] == "00000000":
-                              raw = fields[2]
-                              return ".".join(
-                                  str(int(raw[i : i + 2], 16)) for i in (6, 4, 2, 0)
-                              )
-              except OSError:
-                  return None
-              return None
-
-          deadline = time.time() + 60
-          while time.time() < deadline:
-              for candidate in ("127.0.0.1", gateway()):
-                  if candidate and can_connect(candidate):
-                      print(f"host={candidate}")
-                      raise SystemExit(0)
-              time.sleep(2)
-
-          raise SystemExit(
-              f"could not reach the Qdrant container on 127.0.0.1 or the default "
-              f"gateway at published port {port}; refusing to guess a host"
-          )
-          PY
+        uses: ./.github/actions/resolve-service-host
+        with:
+          service: Qdrant
+          port: ${{ steps.start_qdrant.outputs.port }}
+          container: ${{ env.SVC_QDRANT_CONTAINER }}
+          window-seconds: "60"
 
       - name: Reserve a free host port for the Kafka listener
         id: kafka_port
@@ -6401,8 +6303,6 @@ jobs:
             sleep 2
           done
           echo "Redpanda healthy, advertising ${RESOLVED_HOST}:${KAFKA_HOST_PORT}."
-
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv

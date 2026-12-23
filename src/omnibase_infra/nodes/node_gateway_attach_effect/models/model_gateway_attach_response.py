@@ -6,14 +6,14 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
+from omnibase_infra.models.gateway.model_gateway_session_event import (
+    ModelGatewaySessionEvent,
+)
 from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_renewal_directive import (
     ModelGatewayRenewalDirective,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session import (
     ModelGatewaySession,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session_event import (
-    ModelGatewaySessionEvent,
 )
 
 

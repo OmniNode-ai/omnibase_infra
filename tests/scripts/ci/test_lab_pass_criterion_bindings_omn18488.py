@@ -350,7 +350,6 @@ def test_workflows_and_gates_are_wired() -> None:
 
     root = Path(__file__).resolve().parents[3]
     for filename, job, directory in (
-        ("runtime-rebuild-trigger.yml", "verify-lane-converged", "."),
         (
             "deliver-dev-candidate-to-staging.yml",
             "candidate-boot-gate",

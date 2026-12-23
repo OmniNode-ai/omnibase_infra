@@ -153,7 +153,8 @@ TYPED_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
 # The morning ground-state run (OMN-20673) adds its start command, its two terminals,
 # the delegation request and the reply under the morning_phase reply group.
 # The morning friction sweep caller (OMN-21400) adds its start command, its two terminals read
-# and the reply group prefix of its per-call request_response instance.
+# and the reply group prefix of its per-call request_response instance. The omnimarket sweep
+# node's start command and two terminals are read under that same prefix.
 # The DoD closeout proof (OMN-21048) publishes the decide command and reads
 # its decided event under its own group prefix.
 # The laptop lane mirror (OMN-19983) writes, as the machine's issued principal, the
@@ -281,6 +282,24 @@ DECLARED_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
         ("read", "describe"),
     ),
     ("group", "local.rr.friction-run-", "prefixed", ("read", "describe")),
+    (
+        "topic",
+        "onex.cmd.omnimarket.morning-friction-sweep-start.v1",
+        "literal",
+        ("write", "describe"),
+    ),
+    (
+        "topic",
+        "onex.evt.omnimarket.morning-friction-sweep-completed.v1",
+        "literal",
+        ("read", "describe"),
+    ),
+    (
+        "topic",
+        "onex.evt.omnimarket.morning-friction-sweep-failed.v1",
+        "literal",
+        ("read", "describe"),
+    ),
     (
         "topic",
         "onex.cmd.omnimarket.dod-closeout-sweep-decide-requested.v1",
@@ -727,6 +746,36 @@ def test_the_morning_grants_are_declared_and_nothing_wider() -> None:
             "onex.evt.omnibase-internal.morning-friction-sweep-failed.v1",
             "DESCRIBE",
         ),
+        (
+            "TOPIC",
+            "onex.cmd.omnimarket.morning-friction-sweep-start.v1",
+            "WRITE",
+        ),
+        (
+            "TOPIC",
+            "onex.cmd.omnimarket.morning-friction-sweep-start.v1",
+            "DESCRIBE",
+        ),
+        (
+            "TOPIC",
+            "onex.evt.omnimarket.morning-friction-sweep-completed.v1",
+            "READ",
+        ),
+        (
+            "TOPIC",
+            "onex.evt.omnimarket.morning-friction-sweep-completed.v1",
+            "DESCRIBE",
+        ),
+        (
+            "TOPIC",
+            "onex.evt.omnimarket.morning-friction-sweep-failed.v1",
+            "READ",
+        ),
+        (
+            "TOPIC",
+            "onex.evt.omnimarket.morning-friction-sweep-failed.v1",
+            "DESCRIBE",
+        ),
     }
 
 
@@ -761,6 +810,36 @@ def test_the_friction_sweep_grants_start_it_read_both_terminals_and_write_neithe
         (
             "TOPIC",
             "onex.evt.omnibase-internal.morning-friction-sweep-failed.v1",
+            "DESCRIBE",
+        ),
+        (
+            "TOPIC",
+            "onex.cmd.omnimarket.morning-friction-sweep-start.v1",
+            "WRITE",
+        ),
+        (
+            "TOPIC",
+            "onex.cmd.omnimarket.morning-friction-sweep-start.v1",
+            "DESCRIBE",
+        ),
+        (
+            "TOPIC",
+            "onex.evt.omnimarket.morning-friction-sweep-completed.v1",
+            "READ",
+        ),
+        (
+            "TOPIC",
+            "onex.evt.omnimarket.morning-friction-sweep-completed.v1",
+            "DESCRIBE",
+        ),
+        (
+            "TOPIC",
+            "onex.evt.omnimarket.morning-friction-sweep-failed.v1",
+            "READ",
+        ),
+        (
+            "TOPIC",
+            "onex.evt.omnimarket.morning-friction-sweep-failed.v1",
             "DESCRIBE",
         ),
         ("GROUP", "local.rr.friction-run-", "READ"),
