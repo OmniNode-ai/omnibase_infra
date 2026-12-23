@@ -50,6 +50,7 @@ async def test_attached_forwarder_pulls_a_command_then_detaches(
         attach=NodeGatewayAttachKeeper(
             config=config.https_inbound,
             resolve_token=resolve_token,
+            resolve_attach_token=resolve_token,
             client_factory=cloud.client,
         ),
     )
