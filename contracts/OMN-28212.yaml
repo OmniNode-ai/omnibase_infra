@@ -84,3 +84,12 @@ dod_evidence:
         check_value: >-
           onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane omn28212-mirror-list -- uv run --no-project env OMNI_GIT_MIRROR_ROOT=/tmp/omn28212-mirror-proof OMNI_GIT_MIRROR_EXTRA_REPOS=omnibase_spi bash docker/runners/git-mirror-refresh.sh
         cwd: .
+  - id: dod-omn28212-mirror-rewrite-exact-repository
+    description: >-
+      The job git settings the runner hook writes to read a repository from the mirror change that repository's address only: a repository whose name starts with it, and every other name, keeps its own address for fetch and push. Real git resolves every registry repository and each character a name can continue with, and fetches and pushes beside a mirrored sibling. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_mirror_prefix_omn28212.py tests/scripts/test_runner_job_started_mirror_rewrite.py -q -n 0 --no-cov
+        cwd: .
