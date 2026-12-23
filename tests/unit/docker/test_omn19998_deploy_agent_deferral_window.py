@@ -130,6 +130,8 @@ def _run(
             str(state),
             "--now",
             str(now),
+            # The windows bound the consumer check, not readiness (OMN-27797).
+            "--consumers",
         ],
         capture_output=True,
         text=True,
