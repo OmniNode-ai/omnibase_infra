@@ -322,6 +322,82 @@ databases:
               - SELECT
             schema: public
         login: true
+      tenant_projection_reader:
+        bypass_rls: false
+        grants:
+          - object_type: DATABASE
+            objects: []
+            privileges:
+              - CONNECT
+            schema: null
+          - object_type: SCHEMA
+            objects: []
+            privileges:
+              - USAGE
+            schema: public
+          - object_type: TABLE
+            objects:
+              - agent_actions
+              - agent_detection_failures
+              - agent_execution_logs
+              - agent_message_board
+              - agent_messages
+              - agent_routing_decisions
+              - agent_status_events
+              - agent_transformation_events
+              - capability_scores
+              - context_audit_events
+              - context_roi_scores
+              - delegation_budget_applied_events
+              - delegation_budget_state
+              - delegation_capability_cells
+              - delegation_dispositions
+              - delegation_eval_item_verdicts
+              - delegation_eval_items
+              - delegation_eval_results
+              - delegation_events
+              - delegation_judge_verdict_events
+              - delegation_routing_feedback
+              - delegation_routing_tenant_overlay
+              - delegation_shadow_comparisons
+              - dep_health_findings
+              - eval_item_scores
+              - eval_item_traces
+              - eval_run_closes
+              - eval_run_rates
+              - experiment_arm_results
+              - hook_events
+              - instruction_eval_aggregate_snapshots
+              - llm_cost_aggregates
+              - local_alerts
+              - local_environment
+              - local_identity
+              - metering_summary
+              - pattern_learning_artifacts
+              - projection_cost_savings_overview
+              - projection_delegation_daily
+              - projection_delegation_inference_response_text
+              - projection_delegation_model_routing
+              - projection_delegation_quality_gate
+              - projection_delegation_quality_weekly
+              - projection_delegation_savings
+              - projection_delegation_summary
+              - projection_delegation_token_usage
+              - provider_quota_state
+              - router_performance_metrics
+              - run_trace
+              - savings_estimates
+              - savings_priced_models
+              - skill_execution_snapshots
+              - skill_executions
+              - tenant_inference_credentials
+              - usage_by_model_day
+              - usage_by_model_day_calls
+              - view_seam_readings
+            privileges:
+              - SELECT
+            schema: public
+        login: true
       tenant_projection_writer:
         bypass_rls: false
         grants:
@@ -599,5 +675,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: d0384c24783da843055c111c8535c86c292abfe9367317bda180efff9e6223ac
+  sha256: 6454a2899f800f313631e728cb99df0c916246f516e0bbc92bbaae1cf26442c3
 topology_instance: local

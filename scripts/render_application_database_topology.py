@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 from omnibase_infra.topology import (
-    SUPPORTED_ENVIRONMENTS,
+    SUPPORTED_TOPOLOGY_PROFILES,
     render_database_projection,
     validate_database_projection,
     validate_docker_catalog_parity,
@@ -23,7 +23,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--environment",
-        choices=sorted(SUPPORTED_ENVIRONMENTS),
+        choices=sorted(SUPPORTED_TOPOLOGY_PROFILES),
         required=True,
     )
     output_group = parser.add_mutually_exclusive_group()

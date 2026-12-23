@@ -15,9 +15,7 @@ list. Contracts own ``schema``/``name``/``access``; the deployment topology owns
 which principal serves which schema domain. Nothing here invents a relation, and
 nothing here widens a privilege beyond what the validator demands.
 
-The derivation is deliberately total and fail-closed: a declaration this module
-cannot map to a topology principal is returned as a typed residual with a
-reason, never silently dropped.
+A declaration this module cannot map is a typed residual, never dropped.
 """
 
 from __future__ import annotations
@@ -58,7 +56,6 @@ __all__ = [
     "ContractTableDeclaration",
     "DerivedTableGrants",
     "TopologyTableGrants",
-    "UnmappableDeclaration",
     "READ_PRIVILEGES",
     "WRITE_PRIVILEGES",
     "PRUNE_PRIVILEGES",
@@ -81,10 +78,7 @@ WRITE_PRIVILEGES: frozenset[EnumDatabasePrivilege] = frozenset(
 )
 _PRUNED = HandlerTableGrantDerivation()
 
-# Mirrors ``_projection_operation_bindings``. PLATFORM_CATALOG is absent by
-# design: that domain requires a caller-supplied read/write binding, so a
-# contract declaration alone cannot name the principal. Such declarations are
-# returned as residuals instead of being guessed at.
+# Mirrors ``_projection_operation_bindings``. PLATFORM_CATALOG needs a caller binding.
 DOMAIN_PROJECTION_BINDINGS: Mapping[EnumDatabaseSchemaDomain, str] = {
     EnumDatabaseSchemaDomain.TENANT: _TENANT_PROJECTION_BINDING,
     EnumDatabaseSchemaDomain.OMNINODE_INTERNAL: _INTERNAL_PROJECTION_BINDING,
@@ -152,7 +146,6 @@ STATE_IO_TABLE_DECLARATIONS: tuple[ContractTableDeclaration, ...] = tuple(
 )
 
 
-# A vendored relation whose role, node dir and create file follow the table.
 def _vendored_read_write(
     table: str,
     node_dir: str | None = None,
@@ -602,6 +595,10 @@ def derive_table_grants(
         grant_schema = physical_grant_schema_for_table(table.schema, table.name)
         key = (binding.principal, grant_schema, table.name)
         required.setdefault(key, set()).update(_privileges_for_access(table.access))
+        # OMN-28185: the tenant reader holds SELECT on every tenant relation.
+        if binding_ref == _TENANT_PROJECTION_BINDING:
+            reader = ("tenant_projection_reader", *key[1:])
+            required.setdefault(reader, set()).update(READ_PRIVILEGES)
         if _PRUNED.needs_delete(table.schema, table.name):
             pruned.add(key)
 

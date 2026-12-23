@@ -2523,6 +2523,7 @@ class ProjectionDatabaseTarget:
 
 
 _TENANT_PROJECTION_BINDING = "tenant_projection"
+_TENANT_READ_BINDING = "tenant_read"
 _INTERNAL_PROJECTION_BINDING = "omninode_runtime_service"
 
 
@@ -2641,6 +2642,8 @@ def _projection_operation_bindings(
         binding_ref = _TENANT_PROJECTION_BINDING
         read_ref = binding_ref if needs_read else None
         write_ref = binding_ref if needs_write else None
+        if table.access == "read" and _TENANT_READ_BINDING in database.bindings:
+            read_ref = _TENANT_READ_BINDING
     elif domain is EnumDatabaseSchemaDomain.OMNINODE_INTERNAL:
         binding_ref = _INTERNAL_PROJECTION_BINDING
         read_ref = binding_ref if needs_read else None
@@ -4688,9 +4691,6 @@ def _resolve_binding_dsn(
     """
     if binding.secret_ref is not None:
         if secret_resolver is None:
-            # Not a soft skip: returning "" routes into the caller's refusal
-            # with the binding named, which is the only honest outcome when a
-            # store-carried binding is wired in a process holding no resolver.
             logger.error(
                 "Topology binding %r declares secret_ref %r but this process "
                 "wired no secret resolver, so its DSN cannot be resolved at the "

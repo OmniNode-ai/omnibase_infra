@@ -176,7 +176,13 @@ def test_tenant_declarations_route_to_the_tenant_writer() -> None:
     derived = derive_table_grants(
         topology, [_declaration("future_tenant_projection", "public", "write")]
     )
-    assert set(derived.grants) == {"tenant_projection_writer"}
+    assert set(derived.grants) == {
+        "tenant_projection_reader",  # OMN-28185: SELECT only
+        "tenant_projection_writer",
+    }
+    assert derived.grants["tenant_projection_reader"][0].privileges == (
+        EnumDatabasePrivilege.SELECT,
+    )
     assert derived.grants["tenant_projection_writer"][0].schema == "public"
     assert derived.grants["tenant_projection_writer"][0].objects == (
         "future_tenant_projection",
@@ -207,7 +213,13 @@ def test_omn17887_tenant_tables_grant_directly_against_public_with_no_bridge() -
         topology,
         [_declaration("delegation_judge_verdict_events", "public", "write")],
     )
-    assert set(derived.grants) == {"tenant_projection_writer"}
+    assert set(derived.grants) == {
+        "tenant_projection_reader",  # OMN-28185: SELECT only
+        "tenant_projection_writer",
+    }
+    assert derived.grants["tenant_projection_reader"][0].privileges == (
+        EnumDatabasePrivilege.SELECT,
+    )
     assert derived.grants["tenant_projection_writer"][0].schema == "public"
     assert (
         physical_grant_schema_for_table("public", "delegation_judge_verdict_events")

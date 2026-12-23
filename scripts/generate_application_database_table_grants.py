@@ -152,15 +152,15 @@ def _render_instance(path: Path, derived: TopologyTableGrants) -> str:
         bound_principals = {
             binding["principal"] for binding in database.get("bindings", {}).values()
         }
+        owned = bound_principals | set(getattr(database_grants, "grants", ()))
         for principal_name, principal in database["principals"].items():
-            if principal_name not in bound_principals:
+            if principal_name not in owned:
                 # No binding names this principal, so no contract's
                 # ``db_io.db_tables`` can derive a grant for it: its TABLE grants
                 # are declared by hand and are not this script's to clear.
                 continue
-            # Drop every existing TABLE grant of a bound principal: this script
-            # owns that subset entirely, so a stale entry must not survive a
-            # regeneration.
+            # This script owns these TABLE grants entirely: a stale entry must
+            # not survive a regeneration.
             retained = [
                 grant
                 for grant in principal.get("grants", [])

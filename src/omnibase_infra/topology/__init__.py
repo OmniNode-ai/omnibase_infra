@@ -5,7 +5,6 @@
 
 from omnibase_infra.topology.application_database import (
     APPLICATION_DATABASE_REF,
-    SUPPORTED_ENVIRONMENTS,
     SUPPORTED_TOPOLOGY_PROFILES,
     TOPOLOGY_PROFILE_INSTANCE_MAP,
     load_environment_topology,
@@ -19,7 +18,6 @@ from omnibase_infra.topology.application_database import (
 
 __all__ = [
     "APPLICATION_DATABASE_REF",
-    "SUPPORTED_ENVIRONMENTS",
     "SUPPORTED_TOPOLOGY_PROFILES",
     "TOPOLOGY_PROFILE_INSTANCE_MAP",
     "load_environment_topology",

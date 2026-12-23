@@ -127,6 +127,7 @@ migrations:
   forward/116_create_branch_deploy_state.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
   forward/117_add_registration_runtime_entity_id.sql: expand-only
   forward/118_create_work_state_panel_state.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
+  forward/119_create_tenant_projection_reader_role.sql: forward-only # ALTER ROLE class: CREATE ROLE, as 103
   forward/nodes/node_canary_score_reducer/0001_create_capability_scores.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_PKEY; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_MODEL
   forward/nodes/node_canary_score_reducer/0002_capability_scores_tenant_id_and_rls.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_PKEY; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_MODEL
   forward/nodes/node_canary_score_reducer/0003_capability_scores_tenant_id_to_uuid.sql: forward-only # DROP; ALTER TABLE ALTER COLUMN
@@ -601,3 +602,4 @@ migrations:
   forward/nodes/node_ticket_hand_edit_alarm_effect/0002_grant_omninode_runtime_ticket_hand_edit_tables.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the three ticket hand-edit tables
   forward/nodes/node_projection_agent_message/0000_create_agent_messages.sql: forward-only # CREATE TABLE agent_messages, three indexes and CREATE OR REPLACE VIEW agent_message_board
   forward/nodes/node_projection_agent_message/0001_grant_tenant_projection_writer_agent_messages.sql: forward-only # GRANT SELECT, INSERT, UPDATE to tenant_projection_writer on agent_messages and USAGE on its projection_cursor sequence
+  forward/nodes/node_wiring_report_ratchet_compute/0001_grant_tenant_projection_reader_select_omn28185.sql: expand-only

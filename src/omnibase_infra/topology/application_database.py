@@ -130,9 +130,6 @@ _EXPECTED_RUNTIME_POLICY_PROFILE_MAP = {
 }
 SUPPORTED_TOPOLOGY_PROFILES = frozenset(_EXPECTED_PROFILE_INSTANCE_MAP)
 TOPOLOGY_PROFILE_INSTANCE_MAP = MappingProxyType(_EXPECTED_PROFILE_INSTANCE_MAP)
-# Compatibility name for the draft API. New consumers must use the explicit
-# profile terminology because ONEX_ENVIRONMENT is a separate event namespace.
-SUPPORTED_ENVIRONMENTS = SUPPORTED_TOPOLOGY_PROFILES
 
 _TOPOLOGY_INSTANCE_ROOT = Path(__file__).resolve().parent / "instances"
 _PROFILE_CATALOG_PATH = (
@@ -170,16 +167,6 @@ _EXPECTED_BINDING_PRINCIPALS = {
     "app_dashboard": "app_dashboard",
     "omninode_runtime_service": "omninode_runtime",
 }
-# OMN-15425: `tenant_projection` binds ONEX_TENANT_DB_URL, not
-# OMNIDASH_ANALYTICS_DB_URL. The two bindings share the physical database
-# (omnidash_analytics) but connect as DIFFERENT principals, and OMN-16911's
-# `ProjectionBindingConnections.get()` attests `current_user` against
-# `binding.principal` on every connection — so one DSN env cannot serve both
-# `app_dashboard` and `tenant_projection_writer`. While it did, the dev lane's
-# tenant projections resolved the analytics DSN (role_omnidash on that lane)
-# and DLQ'd 100% of their input at the identity attestation. Same separation,
-# same reason, as OMNINODE_INTERNAL_DB_URL for `omninode_runtime_service`
-# (OMN-16843).
 _EXPECTED_BINDING_DSN_ENVS = {
     "local": {
         "onex_api": "OMNINODE_CLOUD_DB_URL",
@@ -199,29 +186,14 @@ _EXPECTED_BINDING_DSN_ENVS = {
         "omninode_runtime_service": "OMNINODE_INTERNAL_DB_URL",
     },
 }
-# OMN-17556: bindings whose credential is carried by the SECRET STORE, not by a
-# process env var. Pinned per instance exactly as the env carriers above are,
-# so a silent carrier swap in either direction is drift and fails this check.
-#
-# Only `onex-dev`/`tenant_projection` has moved. That is deliberate and is the
-# whole migration for this ticket:
-#
-#   * It is the binding with no env carrier anywhere on the plane -- no
-#     onex-dev manifest ever bound ONEX_TENANT_DB_URL, which is what held the
-#     shared runtime in CrashLoopBackOff under ONEX_WIRING_STRICT_MODE
-#     (OMN-17519/OMN-17557). Every other binding has a working env carrier
-#     today, so moving it here would be a live credential-path change with no
-#     incident driving it.
-#   * `local` keeps `dsn_env` because the compose lanes materialize it from the
-#     host .env, and the compose files are OMN-17562's lane, not this one.
-#   * `onex-prod` keeps `dsn_env` because a prod credential-path change needs a
-#     prod promotion gate this ticket does not open.
+# A secret_ref binding reads its DSN from the secret store (OMN-17556, OMN-28185).
 _EXPECTED_BINDING_SECRET_REFS = {
     "local": {},
     "onex-dev": {
         "tenant_projection": "database.tenant_projection.dsn",
+        "tenant_read": "database.tenant_read.dsn",
     },
-    "onex-prod": {},
+    "onex-prod": {"tenant_read": "database.tenant_read.dsn"},
 }
 
 
@@ -356,19 +328,20 @@ def validate_application_database_invariants(
             f"got {actual_owners}"
         )
 
-    missing_principals = sorted(
-        set(_EXPECTED_BINDING_PRINCIPALS.values()) - database.principals.keys()
-    )
+    expected = dict(_EXPECTED_BINDING_PRINCIPALS)
+    if "tenant_read" in _EXPECTED_BINDING_SECRET_REFS[topology_instance]:
+        expected["tenant_read"] = "tenant_projection_reader"
+    missing_principals = sorted(set(expected.values()) - database.principals.keys())
     if missing_principals:
         raise ValueError(f"application principals missing: {missing_principals}")
 
-    if set(database.bindings) != set(_EXPECTED_BINDING_PRINCIPALS):
+    if set(database.bindings) != set(expected):
         raise ValueError(
             "application binding drift: expected "
-            f"{sorted(_EXPECTED_BINDING_PRINCIPALS)}, got "
+            f"{sorted(expected)}, got "
             f"{sorted(database.bindings)}"
         )
-    for binding_name, expected_principal in _EXPECTED_BINDING_PRINCIPALS.items():
+    for binding_name, expected_principal in expected.items():
         binding = database.bindings[binding_name]
         if binding.database_ref != APPLICATION_DATABASE_REF:
             raise ValueError(
@@ -827,7 +800,6 @@ __all__ = [
     "APPLICATION_DATABASE_REF",
     "OMNIBASE_INFRA_DATABASE_REF",
     "OMNIINTELLIGENCE_DATABASE_REF",
-    "SUPPORTED_ENVIRONMENTS",
     "SUPPORTED_TOPOLOGY_PROFILES",
     "TOPOLOGY_PROFILE_INSTANCE_MAP",
     "load_environment_topology",

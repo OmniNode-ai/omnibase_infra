@@ -89,12 +89,18 @@ def test_all_environment_instances_are_typed_and_target_one_application_db() -> 
         }
         assert "tenant" not in database.schemas
         assert database.schemas["public"].domain.value == "TENANT"
+        # OMN-28185: the staging and production instances also bind a reader.
+        reader = (
+            {"tenant_projection_reader"}
+            if profile in {"onex-dev", "onex-prod"}
+            else set()
+        )
         assert {binding.principal for binding in database.bindings.values()} == {
             "onex_api",
             "tenant_projection_writer",
             "app_dashboard",
             "omninode_runtime",
-        }
+        } | reader
         assert "omninode_runtime_service" in database.bindings
         assert "omninode_runtime" not in database.bindings
 
