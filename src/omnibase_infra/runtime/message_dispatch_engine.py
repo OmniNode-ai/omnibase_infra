@@ -166,6 +166,7 @@ from omnibase_infra.errors import (
     ProjectionNotMaterializedError,
     ProtocolConfigurationError,
 )
+from omnibase_infra.handlers.dispatch_run_line import log_dispatch_run_line
 from omnibase_infra.handlers.dispatch_span import traced_dispatch
 from omnibase_infra.models.bindings import ModelOperationBindingsSubcontract
 from omnibase_infra.models.dispatch.model_debug_trace_snapshot import (
@@ -1550,6 +1551,14 @@ class MessageDispatchEngine:
                 correlation_id=correlation_id,
                 trace_id=trace_id,
             )
+            log_dispatch_run_line(
+                self._logger,
+                category=topic_category,
+                dispatcher=dispatcher_entry.dispatcher,
+                node_name=dispatcher_entry.owner_contract_name
+                or dispatcher_entry.dispatcher_id,
+                correlation_id=correlation_id,
+            )
 
             try:
                 result = await self._execute_dispatcher(
@@ -1967,21 +1976,6 @@ class MessageDispatchEngine:
             ModelOnexError: If engine is not frozen (INVALID_STATE)
             ModelOnexError: If topic is empty (INVALID_PARAMETER)
             ModelOnexError: If envelope is None (INVALID_PARAMETER)
-
-        Example:
-            .. code-block:: python
-
-                # Idempotency consumer with transaction context
-                async with pool.acquire() as conn:
-                    async with conn.transaction():
-                        # Insert idempotency record and dispatch in same transaction
-                        await insert_idempotency_record(conn, message_id)
-                        result = await engine.dispatch_with_transaction(
-                            topic=topic,
-                            envelope=envelope,
-                            tx=conn,
-                        )
-                        # Both committed atomically
 
         Related:
             - OMN-1740: Transaction-scoped dispatch for idempotency
