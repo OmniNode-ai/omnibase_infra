@@ -27,10 +27,6 @@ dod_evidence:
     description: Both tick-count tests pass on the real loop, and each fails within the bound when the running scheduler's loop never emits.
     source: manual
     binds_ac: [AC2]
-    ac_bindings:
-      - label: AC2
-        criterion_hash: "111aa6f8605592d89d31173bf52d3909fce35f85694ad45ec1c6e589e726423e"
-        proposed_by: "lane=q-sprint-omn-19382r"
     checks:
       - check_type: test_passes
         check_value: "uv run --frozen pytest tests/unit/runtime/test_runtime_scheduler.py -k \"wait_for_ticks_fails_within_bound or full_lifecycle_with_metrics or tick_loop_emits_at_interval\" -q -n 0 --no-cov"
