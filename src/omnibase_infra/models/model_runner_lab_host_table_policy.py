@@ -69,6 +69,22 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     #: OMN-19998: the two names an installer's own environment may supply when the store cannot be read. Neither is a
     #: secret, which matters because the remote command string is an ssh argv; the signing key is never in this list.
     forwarded_setting_names: tuple[str, ...] = ("MQ_RUNNER_GROUP", "GITHUB_ORG_URL")
+    #: OMN-24239: the names the main fleet file and its overrides interpolate, each with the store key it is read
+    #: from, without the host's prefix. The probe's four identity names are the ``ENV_`` keys: the keys without it
+    #: belong to another identity.
+    fleet_setting_keys: tuple[tuple[str, str], ...] = (
+        ("DEPLOY_RUNNER_OMNI_HOME", "DEPLOY_RUNNER_OMNI_HOME"),
+        ("DEPLOY_RUNNER_OPERATOR_ENV_FILE", "DEPLOY_RUNNER_OPERATOR_ENV_FILE"),
+        ("OMNI_PYPI_CACHE_INDEX", "OMNI_PYPI_CACHE_INDEX"),
+        ("INFISICAL_ADDR", "ENV_INFISICAL_ADDR"),
+        ("INFISICAL_PROJECT_ID", "ENV_INFISICAL_PROJECT_ID"),
+        ("INFISICAL_CLIENT_ID", "ENV_INFISICAL_CLIENT_ID"),
+        ("INFISICAL_CLIENT_SECRET", "ENV_INFISICAL_CLIENT_SECRET"),
+    )
+    fleet_compose_file: str = "docker-compose.runners.yml"
+    #: The name under which a host declares its own short name (environment or bootstrap file); upper-cased it is
+    #: the prefix of the host's store keys. No prefix is written here.
+    host_name_setting: str = "ONEX_LEDGER_HOST_NAME"
     store_reader_home_relative: str = ".omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
     store_folder: str = "/shared/env"
     store_timeout_seconds: int = Field(default=10, gt=0)
@@ -115,6 +131,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         served = self.store_setting_names + (
             self.mq_group_setting,
             self.signing_key_setting,
+            *dict(self.fleet_setting_keys),
         )
         held: set[str] = set()
         for raw in content.split("\n"):
@@ -172,6 +189,9 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         for name in names:
             if name in compose_text:
                 prefix += self.store_read_fragment((name,))
+        # OMN-24239: the main fleet file's own names, read when one of its Compose commands runs.
+        if f"${{{self.fleet_setting_keys[0][0]}" in compose_text:
+            prefix += self.fleet_read_fragment()
         # OMN-27700: a pool that mounts only the store reader and identity copy (no lab host table) still needs the
         # exports, or Compose refuses the unset name at the TMPDIR discovery render before any runner is created.
         if any(
@@ -196,6 +216,44 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             f'--timeout-seconds {self.store_timeout_seconds} --only-unset {bootstrap} {joined})"; fi; '
         )
 
+    def host_prefix_script(self) -> str:
+        """The remote shell fragment that sets ``p`` to the host's store key prefix, from the host's own declaration.
+
+        The environment wins over the bootstrap file. A host that declares nothing gets a prefix that says so, which
+        the store holds no key under, so a read that needs one refuses naming it.
+        """
+        name = self.host_name_setting
+        bootstrap = f'"$HOME"/{self.bootstrap_home_relative}'
+        return (
+            f'h="${{{name}:-}}"; [ -n "$h" ] || h="$(sed -n "s/^export //; s/^{name}=//p" {bootstrap} | tr -d \\")" || h=; '
+            f'p="$(printf %s "$h" | tr a-z A-Z | tr -c A-Z0-9 _)"; p="${{p:-NO_{name}_DECLARED}}"; '
+        )
+
+    def _fleet_requests(self, names: tuple[str, ...]) -> str:
+        """The reader's words for ``names``: a fleet name reads its prefixed key, any other name its own."""
+        keys = dict(self.fleet_setting_keys)
+        return " ".join(
+            f'"{name}=${{p}}_{keys[name]}"' if name in keys else name for name in names
+        )
+
+    def fleet_read_fragment(self) -> str:
+        """The remote shell fragment that makes a Compose command of the main fleet file start from the store.
+
+        It defines ``docker`` so that only a command naming ``fleet_compose_file`` reads, all or nothing, every
+        ``fleet_setting_keys`` name the environment does not set. A read that fails refuses that command, and the
+        reader's stderr names each missing name. The probe's identity names default to empty in Compose, so without
+        this a verify runner would be recreated with no store identity and no error.
+        """
+        reader = f'"$HOME"/{self.store_reader_home_relative}'
+        bootstrap = f'"$HOME"/{self.bootstrap_home_relative}'
+        requests = self._fleet_requests(tuple(dict(self.fleet_setting_keys)))
+        return (
+            f'docker() {{ case " $* " in *{self.fleet_compose_file}\\ *) {self.host_prefix_script()}'
+            f'fleet="$(python3 {reader} --folder {self.store_folder} '
+            f'--timeout-seconds {self.store_timeout_seconds} --only-unset {bootstrap} {requests})" '
+            f'|| return 1; eval "$fleet";; esac; command docker "$@"; }}; '
+        )
+
     def store_answer_script(self, names: tuple[str, ...]) -> str:
         """The remote shell fragment that tells whether the store answers for every name in ``names``.
 
@@ -207,9 +265,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             return "printf 'STORE-OK\\n'; "
         reader = f'"$HOME"/{self.store_reader_home_relative}'
         bootstrap = f'"$HOME"/{self.bootstrap_home_relative}'
-        joined = " ".join(names)
+        joined = self._fleet_requests(names)
+        prefix = (
+            self.host_prefix_script()
+            if set(names) & set(dict(self.fleet_setting_keys))
+            else ""
+        )
         return (
-            f"r={reader}; b={bootstrap}; "
+            f"{prefix}r={reader}; b={bootstrap}; "
             f'if [ -f "$r" ] && python3 "$r" --folder {self.store_folder} '
             f'--timeout-seconds {self.store_timeout_seconds} "$b" {joined} >/dev/null; '
             f"then printf 'STORE-OK\\n'; else printf 'STORE-NO\\n'; fi; "
@@ -296,6 +359,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             if updated != current:
                 await write(host, env_word, updated, timeout)
             held = self.held_names(updated)
+            removed = False
             if held is not None and current != "":
                 answered = not held
                 if not answered:
@@ -307,13 +371,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                     answered = lines[-1:] == ["STORE-OK"]
                 if answered:
                     await run(host, f"rm -f -- {env_word}", timeout)
+                    removed = True
                     _LOG.info(
                         "RUNNER-ENV-FILE-REMOVED host=%s path=%s names=%s",
                         host,
                         env_file,
                         held,
                     )
-            elif held is None:
+            if not removed:
                 stripped = without_signing_key(self, updated)
                 if stripped != updated:
                     lines = (
