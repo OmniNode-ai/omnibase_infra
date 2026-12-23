@@ -18,7 +18,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from functools import cache
-from uuid import UUID
 
 from omnibase_core.enums import EnumMessageCategory
 from omnibase_infra.runtime_identity import collect_runtime_identity
@@ -53,7 +52,7 @@ def log_dispatch_run_line(
     category: EnumMessageCategory,
     dispatcher: Callable[..., object],
     node_name: str,
-    correlation_id: UUID | str,
+    correlation_id: object,
 ) -> None:
     """Write the run line when ``category`` is a command; otherwise nothing."""
     if category is not EnumMessageCategory.COMMAND:
