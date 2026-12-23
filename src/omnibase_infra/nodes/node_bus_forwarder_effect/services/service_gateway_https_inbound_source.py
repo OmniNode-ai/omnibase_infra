@@ -346,6 +346,7 @@ async def register_gateway_https_inbound_source(
             attach=NodeGatewayAttachKeeper(
                 config=inbound,
                 resolve_token=token_source,
+                resolve_attach_token=token_source.mint_fresh,
                 client_factory=client_factory,
             ),
         ),

@@ -92,6 +92,7 @@ async def test_attach_token_source_remints_on_a_pull_after_expiry(
         attach=NodeGatewayAttachKeeper(
             config=config.https_inbound,
             resolve_token=source,
+            resolve_attach_token=source.mint_fresh,
             client_factory=cloud.client,
         ),
     )
@@ -214,7 +215,10 @@ async def test_attach_token_source_refused_attach_and_heartbeat_send_nothing(
     config = edge_config(tmp_path).forwarder
     assert config.https_inbound is not None
     keeper = NodeGatewayAttachKeeper(
-        config=config.https_inbound, resolve_token=source, client_factory=cloud.client
+        config=config.https_inbound,
+        resolve_token=source,
+        resolve_attach_token=source.mint_fresh,
+        client_factory=cloud.client,
     )
     await keeper.start()
     try:
