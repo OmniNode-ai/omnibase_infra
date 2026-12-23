@@ -137,3 +137,30 @@ def test_a_lab_timeout_does_not_hide_a_product_defect() -> None:
         'sin_addr=inet_addr("34.117.59.81")}, 16) = -1 EINPROGRESS\n'
     )
     assert probe.grade(obs).verdict == "FAIL"
+
+
+@pytest.mark.unit
+def test_a_timeout_on_a_server_that_generated_nothing_is_not_measured() -> None:
+    """Run 51227677429: the server's counter moved 0, so zero_provider's control failed too.
+
+    That control fails because the lab server never generated, which is the lab
+    cause itself; before OMN-27599 the grader called this a product FAIL.
+    """
+    obs = _observations()
+    obs["model_metrics"]["configured_tokens_predicted_delta"] = 0
+    record = probe.grade(obs)
+    assert (record.verdict, record.cause_class) == ("NOT_MEASURED", "lab-model")
+    zero = next(c for c in record.clauses if c.name == "zero_provider")
+    assert zero.reasons and all(probe.SILENT_SERVER in r for r in zero.reasons)
+
+
+@pytest.mark.unit
+def test_a_silent_server_does_not_hide_another_zero_provider_defect() -> None:
+    """A silent server plus a missing outbound control is still a product FAIL."""
+    obs = _observations()
+    obs["model_metrics"]["configured_tokens_predicted_delta"] = 0
+    del obs["steps"]["outbound_control"]
+    assert (probe.grade(obs).verdict, probe.grade(obs).cause_class) == (
+        "FAIL",
+        "product",
+    )
