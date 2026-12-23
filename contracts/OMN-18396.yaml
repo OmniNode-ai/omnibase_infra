@@ -1,0 +1,53 @@
+schema_version: 1.0.0
+ticket_id: OMN-18396
+title: 'runner-monitor alerting covers the customer-plane runner pair: fleet positive control and compose residual comment'
+summary: The alerting change merged earlier as omnibase_infra#3579 (9114ea9cc). This change adds the general-pool positive control beside the customer-plane outage and a test of the compose residual comment. It delivers AC3 and AC4 as coverage-only evidence, since only tests and this contract change. AC1 (live stop of one container on the runner host) and AC2 stay unbound.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn18396-alerting-proof
+    statement: The widened runner alerting keeps paging for the general pool, and the compose comment records that the customer-plane pair is alerted and not auto-bounced.
+    acceptance:
+      - id: AC3
+        statement: 'AC3: a new or extended test in `tests/unit/observability/runner_health/` exercises the widened alerting path with a positive control (fleet runner) proving the check still fires correctly for the general pool -- falsifier: `uv run pytest` on the specific test file, focused selection only.'
+      - id: AC4
+        statement: 'AC4: the compose file''s residual-documentation comment for the pair (`docker/docker-compose.runners.yml`) is updated to record that alerting now covers them (auto-bounce still does not) -- falsifier: `git diff` shows the comment no longer claims the pair is fully invisible to alerting.'
+evidence_requirements:
+  - kind: tests
+    description: The customer-plane alerting tests, including the fleet-runner positive control and the compose comment check
+    command: uv run --frozen pytest tests/unit/observability/runner_health/test_runner_monitor_customer_plane_alerting.py -q --no-cov -n 0 -p no:randomly
+delivers:
+  - AC3
+  - AC4
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn18396-fleet-positive-control
+    description: A missing fleet runner pages, and a fleet plus customer-plane outage puts both names in the alert text (the combined case failed when run against the parent of the merged change 9114ea9cc).
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/observability/runner_health/test_runner_monitor_customer_plane_alerting.py -q --no-cov -n 0 -p no:randomly -k TestFleetRunnerPositiveControl
+        cwd: .
+    binds_ac:
+      - AC3
+    ac_bindings:
+      - label: AC3
+        criterion_hash: sha256:961c9a9198123e0c780075fe12cfd3cf411243d4c67bc88e15642a5e0b6f8e28
+        proposed_by: lane=q-sprint-omn-18396
+  - id: dod-omn18396-compose-comment
+    description: The compose comment for the pair records alerting coverage and no auto-bounce (failed when run against the parent of the merged change 9114ea9cc).
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/observability/runner_health/test_runner_monitor_customer_plane_alerting.py -q --no-cov -n 0 -p no:randomly -k TestComposeResidualComment
+        cwd: .
+    binds_ac:
+      - AC4
+    ac_bindings:
+      - label: AC4
+        criterion_hash: sha256:a690e7c1b66b38ccbf0a64319a6723b365ec8ace291359b99fb951f9e91176ad
+        proposed_by: lane=q-sprint-omn-18396
