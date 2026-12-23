@@ -273,6 +273,9 @@ def test_stability_release_only_has_no_dev_default(
     """No pin file and no --ref is refused; it no longer means origin/dev."""
     result = _run_refresh(tmp_path, clones, None, shims)
     _assert_refused_before_any_change(result, tmp_path, "omnibase_infra ref '<none>'")
+    # OMN-20932: the pin file is private lane overlay config; say how to supply it.
+    assert "ONEX_WORKSPACE_CONFIG_ROOT" in result.stderr
+    assert "--pin-file" in result.stderr
 
 
 def test_stability_release_only_refuses_a_missing_pin_file(
