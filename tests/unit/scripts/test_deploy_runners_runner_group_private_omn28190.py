@@ -9,12 +9,16 @@ stand-ins, so no runner is registered and no live group is read.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import textwrap
 from pathlib import Path
 
 import pytest
 
+from omnibase_infra.models.model_runner_group_policy import (
+    ModelRunnerGroupPolicy,
+)
 from tests.ci.test_deploy_runners_registration_preflight import (
     ROOT,
     boundary,
@@ -120,3 +124,16 @@ def test_runner_group_private_check_precedes_every_registration() -> None:
         body = script.split(f"\n{function}() {{", 1)[1].split("\n}\n", 1)[0]
         assert "    ensure_runner_tmp_dirs\n" in body
     assert ".group_check = (.artifacts_only | not)" in script
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted((ROOT / "docker").glob("docker-compose.runners*.yml")),
+    ids=lambda path: path.name,
+)
+def test_runner_group_private_render_needs_only_the_group_lines(path: Path) -> None:
+    """The primary file requires variables no preparation step holds; none may reach the render."""
+    document = ModelRunnerGroupPolicy().group_document(path.read_text())
+    named = set(re.findall(r"\$\{([A-Z0-9_]+)", document))
+    assert named <= {"MQ_RUNNER_GROUP", "GITHUB_ORG_URL"}, named
+    assert json.loads(document)["services"]

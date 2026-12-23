@@ -267,24 +267,22 @@ class HandlerDeployRunners:
     async def _render_local_compose(
         self, request: ModelDeployRunnersRequest, timeout: int
     ) -> ModelRunnerTmpCompose:
-        """Render this checkout's Compose file on the runner host, before or after it is synced."""
+        """Render the group lines of this checkout's Compose file on the runner host."""
         compose_text = Path(request.compose_file).read_text()
-        env_prefix = ModelRunnerLabHostTablePolicy().pool_env_prefix(
-            compose_text, environ=request.forwarded_environment
+        document = ModelRunnerGroupPolicy().group_document(compose_text)
+        table = ModelRunnerLabHostTablePolicy()
+        env_prefix = table.pool_env_prefix(
+            compose_text, signing_key=False, environ=request.forwarded_environment
         )
-        exports = " ".join(
-            f"export {name}=preflight;"
-            for name in sorted(
-                set(re.findall(r"RUNNER_TOKEN:\s*\$\{([A-Z0-9_]+)", compose_text))
-            )
-        )
+        # The installer reads the org URL from the store for every pool.
+        if "${GITHUB_ORG_URL" in document:
+            env_prefix += table.store_read_fragment(("GITHUB_ORG_URL",))
         compose = shlex.join(
             [
                 "docker",
                 "compose",
                 "--project-directory",
                 str(Path(request.host_dir) / "docker"),
-                *(["--profile", "*"] if "profiles:" in compose_text else []),
                 "-f",
                 "-",
                 "config",
@@ -296,13 +294,13 @@ class HandlerDeployRunners:
             "ssh",
             "--",
             request.host,
-            f"set -eu; {_COMPOSE_PREAMBLE}{env_prefix}{exports} {compose}",
+            f"set -eu; {_COMPOSE_PREAMBLE}{env_prefix}{compose}",
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
         )
         try:
             stdout, _ = await asyncio.wait_for(
-                process.communicate(compose_text.encode()), timeout
+                process.communicate(document.encode()), timeout
             )
         except TimeoutError:
             process.kill()
