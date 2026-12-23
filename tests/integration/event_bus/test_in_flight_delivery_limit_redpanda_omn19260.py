@@ -11,8 +11,10 @@ dispatch that record: it dead-letters it and goes on to the next one.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import uuid
@@ -43,9 +45,19 @@ def _require_kafka() -> None:
 
 
 def _start_reader(*args: str) -> subprocess.Popen[bytes]:
+    # Its own process group, so the reap below takes anything it spawned (OMN-16995).
     return subprocess.Popen(
-        [sys.executable, "-m", _READER, *args], cwd=_REPO_ROOT, env=dict(os.environ)
+        [sys.executable, "-m", _READER, *args],
+        cwd=_REPO_ROOT,
+        env=dict(os.environ),
+        start_new_session=True,
     )
+
+
+async def _reap(reader: subprocess.Popen[bytes]) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(reader.pid, signal.SIGKILL)
+    await asyncio.to_thread(reader.wait, 30)
 
 
 def _lines(record: Path) -> list[str]:
@@ -92,7 +104,10 @@ async def test_third_reader_process_dead_letters_the_record_that_killed_two(
     await _publish(bootstrap, topic, poison)
     for _ in range(2):
         reader = _start_reader(*args)
-        assert await asyncio.to_thread(reader.wait, 90) == EXIT_POISONED
+        try:
+            assert await asyncio.to_thread(reader.wait, 90) == EXIT_POISONED
+        finally:
+            await _reap(reader)
     assert _lines(record) == [poison, poison]
 
     await _publish(bootstrap, topic, following)
@@ -104,8 +119,7 @@ async def test_third_reader_process_dead_letters_the_record_that_killed_two(
                 await asyncio.sleep(0.2)
         body = await _dead_letter(bootstrap, dead_letter_topic)
     finally:
-        third.kill()
-        await asyncio.to_thread(third.wait, 30)
+        await _reap(third)
 
     assert _lines(record) == [poison, poison, following], (
         "the record was dispatched a third time"
