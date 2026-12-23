@@ -29,3 +29,7 @@ class ModelDeployRunnersRequest(BaseModel):
     # OMN-19998: the merge-queue group and org URL the installer's own environment holds, passed on so the compose
     # preflight renders when the settings store cannot be read (ModelRunnerLabHostTablePolicy.forwarded_setting_names).
     forwarded_environment: dict[str, str] = Field(default_factory=dict)
+    # OMN-28190: read the runner group of every service in compose_file and refuse one that admits public
+    # repositories, does not exist or cannot be read, before any preparation. org is the fleet's GitHub org.
+    group_check: bool = False
+    org: str = ""
