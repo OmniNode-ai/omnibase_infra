@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28212
+title: Every declared runner pool has a git mirror declared for its host
+summary: >-
+  The fleet config declares, on each host row, the units that install the git mirror every pool of that host seeds from, and a test fails when a pool has none. Delivers AC1 only. Installing the units on a host, and reading a job's checkout there, are later steps (AC3) that this change does not claim.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-runner-pool-mirror-coverage
+    statement: No declared runner pool is without a git mirror.
+    acceptance:
+      - id: AC1
+        statement: >-
+          every runner pool declared in the fleet config has a git mirror declared for its host, and a test fails when a pool has none -- falsifier: uv run pytest tests/scripts/test_runner_pool_mirror_coverage.py -q, failing at the merge base
+evidence_requirements:
+  - kind: tests
+    description: The mirror coverage test.
+    command: uv run --frozen pytest tests/scripts/test_runner_pool_mirror_coverage.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28212-pool-mirror-coverage
+    description: >-
+      Every host row declares mirror units that exist, each pool is pointed at the address they listen on, and removing a declaration is reported with that host's pools. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_pool_mirror_coverage.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28212-deploy-mirror-declarations
+    description: The same test runs in a clean container against the compose files and units as shipped.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/scripts/test_runner_pool_mirror_coverage.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .

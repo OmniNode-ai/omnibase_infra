@@ -89,6 +89,8 @@ x-runner-host-zoneinfo: &runner-host-zoneinfo
     create_host_path: false
 x-runner-base: &runner-base
   image: omninode-runner:latest
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   restart: unless-stopped
   mem_limit: 4g
   # RAM plus swap equal the limit: the slice sets MemorySwapMax=0, so a larger allowance here would promise what the slice
@@ -109,6 +111,8 @@ x-runner-base: &runner-base
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: ${MQ_RUNNER_GROUP:?MQ_RUNNER_GROUP must be set (runner host docker/.env) to the private-only merge-queue runner group the operator placed}
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    # OMN-28212: the host's git mirror, reached through the host gateway alias.
+    OMNI_GIT_MIRROR_HOST: host.docker.internal
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
