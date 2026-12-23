@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 schema_version: 1.0.0
 ticket_id: OMN-28212
-title: Every declared runner pool has a git mirror declared for its host
+title: Every declared runner pool has a git mirror, and a host can name extra repositories to mirror
 summary: >-
-  The fleet config declares, on each host row, the units that install the git mirror every pool of that host seeds from, and a test fails when a pool has none. Delivers AC1 only. Installing the units on a host, and reading a job's checkout there, are later steps (AC3) that this change does not claim.
-delivers: [AC1]
+  The fleet config declares, on each host row, the units that install the git mirror every pool of that host seeds from, and a test fails when a pool has none (AC1). The refresh script reads its repository list from a file beside it and adds the names in the host's OMNI_GIT_MIRROR_EXTRA_REPOS value (AC4). Installing on a host and reading a job's checkout there are later steps (AC3) that are not claimed.
+delivers: [AC1, AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -16,10 +16,19 @@ requirements:
       - id: AC1
         statement: >-
           every runner pool declared in the fleet config has a git mirror declared for its host, and a test fails when a pool has none -- falsifier: uv run pytest tests/scripts/test_runner_pool_mirror_coverage.py -q, failing at the merge base
+  - id: req-git-mirror-host-repo-list
+    statement: A repository is mirrored without its name in a public file.
+    acceptance:
+      - id: AC4
+        statement: >-
+          the runner git mirror refresh also mirrors the repositories a host names in its environment, so a repository is mirrored without its name in a public file -- falsifier: uv run pytest tests/scripts/test_git_mirror_host_repo_list.py -q, failing at the merge base
 evidence_requirements:
   - kind: tests
     description: The mirror coverage test.
     command: uv run --frozen pytest tests/scripts/test_runner_pool_mirror_coverage.py -q -n 0 --no-cov
+  - kind: tests
+    description: The host repository list test.
+    command: uv run --frozen pytest tests/scripts/test_git_mirror_host_repo_list.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
@@ -44,4 +53,24 @@ dod_evidence:
       - check_type: command
         check_value: >-
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/scripts/test_runner_pool_mirror_coverage.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28212-host-repo-list
+    description: >-
+      The real script, run with a stub git, mirrors the list file and then the host's named repositories, and fails when the list file is missing. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_git_mirror_host_repo_list.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28212-deploy-mirror-list
+    description: The same test runs in a clean container against the script and list file as shipped.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/scripts/test_git_mirror_host_repo_list.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .

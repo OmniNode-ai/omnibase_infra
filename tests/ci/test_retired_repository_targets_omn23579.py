@@ -27,7 +27,7 @@ RETIRED_RE = re.compile(
 LIVE_LIST_FILES = (
     "config/runner_fleet.yaml",
     "config/runner_routing_policy.yaml",
-    "docker/runners/git-mirror-refresh.sh",
+    "docker/runners/git-mirror-repos.txt",
     "scripts/audit_orphan_required_contexts.py",
     "scripts/enforcement_parity_manifest.yaml",
     "scripts/omninode-ci-required-context-probe.py",

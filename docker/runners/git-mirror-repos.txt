@@ -1,0 +1,6 @@
+omnibase_infra
+omnibase_core
+omnimarket
+omniclaude
+omnimemory
+knowledge_base

@@ -440,7 +440,7 @@ SYNC_PATHS=(
     # OMN-18819: absent until 2026-09-19, which is the mechanical reason
     # OMN-16056's four added mirrors never reached the fleet while that ticket
     # read Done for a month. Nothing else carries this file.
-    "docker/runners/git-mirror-refresh.sh"
+    "docker/runners/git-mirror-refresh.sh" "docker/runners/git-mirror-repos.txt"
     "docker/runners/toolcache-seed.sh"
     "docker/runners/healthcheck.sh"
     "docker/runners/model-review-healthcheck.sh"
