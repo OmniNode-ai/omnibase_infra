@@ -126,6 +126,7 @@ from omnibase_infra.handlers.boot_topic_provisioning import (
     provision_unattached_publish_topics,
 )
 from omnibase_infra.handlers.contract_dispatch_cost import attach_contract_dispatcher
+from omnibase_infra.handlers.dispatch_run_line import bind_handling_module
 from omnibase_infra.handlers.entry_method_offload import invoke_entry_method, yield_each
 from omnibase_infra.handlers.handler_projection_derived_write import (
     HandlerProjectionDerivedWrite,
@@ -942,7 +943,6 @@ def _make_dispatch_callback(
     coordinators that flush command topics after each transition) to participate
     correctly in the event-bus dispatch loop.  ``handle`` stays the test/
     standalone entry point; ``handle_async`` is the runtime entry point.
-    See OMN-12002.
     """
     # Prefer handle_async when the handler class explicitly declares it.
     # Performed once at wiring time so the per-message hot path has no overhead.
@@ -12231,7 +12231,7 @@ def _prepare_handler_wiring(
 
     return PreparedWiring(
         dispatcher_id=dispatcher_id,
-        dispatcher=callback,
+        dispatcher=bind_handling_module(callback, handler_ref.module),
         category=category,
         message_types=message_types,
         handler_name=handler_ref.name,
