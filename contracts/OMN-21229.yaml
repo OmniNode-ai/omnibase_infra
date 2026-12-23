@@ -63,9 +63,9 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/event_bus/test_omn23906_unsubscribe_from_concurrent_handler.py -q -p no:cacheprovider
   - id: dod-007
-    description: "On a real Redpanda broker a handler on a concurrent subscription subscribes a reply group, takes its reply and ends the read: the handler returns and the reply consumer is stopped. It times out on the base commit. Runs in the service-integration-suites job."
+    description: "On a real Redpanda broker a handler on a concurrent subscription subscribes a reply group, takes its reply and ends the read: the handler returns and the reply consumer is stopped. It times out on the base commit. The hosted dod-verify job has no broker, so it runs in the service-integration-suites job and on a lab host; scoped to the local Done gate with no criterion bound, because the hosted gate refuses a bound local_done_gate item. AC2 stays bound by dod-006, its declared falsifier."
     source: manual
-    binds_ac: [AC2]
+    execution_scope: local_done_gate
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/integration/event_bus/test_omn23906_reply_read_from_handler_redpanda.py -q -p no:cacheprovider
