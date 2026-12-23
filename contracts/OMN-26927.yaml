@@ -3,7 +3,7 @@ ticket_id: OMN-26927
 title: "A refused Done write names its verdict file and verifier revision"
 summary: >-
   A refused Done write kept a 300-character reason, so no lane could read the runtime verifier's failing output or the revision of the tree it ran in. The Done-write guard now writes the whole verdict, each failing item's last 2000 characters and the verifier cwd revision to one file under the runtime state directory, and the reason names that file and the revision ahead of the failing check id, inside the unchanged 300-character cap.
-delivers: [AC1, AC2, AC3]
+delivers: [AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -23,6 +23,11 @@ requirements:
     acceptance:
       - id: AC3
         statement: 'AC3: a ticket with a failed proof item is refused and a verifier timeout is refused -- falsifier: a failed proof item or a timeout reads allowed'
+  - id: req-omn26927-no-check-cause
+    statement: A Done write refused with no check reached says why in its refusal reason.
+    acceptance:
+      - id: AC4
+        statement: 'AC4: a Done write refused because the runtime verifier reached no check carries the verifier''s error message and unresolved cause in its refusal reason, so the cause is read from the write''s own terminal -- falsifier: uv run pytest tests/unit/handlers/test_done_write_refusal_carries_verifier_cause.py -q, failing at the merge base'
 evidence_requirements:
   - kind: tests
     description: The refusal reason names the verdict file and the revision, and the file holds the whole message.
@@ -81,3 +86,19 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_done_write_receipt_guard_proof_outcome_omn26927.py -k "failed_proof or timeout" -q --no-cov -n 0
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26927-refusal-carries-verifier-cause
+    description: A verdict with no check reached yields a refusal reason carrying the unresolved cause and the error message; fails at the merge base.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_done_write_refusal_carries_verifier_cause.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn26927-deploy-carries-verifier-cause
+    description: The checked-out head's Done-write guard, which the ticket-write runtime imports, carries the no-check cause lead.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/done_write_receipt_guard.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'def lead_with_verifier_cause' | grep -qv '^0$'
+        cwd: .
