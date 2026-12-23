@@ -2,6 +2,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-18630"
 title: "Each baselined mkdir lock site carries a verdict, and the two defect sites write a holder record"
 summary: "The governed-helper gate baseline judges every lock-without-holder-record site. Two sites were verdicted defect: the flock-less fallback of docker/runners/runner-monitor.sh and the flock-less fallback of scripts/ci/ensure_ci_env.sh. Both now write the holder (pid host started) into the lock directory, name it when they skip or wait, and the ensure_ci_env.sh wait is bounded by OMNI_CI_ENV_LOCK_TIMEOUT_SECONDS; their baseline verdicts become benign. The gate pattern no longer matches mkdir -p, which cannot exclude a second taker, so the ensure_ci_env.sh lock-directory entry leaves the baseline."
+delivers: ["AC3"]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -11,6 +12,8 @@ requirements:
     acceptance:
       - id: "AC1"
         statement: "AC1: the governed-helper gate exits 0 on the tree against the base ref, the lock pair refuses a bare mkdir lock and does not match mkdir -p -- falsifier: uv run pytest tests/ci/test_governed_helper_gate.py -q -k mkdir_dash_p fails over the merge base's policy, whose bare_pattern matches mkdir -p"
+      - id: "AC3"
+        statement: "AC3: no verdict is recorded as a suppression annotation on the offending line -- falsifier: grep the changed files for an inline token that the gate would have to honour; the gate honours none, so any such token is decoration hiding an unmade decision"
 evidence_requirements:
   - kind: "tests"
     description: "The governed-helper gate tests pass at the head."
@@ -34,4 +37,12 @@ dod_evidence:
     checks:
       - check_type: "command"
         check_value: "python3 scripts/ci/governed_helper_gate.py --base-ref origin/dev"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: "dod-omn18630-ac3-no-annotation-verdict"
+    description: "AC3. A bare mkdir lock carrying an inline annotation is still refused, and no baselined lock line carries an inline comment."
+    source: "manual"
+    binds_ac: ["AC3"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/ci/test_governed_helper_gate.py -q -k 'annotation or inline_comment'"
         cwd: "${OMNI_HOME}/omnibase_infra"
