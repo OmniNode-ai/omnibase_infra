@@ -120,7 +120,7 @@ handler_routing:
         name: "HandlerPostgresContractUpsert"
         module: "omnibase_infra.nodes.node_contract_persistence_effect.handlers.handler_postgres_contract_upsert"
       backend: "postgres"
-      description: "Insert or update contract record in contracts table"
+      description: "Insert or update contract record in contracts table; a registration clears deregistered_at (OMN-21031)"
       input_model:
         name: "ModelPayloadUpsertContract"
         module: "omnibase_infra.nodes.node_contract_registry_reducer.models.model_payload_upsert_contract"
