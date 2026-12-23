@@ -62,6 +62,12 @@ if tool == "ssh":
     sys.exit(subprocess.run(["bash", "-c", args[-1]], check=False).returncode)
 if tool == "rsync":
     sys.exit(0)
+if tool == "gh":
+    print(json.dumps([{"runner_groups": [{"name": n, "allows_public_repositories": False} for n in ("omnibase-ci", "omnibase-deploy")]}]))
+    sys.exit(0)
+if tool == "docker" and "config" in args and "-" in args:
+    print(sys.stdin.read())  # OMN-28190: the group lines, rendered
+    sys.exit(0)
 if tool == "docker":
     if state.get("render_error"):
         sys.exit(17)
@@ -118,7 +124,7 @@ else:
 def host(tmp_path: Path) -> tuple[Path, Path, Path]:
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    for name in ("ssh", "rsync", "docker", "sudo", "stat", "uv", "df"):
+    for name in ("ssh", "rsync", "docker", "sudo", "stat", "uv", "df", "gh"):
         tool = bindir / name
         tool.write_text(HOST_TOOL)
         tool.chmod(0o755)

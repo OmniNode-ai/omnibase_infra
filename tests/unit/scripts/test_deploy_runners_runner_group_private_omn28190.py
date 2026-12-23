@@ -16,6 +16,9 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_infra.models.model_deploy_runners_request import (
+    ModelDeployRunnersRequest,
+)
 from omnibase_infra.models.model_runner_group_policy import (
     ModelRunnerGroupPolicy,
 )
@@ -117,9 +120,19 @@ def test_runner_group_private_group_registers(
 
 
 def test_runner_group_private_check_precedes_every_registration() -> None:
-    """Primary token hand-off and the image roll call the node; the other two paths already did."""
+    """The primary modes and the image roll call the check; the other two paths call the node."""
     script = (ROOT / "scripts/deploy-runners.sh").read_text()
-    assert script.count('ensure_runner_tmp_dirs >&2 || err "runner group check') == 2
+    main = script.split("\nmain() {", 1)[1]
+    check = main.index(
+        '|| ensure_runner_tmp_dirs >&2 || err "runner group check',
+        main.index('"${SOFT_DEPLOY}" || "${DRY_RUN}"'),
+    )
+    for mode in ("add_services_deploy ||", "rolling_deploy\n", "deploy_with_retry\n"):
+        assert check < main.index(f"        {mode}"), mode
+    assert (
+        'SECONDARY_HOST=false ensure_runner_tmp_dirs >&2 || err "runner group check'
+        in main
+    )
     for function in ("secondary_deploy", "relabel_roll"):
         body = script.split(f"\n{function}() {{", 1)[1].split("\n}\n", 1)[0]
         assert "    ensure_runner_tmp_dirs\n" in body
@@ -137,3 +150,22 @@ def test_runner_group_private_render_needs_only_the_group_lines(path: Path) -> N
     named = set(re.findall(r"\$\{([A-Z0-9_]+)", document))
     assert named <= {"MQ_RUNNER_GROUP", "GITHUB_ORG_URL"}, named
     assert json.loads(document)["services"]
+
+
+def test_runner_group_private_check_runs_for_a_primary_host_with_no_general_pool() -> (
+    None
+):
+    """The primary host declares expected_count 0; only a secondary preparation needs one."""
+    fields = {
+        "host": "h",
+        "host_dir": "/d",
+        "compose_file": "c",
+        "prefix": "p",
+        "count": 0,
+    }
+    assert (
+        ModelDeployRunnersRequest(**fields, secondary=False, group_check=True).count
+        == 0
+    )
+    with pytest.raises(ValueError, match="count >= 1"):
+        ModelDeployRunnersRequest(**fields, secondary=True)

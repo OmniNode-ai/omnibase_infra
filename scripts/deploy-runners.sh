@@ -718,7 +718,6 @@ REMOTE_STORE_ENV="${fwd}${REMOTE_STORE_ENV}"
 ssh_token_stdin() {
     local token="${1}" script="${2}" prefix="${3:-}"
     if "${DRY_RUN}"; then log "[DRY RUN] ssh ${RUNNER_HOST}: ${script} (registration token on stdin)"; return 0; fi
-    "${SECONDARY_HOST}" || ensure_runner_tmp_dirs >&2 || err "runner group check refused; no runner was registered."
     printf '%s' "${token}" | ssh "${RUNNER_HOST}" "${prefix}${REMOTE_STORE_ENV}${RUNNER_MEM_ENV-}${script}"
 }
 
@@ -2654,6 +2653,9 @@ main() {
         log "=== deploy-runners.sh complete (retire-surplus) ==="
         return 0
     fi
+
+    # OMN-28190: before add, rolling or a full deploy registers a runner; add and rolling refuse a missing token themselves.
+    "${SOFT_DEPLOY}" || "${DRY_RUN}" || { [[ -z "${TOKEN_FILE}${DEPLOY_RUNNER_TOKEN:-}" ]] && { "${ROLLING_DEPLOY}" || [[ -n "${ADD_SERVICES}" ]]; }; } || ensure_runner_tmp_dirs >&2 || err "runner group check refused; no runner was registered."
 
     if "${SOFT_DEPLOY}" && "${ROLLING_DEPLOY}"; then
         err "--soft and --rolling are mutually exclusive: --soft never recreates a container, so it cannot carry a container-env change, which is the only reason to roll."

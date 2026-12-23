@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 """Typed request for runner TMPDIR preparation."""
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ModelDeployRunnersRequest(BaseModel):
@@ -15,7 +15,7 @@ class ModelDeployRunnersRequest(BaseModel):
     host_dir: str
     compose_file: str
     prefix: str
-    count: int = Field(ge=1)
+    count: int = Field(ge=0)
     dry_run: bool = False
     secondary: bool = True
     # OMN-24299: where the fleet declaration and the canonical clones are; both
@@ -33,3 +33,10 @@ class ModelDeployRunnersRequest(BaseModel):
     # repositories, does not exist or cannot be read, before any preparation. org is the fleet's GitHub org.
     group_check: bool = False
     org: str = ""
+
+    @model_validator(mode="after")
+    def _secondary_prepares_at_least_one(self) -> Self:
+        # OMN-28190: the primary host's general pool is retired (count 0) and only asks for the group check.
+        if self.secondary and self.count < 1:
+            raise ValueError("a secondary preparation needs count >= 1")
+        return self
