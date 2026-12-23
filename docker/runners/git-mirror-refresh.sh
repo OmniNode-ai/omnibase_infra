@@ -177,7 +177,9 @@ for repo in "${MIRROR_REPOS[@]}"; do
     if timeout "${FETCH_TIMEOUT_SECONDS}" git -C "${mirror_dir}" fetch --quiet --prune origin '+refs/*:refs/*'; then
         head_sha="$(git -C "${mirror_dir}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
         echo "[git-mirror-refresh] ${repo}: ok head=${head_sha}"
-        maintain_mirror_packs "${mirror_dir}" "${repo}" || rc=1
+        # OMN-28212: each fetched ref is a loose file until packed. A mirror with 10,772 of them on a spinning disk took
+        # 103 s to list its refs, longer than the job-start probe waits, so jobs read it as absent and cloned from GitHub.
+        git -C "${mirror_dir}" pack-refs --all && maintain_mirror_packs "${mirror_dir}" "${repo}" || rc=1
     else
         # A failed refresh is NOT fatal to CI: the runner-side pre-seed is
         # fail-open and a stale mirror still supplies almost every object.

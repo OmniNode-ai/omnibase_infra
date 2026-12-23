@@ -74,6 +74,16 @@ dod_evidence:
         check_value: >-
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/scripts/test_git_mirror_host_repo_list.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn28212-mirror-reaches-runners
+    description: >-
+      The deploy copies the refresh script and its list to the host, every declared refresh unit reads the host's own value, a running runner without the mirror address reads as drift, and a refresh leaves no loose refs. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1, AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_git_mirror_reaches_runners_omn28212.py -q -n 0 --no-cov
+        cwd: .
   - id: dod-omn28212-integration-proof-mirror-run
     description: >-
       On a lab pool host, at the commit under check, the shipped script mirrors the shipped list file and one repository named in the host environment value, from GitHub into a throwaway mirror root, and exits 0 only if every one of them was mirrored. No host install is made.

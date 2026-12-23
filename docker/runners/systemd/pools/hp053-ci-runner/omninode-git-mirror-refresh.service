@@ -15,6 +15,8 @@ User=jonah
 Group=jonah
 Environment=HOME=/home/jonah
 Environment=OMNI_GIT_MIRROR_ROOT=/data/scratch/git-mirror
+# OMN-28212: the host's own OMNI_GIT_MIRROR_EXTRA_REPOS, for a repository this public repository does not name.
+EnvironmentFile=-/etc/default/omninode-git-mirror
 ExecStart=/home/jonah/.omnibase/runners/docker/runners/git-mirror-refresh.sh
 # No SuccessExitStatus: the script exits 1 on a failed fetch, clone or pack step, and the unit must then read failed so a
 # persistently stale mirror is visible. Runners stay fail-open (the pre-seed tolerates a stale mirror); the timer keeps firing.
