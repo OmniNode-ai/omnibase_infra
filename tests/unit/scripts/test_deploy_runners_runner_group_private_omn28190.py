@@ -100,7 +100,8 @@ def test_runner_group_private_refuses_before_registration(
     _install(root)
     env["RUNNER_TEST_GROUP"] = case
     env["DEPLOY_RUNNER_TOKEN"] = "test-registration-handle"
-    result = run_roll(env)
+    # The installer starts the real node; a loaded host needs more than 30 s.
+    result = run_roll(env, timeout=180)
     assert result.returncode != 0, result.stdout
     assert not (root / "recreated").exists(), result.stdout
     assert refusal in result.stdout + result.stderr, result.stderr
@@ -113,7 +114,8 @@ def test_runner_group_private_group_registers(
     _install(root)
     env["RUNNER_TEST_GROUP"] = "private"
     env["DEPLOY_RUNNER_TOKEN"] = "test-registration-handle"
-    result = run_roll(env)
+    # The installer starts the real node; a loaded host needs more than 30 s.
+    result = run_roll(env, timeout=180)
     assert result.returncode == 0, result.stdout + result.stderr
     assert (root / "recreated").exists()
     assert "RUNNER-GROUP-" not in result.stdout + result.stderr

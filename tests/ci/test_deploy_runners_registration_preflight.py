@@ -169,7 +169,9 @@ def boundary(tmp_path: Path) -> tuple[dict[str, str], Path]:
     return env, tmp_path
 
 
-def run_roll(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+def run_roll(
+    env: dict[str, str], *args: str, timeout: int = 30
+) -> subprocess.CompletedProcess[str]:
     sandbox = Path(env["RUNNER_TEST_ROOT"]) / "repo"
     return subprocess.run(
         [
@@ -183,7 +185,7 @@ def run_roll(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str
         env=env,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=timeout,
         check=False,
     )
 
