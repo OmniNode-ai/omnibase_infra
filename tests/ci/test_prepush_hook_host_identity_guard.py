@@ -49,7 +49,12 @@ import pytest
 from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
 )
-from tests.ci._prepush_lab_isolation import gh_offline_env, network_free_lab_env
+from scripts.hooks.prepush_remote_verify import FULL_SUITE_SPLIT_COUNT
+from tests.ci._prepush_lab_isolation import (
+    GH_AUTH_ENV_NAMES,
+    gh_offline_env,
+    network_free_lab_env,
+)
 from tests.ci._prepush_private_table import write_hook_repo
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -566,57 +571,108 @@ def test_guard_allows_a_genuinely_narrow_selection_on_a_local_host(
 # =============================================================================
 
 
-@pytest.mark.unit
-def test_lab_isolation_makes_the_remote_verify_leg_resolve_to_no_evidence(
-    tmp_path: Path,
-) -> None:
-    """OMN-20063: real CI evidence must not let a refusal harness pass."""
-    env = scrub_git_location_env(os.environ)
-    env.update(gh_offline_env())
-    fragment = gh_offline_env()
-    config_dir = Path(fragment["GH_CONFIG_DIR"])
-    assert config_dir.is_dir()
-    assert not list(config_dir.iterdir())
-    assert env["GH_CONFIG_DIR"] == fragment["GH_CONFIG_DIR"]
-    for token in (
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "GH_ENTERPRISE_TOKEN",
-        "GITHUB_ENTERPRISE_TOKEN",
-    ):
-        assert fragment[token] == ""
+# A stand-in for gh that answers with green full-suite evidence whenever a
+# credential is visible to it, and refuses with gh's own exit 4 otherwise. Each
+# call appends its exit code to the witness. No branch opens a connection.
+_STUB_GH = """#!{python}
+import json, os, sys
+from pathlib import Path
 
-    repo = write_hook_repo(tmp_path, REPO_ROOT)
-    head_sha = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=repo,
-        env=scrub_git_location_env(env),
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=True,
-    ).stdout.strip()
+token_names = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+config = os.environ.get("GH_CONFIG_DIR", "")
+authed = any(os.environ.get(n) for n in token_names) or (
+    not config or (Path(config) / "hosts.yml").exists()
+)
+code = 0 if authed else 4
+with open({witness!r}, "a", encoding="utf-8") as handle:
+    handle.write(json.dumps({{"args": sys.argv[1:], "exit": code}}) + "\\n")
+if not authed:
+    sys.exit(code)
+target = " ".join(sys.argv[1:])
+if sys.argv[1:3] == ["repo", "view"]:
+    print(json.dumps({{"nameWithOwner": "example/synthetic"}}))
+elif "/jobs" in target:
+    jobs = [
+        {{"name": f"Tests (Split {{i}}/{split})", "conclusion": "success"}}
+        for i in range(1, {split} + 1)
+    ]
+    print(json.dumps({{"jobs": jobs}}))
+else:
+    run = {{"id": 1, "head_sha": {sha!r}, "status": "completed", "conclusion": "success"}}
+    print(json.dumps({{"workflow_runs": [run]}}))
+"""
+
+
+def _verify_against_stub_gh(tmp_path: Path, *, isolated: bool) -> tuple[int, list[int]]:
+    """Run the remote-verify leg with the stub gh first on PATH.
+
+    The starting env is that of a developer or runner logged in to gh; with
+    ``isolated`` the isolation helper is applied over it. Returns the script's
+    exit code and the exit code of every gh call the stub recorded.
+    """
+    head_sha = "0123456789abcdef0123456789abcdef01234567"
+    stub_bin = tmp_path / "stub-bin"
+    stub_bin.mkdir()
+    witness = tmp_path / "gh-calls"
+    stub = stub_bin / "gh"
+    stub.write_text(
+        _STUB_GH.format(
+            python=sys.executable,
+            witness=str(witness),
+            split=FULL_SUITE_SPLIT_COUNT,
+            sha=head_sha,
+        ),
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+
+    env = scrub_git_location_env(os.environ)
+    env["PATH"] = f"{stub_bin}{os.pathsep}{env['PATH']}"
+    env.pop("GH_CONFIG_DIR", None)
+    for name in GH_AUTH_ENV_NAMES:
+        env[name] = "ambient-credential"
+    if isolated:
+        env.update(gh_offline_env())
+
     result = subprocess.run(
         [
             sys.executable,
-            str(repo / "scripts" / "hooks" / "prepush_remote_verify.py"),
+            str(REPO_ROOT / "scripts" / "hooks" / "prepush_remote_verify.py"),
             "check",
             "--head-sha",
             head_sha,
         ],
-        cwd=repo,
+        cwd=tmp_path,
         env=env,
         capture_output=True,
         text=True,
         timeout=120,
         check=False,
     )
-    output = result.stdout + result.stderr
-    assert result.returncode in (1, 2), (
-        f"expected no evidence, got exit {result.returncode}: {output}"
-    )
-    assert "PASS" not in output
-    assert not list(config_dir.iterdir())
+    calls = witness.read_text(encoding="utf-8").splitlines()
+    return result.returncode, [json.loads(line)["exit"] for line in calls]
+
+
+@pytest.mark.unit
+def test_lab_isolation_makes_the_remote_verify_leg_resolve_to_no_evidence(
+    tmp_path: Path,
+) -> None:
+    """OMN-20063: real CI evidence must not let a refusal harness pass."""
+    returncode, gh_exits = _verify_against_stub_gh(tmp_path, isolated=True)
+    assert returncode == 2, f"expected no evidence, got exit {returncode}"
+    assert gh_exits, "the stub gh was never invoked"
+    assert 0 not in gh_exits, f"gh succeeded under isolation: {gh_exits}"
+
+
+@pytest.mark.unit
+def test_without_the_isolation_the_stub_gh_yields_a_full_suite_pass(
+    tmp_path: Path,
+) -> None:
+    """Control for the isolation test: the same fixture can produce a pass."""
+    returncode, gh_exits = _verify_against_stub_gh(tmp_path, isolated=False)
+    assert returncode == 0, f"expected the stub's evidence, got exit {returncode}"
+    assert gh_exits
+    assert set(gh_exits) == {0}
 
 
 def test_the_heavy_harness_never_dispatches_a_real_lab_run(tmp_path: Path) -> None:
