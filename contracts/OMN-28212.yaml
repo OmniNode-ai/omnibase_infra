@@ -82,5 +82,5 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          onex lab-work run --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane omn28212-mirror-list -- env OMNI_GIT_MIRROR_ROOT=/tmp/omn28212-mirror-proof OMNI_GIT_MIRROR_EXTRA_REPOS=omnibase_spi bash docker/runners/git-mirror-refresh.sh
+          onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane omn28212-mirror-list -- env OMNI_GIT_MIRROR_ROOT=/tmp/omn28212-mirror-proof OMNI_GIT_MIRROR_EXTRA_REPOS=omnibase_spi bash docker/runners/git-mirror-refresh.sh
         cwd: .
