@@ -24,3 +24,11 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/ci/test_runner_lab_kube_label_omn28129.py -q --no-cov -p no:randomly"
         cwd: "."
+  - id: "dod-omn28129-deploy-pool-file-carries-label"
+    description: >-
+      Deploy check. The pool file read from the repository contents API registers lab-kube, and so does the checked-out one. It fails at the merge base, where no pool file carries the label. It reads no runner: the relabel roll has not run. It binds no ticket criterion.
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "bash -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-omnipc2-ci-runner.yml?ref=omn-28129-c12-lab-kube-label\" --jq .content | base64 -d | grep -q \"lab-store,lab-kube,\" && grep -q \"lab-store,lab-kube,\" docker/docker-compose.runners-omnipc2-ci-runner.yml'"
+        cwd: "."
