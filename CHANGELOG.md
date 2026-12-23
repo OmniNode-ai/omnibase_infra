@@ -1,3 +1,38 @@
+## v0.38.110 (2026-12-23)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.110 by the scheduled release train.
+- 26 release-relevant commit(s) merged since v0.38.108.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.108
+- feat: write one INFO line per dispatched command (#6882)
+- fix: the deployment database selection applies to the application database only (#6870)
+- feat: onex skill context_pack dispatches to the deployed lane (#6876)
+- fix: drain a runner before it is stopped, and let the roll wait for the gap between two jobs (#6875)
+- : the slot teardown finds shared servers by the name a slot uses, and a stuck release raises one alarm (#6868)
+- : a member without the lazy-start ingress wires what it owns at boot (#6871)
+- feat: a runner host declares its volumes, and a wrong one is refused (#6869)
+- : the --ephemeral stand-up counts a runner that registered and exited 0 as success (#6864)
+- fix: a token-free runner roll refuses a runner GitHub no longer lists (#6865)
+- : the runner installer removes the signing key from a kept docker/.env (#6853)
+- fix: a deployment names its own application database for the projection identity check (#6858)
+- fix: the attach keeper parses the session_event the gateway sends (#6860)
+- fix: the three killed CI runner pools take their memory from a measured contract default (#6857)
+- : the dev candidate-image preflight parses the routes of every active runtime package (#6855)
+- : vendor the weekly quality view length guard (#6854)
+- : the C28 check reads its lane without docker and the image ships its probe (#6846)
+- : two 7 GiB lab hosts carry small merge-queue runner pools, and the installer takes the group and org URL from its environment when the store is down (#6824)
+- : a deploy lane's verify block can name Kubernetes Services in place of Docker objects (#6852)
+- : the lab proof probe prints each changed node's contract-declared lab_proof_surface, and node_board_probe_effect declares that it runs from the chain canary workflow (#6851)
+- : DRAFT, after the omnibase_core dev tag: the onex.cli.help entry values are references to the help strings (#6843)
+- : an attaching machine names the models it serves and the gateway session event carries them (#6850)
+- : the board probe node's ten consumer-flow timeout literals are contract defaults its handlers read (#6848)
+- : the C15 check passes the canary skill a writable state root and runs it off the event loop (#6845)
+- fix: a discovery skip that leaves an active topic without its consumer fails a strict boot (#6847)
+- : omnipc2-ci-runner binds RUNNER_LAB_HOST_TABLE, and pool_env_prefix exports the store for a compose that names only the reader (#6839)
+- fix: the Sibling Release Compatibility Gate check refuses pull requests whose omnibase-core pin is newer than the dev tag infra locks (#6835)
+
 ## v0.38.108 (2026-12-20)
 
 ### Release
