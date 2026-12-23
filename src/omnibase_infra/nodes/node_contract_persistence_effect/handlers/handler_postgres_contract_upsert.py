@@ -62,6 +62,8 @@ logger = logging.getLogger(__name__)
 
 # SQL statement for contract upsert with ON CONFLICT for idempotency.
 # Uses RETURNING to confirm the operation was executed.
+# A registration makes the row live again, so it clears the deregistered_at that
+# mark_stale or deactivate left on it (OMN-21031).
 SQL_UPSERT_CONTRACT = """
 INSERT INTO contracts (
     contract_id, node_name, version_major, version_minor, version_patch,
@@ -73,6 +75,7 @@ ON CONFLICT (contract_id) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     data_provenance = EXCLUDED.data_provenance,
     last_seen_at = EXCLUDED.last_seen_at,
+    deregistered_at = NULL,
     updated_at = NOW()
 RETURNING contract_id, (xmax = 0) AS was_insert;
 """
