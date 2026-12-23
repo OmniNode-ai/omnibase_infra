@@ -16,100 +16,7 @@ Features:
     - Support for environment/group-based routing
     - Proper producer/consumer lifecycle management
 
-Environment Variables:
-    Configuration can be overridden using environment variables. All variables
-    are optional and fall back to defaults if not set.
-
-    Connection Settings:
-        KAFKA_BOOTSTRAP_SERVERS: Kafka broker addresses (comma-separated)
-            Default: "localhost:19092"
-            Example: "kafka1:9092,kafka2:9092,kafka3:9092"
-
-        KAFKA_ENVIRONMENT: Environment identifier for message routing
-            Default: "local"
-            Example: "dev", "staging", "prod"
-
-    Timeout and Retry Settings:
-        KAFKA_TIMEOUT_SECONDS: Timeout for Kafka operations (integer seconds)
-            Default: 30
-            Range: 1-300
-            Example: "60"
-
-        KAFKA_MAX_RETRY_ATTEMPTS: Maximum publish retry attempts
-            Default: 3
-            Range: 0-10
-            Example: "5"
-
-            NOTE: This is the BUS-LEVEL retry for Kafka connection/publish failures.
-            This is distinct from MESSAGE-LEVEL retry tracked in ModelEventHeaders
-            (retry_count/max_retries), which is for application-level message
-            delivery tracking across services. See "Dual Retry Configuration" below.
-
-        KAFKA_RETRY_BACKOFF_BASE: Base delay for exponential backoff (float seconds)
-            Default: 1.0
-            Range: 0.1-60.0
-            Example: "2.0"
-
-    Circuit Breaker Settings:
-        KAFKA_CIRCUIT_BREAKER_THRESHOLD: Failures before circuit opens
-            Default: 5
-            Range: 1-100
-            Example: "10"
-
-        KAFKA_CIRCUIT_BREAKER_RESET_TIMEOUT: Seconds before circuit resets
-            Default: 30.0
-            Range: 1.0-3600.0
-            Example: "60.0"
-
-    Consumer Settings:
-        KAFKA_CONSUMER_SLEEP_INTERVAL: Sleep between poll iterations (float seconds)
-            Default: 0.1
-            Range: 0.01-10.0
-            Example: "0.2"
-
-        KAFKA_AUTO_OFFSET_RESET: Offset reset policy
-            Default: "latest"
-            Options: "earliest", "latest"
-
-        KAFKA_ENABLE_AUTO_COMMIT: Auto-commit consumer offsets
-            Default: true
-            Options: "true", "1", "yes", "on" (case-insensitive) = True
-                     All other values = False
-            Example: "false"
-
-    Producer Settings:
-        KAFKA_ACKS: Producer acknowledgment policy
-            Default: "all"
-            Options: "all" (all replicas), "1" (leader only), "0" (no ack)
-
-        KAFKA_ENABLE_IDEMPOTENCE: Enable idempotent producer
-            Default: true
-            Options: "true", "1", "yes", "on" (case-insensitive) = True
-                     All other values = False
-            Example: "true"
-
-    Dead Letter Queue Settings:
-        KAFKA_DEAD_LETTER_TOPIC: Topic name for failed messages
-            Default: None (DLQ disabled)
-            Example: "dlq-events"
-
-            When configured, messages that fail processing will be published
-            to this topic with comprehensive failure metadata including:
-            - Original topic and message
-            - Failure reason and timestamp
-            - Correlation ID for tracking
-            - Retry count and error type
-
-    Instance Discriminator (OMN-2251):
-        KAFKA_INSTANCE_ID: Instance discriminator for consumer group IDs
-            Default: None (no discrimination, single-container behavior)
-            Example: "container-1", "pod-abc123"
-
-            When set, appended as '.__i.{instance_id}' to consumer group IDs
-            so each container instance gets its own consumer group and receives
-            all partitions for its subscribed topics. This prevents the Kafka
-            rebalance problem where multiple containers sharing a consumer group
-            ID cause some consumers to get zero partition assignments.
+Environment variable overrides are listed in ``model_kafka_event_bus_config``.
 
 Dual Retry Configuration:
     ONEX uses TWO distinct retry mechanisms that serve different purposes:
@@ -245,6 +152,7 @@ from omnibase_infra.errors import (
     ProjectionNotMaterializedError,
     ProjectionWedgeExhaustedError,
     ProtocolConfigurationError,
+    RuntimeHostError,
 )
 from omnibase_infra.event_bus.concurrent_commit_ledger import ConcurrentCommitLedger
 from omnibase_infra.event_bus.consumer_health_emitter import ConsumerHealthEmitter
@@ -305,6 +213,9 @@ from omnibase_infra.models.event_bus.model_dlq_replay_headers import (
     REPLAY_TARGET_GROUP_HEADER,
     ModelDlqReplayTarget,
     resolve_replay_count,
+)
+from omnibase_infra.models.event_bus.model_in_flight_delivery_count import (
+    ModelInFlightDeliveryCount,
 )
 from omnibase_infra.models.event_bus.model_kafka_ungrouped_reader import (
     UNGROUPED_AUTO_OFFSET_RESET,
@@ -557,6 +468,7 @@ class EventBusKafka(
         # whole purpose is to bound an in-process stall; the crash-loop case is
         # already loud (a restarting pod is visible where a Stable/lag-0 wedge is
         # not), which is why this is the residual accepted rather than closed.
+        self._marked_deliveries: set[ModelInFlightDeliveryCount] = set()
         self._projection_withholds: OrderedDict[
             tuple[str, int, int, str], tuple[int, str]
         ] = OrderedDict()
@@ -1155,6 +1067,10 @@ class EventBusKafka(
             # terminal. Refusing publishes here, as this method used to, sent
             # six delegate-skill terminals to the DLQ on one dev-lane restart.
             self._shutdown = True
+
+        # OMN-19260: a clean stop is not counted, even if it ends in a kill.
+        for delivery in list(self._marked_deliveries):
+            await delivery.restore()
 
         # OMN-21229: pause every subscription, drain what is running, then
         # stop. The consume loops leave on ``_shutdown`` by themselves; only a
@@ -4657,20 +4573,50 @@ class EventBusKafka(
                     )
                     return
 
-                withhold = ModelSerialBatchWithhold(consumer, unfinished)
-                rewound = await self._process_consumed_record(
-                    msg,
-                    topic,
-                    group_id,
-                    correlation_id,
+                delivery = ModelInFlightDeliveryCount(
                     consumer,
-                    on_slow_dispatch=withhold.engage,
+                    str(getattr(msg, "topic", topic)),
+                    *coordinate,
+                    self._marked_deliveries,
                 )
+                await delivery.read(position == 0)
+                if reason := delivery.exhausted(
+                    self._config.consumer_in_flight_delivery_limit
+                ):
+                    if await self._publish_to_dlq(
+                        original_topic=topic,
+                        failed_message=self._kafka_msg_to_model(msg, topic),
+                        error=RuntimeHostError(reason),
+                        correlation_id=correlation_id,
+                        consumer_group=group_id,
+                        failure_class=EnumDlqFailureClass.IN_FLIGHT_DELIVERY_EXHAUSTED,
+                        validation_detail=reason,
+                    ):
+                        await delivery.complete()
+                        continue
+                    await self._rewind_after_unpersisted_dlq(
+                        consumer, msg, topic, group_id, correlation_id, "in_flight"
+                    )
+                    break
+
+                withhold = ModelSerialBatchWithhold(consumer, unfinished)
+                async with delivery:
+                    rewound = await self._process_consumed_record(
+                        msg,
+                        topic,
+                        group_id,
+                        correlation_id,
+                        consumer,
+                        on_slow_dispatch=functools.partial(
+                            delivery.on_slow, withhold, lambda: self._shutdown
+                        ),
+                    )
+                    delivery.advanced = not rewound
                 if withhold.engaged:
                     if not rewound:
                         # Settled: returned, or quarantined with a confirmed
                         # durable copy. Commit it and resume just past it.
-                        await self._commit_completed_serial(consumer, msg)
+                        await delivery.complete()
                         try:
                             consumer.seek(partition, coordinate[1] + 1)
                         except Exception:
@@ -4687,40 +4633,7 @@ class EventBusKafka(
                     # Fetch position moved back; the remainder of this
                     # partition's batch is stale.
                     break
-                await self._commit_completed_serial(consumer, msg)
-
-    async def _commit_completed_serial(
-        self, consumer: AIOKafkaConsumer, msg: object
-    ) -> None:
-        """Commit just past one settled serial record (OMN-21229).
-
-        Called only after the record returned or was quarantined, never for one
-        that raised, was cancelled or asked for a rewind, so the committed
-        offset is never past an unfinished record. A refused commit (a
-        rebalance revoked the partition) is logged and the next settled record
-        commits a higher position; delivery stays at-least-once.
-        """
-        coordinate = _record_coordinate(msg)
-        if coordinate is None:
-            return
-        partition_id, offset = coordinate
-        try:
-            await consumer.commit(
-                {
-                    TopicPartition(str(getattr(msg, "topic", "")), partition_id): offset
-                    + 1
-                }
-            )
-        except Exception:
-            # Any failure to commit is a redelivery at worst, never a lost
-            # record, and the record has already completed: it must not end
-            # the batch or the loop.
-            logger.exception(
-                "serial_commit_refused partition=%s offset=%s -- the record is "
-                "redelivered at worst (OMN-21229)",
-                partition_id,
-                offset,
-            )
+                await delivery.complete()
 
     async def _consume_loop_concurrent(
         self,

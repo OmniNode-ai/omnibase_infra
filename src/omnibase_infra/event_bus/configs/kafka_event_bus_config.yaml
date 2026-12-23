@@ -74,6 +74,8 @@ consumer_sleep_interval: ${KAFKA_CONSUMER_SLEEP_INTERVAL:-0.1}
 consumer_start_concurrency: 32
 # Retry passes for a transiently-failing consumer start before aborting boot.
 consumer_start_max_retries: 3
+# Process deaths under one record before it is dead-lettered (OMN-19260).
+consumer_in_flight_delivery_limit: ${KAFKA_CONSUMER_IN_FLIGHT_DELIVERY_LIMIT:-3}
 # Where to start reading messages when no committed offset exists
 # Options: "earliest" (beginning), "latest" (end of topic)
 auto_offset_reset: "${KAFKA_AUTO_OFFSET_RESET:-latest}"
