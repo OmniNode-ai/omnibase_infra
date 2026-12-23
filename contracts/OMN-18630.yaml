@@ -44,5 +44,5 @@ dod_evidence:
     binds_ac: ["AC3"]
     checks:
       - check_type: "test_passes"
-        check_value: "uv run pytest tests/ci/test_governed_helper_gate.py -q -k 'annotation or inline_comment'"
+        check_value: "uv run pytest tests/ci/test_governed_helper_gate.py -q -k 'does_not_silence or inline_comment'"
         cwd: "${OMNI_HOME}/omnibase_infra"
