@@ -37,6 +37,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: "uv run --frozen pytest tests/ci/test_stability_proof_lane_declaration_omn24191.py -q -p no:cacheprovider"
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24191-ac2-declared-fields-cover-workflows
+    description: "AC2: the golden value carries the fields the deployment overlay declares, so every field any proof workflow requires is in it and only C15 refuses a lane without tenant_id. Fails at the previous revision, where the golden value lacked tenant_id."
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_stability_proof_lane_declaration_omn24191.py -q -p no:cacheprovider -k 'satisfies_exactly_the_proofs or without_tenant_id_is_refused'"
+        cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn24191-ac3-hosted-proxy
     description: "hosted proxy for AC3: the seam and publish-shape tests pass; the scheduled consumer flow run after the variable is set from the declaration is read in the running lab and named in the pull request."
     source: manual
