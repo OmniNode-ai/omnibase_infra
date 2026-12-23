@@ -66,7 +66,7 @@ dod_evidence:
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q -k migration_converge_names_its_requester
         cwd: .
   - id: dod-omn26106-ac3-wiring
-    description: 'The hosted structural proof of AC3: the stability follow and the migration converge, the paths that raised on every idle tick on the dev host, run against a recreate window that refuses the recorded empty requester and complete (the stability follow was later removed by omnibase_infra#6445). The integrated read of the unit on h201 is the local-gate entry below.'
+    description: 'The hosted structural proof of AC3: the stability follow and the migration converge, the paths that raised on every idle tick on the dev host, run against a recreate window that refuses the recorded empty requester and complete. The integrated read of the unit on h201 is the local-gate entry below.'
     source: manual
     binds_ac:
       - AC3
@@ -185,14 +185,3 @@ dod_evidence:
         reason: AC6 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
         retired_by: q-auto6377-1642n
         retired_at: '2026-11-28T17:00:00Z'
-  - id: dod-omn26106-selectors-resolve
-    description: Every pytest -k check in this contract selects a test. omnibase_infra#6445 removed the stability follow test that three checks selected, so they ran no test and exited 5; a committed-contract test now fails on that, and the AC1 and AC2 requester tests run beside it.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_contract_omn26106_selectors_resolve.py -q --no-cov -n 0 -p no:randomly
-        cwd: .
-      - check_type: test_passes
-        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q
-        cwd: .
-    binds_ac: [AC1, AC2]

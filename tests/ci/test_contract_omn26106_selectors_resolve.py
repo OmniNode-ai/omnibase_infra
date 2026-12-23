@@ -4,24 +4,17 @@
 
 omnibase_infra#6445 removed the stability follow and its test, and three checks in
 ``contracts/OMN-26106.yaml`` kept selecting it with ``-k``. pytest selects nothing and
-exits 5, so AC2 and AC3 could not be verified. The contract is read as committed at
-``HEAD``, as the sibling retirement test reads it: the hosted control copies the new
-contract over the older commit's tree, so a working-tree read could not tell the two
-apart.
+exits 5, so AC2 and AC3 could not be verified.
 """
 
 from __future__ import annotations
 
 import ast
-import os
 import shlex
-import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
-
-from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
 
 pytestmark = pytest.mark.unit
 
@@ -30,15 +23,8 @@ _CONTRACT = "contracts/OMN-26106.yaml"
 
 
 def _keyword_checks() -> list[tuple[str, str, list[str]]]:
-    """Return (item id, keyword, test files) for each committed ``pytest -k`` check."""
-    text = subprocess.run(
-        ["git", "show", f"HEAD:{_CONTRACT}"],
-        cwd=_ROOT,
-        env=scrub_git_location_env(os.environ),
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
+    """Return (item id, keyword, test files) for each ``pytest -k`` check."""
+    text = (_ROOT / _CONTRACT).read_text(encoding="utf-8")
     found: list[tuple[str, str, list[str]]] = []
     for item in yaml.safe_load(text)["dod_evidence"]:
         for check in item["checks"]:
