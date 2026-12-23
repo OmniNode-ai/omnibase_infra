@@ -1,0 +1,118 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+"""OMN-28190: no runner registers in a group that is public, missing or unreadable.
+
+The installer and its node run for real; ssh, gh, docker and rsync are recording
+stand-ins, so no runner is registered and no live group is read.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from tests.ci.test_deploy_runners_registration_preflight import (
+    ROOT,
+    boundary,
+    run_roll,
+)
+
+__all__ = ["boundary"]
+
+pytestmark = pytest.mark.unit
+
+_SSH = r"""
+import json, os, sys
+from pathlib import Path
+root = Path(os.environ["RUNNER_TEST_ROOT"])
+command = sys.argv[-1]
+if "--force-recreate" in command:
+    sys.stdin.read()
+    (root / "recreated").write_text(command)
+elif "--format json" in command:
+    sys.stdin.read()
+    print(json.dumps({"services": {"omninode-runner-2": {"environment": {
+        "RUNNER_TOKEN": "preflight", "RUNNER_GROUP": "fake-group"}}}}))
+elif "systemctl show" in command:
+    print(os.environ["RUNNER_TEST_SLICE"])
+elif " config " in command:
+    print("    RUNNER_LABELS: test-label\n    GITHUB_ORG_URL: https://github.com/FakeOrg")
+elif "docker inspect" in command:
+    print("true")
+elif "docker top" in command:
+    print("0")
+elif "status=dead" not in command and "docker ps" in command:
+    print("omninode-runner-2 running")
+"""
+
+_GH = r"""
+import json, os, sys
+if "runner-groups" in sys.argv[-1]:
+    case = os.environ["RUNNER_TEST_GROUP"]
+    if case == "unreadable":
+        sys.exit(1)
+    name = "another-group" if case == "missing" else "fake-group"
+    print(json.dumps([{"runner_groups": [
+        {"name": name, "allows_public_repositories": case == "public"}]}]))
+else:
+    print(json.dumps({"runners": [
+        {"name": "omninode-runner-2", "status": "online", "busy": False}]}))
+"""
+
+
+def _install(root: Path) -> None:
+    programs = {
+        "ssh": _SSH,
+        "gh": _GH,
+        # `uv run --frozen --project <root> python ...` runs this interpreter.
+        "uv": "import os, sys\nos.execv(sys.executable, [sys.executable, *sys.argv[6:]])\n",
+    }
+    for name, body in programs.items():
+        program = root / "bin" / name
+        program.write_text(f"#!{sys.executable}\n" + textwrap.dedent(body).lstrip())
+        program.chmod(0o755)
+    (root / "repo" / "src").symlink_to(ROOT / "src")
+
+
+@pytest.mark.parametrize(
+    ("case", "refusal"),
+    [
+        ("public", "RUNNER-GROUP-PUBLIC"),
+        ("missing", "RUNNER-GROUP-MISSING"),
+        ("unreadable", "RUNNER-GROUP-UNREAD"),
+    ],
+)
+def test_runner_group_private_refuses_before_registration(
+    boundary: tuple[dict[str, str], Path], case: str, refusal: str
+) -> None:
+    env, root = boundary
+    _install(root)
+    env["RUNNER_TEST_GROUP"] = case
+    env["DEPLOY_RUNNER_TOKEN"] = "test-registration-handle"
+    result = run_roll(env)
+    assert result.returncode != 0, result.stdout
+    assert not (root / "recreated").exists(), result.stdout
+    assert refusal in result.stdout + result.stderr, result.stderr
+
+
+def test_runner_group_private_group_registers(
+    boundary: tuple[dict[str, str], Path],
+) -> None:
+    env, root = boundary
+    _install(root)
+    env["RUNNER_TEST_GROUP"] = "private"
+    env["DEPLOY_RUNNER_TOKEN"] = "test-registration-handle"
+    result = run_roll(env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (root / "recreated").exists()
+    assert "RUNNER-GROUP-" not in result.stdout + result.stderr
+
+
+def test_runner_group_private_check_precedes_every_registration() -> None:
+    """Each place that hands a registration token on, and the image roll, asks first."""
+    script = json.dumps((ROOT / "scripts/deploy-runners.sh").read_text())
+    assert script.count("ensure_runner_tmp_dirs group >&2 || err") == 3
