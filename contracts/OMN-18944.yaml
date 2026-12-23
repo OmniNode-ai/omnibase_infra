@@ -11,8 +11,8 @@ requirements:
   - id: req-omn18944-alarm-names-database
     statement: A person reading the alarm knows which database it is about.
     acceptance:
-      - id: N1
-        statement: 'N1: every row that speaks of a backup names the production managed database, in one row line'
+      - id: DoD1
+        statement: 'DoD1: every row that speaks of a backup names the production managed database, in one row line'
 evidence_requirements:
   - kind: tests
     description: The deployed function, driven against recorded run payloads.
@@ -22,11 +22,11 @@ emergency_bypass:
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
-  - id: dod-omn18944-n1-names-database
+  - id: dod-omn18944-dod1-names-database
     description: Every backup row names the production managed database. The strings are absent at the merge base.
     source: manual
     checks:
       - check_type: command
         check_value: uv run pytest tests/scripts/test_postgres_backup_freshness_row_omn18944.py -q -k names_the_production_managed_database
     binds_ac:
-      - N1
+      - DoD1
