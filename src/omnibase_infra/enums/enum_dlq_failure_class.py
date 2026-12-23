@@ -51,6 +51,9 @@ class EnumDlqFailureClass(str, Enum):
         DISPATCH_DEADLINE_EXCEEDED: A subscriber's handler did not return
             within the consumer's per-dispatch deadline, so the record was
             quarantined and the consume loop moved on (OMN-19355).
+        IN_FLIGHT_DELIVERY_EXHAUSTED: The consumer process ended while the
+            record was being dispatched, as many times as the declared limit
+            (OMN-19260).
     """
 
     PUBLISHER_MALFORMED = "publisher_malformed"
@@ -88,6 +91,9 @@ class EnumDlqFailureClass(str, Enum):
     such a dispatch. It is distinct from ``CONSUMER_ERROR`` because nothing
     raised: the handler is still running, abandoned, somewhere in the process.
     """
+
+    IN_FLIGHT_DELIVERY_EXHAUSTED = "in_flight_delivery_exhausted"
+    """The reader's process ended under this record up to the declared limit."""
 
     def __str__(self) -> str:
         """Return the string value for serialization."""
