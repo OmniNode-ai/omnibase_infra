@@ -2,16 +2,9 @@
 # SPDX-License-Identifier: MIT
 """Field-name credential redaction for dead-letter envelopes (OMN-18385).
 
-WHY THIS EXISTS. ``sanitize_error_message`` already scrubs the *error string*
-a dead-letter envelope carries. Nothing scrubbed the envelope's
-``original_message.value`` -- the raw inbound record body, copied verbatim onto
-a durable topic. On ``onex.dlq.omnibase-infra.commands.v1`` (onex-dev,
-partition 0, read 2026-09-14) offsets 137 and 138 were dead-lettered
-``gateway-attach-request`` records whose ``payload.access_token`` sat in
-cleartext, 1318 characters each, two distinct customer bearer tokens. Every
-attach on that cluster had been dead-lettering since 2026-09-11 (OMN-16504),
-so every customer attach in that window put its bearer token on a durable
-topic for the topic's full retention.
+WHY THIS EXISTS. Nothing scrubbed a dead-letter envelope's ``original_message.value``,
+the raw inbound body copied verbatim onto a durable topic: on the dev bus, offsets 137
+and 138 held two customer bearer tokens in ``payload.access_token`` (read 2026-09-14).
 
 Typing the field as ``SecretStr`` (OMN-18385 AC1) closes the model-shaped
 paths by construction. It does NOT close this one: the raw path never
@@ -144,6 +137,16 @@ NON_CREDENTIAL_FIELD_NAMES: Final[frozenset[str]] = frozenset(
         "tokens",
         "tokentype",
         "tokenusage",
+        # OMN-27931: delegation terminal usage counts. Every delegation-completed
+        # and delegation-failed record carried the first three, so each was
+        # dead-lettered as an incomplete body and could never be replayed.
+        "cumulativeinputtokens",
+        "cumulativeoutputtokens",
+        "tokenstocompliance",
+        "tokensin",
+        "tokensout",
+        "inputtokenbudget",
+        "inputtokensmeasured",
         "hastoken",
         "secrets",  # a list of secret NAMES a handler requires, not values
         "requiredsecrets",
