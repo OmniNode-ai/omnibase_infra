@@ -41,6 +41,8 @@
 # with labels self-hosted, omnibase-ci-multiarch, linux, arm64, arch-arm64.
 x-runner-base: &runner-base
   image: omninode-runner:latest
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   restart: unless-stopped
   mem_limit: 3g
   memswap_limit: 3g
@@ -63,6 +65,8 @@ x-runner-base: &runner-base
     RUNNER_TOKEN: ${STUDIO_CI_RUNNER_TOKEN:-}
     RUNNER_GROUP: omnibase-ci
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    # OMN-28212: the host's git mirror, reached through the host gateway alias.
+    OMNI_GIT_MIRROR_HOST: host.docker.internal
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
@@ -77,8 +81,8 @@ services:
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
     volumes:
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - omninode-studio-ci-runner-1-creds:/home/runner/.runner-creds
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - omninode-studio-ci-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omninode-studio-ci-runner-2:
     !!merge <<: *runner-base
     container_name: omninode-studio-ci-runner-2
@@ -88,8 +92,8 @@ services:
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
     volumes:
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - omninode-studio-ci-runner-2-creds:/home/runner/.runner-creds
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - omninode-studio-ci-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omninode-studio-ci-runner-3:
     !!merge <<: *runner-base
     container_name: omninode-studio-ci-runner-3
@@ -99,8 +103,8 @@ services:
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
     volumes:
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - omninode-studio-ci-runner-3-creds:/home/runner/.runner-creds
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - omninode-studio-ci-runner-3-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omninode-studio-ci-runner-4:
     !!merge <<: *runner-base
     container_name: omninode-studio-ci-runner-4
@@ -110,8 +114,8 @@ services:
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
     volumes:
       - ./runners:/opt/onex-runner-hooks:ro
-      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:/home/runner/.onex-disk-admission-pause
-      - omninode-studio-ci-runner-4-creds:/home/runner/.runner-creds
+      - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
+      - omninode-studio-ci-runner-4-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
 volumes:
   omninode-studio-ci-runner-1-creds:
     name: omninode-studio-ci-runner-1-creds

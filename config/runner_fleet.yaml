@@ -115,6 +115,12 @@ burst_count: 0
 hosts:
   - host: omninode-pc.tail75df5e.ts.net
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/omninode-git-mirror-refresh.timer
     runner_name_prefix: omninode-runner
     # OMN-22898: no general runner on this host any more. The row stays because
     # the scalar fields above describe it and the pools below hang from it; the
@@ -147,6 +153,13 @@ hosts:
   # runner under another user and outside this inventory.
   - host: 192.168.86.202
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/host-mirror/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.timer
+      client_host: host.docker.internal
     # OMN-28173 -- the host's volumes and what each may hold. The installer refuses a runner folder on a volume that is not
     # listed, does not name the writer, or is past page_percent. RUNNER_HOST_VOLUMES in the host's settings store (a JSON
     # list of the same shape) replaces this list.
@@ -214,6 +227,12 @@ hosts:
   # this host alone; it is not a production label).
   - host: h051
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-refresh.timer
     # OMN-28173 -- see the row above.
     volumes:
       - {mount: /, kind: rotational, writers: [swap]}
@@ -260,6 +279,12 @@ hosts:
   # with `deploy-runners.sh --host=h053`.
   - host: h053
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.timer
     # OMN-28173 -- see the first row that declares volumes.
     volumes:
       - {mount: /, kind: rotational, writers: [swap]}
@@ -299,12 +324,26 @@ hosts:
   # settings store or, when it cannot be read, from the installer's environment.
   - host: omnidad
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/host-mirror/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.timer
+      client_host: host.docker.internal
     runner_name_prefix: omnidad-ci-mq-runner
     expected_count: 2
     classes: [merge-queue]
     job_dir_host_root: /var/lib/onex/runners/omnidad-ci-mq-runner
   - host: omni-minipc1
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/host-mirror/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.timer
+      client_host: host.docker.internal
     runner_name_prefix: omni-minipc1-ci-mq-runner
     expected_count: 1
     classes: [merge-queue]
@@ -321,6 +360,12 @@ hosts:
   # keep-awake is declared for it.
   - host: stickybeatz-studio.tail75df5e.ts.net
     arch: arm64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/launchd/host-mirror/ai.omninode.git-mirror-daemon.plist
+        - docker/runners/launchd/host-mirror/ai.omninode.git-mirror-refresh.plist
+      client_host: host.docker.internal
     runner_name_prefix: omninode-studio-runner
     expected_count: 1
     classes: [verify]
