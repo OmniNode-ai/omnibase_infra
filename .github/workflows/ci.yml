@@ -6362,6 +6362,7 @@ jobs:
             tests/integration/runtime/test_lane_entry_point_census_omn21923.py \
             tests/integration/handlers/test_handler_qdrant_integration.py \
             tests/integration/event_bus/test_dlq_integration.py \
+            tests/integration/event_bus/test_in_flight_delivery_limit_redpanda_omn19260.py \
             tests/integration/nodes/test_node_reward_binder_effect.py \
             tests/integration/handlers/test_handler_graph_integration.py \
             tests/integration/correlation/test_correlation_propagation_heavy.py \
