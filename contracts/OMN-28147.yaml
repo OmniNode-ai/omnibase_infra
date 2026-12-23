@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: OMN-28147
 title: The one-job release pool is retired from the declared runner inventory
 summary: >-
-  Release jobs take a runner scale set on the lab Kubernetes cluster, so the Docker pool of eight one-job runners is removed: its fleet row, Compose files, slice unit file, memory needs and tests. A declared pool that nothing keeps filled held a host drift item open.
+  Release jobs take a runner scale set on the lab Kubernetes cluster, so the Docker pool of eight one-job runners is removed: its fleet row, Compose files, memory needs and tests. A declared pool that nothing keeps filled held a host drift item open.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
