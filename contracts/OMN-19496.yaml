@@ -23,14 +23,14 @@ requirements:
       - id: "AC1"
         statement: "AC1: The laptop bundle's required env list names no lab or ops secret (deploy agent, GitHub, Linear, Slack, CI, secret-store identity, lab model URL) -- falsifier: uv run pytest tests/unit/docker/catalog -k laptop_required_env fails"
       - id: "AC4"
-        statement: "AC4: The model endpoint is one documented setting in the env template -- falsifier: grep of the env template for the model endpoint setting returns nothing"
+        statement: "AC4: the model endpoint is set in one place, the single `endpoint_url` of the overlay file named by the one env-template key `ONEX_LOCAL_BIFROST_OVERLAY` -- falsifier: `uv run pytest tests/unit/infra/test_catalog_local_profile.py -k 'overlay_template_is_a_typed_lab_overlay or five_passwords_and_the_overlay_path or env_template_names_every_required_var' -q` in omnibase_infra fails"
 evidence_requirements:
   - kind: "tests"
     description: "AC1: laptop required env no lab secret"
     command: "env -u PYTHONPATH uv run pytest tests/unit/docker/catalog/test_laptop_required_env.py::test_laptop_required_env_names_no_lab_or_ops_secret tests/unit/docker/catalog/test_laptop_required_env.py::test_laptop_required_env_check_can_fail tests/unit/docker/catalog/test_laptop_required_env.py::test_laptop_required_env_in_the_render_names_no_lab_or_ops_secret tests/unit/docker/catalog/test_laptop_required_env.py::test_laptop_required_env_render_check_can_fail -q -p no:randomly -o addopts="
   - kind: "tests"
     description: "AC4: model endpoint is one documented env template setting"
-    command: "env -u PYTHONPATH uv run pytest tests/unit/docker/catalog/test_laptop_required_env.py -k model_endpoint_setting -q -p no:randomly -o addopts="
+    command: "env -u PYTHONPATH uv run pytest tests/unit/docker/catalog/test_laptop_required_env.py tests/unit/infra/test_catalog_local_profile.py -k 'model_endpoint_setting or overlay_template_is_a_typed_lab_overlay or five_passwords_and_the_overlay_path or env_template_names_every_required_var' -q -p no:randomly -o addopts="
 emergency_bypass:
   enabled: false
   justification: ""
@@ -50,7 +50,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "command"
-        check_value: "env -u PYTHONPATH uv run pytest tests/unit/docker/catalog/test_laptop_required_env.py -k model_endpoint_setting -q -p no:randomly -o addopts="
+        check_value: "env -u PYTHONPATH uv run pytest tests/unit/docker/catalog/test_laptop_required_env.py tests/unit/infra/test_catalog_local_profile.py -k 'model_endpoint_setting or overlay_template_is_a_typed_lab_overlay or five_passwords_and_the_overlay_path or env_template_names_every_required_var' -q -p no:randomly -o addopts="
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac:
       - "AC4"
