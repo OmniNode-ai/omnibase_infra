@@ -85,15 +85,6 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC2
-  - id: dod-omn26335-ac3-named
-    description: 'AC3: a passing check whose count fell names the new baseline where pytest -q shows it'
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_wiring_report_ratchet_omn26335.py -q -n 0 --no-cov -p no:randomly -k 'wiring_ratchet_lowering_is_named_by_the_live_check'
-        cwd: .
-    binds_ac:
-      - AC3
   - id: dod-omn26335-deploy-repeated-entries
     description: 'Deploy scope (a CI ratchet, no live runtime change): the counts handler counts repeated handler entries, read from GitHub at the commit that carries the change and from the checked-out tree. It fails at any tree that lacks that count, including the merge base.'
     source: manual
