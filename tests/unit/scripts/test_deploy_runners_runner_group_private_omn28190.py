@@ -19,9 +19,6 @@ import pytest
 from omnibase_infra.models.model_deploy_runners_request import (
     ModelDeployRunnersRequest,
 )
-from omnibase_infra.models.model_runner_group_policy import (
-    ModelRunnerGroupPolicy,
-)
 from tests.ci.test_deploy_runners_registration_preflight import (
     ROOT,
     boundary,
@@ -148,6 +145,9 @@ def test_runner_group_private_check_precedes_every_registration() -> None:
 )
 def test_runner_group_private_render_needs_only_the_group_lines(path: Path) -> None:
     """The primary file requires variables no preparation step holds; none may reach the render."""
+    # Imported here so the refusal tests above still run against a tree without this model.
+    from omnibase_infra.models.model_runner_group_policy import ModelRunnerGroupPolicy
+
     document = ModelRunnerGroupPolicy().group_document(path.read_text())
     named = set(re.findall(r"\$\{([A-Z0-9_]+)", document))
     assert named <= {"MQ_RUNNER_GROUP", "GITHUB_ORG_URL"}, named
