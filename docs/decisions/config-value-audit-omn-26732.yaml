@@ -2,7 +2,7 @@
 # Kept as YAML: the kb-doc-gate refuses tracked markdown here. Values are never printed here, only file and line.
 ticket: OMN-26732
 base_sha: 3c029169c3ca67630fb607f910dc180907755704
-scope: non-test files of this repository at base_sha plus the change that refreshed this record. Lines carried from the first record are renumbered; lines added since it were selected by a lexical match per kind (a lexical match, so a row can hold a mention rather than a live read, and a value no pattern matches is not listed). probe holds a digest of each line with a coder slot id or private address, which the test holds to the tree.
+scope: non-test files of this repository at base_sha plus the change that refreshed this record. Lines of the first record are renumbered; every line matching a lexical match for addresses, host names, ports, model ids or hardware facts is listed, and grant and per-environment lines added since the first record are added the same way. A row can hold a mention rather than a live read, and a value no match covers is not listed. probe holds a digest of each line with a coder slot id or private address, which the test holds to the tree.
 homes: [overlay, settings-store, contract-shape]
 rules:
   R_EVIDENCE: {home: contract-shape, reason: "Ticket evidence contracts are frozen records of past checks; the value is data in a record, not a runtime read, and the contract format stays."}
@@ -26,11 +26,11 @@ rules:
   R_LANE_COMPOSE: {home: contract-shape, reason: "A generated service topology for a lane class; its service definitions are the shape, and the values inside it are counted under the other kinds."}
 kinds:
   addresses:
-    count_lines: 116
-    count_files: 67
+    count_lines: 119
+    count_files: 70
     by_home:
-      contract-shape: 34
-      overlay: 82
+      contract-shape: 36
+      overlay: 83
     files:
       - {path: .github/workflows/ci.yml, rule: R_ADDR_OVERLAY, lines: [136, 4195, 5638], probe: ['88afc87089', '88afc87089', 'd57c74ccb8']}
       - {path: .github/workflows/delegation-consumer-kwarg-parity.yml, rule: R_ADDR_OVERLAY, lines: [50], probe: ['88afc87089']}
@@ -99,12 +99,15 @@ kinds:
       - {path: src/omnibase_infra/mixins/mixin_llm_http_transport.py, rule: R_VALIDATOR, lines: [278, 280], probe: ['6b79820764', 'd439a5183d']}
       - {path: src/omnibase_infra/observability/runner_health/collector_network_pool.py, rule: R_VALIDATOR, lines: [20, 93], probe: ['509689c861', 'c3c869d966']}
       - {path: src/omnibase_infra/utils/util_dsn_validation.py, rule: R_VALIDATOR, lines: [486, 505, 507, 509], probe: ['a3c5063b1d', 'e6d1fe9039', '8feb3a67a2', '70ab7da2d0']}
+      - {path: contracts/OMN-22097.yaml, rule: R_EVIDENCE, lines: [52]}
+      - {path: scripts/check_lane_env_drift.py, rule: R_ADDR_OVERLAY, lines: [49]}
+      - {path: src/omnibase_infra/runtime/service_kernel.py, rule: R_SRC_SHAPE, lines: [328]}
   host_names:
-    count_lines: 807
-    count_files: 291
+    count_lines: 1635
+    count_files: 391
     by_home:
-      contract-shape: 426
-      overlay: 381
+      contract-shape: 600
+      overlay: 1035
     files:
       - {path: .github/actions/resolve-lab-lane/resolve_lab_lane.py, rule: R_HOST_OVERLAY, lines: [78]}
       - {path: .github/live-contact-exception/OMN-25796.md, rule: R_HOST_OVERLAY, lines: [1]}
@@ -113,7 +116,7 @@ kinds:
       - {path: .github/workflows/build-and-push-migrate-image.yml, rule: R_HOST_OVERLAY, lines: [129, 130]}
       - {path: .github/workflows/build-and-push-runtime.yml, rule: R_HOST_OVERLAY, lines: [123, 124]}
       - {path: .github/workflows/build-workspace-candidate-runtime.yml, rule: R_HOST_OVERLAY, lines: [416, 417]}
-      - {path: .github/workflows/ci.yml, rule: R_HOST_OVERLAY, lines: [2500, 2501, 2505, 2506, 2507, 2508, 4323], probe: ['fcfc8c0398']}
+      - {path: .github/workflows/ci.yml, rule: R_HOST_OVERLAY, lines: [1563, 2500, 2501, 2505, 2506, 2507, 2508, 4323], probe: ['fcfc8c0398']}
       - {path: .github/workflows/deliver-dev-candidate-to-staging.yml, rule: R_HOST_OVERLAY, lines: [736, 1634]}
       - {path: .github/workflows/dev-lane-liveness.yml, rule: R_HOST_OVERLAY, lines: [137]}
       - {path: .github/workflows/dlq-depth-monitor.yml, rule: R_HOST_OVERLAY, lines: [40]}
@@ -124,16 +127,16 @@ kinds:
       - {path: .github/workflows/runtime-rebuild-trigger-reusable.yml, rule: R_HOST_OVERLAY, lines: [130, 133, 585, 593]}
       - {path: .github/workflows/shellcheck-gate.yml, rule: R_HOST_OVERLAY, lines: [52, 53, 59, 60, 61, 62]}
       - {path: .gitignore, rule: R_HOST_OVERLAY, lines: [203, 280]}
-      - {path: .pre-commit-config.yaml, rule: R_HOST_OVERLAY, lines: [1687]}
+      - {path: .pre-commit-config.yaml, rule: R_HOST_OVERLAY, lines: [991, 1687]}
       - {path: config/c11_envelope_corpus.json, rule: R_HOST_OVERLAY, lines: [3]}
-      - {path: config/deploy_lane_routing.yaml, rule: R_HOST_OVERLAY, lines: [67, 113, 141, 142, 143, 146, 189, 190, 191, 192, 222, 223, 224, 225], probe: ['4e0c5150e8']}
+      - {path: config/deploy_lane_routing.yaml, rule: R_HOST_OVERLAY, lines: [67, 113, 123, 141, 142, 143, 146, 157, 189, 190, 191, 192, 198, 222, 223, 224, 225], probe: ['4e0c5150e8']}
       - {path: config/lab_alarm.json, rule: R_HOST_OVERLAY, lines: [16, 26]}
       - {path: config/machines.yaml, rule: R_HOST_OVERLAY, lines: [8]}
       - {path_sha1: 3dba85c17c05, rule: R_HOST_OVERLAY, lines: [29, 32, 34, 37, 42, 43]}
-      - {path: config/runner_fleet.yaml, rule: R_HOST_OVERLAY, lines: [53, 161, 190]}
+      - {path: config/runner_fleet.yaml, rule: R_HOST_OVERLAY, lines: [9, 36, 53, 56, 64, 116, 140, 146, 156, 161, 166, 167, 177, 181, 185, 190, 193, 194, 197, 208, 210, 212, 215, 221, 227, 229, 239, 243, 246, 249, 259, 260, 261, 266, 267, 281, 284, 286, 376, 379]}
       - {path: config/shared_key_registry.yaml, rule: R_HOST_OVERLAY, lines: [83]}
       - {path: contracts/OMN-17292.yaml, rule: R_EVIDENCE, lines: [30, 50, 109]}
-      - {path: contracts/OMN-17427.yaml, rule: R_EVIDENCE, lines: [358]}
+      - {path: contracts/OMN-17427.yaml, rule: R_EVIDENCE, lines: [13, 358, 1028]}
       - {path: contracts/OMN-18866.yaml, rule: R_EVIDENCE, lines: [40]}
       - {path: contracts/OMN-19339.yaml, rule: R_EVIDENCE, lines: [31]}
       - {path: contracts/OMN-19404.yaml, rule: R_EVIDENCE, lines: [4, 34, 43, 52]}
@@ -154,7 +157,7 @@ kinds:
       - {path: contracts/OMN-22683.yaml, rule: R_EVIDENCE, lines: [10, 17, 20]}
       - {path: contracts/OMN-22863.yaml, rule: R_EVIDENCE, lines: [13]}
       - {path: contracts/OMN-23039.yaml, rule: R_EVIDENCE, lines: [15, 48, 66, 72]}
-      - {path: contracts/OMN-23058.yaml, rule: R_EVIDENCE, lines: [38]}
+      - {path: contracts/OMN-23058.yaml, rule: R_EVIDENCE, lines: [25, 29, 38]}
       - {path: contracts/OMN-23075.yaml, rule: R_EVIDENCE, lines: [26]}
       - {path: contracts/OMN-23106.yaml, rule: R_EVIDENCE, lines: [39, 49]}
       - {path: contracts/OMN-23324.yaml, rule: R_EVIDENCE, lines: [15, 26, 45]}
@@ -175,7 +178,7 @@ kinds:
       - {path: contracts/OMN-24491.yaml, rule: R_EVIDENCE, lines: [25, 65]}
       - {path: contracts/OMN-24524.yaml, rule: R_EVIDENCE, lines: [17, 28, 49, 54]}
       - {path: contracts/OMN-24562.yaml, rule: R_EVIDENCE, lines: [65, 81, 272, 273, 278, 346, 365, 366, 389]}
-      - {path: contracts/OMN-24611.yaml, rule: R_EVIDENCE, lines: [4, 26, 29, 40, 47, 48, 57, 58, 114, 132, 138, 153]}
+      - {path: contracts/OMN-24611.yaml, rule: R_EVIDENCE, lines: [4, 26, 29, 40, 41, 47, 48, 51, 52, 57, 58, 114, 132, 138, 153]}
       - {path: contracts/OMN-24617.yaml, rule: R_EVIDENCE, lines: [3, 20, 62]}
       - {path: contracts/OMN-24674.yaml, rule: R_EVIDENCE, lines: [3]}
       - {path: contracts/OMN-24695.yaml, rule: R_EVIDENCE, lines: [21]}
@@ -185,7 +188,7 @@ kinds:
       - {path: contracts/OMN-25106.yaml, rule: R_EVIDENCE, lines: [3, 5, 42, 54]}
       - {path: contracts/OMN-25110.yaml, rule: R_EVIDENCE, lines: [14]}
       - {path: contracts/OMN-25169.yaml, rule: R_EVIDENCE, lines: [18, 90]}
-      - {path: contracts/OMN-25179.yaml, rule: R_EVIDENCE, lines: [17, 21]}
+      - {path: contracts/OMN-25179.yaml, rule: R_EVIDENCE, lines: [17, 21, 79]}
       - {path: contracts/OMN-25191.yaml, rule: R_EVIDENCE, lines: [5, 18, 57]}
       - {path: contracts/OMN-25194.yaml, rule: R_EVIDENCE, lines: [3]}
       - {path: contracts/OMN-25201.yaml, rule: R_EVIDENCE, lines: [21]}
@@ -198,18 +201,18 @@ kinds:
       - {path: contracts/OMN-25796.yaml, rule: R_EVIDENCE, lines: [3, 17]}
       - {path: contracts/OMN-25912.yaml, rule: R_EVIDENCE, lines: [13, 21, 32, 77, 82, 85, 90, 102, 121, 180]}
       - {path: contracts/OMN-25942.yaml, rule: R_EVIDENCE, lines: [52]}
-      - {path: contracts/OMN-26105.yaml, rule: R_EVIDENCE, lines: [3, 23, 26, 68, 90]}
+      - {path: contracts/OMN-26105.yaml, rule: R_EVIDENCE, lines: [3, 5, 23, 26, 29, 68, 90, 99]}
       - {path: contracts/OMN-26106.yaml, rule: R_EVIDENCE, lines: [32, 34, 36, 68, 77, 82, 85, 94, 99, 120, 128, 155]}
       - {path: contracts/OMN-26117.yaml, rule: R_EVIDENCE, lines: [80]}
       - {path: contracts/OMN-26258.yaml, rule: R_EVIDENCE, lines: [15, 21]}
-      - {path: contracts/OMN-26316.yaml, rule: R_EVIDENCE, lines: [57, 69, 121, 124, 143, 169, 195, 214, 260, 278, 374, 404, 690, 697, 701, 705, 714, 723, 734, 742]}
+      - {path: contracts/OMN-26316.yaml, rule: R_EVIDENCE, lines: [57, 69, 94, 121, 124, 143, 169, 195, 214, 260, 278, 374, 404, 690, 697, 701, 705, 714, 723, 734, 742]}
       - {path: contracts/OMN-26369.yaml, rule: R_EVIDENCE, lines: [14]}
       - {path: contracts/OMN-26379.yaml, rule: R_EVIDENCE, lines: [5, 17, 39, 48, 66, 75]}
       - {path: contracts/OMN-26494.yaml, rule: R_EVIDENCE, lines: [87, 92, 109]}
       - {path: contracts/OMN-26524.yaml, rule: R_EVIDENCE, lines: [69]}
       - {path: contracts/OMN-26709.yaml, rule: R_EVIDENCE, lines: [60, 80, 84, 101, 111], probe: ['8cfbbb654a']}
       - {path: contracts/llm_endpoints.yaml, rule: R_HOST_OVERLAY, lines: [44, 142, 160, 222], probe: ['2004dbca1c']}
-      - {path: contracts/services/runtime_policy.contract.yaml, rule: R_HOST_OVERLAY, lines: [401, 429, 470, 474]}
+      - {path: contracts/services/runtime_policy.contract.yaml, rule: R_HOST_OVERLAY, lines: [375, 401, 429, 470, 474, 491, 549, 560, 667, 691, 732, 743, 881, 892, 903, 1014, 1025, 1036, 1128, 1139, 1150]}
       - {path: deploy/disk-gc/install-disk-gc.sh, rule: R_HOST_OVERLAY, lines: [50]}
       - {path: deploy/disk-gc/install-worktree-prune.sh, rule: R_HOST_OVERLAY, lines: [84, 143, 144, 170, 252]}
       - {path: deploy/disk-gc/keep-list.yaml, rule: R_HOST_OVERLAY, lines: [76]}
@@ -219,15 +222,15 @@ kinds:
       - {path: deploy/disk-gc/onex-worktree-prune.service, rule: R_HOST_OVERLAY, lines: [68, 94]}
       - {path: deploy/disk-gc/onex-worktree-reaper.service, rule: R_HOST_OVERLAY, lines: [47]}
       - {path: deploy/infra-watchdog.service, rule: R_HOST_OVERLAY, lines: [35]}
-      - {path: deploy/lane-census/install-lane-census.sh, rule: R_HOST_OVERLAY, lines: [174]}
+      - {path: deploy/lane-census/install-lane-census.sh, rule: R_HOST_OVERLAY, lines: [14, 174]}
       - {path: deploy/maintenance/omninode-system-slack-report.sh, rule: R_HOST_OVERLAY, lines: [1296, 1327, 1328, 1330]}
-      - {path: deploy/prepush-cloud/bootstrap.sh, rule: R_HOST_OVERLAY, lines: [129, 152]}
+      - {path: deploy/prepush-cloud/bootstrap.sh, rule: R_HOST_OVERLAY, lines: [24, 129, 152]}
       - {path: deploy/prepush-cloud/warm_cache.sh, rule: R_HOST_OVERLAY, lines: [35]}
       - {path: deploy/rung-eval/onex-rung-eval.service, rule: R_HOST_OVERLAY, lines: [58, 68, 70]}
       - {path: deploy/rung-eval/rung-eval.env.example, rule: R_HOST_OVERLAY, lines: [39]}
       - {path: deploy/shadow-review/onex-shadow-review.service, rule: R_HOST_OVERLAY, lines: [65, 67]}
       - {path: deploy/systemd/cpu-boost-off.service, rule: R_HOST_OVERLAY, lines: [4, 9, 16]}
-      - {path: deploy/unit-drift-manifest.yaml, rule: R_HOST_OVERLAY, lines: [158]}
+      - {path: deploy/unit-drift-manifest.yaml, rule: R_HOST_OVERLAY, lines: [9, 14, 23, 30, 36, 42, 48, 54, 60, 66, 73, 78, 83, 90, 97, 104, 109, 114, 119, 124, 129, 135, 140, 145, 150, 155, 158, 160, 167]}
       - {path: docker/catalog/bundles.yaml, rule: R_HOST_OVERLAY, lines: [152, 153, 154, 155]}
       - {path_sha1: 4c14d7e9bc0a, rule: R_HOST_OVERLAY, lines: [35, 39]}
       - {path_sha1: 33382e5622d5, rule: R_HOST_OVERLAY, lines: [67, 68]}
@@ -236,11 +239,11 @@ kinds:
       - {path: docker/docker-compose.dev-tenant-fold.yml, rule: R_HOST_OVERLAY, lines: [156, 189, 190]}
       - {path: docker/docker-compose.runners-omninode-air-runner.yml, rule: R_HOST_OVERLAY, lines: [110]}
       - {path: docker/docker-compose.runners-omninode-mini-runner.yml, rule: R_HOST_OVERLAY, lines: [109]}
-      - {path: docker/docker-compose.runners-omninode-studio-runner.yml, rule: R_HOST_OVERLAY, lines: [33, 36, 37, 128, 138], probe: ['c52e5cb444']}
-      - {path_sha1: 98f3dbd950fc, rule: R_HOST_OVERLAY, lines: [94]}
-      - {path_sha1: ab79890539f8, rule: R_HOST_OVERLAY, lines: [41, 68, 95, 105], probe: ['dc8993318c']}
-      - {path: docker/docker-compose.runners.yml, rule: R_HOST_OVERLAY, lines: [100, 509, 511, 550, 553, 572, 610, 681, 698, 819, 836, 876, 893]}
-      - {path_sha1: 29c36e56f96b, rule: R_HOST_OVERLAY, lines: [246, 529, 566]}
+      - {path: docker/docker-compose.runners-omninode-studio-runner.yml, rule: R_HOST_OVERLAY, lines: [25, 33, 36, 37, 128, 138], probe: ['c52e5cb444']}
+      - {path_sha1: 98f3dbd950fc, rule: R_HOST_OVERLAY, lines: [26, 31, 34, 35, 54, 56, 94, 139, 141, 144, 164, 166, 169, 189, 191, 194, 214, 216, 219, 239, 241, 244, 264, 266, 269, 289, 291, 294, 314, 316, 319, 339, 341, 344, 364, 366, 369, 389, 391, 394, 414, 416, 419, 439, 441, 444, 464, 466, 469, 489, 491, 494, 514, 516, 519, 541, 543, 545, 547, 549, 551, 553, 555, 557, 559, 561, 563, 565, 567, 569, 571], probe: ['6171399457']}
+      - {path_sha1: ab79890539f8, rule: R_HOST_OVERLAY, lines: [14, 41, 59, 60, 61, 68, 73, 89, 91, 95, 105], probe: ['dc8993318c']}
+      - {path: docker/docker-compose.runners.yml, rule: R_HOST_OVERLAY, lines: [12, 100, 249, 251, 509, 511, 550, 553, 572, 610, 681, 698, 819, 836, 876, 893]}
+      - {path_sha1: 29c36e56f96b, rule: R_HOST_OVERLAY, lines: [246, 325, 506, 513, 529, 566, 613, 636, 638, 710, 748, 750, 804, 1262, 1264, 1306]}
       - {path: docker/lane-overlays/local.bifrost.example.yaml, rule: R_HOST_OVERLAY, lines: [20, 26]}
       - {path: docker/migrations/forward/nodes/node_projection_local_alerts/0000_create_local_alerts.sql, rule: R_HOST_OVERLAY, lines: [2]}
       - {path: docker/migrations/forward/nodes/node_projection_local_identity/0000_create_local_identity.sql, rule: R_HOST_OVERLAY, lines: [2]}
@@ -249,8 +252,8 @@ kinds:
       - {path: docker/redpanda/dev-bus-ha/h202.env.example, rule: R_HOST_OVERLAY, lines: [1, 2, 3, 4]}
       - {path: docker/redpanda/dev-bus-ha/hosts.tsv, rule: R_HOST_OVERLAY, lines: [3, 7, 8, 9]}
       - {path: docker/redpanda/dev_broker_upgrade_path.yaml, rule: R_HOST_OVERLAY, lines: [10, 65]}
-      - {path: docs/env-master-template.env, rule: R_HOST_OVERLAY, lines: [187]}
-      - {path: docs/incidents/OMN-21279/dev-broker-crash-cause.json, rule: R_HOST_OVERLAY, lines: [67, 68, 77, 113, 115, 117, 153, 155, 187, 202, 287, 362, 613]}
+      - {path: docs/env-master-template.env, rule: R_HOST_OVERLAY, lines: [33, 187]}
+      - {path: docs/incidents/OMN-21279/dev-broker-crash-cause.json, rule: R_HOST_OVERLAY, lines: [67, 68, 77, 113, 115, 117, 153, 155, 187, 202, 287, 362, 530, 531, 613]}
       - {path: docs/readbacks/OMN-26713_runtime_image_proof.yaml, rule: R_HOST_OVERLAY, lines: [11]}
       - {path: formal/hourly_send/README.txt, rule: R_HOST_OVERLAY, lines: [18, 42]}
       - {path: formal/hourly_send/results/design_review_verdict.txt, rule: R_HOST_OVERLAY, lines: [8]}
@@ -263,18 +266,18 @@ kinds:
       - {path: scripts/ci/lab_pass_receipt.py, rule: R_HOST_OVERLAY, lines: [1515, 1516, 2067, 2075, 2076, 2077]}
       - {path_sha1: 331f67b9ca6d, rule: R_HOST_OVERLAY, lines: [57, 61]}
       - {path: scripts/deploy-agent/deploy/deploy-agent-dev.service, rule: R_HOST_OVERLAY, lines: [219, 223, 246]}
-      - {path: scripts/deploy-agent/deploy/deploy-agent.service.d/override.conf, rule: R_HOST_OVERLAY, lines: [52, 64], probe: ['e474574101']}
+      - {path: scripts/deploy-agent/deploy/deploy-agent.service.d/override.conf, rule: R_HOST_OVERLAY, lines: [5, 25, 33, 52, 64], probe: ['e474574101']}
       - {path: scripts/deploy-agent/deploy/launchd/deploy-agent-instance.plist.template, rule: R_HOST_OVERLAY, lines: [50]}
       - {path: scripts/deploy-agent/deploy_agent/unit_drift.py, rule: R_HOST_OVERLAY, lines: [109]}
       - {path: scripts/deploy-agent/pyproject.toml, rule: R_HOST_OVERLAY, lines: [12]}
-      - {path: scripts/deploy-build-loop-trigger.sh, rule: R_HOST_OVERLAY, lines: [9, 52, 62, 63, 64, 65]}
+      - {path: scripts/deploy-build-loop-trigger.sh, rule: R_HOST_OVERLAY, lines: [9, 10, 27, 52, 62, 63, 64, 65]}
       - {path: scripts/disk-gc.sh, rule: R_HOST_OVERLAY, lines: [36, 44]}
       - {path: scripts/disk-watermark-check.sh, rule: R_HOST_OVERLAY, lines: [81, 92]}
       - {path: scripts/disk_gc_plan.py, rule: R_HOST_OVERLAY, lines: [449]}
       - {path: scripts/docker-volume-gc.sh, rule: R_HOST_OVERLAY, lines: [20]}
       - {path: scripts/git-maintenance.sh, rule: R_HOST_OVERLAY, lines: [34, 102, 132]}
-      - {path: scripts/hooks/prepush_dispatch.sh, rule: R_HOST_OVERLAY, lines: [134, 143, 230, 235, 568, 620, 621, 690, 1061, 1062, 1103, 1105, 1121, 1123, 1152, 1419, 1453, 1726, 1736, 1739, 1740, 1744, 1811]}
-      - {path: scripts/hooks/prepush_smart_tests.sh, rule: R_HOST_OVERLAY, lines: [418, 484, 674, 680, 1503]}
+      - {path: scripts/hooks/prepush_dispatch.sh, rule: R_HOST_OVERLAY, lines: [134, 143, 211, 229, 230, 235, 523, 524, 568, 620, 621, 690, 1061, 1062, 1103, 1105, 1121, 1123, 1152, 1418, 1419, 1445, 1453, 1553, 1726, 1736, 1739, 1740, 1744, 1811, 1831, 1874, 1887, 1958]}
+      - {path: scripts/hooks/prepush_smart_tests.sh, rule: R_HOST_OVERLAY, lines: [418, 484, 485, 674, 680, 1503]}
       - {path: scripts/hooks/pytest_full_suite_host_guard.py, rule: R_HOST_OVERLAY, lines: [53]}
       - {path: scripts/infra-watchdog.sh, rule: R_HOST_OVERLAY, lines: [11, 19]}
       - {path: scripts/lab_alarm.py, rule: R_HOST_OVERLAY, lines: [157, 2403, 2481]}
@@ -282,12 +285,12 @@ kinds:
       - {path: scripts/launchd/com.omninode.lab-alarm.plist.template, rule: R_HOST_OVERLAY, lines: [48]}
       - {path: scripts/launchd/com.omninode.worktree-prune.plist.template, rule: R_HOST_OVERLAY, lines: [49]}
       - {path: scripts/onex, rule: R_HOST_OVERLAY, lines: [22]}
-      - {path: scripts/onex-build-loop-trigger.sh, rule: R_HOST_OVERLAY, lines: [10]}
+      - {path: scripts/onex-build-loop-trigger.sh, rule: R_HOST_OVERLAY, lines: [10, 14]}
       - {path: scripts/provision-infisical.py, rule: R_HOST_OVERLAY, lines: [446, 447]}
       - {path: scripts/push_lanes/queue-runner.py, rule: R_HOST_OVERLAY, lines: [31]}
       - {path: scripts/reconcile-workspace-venvs.sh, rule: R_HOST_OVERLAY, lines: [876, 878, 1024]}
       - {path: scripts/runner-disk-admission-restore.sh, rule: R_HOST_OVERLAY, lines: [57, 64, 65]}
-      - {path: scripts/runtime_build/deploy_source_ref.py, rule: R_HOST_OVERLAY, lines: [490]}
+      - {path: scripts/runtime_build/deploy_source_ref.py, rule: R_HOST_OVERLAY, lines: [196, 490]}
       - {path: scripts/runtime_build/prepr_pool_prove.sh, rule: R_HOST_OVERLAY, lines: [36]}
       - {path: scripts/runtime_build/prepr_teardown_slot.py, rule: R_HOST_OVERLAY, lines: [1156]}
       - {path: scripts/runtime_build/refresh_dev_lane.sh, rule: R_HOST_OVERLAY, lines: [306]}
@@ -333,18 +336,69 @@ kinds:
       - {path: src/omnibase_infra/validation/validation_exemptions.yaml, rule: R_SRC_SHAPE, lines: [2542, 2548, 3331, 3337], probe: ['2db69182a0', 'f6a3263c99']}
       - {path: src/omnibase_infra/validation/validator_registration_security.py, rule: R_SRC_SHAPE, lines: [393]}
       - {path: .github/live-contact-exception/OMN-24239.md, rule: R_HOST_OVERLAY, lines: [1]}
+      - {path: .github/live-contact-exception/OMN-24480.md, rule: R_HOST_OVERLAY, lines: [1]}
+      - {path: .github/live-contact-exception/OMN-25506.md, rule: R_HOST_OVERLAY, lines: [1]}
+      - {path: .github/live-contact-exception/OMN-26227.md, rule: R_HOST_OVERLAY, lines: [1]}
+      - {path: .github/workflows/sibling-lock-refresh.yml, rule: R_HOST_OVERLAY, lines: [86]}
       - {path: config/dev_member_hosts.yaml, rule: R_HOST_OVERLAY, lines: [7, 28, 31, 38, 43, 50, 59, 73, 76, 79, 86, 89]}
+      - {path: config/hardcoded_model_config_baseline.yaml, rule: R_HOST_OVERLAY, lines: [578, 581, 584, 587, 590, 6242, 6245, 6248, 6251]}
+      - {path: config/lab_probe_windows.yaml, rule: R_HOST_OVERLAY, lines: [33]}
+      - {path: config/service_memory_needs.yaml, rule: R_HOST_OVERLAY, lines: [25]}
+      - {path: config/skip_count_baseline.yaml, rule: R_HOST_OVERLAY, lines: [98, 100, 148]}
+      - {path: contracts/OMN-10345.yaml, rule: R_EVIDENCE, lines: [37]}
+      - {path: contracts/OMN-12503.yaml, rule: R_EVIDENCE, lines: [21, 47]}
+      - {path: contracts/OMN-12513.yaml, rule: R_EVIDENCE, lines: [21, 47]}
       - {path: contracts/OMN-16553.yaml, rule: R_EVIDENCE, lines: [40]}
+      - {path: contracts/OMN-17232.yaml, rule: R_EVIDENCE, lines: [18, 38, 41, 49, 73]}
       - {path: contracts/OMN-19181.yaml, rule: R_EVIDENCE, lines: [49]}
       - {path: contracts/OMN-19311.yaml, rule: R_EVIDENCE, lines: [70]}
-      - {path: contracts/OMN-19998.yaml, rule: R_EVIDENCE, lines: [135, 149, 1692, 1719, 2213]}
+      - {path: contracts/OMN-19998.yaml, rule: R_EVIDENCE, lines: [95, 135, 149, 212, 577, 604, 830, 1011, 1020, 1692, 1719, 2213]}
+      - {path: contracts/OMN-20113.yaml, rule: R_EVIDENCE, lines: [5, 42]}
       - {path: contracts/OMN-20266.yaml, rule: R_EVIDENCE, lines: [26]}
       - {path: contracts/OMN-20471.yaml, rule: R_EVIDENCE, lines: [36]}
       - {path: contracts/OMN-21090.yaml, rule: R_EVIDENCE, lines: [152]}
+      - {path: contracts/OMN-21401.yaml, rule: R_EVIDENCE, lines: [3, 4, 10, 13, 15, 18, 20, 23, 26, 27, 34, 38, 44, 54, 58, 64]}
+      - {path: contracts/OMN-21700.yaml, rule: R_EVIDENCE, lines: [49]}
+      - {path: contracts/OMN-21733.yaml, rule: R_EVIDENCE, lines: [4, 16, 33]}
+      - {path: contracts/OMN-21802.yaml, rule: R_EVIDENCE, lines: [58]}
+      - {path: contracts/OMN-21864.yaml, rule: R_EVIDENCE, lines: [4]}
+      - {path: contracts/OMN-22111.yaml, rule: R_EVIDENCE, lines: [3, 5, 11, 14, 16, 24, 32, 37, 40, 48]}
+      - {path: contracts/OMN-22119.yaml, rule: R_EVIDENCE, lines: [14]}
+      - {path: contracts/OMN-22123.yaml, rule: R_EVIDENCE, lines: [3, 5, 11, 14, 16, 23, 26, 28, 30, 32, 34, 53, 69, 85, 93, 102]}
+      - {path: contracts/OMN-22376.yaml, rule: R_EVIDENCE, lines: [14]}
+      - {path: contracts/OMN-22535.yaml, rule: R_EVIDENCE, lines: [13, 16]}
+      - {path: contracts/OMN-22858.yaml, rule: R_EVIDENCE, lines: [3, 4, 17, 20, 35, 51]}
+      - {path: contracts/OMN-22899.yaml, rule: R_EVIDENCE, lines: [18, 26, 33]}
+      - {path: contracts/OMN-23003.yaml, rule: R_EVIDENCE, lines: [18, 26, 33]}
+      - {path: contracts/OMN-23156.yaml, rule: R_EVIDENCE, lines: [3, 5, 11, 25, 33]}
+      - {path: contracts/OMN-23387.yaml, rule: R_EVIDENCE, lines: [3, 5, 27, 35, 43]}
+      - {path: contracts/OMN-23518.yaml, rule: R_EVIDENCE, lines: [17, 58]}
+      - {path: contracts/OMN-23562.yaml, rule: R_EVIDENCE, lines: [13]}
       - {path: contracts/OMN-23613.yaml, rule: R_EVIDENCE, lines: [48]}
+      - {path: contracts/OMN-24139.yaml, rule: R_EVIDENCE, lines: [42]}
+      - {path: contracts/OMN-24202.yaml, rule: R_EVIDENCE, lines: [17]}
       - {path: contracts/OMN-24239.yaml, rule: R_EVIDENCE, lines: [126, 142, 153, 164, 180, 202, 218]}
+      - {path: contracts/OMN-24280.yaml, rule: R_EVIDENCE, lines: [31]}
+      - {path: contracts/OMN-24290.yaml, rule: R_EVIDENCE, lines: [17, 40]}
+      - {path: contracts/OMN-24308.yaml, rule: R_EVIDENCE, lines: [4, 17, 52, 64]}
+      - {path: contracts/OMN-24480.yaml, rule: R_EVIDENCE, lines: [38]}
+      - {path: contracts/OMN-24508.yaml, rule: R_EVIDENCE, lines: [22, 62]}
+      - {path: contracts/OMN-24509.yaml, rule: R_EVIDENCE, lines: [16, 19, 22, 62]}
+      - {path: contracts/OMN-24551.yaml, rule: R_EVIDENCE, lines: [25, 74]}
+      - {path: contracts/OMN-24568.yaml, rule: R_EVIDENCE, lines: [36, 47, 67]}
+      - {path: contracts/OMN-24714.yaml, rule: R_EVIDENCE, lines: [3]}
       - {path: contracts/OMN-24874.yaml, rule: R_EVIDENCE, lines: [3, 5, 27, 30]}
       - {path: contracts/OMN-25640.yaml, rule: R_EVIDENCE, lines: [5, 11, 14, 35, 45]}
+      - {path: contracts/OMN-25674.yaml, rule: R_EVIDENCE, lines: [17, 21, 24, 94]}
+      - {path: contracts/OMN-26085.yaml, rule: R_EVIDENCE, lines: [20, 54]}
+      - {path: contracts/OMN-26093.yaml, rule: R_EVIDENCE, lines: [3, 5, 15, 38, 43, 46, 51, 59, 62, 67]}
+      - {path: contracts/OMN-26098.yaml, rule: R_EVIDENCE, lines: [3, 5, 23, 26, 29, 52, 92, 97, 100, 103]}
+      - {path: contracts/OMN-26102.yaml, rule: R_EVIDENCE, lines: [19, 57, 66, 73]}
+      - {path: contracts/OMN-26113.yaml, rule: R_EVIDENCE, lines: [4, 13, 41, 44]}
+      - {path: contracts/OMN-26302.yaml, rule: R_EVIDENCE, lines: [5]}
+      - {path: contracts/OMN-26320.yaml, rule: R_EVIDENCE, lines: [38]}
+      - {path: contracts/OMN-26326.yaml, rule: R_EVIDENCE, lines: [14, 33]}
+      - {path: contracts/OMN-26463.yaml, rule: R_EVIDENCE, lines: [3]}
       - {path: contracts/OMN-26471.yaml, rule: R_EVIDENCE, lines: [133, 141, 149, 157, 165]}
       - {path: contracts/OMN-26609.yaml, rule: R_EVIDENCE, lines: [15]}
       - {path: contracts/OMN-26677.yaml, rule: R_EVIDENCE, lines: [51]}
@@ -366,381 +420,430 @@ kinds:
       - {path: contracts/OMN-27731.yaml, rule: R_EVIDENCE, lines: [6, 15]}
       - {path: contracts/OMN-27830.yaml, rule: R_EVIDENCE, lines: [3, 4, 10, 13, 15, 27, 35]}
       - {path: contracts/OMN-27865.yaml, rule: R_EVIDENCE, lines: [4]}
+      - {path: contracts/artifacts/OMN-21700/validation-executor-runtime.json, rule: R_HOST_OVERLAY, lines: [3]}
       - {path: deploy/c11-negative-paths/onex-c11-negative-paths.service, rule: R_HOST_OVERLAY, lines: [31, 40, 41]}
       - {path: deploy/c12-provider-catalogue/onex-c12-provider-catalogue.service, rule: R_HOST_OVERLAY, lines: [31, 40, 41]}
       - {path: deploy/c16-receipt-identity/onex-c16-receipt-identity.service, rule: R_HOST_OVERLAY, lines: [32, 41, 42]}
       - {path: deploy/c28-consumer-flow/onex-c28-consumer-flow.service, rule: R_HOST_OVERLAY, lines: [35, 44, 45]}
+      - {path: deploy/lab/developer-principal-bindings.yaml, rule: R_HOST_OVERLAY, lines: [58]}
+      - {path: deploy/lab/developer-principal-grants.yaml, rule: R_HOST_OVERLAY, lines: [53]}
+      - {path: deploy/lab/h105-scm-pr-create-bindings.yaml, rule: R_HOST_OVERLAY, lines: [5]}
       - {path: deploy/retired-host-units.yaml, rule: R_HOST_OVERLAY, lines: [9, 13]}
+      - {path: docker/Dockerfile.gate-runner, rule: R_HOST_OVERLAY, lines: [97]}
+      - {path_sha1: f515dd9cf1d5, rule: R_HOST_OVERLAY, lines: [11, 262]}
       - {path: docker/docker-compose.dev-delegation-member.yml, rule: R_HOST_OVERLAY, lines: [1, 4, 10, 28, 44, 51]}
       - {path: docker/docker-compose.dev-member.yml, rule: R_HOST_OVERLAY, lines: [53]}
       - {path: docker/docker-compose.dev-projection-member.yml, rule: R_HOST_OVERLAY, lines: [1, 22, 34, 36]}
+      - {path: docker/docker-compose.dns-cache.yml, rule: R_HOST_OVERLAY, lines: [37], probe: ['36a6ec4330']}
+      - {path: docker/docker-compose.dogfood.yml, rule: R_HOST_OVERLAY, lines: [90, 478, 507, 534, 563]}
+      - {path: docker/docker-compose.gate-runner.yml, rule: R_HOST_OVERLAY, lines: [21]}
+      - {path_sha1: 05d3a62ed557, rule: R_HOST_OVERLAY, lines: [176, 543, 572, 599, 636]}
+      - {path: docker/docker-compose.prod.yml, rule: R_HOST_OVERLAY, lines: [155, 157, 175, 194, 196, 213, 242, 244, 259]}
+      - {path: docker/docker-compose.pypi-cache.yml, rule: R_HOST_OVERLAY, lines: [22]}
       - {path: docker/docker-compose.runners-ephemeral-proof.yml, rule: R_HOST_OVERLAY, lines: [8]}
-      - {path: docker/docker-compose.runners-h202-ci-mq-runner.yml, rule: R_HOST_OVERLAY, lines: [4, 6, 8, 9, 10, 17, 102, 134]}
-      - {path: docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml, rule: R_HOST_OVERLAY, lines: [4, 23, 65, 79, 97]}
-      - {path: docker/docker-compose.runners-hp051-omnibase-ci-runner.yml, rule: R_HOST_OVERLAY, lines: [109, 110]}
-      - {path: docker/docker-compose.runners-hp053-ci-runner.yml, rule: R_HOST_OVERLAY, lines: [74, 158]}
+      - {path: docker/docker-compose.runners-h202-ci-mq-runner.yml, rule: R_HOST_OVERLAY, lines: [4, 6, 8, 9, 10, 17, 18, 33, 102, 134, 147, 149, 152, 172, 173, 175, 178, 198, 199, 201, 204, 224, 225, 227, 230, 250, 252, 253, 254, 255, 256, 257, 258, 259]}
+      - {path: docker/docker-compose.runners-hp051-ci-mq-runner.yml, rule: R_HOST_OVERLAY, lines: [4, 17, 19, 35, 119, 129, 159]}
+      - {path: docker/docker-compose.runners-hp051-ci-runner.yml, rule: R_HOST_OVERLAY, lines: [4, 18, 20, 29, 35, 36, 38, 41, 106, 140]}
+      - {path: docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml, rule: R_HOST_OVERLAY, lines: [4, 17, 23, 65, 79, 97, 118, 119, 120, 121, 122, 123, 124]}
+      - {path: docker/docker-compose.runners-hp051-omnibase-ci-runner.yml, rule: R_HOST_OVERLAY, lines: [4, 11, 29, 30, 37, 38, 39, 93, 109, 110, 136, 165, 166, 167, 168, 169, 170, 171, 172, 173, 191, 192, 193, 194, 195, 196, 197, 198, 199, 217, 218, 219, 220, 221, 222, 223, 224, 225, 243, 244, 245, 246, 247, 248, 249, 250, 251, 269, 270, 271, 272, 273, 274, 275, 276, 277, 295, 296, 297, 298, 299, 300, 301, 302, 303, 321, 322, 323, 324, 325, 326, 327, 328, 329, 347, 348, 349, 350, 351, 352, 353, 354, 355, 373, 374, 375, 376, 377, 378, 379, 380, 381, 399, 400, 401, 402, 403, 404, 405, 406, 407, 425, 426, 427, 428, 429, 430, 431, 432, 433, 451, 452, 453, 454, 455, 456, 457, 458, 459, 477, 478, 479, 480, 481, 482, 483, 484, 485, 503, 504, 505, 506, 507, 508, 509, 510, 511, 529, 530, 531, 532, 533, 534, 535, 536, 537, 555, 556, 557, 558, 559, 560, 561, 562, 563]}
+      - {path: docker/docker-compose.runners-hp053-ci-mq-runner.yml, rule: R_HOST_OVERLAY, lines: [4, 29, 99, 126]}
+      - {path: docker/docker-compose.runners-hp053-ci-runner.yml, rule: R_HOST_OVERLAY, lines: [4, 7, 8, 11, 16, 27, 43, 63, 64, 66, 74, 75, 134, 141, 158, 189, 219, 220, 221, 222, 223, 224, 225, 226, 227, 246, 247, 248, 249, 250, 251, 252, 253, 254, 273, 274, 275, 276, 277, 278, 279, 280, 281, 300, 301, 302, 303, 304, 305, 306, 307, 308, 327, 328, 329, 330, 331, 332, 333, 334, 335, 354, 355, 356, 357, 358, 359, 360, 361, 362, 381, 382, 383, 384, 385, 386, 387, 388, 389, 408, 409, 410, 411, 412, 413, 414, 415, 416, 435, 436, 437, 438, 439, 440, 441, 442, 443, 462, 463, 464, 465, 466, 467, 468, 469, 470, 489, 490, 491, 492, 493, 494, 495, 496, 497, 516, 517, 518, 519, 520, 521, 522, 523, 524]}
       - {path: docker/docker-compose.runners-omni-minipc1-ci-mq-runner.yml, rule: R_HOST_OVERLAY, lines: [10, 15, 25, 39]}
       - {path: docker/docker-compose.runners-omnidad-ci-mq-runner.yml, rule: R_HOST_OVERLAY, lines: [10, 15, 25, 39]}
+      - {path_sha1: 043a2bec889c, rule: R_HOST_OVERLAY, lines: [16, 17, 18, 24, 26, 28, 37, 50, 63, 64], probe: ['a11b382c65']}
+      - {path_sha1: 3a0244274ec8, rule: R_HOST_OVERLAY, lines: [133, 134, 156, 164, 165, 182, 188]}
+      - {path: docker/gateway/beta-gateway-canary.yaml, rule: R_HOST_OVERLAY, lines: [178, 181, 182, 187, 201]}
+      - {path: docker/migrations/forward/nodes/node_projection_lab_container_memory/0000_create_lab_container_memory_window.sql, rule: R_HOST_OVERLAY, lines: [40]}
       - {path: docker/runners/entrypoint.sh, rule: R_HOST_OVERLAY, lines: [98]}
-      - {path: docker/runners/systemd/pools/hp051-ci-runner/omnirunners.slice, rule: R_HOST_OVERLAY, lines: [1]}
-      - {path: docker/runners/systemd/pools/hp051-omnibase-ci-runner/omnirunners.slice, rule: R_HOST_OVERLAY, lines: [12]}
-      - {path: docker/runners/systemd/pools/hp053-ci-runner/omnirunners.slice, rule: R_HOST_OVERLAY, lines: [10]}
+      - {path: docker/runners/healthcheck.sh, rule: R_HOST_OVERLAY, lines: [313]}
+      - {path: docker/runners/runner-job-started.sh, rule: R_HOST_OVERLAY, lines: [395, 1170]}
+      - {path: docker/runners/runner-monitor.sh, rule: R_HOST_OVERLAY, lines: [245, 956, 968, 969]}
+      - {path: docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-daemon.service, rule: R_HOST_OVERLAY, lines: [1, 11]}
+      - {path: docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-refresh.service, rule: R_HOST_OVERLAY, lines: [1, 6]}
+      - {path: docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-refresh.timer, rule: R_HOST_OVERLAY, lines: [1, 3]}
+      - {path: docker/runners/systemd/pools/hp051-ci-runner/omnirunners.slice, rule: R_HOST_OVERLAY, lines: [1, 6]}
+      - {path: docker/runners/systemd/pools/hp051-omnibase-ci-runner/omnirunners.slice, rule: R_HOST_OVERLAY, lines: [1, 12, 17]}
+      - {path: docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-daemon.service, rule: R_HOST_OVERLAY, lines: [1, 11]}
+      - {path: docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.service, rule: R_HOST_OVERLAY, lines: [1, 6]}
+      - {path: docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.timer, rule: R_HOST_OVERLAY, lines: [1, 3]}
+      - {path: docker/runners/systemd/pools/hp053-ci-runner/omnirunners.slice, rule: R_HOST_OVERLAY, lines: [2, 10]}
       - {path: docker/runners/systemd/pools/hp053-omnibase-ci-runner/omnirunners.slice, rule: R_HOST_OVERLAY, lines: [2, 10]}
+      - {path_sha1: 9d4a66fd43b1, rule: R_HOST_OVERLAY, lines: [1, 7, 43], probe: ['8c30b3fcb1']}
       - {path: docs/readbacks/OMN-21090_ac9_compaction_active_work.yaml, rule: R_HOST_OVERLAY, lines: [14, 21]}
+      - {path: docs/readbacks/OMN-26359_measured_boot.yaml, rule: R_HOST_OVERLAY, lines: [10]}
       - {path: docs/readbacks/OMN-26718_ac3_lab_proof.yaml, rule: R_HOST_OVERLAY, lines: [11]}
+      - {path: formal/compaction_replay_run/results/design_review_verdict.txt, rule: R_HOST_OVERLAY, lines: [13]}
+      - {path: formal/fallback_store_once/results/design_review_verdict.txt, rule: R_HOST_OVERLAY, lines: [11, 50]}
+      - {path: formal/finding_publication/results/design_review_verdict.txt, rule: R_HOST_OVERLAY, lines: [11, 66]}
+      - {path: formal/host_bringup/results/design_review_verdict.txt, rule: R_HOST_OVERLAY, lines: [9]}
+      - {path: formal/mirror_conditional_upload/results/design_review_verdict.txt, rule: R_HOST_OVERLAY, lines: [11, 54]}
+      - {path: formal/runtime_start_first/results/design_review_verdict.txt, rule: R_HOST_OVERLAY, lines: [15]}
+      - {path: formal/transcript_ingest_reducer/results/design_review_verdict.txt, rule: R_HOST_OVERLAY, lines: [13, 16, 93]}
+      - {path: scripts/ci/check_lab_probe_windows.py, rule: R_HOST_OVERLAY, lines: [114, 117]}
+      - {path: scripts/ci/check_lockfile_registry_allowlist.py, rule: R_HOST_OVERLAY, lines: [13]}
+      - {path: scripts/ci/check_runner_host_artifact_freshness.py, rule: R_HOST_OVERLAY, lines: [8]}
+      - {path: scripts/ci/runner_fleet_canary.sh, rule: R_HOST_OVERLAY, lines: [116]}
       - {path: scripts/ci/runner_image_identity.py, rule: R_HOST_OVERLAY, lines: [40]}
+      - {path: scripts/deploy-agent/deploy_agent/executor.py, rule: R_HOST_OVERLAY, lines: [2670, 5022]}
       - {path: scripts/deploy-gateway.sh, rule: R_HOST_OVERLAY, lines: [803]}
+      - {path: scripts/deploy-runners.sh, rule: R_HOST_OVERLAY, lines: [2148]}
+      - {path: scripts/lab_principal_issuer.py, rule: R_HOST_OVERLAY, lines: [294]}
+      - {path: scripts/push_lanes/queue-contract-validator.py, rule: R_HOST_OVERLAY, lines: [52]}
+      - {path: src/omnibase_infra/cli/prod_dispatch_locality_guard.py, rule: R_SRC_SHAPE, lines: [60, 72]}
       - {path: src/omnibase_infra/handlers/delegate_plain_failure.py, rule: R_SRC_SHAPE, lines: [164]}
+      - {path: src/omnibase_infra/handlers/handler_deploy_runners.py, rule: R_SRC_SHAPE, lines: [339]}
       - {path: src/omnibase_infra/handlers/handler_host_unit_retire.py, rule: R_SRC_SHAPE, lines: [44]}
+      - {path: src/omnibase_infra/models/developer_principal/topics.py, rule: R_SRC_SHAPE, lines: [6]}
       - {path: src/omnibase_infra/models/docker/model_published_port.py, rule: R_SRC_SHAPE, lines: [76]}
       - {path: src/omnibase_infra/models/event_bus/model_orphan_group_departure.py, rule: R_SRC_SHAPE, lines: [37]}
       - {path: src/omnibase_infra/models/model_deploy_lane_verify_targets.py, rule: R_SRC_SHAPE, lines: [17]}
       - {path: src/omnibase_infra/nodes/node_dev_roll_events_effect/runtime_dev_roll_events.py, rule: R_SRC_SHAPE, lines: [742]}
       - {path: src/omnibase_infra/nodes/node_dlq_replay_effect/contract.yaml, rule: R_SRC_SHAPE, lines: [259]}
+      - {path: src/omnibase_infra/observability/runner_health/model_runner_fleet_pool.py, rule: R_SRC_SHAPE, lines: [16]}
   ports:
-    count_lines: 1489
-    count_files: 396
+    count_lines: 3779
+    count_files: 743
     by_home:
-      contract-shape: 1369
-      overlay: 120
+      contract-shape: 3572
+      overlay: 207
     files:
-      - {path: .env.example, rule: R_PORT_OVERLAY, lines: [51, 68, 74]}
+      - {path: .env.example, rule: R_PORT_OVERLAY, lines: [51, 66, 68, 74]}
       - {path: .github/workflows/artifact-reconciliation-webhook.yml, rule: R_PORT_CONTAINER, lines: [14]}
-      - {path: .github/workflows/baselines-scheduler.yml, rule: R_PORT_CONTAINER, lines: [12, 15, 16, 17]}
-      - {path: .github/workflows/ci.yml, rule: R_PORT_CONTAINER, lines: [1563, 5581, 5998, 6243, 6283]}
-      - {path: .github/workflows/deliver-dev-candidate-to-staging.yml, rule: R_PORT_CONTAINER, lines: [876, 1054, 1055, 1056, 1058, 1059, 1060, 1061, 1072, 1074, 1075]}
-      - {path: .github/workflows/dlq-depth-monitor.yml, rule: R_PORT_CONTAINER, lines: [50]}
+      - {path: .github/workflows/baselines-scheduler.yml, rule: R_PORT_CONTAINER, lines: [12, 15, 16, 17, 154]}
+      - {path: .github/workflows/ci.yml, rule: R_PORT_CONTAINER, lines: [1563, 2048, 2068, 5532, 5533, 5547, 5548, 5581, 5586, 5630, 5661, 5693, 5716, 5739, 5775, 5814, 5936, 5937, 5953, 5970, 5973, 5974, 5975, 5976, 5979, 5980, 5998, 6004, 6018, 6029, 6162, 6163, 6164, 6165, 6168, 6169, 6184, 6185, 6186, 6187, 6190, 6191, 6204, 6210, 6211, 6212, 6213, 6216, 6227, 6232, 6243, 6247, 6250, 6251, 6252, 6254, 6256, 6261, 6264, 6266, 6267, 6268, 6271, 6272, 6278, 6283, 6286, 6287, 6323, 6337, 6338, 6339, 6340, 6344, 6346]}
+      - {path: .github/workflows/deliver-dev-candidate-to-staging.yml, rule: R_PORT_CONTAINER, lines: [217, 737, 876, 1054, 1055, 1056, 1058, 1059, 1060, 1061, 1072, 1074, 1075]}
+      - {path: .github/workflows/dlq-depth-monitor.yml, rule: R_PORT_CONTAINER, lines: [21, 36, 50, 236]}
       - {path: .github/workflows/evidence-autoclose-sweep.yml, rule: R_PORT_CONTAINER, lines: [65]}
-      - {path_sha1: 542973fd01a4, rule: R_PORT_CONTAINER, lines: [373, 403, 404, 407, 481]} # retired onex-api surface
+      - {path_sha1: 542973fd01a4, rule: R_PORT_CONTAINER, lines: [112, 260, 371, 373, 403, 404, 407, 481]} # retired onex-api surface
       - {path: .github/workflows/pr-merged-event.yml, rule: R_PORT_CONTAINER, lines: [16]}
-      - {path: .github/workflows/reusable-runtime-boot.yml, rule: R_PORT_CONTAINER, lines: [355, 358, 384, 418, 420, 524, 711, 1102, 1363, 1513, 1567]}
-      - {path: .github/workflows/runtime-rebuild-trigger-reusable.yml, rule: R_PORT_CONTAINER, lines: [593]}
+      - {path: .github/workflows/reusable-runtime-boot.yml, rule: R_PORT_CONTAINER, lines: [51, 54, 56, 59, 104, 240, 244, 321, 355, 358, 384, 406, 408, 415, 418, 420, 423, 424, 427, 429, 432, 520, 524, 534, 535, 601, 602, 707, 711, 770, 970, 1102, 1363, 1513, 1567]}
+      - {path: .github/workflows/runtime-rebuild-trigger-reusable.yml, rule: R_PORT_CONTAINER, lines: [593, 594, 605]}
       - {path: .github/workflows/sibling-lock-refresh.yml, rule: R_PORT_CONTAINER, lines: [86]}
-      - {path: .secretresolver_allowlist, rule: R_PORT_SHAPE, lines: [49, 122, 123, 124, 125, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205]}
+      - {path: .secretresolver_allowlist, rule: R_PORT_SHAPE, lines: [49, 89, 122, 123, 124, 125, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205]}
       - {path: CLAUDE.md, rule: R_PORT_OVERLAY, lines: [51, 52]}
-      - {path: Makefile, rule: R_PORT_OVERLAY, lines: [43, 170, 171, 185, 191, 198]}
-      - {path: config/deploy_lane_routing.yaml, rule: R_PORT_OVERLAY, lines: [81, 115, 119, 141, 142, 143, 146, 189, 190, 191, 192, 222, 223, 224, 225]}
+      - {path: Makefile, rule: R_PORT_OVERLAY, lines: [43, 106, 170, 171, 185, 191, 198]}
+      - {path: config/deploy_lane_routing.yaml, rule: R_PORT_OVERLAY, lines: [38, 73, 81, 115, 119, 141, 142, 143, 145, 146, 189, 190, 191, 192, 222, 223, 224, 225]}
       - {path: config/lab_proof_profiles.yaml, rule: R_PORT_OVERLAY, lines: [129, 187]}
-      - {path_sha1: 3dba85c17c05, rule: R_PORT_OVERLAY, lines: [30, 32, 35, 38, 42, 43]}
+      - {path_sha1: 3dba85c17c05, rule: R_PORT_OVERLAY, lines: [11, 30, 32, 35, 38, 42, 43]}
       - {path_sha1: ee17eb46925b, rule: R_PORT_OVERLAY, lines: [26, 30]}
-      - {path_sha1: 8a2b7487b37e, rule: R_PORT_OVERLAY, lines: [21, 23, 26, 29, 33, 34]}
-      - {path_sha1: 3d7d5843123c, rule: R_PORT_OVERLAY, lines: [23, 29, 30, 31, 34, 37, 41, 42]}
+      - {path_sha1: 8a2b7487b37e, rule: R_PORT_OVERLAY, lines: [5, 19, 21, 23, 26, 29, 33, 34]}
+      - {path_sha1: 3d7d5843123c, rule: R_PORT_OVERLAY, lines: [14, 23, 27, 29, 30, 31, 32, 34, 37, 41, 42]}
       - {path: config/release_train_policy.yaml, rule: R_PORT_OVERLAY, lines: [26, 113, 114, 165, 166]}
-      - {path: config/runner_fleet.yaml, rule: R_PORT_OVERLAY, lines: [18, 23, 33, 41, 379]}
-      - {path: config/runner_routing_policy.yaml, rule: R_PORT_OVERLAY, lines: [217]}
+      - {path: config/runner_fleet.yaml, rule: R_PORT_OVERLAY, lines: [18, 23, 33, 41, 374, 377, 379, 414, 493]}
+      - {path: config/runner_routing_policy.yaml, rule: R_PORT_OVERLAY, lines: [48, 217, 582]}
       - {path: config/worktree_prune_timer.yaml, rule: R_PORT_OVERLAY, lines: [24, 27]}
       - {path: contracts/OMN-10345.yaml, rule: R_EVIDENCE, lines: [43]}
       - {path: contracts/OMN-10449.yaml, rule: R_EVIDENCE, lines: [18, 21, 45, 51]}
       - {path: contracts/OMN-10450.yaml, rule: R_EVIDENCE, lines: [18, 41]}
       - {path: contracts/OMN-10943.yaml, rule: R_EVIDENCE, lines: [69], probe: ['c3fe430f19']}
-      - {path: contracts/OMN-11673.yaml, rule: R_EVIDENCE, lines: [28, 32, 36, 72, 79, 86], probe: ['8dfb2a5698', '681b7aa661', '2527bc0eb4', '8dfb2a5698', '681b7aa661', '2527bc0eb4']}
-      - {path: contracts/OMN-12522.yaml, rule: R_EVIDENCE, lines: [22, 52], probe: ['d2273c18cb', 'd2273c18cb']}
+      - {path: contracts/OMN-11673.yaml, rule: R_EVIDENCE, lines: [7, 28, 32, 36, 72, 79, 86], probe: ['8dfb2a5698', '681b7aa661', '2527bc0eb4', '8dfb2a5698', '681b7aa661', '2527bc0eb4']}
+      - {path: contracts/OMN-12522.yaml, rule: R_EVIDENCE, lines: [22, 26, 52, 59], probe: ['d2273c18cb', 'd2273c18cb']}
       - {path: contracts/OMN-12536.yaml, rule: R_EVIDENCE, lines: [14, 38]}
       - {path: contracts/OMN-13190.yaml, rule: R_EVIDENCE, lines: [8]}
-      - {path: contracts/OMN-13417.yaml, rule: R_EVIDENCE, lines: [7, 14]}
+      - {path: contracts/OMN-13417.yaml, rule: R_EVIDENCE, lines: [5, 7, 13, 14, 16, 26, 27, 31, 33]}
       - {path: contracts/OMN-16994.yaml, rule: R_EVIDENCE, lines: [43]}
       - {path: contracts/OMN-19077.yaml, rule: R_EVIDENCE, lines: [4]}
       - {path: contracts/OMN-19925.yaml, rule: R_EVIDENCE, lines: [59, 60]}
-      - {path: contracts/OMN-19972.yaml, rule: R_EVIDENCE, lines: [23]}
+      - {path: contracts/OMN-19972.yaml, rule: R_EVIDENCE, lines: [23, 25, 83, 84]}
       - {path: contracts/OMN-20820.yaml, rule: R_EVIDENCE, lines: [21]}
-      - {path: contracts/OMN-21288.yaml, rule: R_EVIDENCE, lines: [581]}
+      - {path: contracts/OMN-21288.yaml, rule: R_EVIDENCE, lines: [53, 57, 65, 69, 386, 410, 419, 581]}
       - {path: contracts/OMN-21592.yaml, rule: R_EVIDENCE, lines: [99]}
-      - {path: contracts/OMN-21629.yaml, rule: R_EVIDENCE, lines: [37]}
+      - {path: contracts/OMN-21629.yaml, rule: R_EVIDENCE, lines: [37, 99, 105, 106]}
       - {path: contracts/OMN-21683.yaml, rule: R_EVIDENCE, lines: [86]}
       - {path: contracts/OMN-21688.yaml, rule: R_EVIDENCE, lines: [57]}
-      - {path: contracts/OMN-21733.yaml, rule: R_EVIDENCE, lines: [51]}
+      - {path: contracts/OMN-21733.yaml, rule: R_EVIDENCE, lines: [5, 11, 14, 16, 29, 32, 35, 46, 51, 54, 69]}
       - {path: contracts/OMN-21916.yaml, rule: R_EVIDENCE, lines: [64]}
       - {path: contracts/OMN-22097.yaml, rule: R_EVIDENCE, lines: [18]}
-      - {path: contracts/OMN-22311.yaml, rule: R_EVIDENCE, lines: [21]}
+      - {path: contracts/OMN-22311.yaml, rule: R_EVIDENCE, lines: [5, 21]}
       - {path: contracts/OMN-22392.yaml, rule: R_EVIDENCE, lines: [39]}
-      - {path: contracts/OMN-23009.yaml, rule: R_EVIDENCE, lines: [56]}
-      - {path: contracts/OMN-23039.yaml, rule: R_EVIDENCE, lines: [63]}
-      - {path: contracts/OMN-23332.yaml, rule: R_EVIDENCE, lines: [62]}
+      - {path: contracts/OMN-23009.yaml, rule: R_EVIDENCE, lines: [51, 56]}
+      - {path: contracts/OMN-23039.yaml, rule: R_EVIDENCE, lines: [17, 57, 63, 83]}
+      - {path: contracts/OMN-23332.yaml, rule: R_EVIDENCE, lines: [57, 62]}
       - {path: contracts/OMN-23540.yaml, rule: R_EVIDENCE, lines: [5]}
       - {path: contracts/OMN-24213.yaml, rule: R_EVIDENCE, lines: [5]}
       - {path: contracts/OMN-26121.yaml, rule: R_EVIDENCE, lines: [5]}
-      - {path: contracts/OMN-26316.yaml, rule: R_EVIDENCE, lines: [124, 143, 169, 214, 260]}
+      - {path: contracts/OMN-26316.yaml, rule: R_EVIDENCE, lines: [5, 124, 143, 162, 169, 214, 260]}
       - {path: contracts/OMN-26320.yaml, rule: R_EVIDENCE, lines: [85]}
       - {path: contracts/OMN-26338.yaml, rule: R_EVIDENCE, lines: [14, 98]}
       - {path: contracts/OMN-26359.yaml, rule: R_EVIDENCE, lines: [112]}
       - {path: contracts/OMN-26362.yaml, rule: R_EVIDENCE, lines: [74]}
       - {path: contracts/OMN-26396.yaml, rule: R_EVIDENCE, lines: [120]}
-      - {path: contracts/OMN-26417.yaml, rule: R_EVIDENCE, lines: [5, 31, 76]}
+      - {path: contracts/OMN-26417.yaml, rule: R_EVIDENCE, lines: [3, 5, 14, 31, 76]}
       - {path: contracts/OMN-26418.yaml, rule: R_EVIDENCE, lines: [59]}
       - {path: contracts/OMN-26724.yaml, rule: R_EVIDENCE, lines: [72, 138, 147, 156, 175]}
-      - {path: contracts/OMN-9728.yaml, rule: R_EVIDENCE, lines: [26]}
-      - {path: contracts/llm_endpoints.yaml, rule: R_PORT_SHAPE, lines: [32]}
-      - {path: contracts/services/runtime_policy.contract.yaml, rule: R_PORT_SHAPE, lines: [22]}
+      - {path: contracts/OMN-9728.yaml, rule: R_EVIDENCE, lines: [6, 16, 26]}
+      - {path: contracts/llm_endpoints.yaml, rule: R_PORT_SHAPE, lines: [15, 23, 32, 46, 59, 90, 117, 135, 144, 172, 188, 204, 226, 241, 255, 268, 281, 294]}
+      - {path: contracts/services/runtime_policy.contract.yaml, rule: R_PORT_SHAPE, lines: [16, 22, 24, 60, 61, 296, 354, 573, 574, 756, 757, 869, 870, 933, 934, 938, 939, 1052, 1053]}
       - {path: deploy/buildkit/builders.yaml, rule: R_PORT_CONTAINER, lines: [39]}
       - {path: deploy/buildkit/buildkitd.toml, rule: R_PORT_CONTAINER, lines: [61, 63]}
       - {path: deploy/disk-gc/install-worktree-reaper.sh, rule: R_PORT_CONTAINER, lines: [23, 77]}
-      - {path: deploy/disk-gc/onex-worktree-reaper.service, rule: R_PORT_CONTAINER, lines: [39]}
+      - {path: deploy/disk-gc/onex-worktree-reaper.service, rule: R_PORT_CONTAINER, lines: [10, 39]}
       - {path: deploy/maintenance/omninode-runner-tree-converge.sh, rule: R_PORT_CONTAINER, lines: [65]}
-      - {path_sha1: ee649dfb5427, rule: R_PORT_CONTAINER, lines: [65, 66]}
-      - {path_sha1: a825eb4c26eb, rule: R_PORT_CONTAINER, lines: [33]}
+      - {path_sha1: ee649dfb5427, rule: R_PORT_CONTAINER, lines: [19, 65, 66, 90]}
+      - {path_sha1: a825eb4c26eb, rule: R_PORT_CONTAINER, lines: [33, 57, 91, 176, 252]}
       - {path: docker/.env.example, rule: R_PORT_CONTAINER, lines: [37, 50]}
       - {path: docker/application-acl-proof/compose.yml, rule: R_PORT_CONTAINER, lines: [35]}
       - {path: docker/application-domain-enforcement/compose.yml, rule: R_PORT_CONTAINER, lines: [35, 37, 38, 39, 40]}
-      - {path: docker/catalog/bundles.yaml, rule: R_PORT_CONTAINER, lines: [14, 146, 147, 148, 152, 153, 154, 155, 329, 352]}
-      - {path: docker/catalog/services/agent-actions-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 23]}
-      - {path: docker/catalog/services/ci-relay.yaml, rule: R_PORT_CONTAINER, lines: [9, 11, 19]}
-      - {path: docker/catalog/services/cloud-migration.yaml, rule: R_PORT_CONTAINER, lines: [21]}
-      - {path: docker/catalog/services/consumer-health-projection.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 24]}
-      - {path: docker/catalog/services/context-audit-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 22]}
-      - {path: docker/catalog/services/contract-resolver.yaml, rule: R_PORT_CONTAINER, lines: [13, 14, 15, 21, 24, 26, 35, 37, 42]}
-      - {path: docker/catalog/services/decision-store-consumer.yaml, rule: R_PORT_CONTAINER, lines: [8, 9, 10, 24]}
-      - {path: docker/catalog/services/dlq-replay-consumer.yaml, rule: R_PORT_CONTAINER, lines: [22, 23, 24, 31, 34, 38, 47, 71]}
-      - {path: docker/catalog/services/fault-inject-fixture.yaml, rule: R_PORT_CONTAINER, lines: [22, 23, 24, 38, 41, 45, 54, 75]}
-      - {path: docker/catalog/services/forward-migration.yaml, rule: R_PORT_CONTAINER, lines: [10]}
-      - {path: docker/catalog/services/infisical.yaml, rule: R_PORT_CONTAINER, lines: [12, 21, 36]}
-      - {path: docker/catalog/services/infra-routing-decisions-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 26]}
-      - {path: docker/catalog/services/injection-effectiveness-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 20]}
-      - {path: docker/catalog/services/intelligence-migration.yaml, rule: R_PORT_CONTAINER, lines: [10]}
-      - {path: docker/catalog/services/keycloak.yaml, rule: R_PORT_CONTAINER, lines: [10, 14]}
-      - {path: docker/catalog/services/linear-relay.yaml, rule: R_PORT_CONTAINER, lines: [9, 11, 19]}
-      - {path: docker/catalog/services/llm-cost-aggregation-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 23]}
-      - {path: docker/catalog/services/local-tenant-registry-seed.yaml, rule: R_PORT_CONTAINER, lines: [16]}
-      - {path: docker/catalog/services/migration-gate.yaml, rule: R_PORT_CONTAINER, lines: [10]}
-      - {path: docker/catalog/services/omnibase-infra-memgraph.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 18]}
-      - {path: docker/catalog/services/omnidash.yaml, rule: R_PORT_CONTAINER, lines: [15]}
-      - {path: docker/catalog/services/omnimarket-projection-baselines.yaml, rule: R_PORT_CONTAINER, lines: [11]}
-      - {path: docker/catalog/services/omnimarket-projection-cost-by-repo.yaml, rule: R_PORT_CONTAINER, lines: [11]}
-      - {path: docker/catalog/services/omnimarket-projection-delegation.yaml, rule: R_PORT_CONTAINER, lines: [17, 18, 21, 27]}
-      - {path: docker/catalog/services/omnimarket-projection-live-events.yaml, rule: R_PORT_CONTAINER, lines: [11]}
-      - {path: docker/catalog/services/omnimarket-projection-llm-cost.yaml, rule: R_PORT_CONTAINER, lines: [17, 18, 23, 31]}
-      - {path: docker/catalog/services/omnimarket-projection-registration.yaml, rule: R_PORT_CONTAINER, lines: [11]}
-      - {path: docker/catalog/services/omnimarket-projection-run-trace.yaml, rule: R_PORT_CONTAINER, lines: [18, 19, 21, 31]}
-      - {path: docker/catalog/services/omnimarket-projection-savings.yaml, rule: R_PORT_CONTAINER, lines: [17]}
-      - {path: docker/catalog/services/omnimarket-projection-session-outcome.yaml, rule: R_PORT_CONTAINER, lines: [17]}
-      - {path: docker/catalog/services/omnimarket-projection-tenant-credentials.yaml, rule: R_PORT_CONTAINER, lines: [15, 16, 18, 24]}
-      - {path: docker/catalog/services/omnimemory-kreuzberg.yaml, rule: R_PORT_CONTAINER, lines: [9, 14]}
-      - {path: docker/catalog/services/omnimemory-memgraph.yaml, rule: R_PORT_CONTAINER, lines: [9, 10]}
-      - {path: docker/catalog/services/omnimemory-qdrant.yaml, rule: R_PORT_CONTAINER, lines: [13, 14, 20]}
-      - {path: docker/catalog/services/omnimemory-valkey.yaml, rule: R_PORT_CONTAINER, lines: [9]}
-      - {path: docker/catalog/services/omninode-runtime.yaml, rule: R_PORT_CONTAINER, lines: [23, 24, 25, 30, 42, 45, 60, 79]}
-      - {path_sha1: a34f1f33dcfc, rule: R_PORT_CONTAINER, lines: [26, 30, 34, 45, 85]} # retired onex-api surface
-      - {path: docker/catalog/services/phoenix.yaml, rule: R_PORT_CONTAINER, lines: [23]}
-      - {path: docker/catalog/services/projection-api.yaml, rule: R_PORT_CONTAINER, lines: [13, 14, 25]}
-      - {path: docker/catalog/services/projection-claude-hook-events-writer.yaml, rule: R_PORT_CONTAINER, lines: [21, 22, 23, 24, 37, 40, 63, 74]}
-      - {path: docker/catalog/services/redpanda-local-sasl.yaml, rule: R_PORT_CONTAINER, lines: [52, 53]}
-      - {path: docker/catalog/services/redpanda-partition-cap.yaml, rule: R_PORT_CONTAINER, lines: [26, 27, 31, 32, 33]}
-      - {path: docker/catalog/services/redpanda.yaml, rule: R_PORT_CONTAINER, lines: [38, 40, 42, 43]}
-      - {path: docker/catalog/services/retry-worker.yaml, rule: R_PORT_CONTAINER, lines: [9]}
-      - {path: docker/catalog/services/runtime-canary.yaml, rule: R_PORT_CONTAINER, lines: [21, 22, 23, 25, 31, 35, 46, 64]}
-      - {path: docker/catalog/services/runtime-effects.yaml, rule: R_PORT_CONTAINER, lines: [24, 25, 26, 37, 40, 62, 72, 90]}
-      - {path: docker/catalog/services/runtime-worker.yaml, rule: R_PORT_CONTAINER, lines: [15, 16, 17, 28, 31, 35, 44, 60]}
-      - {path: docker/catalog/services/skill-lifecycle-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 22]}
-      - {path: docker/catalog/services/tenant-projection-writer.yaml, rule: R_PORT_CONTAINER, lines: [19, 20, 21, 29, 32, 46, 59]}
-      - {path: docker/catalog/services/waitlist-signup-notifier.yaml, rule: R_PORT_CONTAINER, lines: [10, 11, 20]}
+      - {path: docker/catalog/bundles.yaml, rule: R_PORT_CONTAINER, lines: [14, 62, 146, 147, 148, 152, 153, 154, 155, 201, 329, 352]}
+      - {path: docker/catalog/services/agent-actions-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 19, 23]}
+      - {path: docker/catalog/services/ci-relay.yaml, rule: R_PORT_CONTAINER, lines: [9, 11, 15, 19, 40]}
+      - {path: docker/catalog/services/cloud-migration.yaml, rule: R_PORT_CONTAINER, lines: [21, 30]}
+      - {path: docker/catalog/services/consumer-health-projection.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 20, 24]}
+      - {path: docker/catalog/services/context-audit-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 18, 22]}
+      - {path: docker/catalog/services/contract-resolver.yaml, rule: R_PORT_CONTAINER, lines: [13, 14, 15, 21, 24, 26, 35, 37, 38, 42, 76]}
+      - {path: docker/catalog/services/decision-store-consumer.yaml, rule: R_PORT_CONTAINER, lines: [8, 9, 10, 16, 19, 20, 24]}
+      - {path: docker/catalog/services/dlq-replay-consumer.yaml, rule: R_PORT_CONTAINER, lines: [22, 23, 24, 31, 34, 38, 47, 52, 55, 56, 57, 58, 71]}
+      - {path: docker/catalog/services/fault-inject-fixture.yaml, rule: R_PORT_CONTAINER, lines: [22, 23, 24, 38, 41, 45, 54, 60, 62, 75]}
+      - {path: docker/catalog/services/forward-migration.yaml, rule: R_PORT_CONTAINER, lines: [10, 21]}
+      - {path: docker/catalog/services/infisical.yaml, rule: R_PORT_CONTAINER, lines: [12, 18, 21, 32, 33, 34, 36]}
+      - {path: docker/catalog/services/infra-routing-decisions-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 18, 21, 22, 26]}
+      - {path: docker/catalog/services/injection-effectiveness-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 16, 20]}
+      - {path: docker/catalog/services/intelligence-migration.yaml, rule: R_PORT_CONTAINER, lines: [10, 14]}
+      - {path: docker/catalog/services/keycloak.yaml, rule: R_PORT_CONTAINER, lines: [10, 14, 20, 22]}
+      - {path: docker/catalog/services/linear-relay.yaml, rule: R_PORT_CONTAINER, lines: [9, 11, 15, 19, 40]}
+      - {path: docker/catalog/services/llm-cost-aggregation-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 19, 23]}
+      - {path: docker/catalog/services/local-tenant-registry-seed.yaml, rule: R_PORT_CONTAINER, lines: [16, 21]}
+      - {path: docker/catalog/services/migration-gate.yaml, rule: R_PORT_CONTAINER, lines: [10, 16]}
+      - {path: docker/catalog/services/omnibase-infra-memgraph.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 17, 18]}
+      - {path: docker/catalog/services/omnidash.yaml, rule: R_PORT_CONTAINER, lines: [11, 12, 13, 15]}
+      - {path: docker/catalog/services/omnimarket-projection-baselines.yaml, rule: R_PORT_CONTAINER, lines: [11, 16]}
+      - {path: docker/catalog/services/omnimarket-projection-cost-by-repo.yaml, rule: R_PORT_CONTAINER, lines: [11, 16]}
+      - {path: docker/catalog/services/omnimarket-projection-delegation.yaml, rule: R_PORT_CONTAINER, lines: [17, 18, 21, 25, 27]}
+      - {path: docker/catalog/services/omnimarket-projection-live-events.yaml, rule: R_PORT_CONTAINER, lines: [11, 16]}
+      - {path: docker/catalog/services/omnimarket-projection-llm-cost.yaml, rule: R_PORT_CONTAINER, lines: [17, 18, 23, 29, 31]}
+      - {path: docker/catalog/services/omnimarket-projection-registration.yaml, rule: R_PORT_CONTAINER, lines: [11, 16]}
+      - {path: docker/catalog/services/omnimarket-projection-run-trace.yaml, rule: R_PORT_CONTAINER, lines: [18, 19, 21, 25, 31]}
+      - {path: docker/catalog/services/omnimarket-projection-savings.yaml, rule: R_PORT_CONTAINER, lines: [17, 22]}
+      - {path: docker/catalog/services/omnimarket-projection-session-outcome.yaml, rule: R_PORT_CONTAINER, lines: [17, 22]}
+      - {path: docker/catalog/services/omnimarket-projection-tenant-credentials.yaml, rule: R_PORT_CONTAINER, lines: [15, 16, 18, 22, 24]}
+      - {path: docker/catalog/services/omnimemory-kreuzberg.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 12, 14]}
+      - {path: docker/catalog/services/omnimemory-memgraph.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 12, 19, 37]}
+      - {path: docker/catalog/services/omnimemory-qdrant.yaml, rule: R_PORT_CONTAINER, lines: [13, 14, 16, 20]}
+      - {path: docker/catalog/services/omnimemory-valkey.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 12, 14, 28]}
+      - {path: docker/catalog/services/omninode-runtime.yaml, rule: R_PORT_CONTAINER, lines: [23, 24, 25, 30, 42, 45, 60, 64, 65, 66, 79]}
+      - {path_sha1: a34f1f33dcfc, rule: R_PORT_CONTAINER, lines: [26, 30, 34, 45, 78, 80, 85]} # retired onex-api surface
+      - {path: docker/catalog/services/phoenix.yaml, rule: R_PORT_CONTAINER, lines: [14, 15, 16, 23]}
+      - {path: docker/catalog/services/projection-api.yaml, rule: R_PORT_CONTAINER, lines: [13, 14, 18, 19, 20, 25]}
+      - {path: docker/catalog/services/projection-claude-hook-events-writer.yaml, rule: R_PORT_CONTAINER, lines: [21, 22, 23, 24, 37, 40, 63, 68, 74]}
+      - {path: docker/catalog/services/redpanda-local-sasl.yaml, rule: R_PORT_CONTAINER, lines: [36, 52, 53]}
+      - {path: docker/catalog/services/redpanda-partition-cap.yaml, rule: R_PORT_CONTAINER, lines: [9, 26, 27, 31, 32, 33]}
+      - {path: docker/catalog/services/redpanda.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 37, 38, 40, 42, 43]}
+      - {path: docker/catalog/services/retry-worker.yaml, rule: R_PORT_CONTAINER, lines: [9, 14]}
+      - {path: docker/catalog/services/runtime-canary.yaml, rule: R_PORT_CONTAINER, lines: [21, 22, 23, 25, 31, 35, 46, 49, 51, 64]}
+      - {path: docker/catalog/services/runtime-effects.yaml, rule: R_PORT_CONTAINER, lines: [24, 25, 26, 37, 40, 62, 72, 75, 76, 77, 90]}
+      - {path: docker/catalog/services/runtime-worker.yaml, rule: R_PORT_CONTAINER, lines: [15, 16, 17, 28, 31, 35, 44, 47, 60]}
+      - {path: docker/catalog/services/skill-lifecycle-consumer.yaml, rule: R_PORT_CONTAINER, lines: [9, 10, 11, 18, 22]}
+      - {path: docker/catalog/services/tenant-projection-writer.yaml, rule: R_PORT_CONTAINER, lines: [19, 20, 21, 29, 32, 46, 50, 59]}
+      - {path: docker/catalog/services/waitlist-signup-notifier.yaml, rule: R_PORT_CONTAINER, lines: [10, 11, 16, 20]}
       - {path: docker/docker-compose.broker-profile.yml, rule: R_PORT_CONTAINER, lines: [30, 31]}
-      - {path_sha1: f515dd9cf1d5, rule: R_PORT_CONTAINER, lines: [43, 69, 110, 159, 160, 161, 174, 181, 182, 284, 285, 369, 435, 436, 470, 490, 491]}
-      - {path: docker/docker-compose.cost-estimator-web.yml, rule: R_PORT_CONTAINER, lines: [61]}
-      - {path_sha1: 4c14d7e9bc0a, rule: R_PORT_CONTAINER, lines: [85, 86, 126, 128]}
-      - {path_sha1: 33382e5622d5, rule: R_PORT_CONTAINER, lines: [96, 97, 137, 139]}
-      - {path: docker/docker-compose.dev-bus-ha.yml, rule: R_PORT_CONTAINER, lines: [50, 52, 75, 76, 77, 79]}
-      - {path: docker/docker-compose.dev-lane.yml, rule: R_PORT_CONTAINER, lines: [90, 183, 192, 198, 206, 212, 253, 255, 489, 490, 499, 502, 503, 504, 511, 579, 581, 583, 584, 696, 801, 802, 888, 1595, 1596, 1616, 1627, 1669, 1670, 1675, 1681, 1756, 1757, 1764, 1775, 1817, 1818, 1820, 1826, 1868, 1869, 1871, 1877, 1918, 1919, 1921, 1927, 2024, 2025, 2075, 2091, 2092, 2100, 2101]}
-      - {path: docker/docker-compose.dev-member.yml, rule: R_PORT_CONTAINER, lines: [80, 123]}
-      - {path: docker/docker-compose.dev-tenant-fold.yml, rule: R_PORT_CONTAINER, lines: [43, 125]}
-      - {path: docker/docker-compose.dogfood.yml, rule: R_PORT_CONTAINER, lines: [16, 62, 63, 64, 70, 72, 73, 77, 155, 157, 216, 270, 272, 327, 348, 379, 407, 430, 449, 487, 498, 543, 545, 554, 588, 593]}
-      - {path: docker/docker-compose.e2e.yml, rule: R_PORT_CONTAINER, lines: [88, 123, 125, 127, 128, 139, 141, 143, 145, 178, 179, 180, 181, 182, 185, 186, 187, 188, 189, 190, 191, 192, 195, 198, 201, 202, 203, 204, 205, 206, 207, 208, 209, 212, 213, 214, 215, 216, 217, 220, 233, 258, 259, 265, 268, 273, 302, 307, 308, 310, 313, 317, 319, 322, 336, 344]}
-      - {path: docker/docker-compose.factory-floor-web.yml, rule: R_PORT_CONTAINER, lines: [48]}
-      - {path: docker/docker-compose.gateway.yml, rule: R_PORT_CONTAINER, lines: [167]}
-      - {path: docker/docker-compose.infra.yml, rule: R_PORT_CONTAINER, lines: [53, 146, 148, 149, 150, 160, 161, 279, 282, 285, 286, 335, 384, 391, 403, 421, 425, 526, 676, 720, 743, 745, 747, 748, 796, 798, 800, 807, 808, 810, 891, 921, 922, 929, 930, 938, 969, 1004, 1009, 1043, 1049, 1105, 1237, 1321, 1352, 1434, 1438, 1440, 1487, 1529, 1531, 1592, 1602, 1706, 1797, 1824, 1825, 1826, 1829, 1835, 1840, 1845, 1880, 1882, 1885, 1890, 1895, 1930, 1932, 1935, 1940, 1945, 1987, 2052, 2053, 2056, 2063, 2087, 2088, 2100, 2109, 2164]}
-      - {path: docker/docker-compose.judge.yml, rule: R_PORT_CONTAINER, lines: [35, 38, 81, 82, 83, 90, 96, 97, 101, 182, 184, 219, 273, 275, 314, 315, 331, 352, 455, 483, 530, 541, 585, 587, 596, 630, 635]}
-      - {path_sha1: 05d3a62ed557, rule: R_PORT_CONTAINER, lines: [88, 94, 148, 149, 150, 156, 158, 159, 163, 240, 242, 299, 353, 355, 393, 394, 410, 431, 465, 493, 552, 563, 608, 617, 627, 658, 659, 661, 676, 709, 714, 760, 785, 786, 787, 790, 794, 795, 796, 816, 840, 841, 842, 845, 851]}
-      - {path: docker/docker-compose.prepr.yml, rule: R_PORT_CONTAINER, lines: [95, 96, 97, 98, 103, 107, 342]}
-      - {path: docker/docker-compose.principal-issuer.yml, rule: R_PORT_CONTAINER, lines: [43, 44]}
-      - {path: docker/docker-compose.prod.yml, rule: R_PORT_CONTAINER, lines: [25, 52, 56, 60, 62, 64, 65, 77, 78, 92, 165, 203, 224]}
-      - {path: docker/docker-compose.pypi-cache.yml, rule: R_PORT_CONTAINER, lines: [22, 51, 65]}
-      - {path: docker/docker-compose.runners-omninode-studio-runner.yml, rule: R_PORT_CONTAINER, lines: [36]}
+      - {path_sha1: f515dd9cf1d5, rule: R_PORT_CONTAINER, lines: [11, 43, 69, 83, 87, 88, 89, 110, 154, 159, 160, 161, 173, 174, 181, 182, 284, 285, 369, 435, 436, 470, 490, 491]}
+      - {path: docker/docker-compose.cost-estimator-web.yml, rule: R_PORT_CONTAINER, lines: [12, 38, 39, 60, 61, 70, 86]}
+      - {path_sha1: 4c14d7e9bc0a, rule: R_PORT_CONTAINER, lines: [19, 34, 40, 64, 69, 71, 72, 73, 85, 86, 104, 105, 116, 126, 128, 143, 144, 147, 161, 162, 171, 196, 197, 208, 209, 249, 250, 285, 286, 289, 293, 297, 301]}
+      - {path_sha1: 33382e5622d5, rule: R_PORT_CONTAINER, lines: [22, 30, 80, 83, 96, 97, 115, 116, 127, 137, 139, 151, 152, 155, 169, 170, 201, 202, 219, 220, 221, 269, 270, 271, 306, 307, 308, 311, 315, 319, 323], probe: ['666c1d3042', '95eadc86f7', '1658c7a0b8']}
+      - {path: docker/docker-compose.dev-bus-ha.yml, rule: R_PORT_CONTAINER, lines: [49, 50, 52, 74, 75, 76, 77, 79]}
+      - {path: docker/docker-compose.dev-lane.yml, rule: R_PORT_CONTAINER, lines: [90, 183, 192, 198, 206, 212, 253, 255, 268, 415, 443, 444, 489, 490, 499, 502, 503, 504, 508, 511, 530, 572, 578, 579, 581, 583, 584, 630, 631, 696, 801, 802, 888, 1309, 1595, 1596, 1615, 1616, 1627, 1669, 1670, 1672, 1675, 1681, 1756, 1757, 1764, 1775, 1817, 1818, 1820, 1826, 1868, 1869, 1871, 1877, 1918, 1919, 1921, 1927, 1984, 1985, 2005, 2009, 2010, 2011, 2022, 2024, 2025, 2034, 2075, 2091, 2092, 2094, 2100, 2101]}
+      - {path: docker/docker-compose.dev-member.yml, rule: R_PORT_CONTAINER, lines: [39, 60, 79, 80, 123]}
+      - {path: docker/docker-compose.dev-tenant-fold.yml, rule: R_PORT_CONTAINER, lines: [43, 122, 123, 124, 125]}
+      - {path: docker/docker-compose.dogfood.yml, rule: R_PORT_CONTAINER, lines: [5, 16, 17, 18, 62, 63, 64, 70, 72, 73, 77, 155, 157, 173, 215, 216, 247, 266, 270, 272, 289, 326, 327, 348, 379, 407, 430, 449, 486, 487, 498, 543, 544, 545, 554, 587, 588, 593]}
+      - {path: docker/docker-compose.e2e.yml, rule: R_PORT_CONTAINER, lines: [27, 28, 29, 30, 32, 33, 35, 36, 39, 41, 87, 88, 118, 119, 121, 122, 123, 125, 127, 128, 137, 139, 141, 143, 145, 178, 179, 180, 181, 182, 185, 186, 187, 188, 189, 190, 191, 192, 195, 198, 201, 202, 203, 204, 205, 206, 207, 208, 209, 212, 213, 214, 215, 216, 217, 220, 232, 233, 258, 259, 265, 267, 268, 273, 302, 307, 308, 310, 313, 317, 319, 322, 335, 336, 344]}
+      - {path: docker/docker-compose.factory-floor-web.yml, rule: R_PORT_CONTAINER, lines: [9, 16, 17, 47, 48, 63]}
+      - {path: docker/docker-compose.gateway.yml, rule: R_PORT_CONTAINER, lines: [2, 167]}
+      - {path: docker/docker-compose.infra.yml, rule: R_PORT_CONTAINER, lines: [53, 57, 59, 60, 61, 62, 63, 65, 66, 71, 146, 148, 149, 150, 160, 161, 279, 282, 285, 286, 335, 384, 391, 393, 403, 421, 425, 526, 675, 676, 707, 720, 734, 743, 745, 747, 748, 783, 784, 795, 796, 798, 800, 807, 808, 810, 873, 879, 880, 890, 891, 920, 921, 922, 929, 930, 938, 969, 998, 999, 1004, 1009, 1043, 1049, 1054, 1055, 1105, 1237, 1320, 1321, 1352, 1393, 1434, 1437, 1438, 1440, 1487, 1528, 1529, 1531, 1592, 1602, 1706, 1797, 1824, 1825, 1826, 1829, 1835, 1839, 1840, 1845, 1880, 1882, 1885, 1889, 1890, 1895, 1930, 1932, 1935, 1939, 1940, 1945, 1987, 2034, 2052, 2053, 2055, 2056, 2063, 2086, 2087, 2088, 2099, 2100, 2109, 2164]}
+      - {path: docker/docker-compose.judge.yml, rule: R_PORT_CONTAINER, lines: [10, 13, 35, 36, 38, 39, 81, 82, 83, 90, 96, 97, 101, 182, 184, 218, 219, 250, 269, 273, 275, 293, 314, 315, 330, 331, 352, 455, 483, 529, 530, 541, 585, 586, 587, 596, 629, 630, 635]}
+      - {path_sha1: 05d3a62ed557, rule: R_PORT_CONTAINER, lines: [24, 59, 61, 68, 73, 74, 88, 89, 94, 95, 148, 149, 150, 156, 158, 159, 163, 240, 242, 258, 298, 299, 330, 349, 353, 355, 372, 393, 394, 409, 410, 431, 465, 493, 551, 552, 563, 608, 616, 617, 627, 658, 659, 661, 673, 676, 708, 709, 714, 726, 760, 785, 786, 787, 790, 794, 795, 796, 816, 840, 841, 842, 845, 851]}
+      - {path: docker/docker-compose.prepr.yml, rule: R_PORT_CONTAINER, lines: [23, 57, 95, 96, 97, 98, 103, 107, 274, 302, 303, 340, 341, 342, 343, 345, 348, 414, 415, 444]}
+      - {path: docker/docker-compose.principal-issuer.yml, rule: R_PORT_CONTAINER, lines: [9, 43, 44]}
+      - {path: docker/docker-compose.prod.yml, rule: R_PORT_CONTAINER, lines: [5, 24, 25, 50, 52, 56, 60, 62, 63, 64, 65, 77, 78, 91, 92, 164, 165, 202, 203, 223, 224]}
+      - {path: docker/docker-compose.pypi-cache.yml, rule: R_PORT_CONTAINER, lines: [22, 45, 46, 47, 51, 65]}
+      - {path: docker/docker-compose.runners-omninode-studio-runner.yml, rule: R_PORT_CONTAINER, lines: [24, 32, 36]}
       - {path_sha1: 98f3dbd950fc, rule: R_PORT_CONTAINER, lines: [11]}
       - {path_sha1: 043a2bec889c, rule: R_PORT_CONTAINER, lines: [6]}
-      - {path: docker/docker-compose.runners.yml, rule: R_PORT_CONTAINER, lines: [3, 58, 129, 249, 251, 508]}
-      - {path_sha1: 3a0244274ec8, rule: R_PORT_CONTAINER, lines: [94, 96, 98]}
-      - {path: docker/docker-compose.stability-host-broker.yml, rule: R_PORT_CONTAINER, lines: [24, 59, 61]}
-      - {path_sha1: 29c36e56f96b, rule: R_PORT_CONTAINER, lines: [29, 30, 34, 126, 128, 130, 139, 164, 172, 213, 232, 285, 287, 363, 394, 395, 448, 452, 497, 546, 547, 725, 776, 936, 937, 950, 956, 998, 999, 1001, 1007, 1048, 1049, 1051, 1057, 1099, 1100, 1102, 1108, 1150, 1151, 1153, 1159, 1200, 1201, 1203, 1209], probe: ['889348c07c']}
+      - {path: docker/docker-compose.runners.yml, rule: R_PORT_CONTAINER, lines: [3, 58, 129, 249, 251, 508, 510, 551, 666]}
+      - {path_sha1: 3a0244274ec8, rule: R_PORT_CONTAINER, lines: [19, 47, 48, 58, 79, 80, 92, 94, 96, 98, 113, 114, 115, 121, 122, 142, 143, 168, 169, 190, 191]}
+      - {path: docker/docker-compose.stability-host-broker.yml, rule: R_PORT_CONTAINER, lines: [24, 49, 59, 61]}
+      - {path_sha1: 29c36e56f96b, rule: R_PORT_CONTAINER, lines: [25, 28, 29, 30, 31, 34, 35, 48, 126, 128, 130, 139, 164, 172, 212, 213, 232, 275, 285, 287, 304, 331, 363, 394, 395, 447, 448, 451, 452, 497, 545, 546, 547, 662, 663, 664, 724, 725, 776, 936, 937, 948, 949, 950, 956, 998, 999, 1001, 1007, 1048, 1049, 1051, 1057, 1099, 1100, 1102, 1108, 1150, 1151, 1153, 1159, 1200, 1201, 1203, 1209], probe: ['889348c07c']}
       - {path: docker/domain-adapter-proof/compose.yml, rule: R_PORT_CONTAINER, lines: [28, 30, 32, 34]}
-      - {path: docker/env-example-full.txt, rule: R_PORT_CONTAINER, lines: [40, 51, 53, 85, 131, 133, 138, 139, 140, 141, 142, 163, 173, 176, 190, 204, 215, 221, 234, 337, 353, 376, 381, 382, 383, 387, 388, 389, 415, 418, 421]}
-      - {path: docker/gateway/beta-gateway-canary.yaml, rule: R_PORT_CONTAINER, lines: [41, 113, 177, 178, 181, 201], probe: ['9e19c454af']}
+      - {path: docker/env-example-full.txt, rule: R_PORT_CONTAINER, lines: [40, 51, 53, 85, 131, 133, 138, 139, 140, 141, 142, 163, 173, 176, 190, 201, 202, 204, 215, 220, 221, 233, 234, 337, 352, 353, 374, 375, 376, 381, 382, 383, 387, 388, 389, 415, 418, 421]}
+      - {path: docker/gateway/beta-gateway-canary.yaml, rule: R_PORT_CONTAINER, lines: [41, 113, 126, 128, 142, 177, 178, 181, 182, 187, 189, 190, 191, 201], probe: ['9e19c454af']}
       - {path: docker/gateway/dns-bastion/dnsmasq.conf, rule: R_PORT_CONTAINER, lines: [24]}
       - {path: docker/keycloak/desired-clients.json, rule: R_PORT_CONTAINER, lines: [14, 19, 20, 28, 29, 129, 130, 135, 136, 167, 172, 173, 178, 179]}
       - {path: docker/lane-overlays/local.bifrost.example.yaml, rule: R_PORT_CONTAINER, lines: [26]}
-      - {path: docker/lane-overlays/local.lane-mirror.example.yaml, rule: R_PORT_CONTAINER, lines: [35, 46]}
-      - {path: docker/legacy-rds-fixture/cutover-proof/prove.sh, rule: R_PORT_CONTAINER, lines: [13]}
+      - {path: docker/lane-overlays/local.lane-mirror.example.yaml, rule: R_PORT_CONTAINER, lines: [20, 35, 45, 46]}
+      - {path: docker/legacy-rds-fixture/cutover-proof/prove.sh, rule: R_PORT_CONTAINER, lines: [13, 24, 28, 31, 33, 36, 95, 131, 153, 178]}
       - {path: docker/legacy-rds-fixture/legacy-seed.sql, rule: R_PORT_CONTAINER, lines: [169, 176, 177]}
-      - {path: docker/legacy-rds-fixture/prove.sh, rule: R_PORT_CONTAINER, lines: [9, 10]}
-      - {path: docker/migrations/forward/fenced-node-migrations.yaml, rule: R_PORT_CONTAINER, lines: [316]}
-      - {path_sha1: 4ba125c6e307, rule: R_PORT_CONTAINER, lines: [6]}
+      - {path: docker/legacy-rds-fixture/prove.sh, rule: R_PORT_CONTAINER, lines: [9, 10, 25, 29, 35, 48, 50, 52, 186, 190, 201, 203, 209, 216, 218, 226, 232]}
+      - {path: docker/migrations/forward/fenced-node-migrations.yaml, rule: R_PORT_CONTAINER, lines: [6, 316]}
+      - {path_sha1: 4ba125c6e307, rule: R_PORT_CONTAINER, lines: [4, 6]}
       - {path_sha1: d308f99208ab, rule: R_PORT_CONTAINER, lines: [3]}
       - {path: docker/projection-runtime-binding/registration-writer.yaml, rule: R_PORT_CONTAINER, lines: [26]}
-      - {path: docker/projection-runtime-binding/runtime-read.yaml, rule: R_PORT_CONTAINER, lines: [26]}
+      - {path: docker/projection-runtime-binding/runtime-read.yaml, rule: R_PORT_CONTAINER, lines: [19, 21, 26]}
       - {path: docker/projection-runtime-binding/tenant-registry-writer.yaml, rule: R_PORT_CONTAINER, lines: [26]}
       - {path: docker/pypi-cache/Dockerfile, rule: R_PORT_CONTAINER, lines: [39]}
-      - {path: docker/pypi-cache/entrypoint.sh, rule: R_PORT_CONTAINER, lines: [11]}
+      - {path: docker/pypi-cache/entrypoint.sh, rule: R_PORT_CONTAINER, lines: [6, 11, 20, 25]}
       - {path: docker/redpanda/broker_readiness_declaration.conf, rule: R_PORT_CONTAINER, lines: [114]}
       - {path: docker/runners/runner-job-started.sh, rule: R_PORT_CONTAINER, lines: [86, 1170]}
       - {path: docker/runners/systemd/omnirunners.slice, rule: R_PORT_CONTAINER, lines: [39]}
       - {path: docker/runtime-policy.env, rule: R_PORT_CONTAINER, lines: [3, 24, 40, 90, 98, 120, 128, 148, 156, 173, 181, 189, 209, 219]}
       - {path: docker/tenant-uuid-conversion-proof/compose.yml, rule: R_PORT_CONTAINER, lines: [36]}
-      - {path: docs/env-example-full.txt, rule: R_PORT_OVERLAY, lines: [11, 13, 46, 49, 50, 53, 56, 57, 58, 74, 77, 121, 124, 148, 151, 170, 176, 179, 182, 183, 197, 203, 206, 256, 629, 640, 641, 642, 668, 669, 685, 706, 714, 716, 720, 721, 722]}
-      - {path: docs/env-master-template.env, rule: R_PORT_OVERLAY, lines: [33, 87, 132, 137, 138, 162, 166, 256, 259, 273, 282, 372, 408]}
-      - {path: observability/prometheus/prometheus.yml, rule: R_PORT_OVERLAY, lines: [11, 25, 32, 38, 42, 47]}
-      - {path: scripts/apply_application_database_acl.py, rule: R_PORT_CONTAINER, lines: [18]}
+      - {path: docs/env-example-full.txt, rule: R_PORT_OVERLAY, lines: [11, 13, 16, 18, 38, 46, 48, 49, 50, 53, 56, 57, 58, 73, 74, 75, 76, 77, 121, 124, 148, 150, 151, 170, 175, 176, 179, 182, 183, 196, 197, 200, 202, 203, 205, 206, 251, 254, 255, 256, 629, 640, 641, 642, 667, 668, 669, 684, 685, 706, 714, 716, 720, 721, 722]}
+      - {path: docs/env-master-template.env, rule: R_PORT_OVERLAY, lines: [31, 32, 33, 51, 87, 97, 132, 137, 138, 162, 166, 186, 190, 192, 256, 259, 273, 281, 282, 371, 372, 408], probe: ['b270ccf498', 'dc59885eea', '9c021ea389', 'c74618c58c']}
+      - {path: observability/prometheus/prometheus.yml, rule: R_PORT_OVERLAY, lines: [11, 12, 25, 32, 36, 38, 39, 42, 47]}
+      - {path: scripts/apply_application_database_acl.py, rule: R_PORT_CONTAINER, lines: [18, 403, 407, 408, 413, 415]}
       - {path: scripts/audit-runner-routing.py, rule: R_PORT_CONTAINER, lines: [792]}
-      - {path: scripts/backfill_capabilities.py, rule: R_PORT_CONTAINER, lines: [59, 66, 242, 967]}
+      - {path: scripts/backfill_capabilities.py, rule: R_PORT_CONTAINER, lines: [59, 66, 82, 242, 475, 482, 967]}
       - {path: scripts/bootstrap-infisical.sh, rule: R_PORT_CONTAINER, lines: [194, 201, 281, 313, 321, 438, 439, 440, 442, 444, 446, 448]}
-      - {path: scripts/check_lane_env_drift.py, rule: R_PORT_CONTAINER, lines: [48, 57, 132]}
-      - {path: scripts/check_migrations_complete.sh, rule: R_PORT_CONTAINER, lines: [26]}
+      - {path: scripts/check_lane_env_drift.py, rule: R_PORT_CONTAINER, lines: [6, 14, 48, 57, 91, 132]}
+      - {path: scripts/check_migrations_complete.sh, rule: R_PORT_CONTAINER, lines: [17, 26]}
       - {path: scripts/ci/check_delegation_tenant_conversion_readiness.py, rule: R_PORT_CONTAINER, lines: [102]}
       - {path: scripts/ci/check_incident_replay_coverage.py, rule: R_PORT_CONTAINER, lines: [169]}
       - {path: scripts/ci/check_integration_skips.py, rule: R_PORT_CONTAINER, lines: [266]}
-      - {path: scripts/ci/check_lockfile_registry_allowlist.py, rule: R_PORT_CONTAINER, lines: [13]}
-      - {path: scripts/ci/lab_pass_receipt.py, rule: R_PORT_CONTAINER, lines: [1515, 1516, 2075, 2076, 2077, 6412, 6499]}
+      - {path: scripts/ci/check_lockfile_registry_allowlist.py, rule: R_PORT_CONTAINER, lines: [13, 112]}
+      - {path: scripts/ci/lab_pass_receipt.py, rule: R_PORT_CONTAINER, lines: [48, 216, 337, 376, 1515, 1516, 1517, 1522, 1715, 2068, 2075, 2076, 2077, 3006, 3113, 3230, 3234, 6294, 6412, 6415, 6499]}
       - {path: scripts/ci/normalize_product_clone.sh, rule: R_PORT_CONTAINER, lines: [11]}
       - {path: scripts/ci_check_kafka_no_localhost_default.py, rule: R_PORT_CONTAINER, lines: [4, 7, 12, 13, 14, 16, 96, 108]}
-      - {path: scripts/cloud-bus-tunnel.sh, rule: R_PORT_CONTAINER, lines: [9, 10, 11]}
-      - {path: scripts/create_kafka_topics.py, rule: R_PORT_CONTAINER, lines: [21, 25, 115, 119, 134]}
+      - {path: scripts/cloud-bus-tunnel.sh, rule: R_PORT_CONTAINER, lines: [5, 9, 10, 11, 41, 46, 59, 60, 62, 65, 67, 68]}
+      - {path: scripts/create_kafka_topics.py, rule: R_PORT_CONTAINER, lines: [21, 25, 115, 119, 131, 134]}
       - {path: scripts/delete_orphan_branch.py, rule: R_PORT_CONTAINER, lines: [15]}
-      - {path_sha1: 331f67b9ca6d, rule: R_PORT_CONTAINER, lines: [68]}
-      - {path: scripts/deploy-agent/deploy/deploy-agent-dev.service, rule: R_PORT_CONTAINER, lines: [259]}
-      - {path: scripts/deploy-agent/deploy/deploy-agent.service, rule: R_PORT_CONTAINER, lines: [103]}
-      - {path: scripts/deploy-agent/deploy/deploy-agent.service.d/override.conf, rule: R_PORT_CONTAINER, lines: [31]}
-      - {path: scripts/deploy-agent/deploy_agent/compose_budget.py, rule: R_PORT_CONTAINER, lines: [16]}
+      - {path_sha1: 331f67b9ca6d, rule: R_PORT_CONTAINER, lines: [25, 28, 42, 46, 68, 71], probe: ['a7133b0ead']}
+      - {path: scripts/deploy-agent/deploy/deploy-agent-dev.service, rule: R_PORT_CONTAINER, lines: [32, 33, 57, 59, 190, 193, 202, 208, 259, 271], probe: ['a7133b0ead']}
+      - {path: scripts/deploy-agent/deploy/deploy-agent.service, rule: R_PORT_CONTAINER, lines: [72, 75, 84, 90, 103]}
+      - {path: scripts/deploy-agent/deploy/deploy-agent.service.d/override.conf, rule: R_PORT_CONTAINER, lines: [26, 30, 31]}
+      - {path: scripts/deploy-agent/deploy_agent/compose_budget.py, rule: R_PORT_CONTAINER, lines: [16, 18, 19]}
       - {path: scripts/deploy-agent/deploy_agent/recreate_supervisor.py, rule: R_PORT_CONTAINER, lines: [9]}
       - {path: scripts/diagnose_e2e.sh, rule: R_PORT_CONTAINER, lines: [194]}
-      - {path: scripts/dlq_replay.py, rule: R_PORT_CONTAINER, lines: [124, 135]}
+      - {path: scripts/dlq_replay.py, rule: R_PORT_CONTAINER, lines: [110, 124, 135, 143, 144, 146, 147, 150, 153, 154]}
       - {path: scripts/emit_baselines_raw_snapshot.py, rule: R_PORT_CONTAINER, lines: [43, 494]}
-      - {path: scripts/generate-local-env.sh, rule: R_PORT_CONTAINER, lines: [73]}
-      - {path: scripts/generate_claude_lane_block.py, rule: R_PORT_CONTAINER, lines: [147]}
-      - {path: scripts/lab_alarm.py, rule: R_PORT_CONTAINER, lines: [103, 750]}
-      - {path: scripts/lint_compose_dangling_deps.py, rule: R_PORT_CONTAINER, lines: [67]}
+      - {path: scripts/generate-local-env.sh, rule: R_PORT_CONTAINER, lines: [72, 73]}
+      - {path: scripts/generate_claude_lane_block.py, rule: R_PORT_CONTAINER, lines: [33, 48, 76, 78, 81, 82, 87, 88, 93, 94, 108, 111, 117, 119, 120, 123, 131, 138, 147, 152, 224, 239, 242, 249, 253, 270, 276, 280, 339, 427, 438, 439, 440]}
+      - {path: scripts/lab_alarm.py, rule: R_PORT_CONTAINER, lines: [103, 634, 635, 641, 644, 656, 664, 669, 695, 701, 703, 705, 708, 714, 750, 2520]}
+      - {path: scripts/lint_compose_dangling_deps.py, rule: R_PORT_CONTAINER, lines: [67, 70, 72]}
       - {path: scripts/migrations/prove_migration_revision_equivalence.py, rule: R_PORT_CONTAINER, lines: [30]}
       - {path: scripts/migrations/verify_migration_checksum_adoption.py, rule: R_PORT_CONTAINER, lines: [99]}
-      - {path: scripts/omnidash-lifecycle.sh, rule: R_PORT_CONTAINER, lines: [47]}
-      - {path: scripts/preflight-check.sh, rule: R_PORT_CONTAINER, lines: [56, 58]}
-      - {path: scripts/provision-cross-repo-tables.py, rule: R_PORT_CONTAINER, lines: [17, 21]}
+      - {path: scripts/omnidash-lifecycle.sh, rule: R_PORT_CONTAINER, lines: [15, 47, 65, 77, 99, 109, 111, 133, 138, 145, 155, 156]}
+      - {path: scripts/preflight-check.sh, rule: R_PORT_CONTAINER, lines: [55, 56, 58]}
+      - {path: scripts/provision-cross-repo-tables.py, rule: R_PORT_CONTAINER, lines: [17, 21, 125]}
       - {path: scripts/provision-infisical.py, rule: R_PORT_CONTAINER, lines: [19, 425, 427]}
-      - {path: scripts/provision-keycloak.py, rule: R_PORT_CONTAINER, lines: [15, 26, 27, 30, 201, 595, 607, 664, 770, 773, 774]}
-      - {path: scripts/provision_db_slot.sh, rule: R_PORT_CONTAINER, lines: [469]}
+      - {path: scripts/provision-keycloak.py, rule: R_PORT_CONTAINER, lines: [15, 20, 26, 27, 30, 77, 92, 201, 233, 251, 259, 595, 607, 664, 770, 773, 774, 802, 804, 805, 843]}
+      - {path: scripts/provision_db_slot.sh, rule: R_PORT_CONTAINER, lines: [322, 469]}
       - {path: scripts/publish_pr_merged_event.py, rule: R_PORT_CONTAINER, lines: [21]}
       - {path: scripts/publish_pr_webhook_event.py, rule: R_PORT_CONTAINER, lines: [21]}
-      - {path: scripts/register-repo.py, rule: R_PORT_CONTAINER, lines: [23, 439, 775, 1057]}
-      - {path: scripts/run-forward-migrations.sh, rule: R_PORT_CONTAINER, lines: [109]}
-      - {path: scripts/run-intelligence-migrations.sh, rule: R_PORT_CONTAINER, lines: [29]}
+      - {path: scripts/register-repo.py, rule: R_PORT_CONTAINER, lines: [23, 108, 439, 775, 1057]}
+      - {path: scripts/run-forward-migrations.sh, rule: R_PORT_CONTAINER, lines: [71, 109, 887]}
+      - {path: scripts/run-intelligence-migrations.sh, rule: R_PORT_CONTAINER, lines: [20, 29, 75]}
       - {path: scripts/run_baselines_batch_compute.py, rule: R_PORT_CONTAINER, lines: [21]}
-      - {path: scripts/runtime_build/prepr_pool_prove.sh, rule: R_PORT_CONTAINER, lines: [51]}
-      - {path: scripts/runtime_build/prepr_runtime_pool.py, rule: R_PORT_CONTAINER, lines: [172, 202, 379, 614, 624, 628, 665, 1987, 1988]}
+      - {path: scripts/runtime_build/prepr_pool_prove.sh, rule: R_PORT_CONTAINER, lines: [21, 51, 90, 91, 93, 96, 99, 102, 104, 426, 438, 445, 586, 613, 655, 663, 752, 773]}
+      - {path: scripts/runtime_build/prepr_runtime_pool.py, rule: R_PORT_CONTAINER, lines: [17, 21, 41, 172, 196, 198, 199, 200, 202, 208, 228, 306, 316, 322, 330, 331, 349, 360, 379, 614, 624, 628, 665, 987, 1002, 1003, 1036, 1038, 1044, 1046, 1048, 1209, 1212, 1222, 1227, 1229, 1232, 1236, 1492, 1520, 1522, 1524, 1526, 1539, 1550, 1559, 1563, 1635, 1640, 1966, 1984, 1987, 1988, 2031, 2033, 2169, 2675, 2676]}
       - {path: scripts/runtime_build/scoped_effects_deploy.py, rule: R_PORT_CONTAINER, lines: [54, 850]}
-      - {path: scripts/runtime_build/verify_dev_refresh.py, rule: R_PORT_CONTAINER, lines: [97, 741, 742]}
-      - {path: scripts/runtime_build/verify_stability_refresh.py, rule: R_PORT_CONTAINER, lines: [698, 855, 1359, 1360, 1361]}
-      - {path: scripts/seed-infisical.py, rule: R_PORT_CONTAINER, lines: [214]}
-      - {path: scripts/seed-keycloak-clients.py, rule: R_PORT_CONTAINER, lines: [8]}
-      - {path: scripts/seed-keycloak.sh, rule: R_PORT_CONTAINER, lines: [9, 40]}
+      - {path: scripts/runtime_build/verify_dev_refresh.py, rule: R_PORT_CONTAINER, lines: [35, 97, 737, 740, 741, 742, 745]}
+      - {path: scripts/runtime_build/verify_stability_refresh.py, rule: R_PORT_CONTAINER, lines: [191, 698, 855, 1355, 1358, 1359, 1360, 1361]}
+      - {path: scripts/seed-infisical.py, rule: R_PORT_CONTAINER, lines: [214, 567]}
+      - {path: scripts/seed-keycloak-clients.py, rule: R_PORT_CONTAINER, lines: [8, 419]}
+      - {path: scripts/seed-keycloak.sh, rule: R_PORT_CONTAINER, lines: [9, 40, 69]}
       - {path: scripts/seed-profiles/cloud-omniweb.env, rule: R_PORT_CONTAINER, lines: [4, 5]}
       - {path: scripts/seed-profiles/local-omniweb.env, rule: R_PORT_CONTAINER, lines: [2, 3]}
-      - {path: scripts/system_health_check.sh, rule: R_PORT_CONTAINER, lines: [105, 109, 190, 230]}
-      - {path: scripts/trigger-deploy.sh, rule: R_PORT_CONTAINER, lines: [27]}
-      - {path: scripts/validation/check_kafka_no_hardcoded_fallback.sh, rule: R_PORT_CONTAINER, lines: [72]}
+      - {path: scripts/system_health_check.sh, rule: R_PORT_CONTAINER, lines: [40, 41, 105, 106, 107, 109, 190, 230, 349, 351, 354, 358, 444, 576, 593, 594]}
+      - {path: scripts/trigger-deploy.sh, rule: R_PORT_CONTAINER, lines: [27, 290]}
+      - {path: scripts/validation/check_kafka_no_hardcoded_fallback.sh, rule: R_PORT_CONTAINER, lines: [6, 51, 52, 65, 72]}
       - {path: scripts/validation/topic_literal_baseline.txt, rule: R_PORT_CONTAINER, lines: [57, 58, 130, 131]}
       - {path: scripts/verify-omnidash-health.sh, rule: R_PORT_CONTAINER, lines: [17, 27]}
       - {path: scripts/worktree_prune_timer.py, rule: R_PORT_CONTAINER, lines: [47]}
       - {path: scripts/worktree_reaper.py, rule: R_PORT_CONTAINER, lines: [22, 171, 180]}
       - {path: src/omnibase_infra/adapters/llm/adapter_code_analysis_enrichment.py, rule: R_PORT_SHAPE, lines: [151]}
-      - {path: src/omnibase_infra/adapters/llm/adapter_code_review_analysis.py, rule: R_PORT_SHAPE, lines: [215]}
-      - {path: src/omnibase_infra/adapters/llm/adapter_documentation_generation.py, rule: R_PORT_SHAPE, lines: [204]}
-      - {path: src/omnibase_infra/adapters/llm/adapter_summarization_enrichment.py, rule: R_PORT_SHAPE, lines: [168]}
-      - {path: src/omnibase_infra/adapters/llm/adapter_test_boilerplate_generation.py, rule: R_PORT_SHAPE, lines: [220]}
-      - {path: src/omnibase_infra/cli/cli_delegate.py, rule: R_PORT_SHAPE, lines: [3481]}
-      - {path: src/omnibase_infra/cli/commands.py, rule: R_PORT_SHAPE, lines: [265, 266, 267]}
+      - {path: src/omnibase_infra/adapters/llm/adapter_code_review_analysis.py, rule: R_PORT_SHAPE, lines: [15, 215]}
+      - {path: src/omnibase_infra/adapters/llm/adapter_documentation_generation.py, rule: R_PORT_SHAPE, lines: [8, 16, 204]}
+      - {path: src/omnibase_infra/adapters/llm/adapter_summarization_enrichment.py, rule: R_PORT_SHAPE, lines: [16, 168]}
+      - {path: src/omnibase_infra/adapters/llm/adapter_test_boilerplate_generation.py, rule: R_PORT_SHAPE, lines: [8, 15, 220]}
+      - {path: src/omnibase_infra/cli/cli_delegate.py, rule: R_PORT_SHAPE, lines: [723, 726, 750, 1929, 1954, 2214, 2373, 2405, 3480, 3481, 4114]}
+      - {path: src/omnibase_infra/cli/commands.py, rule: R_PORT_SHAPE, lines: [264, 265, 266, 267]}
       - {path: src/omnibase_infra/cli/infra_test/_helpers.py, rule: R_PORT_SHAPE, lines: [43, 44]}
       - {path: src/omnibase_infra/cli/infra_test/infra_test_settings.yaml, rule: R_PORT_SHAPE, lines: [11, 12]}
       - {path: src/omnibase_infra/contracts/handlers/graph/handler_contract.yaml, rule: R_PORT_SHAPE, lines: [21]}
-      - {path: src/omnibase_infra/contracts/integrations/catalog.yaml, rule: R_PORT_SHAPE, lines: [105, 118]}
+      - {path: src/omnibase_infra/contracts/integrations/catalog.yaml, rule: R_PORT_SHAPE, lines: [95, 105, 117, 118, 131, 143]}
       - {path: src/omnibase_infra/diagnostics/__init__.py, rule: R_PORT_SHAPE, lines: [10]}
       - {path: src/omnibase_infra/diagnostics/bus_audit.py, rule: R_PORT_SHAPE, lines: [12, 93]}
       - {path: src/omnibase_infra/dlq/__init__.py, rule: R_PORT_SHAPE, lines: [38]}
-      - {path: src/omnibase_infra/dlq/models/model_dlq_tracking_config.py, rule: R_PORT_SHAPE, lines: [70, 83, 98]}
-      - {path: src/omnibase_infra/dlq/service_dlq_tracking.py, rule: R_PORT_SHAPE, lines: [109]}
-      - {path: src/omnibase_infra/docker/catalog/validator_healthcheck_semantic_probe.py, rule: R_PORT_SHAPE, lines: [45, 52, 55, 57, 128]}
-      - {path: src/omnibase_infra/errors/error_catalog.py, rule: R_PORT_SHAPE, lines: [46, 61, 69, 77]}
+      - {path: src/omnibase_infra/dlq/models/model_dlq_tracking_config.py, rule: R_PORT_SHAPE, lines: [70, 83, 98, 112, 115]}
+      - {path: src/omnibase_infra/dlq/service_dlq_tracking.py, rule: R_PORT_SHAPE, lines: [109, 263]}
+      - {path: src/omnibase_infra/docker/catalog/validator_healthcheck_semantic_probe.py, rule: R_PORT_SHAPE, lines: [37, 45, 46, 49, 51, 52, 55, 57, 111, 112, 123, 124, 127, 128, 135, 177, 183]}
+      - {path: src/omnibase_infra/errors/error_catalog.py, rule: R_PORT_SHAPE, lines: [37, 46, 61, 69, 77]}
       - {path: src/omnibase_infra/errors/error_lane_mirror.py, rule: R_PORT_SHAPE, lines: [79]}
       - {path: src/omnibase_infra/event_bus/configs/kafka_event_bus_config.yaml, rule: R_PORT_SHAPE, lines: [21, 24]}
-      - {path: src/omnibase_infra/event_bus/event_bus_kafka.py, rule: R_PORT_SHAPE, lines: [25, 26, 152, 486, 530, 734, 777, 5304, 5305]}
-      - {path: src/omnibase_infra/event_bus/models/config/model_kafka_event_bus_config.py, rule: R_PORT_SHAPE, lines: [24, 25, 241, 1287, 1616]}
+      - {path: src/omnibase_infra/event_bus/event_bus_kafka.py, rule: R_PORT_SHAPE, lines: [25, 26, 152, 486, 530, 734, 749, 770, 777, 5304, 5305]}
+      - {path: src/omnibase_infra/event_bus/models/config/model_kafka_event_bus_config.py, rule: R_PORT_SHAPE, lines: [24, 25, 213, 241, 253, 1273, 1287, 1301, 1302, 1304, 1311, 1616]}
       - {path: src/omnibase_infra/event_bus/models/model_publish_receipt.py, rule: R_PORT_SHAPE, lines: [65]}
-      - {path: src/omnibase_infra/handlers/handler_db.py, rule: R_PORT_SHAPE, lines: [603, 604]}
+      - {path: src/omnibase_infra/handlers/handler_db.py, rule: R_PORT_SHAPE, lines: [245, 443, 603, 604, 606, 607]}
       - {path: src/omnibase_infra/handlers/handler_graph.py, rule: R_PORT_SHAPE, lines: [156, 232, 239, 275]}
-      - {path: src/omnibase_infra/handlers/handler_runtime_deploy.sh, rule: R_PORT_SHAPE, lines: [3310, 3314]}
+      - {path: src/omnibase_infra/handlers/handler_runtime_deploy.sh, rule: R_PORT_SHAPE, lines: [578, 3290, 3310, 3314, 3398, 3819]}
       - {path: src/omnibase_infra/handlers/models/graph/contract_descriptor.py, rule: R_PORT_SHAPE, lines: [11, 56, 77]}
       - {path: src/omnibase_infra/handlers/models/graph/model_graph_handler_config.py, rule: R_PORT_SHAPE, lines: [18]}
-      - {path: src/omnibase_infra/idempotency/models/model_postgres_idempotency_store_config.py, rule: R_PORT_SHAPE, lines: [113, 139, 155]}
-      - {path: src/omnibase_infra/idempotency/store_postgres.py, rule: R_PORT_SHAPE, lines: [138]}
+      - {path: src/omnibase_infra/idempotency/models/model_postgres_idempotency_store_config.py, rule: R_PORT_SHAPE, lines: [113, 139, 155, 169, 172]}
+      - {path: src/omnibase_infra/idempotency/store_postgres.py, rule: R_PORT_SHAPE, lines: [138, 300]}
       - {path: src/omnibase_infra/mixins/mixin_node_introspection.py, rule: R_PORT_SHAPE, lines: [1267, 1268]}
-      - {path: src/omnibase_infra/models/endpoint_defaults/endpoint_defaults.yaml, rule: R_PORT_SHAPE, lines: [23]}
-      - {path: src/omnibase_infra/nodes/node_board_probe_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [59, 82]}
+      - {path: src/omnibase_infra/models/endpoint_defaults/endpoint_defaults.yaml, rule: R_PORT_SHAPE, lines: [5, 7, 8, 21, 23, 24, 25, 26]}
+      - {path: src/omnibase_infra/nodes/node_board_probe_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [59, 78, 82]}
       - {path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_constants.py, rule: R_PORT_SHAPE, lines: [129]}
       - {path: src/omnibase_infra/nodes/node_bus_forwarder_effect/models/model_gateway_publish_receipt.py, rule: R_PORT_SHAPE, lines: [9]}
-      - {path: src/omnibase_infra/nodes/node_chain_canary_effect/lane_transport.py, rule: R_PORT_SHAPE, lines: [8, 342]}
-      - {path: src/omnibase_infra/nodes/node_chain_canary_effect/models/model_chain_canary_request.py, rule: R_PORT_SHAPE, lines: [71, 359]}
+      - {path: src/omnibase_infra/nodes/node_chain_canary_effect/lane_transport.py, rule: R_PORT_SHAPE, lines: [8, 14, 159, 342]}
+      - {path: src/omnibase_infra/nodes/node_chain_canary_effect/models/model_chain_canary_request.py, rule: R_PORT_SHAPE, lines: [71, 359, 377]}
       - {path: src/omnibase_infra/nodes/node_evidence_autoclose_sweep_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [225, 305]}
       - {path: src/omnibase_infra/nodes/node_evidence_autoclose_sweep_effect/handlers/handler_evidence_autoclose_sweep.py, rule: R_PORT_SHAPE, lines: [138, 1773]}
       - {path: src/omnibase_infra/nodes/node_evidence_autoclose_sweep_effect/models/model_evidence_autoclose_sweep_request.py, rule: R_PORT_SHAPE, lines: [459]}
-      - {path: src/omnibase_infra/nodes/node_lab_proof_plan_compute/contract.yaml, rule: R_PORT_SHAPE, lines: [126, 151]}
-      - {path: src/omnibase_infra/nodes/node_lab_proof_plan_compute/handlers/handler_lab_proof_plan.py, rule: R_PORT_SHAPE, lines: [183]}
+      - {path: src/omnibase_infra/nodes/node_lab_proof_plan_compute/contract.yaml, rule: R_PORT_SHAPE, lines: [21, 24, 124, 126, 150, 151]}
+      - {path: src/omnibase_infra/nodes/node_lab_proof_plan_compute/handlers/handler_lab_proof_plan.py, rule: R_PORT_SHAPE, lines: [114, 118, 119, 183, 582, 662, 663, 1150, 1151]}
       - {path: src/omnibase_infra/nodes/node_llm_inference_effect/handlers/bifrost/handler_bifrost_gateway.py, rule: R_PORT_SHAPE, lines: [247]}
       - {path: src/omnibase_infra/nodes/node_registration_orchestrator/dispatchers/dispatcher_node_introspected.py, rule: R_PORT_SHAPE, lines: [358]}
       - {path: src/omnibase_infra/nodes/node_registration_storage_effect/models/model_registration_update.py, rule: R_PORT_SHAPE, lines: [48, 53]}
       - {path: src/omnibase_infra/nodes/node_registration_storage_effect/protocols/protocol_registration_persistence.py, rule: R_PORT_SHAPE, lines: [248]}
       - {path: src/omnibase_infra/nodes/node_service_discovery_effect/models/model_service_discovery_health_check_details.py, rule: R_PORT_SHAPE, lines: [41, 52]}
       - {path: src/omnibase_infra/nodes/node_service_discovery_effect/models/model_service_discovery_health_check_result.py, rule: R_PORT_SHAPE, lines: [61]}
-      - {path: src/omnibase_infra/nodes/node_service_discovery_effect/protocols/protocol_discovery_operations.py, rule: R_PORT_SHAPE, lines: [271]}
+      - {path: src/omnibase_infra/nodes/node_service_discovery_effect/protocols/protocol_discovery_operations.py, rule: R_PORT_SHAPE, lines: [177, 271]}
       - {path: src/omnibase_infra/nodes/node_vector_store_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [56]}
-      - {path: src/omnibase_infra/observability/handlers/__init__.py, rule: R_PORT_SHAPE, lines: [60]}
-      - {path: src/omnibase_infra/observability/handlers/model_metrics_handler_config.py, rule: R_PORT_SHAPE, lines: [40]}
+      - {path: src/omnibase_infra/observability/handlers/__init__.py, rule: R_PORT_SHAPE, lines: [56, 60]}
+      - {path: src/omnibase_infra/observability/handlers/model_metrics_handler_config.py, rule: R_PORT_SHAPE, lines: [16, 33, 40, 72, 73, 79, 104, 113, 114, 117]}
       - {path: src/omnibase_infra/observability/handlers/model_metrics_handler_payload.py, rule: R_PORT_SHAPE, lines: [22, 66]}
       - {path: src/omnibase_infra/onboarding/policies/interactive_onboarding.yaml, rule: R_PORT_SHAPE, lines: [170, 172, 174, 186, 188, 190]}
-      - {path: src/omnibase_infra/projectors/snapshot_publisher_registration.py, rule: R_PORT_SHAPE, lines: [52, 234, 241, 857, 874]}
+      - {path: src/omnibase_infra/projectors/snapshot_publisher_registration.py, rule: R_PORT_SHAPE, lines: [52, 234, 241, 857, 861, 868, 874, 885, 886, 888, 889, 894, 895]}
       - {path: src/omnibase_infra/runtime/auto_wiring/models/model_consume_concurrency.py, rule: R_PORT_SHAPE, lines: [101]}
       - {path: src/omnibase_infra/runtime/bounded_delegation_routes.py, rule: R_PORT_SHAPE, lines: [10, 168]}
-      - {path: src/omnibase_infra/runtime/dogfood_delegation_fault_routes.py, rule: R_PORT_SHAPE, lines: [229]}
-      - {path: src/omnibase_infra/runtime/health/container_healthcheck.py, rule: R_PORT_SHAPE, lines: [99]}
+      - {path: src/omnibase_infra/runtime/dogfood_delegation_fault_routes.py, rule: R_PORT_SHAPE, lines: [68, 229]}
+      - {path: src/omnibase_infra/runtime/health/container_healthcheck.py, rule: R_PORT_SHAPE, lines: [7, 99, 362]}
       - {path: src/omnibase_infra/runtime/models/model_bounded_lane_broker_topology.py, rule: R_PORT_SHAPE, lines: [8]}
-      - {path: src/omnibase_infra/runtime/models/model_event_bus_aggregate_health.py, rule: R_PORT_SHAPE, lines: [26]}
+      - {path: src/omnibase_infra/runtime/models/model_event_bus_aggregate_health.py, rule: R_PORT_SHAPE, lines: [3, 15, 26, 47]}
       - {path: src/omnibase_infra/runtime/models/model_kafka_producer_config.py, rule: R_PORT_SHAPE, lines: [66]}
-      - {path: src/omnibase_infra/runtime/models/model_postgres_pool_config.py, rule: R_PORT_SHAPE, lines: [144]}
-      - {path: src/omnibase_infra/runtime/models/model_runtime_aggregate_health.py, rule: R_PORT_SHAPE, lines: [66]}
+      - {path: src/omnibase_infra/runtime/models/model_postgres_pool_config.py, rule: R_PORT_SHAPE, lines: [41, 123, 144, 188, 202, 238, 280, 285]}
+      - {path: src/omnibase_infra/runtime/models/model_runtime_aggregate_health.py, rule: R_PORT_SHAPE, lines: [3, 7, 39, 66, 104]}
       - {path: src/omnibase_infra/runtime/request_response_wiring.py, rule: R_PORT_SHAPE, lines: [235]}
-      - {path: src/omnibase_infra/runtime/security_metadata_validator.py, rule: R_PORT_SHAPE, lines: [445, 448, 546]}
-      - {path: src/omnibase_infra/runtime/service_kernel.py, rule: R_PORT_SHAPE, lines: [37, 1676, 1697, 2005]}
-      - {path: src/omnibase_infra/runtime/tracing.py, rule: R_PORT_SHAPE, lines: [16]}
+      - {path: src/omnibase_infra/runtime/security_metadata_validator.py, rule: R_PORT_SHAPE, lines: [157, 181, 186, 203, 278, 440, 445, 448, 455, 517, 545, 546, 553, 557, 562, 565, 567, 574, 582, 586]}
+      - {path: src/omnibase_infra/runtime/service_kernel.py, rule: R_PORT_SHAPE, lines: [37, 51, 1676, 1697, 1750, 1774, 2005, 3527, 3557, 3584]}
+      - {path: src/omnibase_infra/runtime/tracing.py, rule: R_PORT_SHAPE, lines: [5, 16, 75]}
       - {path: src/omnibase_infra/runtime/tracing_contract.yaml, rule: R_PORT_SHAPE, lines: [10]}
       - {path: src/omnibase_infra/runtime/tracing_contract_descriptor.py, rule: R_PORT_SHAPE, lines: [10]}
       - {path: src/omnibase_infra/runtime/util_schema_fingerprint.py, rule: R_PORT_SHAPE, lines: [800, 801]}
-      - {path: src/omnibase_infra/services/health_checker.py, rule: R_PORT_SHAPE, lines: [250, 251, 730, 731, 992]}
+      - {path: src/omnibase_infra/services/health_checker.py, rule: R_PORT_SHAPE, lines: [16, 20, 28, 145, 148, 205, 219, 248, 250, 251, 263, 281, 342, 344, 383, 396, 397, 400, 477, 495, 516, 580, 589, 603, 611, 668, 675, 683, 717, 718, 728, 730, 731, 757, 773, 786, 845, 992, 998]}
       - {path: src/omnibase_infra/services/observability/__init__.py, rule: R_PORT_SHAPE, lines: [20, 21]}
       - {path: src/omnibase_infra/services/observability/agent_actions/__init__.py, rule: R_PORT_SHAPE, lines: [34, 35]}
-      - {path: src/omnibase_infra/services/observability/agent_actions/config.py, rule: R_PORT_SHAPE, lines: [38]}
+      - {path: src/omnibase_infra/services/observability/agent_actions/config.py, rule: R_PORT_SHAPE, lines: [38, 198]}
       - {path: src/omnibase_infra/services/observability/agent_actions/config_ttl_cleanup.py, rule: R_PORT_SHAPE, lines: [63]}
-      - {path: src/omnibase_infra/services/observability/agent_actions/consumer.py, rule: R_PORT_SHAPE, lines: [41, 42, 137, 138, 545, 546, 569, 570]}
+      - {path: src/omnibase_infra/services/observability/agent_actions/consumer.py, rule: R_PORT_SHAPE, lines: [41, 42, 130, 137, 138, 154, 155, 156, 545, 546, 569, 570, 1471, 1482, 1491]}
       - {path: src/omnibase_infra/services/observability/agent_actions/service_ttl_cleanup.py, rule: R_PORT_SHAPE, lines: [43]}
-      - {path: src/omnibase_infra/services/observability/consumer_health/config.py, rule: R_PORT_SHAPE, lines: [26]}
-      - {path: src/omnibase_infra/services/observability/consumer_health/consumer.py, rule: R_PORT_SHAPE, lines: [22, 23]}
+      - {path: src/omnibase_infra/services/observability/consumer_health/config.py, rule: R_PORT_SHAPE, lines: [26, 124]}
+      - {path: src/omnibase_infra/services/observability/consumer_health/consumer.py, rule: R_PORT_SHAPE, lines: [22, 23, 71, 72]}
       - {path: src/omnibase_infra/services/observability/context_audit/__init__.py, rule: R_PORT_SHAPE, lines: [29, 30]}
-      - {path: src/omnibase_infra/services/observability/context_audit/config.py, rule: R_PORT_SHAPE, lines: [33]}
-      - {path: src/omnibase_infra/services/observability/context_audit/consumer.py, rule: R_PORT_SHAPE, lines: [40, 41]}
-      - {path: src/omnibase_infra/services/observability/infra_routing_decisions/config.py, rule: R_PORT_SHAPE, lines: [53]}
-      - {path: src/omnibase_infra/services/observability/infra_routing_decisions/consumer.py, rule: R_PORT_SHAPE, lines: [22, 23]}
+      - {path: src/omnibase_infra/services/observability/context_audit/config.py, rule: R_PORT_SHAPE, lines: [33, 184]}
+      - {path: src/omnibase_infra/services/observability/context_audit/consumer.py, rule: R_PORT_SHAPE, lines: [40, 41, 104, 105, 689, 697]}
+      - {path: src/omnibase_infra/services/observability/infra_routing_decisions/config.py, rule: R_PORT_SHAPE, lines: [53, 159]}
+      - {path: src/omnibase_infra/services/observability/infra_routing_decisions/consumer.py, rule: R_PORT_SHAPE, lines: [22, 23, 82, 83, 609, 617]}
       - {path: src/omnibase_infra/services/observability/injection_effectiveness/__init__.py, rule: R_PORT_SHAPE, lines: [27, 28]}
-      - {path: src/omnibase_infra/services/observability/injection_effectiveness/config.py, rule: R_PORT_SHAPE, lines: [47, 48, 92]}
-      - {path: src/omnibase_infra/services/observability/injection_effectiveness/consumer.py, rule: R_PORT_SHAPE, lines: [41, 42, 122, 123, 397, 398, 421, 422]}
+      - {path: src/omnibase_infra/services/observability/injection_effectiveness/config.py, rule: R_PORT_SHAPE, lines: [14, 47, 48, 92, 248]}
+      - {path: src/omnibase_infra/services/observability/injection_effectiveness/consumer.py, rule: R_PORT_SHAPE, lines: [41, 42, 115, 122, 123, 139, 140, 141, 397, 398, 421, 422, 1198, 1214, 1223]}
       - {path: src/omnibase_infra/services/observability/injection_effectiveness/service_effectiveness_invalidation_notifier.py, rule: R_PORT_SHAPE, lines: [29]}
       - {path: src/omnibase_infra/services/observability/llm_cost_aggregation/__init__.py, rule: R_PORT_SHAPE, lines: [29, 30]}
-      - {path: src/omnibase_infra/services/observability/llm_cost_aggregation/config.py, rule: R_PORT_SHAPE, lines: [33, 41, 139]}
-      - {path: src/omnibase_infra/services/observability/llm_cost_aggregation/consumer.py, rule: R_PORT_SHAPE, lines: [37, 38]}
-      - {path: src/omnibase_infra/services/observability/skill_lifecycle/config.py, rule: R_PORT_SHAPE, lines: [30]}
-      - {path: src/omnibase_infra/services/observability/skill_lifecycle/consumer.py, rule: R_PORT_SHAPE, lines: [35, 36]}
-      - {path: src/omnibase_infra/services/post_merge/config.py, rule: R_PORT_SHAPE, lines: [24]}
-      - {path: src/omnibase_infra/services/post_merge/consumer.py, rule: R_PORT_SHAPE, lines: [47]}
+      - {path: src/omnibase_infra/services/observability/llm_cost_aggregation/config.py, rule: R_PORT_SHAPE, lines: [33, 41, 139, 208]}
+      - {path: src/omnibase_infra/services/observability/llm_cost_aggregation/consumer.py, rule: R_PORT_SHAPE, lines: [37, 38, 135, 159, 160, 179, 964, 978, 984, 987, 988, 993, 1002, 1011]}
+      - {path: src/omnibase_infra/services/observability/skill_lifecycle/config.py, rule: R_PORT_SHAPE, lines: [30, 180]}
+      - {path: src/omnibase_infra/services/observability/skill_lifecycle/consumer.py, rule: R_PORT_SHAPE, lines: [35, 36, 104, 105, 770, 778]}
+      - {path: src/omnibase_infra/services/post_merge/config.py, rule: R_PORT_SHAPE, lines: [24, 125]}
+      - {path: src/omnibase_infra/services/post_merge/consumer.py, rule: R_PORT_SHAPE, lines: [47, 566]}
       - {path: src/omnibase_infra/services/retry_worker/config_retry_worker.py, rule: R_PORT_SHAPE, lines: [47]}
       - {path: src/omnibase_infra/services/retry_worker/service_retry_worker.py, rule: R_PORT_SHAPE, lines: [54]}
       - {path: src/omnibase_infra/services/service_llm_endpoint_health.py, rule: R_PORT_SHAPE, lines: [653]}
@@ -749,17 +852,111 @@ kinds:
       - {path: src/omnibase_infra/services/session/consumer.py, rule: R_PORT_SHAPE, lines: [257]}
       - {path: src/omnibase_infra/topics/model_bus_descriptor.py, rule: R_PORT_SHAPE, lines: [54]}
       - {path: src/omnibase_infra/topics/topic_resolver.py, rule: R_PORT_SHAPE, lines: [176]}
-      - {path: src/omnibase_infra/utils/util_dsn_validation.py, rule: R_PORT_SHAPE, lines: [24, 238, 370, 421, 422]}
-      - {path: src/omnibase_infra/utils/util_error_sanitization.py, rule: R_PORT_SHAPE, lines: [159, 216, 342, 343, 355, 356, 361, 362]}
-      - {path: src/omnibase_infra/utils/util_pydantic_validators.py, rule: R_PORT_SHAPE, lines: [195, 196, 264, 267]}
+      - {path: src/omnibase_infra/utils/util_dsn_validation.py, rule: R_PORT_SHAPE, lines: [16, 18, 24, 230, 238, 319, 336, 337, 339, 340, 341, 343, 345, 346, 349, 351, 353, 370, 399, 421, 422, 435, 438, 440, 441, 442, 444, 445, 447, 448]}
+      - {path: src/omnibase_infra/utils/util_error_sanitization.py, rule: R_PORT_SHAPE, lines: [159, 216, 342, 343, 344, 351, 355, 356, 361, 362, 369, 372, 375, 377]}
+      - {path: src/omnibase_infra/utils/util_pydantic_validators.py, rule: R_PORT_SHAPE, lines: [195, 196, 204, 208, 264, 267]}
       - {path: src/omnibase_infra/verification/models/model_contract_verification_report.py, rule: R_PORT_SHAPE, lines: [37]}
+      - {path: .github/actions/resolve-lab-lane/resolve_lab_lane.py, rule: R_PORT_CONTAINER, lines: [15, 74, 97]}
       - {path: .github/actions/resolve-service-host/action.yml, rule: R_PORT_CONTAINER, lines: [3, 9, 10, 39, 52, 79, 82, 86, 98, 104]}
+      - {path: .github/workflows/build-and-push-runtime.yml, rule: R_PORT_CONTAINER, lines: [255]}
+      - {path: .github/workflows/chain-canary-c12-provider-catalogue.yml, rule: R_PORT_CONTAINER, lines: [40, 42]}
+      - {path: .github/workflows/chain-canary.yml, rule: R_PORT_CONTAINER, lines: [30, 94, 105, 492]}
+      - {path: .github/workflows/dev-lane-liveness.yml, rule: R_PORT_CONTAINER, lines: [39]}
+      - {path: .github/workflows/hostile-reviewer.yml, rule: R_PORT_CONTAINER, lines: [428, 432, 433, 437, 445]}
+      - {path: .github/workflows/nightly-integration.yml, rule: R_PORT_CONTAINER, lines: [54, 55, 58, 172, 173, 244, 248, 395, 412, 414, 433, 442, 443, 447, 448, 449, 451, 491, 493]}
+      - {path: .github/workflows/r1-front-door-probe.yml, rule: R_PORT_CONTAINER, lines: [10]}
+      - {path: .pre-commit-config.yaml, rule: R_PORT_OVERLAY, lines: [2230]}
+      - {path: arch-handler-contract-compliance-allowlist.yaml, rule: R_PORT_OVERLAY, lines: [171]}
+      - {path: config/c11_envelope_corpus.json, rule: R_PORT_OVERLAY, lines: [10, 23, 31, 45, 61, 76, 90]}
+      - {path: config/hardcoded_model_config_baseline.yaml, rule: R_PORT_OVERLAY, lines: [337, 412, 415, 541, 550, 556, 853, 1282, 4738, 5446, 5857, 7027]}
+      - {path: config/infisical_projects.yaml, rule: R_PORT_OVERLAY, lines: [33]}
+      - {path: config/lab_alarm.json, rule: R_PORT_OVERLAY, lines: [46, 48]}
+      - {path: config/lab_pass_settle_budget.yaml, rule: R_PORT_OVERLAY, lines: [10]}
+      - {path: config/shared_key_registry.yaml, rule: R_PORT_OVERLAY, lines: [79, 90, 106, 124]}
       - {path: config/validation/lane_runtime_counts.yaml, rule: R_PORT_OVERLAY, lines: [50]}
+      - {path: contracts/OMN-10089.yaml, rule: R_EVIDENCE, lines: [41]}
+      - {path: contracts/OMN-10207.yaml, rule: R_EVIDENCE, lines: [20, 50]}
+      - {path: contracts/OMN-10635.yaml, rule: R_EVIDENCE, lines: [18, 44]}
+      - {path: contracts/OMN-11061.yaml, rule: R_EVIDENCE, lines: [28], probe: ['3a071d6d93']}
+      - {path: contracts/OMN-11067.yaml, rule: R_EVIDENCE, lines: [15, 39]}
+      - {path: contracts/OMN-11073.yaml, rule: R_EVIDENCE, lines: [4, 15, 16, 33]}
+      - {path: contracts/OMN-11104.yaml, rule: R_EVIDENCE, lines: [51]}
+      - {path: contracts/OMN-11350.yaml, rule: R_EVIDENCE, lines: [15]}
+      - {path: contracts/OMN-12559.yaml, rule: R_EVIDENCE, lines: [43]}
+      - {path: contracts/OMN-12832.yaml, rule: R_EVIDENCE, lines: [6, 19, 20, 33, 43], probe: ['594382f372', 'd30111f89b']}
+      - {path: contracts/OMN-12912.yaml, rule: R_EVIDENCE, lines: [22]}
+      - {path: contracts/OMN-13203.yaml, rule: R_EVIDENCE, lines: [8]}
+      - {path: contracts/OMN-13664.yaml, rule: R_EVIDENCE, lines: [3, 5, 24, 28, 31, 35, 38, 42], probe: ['5ee341d3a5']}
+      - {path: contracts/OMN-15482.yaml, rule: R_EVIDENCE, lines: [3, 5, 10, 11, 16, 27, 59]}
+      - {path: contracts/OMN-17277.yaml, rule: R_EVIDENCE, lines: [39, 40, 44]}
+      - {path: contracts/OMN-17292.yaml, rule: R_EVIDENCE, lines: [15, 18, 38, 77]}
+      - {path: contracts/OMN-17427.yaml, rule: R_EVIDENCE, lines: [53, 106, 111, 239, 242, 414, 420, 915, 969, 1747, 1945, 1946, 1950, 2359, 2467, 2476, 2485, 2494]}
+      - {path: contracts/OMN-19043.yaml, rule: R_EVIDENCE, lines: [66]}
+      - {path: contracts/OMN-19092.yaml, rule: R_EVIDENCE, lines: [2, 26, 37, 46, 55, 64, 73, 82]}
       - {path: contracts/OMN-19181.yaml, rule: R_EVIDENCE, lines: [51]}
-      - {path: contracts/OMN-19998.yaml, rule: R_EVIDENCE, lines: [20, 2068]}
+      - {path: contracts/OMN-19215.yaml, rule: R_EVIDENCE, lines: [4, 15, 45]}
+      - {path: contracts/OMN-19452.yaml, rule: R_EVIDENCE, lines: [32]}
+      - {path: contracts/OMN-19455.yaml, rule: R_EVIDENCE, lines: [15, 36, 74]}
+      - {path: contracts/OMN-19558.yaml, rule: R_EVIDENCE, lines: [4, 16, 24, 37, 49]}
+      - {path: contracts/OMN-19817.yaml, rule: R_EVIDENCE, lines: [35, 49, 59]}
+      - {path: contracts/OMN-19944.yaml, rule: R_EVIDENCE, lines: [4]}
+      - {path: contracts/OMN-19998.yaml, rule: R_EVIDENCE, lines: [20, 105, 361, 390, 2068]}
+      - {path: contracts/OMN-20117.yaml, rule: R_EVIDENCE, lines: [10]}
+      - {path: contracts/OMN-20232.yaml, rule: R_EVIDENCE, lines: [18, 50]}
+      - {path: contracts/OMN-20385.yaml, rule: R_EVIDENCE, lines: [4, 13, 18, 21, 29, 38]}
+      - {path: contracts/OMN-20422.yaml, rule: R_EVIDENCE, lines: [4]}
       - {path: contracts/OMN-20543.yaml, rule: R_EVIDENCE, lines: [16, 19, 27]}
+      - {path: contracts/OMN-20864.yaml, rule: R_EVIDENCE, lines: [13]}
+      - {path: contracts/OMN-20910.yaml, rule: R_EVIDENCE, lines: [4, 15, 18]}
+      - {path: contracts/OMN-20942.yaml, rule: R_EVIDENCE, lines: [4, 16, 24, 38]}
+      - {path: contracts/OMN-20999.yaml, rule: R_EVIDENCE, lines: [16, 17, 56, 63]}
+      - {path: contracts/OMN-21015.yaml, rule: R_EVIDENCE, lines: [159]}
+      - {path: contracts/OMN-21147.yaml, rule: R_EVIDENCE, lines: [4]}
+      - {path: contracts/OMN-21268.yaml, rule: R_EVIDENCE, lines: [15]}
+      - {path: contracts/OMN-21271.yaml, rule: R_EVIDENCE, lines: [1, 4, 5, 11]}
+      - {path: contracts/OMN-21279.yaml, rule: R_EVIDENCE, lines: [61, 176, 349]}
+      - {path: contracts/OMN-21481.yaml, rule: R_EVIDENCE, lines: [5, 28]}
+      - {path: contracts/OMN-21485.yaml, rule: R_EVIDENCE, lines: [10, 13, 18]}
+      - {path: contracts/OMN-21587.yaml, rule: R_EVIDENCE, lines: [12, 17, 20, 44]}
+      - {path: contracts/OMN-21590.yaml, rule: R_EVIDENCE, lines: [96]}
+      - {path: contracts/OMN-21604.yaml, rule: R_EVIDENCE, lines: [3, 5, 30, 67, 76, 94]}
+      - {path: contracts/OMN-21623.yaml, rule: R_EVIDENCE, lines: [3, 5, 47, 50, 86, 252, 261]}
+      - {path: contracts/OMN-21690.yaml, rule: R_EVIDENCE, lines: [4, 10, 18, 29]}
+      - {path: contracts/OMN-21704.yaml, rule: R_EVIDENCE, lines: [38]}
+      - {path: contracts/OMN-21736.yaml, rule: R_EVIDENCE, lines: [66, 87, 91, 93]}
+      - {path: contracts/OMN-22006.yaml, rule: R_EVIDENCE, lines: [5]}
+      - {path: contracts/OMN-22054.yaml, rule: R_EVIDENCE, lines: [4]}
+      - {path: contracts/OMN-22151.yaml, rule: R_EVIDENCE, lines: [5, 31]}
+      - {path: contracts/OMN-22153.yaml, rule: R_EVIDENCE, lines: [25, 59]}
+      - {path: contracts/OMN-22158.yaml, rule: R_EVIDENCE, lines: [5]}
+      - {path: contracts/OMN-22162.yaml, rule: R_EVIDENCE, lines: [13, 55]}
+      - {path: contracts/OMN-22391.yaml, rule: R_EVIDENCE, lines: [4, 13, 32, 41]}
+      - {path: contracts/OMN-22692.yaml, rule: R_EVIDENCE, lines: [3, 4, 47]}
+      - {path: contracts/OMN-22756.yaml, rule: R_EVIDENCE, lines: [3]}
+      - {path: contracts/OMN-22930.yaml, rule: R_EVIDENCE, lines: [4, 10, 39, 58]}
+      - {path: contracts/OMN-23011.yaml, rule: R_EVIDENCE, lines: [3, 4, 15, 18, 23, 48, 53]}
+      - {path: contracts/OMN-23067.yaml, rule: R_EVIDENCE, lines: [4, 20, 23, 57]}
+      - {path: contracts/OMN-23508.yaml, rule: R_EVIDENCE, lines: [5]}
+      - {path: contracts/OMN-23518.yaml, rule: R_EVIDENCE, lines: [49]}
+      - {path: contracts/OMN-24009.yaml, rule: R_EVIDENCE, lines: [4]}
+      - {path: contracts/OMN-24017.yaml, rule: R_EVIDENCE, lines: [59]}
+      - {path: contracts/OMN-24077.yaml, rule: R_EVIDENCE, lines: [4, 17]}
+      - {path: contracts/OMN-24119.yaml, rule: R_EVIDENCE, lines: [4]}
+      - {path: contracts/OMN-24214.yaml, rule: R_EVIDENCE, lines: [5, 19]}
+      - {path: contracts/OMN-24397.yaml, rule: R_EVIDENCE, lines: [26, 64]}
+      - {path: contracts/OMN-24429.yaml, rule: R_EVIDENCE, lines: [26, 62]}
       - {path: contracts/OMN-24497.yaml, rule: R_EVIDENCE, lines: [101, 107]}
+      - {path: contracts/OMN-24562.yaml, rule: R_EVIDENCE, lines: [39]}
+      - {path: contracts/OMN-24740.yaml, rule: R_EVIDENCE, lines: [5]}
+      - {path: contracts/OMN-25547.yaml, rule: R_EVIDENCE, lines: [32, 36, 40]}
+      - {path: contracts/OMN-25942.yaml, rule: R_EVIDENCE, lines: [25, 126]}
+      - {path: contracts/OMN-26085.yaml, rule: R_EVIDENCE, lines: [62, 66, 72]}
+      - {path: contracts/OMN-26106.yaml, rule: R_EVIDENCE, lines: [34, 85, 120]}
+      - {path: contracts/OMN-26117.yaml, rule: R_EVIDENCE, lines: [5, 30]}
+      - {path: contracts/OMN-26118.yaml, rule: R_EVIDENCE, lines: [5]}
+      - {path: contracts/OMN-26336.yaml, rule: R_EVIDENCE, lines: [18, 46]}
       - {path: contracts/OMN-26448.yaml, rule: R_EVIDENCE, lines: [81]}
+      - {path: contracts/OMN-26463.yaml, rule: R_EVIDENCE, lines: [5, 14, 33]}
       - {path: contracts/OMN-26757.yaml, rule: R_EVIDENCE, lines: [42]}
       - {path: contracts/OMN-26774.yaml, rule: R_EVIDENCE, lines: [5, 28]}
       - {path: contracts/OMN-26831.yaml, rule: R_EVIDENCE, lines: [21, 30, 61]}
@@ -770,42 +967,295 @@ kinds:
       - {path: contracts/OMN-27465.yaml, rule: R_EVIDENCE, lines: [5]}
       - {path: contracts/OMN-27556.yaml, rule: R_EVIDENCE, lines: [72]}
       - {path: contracts/OMN-28088.yaml, rule: R_EVIDENCE, lines: [5, 11, 15, 21]}
+      - {path: contracts/OMN-9266.yaml, rule: R_EVIDENCE, lines: [7]}
+      - {path: contracts/OMN-9877.yaml, rule: R_EVIDENCE, lines: [7]}
+      - {path: contracts/runtime/node_graph_reducer.yaml, rule: R_PORT_OVERLAY, lines: [234]}
+      - {path: contracts/runtime/runtime_orchestrator.yaml, rule: R_PORT_OVERLAY, lines: [311, 386]}
+      - {path: deploy/lab/k3s/k3s-server-config.yaml, rule: R_PORT_CONTAINER, lines: [20]}
+      - {path: deploy/maintenance/omninode-host-maintenance-sync.sh, rule: R_PORT_CONTAINER, lines: [80]}
+      - {path: deploy/maintenance/omninode-system-slack-report.sh, rule: R_PORT_CONTAINER, lines: [28, 30, 31, 39, 69, 119, 121, 123, 135, 151, 173, 287, 295, 296, 300, 302, 322, 342, 359, 373, 386, 510, 513, 519, 520, 522, 558, 559, 562, 607, 614, 1452, 1511, 1514, 1515, 1516, 1518, 1522, 1530, 1531, 1532, 1534, 1544, 1572, 1603]}
+      - {path: docker/Dockerfile.gate-runner, rule: R_PORT_CONTAINER, lines: [11]}
+      - {path: docker/Dockerfile.runtime, rule: R_PORT_CONTAINER, lines: [25, 1036, 1037, 1038]}
+      - {path: docker/catalog/model_registry.yaml, rule: R_PORT_CONTAINER, lines: [39, 55, 58, 67, 74], probe: ['bdd2f786a2', 'c26df40257', '162625cf49', 'b7f4d89a27']}
+      - {path: docker/catalog/services/autoheal.yaml, rule: R_PORT_CONTAINER, lines: [12]}
+      - {path: docker/catalog/services/cloud-migration-files.yaml, rule: R_PORT_CONTAINER, lines: [10]}
+      - {path: docker/catalog/services/lane-mirror-forwarder.yaml, rule: R_PORT_CONTAINER, lines: [27]}
+      - {path: docker/catalog/services/postgres.yaml, rule: R_PORT_CONTAINER, lines: [18, 19, 20, 29]}
+      - {path: docker/catalog/services/valkey.yaml, rule: R_PORT_CONTAINER, lines: [10, 11, 12]}
+      - {path: docker/dns-cache/unbound.conf, rule: R_PORT_CONTAINER, lines: [58, 60]}
+      - {path: docker/docker-compose.canary.yml, rule: R_PORT_CONTAINER, lines: [12, 13, 17, 19, 39, 40, 46, 47, 77, 78, 88, 89]}
       - {path: docker/docker-compose.dev-delegation-member.yml, rule: R_PORT_CONTAINER, lines: [54, 73, 74, 90, 124]}
       - {path: docker/docker-compose.dev-ledger-member.yml, rule: R_PORT_CONTAINER, lines: [60, 61, 104, 105, 149]}
       - {path: docker/docker-compose.dev-projection-member.yml, rule: R_PORT_CONTAINER, lines: [47, 61, 62, 102]}
+      - {path: docker/docker-compose.dns-cache.yml, rule: R_PORT_CONTAINER, lines: [39]}
       - {path: docker/docker-compose.partner-cognee.yml, rule: R_PORT_CONTAINER, lines: [11, 20]}
-      - {path: scripts/deploy-agent/deploy/dev-instance.env.template, rule: R_PORT_CONTAINER, lines: [62]}
-      - {path: scripts/deploy-agent/deploy_agent/events.py, rule: R_PORT_CONTAINER, lines: [47]}
+      - {path_sha1: ab79890539f8, rule: R_PORT_CONTAINER, lines: [9]}
+      - {path: docker/factory-floor-web/nginx.conf, rule: R_PORT_CONTAINER, lines: [4, 32]}
+      - {path: docker/fault-providers/dogfood_delegation_fault_provider.py, rule: R_PORT_CONTAINER, lines: [69]}
+      - {path: docker/migrations/forward/001_registration_projection.sql, rule: R_PORT_CONTAINER, lines: [309]}
+      - {path: docker/migrations/forward/_ledger/application-migrations.tsv, rule: R_PORT_CONTAINER, lines: [435]}
+      - {path: docker/migrations/forward/nodes/node_delegate_skill_orchestrator/0001_grant_omninode_runtime_delegate_skill_command_claims.sql, rule: R_PORT_CONTAINER, lines: [36]}
+      - {path: docker/migrations/forward/nodes/node_nightly_loop_controller/001_create_nightly_loop_tables.sql, rule: R_PORT_CONTAINER, lines: [2]}
+      - {path: docker/migrations/forward/nodes/node_pr_review_bot/001_create_review_bot_bypass_log.sql, rule: R_PORT_CONTAINER, lines: [2]}
+      - {path: docker/migrations/forward/nodes/node_projection_intent_classification/0000_create_intent_classification_events.sql, rule: R_PORT_CONTAINER, lines: [2]}
+      - {path: docker/migrations/forward/nodes/node_projection_pattern_learning/0000_create_pattern_learning_artifacts.sql, rule: R_PORT_CONTAINER, lines: [3]}
+      - {path: docker/migrations/forward/nodes/node_projection_routing_decision/0021_create_agent_routing_decisions.sql, rule: R_PORT_CONTAINER, lines: [2]}
+      - {path: docker/migrations/forward/nodes/node_projection_sandbox_decisions/0001_create_sandbox_decisions.sql, rule: R_PORT_CONTAINER, lines: [2]}
+      - {path: docker/migrations/forward/nodes/node_projection_session_outcome/0021_session_outcomes.sql, rule: R_PORT_CONTAINER, lines: [2]}
+      - {path: docker/migrations/forward/nodes/node_projection_session_replay/0001_create_session_replay_snapshots.sql, rule: R_PORT_CONTAINER, lines: [2]}
+      - {path: docker/migrations/forward/nodes/node_projection_voice_sessions/0001_create_voice_sessions.sql, rule: R_PORT_CONTAINER, lines: [2]}
+      - {path: docker/migrations/forward/nodes/node_savings_estimation_compute/0001_create_savings_signal_tables.sql, rule: R_PORT_CONTAINER, lines: [2]}
+      - {path: docker/redpanda/dev-bus-ha/evidence/omn-21430-scratch-proof.txt, rule: R_PORT_CONTAINER, lines: [7, 27]}
+      - {path: docker/redpanda/dev-bus-ha/hosts.tsv, rule: R_PORT_CONTAINER, lines: [7, 8, 9]}
+      - {path: docker/runners/entrypoint.sh, rule: R_PORT_CONTAINER, lines: [206]}
+      - {path: docker/runners/systemd/omninode-git-mirror-daemon.service, rule: R_PORT_CONTAINER, lines: [31]}
+      - {path: docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-daemon.service, rule: R_PORT_CONTAINER, lines: [42]}
+      - {path: docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-daemon.service, rule: R_PORT_CONTAINER, lines: [41]}
+      - {path: docs/incidents/OMN-21279/dev-broker-crash-cause.json, rule: R_PORT_OVERLAY, lines: [153, 358, 362]}
+      - {path: docs/incidents/OMN-21279/dev-broker-deployed-readback.json, rule: R_PORT_OVERLAY, lines: [28]}
+      - {path: formal/runtime_start_first/RuntimeStartFirst.tla, rule: R_PORT_OVERLAY, lines: [94]}
+      - {path: observability/prometheus/rules/runtime-health.yml, rule: R_PORT_OVERLAY, lines: [57, 66]}
+      - {path: pyproject.toml, rule: R_PORT_OVERLAY, lines: [526]}
+      - {path: scripts/apply_governed_compose_config.py, rule: R_PORT_CONTAINER, lines: [9]}
+      - {path: scripts/check_dep_provenance.py, rule: R_PORT_CONTAINER, lines: [403]}
+      - {path: scripts/check_lane_census_drift.py, rule: R_PORT_CONTAINER, lines: [73, 79]}
+      - {path: scripts/check_llm_endpoints.sh, rule: R_PORT_CONTAINER, lines: [8, 9, 13]}
+      - {path: scripts/ci/c11_negative_paths_probe.py, rule: R_PORT_CONTAINER, lines: [161, 175]}
+      - {path: scripts/ci/c13_customer_local_probe.py, rule: R_PORT_CONTAINER, lines: [41, 53, 63, 158, 162, 184, 192, 246, 254, 258, 291, 299, 301, 535, 537, 764, 1144]}
+      - {path: scripts/ci/c29_customer_byo_key_probe.py, rule: R_PORT_CONTAINER, lines: [225, 229, 289, 329, 332, 376, 418, 435]}
+      - {path: scripts/ci/check_dev_lane_staleness.py, rule: R_PORT_CONTAINER, lines: [41, 42]}
+      - {path: scripts/ci/check_lane_sibling_revision.py, rule: R_PORT_CONTAINER, lines: [320, 742, 946]}
+      - {path: scripts/ci/infra-node-allowlist.txt, rule: R_PORT_CONTAINER, lines: [39, 40]}
+      - {path: scripts/ci/product_readiness.py, rule: R_PORT_CONTAINER, lines: [23]}
+      - {path: scripts/ci/prove_application_database_acl.py, rule: R_PORT_CONTAINER, lines: [75, 1678]}
+      - {path: scripts/ci/r1_front_door_probe.py, rule: R_PORT_CONTAINER, lines: [13]}
+      - {path: scripts/ci/replay_hook_history.py, rule: R_PORT_CONTAINER, lines: [170]}
+      - {path: scripts/ci/runtime_boot_suites_skip_guard.yaml, rule: R_PORT_CONTAINER, lines: [44]}
+      - {path: scripts/demo_registry_contracts.py, rule: R_PORT_CONTAINER, lines: [114, 116, 137, 139, 175, 177]}
+      - {path: scripts/deploy-agent/deploy/dev-instance.env.template, rule: R_PORT_CONTAINER, lines: [12, 62]}
+      - {path: scripts/deploy-agent/deploy/launchd/deploy-agent-instance.plist.template, rule: R_PORT_CONTAINER, lines: [13, 21, 68, 76], probe: ['3090520552']}
+      - {path: scripts/deploy-agent/deploy/launchd/deploy-agent-launchd.sh, rule: R_PORT_CONTAINER, lines: [6]}
+      - {path: scripts/deploy-agent/deploy/launchd/render-deploy-agent-plist.sh, rule: R_PORT_CONTAINER, lines: [7, 11, 25, 27, 30, 31, 41]}
+      - {path: scripts/deploy-agent/deploy/preflight_port_free.sh, rule: R_PORT_CONTAINER, lines: [5, 7, 9, 10, 20, 23, 25, 40, 41, 42, 47, 52, 54, 56, 61, 62, 73, 75, 76, 82, 84, 85, 90, 98]}
+      - {path: scripts/deploy-agent/deploy_agent/accept_backlog.py, rule: R_PORT_CONTAINER, lines: [145, 146, 161, 178, 184, 225, 233, 237, 293, 295, 313, 330, 338]}
+      - {path: scripts/deploy-agent/deploy_agent/agent.py, rule: R_PORT_CONTAINER, lines: [494, 659, 845, 853, 1819]}
+      - {path: scripts/deploy-agent/deploy_agent/events.py, rule: R_PORT_CONTAINER, lines: [47, 408, 426]}
+      - {path: scripts/deploy-agent/deploy_agent/executor.py, rule: R_PORT_CONTAINER, lines: [245, 470, 535, 607, 608, 815, 900, 901, 916, 917, 951, 1058, 1062, 1064, 2123, 3217, 3341, 6193, 6800, 6801, 6802, 6808, 6815, 6817, 6819, 6827, 6848, 6870, 6874, 6895, 6971, 6980, 6993, 7003, 7025, 7030, 7063, 7066, 7072, 7091, 7099, 7138, 7153, 7157, 7234, 7250, 7268, 7372, 7542, 7544]}
+      - {path: scripts/deploy-agent/deploy_agent/instance_lanes.py, rule: R_PORT_CONTAINER, lines: [21]}
+      - {path: scripts/deploy-agent/deploy_agent/kafka_config.py, rule: R_PORT_CONTAINER, lines: [17, 36]}
+      - {path: scripts/deploy-agent/deploy_agent/load_gate.py, rule: R_PORT_CONTAINER, lines: [10]}
+      - {path: scripts/deploy-agent/deploy_agent/loaded_code.py, rule: R_PORT_CONTAINER, lines: [41]}
+      - {path: scripts/deploy-agent/uv.lock, rule: R_PORT_CONTAINER, lines: [73, 142, 365, 465, 808, 1017, 1246, 1280, 1357, 2633, 2728, 2865, 3252, 3507, 3826]}
       - {path: scripts/disk-watermark-check.sh, rule: R_PORT_CONTAINER, lines: [54]}
-      - {path: src/omnibase_infra/docker/catalog/generator.py, rule: R_PORT_SHAPE, lines: [288]}
+      - {path: scripts/finalize_delegation_projection_evidence.py, rule: R_PORT_CONTAINER, lines: [11, 167, 172, 233, 238]}
+      - {path: scripts/lane_census_plan.py, rule: R_PORT_CONTAINER, lines: [627, 628]}
+      - {path: scripts/monitor_logs.py, rule: R_PORT_CONTAINER, lines: [33, 223, 539, 544, 906, 911]}
+      - {path: scripts/push_lanes/queue-contract-validator.py, rule: R_PORT_CONTAINER, lines: [116, 149]}
+      - {path: scripts/reconcile-workspace-venvs.sh, rule: R_PORT_CONTAINER, lines: [298]}
+      - {path: scripts/reconcile_verify_movement.py, rule: R_PORT_CONTAINER, lines: [70]}
+      - {path: scripts/run_k1_k6_delegation_evidence.py, rule: R_PORT_CONTAINER, lines: [170, 258, 259]}
+      - {path: scripts/runtime_build/prepr_slot_policy.py, rule: R_PORT_CONTAINER, lines: [108, 137, 149, 150, 151, 152, 161, 162, 163, 164]}
+      - {path: scripts/runtime_build/prepr_verify_lane.sh, rule: R_PORT_CONTAINER, lines: [131, 224, 861, 881, 941, 980]}
+      - {path: scripts/runtime_build/prepr_verify_rendered_slot.py, rule: R_PORT_CONTAINER, lines: [9, 31, 34, 51, 104, 284, 299, 300, 395]}
+      - {path: scripts/runtime_build/refresh_dev_lane.sh, rule: R_PORT_CONTAINER, lines: [307, 308, 313]}
+      - {path: scripts/runtime_build/refresh_stability_lane.sh, rule: R_PORT_CONTAINER, lines: [9, 360, 361]}
+      - {path: scripts/runtime_build/repoint_dev_lane_onex_api.py, rule: R_PORT_CONTAINER, lines: [199]}
+      - {path: scripts/smoke/smoke_delegation.sh, rule: R_PORT_CONTAINER, lines: [210, 275, 412, 542]}
+      - {path: scripts/trigger_rebuild_on_merge.py, rule: R_PORT_CONTAINER, lines: [288]}
+      - {path: scripts/validate_env.py, rule: R_PORT_CONTAINER, lines: [32, 254]}
+      - {path: scripts/validation/check_no_cloud_bus.sh, rule: R_PORT_CONTAINER, lines: [4, 11, 75, 114]}
+      - {path: scripts/validation/exposed_identifiers_denylist.json, rule: R_PORT_CONTAINER, lines: [107]}
+      - {path: src/omnibase_infra/adapters/llm/adapter_llm_provider_openai.py, rule: R_PORT_SHAPE, lines: [722]}
+      - {path: src/omnibase_infra/adapters/llm/model_llm_provider_config.py, rule: R_PORT_SHAPE, lines: [37, 46]}
+      - {path: src/omnibase_infra/backends/backend_probe.py, rule: R_PORT_SHAPE, lines: [47, 48, 50, 673, 984, 988, 993, 996, 1086, 1104, 1118, 1143]}
+      - {path: src/omnibase_infra/cli/cli_env.py, rule: R_PORT_SHAPE, lines: [43, 47, 49]}
+      - {path: src/omnibase_infra/cli/cli_kafka.py, rule: R_PORT_SHAPE, lines: [119]}
+      - {path: src/omnibase_infra/cli/delegate_lane.py, rule: R_PORT_SHAPE, lines: [10]}
+      - {path: src/omnibase_infra/cli/model_delegate_lane_selection.py, rule: R_PORT_SHAPE, lines: [43]}
+      - {path: src/omnibase_infra/cli/model_delegate_transport_refusal.py, rule: R_PORT_SHAPE, lines: [44]}
+      - {path: src/omnibase_infra/cli/receipt_mode.py, rule: R_PORT_SHAPE, lines: [1124, 1126, 1128]}
+      - {path: src/omnibase_infra/configs/pricing_manifest.yaml, rule: R_PORT_SHAPE, lines: [365, 380, 395, 495, 510]}
+      - {path: src/omnibase_infra/contracts/handlers/mcp/handler_contract.yaml, rule: R_PORT_SHAPE, lines: [86]}
+      - {path: src/omnibase_infra/docker/catalog/cli.py, rule: R_PORT_SHAPE, lines: [159, 165, 318]}
+      - {path: src/omnibase_infra/docker/catalog/generator.py, rule: R_PORT_SHAPE, lines: [284, 287, 288, 445, 483, 486, 495, 508, 510, 511, 512, 513, 518, 524, 552]}
+      - {path: src/omnibase_infra/docker/catalog/manifest_schema.py, rule: R_PORT_SHAPE, lines: [26, 90, 143, 155, 156, 157, 158]}
+      - {path: src/omnibase_infra/docker/catalog/resolver.py, rule: R_PORT_SHAPE, lines: [58, 59, 60, 61, 120, 281, 284, 325, 327, 328]}
+      - {path: src/omnibase_infra/docker/catalog/validator_host_ports.py, rule: R_PORT_SHAPE, lines: [3, 5, 6, 7, 9, 24, 34, 35, 42, 45, 47, 50]}
+      - {path: src/omnibase_infra/enums/enum_bifrost_lane_media_capability.py, rule: R_PORT_SHAPE, lines: [6]}
+      - {path: src/omnibase_infra/enums/enum_contract_transport_key.py, rule: R_PORT_SHAPE, lines: [8]}
+      - {path: src/omnibase_infra/enums/enum_kafka_permanent_failure.py, rule: R_PORT_SHAPE, lines: [3, 6]}
+      - {path: src/omnibase_infra/errors/__init__.py, rule: R_PORT_SHAPE, lines: [101, 118]}
+      - {path: src/omnibase_infra/errors/error_infra.py, rule: R_PORT_SHAPE, lines: [336, 419, 567, 583]}
+      - {path: src/omnibase_infra/event_bus/model_lane_client_transport.py, rule: R_PORT_SHAPE, lines: [52]}
+      - {path: src/omnibase_infra/gateway/client/cloud_ledger_reader.py, rule: R_PORT_SHAPE, lines: [9]}
       - {path: src/omnibase_infra/handlers/c16_deploy_retry.py, rule: R_PORT_SHAPE, lines: [37]}
       - {path: src/omnibase_infra/handlers/c16_gateway_http.py, rule: R_PORT_SHAPE, lines: [61]}
       - {path: src/omnibase_infra/handlers/delegate_plain_failure.py, rule: R_PORT_SHAPE, lines: [151]}
       - {path: src/omnibase_infra/handlers/handler_boot_bus_wait.py, rule: R_PORT_SHAPE, lines: [41, 43, 94, 98, 101]}
+      - {path: src/omnibase_infra/handlers/handler_delegation_dispatch_terminal.py, rule: R_PORT_SHAPE, lines: [3, 6, 9, 13, 14, 125]}
       - {path: src/omnibase_infra/handlers/handler_ephemeral_runtime_plan/handler.py, rule: R_PORT_SHAPE, lines: [16, 49, 76, 78, 81, 82, 83, 84, 85, 86, 109, 110, 153, 154, 166]}
       - {path: src/omnibase_infra/handlers/handler_lab_shadow_roll.py, rule: R_PORT_SHAPE, lines: [483]}
-      - {path: src/omnibase_infra/handlers/http_mount/health_probe_acceptor.py, rule: R_PORT_SHAPE, lines: [67]}
+      - {path: src/omnibase_infra/handlers/handler_mcp.py, rule: R_PORT_SHAPE, lines: [294, 302, 369, 400, 411, 482, 501, 568, 579, 596, 631, 645, 649, 1390, 1429]}
+      - {path: src/omnibase_infra/handlers/handler_runtime_start_first.py, rule: R_PORT_SHAPE, lines: [9, 21, 22, 27, 28]}
+      - {path: src/omnibase_infra/handlers/handler_slack_webhook.py, rule: R_PORT_SHAPE, lines: [605]}
+      - {path: src/omnibase_infra/handlers/handler_stability_integration_refresh.py, rule: R_PORT_SHAPE, lines: [402]}
+      - {path: src/omnibase_infra/handlers/handler_stability_rollback_waiver.py, rule: R_PORT_SHAPE, lines: [12, 166, 167]}
+      - {path: src/omnibase_infra/handlers/hook_venv_reconcile/handler_reconcile_workspace_venvs.py, rule: R_PORT_SHAPE, lines: [96]}
+      - {path: src/omnibase_infra/handlers/http_mount/__init__.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/handlers/http_mount/asgi_mounts.py, rule: R_PORT_SHAPE, lines: [8]}
+      - {path: src/omnibase_infra/handlers/http_mount/health_probe_acceptor.py, rule: R_PORT_SHAPE, lines: [3, 67, 129, 135, 142, 158, 159, 169]}
+      - {path: src/omnibase_infra/handlers/kafka_permanent_failure.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/handlers/mcp/transport_streamable_http.py, rule: R_PORT_SHAPE, lines: [40, 297, 630, 634, 635, 638, 640, 655, 665, 727]}
+      - {path: src/omnibase_infra/handlers/models/mcp/model_mcp_handler_config.py, rule: R_PORT_SHAPE, lines: [19, 41]}
+      - {path: src/omnibase_infra/handlers/models/model_slack_alert_payload.py, rule: R_PORT_SHAPE, lines: [55]}
       - {path: src/omnibase_infra/handlers/prepr_teardown_slot/slot_servers.py, rule: R_PORT_SHAPE, lines: [46, 48]}
+      - {path: src/omnibase_infra/handlers/registration_storage/handler_registration_storage_postgres.py, rule: R_PORT_SHAPE, lines: [182, 199, 201, 248, 268, 321, 341]}
+      - {path: src/omnibase_infra/handlers/runtime_health_reading/handler_runtime_health_reading.py, rule: R_PORT_SHAPE, lines: [80]}
       - {path: src/omnibase_infra/handlers/service_dev_lane_merged_probe.py, rule: R_PORT_SHAPE, lines: [34]}
+      - {path: src/omnibase_infra/handlers/service_discovery/handler_service_discovery_mock.py, rule: R_PORT_SHAPE, lines: [101]}
+      - {path: src/omnibase_infra/handlers/service_discovery/models/model_service_info.py, rule: R_PORT_SHAPE, lines: [43, 69, 71]}
+      - {path: src/omnibase_infra/migration/cutover/protocols/__init__.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/migration/cutover/protocols/protocol_cutover_journal_repository.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/mixins/mixin_llm_http_transport.py, rule: R_PORT_SHAPE, lines: [153, 213]}
+      - {path: src/omnibase_infra/models/contracts/model_llm_endpoint_entry.py, rule: R_PORT_SHAPE, lines: [36, 38, 126, 130, 182, 190, 198, 213, 214]}
+      - {path: src/omnibase_infra/models/contracts/model_llm_endpoint_overlay.py, rule: R_PORT_SHAPE, lines: [59, 66, 67, 81, 217, 220, 259]}
+      - {path: src/omnibase_infra/models/delegation/delegate_request_payload.py, rule: R_PORT_SHAPE, lines: [199]}
+      - {path: src/omnibase_infra/models/delegation/model_bifrost_lane_endpoint_capacity.py, rule: R_PORT_SHAPE, lines: [31, 35, 58, 63, 64, 72, 73, 75]}
+      - {path: src/omnibase_infra/models/delegation/model_bifrost_lane_media_capability_resolver.py, rule: R_PORT_SHAPE, lines: [7, 89, 95, 98]}
+      - {path: src/omnibase_infra/models/delegation/model_delegate_named_tests.py, rule: R_PORT_SHAPE, lines: [8]}
+      - {path: src/omnibase_infra/models/delegation/model_delegation_dispatch_terminal_result.py, rule: R_PORT_SHAPE, lines: [5, 7]}
+      - {path: src/omnibase_infra/models/delegation/model_delegation_run_step_event.py, rule: R_PORT_SHAPE, lines: [3, 6]}
+      - {path: src/omnibase_infra/models/delegation/model_dispatch_budget.py, rule: R_PORT_SHAPE, lines: [8]}
       - {path: src/omnibase_infra/models/docker/model_published_port.py, rule: R_PORT_SHAPE, lines: [3, 5, 7, 8, 10, 11, 25, 27, 29, 30, 34, 40, 46, 52, 68, 69, 70, 71, 74, 76, 77]}
+      - {path: src/omnibase_infra/models/docker/model_rendered_bundle.py, rule: R_PORT_SHAPE, lines: [18, 19, 20, 45]}
+      - {path: src/omnibase_infra/models/endpoint_defaults/model_endpoint_defaults.py, rule: R_PORT_SHAPE, lines: [25, 33, 34]}
       - {path: src/omnibase_infra/models/ephemeral_runtime/model_ephemeral_runtime_request.py, rule: R_PORT_SHAPE, lines: [15, 36]}
+      - {path: src/omnibase_infra/models/event_bus/model_consumer_retry_config.py, rule: R_PORT_SHAPE, lines: [265]}
+      - {path: src/omnibase_infra/models/health/model_flow_attribution.py, rule: R_PORT_SHAPE, lines: [31]}
+      - {path: src/omnibase_infra/models/lab_proof/model_lab_proof_bundle_policy.py, rule: R_PORT_SHAPE, lines: [55, 68, 71, 72, 74]}
+      - {path: src/omnibase_infra/models/logging/model_log_context.py, rule: R_PORT_SHAPE, lines: [639, 652, 667, 687, 688]}
+      - {path: src/omnibase_infra/models/mcp/model_mcp_server_config.py, rule: R_PORT_SHAPE, lines: [30, 54]}
       - {path: src/omnibase_infra/models/model_deploy_lane_verify_kubernetes_endpoint.py, rule: R_PORT_SHAPE, lines: [11, 16]}
       - {path: src/omnibase_infra/models/model_deploy_lane_verify_targets.py, rule: R_PORT_SHAPE, lines: [34, 45, 91, 94]}
+      - {path: src/omnibase_infra/models/model_http_mount.py, rule: R_PORT_SHAPE, lines: [3, 32]}
       - {path: src/omnibase_infra/models/model_lab_shadow_roll_request.py, rule: R_PORT_SHAPE, lines: [51, 54]}
+      - {path: src/omnibase_infra/models/model_lane_admin_client_config.py, rule: R_PORT_SHAPE, lines: [7]}
+      - {path: src/omnibase_infra/models/network_binding/model_network_binding_settings.py, rule: R_PORT_SHAPE, lines: [26, 32, 33, 34, 48]}
+      - {path: src/omnibase_infra/models/network_binding/network_binding_settings.yaml, rule: R_PORT_SHAPE, lines: [5, 6, 7, 15, 17, 18, 20]}
       - {path: src/omnibase_infra/models/prepr_pool/model_prepr_pool_member.py, rule: R_PORT_SHAPE, lines: [16]}
       - {path: src/omnibase_infra/models/prepr_pool/model_prepr_pool_placement.py, rule: R_PORT_SHAPE, lines: [6, 7, 8, 14, 15, 16, 39, 108, 110, 111, 115, 117]}
       - {path: src/omnibase_infra/models/prepr_pool/model_prepr_pool_probe.py, rule: R_PORT_SHAPE, lines: [37, 39, 56, 75, 78, 93, 95]}
+      - {path: src/omnibase_infra/models/third_party_endpoints/model_third_party_endpoints.py, rule: R_PORT_SHAPE, lines: [43, 91, 92, 93]}
+      - {path: src/omnibase_infra/models/third_party_endpoints/third_party_endpoints.yaml, rule: R_PORT_SHAPE, lines: [19]}
+      - {path: src/omnibase_infra/nodes/node_board_probe_effect/handlers/handler_forwarder_refused_topic.py, rule: R_PORT_SHAPE, lines: [49]}
       - {path: src/omnibase_infra/nodes/node_bus_forwarder_effect/models/model_gateway_https_inbound_config.py, rule: R_PORT_SHAPE, lines: [116]}
+      - {path: src/omnibase_infra/nodes/node_consumer_health_triage_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [71]}
+      - {path: src/omnibase_infra/nodes/node_contract_resolver_bridge/contract.yaml, rule: R_PORT_SHAPE, lines: [47, 48, 66]}
+      - {path: src/omnibase_infra/nodes/node_contract_resolver_bridge/node.py, rule: R_PORT_SHAPE, lines: [56]}
+      - {path: src/omnibase_infra/nodes/node_db_error_linear_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [88]}
+      - {path: src/omnibase_infra/nodes/node_delegation_chain_ledger_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [82]}
+      - {path: src/omnibase_infra/nodes/node_delegation_dispatch_terminal_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [8, 11]}
+      - {path: src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py, rule: R_PORT_SHAPE, lines: [431]}
       - {path: src/omnibase_infra/nodes/node_dev_member_redeploy_effect/runtime_dev_member_redeploy.py, rule: R_PORT_SHAPE, lines: [240, 241, 245, 246, 248, 256]}
+      - {path: src/omnibase_infra/nodes/node_dlq_replay_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [48]}
+      - {path: src/omnibase_infra/nodes/node_dlq_replay_effect/engine_dlq_replay.py, rule: R_PORT_SHAPE, lines: [117, 125, 126, 127, 930]}
       - {path: src/omnibase_infra/nodes/node_ephemeral_runtime_plan_compute/contract.yaml, rule: R_PORT_SHAPE, lines: [10, 29]}
-      - {path: src/omnibase_infra/nodes/node_setup_local_provision_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [153]}
+      - {path: src/omnibase_infra/nodes/node_event_forward_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [36]}
+      - {path: src/omnibase_infra/nodes/node_ledger_projection_compute/contract.yaml, rule: R_PORT_SHAPE, lines: [51, 179]}
+      - {path: src/omnibase_infra/nodes/node_llm_completion_effect/handlers/handler_llm_completion.py, rule: R_PORT_SHAPE, lines: [137, 143]}
+      - {path: src/omnibase_infra/nodes/node_llm_embedding_effect/__init__.py, rule: R_PORT_SHAPE, lines: [38]}
+      - {path: src/omnibase_infra/nodes/node_llm_embedding_effect/models/model_llm_embedding_request.py, rule: R_PORT_SHAPE, lines: [49]}
+      - {path: src/omnibase_infra/nodes/node_llm_inference_effect/handlers/bifrost/model_bifrost_config.py, rule: R_PORT_SHAPE, lines: [31, 51, 132, 136]}
+      - {path: src/omnibase_infra/nodes/node_llm_inference_effect/models/model_llm_inference_request.py, rule: R_PORT_SHAPE, lines: [56, 93]}
+      - {path: src/omnibase_infra/nodes/node_merge_provenance_observe_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [56, 65]}
+      - {path: src/omnibase_infra/nodes/node_merge_provenance_observe_effect/protocols/protocol_merge_group_run_reader.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/nodes/node_node_graph_reducer/contract.yaml, rule: R_PORT_SHAPE, lines: [244]}
+      - {path: src/omnibase_infra/nodes/node_registration_orchestrator/protocols.py, rule: R_PORT_SHAPE, lines: [43]}
+      - {path: src/omnibase_infra/nodes/node_rrh_validate_compute/handlers/handler_rrh_validate.py, rule: R_PORT_SHAPE, lines: [451, 467, 482]}
+      - {path: src/omnibase_infra/nodes/node_runner_fleet_health_compute/handlers/handler_runner_fleet_health_evaluate.py, rule: R_PORT_SHAPE, lines: [12]}
+      - {path: src/omnibase_infra/nodes/node_runner_health_snapshot_effect/handlers/handler_runner_fleet_snapshot.py, rule: R_PORT_SHAPE, lines: [11]}
+      - {path: src/omnibase_infra/nodes/node_runtime_canary_effect/runtime_runtime_canary.py, rule: R_PORT_SHAPE, lines: [6, 51, 54]}
+      - {path: src/omnibase_infra/nodes/node_runtime_error_triage_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [96]}
+      - {path: src/omnibase_infra/nodes/node_runtime_orchestrator/contract.yaml, rule: R_PORT_SHAPE, lines: [338, 413]}
+      - {path: src/omnibase_infra/nodes/node_scope_workflow_orchestrator/bin/scope_check.sh, rule: R_PORT_SHAPE, lines: [39]}
+      - {path: src/omnibase_infra/nodes/node_secret_seed_effect/models/model_secret_seed_request.py, rule: R_PORT_SHAPE, lines: [87]}
+      - {path: src/omnibase_infra/nodes/node_service_discovery_effect/__init__.py, rule: R_PORT_SHAPE, lines: [66]}
+      - {path: src/omnibase_infra/nodes/node_service_discovery_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [56, 143, 145, 173, 175]}
+      - {path: src/omnibase_infra/nodes/node_service_discovery_effect/models/model_service_info.py, rule: R_PORT_SHAPE, lines: [12, 51, 62, 86, 90]}
+      - {path: src/omnibase_infra/nodes/node_service_discovery_effect/models/model_service_registration.py, rule: R_PORT_SHAPE, lines: [12, 54, 69, 97, 101]}
+      - {path: src/omnibase_infra/nodes/node_setup_local_provision_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [13, 153, 169, 177]}
+      - {path: src/omnibase_infra/nodes/node_setup_local_provision_effect/handlers/handler_local_provision.py, rule: R_PORT_SHAPE, lines: [11, 49, 50, 57, 61, 71, 87, 250, 258, 259, 266, 271, 273]}
+      - {path: src/omnibase_infra/nodes/node_setup_local_provision_effect/models/model_local_provision_effect_input.py, rule: R_PORT_SHAPE, lines: [60, 61]}
+      - {path: src/omnibase_infra/nodes/node_setup_local_provision_effect/node.py, rule: R_PORT_SHAPE, lines: [28]}
+      - {path: src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_broker_layer.py, rule: R_PORT_SHAPE, lines: [15, 112]}
       - {path: src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py, rule: R_PORT_SHAPE, lines: [30, 145, 148, 150, 152]}
+      - {path: src/omnibase_infra/nodes/node_setup_preflight_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [13, 44]}
+      - {path: src/omnibase_infra/nodes/node_setup_preflight_effect/handlers/handler_preflight_check.py, rule: R_PORT_SHAPE, lines: [13, 59, 60, 64, 82, 83, 262, 264, 265, 266, 271, 277]}
+      - {path: src/omnibase_infra/nodes/node_setup_preflight_effect/node.py, rule: R_PORT_SHAPE, lines: [9]}
+      - {path: src/omnibase_infra/nodes/node_setup_validate_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [18]}
+      - {path: src/omnibase_infra/nodes/node_setup_validate_effect/handlers/handler_service_validate.py, rule: R_PORT_SHAPE, lines: [14, 15, 79, 81, 87, 97, 104]}
+      - {path: src/omnibase_infra/nodes/node_slack_alerter_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [225]}
+      - {path: src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_search.py, rule: R_PORT_SHAPE, lines: [174]}
+      - {path: src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_upsert.py, rule: R_PORT_SHAPE, lines: [165]}
+      - {path: src/omnibase_infra/nodes/node_waste_detection_compute/analyzers/analyzer_high_output.py, rule: R_PORT_SHAPE, lines: [59]}
+      - {path: src/omnibase_infra/observability/handlers/handler_metrics_prometheus.py, rule: R_PORT_SHAPE, lines: [19, 80, 81, 87, 300, 301, 307, 375, 390, 453, 496, 508, 517, 533, 1113]}
+      - {path: src/omnibase_infra/observability/runner_health/model_dns_cache_config.py, rule: R_PORT_SHAPE, lines: [40]}
+      - {path: src/omnibase_infra/observability/runner_health/model_git_mirror_config.py, rule: R_PORT_SHAPE, lines: [44]}
+      - {path: src/omnibase_infra/observability/runner_health/model_pypi_cache_config.py, rule: R_PORT_SHAPE, lines: [35]}
+      - {path: src/omnibase_infra/onboarding/graphs/canonical.yaml, rule: R_PORT_SHAPE, lines: [101, 115, 157]}
+      - {path: src/omnibase_infra/probes/capability_probe.py, rule: R_PORT_SHAPE, lines: [56, 57, 61, 68, 78, 82, 94, 97]}
+      - {path: src/omnibase_infra/probes/verification_executor.py, rule: R_PORT_SHAPE, lines: [76, 79, 81, 83, 85]}
+      - {path: src/omnibase_infra/protocols/protocol_declared_state_lease.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/protocols/protocol_declared_state_observer.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/protocols/protocol_declared_state_surface.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/protocols/protocol_placement_election.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/protocols/protocol_placement_serving_reader.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/protocols/protocol_placement_session.py, rule: R_PORT_SHAPE, lines: [3]}
+      - {path: src/omnibase_infra/runtime/action_authorization_claim/adapter_postgres.py, rule: R_PORT_SHAPE, lines: [35]}
+      - {path: src/omnibase_infra/runtime/action_authorization_claim/protocol.py, rule: R_PORT_SHAPE, lines: [3, 18]}
+      - {path: src/omnibase_infra/runtime/auto_wiring/handler_wiring.py, rule: R_PORT_SHAPE, lines: [2864, 8531, 8965]}
+      - {path: src/omnibase_infra/runtime/config_discovery/transport_config_map.py, rule: R_PORT_SHAPE, lines: [92]}
+      - {path: src/omnibase_infra/runtime/contract_terminal_events.py, rule: R_PORT_SHAPE, lines: [259]}
+      - {path: src/omnibase_infra/runtime/entrypoint_preflight.py, rule: R_PORT_SHAPE, lines: [123]}
+      - {path: src/omnibase_infra/runtime/gateway_forwarder.py, rule: R_PORT_SHAPE, lines: [1627]}
+      - {path: src/omnibase_infra/runtime/handler_contract_config_loader.py, rule: R_PORT_SHAPE, lines: [436, 466, 502, 507]}
+      - {path: src/omnibase_infra/runtime/models/__init__.py, rule: R_PORT_SHAPE, lines: [44, 45]}
+      - {path: src/omnibase_infra/runtime/models/model_bifrost_lane_backend_binding.py, rule: R_PORT_SHAPE, lines: [7, 101]}
+      - {path: src/omnibase_infra/runtime/models/model_runtime_scheduler_config.py, rule: R_PORT_SHAPE, lines: [76, 77, 133, 232, 233]}
+      - {path: src/omnibase_infra/runtime/protocols/protocol_delegation_dispatch_port.py, rule: R_PORT_SHAPE, lines: [3, 6, 19, 74, 92]}
+      - {path: src/omnibase_infra/runtime/providers/provider_postgres_pool.py, rule: R_PORT_SHAPE, lines: [58, 75, 93]}
+      - {path: src/omnibase_infra/runtime/render_bifrost_delegation_contract.py, rule: R_PORT_SHAPE, lines: [78, 79]}
+      - {path: src/omnibase_infra/runtime/runtime_host_process.py, rule: R_PORT_SHAPE, lines: [3479, 3481]}
+      - {path: src/omnibase_infra/runtime/runtime_local_ingress.py, rule: R_PORT_SHAPE, lines: [432]}
+      - {path: src/omnibase_infra/runtime/runtime_scheduler.py, rule: R_PORT_SHAPE, lines: [752, 775]}
+      - {path: src/omnibase_infra/runtime/service_delegation_dispatch_port.py, rule: R_PORT_SHAPE, lines: [3, 138, 277, 305, 307]}
+      - {path: src/omnibase_infra/secret_stores/infisical_secret_store.py, rule: R_PORT_SHAPE, lines: [24]}
+      - {path: src/omnibase_infra/services/agent_learning_extraction/summary_generator.py, rule: R_PORT_SHAPE, lines: [5]}
+      - {path: src/omnibase_infra/services/contract_resolver/__init__.py, rule: R_PORT_SHAPE, lines: [8]}
+      - {path: src/omnibase_infra/services/contract_resolver/launcher.py, rule: R_PORT_SHAPE, lines: [11, 19, 48, 55, 61, 67]}
+      - {path: src/omnibase_infra/services/contract_resolver/main.py, rule: R_PORT_SHAPE, lines: [20, 86, 123]}
+      - {path: src/omnibase_infra/services/mcp/mcp_server_lifecycle.py, rule: R_PORT_SHAPE, lines: [84]}
+      - {path: src/omnibase_infra/services/observability/agent_actions/models/model_execution_log.py, rule: R_PORT_SHAPE, lines: [75]}
+      - {path: src/omnibase_infra/services/registry_api/main.py, rule: R_PORT_SHAPE, lines: [23, 149, 242]}
+      - {path: src/omnibase_infra/services/registry_api/models/model_registry_instance_view.py, rule: R_PORT_SHAPE, lines: [30, 60, 64]}
+      - {path: src/omnibase_infra/services/session/config_store.py, rule: R_PORT_SHAPE, lines: [103, 106, 175]}
+      - {path: src/omnibase_infra/services/session_registry/decision_embedder.py, rule: R_PORT_SHAPE, lines: [14, 123]}
+      - {path: src/omnibase_infra/services/session_registry/decision_search.py, rule: R_PORT_SHAPE, lines: [18, 71]}
+      - {path: src/omnibase_infra/services/session_registry/model_config_graph_projector.py, rule: R_PORT_SHAPE, lines: [23, 47]}
+      - {path: src/omnibase_infra/services/waitlist_signup_notifier/config.py, rule: R_PORT_SHAPE, lines: [54]}
+      - {path: src/omnibase_infra/topology/instances/local.yaml, rule: R_PORT_SHAPE, lines: [532, 537, 542]}
+      - {path: src/omnibase_infra/types/type_dsn.py, rule: R_PORT_SHAPE, lines: [22, 27, 28, 47, 57, 67, 97, 101, 131, 141, 166, 170]}
+      - {path: src/omnibase_infra/validation/demo_loop_gate.py, rule: R_PORT_SHAPE, lines: [423, 428, 430, 431, 433, 442]}
+      - {path: src/omnibase_infra/validation/validation_exemptions.yaml, rule: R_PORT_SHAPE, lines: [3227]}
+      - {path: src/omnibase_infra/validators/llm_topology_validator.py, rule: R_PORT_SHAPE, lines: [13, 14, 16, 55, 58, 284, 286, 288, 289, 297]}
+      - {path: src/omnibase_infra/verification/cli.py, rule: R_PORT_SHAPE, lines: [107]}
+      - {path: src/omnibase_infra/verification/probes/util_rpk_env.py, rule: R_PORT_SHAPE, lines: [11]}
   model_ids:
-    count_lines: 508
-    count_files: 170
+    count_lines: 616
+    count_files: 189
     by_home:
-      contract-shape: 281
-      overlay: 227
+      contract-shape: 300
+      overlay: 316
     files:
       - {path: .claude/settings.local.json, rule: R_MODEL_OVERLAY, lines: [20]}
       - {path: .github/workflows/call-reject-skip.yml, rule: R_MODEL_OVERLAY, lines: [6]}
@@ -816,13 +1266,13 @@ kinds:
       - {path: .github/workflows/required-check-skip-guard-caller.yml, rule: R_MODEL_OVERLAY, lines: [28]}
       - {path: .github/workflows/runner-label-exists-caller.yml, rule: R_MODEL_OVERLAY, lines: [21]}
       - {path: .gitignore, rule: R_MODEL_OVERLAY, lines: [248, 249]}
-      - {path: .pre-commit-config.yaml, rule: R_MODEL_OVERLAY, lines: [1655]}
+      - {path: .pre-commit-config.yaml, rule: R_MODEL_OVERLAY, lines: [424, 1655]}
       - {path: architecture-handshakes/validator-requirements.yaml, rule: R_MODEL_OVERLAY, lines: [315]}
       - {path: config/hardcoded_model_config_baseline.yaml, rule: R_MODEL_OVERLAY, lines: [452, 455, 458, 461, 464, 467, 470, 473, 476, 3773, 3776, 3779, 3782, 3785, 3788, 3791, 3794, 3797]}
       - {path: config/lab_proof_profiles.yaml, rule: R_MODEL_OVERLAY, lines: [56, 315]}
       - {path: config/release_train_policy.yaml, rule: R_MODEL_OVERLAY, lines: [214]}
       - {path: config/runner_routing_policy.yaml, rule: R_MODEL_OVERLAY, lines: [1210, 1234, 1247]}
-      - {path: config/shared_key_registry.yaml, rule: R_MODEL_OVERLAY, lines: [78, 81, 85, 113, 119, 124]}
+      - {path: config/shared_key_registry.yaml, rule: R_MODEL_OVERLAY, lines: [78, 81, 85, 113, 119, 124, 140]}
       - {path: config/validation/stack_shape.yaml, rule: R_MODEL_OVERLAY, lines: [616, 675, 703, 757]}
       - {path: contracts/OMN-10137.yaml, rule: R_EVIDENCE, lines: [11]}
       - {path: contracts/OMN-10449.yaml, rule: R_EVIDENCE, lines: [18, 21, 45, 51]}
@@ -834,7 +1284,7 @@ kinds:
       - {path: contracts/OMN-12522.yaml, rule: R_EVIDENCE, lines: [22, 52], probe: ['d2273c18cb', 'd2273c18cb']}
       - {path: contracts/OMN-13664.yaml, rule: R_EVIDENCE, lines: [5], probe: ['5ee341d3a5']}
       - {path: contracts/OMN-16322.yaml, rule: R_EVIDENCE, lines: [56, 65, 67, 68]}
-      - {path: contracts/OMN-17427.yaml, rule: R_EVIDENCE, lines: [452, 576, 2597, 2949]}
+      - {path: contracts/OMN-17427.yaml, rule: R_EVIDENCE, lines: [445, 452, 576, 2597, 2949]}
       - {path: contracts/OMN-19455.yaml, rule: R_EVIDENCE, lines: [44, 48]}
       - {path: contracts/OMN-19513.yaml, rule: R_EVIDENCE, lines: [14, 39, 44, 62, 99, 122, 231]}
       - {path: contracts/OMN-19925.yaml, rule: R_EVIDENCE, lines: [64]}
@@ -854,7 +1304,7 @@ kinds:
       - {path: contracts/OMN-22648.yaml, rule: R_EVIDENCE, lines: [62]}
       - {path: contracts/OMN-23884.yaml, rule: R_EVIDENCE, lines: [5, 10, 11, 14, 59, 69]}
       - {path: contracts/llm_endpoints.yaml, rule: R_MODEL_OVERLAY, lines: [51, 64, 65, 69, 73, 77, 78, 87, 88, 94, 103, 105, 106, 108, 139, 152, 170, 208, 221, 222]}
-      - {path: contracts/services/runtime_policy.contract.yaml, rule: R_MODEL_OVERLAY, lines: [351]}
+      - {path: contracts/services/runtime_policy.contract.yaml, rule: R_MODEL_OVERLAY, lines: [13, 93, 96, 106, 107, 351, 594, 597, 598, 599, 773, 776, 777, 778, 960, 963, 965, 1074, 1077, 1079]}
       - {path: deploy/shadow-review/onex-shadow-review.service, rule: R_MODEL_OVERLAY, lines: [13]}
       - {path: deploy/systemd/provision-vllm-0.27-venv.sh, rule: R_MODEL_OVERLAY, lines: [6, 54]}
       - {path_sha1: ee649dfb5427, rule: R_MODEL_OVERLAY, lines: [4, 7, 11, 20, 54, 76, 91, 92, 98]}
@@ -873,15 +1323,15 @@ kinds:
       - {path_sha1: 33382e5622d5, rule: R_MODEL_OVERLAY, lines: [354]}
       - {path: docker/docker-compose.dev-member.yml, rule: R_MODEL_OVERLAY, lines: [7]}
       - {path: docker/docker-compose.dev-tenant-fold.yml, rule: R_MODEL_OVERLAY, lines: [203]}
-      - {path: docker/docker-compose.dogfood.yml, rule: R_MODEL_OVERLAY, lines: [109, 121]}
+      - {path: docker/docker-compose.dogfood.yml, rule: R_MODEL_OVERLAY, lines: [23, 109, 121, 126]}
       - {path: docker/docker-compose.e2e.yml, rule: R_MODEL_OVERLAY, lines: [201]}
-      - {path: docker/docker-compose.infra.yml, rule: R_MODEL_OVERLAY, lines: [452, 459, 1761, 1763, 1774, 1778, 1803]}
-      - {path: docker/docker-compose.judge.yml, rule: R_MODEL_OVERLAY, lines: [141, 155]}
-      - {path_sha1: 05d3a62ed557, rule: R_MODEL_OVERLAY, lines: [194, 206]}
+      - {path: docker/docker-compose.infra.yml, rule: R_MODEL_OVERLAY, lines: [452, 458, 459, 460, 461, 462, 485, 487, 495, 497, 498, 499, 1347, 1761, 1763, 1774, 1778, 1803]}
+      - {path: docker/docker-compose.judge.yml, rule: R_MODEL_OVERLAY, lines: [42, 141, 155, 157, 158]}
+      - {path_sha1: 05d3a62ed557, rule: R_MODEL_OVERLAY, lines: [48, 100, 194, 206, 211]}
       - {path: docker/docker-compose.prepr.yml, rule: R_MODEL_OVERLAY, lines: [534]}
       - {path: docker/docker-compose.runners-omninode-studio-runner.yml, rule: R_MODEL_OVERLAY, lines: [18]}
       - {path: docker/generated-compose-required-env.manifest.txt, rule: R_MODEL_OVERLAY, lines: [59]}
-      - {path: docker/judge.env.example, rule: R_MODEL_OVERLAY, lines: [29, 30, 52]}
+      - {path: docker/judge.env.example, rule: R_MODEL_OVERLAY, lines: [27, 29, 30, 52]}
       - {path: docker/lane-overlays/local.bifrost.example.yaml, rule: R_MODEL_OVERLAY, lines: [27, 34]}
       - {path: docker/migrations/forward/031_create_llm_call_metrics_and_cost_aggregates.sql, rule: R_MODEL_OVERLAY, lines: [131, 399]}
       - {path: docker/migrations/forward/039_create_delta_bundles.sql, rule: R_MODEL_OVERLAY, lines: [100]}
@@ -895,22 +1345,22 @@ kinds:
       - {path: docker/migrations/forward/nodes/node_projection_savings/087_savings_views_read_persisted_provenance.sql, rule: R_MODEL_OVERLAY, lines: [109, 180, 233]}
       - {path: docker/migrations/intelligence/020_plan_reviewer_accuracy_and_runs.sql, rule: R_MODEL_OVERLAY, lines: [41, 42, 43, 44]}
       - {path: docker/migrations/rollback/rollback_028_absorb_omniclaude_columns.sql, rule: R_MODEL_OVERLAY, lines: [15]}
-      - {path: docker/required-env-vars.manifest.txt, rule: R_MODEL_OVERLAY, lines: [58]}
-      - {path: docker/runtime-policy.env, rule: R_MODEL_OVERLAY, lines: [57]}
-      - {path: docs/env-master-template.env, rule: R_MODEL_OVERLAY, lines: [44, 191, 192, 317], probe: ['c74618c58c']}
+      - {path: docker/required-env-vars.manifest.txt, rule: R_MODEL_OVERLAY, lines: [16, 45, 58]}
+      - {path: docker/runtime-policy.env, rule: R_MODEL_OVERLAY, lines: [6, 27, 29, 57, 62, 64, 72, 79, 92, 100, 107, 122, 130, 137, 150, 158, 165, 211, 213, 221, 223, 229, 236]}
+      - {path: docs/env-master-template.env, rule: R_MODEL_OVERLAY, lines: [44, 191, 192, 208, 317], probe: ['c74618c58c']}
       - {path: scripts/check_contract_topic_parity.py, rule: R_MODEL_OVERLAY, lines: [299]}
       - {path: scripts/check_dockerfile_pins.py, rule: R_MODEL_OVERLAY, lines: [58, 81]}
       - {path: scripts/check_llm_endpoints.sh, rule: R_MODEL_OVERLAY, lines: [8, 9, 62, 63, 66]}
       - {path: scripts/ci/post_hostile_review_threads.py, rule: R_MODEL_OVERLAY, lines: [54]}
-      - {path: scripts/ci/provider_rung_canary_observe.py, rule: R_MODEL_OVERLAY, lines: [34]}
-      - {path: scripts/deploy-agent/deploy/dev-instance.env.template, rule: R_MODEL_OVERLAY, lines: [110]}
+      - {path: scripts/ci/provider_rung_canary_observe.py, rule: R_MODEL_OVERLAY, lines: [34, 293]}
+      - {path: scripts/deploy-agent/deploy/dev-instance.env.template, rule: R_MODEL_OVERLAY, lines: [110, 116]}
       - {path: scripts/deploy-agent/deploy_agent/load_gate.py, rule: R_MODEL_OVERLAY, lines: [10, 12]}
       - {path: scripts/edge_delegation_worker/__init__.py, rule: R_MODEL_OVERLAY, lines: [6]}
       - {path: scripts/generate_claude_lane_block.py, rule: R_MODEL_OVERLAY, lines: [38, 58, 512, 545]}
       - {path: scripts/generate_feature_inventory.py, rule: R_MODEL_OVERLAY, lines: [95, 96]}
-      - {path: scripts/pull-all.sh, rule: R_MODEL_OVERLAY, lines: [703]}
+      - {path: scripts/pull-all.sh, rule: R_MODEL_OVERLAY, lines: [22, 453, 703]}
       - {path: scripts/runtime_change_classifier.py, rule: R_MODEL_OVERLAY, lines: [163]}
-      - {path: scripts/validate_env.py, rule: R_MODEL_OVERLAY, lines: [167, 168, 169, 171]}
+      - {path: scripts/validate_env.py, rule: R_MODEL_OVERLAY, lines: [167, 168, 169, 171, 178]}
       - {path: src/omnibase_infra/adapters/llm/adapter_code_review_analysis.py, rule: R_MODEL_SHAPE, lines: [5, 181]}
       - {path: src/omnibase_infra/adapters/llm/adapter_documentation_generation.py, rule: R_MODEL_SHAPE, lines: [5, 8, 16, 86, 90, 170, 202, 203, 241, 244, 263, 274, 381, 383]}
       - {path: src/omnibase_infra/adapters/llm/adapter_model_router.py, rule: R_MODEL_SHAPE, lines: [59]}
@@ -926,7 +1376,7 @@ kinds:
       - {path: src/omnibase_infra/cli/cli_delegate.py, rule: R_MODEL_SHAPE, lines: [346, 3882]}
       - {path: src/omnibase_infra/cli/cli_env.py, rule: R_MODEL_SHAPE, lines: [118]}
       - {path: src/omnibase_infra/cli/skill_mapping.yaml, rule: R_MODEL_SHAPE, lines: [568]}
-      - {path: src/omnibase_infra/configs/pricing_manifest.yaml, rule: R_MODEL_SHAPE, lines: [20, 37, 54, 71, 88, 105, 122, 139, 156, 172, 173, 189, 190, 206, 241, 256, 271, 286, 301, 316, 331, 346, 361, 365, 376, 395, 406, 423, 440, 457, 471, 473, 474, 488, 490, 491, 506, 521, 536, 566, 582, 583, 599, 600, 616, 617, 633, 634, 650, 651, 667, 668, 684, 685, 701]}
+      - {path: src/omnibase_infra/configs/pricing_manifest.yaml, rule: R_MODEL_SHAPE, lines: [20, 37, 54, 71, 88, 105, 122, 139, 156, 172, 173, 189, 190, 206, 241, 256, 271, 286, 301, 316, 331, 346, 361, 365, 376, 391, 395, 406, 423, 440, 457, 471, 473, 474, 488, 490, 491, 506, 521, 536, 566, 582, 583, 599, 600, 616, 617, 633, 634, 650, 651, 667, 668, 684, 685, 701]}
       - {path: src/omnibase_infra/contracts/rsd_pinned_model_identity.yaml, rule: R_MODEL_SHAPE, lines: [9, 10, 11, 12, 13, 14, 15]}
       - {path: src/omnibase_infra/handlers/handler_delegation_dispatch_terminal.py, rule: R_MODEL_SHAPE, lines: [66]}
       - {path: src/omnibase_infra/models/delegation/model_delegate_named_tests.py, rule: R_MODEL_SHAPE, lines: [6]}
@@ -975,14 +1425,33 @@ kinds:
       - {path: src/omnibase_infra/topics/platform_topic_suffixes.py, rule: R_MODEL_SHAPE, lines: [43, 211]}
       - {path: src/omnibase_infra/utils/util_consumer_group.py, rule: R_MODEL_SHAPE, lines: [159, 163]}
       - {path: src/omnibase_infra/validation/validation_exemptions.yaml, rule: R_MODEL_SHAPE, lines: [97, 2697, 2744, 2749, 2757, 2762, 2770, 2799, 2805, 2941, 3020, 3022, 3026, 3042, 3117]}
+      - {path: .github/workflows/canonical-inference-gate.yml, rule: R_MODEL_OVERLAY, lines: [10]}
+      - {path: .github/workflows/provider-rung-canary.yml, rule: R_MODEL_OVERLAY, lines: [43]}
+      - {path: .secretresolver_allowlist, rule: R_MODEL_OVERLAY, lines: [92]}
+      - {path: Makefile, rule: R_MODEL_OVERLAY, lines: [35, 216, 217]}
+      - {path: config/c16_pinned_backends.yaml, rule: R_MODEL_OVERLAY, lines: [20]}
       - {path: config/service_memory_needs.yaml, rule: R_MODEL_OVERLAY, lines: [89]}
+      - {path: contracts/OMN-19558.yaml, rule: R_EVIDENCE, lines: [49]}
+      - {path: docker/dogfood.env.example, rule: R_MODEL_OVERLAY, lines: [44]}
+      - {path_sha1: c0c7d5a5fc7a, rule: R_MODEL_OVERLAY, lines: [69]}
+      - {path: docker/local.env.example, rule: R_MODEL_OVERLAY, lines: [36]}
+      - {path: scripts/ci/c29_customer_byo_key_probe.py, rule: R_MODEL_OVERLAY, lines: [146, 147]}
+      - {path: scripts/ci/provider_rung_canary_probe.py, rule: R_MODEL_OVERLAY, lines: [35, 96]}
+      - {path: scripts/lib/merge_sweep_common.sh, rule: R_MODEL_OVERLAY, lines: [38]}
+      - {path: scripts/render_runtime_policy_env.py, rule: R_MODEL_OVERLAY, lines: [124]}
+      - {path: scripts/runtime_build/prepr_verify_lane.sh, rule: R_MODEL_OVERLAY, lines: [629, 636]}
+      - {path: src/omnibase_infra/adapters/llm/adapter_llm_tool_provider.py, rule: R_MODEL_SHAPE, lines: [43, 50, 69, 113, 114, 117, 120, 125]}
+      - {path: src/omnibase_infra/enums/enum_eval_task_type.py, rule: R_MODEL_SHAPE, lines: [6]}
       - {path: src/omnibase_infra/handlers/delegate_plain_failure.py, rule: R_MODEL_SHAPE, lines: [84]}
+      - {path: src/omnibase_infra/nodes/node_llm_inference_effect/contract.yaml, rule: R_MODEL_SHAPE, lines: [16, 56, 73, 226, 237]}
+      - {path: src/omnibase_infra/runtime/models/model_runtime_policy_contract.py, rule: R_MODEL_SHAPE, lines: [40]}
+      - {path: src/omnibase_infra/utils/util_dlq_credential_redaction.py, rule: R_MODEL_SHAPE, lines: [63]}
   hardware_facts:
-    count_lines: 173
+    count_lines: 174
     count_files: 69
     by_home:
       contract-shape: 41
-      overlay: 132
+      overlay: 133
     files:
       - {path: .github/workflows/docker-build.yml, rule: R_HW_OVERLAY, lines: [435, 436, 437, 438, 459, 476, 483]}
       - {path: .github/workflows/runner-disk-preflight.yml, rule: R_HW_OVERLAY, lines: [13, 20, 30, 71]}
@@ -1003,7 +1472,7 @@ kinds:
       - {path: deploy/disk-gc/daemon-builder-gc.json, rule: R_HW_OVERLAY, lines: [8, 12, 13, 14]}
       - {path: deploy/disk-gc/keep-list.yaml, rule: R_HW_OVERLAY, lines: [85, 87, 93, 109, 115, 116, 117, 128]}
       - {path_sha1: ee649dfb5427, rule: R_HW_OVERLAY, lines: [18, 20, 42, 76]}
-      - {path_sha1: a825eb4c26eb, rule: R_HW_OVERLAY, lines: [4, 35, 44, 45, 47, 51, 53, 90, 92, 114, 125, 140, 196, 204, 224, 253]}
+      - {path_sha1: a825eb4c26eb, rule: R_HW_OVERLAY, lines: [4, 35, 44, 45, 47, 51, 53, 81, 90, 92, 114, 125, 140, 196, 204, 224, 253]}
       - {path: docker/Dockerfile.runtime, rule: R_HW_OVERLAY, lines: [222, 460]}
       - {path: docker/catalog/model_registry.yaml, rule: R_HW_OVERLAY, lines: [52, 56, 78, 87]}
       - {path_sha1: f515dd9cf1d5, rule: R_HW_OVERLAY, lines: [131, 168]}
