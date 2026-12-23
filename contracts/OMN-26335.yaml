@@ -2,6 +2,11 @@ schema_version: 1.0.0
 ticket_id: OMN-26335
 title: Wiring-report ratchet gate in CI
 summary: A contract and a compute node read the boot wiring report counts statically and hold failed, duplicate, quarantined and unproduced-subscription counts at a baseline in the node contract that only a lowering pull request may change.
+delivers:
+  - AC1
+  - AC2
+  - AC3
+  - AC4
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -71,10 +76,28 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC4
-  - id: dod-omn26335-deploy-ratchet-on-dev
-    description: 'Deploy scope (compute-only, no live runtime change): the pushed branch source and the checked-out tree both define the ratchet handler class. Read from GitHub at the PR branch and from the checked-out tree, it fails at any tree that lacks the class, including the merge base.'
+  - id: dod-omn26335-ac2-one-contract
+    description: 'AC2: a handler entry listed twice in one contract, which boot refuses, turns the check red'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_wiring_report_ratchet_omn26335.py -q -n 0 --no-cov -p no:randomly -k 'wiring_ratchet_duplicate_registration_in_one_contract'
+        cwd: .
+    binds_ac:
+      - AC2
+  - id: dod-omn26335-ac3-named
+    description: 'AC3: a passing check whose count fell names the new baseline where pytest -q shows it'
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_wiring_report_ratchet_omn26335.py -q -n 0 --no-cov -p no:randomly -k 'wiring_ratchet_lowering_is_named_by_the_live_check'
+        cwd: .
+    binds_ac:
+      - AC3
+  - id: dod-omn26335-deploy-repeated-entries
+    description: 'Deploy scope (a CI ratchet, no live runtime change): the counts handler counts repeated handler entries, read from GitHub at the commit that carries the change and from the checked-out tree. It fails at any tree that lacks that count, including the merge base.'
     source: manual
     checks:
       - check_type: command
-        check_value: test "$(gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_wiring_report_ratchet/handler.py?ref=omn-26335-wiring-report-ratchet" --jq .content | base64 -d | grep -c 'class HandlerWiringReportRatchet')" -ge 1 && grep -q 'class HandlerWiringReportRatchet' src/omnibase_infra/handlers/handler_wiring_report_ratchet/handler.py
+        check_value: test "$(gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_wiring_report_counts.py?ref=eb479f038104ad951003f27698813fafb3d37749" --jq .content | base64 -d | grep -c 'duplicate_entries +=')" -ge 1 && grep -q 'duplicate_entries +=' src/omnibase_infra/handlers/handler_wiring_report_counts.py
         cwd: .
