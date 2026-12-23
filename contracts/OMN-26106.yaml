@@ -3,6 +3,7 @@ ticket_id: OMN-26106
 title: deploy-agent-dev.service stays running after omnibase_infra#6080 - every recreate window ask names its requester
 summary: The deploy agent is its own installer (no separate dev installer exists). The deploy agent's stability follow and forward migration converge asked the dev recreate window with an empty requester, which the window's request model refuses, so the dev agent crash-looped on every idle tick. Each caller of the gate now names the requester of what it is about to run, and the gate takes it with no default.
 is_seam_ticket: false
+delivers: [AC1, AC2]
 interface_change: false
 interfaces_touched: []
 context:
@@ -56,16 +57,16 @@ dod_evidence:
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q
         cwd: .
   - id: dod-omn26106-ac2-journal
-    description: The stability follow, which raised the journal's ValidationError on the dev host, runs against a recreate window that refuses the input the journal recorded (fixture scripts/deploy-agent/tests/unit/fixtures/dev_agent_requested_by_crash_omn26106.txt); the real model's refusal reads as the journal recorded it.
+    description: The forward migration converge, the remaining idle path that asked the window with no requester (the stability follow, which raised the journal's ValidationError on the dev host, was removed by omnibase_infra#6445), runs against a recreate window that refuses the input the journal recorded (fixture scripts/deploy-agent/tests/unit/fixtures/dev_agent_requested_by_crash_omn26106.txt); the real model's refusal reads as the journal recorded it.
     source: manual
     binds_ac:
       - AC2
     checks:
       - check_type: test_passes
-        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q -k stability_follow_names_its_requester
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q -k migration_converge_names_its_requester
         cwd: .
   - id: dod-omn26106-ac3-wiring
-    description: 'The hosted structural proof of AC3: the stability follow and the migration converge, the paths that raised on every idle tick on the dev host, run against a recreate window that refuses the recorded empty requester and complete. The integrated read of the unit on h201 is the local-gate entry below.'
+    description: 'The hosted structural proof of AC3: the stability follow and the migration converge, the paths that raised on every idle tick on the dev host, run against a recreate window that refuses the recorded empty requester and complete (the stability follow was later removed by omnibase_infra#6445). The integrated read of the unit on h201 is the local-gate entry below.'
     source: manual
     binds_ac:
       - AC3
@@ -108,11 +109,11 @@ dod_evidence:
     binds_ac:
       - AC1
   - id: dod-omn26106-ac2-accepted-20261124t1345z
-    description: 'AC2: the stability follow runs against a window that refuses the journal-recorded empty requester (fixture dev_agent_requested_by_crash_omn26106.txt) and completes. Fails with the product change of omnibase_infra#6100 reverted.'
+    description: 'AC2: the forward migration converge runs against a window that refuses the journal-recorded empty requester (fixture dev_agent_requested_by_crash_omn26106.txt) and completes. Fails with the product change of omnibase_infra#6100 reverted.'
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q -k stability_follow_names_its_requester
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q -k migration_converge_names_its_requester
         cwd: .
     binds_ac:
       - AC2
@@ -125,11 +126,11 @@ dod_evidence:
         check_value: ssh omni-201 's=deploy-agent-dev.service; systemctl --user is-active $s && now=$(date +%s) && ent=$(date -d "$(systemctl --user show -p ActiveEnterTimestamp --value $s)" +%s) && echo active_for_s=$((now-ent)) nrestarts=$(systemctl --user show -p NRestarts --value $s) && test $((now-ent)) -ge 600 && curl -sS -m5 -o /dev/null -w '\''health_http=%{http_code}\n'\'' http://127.0.0.1:8098/health'
         cwd: .
   - id: dod-omn26106-ac3-accepted-hosted-20261125t0545z
-    description: 'AC3, hosted structural proof: the stability follow, which raised the journal ValidationError on every idle tick on the dev host, names its requester to the real recreate window and completes without raising. Fails with the product change of omnibase_infra#6100 reverted. The live read on h201 is the local-gate item above.'
+    description: 'AC3, hosted structural proof: the forward migration converge, which asked the window with no requester before omnibase_infra#6100, names its requester to the real recreate window and completes without raising. Fails with the product change of omnibase_infra#6100 reverted. The live read on h201 is the local-gate item above.'
     source: manual
     checks:
       - check_type: test_passes
-        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q -k stability_follow_names_its_requester
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q -k migration_converge_names_its_requester
         cwd: .
     binds_ac:
       - AC3
@@ -184,3 +185,14 @@ dod_evidence:
         reason: AC6 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
         retired_by: q-auto6377-1642n
         retired_at: '2026-11-28T17:00:00Z'
+  - id: dod-omn26106-selectors-resolve
+    description: Every pytest -k check in this contract selects a test. omnibase_infra#6445 removed the stability follow test that three checks selected, so they ran no test and exited 5; a committed-contract test now fails on that, and the AC1 and AC2 requester tests run beside it.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_omn26106_selectors_resolve.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_idle_gate_requester_omn26106.py -q
+        cwd: .
+    binds_ac: [AC1, AC2]
