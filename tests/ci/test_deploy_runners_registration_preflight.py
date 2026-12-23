@@ -144,6 +144,7 @@ def boundary(tmp_path: Path) -> tuple[dict[str, str], Path]:
         # runner temp-directory node it would start is not what these tests probe.
         "uv": """
             import sys
+            sys.stdin.read()  # the script pipes the request in
             sys.exit(0)
         """,
     }
