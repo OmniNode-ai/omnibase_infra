@@ -38,7 +38,7 @@ def _labels(text: str) -> list[set[str]]:
 
 
 def test_general_pools_are_found() -> None:
-    assert len(GENERAL_POOLS) >= 6
+    assert len(GENERAL_POOLS) >= 4
 
 
 @pytest.mark.parametrize("path", GENERAL_POOLS, ids=lambda p: p.name)

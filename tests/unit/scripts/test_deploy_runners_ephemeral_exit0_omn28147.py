@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/deploy-runners.sh"
 ENTRYPOINT = ROOT / "docker/runners/entrypoint.sh"
 MARKER = "[entrypoint] Ephemeral runner finished (exit 0)"
-SLICE = ROOT / "docker/runners/systemd/pools/hp053-omnibase-ci-runner/omnirunners.slice"
-NAMES = tuple(f"hp053-omnibase-ci-runner-eph-{n}" for n in (1, 2))
+SLICE = ROOT / "docker/runners/systemd/pools/hp051-omnibase-ci-runner/omnirunners.slice"
+NAMES = tuple(f"hp051-omnibase-ci-runner-eph-{n}" for n in (1, 2))
 
 # ssh runs only the container-state read for real (against the stub docker).
 SSH = r"""#!/bin/sh
@@ -91,8 +91,8 @@ def _stand_up(
         [
             "bash",
             str(SCRIPT),
-            "--host=h053",
-            "--pool=hp053-omnibase-ci-runner",
+            "--host=h051",
+            "--pool=hp051-omnibase-ci-runner",
             "--ephemeral",
             "--skip-build",
             "--limit=2",

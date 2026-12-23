@@ -46,10 +46,6 @@ services:
     need_mib: 13108
     working_set_mib: 6554
     margin: 2.0
-  hp053-omnibase-ci-runner:
-    need_mib: 6144
-  hp053-omnibase-ci-runner-eph:
-    need_mib: 6144
   intelligence-migration:
     need_mib: 64
   lakshman-infra-runtime-image:
