@@ -31,10 +31,16 @@ requirements:
     acceptance:
       - id: AC5
         statement: 'AC5: the workflow builds the pr-head-event from the same pin, live head and diff digest it posts the check run from, publishes it through publish_lab_fact_event.py against the omnimarket bus overlay after the check run, keeps the SASL credentials out of the command line, and cannot turn the check run red when the broker is down -- falsifier: uv run pytest tests/unit/ci/test_pr_head_receipt_publication_omn19566.py -q -k Workflow tests/ci/test_lab_proof_event_publish_replay_omn19566.py'
+  - id: req-omn19566-carry-over-allowlist
+    statement: A carried-over PR-head proof is accepted only for the handler kinds decision D2 names; every other kind, including one added later, re-proves at its new head.
+    acceptance:
+      - id: AC4
+        statement: 'AC4: per decision D2, the verifier refuses a carry-over receipt (carried_from set) whenever the profile''s handler_kind is runtime_image, foundation_override, pypi_sibling_override or k8s_namespace, or whenever the PR''s current pr_diff_digest does not equal the carried receipt''s digest; carry-over is accepted only for script_replay, web_render and exempt profiles with an unchanged digest -- falsifier: uv run pytest over a carry-over fixture matrix covering all four runtime handler kinds plus a changed-digest case on a non-runtime profile'
 evidence_requirements:
   - kind: tests
     description: The conditional-check, workflow-path and pool-driver tests.
     command: uv run pytest tests/unit/scripts/ci/test_lab_proof_conditional_checks_omn19566.py tests/unit/ci/test_pr_head_receipt_publication_omn19566.py tests/unit/scripts/test_prepr_pool_pr_head_receipt_omn19566.py -q
+delivers: [AC4]
 emergency_bypass:
   enabled: false
   justification: ''
@@ -94,3 +100,11 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC5
+  - id: dod-omn19566-carry-over-allowlist
+    description: The carry-over matrix refuses a plugin_session carry-over, which the base accepted, beside the four runtime kinds and the changed-digest case.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/ci/test_pr_head_lab_receipt_omn19566.py -q -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra

@@ -4320,12 +4320,13 @@ class EnumPrHeadVerdict(StrEnum):
     PROFILE_MISMATCH = "PROFILE_MISMATCH"
 
 
-_RUNTIME_PROOF_HANDLER_KINDS: Final[frozenset[EnumLabProofHandlerKind]] = frozenset(
+#: OMN-19566, decision D2. The only profiles whose PASS may carry to a new head.
+#: An allowlist, so a handler kind nobody has ruled on re-proves at every head.
+_CARRY_OVER_HANDLER_KINDS: Final[frozenset[EnumLabProofHandlerKind]] = frozenset(
     {
-        EnumLabProofHandlerKind.RUNTIME_IMAGE,
-        EnumLabProofHandlerKind.FOUNDATION_OVERRIDE,
-        EnumLabProofHandlerKind.PYPI_SIBLING_OVERRIDE,
-        EnumLabProofHandlerKind.K8S_NAMESPACE,
+        EnumLabProofHandlerKind.SCRIPT_REPLAY,
+        EnumLabProofHandlerKind.WEB_RENDER,
+        EnumLabProofHandlerKind.EXEMPT,
     }
 )
 
@@ -4414,7 +4415,7 @@ def verify_pr_head_receipt(
         )
 
     if subject.carried_from:
-        if subject.handler_kind in _RUNTIME_PROOF_HANDLER_KINDS:
+        if subject.handler_kind not in _CARRY_OVER_HANDLER_KINDS:
             return (
                 EnumPrHeadVerdict.CARRY_OVER_RUNTIME_PROFILE,
                 f"handler {subject.handler_kind.value!r} must re-prove at every head",

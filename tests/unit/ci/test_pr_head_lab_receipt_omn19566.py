@@ -422,6 +422,7 @@ class TestPrHeadVerifier:
             receipts.EnumLabProofHandlerKind.FOUNDATION_OVERRIDE,
             receipts.EnumLabProofHandlerKind.PYPI_SIBLING_OVERRIDE,
             receipts.EnumLabProofHandlerKind.K8S_NAMESPACE,
+            receipts.EnumLabProofHandlerKind.PLUGIN_SESSION,
         ],
     )
     def test_a_runtime_profile_cannot_carry_proof_from_another_head(
