@@ -56,6 +56,12 @@ FAKE_SSH = """\
 # other call is recorded and answered with success.
 log_dir="${FAKE_LOG_DIR}"
 { printf 'ARGV:'; printf ' [%s]' "$@"; printf '\\n'; } >> "${log_dir}/ssh_argv.log"
+# OMN-28190: the runner-group read renders the Compose file it pipes in.
+if [[ "$*" == *"--project-directory"* ]]; then
+    cat > /dev/null
+    echo '{"services":{"runner":{"environment":{"RUNNER_GROUP":"omnibase-ci"}}}}'
+    exit 0
+fi
 script="${2:-}"
 # The remote preamble prepends the host's tool dirs to PATH; on a machine that
 # has a real docker there, that would bypass the stub and never run compose.
@@ -90,6 +96,10 @@ exit 0
 FAKE_GH = """\
 #!/usr/bin/env bash
 log_dir="${FAKE_LOG_DIR}"
+if [[ "$*" == *"runner-groups"* ]]; then
+    echo '[{"runner_groups":[{"name":"omnibase-ci","allows_public_repositories":false}]}]'
+    exit 0
+fi
 if [[ "$*" == *"registration-token"* ]]; then
     printf '%s\\n' "${FAKE_TOKEN}"
     exit 0
@@ -234,6 +244,7 @@ def test_the_default_deploy_keeps_the_token_out_of_argv(
         set -euo pipefail
         log() {{ :; }}
         DRY_RUN=false
+        SECONDARY_HOST=true  # OMN-28190: the runner-group read has its own tests
         SKIP_BUILD=true
         RUNNER_HOST=fake-host
         RUNNER_HOST_DIR="{harness["host_dir"]}"
@@ -287,6 +298,7 @@ def test_the_rolling_recreate_keeps_the_token_out_of_argv(
         wait_for_runner_online() {{ return 0; }}
         wait_for_no_dead_containers() {{ return 0; }}
         DRY_RUN=false
+        SECONDARY_HOST=true  # OMN-28190: the runner-group read has its own tests
         RUNNER_HOST=fake-host
         RUNNER_HOST_DIR="{harness["host_dir"]}"
         TOKEN_FILE="{token_file}"
@@ -366,6 +378,7 @@ def test_an_empty_stdin_makes_the_remote_script_refuse_before_compose(
         {_extract_function(text, "ssh_token_stdin")}
         log() {{ :; }}
         DRY_RUN=false
+        SECONDARY_HOST=true  # OMN-28190: the runner-group read has its own tests
         RUNNER_HOST=fake-host
         ssh_token_stdin '' "set -euo pipefail; ${{REMOTE_READ_TOKEN}}; docker compose up -d"
         """

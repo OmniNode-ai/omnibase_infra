@@ -107,7 +107,7 @@ FAKE_DOCKER = textwrap.dedent(
         if verb == "config" and "--format" in rest:
             # Normalized mount discovery precedes secondary relabels. This
             # world's pool uses tmpfs; disk bind behavior has its own fixture.
-            print(json.dumps({"services": {name: {"environment": {}, "volumes": []}
+            print(json.dumps({"services": {name: {"environment": {"RUNNER_GROUP": "omnibase-ci"}, "volumes": []}
                                          for name in state["containers"]}}))
             sys.exit(0)
         name = rest[-1]
@@ -146,6 +146,9 @@ FAKE_GH = textwrap.dedent(
     if "POST" in args:
         log.write("GH_POST\\n")
         print(os.environ["FAKE_MINTED_TOKEN"])
+        sys.exit(0)
+    if "runner-groups" in args[-1]:  # OMN-28190: the group is private
+        print(json.dumps([{"runner_groups": [{"name": "omnibase-ci", "allows_public_repositories": False}]}]))
         sys.exit(0)
     log.write("GH_READ %s\\n" % " ".join(a for a in args if a.startswith("/")))
     state = json.load(open(os.environ["FAKE_STATE"]))

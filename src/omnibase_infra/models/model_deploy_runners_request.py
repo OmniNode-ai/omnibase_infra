@@ -15,7 +15,7 @@ class ModelDeployRunnersRequest(BaseModel):
     host_dir: str
     compose_file: str
     prefix: str
-    count: int = Field(ge=1)
+    count: int = Field(ge=0)  # OMN-28190: the primary host declares none; --add still asks for the group
     dry_run: bool = False
     secondary: bool = True
     # OMN-24299: where the fleet declaration and the canonical clones are; both

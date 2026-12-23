@@ -46,6 +46,11 @@ args = sys.argv[1:]
 if tool == "uv":
     args = args[args.index("python") + 1:]
     os.execv(os.environ["TMP_NODE_PYTHON"], [os.environ["TMP_NODE_PYTHON"], *args])
+# OMN-28190: the runner-group read ahead of the preparation; the group is private.
+if tool == "gh":
+    print(json.dumps([{"runner_groups": [{"name": "omnibase-ci", "allows_public_repositories": False}]}]))
+    sys.exit(0)
+group_read = any("--project-directory" in a for a in args)
 state_path = Path(os.environ["TMP_HOST_STATE"])
 state = json.loads(state_path.read_text())
 # OMN-26098: the lab host table copy is not a TMPDIR bind; its sudo calls stay out of the bind counts.
@@ -55,7 +60,7 @@ lab_table_call = (
     tool == "sudo"
     and (args[1] in ("sh", "chown", "chmod") or any(p in args[-1] for p in COPY_PATHS))
 ) or (tool == "ssh" and any(p in args[-1] for p in COPY_PATHS))
-if not lab_table_call:
+if not (lab_table_call or group_read):
     with open(os.environ["TMP_HOST_CALLS"], "a") as log:
         log.write(tool + " " + " ".join(args) + "\n")
 if tool == "ssh":
@@ -63,7 +68,7 @@ if tool == "ssh":
 if tool == "rsync":
     sys.exit(0)
 if tool == "docker":
-    if state.get("render_error"):
+    if state.get("render_error") and not group_read:
         sys.exit(17)
     if "config" not in args:
         sys.exit("unexpected container operation")
@@ -118,7 +123,7 @@ else:
 def host(tmp_path: Path) -> tuple[Path, Path, Path]:
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    for name in ("ssh", "rsync", "docker", "sudo", "stat", "uv", "df"):
+    for name in ("ssh", "rsync", "docker", "sudo", "stat", "uv", "df", "gh"):
         tool = bindir / name
         tool.write_text(HOST_TOOL)
         tool.chmod(0o755)
@@ -130,7 +135,7 @@ def host(tmp_path: Path) -> tuple[Path, Path, Path]:
     for number in range(1, POOL_COUNT + 1):
         source = "/".join(("/data/scratch/runners", str(number), "tmp"))
         services[f"hp053-ci-runner-{number}"] = {
-            "environment": {"TMPDIR": "/runner/tmp"},
+            "environment": {"TMPDIR": "/runner/tmp", "RUNNER_GROUP": "omnibase-ci"},
             "volumes": [{"type": "bind", "source": source, "target": "/runner/tmp"}],
         }
         dirs[source] = {"uid": 0, "mode": "755"}
