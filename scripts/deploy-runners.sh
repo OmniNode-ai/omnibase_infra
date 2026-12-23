@@ -668,7 +668,6 @@ run_ssh() {
 
 fetch_registration_token() {
     log "Fetching GitHub Actions registration token for org ${RUNNER_ORG}..." >&2
-    # Separate declaration from assignment so set -e catches gh api failures
     local token
     token=$(gh api --method POST "/orgs/${RUNNER_ORG}/actions/runners/registration-token" --jq .token) \
         || err "gh api failed. Check gh auth and org admin permissions (need admin:org scope)."
@@ -926,12 +925,8 @@ deploy_runners() {
     # the next force-recreate.
     local compose_cmd="docker compose -f ${RUNNER_HOST_DIR}/docker/docker-compose.runners.yml -f ${RUNNER_HOST_DIR}/docker/docker-compose.model-review-canary.yml"
 
-    local up_flags="--force-recreate --remove-orphans"
-
     log "Deploying runners on ${RUNNER_HOST} (force-recreate ensures fresh env)..."
 
-    # The token arrives on stdin (see ssh_token_stdin); no metacharacter in it
-    # can reach a shell parser, so no encoding is needed either.
     ssh_token_stdin "${token}" "
         set -euo pipefail
         ${REMOTE_READ_TOKEN}
@@ -939,7 +934,7 @@ deploy_runners() {
         if [ '${SKIP_BUILD}' = 'false' ]; then
             bash scripts/ci/build_runner_image.sh --tag omninode-runner:latest
         fi
-        ${compose_cmd} up -d ${up_flags}
+        ${compose_cmd} up -d --force-recreate --remove-orphans
     "
 
     log "Docker compose deploy complete."
@@ -1461,7 +1456,6 @@ add_services_deploy() {
     local reg_handle="dry-run-handle"
     if ! "${DRY_RUN}"; then
         reg_handle="${DEPLOY_RUNNER_TOKEN:-}"
-        # supplied_registration_token: --token-file when given, else DEPLOY_RUNNER_TOKEN.
         [[ -z "${TOKEN_FILE}" ]] || reg_handle=$(<"${TOKEN_FILE}") || err "Cannot read --token-file=${TOKEN_FILE}."
         [[ -n "${reg_handle//[[:space:]]/}" ]] || err "--add requires DEPLOY_RUNNER_TOKEN or --token-file with an org registration token (it mints none through gh). The operator mints one: gh api --method POST /orgs/${RUNNER_ORG}/actions/runners/registration-token --jq .token > <token-file>, then --token-file=<token-file>."
     fi
@@ -2070,7 +2064,7 @@ secondary_target_names() {
 
 # OMN-19998: dispatch preparation through the contract-backed effect.
 ensure_runner_tmp_dirs() {
-    jq -n --arg host "${RUNNER_HOST}" --arg host_dir "${RUNNER_HOST_DIR}" --arg compose_file "${REPO_ROOT}/${COMPOSE_FILE}" --arg prefix "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}" --argjson count "${RUNNER_COUNT}" --argjson dry_run "${DRY_RUN}" --argjson secondary "${SECONDARY_HOST}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg clone_root "${OMNI_HOME:-}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg MQ_RUNNER_GROUP "${MQ_RUNNER_GROUP:-}" --arg GITHUB_ORG_URL "${GITHUB_ORG_URL:-}" '$ARGS.named | {forwarded_environment: ({MQ_RUNNER_GROUP, GITHUB_ORG_URL} | with_entries(select(.value != "")))} + del(.MQ_RUNNER_GROUP, .GITHUB_ORG_URL) | with_entries(select(.value != ""))' | uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_deploy_runners --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_deploy_runners/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-tmp"
+    jq -n --arg host "${RUNNER_HOST}" --arg host_dir "${RUNNER_HOST_DIR}" --arg compose_file "${REPO_ROOT}/${COMPOSE_FILE}" --arg prefix "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}" --argjson count "${RUNNER_COUNT}" --argjson dry_run "${DRY_RUN}" --argjson secondary "${SECONDARY_HOST}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg clone_root "${OMNI_HOME:-}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg MQ_RUNNER_GROUP "${MQ_RUNNER_GROUP:-}" --arg GITHUB_ORG_URL "${GITHUB_ORG_URL:-}" --arg org "${RUNNER_ORG}" --argjson artifacts_only "${ARTIFACTS_ONLY}" '$ARGS.named | .group_check = (.artifacts_only | not) | del(.artifacts_only) | {forwarded_environment: ({MQ_RUNNER_GROUP, GITHUB_ORG_URL} | with_entries(select(.value != "")))} + del(.MQ_RUNNER_GROUP, .GITHUB_ORG_URL) | with_entries(select(.value != ""))' | uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_deploy_runners --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_deploy_runners/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-tmp"
 }
 
 # One registry read, then "<name> <status>" per target name ("unknown" when the
@@ -2365,9 +2359,7 @@ relabel_recreate() {
         exports="${exports} ${v}=\"\${handle}\"; export ${v};"
     done
     local preamble=""
-    if "${SECONDARY_HOST}"; then
-        preamble="${SECONDARY_PATH_PREAMBLE} "
-    fi
+    ! "${SECONDARY_HOST}" || preamble="${SECONDARY_PATH_PREAMBLE} "
     local compose_cmd
     compose_cmd=$(relabel_compose_cmd)
     printf '%s' "${token}" | ssh "${RUNNER_HOST}" "${preamble}
@@ -2625,6 +2617,7 @@ main() {
         if "${RELABEL_ROLL}" || "${SOFT_DEPLOY}" || "${RETIRE_SURPLUS}" || "${ARTIFACTS_ONLY}" || [[ -n "${ADD_SERVICES}" ]]; then err "Secondary --rolling is mutually exclusive with every other deploy mode."; fi
         # OMN-26105: no --token-file is allowed. The roll then recreates only runners whose credential volume holds a
         # cached registration and refuses any other naming --token-file (HandlerRunnerImageRoll).
+        [[ -z "${TOKEN_FILE}" ]] || SECONDARY_HOST=false ensure_runner_tmp_dirs >&2 || err "runner group check refused; no runner was registered."
         jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --arg drain_wait_seconds "${ROLL_DRAIN_WAIT_SECONDS:-0}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | .drain_wait_seconds |= tonumber | if .token_path == "" then del(.token_path) else . end' |
             uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_runner_image_roll --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --timeout 9600 --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-image-roll"
         return
@@ -2660,6 +2653,9 @@ main() {
         log "=== deploy-runners.sh complete (retire-surplus) ==="
         return 0
     fi
+
+    # OMN-28190: before add, rolling or a full deploy registers a runner; add and rolling refuse a missing token themselves.
+    "${SOFT_DEPLOY}" || "${DRY_RUN}" || { [[ -z "${TOKEN_FILE}${DEPLOY_RUNNER_TOKEN:-}" ]] && { "${ROLLING_DEPLOY}" || [[ -n "${ADD_SERVICES}" ]]; }; } || ensure_runner_tmp_dirs >&2 || err "runner group check refused; no runner was registered."
 
     if "${SOFT_DEPLOY}" && "${ROLLING_DEPLOY}"; then
         err "--soft and --rolling are mutually exclusive: --soft never recreates a container, so it cannot carry a container-env change, which is the only reason to roll."
