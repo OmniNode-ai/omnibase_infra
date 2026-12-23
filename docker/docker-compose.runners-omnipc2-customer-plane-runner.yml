@@ -51,7 +51,7 @@ services:
     volumes:
       - ./runners:/opt/onex-runner-hooks:ro
       - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
-      - customer-plane-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
+      - h202-customer-plane-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
     healthcheck:
       test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
       interval: 30s
@@ -64,5 +64,5 @@ services:
         max-size: "10m"
         max-file: "3"
 volumes:
-  customer-plane-runner-1-creds:
+  h202-customer-plane-runner-1-creds:
     name: omnipc2-customer-plane-runner-1-creds
