@@ -29,6 +29,7 @@ dod_evidence:
         criterion_hash: 7565312b3a5f405fa26e5d66760c18032b7a808bb6993726441b95eb4aebc0e9
         proposed_by: lane=q-5wattachloop-0555c
         accepted_by: lane=ownmodel2-0505
+        accepted_at: '2026-12-23T07:04:01Z'
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_attach_keeper_renews_with_new_token.py -q -n 0 --no-cov
