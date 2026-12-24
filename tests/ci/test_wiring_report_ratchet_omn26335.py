@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import warnings
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,9 @@ from omnibase_infra.models.wiring_ratchet import (
 from omnibase_infra.runtime.auto_wiring.discovery import (
     discover_contracts,
     discover_contracts_from_paths,
+)
+from omnibase_infra.runtime.auto_wiring.handler_wiring import (
+    _derive_handler_entry_key,
 )
 
 pytestmark = pytest.mark.unit
@@ -178,6 +182,34 @@ def test_wiring_ratchet_duplicate_registration(tmp_path: Path) -> None:
     assert _failed(_check(name_dup, held))
 
 
+def test_wiring_ratchet_duplicate_registration_in_one_contract(
+    tmp_path: Path,
+) -> None:
+    """The same handler entry listed twice, which boot refuses, turns the check red."""
+    once = _contract_yaml("node_a", "alpha")
+    entry = once[once.index("    - operation:") :]
+    (tmp_path / "once").mkdir()
+    (tmp_path / "twice").mkdir()
+    held = _counts_of(tmp_path / "once", {"a": once})
+    repeated = _counts_of(tmp_path / "twice", {"a": once + entry})
+    assert repeated.duplicates == held.duplicates + 1
+    # Boot derives one key for the two copies; a second topic gives a second key.
+    (tmp_path / "topics").mkdir()
+    topics = once + entry + "      topic: onex.evt.test.beta.v1\n"
+    assert _counts_of(tmp_path / "topics", {"a": topics}).duplicates == held.duplicates
+    keys = [
+        _derive_handler_entry_key(e)
+        for c in discover_contracts_from_paths(
+            [tmp_path / "topics" / "a" / "contract.yaml"]
+        ).contracts
+        for e in c.handler_routing.handlers
+    ]
+    assert len(set(keys)) == 2
+    report = _check(repeated, held)
+    assert _failed(report)
+    assert "wiring-count-above-baseline" in _rules(report)
+
+
 def test_wiring_ratchet_unproduced_and_missing_handler(tmp_path: Path) -> None:
     """A subscription nobody publishes and a handler that does not exist are counted."""
     text = _contract_yaml("node_a", "alpha").replace(
@@ -217,7 +249,20 @@ def test_wiring_ratchet_live_catalog() -> None:
     )
     assert not _failed(report), [f.message for f in report.findings]
     for finding in report.findings:
-        print(finding.message)
+        warnings.warn(finding.message, UserWarning, stacklevel=1)
+
+
+def test_wiring_ratchet_lowering_is_named_by_the_live_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A passing check with a fallen count says so where ``pytest -q`` shows it."""
+    held = _contract_baseline()
+    fallen = _with(held, duplicates=held.duplicates - 1)
+    monkeypatch.setattr(
+        HandlerWiringReportCounts, "handle", lambda _self, _manifest: fallen
+    )
+    with pytest.warns(UserWarning, match=f"new baseline is {fallen.duplicates}"):
+        test_wiring_ratchet_live_catalog()
 
 
 @pytest.mark.live_contact("tests/ci/fixtures/wiring_report_2026_11_21.json")

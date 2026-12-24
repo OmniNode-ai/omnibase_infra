@@ -47,6 +47,7 @@ class ModelRunnerConfigDriftPolicy(BaseModel):
         "AGENT_TOOLSDIRECTORY",
         "GITHUB_ORG_URL",
         "KUBECONFIG",
+        "OMNI_GIT_MIRROR_HOST",
         "ONEX_LAB_RUN_HOSTS",
         "ONEX_LANE_HOST",
         "RUNNER_GROUP",

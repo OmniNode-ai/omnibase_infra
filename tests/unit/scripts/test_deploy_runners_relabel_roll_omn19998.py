@@ -104,6 +104,9 @@ FAKE_DOCKER = textwrap.dedent(
         verb_at = next(i for i, a in enumerate(args) if a in ("config", "stop", "up"))
         verb, rest = args[verb_at], args[verb_at + 1 :]
         project = args[args.index("-p") + 1] if "-p" in args else "-"
+        if verb == "config" and "-" in args:
+            print(sys.stdin.read())  # OMN-28190: the group lines, rendered
+            sys.exit(0)
         if verb == "config" and "--format" in rest:
             # Normalized mount discovery precedes secondary relabels. This
             # world's pool uses tmpfs; disk bind behavior has its own fixture.
@@ -146,6 +149,9 @@ FAKE_GH = textwrap.dedent(
     if "POST" in args:
         log.write("GH_POST\\n")
         print(os.environ["FAKE_MINTED_TOKEN"])
+        sys.exit(0)
+    if "runner-groups" in args[-1]:
+        print(json.dumps([{"runner_groups": [{"name": n, "allows_public_repositories": False} for n in ("omnibase-ci", "omnibase-deploy")]}]))
         sys.exit(0)
     log.write("GH_READ %s\\n" % " ".join(a for a in args if a.startswith("/")))
     state = json.load(open(os.environ["FAKE_STATE"]))

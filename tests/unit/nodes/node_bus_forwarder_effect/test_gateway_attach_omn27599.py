@@ -53,6 +53,7 @@ def _source(tmp_path: Path, cloud: FakeCloud) -> NodeGatewayHttpsInboundSource:
         attach=NodeGatewayAttachKeeper(
             config=config.https_inbound,
             resolve_token=resolve_token,
+            resolve_attach_token=resolve_token,
             client_factory=cloud.client,
         ),
     )

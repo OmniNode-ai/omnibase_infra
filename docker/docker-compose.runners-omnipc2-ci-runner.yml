@@ -83,6 +83,8 @@ x-store-bootstrap: &store-bootstrap
     create_host_path: false
 x-runner-base: &runner-base
   image: omninode-runner:latest
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   restart: unless-stopped
   mem_limit: 6g
   memswap_limit: 12g
@@ -101,6 +103,8 @@ x-runner-base: &runner-base
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: omnibase-ci
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    # OMN-28212: the host's git mirror, reached through the host gateway alias.
+    OMNI_GIT_MIRROR_HOST: host.docker.internal
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"

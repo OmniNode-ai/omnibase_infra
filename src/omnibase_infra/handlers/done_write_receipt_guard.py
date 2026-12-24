@@ -55,6 +55,7 @@ from omnibase_infra.models.operational_timeouts import TIMEOUTS
 from omnibase_infra.protocols.protocol_done_write_receipt_gate import (
     ProtocolDoneWriteReceiptGate,
 )
+from omnibase_infra.utils.util_error_sanitization import sanitize_error_string
 
 DONE_WRITE_RECEIPT_GATE_NODE = "node_done_write_receipt_gate_compute"
 
@@ -183,6 +184,10 @@ MAX_VERIFIER_ERROR_CHARS = 4000
 #: omnimarket truncates a refusal cause at this length, so the failing check
 #: has to sit inside it (OMN-26725).
 MAX_REFUSAL_REASON_CHARS = 300
+#: Longest verifier error message carried by a no-check refusal, so that the
+#: whole reason stays inside the 4500 characters the write's terminal keeps
+#: (OMN-26927).
+MAX_NO_CHECK_MESSAGE_CHARS = 3800
 #: Longest output tail of a failing item kept in the verdict file (OMN-26927).
 VERDICT_FILE_OUTPUT_TAIL_CHARS = 2000
 #: Directory under the runtime state directory that holds verdict files.
@@ -571,6 +576,31 @@ def lead_with_failing_check(
     return f"{lead} | {counts_reason}"
 
 
+def lead_with_verifier_cause(
+    verdict: Mapping[str, object], counts_reason: str, evidence: str = ""
+) -> str:
+    """Refusal reason for a run that reached no check, led by why it did not.
+
+    OMN-26927. A verdict with ``total_checks=0`` has no check record to name, so
+    the verdict's ``unresolved_cause`` and ``error_message`` are the only
+    account of the refusal. They lead the reason, with the verdict file between
+    them, so that a consumer that keeps only the first
+    ``MAX_REFUSAL_REASON_CHARS`` still reads the cause; the message is otherwise
+    carried whole up to ``MAX_NO_CHECK_MESSAGE_CHARS``. A message that matches the
+    error-sanitization patterns is withheld (the cause still leads). A verdict
+    carrying neither field keeps the counts reason.
+    """
+    cause = str(verdict.get("unresolved_cause") or "").strip()
+    message = " ".join(str(verdict.get("error_message") or "").split())
+    if not cause and not message:
+        return counts_reason[:MAX_REFUSAL_REASON_CHARS]
+    message = sanitize_error_string(message, max_length=MAX_NO_CHECK_MESSAGE_CHARS)
+    lead = " ".join(part for part in (cause, evidence) if part)
+    if message:
+        lead = f"{lead}: {message}" if lead else message
+    return f"{lead} | {counts_reason}"
+
+
 class DoneWriteRefusedError(Exception):
     """Raised when the Done-write receipt gate refuses a write.
 
@@ -639,13 +669,11 @@ class DoneWriteReceiptGuard:
         if decision.allowed or gate.verdict_is_all_verified(verdict):
             return decision
         evidence = await self._verdict_evidence(gate, ticket_id, verdict)
-        return decision.model_copy(
-            update={
-                "reason": lead_with_failing_check(
-                    gate, verdict, decision.reason, evidence
-                )
-            }
-        )
+        if gate.as_int(verdict.get("total_checks")) == 0:
+            reason = lead_with_verifier_cause(verdict, decision.reason, evidence)
+        else:
+            reason = lead_with_failing_check(gate, verdict, decision.reason, evidence)
+        return decision.model_copy(update={"reason": reason})
 
     async def _verdict_evidence(
         self,
@@ -682,6 +710,7 @@ class DoneWriteReceiptGuard:
 
 __all__ = [
     "DEFAULT_DOD_VERIFY_TIMEOUT_SECONDS",
+    "MAX_NO_CHECK_MESSAGE_CHARS",
     "MAX_VERIFIER_ERROR_CHARS",
     "bound_verifier_error",
     "DoneWriteReceiptGuard",

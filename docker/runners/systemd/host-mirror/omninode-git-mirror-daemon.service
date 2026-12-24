@@ -1,0 +1,50 @@
+# OMN-28212 -- the git mirror daemon of a Linux runner host that has no pool-specific unit (OMN-14027 C2, one per host).
+#
+# Template: @RUNNER_USER@ and @RUNNER_HOME@ are filled in at install time, so this public file names no account. The
+# mirrors are those of the h053 refresh service and timer, which this host installs beside it. It
+# listens on the gateway of docker's default bridge, which runners reach as host.docker.internal (extra_hosts
+# host-gateway), never on the LAN or the tailnet: git:// is unauthenticated. Every container on the host can reach a
+# bridge gateway, not only runner containers. The address is host configuration, read from the required file
+# /etc/default/omninode-git-mirror (OMNI_GIT_MIRROR_LISTEN=<the gateway>). Read-only: no receive-pack.
+[Unit]
+Description=OmniNode runner host git mirror daemon (OMN-28212)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@RUNNER_USER@
+Environment=HOME=@RUNNER_HOME@
+EnvironmentFile=/etc/default/omninode-git-mirror
+# Refuse an empty or unassigned address: it must be the default bridge's gateway.
+ExecStartPre=/bin/sh -ec 'gateway=$$(docker network inspect bridge --format "{{(index .IPAM.Config 0).Gateway}}"); test -n "$${gateway}"; test "$${gateway}" = "$${OMNI_GIT_MIRROR_LISTEN}"'
+ExecStart=/usr/lib/git-core/git-daemon \
+    --verbose \
+    --reuseaddr \
+    --export-all \
+    --disable=receive-pack \
+    --forbid-override=receive-pack \
+    --disable=upload-archive \
+    --forbid-override=upload-archive \
+    --base-path=/data/scratch/git-mirror \
+    --listen=${OMNI_GIT_MIRROR_LISTEN} \
+    --port=9418 \
+    --timeout=60 \
+    --max-connections=24 \
+    /data/scratch/git-mirror
+Restart=always
+RestartSec=5
+# OMN-28212: git:// has no login and a bridge gateway is a host address, so the listen address alone lets every
+# container, pod and routed LAN peer read the private mirrors. Every source is denied but those named here.
+# The host names its runner subnets in a drop-in (IPAddressAllow= lines accumulate). None named: closed.
+IPAddressDeny=any
+IPAddressAllow=localhost
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/data/scratch/git-mirror
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

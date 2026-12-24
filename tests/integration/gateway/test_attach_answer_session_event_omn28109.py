@@ -89,6 +89,7 @@ async def test_keeper_accepts_the_answer_the_attach_handler_returns(
     keeper = NodeGatewayAttachKeeper(
         config=forwarder.https_inbound,
         resolve_token=resolve_token,
+        resolve_attach_token=resolve_token,
         client_factory=lambda: real_client(transport=transport),
     )
 

@@ -227,22 +227,6 @@ class ModelKafkaEventBusConfig(BaseModel):
         dead_letter_topic: Dead letter queue topic for failed messages (optional)
         reconnect_backoff_ms: Initial reconnect backoff in milliseconds (OMN-2916)
         reconnect_backoff_max_ms: Maximum reconnect backoff in milliseconds (OMN-2916)
-
-    Example:
-        ```python
-        # Using defaults with environment overrides
-        config = ModelKafkaEventBusConfig.default()
-
-        # From YAML file
-        config = ModelKafkaEventBusConfig.from_yaml(Path("kafka_config.yaml"))
-
-        # Manual construction
-        config = ModelKafkaEventBusConfig(
-            bootstrap_servers="kafka:9092",
-            environment="prod",
-            timeout_seconds=60,
-        )
-        ```
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
@@ -361,6 +345,19 @@ class ModelKafkaEventBusConfig(BaseModel):
         ),
         ge=1,
         le=1000,
+    )
+    consumer_in_flight_delivery_limit: int = Field(
+        default=3,
+        description=(
+            "Times the consumer process may end while one record's serial "
+            "dispatch is running before the record is dead-lettered instead of "
+            "dispatched again (OMN-19260). Counted in the committed offset's "
+            "metadata once a dispatch outlives "
+            "consumer_dispatch_withhold_after_seconds. 3 is a proposal, not a "
+            "measured value."
+        ),
+        ge=1,
+        le=100,
     )
     projection_withhold_tracking_capacity: int = Field(
         default=1024,
@@ -1396,25 +1393,6 @@ class ModelKafkaEventBusConfig(BaseModel):
     def apply_environment_overrides(self) -> ModelKafkaEventBusConfig:
         """Apply environment variable overrides to configuration.
 
-        Environment variables are mapped as follows:
-            - KAFKA_BOOTSTRAP_SERVERS -> bootstrap_servers
-            - KAFKA_TIMEOUT_SECONDS -> timeout_seconds
-            - KAFKA_ENVIRONMENT -> environment
-            - KAFKA_MAX_RETRY_ATTEMPTS -> max_retry_attempts
-            - KAFKA_CIRCUIT_BREAKER_THRESHOLD -> circuit_breaker_threshold
-            - KAFKA_SECURITY_PROTOCOL -> security_protocol
-            - KAFKA_SASL_MECHANISM -> sasl_mechanism
-            - KAFKA_SASL_USERNAME -> sasl_plain_username
-            - KAFKA_SASL_PASSWORD -> sasl_plain_password
-            - KAFKA_SASL_OAUTHBEARER_TOKEN_ENDPOINT_URL -> sasl_oauthbearer_token_endpoint_url
-            - KAFKA_SASL_OAUTHBEARER_CLIENT_ID -> sasl_oauthbearer_client_id
-            - KAFKA_SASL_OAUTHBEARER_CLIENT_SECRET -> sasl_oauthbearer_client_secret
-            - KAFKA_SSL_CA_FILE -> ssl_ca_file
-            - KAFKA_RECONNECT_BACKOFF_MS -> reconnect_backoff_ms
-            - KAFKA_RECONNECT_BACKOFF_MAX_MS -> reconnect_backoff_max_ms
-            - KAFKA_SESSION_TIMEOUT_MS -> session_timeout_ms
-            - KAFKA_HEARTBEAT_INTERVAL_MS -> heartbeat_interval_ms
-
         Returns:
             New configuration instance with environment overrides applied
         """
@@ -1452,6 +1430,9 @@ class ModelKafkaEventBusConfig(BaseModel):
             "KAFKA_RECONNECT_BACKOFF_MAX_MS": "reconnect_backoff_max_ms",
             "KAFKA_MAX_REQUEST_SIZE": "max_request_size",
             "KAFKA_MAX_PARTITION_FETCH_BYTES": "max_partition_fetch_bytes",
+            "KAFKA_CONSUMER_IN_FLIGHT_DELIVERY_LIMIT": (
+                "consumer_in_flight_delivery_limit"
+            ),
         }
 
         # Integer fields for type conversion
@@ -1466,6 +1447,7 @@ class ModelKafkaEventBusConfig(BaseModel):
             "max_poll_interval_ms",
             "max_request_size",
             "max_partition_fetch_bytes",
+            "consumer_in_flight_delivery_limit",
         }
 
         # Float fields for type conversion

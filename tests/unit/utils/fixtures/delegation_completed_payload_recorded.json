@@ -1,0 +1,30 @@
+{
+  "_comment": "Scalar fields of one onex.evt.omnibase-infra.delegation-completed.v1 payload read from the dev bus on 2026-12-19; free text, hosts and ids removed. Counts are the recorded values. Route name dropped.",
+  "payload": {
+    "task_type": "summarization",
+    "provider": "local",
+    "credential_source": "none",
+    "operational_outcome": "completed",
+    "content_verdict": "usable",
+    "preamble_chars": 11,
+    "quality_passed": true,
+    "quality_score": 1.0,
+    "required_quality_bar": 0.8,
+    "score_vs_required_bar": "at_or_above_bar",
+    "latency_ms": 4451,
+    "prompt_tokens": 684,
+    "completion_tokens": 95,
+    "total_tokens": 779,
+    "fallback_to_claude": false,
+    "tokens_to_compliance": 779,
+    "compliance_attempts": 1,
+    "escalation_count": 0,
+    "terminal_failure_reason": null,
+    "escalation_config_hash": null,
+    "attempts_count": 1,
+    "cumulative_attempt_cost": 0.0,
+    "cumulative_input_tokens": 684,
+    "cumulative_output_tokens": 95,
+    "final_attempt_cost": 0.0
+  }
+}

@@ -9,11 +9,11 @@
 # never re-runs; READ_ONLY bounded retry), the N-failure circuit breaker, replay
 # safety (replay issues no live intent), and the correlation-trace projection.
 name: node_coding_agent_fsm_reducer
-contract_version: {major: 1, minor: 0, patch: 0}
+contract_version: {major: 1, minor: 0, patch: 1}
 node_type: REDUCER_GENERIC
-node_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 1}
 description: >
-  Pure coding-agent FSM reducer. Folds one workflow event (prior FSM state + event) into the next ModelCodingAgentFsmState and materializes the coding-agent correlation-trace projection. Owns the IDLE -> VALIDATING -> INVOKING -> CAPTURING -> terminal sequence, the retry policy (workspace-write invocations are never auto-retried, a duplicate correlation_id never re-runs, read-only invocations retry up to a bounded count), and the N-failure circuit breaker that trips to FAILED. Pure fold — no events, no intents over the bus, no I/O; the orchestrator publishes transition commands. Replay recomputes state + projection but the reducer issues no live intent, so replay can never cause a subprocess.
+  Pure coding-agent FSM reducer. Folds one workflow event (prior FSM state + event) into the next ModelCodingAgentFsmState, which the runtime publishes on the state-updated topic. Owns the IDLE -> VALIDATING -> INVOKING -> CAPTURING -> terminal sequence, the retry policy (workspace-write invocations are never auto-retried, a duplicate correlation_id never re-runs, read-only invocations retry up to a bounded count), and the N-failure circuit breaker that trips to FAILED. Pure fold — no intents over the bus, no I/O; the orchestrator publishes transition commands. Replay recomputes state but the reducer issues no live intent, so replay can never cause a subprocess.
 
 handler_routing:
   routing_strategy: operation_match
@@ -22,7 +22,7 @@ handler_routing:
       handler:
         name: HandlerCodingAgentFsm
         module: omnibase_infra.nodes.node_coding_agent_fsm_reducer.handlers.handler_coding_agent_fsm
-      description: "Fold one workflow event into the FSM state + trace projection."
+      description: "Fold one workflow event into the FSM state."
       event_model:
         name: ModelCodingAgentFsmAdvance
         module: omnibase_infra.models.coding_agent.model_coding_agent_fsm_advance
@@ -34,7 +34,7 @@ input_model:
 output_model:
   name: ModelCodingAgentFsmState
   module: omnibase_infra.models.coding_agent
-  description: "Advanced FSM state projection."
+  description: "Advanced FSM state."
 descriptor:
   node_archetype: reducer
   purity: pure
@@ -42,6 +42,14 @@ descriptor:
   timeout_ms: 2000
   # agent_invocation is FALSE: this reducer performs no I/O and shells no CLI.
   agent_invocation: false
+# OMN-21052: the folded state is a published event. A reducer projection from
+# this node is delivered nowhere, so the REJECTED and breaker FAILED states never
+# left the reducer while the return was a projection.
+published_events:
+  - topic: "onex.evt.omnibase-infra.coding-agent-fsm-state-updated.v1"
+    event_type: "CodingAgentFsmState"
+    message_category: "EVENT"
+    description: "The FSM state after one folded event."
 runtime_profiles:
   - effects
 event_bus:

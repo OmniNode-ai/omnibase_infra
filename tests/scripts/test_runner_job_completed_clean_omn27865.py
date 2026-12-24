@@ -210,6 +210,10 @@ def test_the_pre_job_reset_also_removes_the_checkouts_an_earlier_job_left(
     env = dict(os.environ)
     env["RUNNER_HOME"] = str(runner_home)
     env["GITHUB_WORKSPACE"] = str(workspace)
+    # The hook refuses a public repository's job (OMN-28212); without its own payload this would read the CI job's.
+    event = tmp_path / "event.json"
+    event.write_text('{"repository": {"private": true}}', encoding="utf-8")
+    env["GITHUB_EVENT_PATH"] = str(event)
 
     result = subprocess.run(
         ["bash", str(REPO_ROOT / "docker" / "runners" / "runner-job-started.sh")],

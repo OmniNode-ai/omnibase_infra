@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28190
+title: The installer reads that a runner group admits no public repository before a runner registers in it
+summary: scripts/deploy-runners.sh asks node_deploy_runners for the setting of the group each service registers in, and refuses a public, missing or unreadable group before a registration token is handed on.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28190-mq-group-text
+    statement: The merge queue pool files name the property the runner group must have and ask for no separate group.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the merge queue pool files name the property, a group that admits no public repository, and the store setting that names the group, and no longer ask for a separate one -- falsifier: uv run pytest tests/ci -k mq_group_text fails when a pool file asks the operator to place a group'
+  - id: req-omn28190-runner-group-private
+    statement: No runner registers in a group that admits public repositories, does not exist or cannot be read.
+    acceptance:
+      - id: AC2
+        statement: 'AC2: the installer reads the group''s setting before a runner registers in it, and refuses a group that admits public repositories, that does not exist or that cannot be read -- falsifier: uv run pytest tests/unit -k runner_group_private fails when a registration goes on in any of the three cases'
+evidence_requirements:
+  - kind: tests
+    description: The shipped script and node run against stand-in ssh and gh; no runner is registered and no live group is read.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_runner_group_private_omn28190.py -q -n 0 --no-cov
+delivers: [AC1, AC2]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28190-mq-group-text
+    description: Reads the five merge queue pool files for the property and the store setting; fails at the merge base.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_mq_group_text_omn28190.py -q -n 4 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn28190-runner-group-private
+    description: Runs a rolling recreate with a public, a missing and an unreadable group and a private one; the three refusals fail at the merge base.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_runner_group_private_omn28190.py -q -n 4 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn28190-hosted-deploy-probe
+    description: "Deploy scope: the pushed head's installer calls the group check and its handler refuses a public group, read from GitHub at the checked-out revision so the hosted runner can run it."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/deploy-runners.sh?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"runner group check refused\" >/dev/null'"
+        cwd: "."
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/models/model_runner_group_policy.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"RUNNER-GROUP-PUBLIC\" >/dev/null'"
+        cwd: "."

@@ -82,6 +82,15 @@ repos:
         files: ^(contracts/[^/]+\.yaml|tests/ci/test_contract_dod_evidence_id_length_omn17427\.py|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
+      # OMN-28212: a runner pool with no git mirror checks out from GitHub and
+      # nothing else reports it. The same test runs in the CI test splits.
+      - id: runner-pool-mirror-coverage
+        name: Every runner pool has a git mirror for its host (OMN-28212)
+        entry: uv run --frozen pytest tests/scripts/test_runner_pool_mirror_coverage.py -q --no-cov -n 0 -p no:randomly
+        language: system
+        files: ^(config/runner_fleet\.yaml|docker/docker-compose\.runners[^/]*\.yml|docker/runners/(systemd|launchd)/.*|tests/scripts/test_runner_pool_mirror_coverage\.py|\.pre-commit-config\.yaml)$
+        pass_filenames: false
+        stages: [pre-commit]
       - id: imperative-contract-guard-caller
         name: Caller-owned imperative guard regression (OMN-21004)
         entry: uv run --frozen pytest tests/ci/test_imperative_contract_guard_caller_omn21004.py -q -n 0

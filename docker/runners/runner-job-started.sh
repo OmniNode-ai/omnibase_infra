@@ -358,6 +358,9 @@ _c2_env_add_config() {
     _C2_REWRITE_COUNT=$((_C2_REWRITE_COUNT + 1))
 }
 
+# Every upstream address a redirect below was installed for, space separated.
+_C2_REWRITTEN=" "
+
 # Adds one fetch-only redirect: fetches of $2 (upstream) resolve to $1
 # (mirror); pushes to $2 stay pinned at $2 via an identity pushInsteadOf
 # (git resolves pushInsteadOf before insteadOf, so this pins the push path
@@ -368,6 +371,31 @@ _c2_rewrite_add_pair() {
     local mirror_url="$1" upstream_url="$2"
     _c2_env_add_config "url.${mirror_url}.insteadOf" "${upstream_url}"
     _c2_env_add_config "url.${upstream_url}.pushInsteadOf" "${upstream_url}"
+    _C2_REWRITTEN+="${upstream_url} "
+}
+
+# OMN-28212 -- keep each redirect on the one address it was installed for.
+#
+# git matches `insteadOf` by the START of the address and has no exact-match
+# form, so the rule for `.../omniclaude` also rewrote every repository whose
+# name starts with `omniclaude`, to `<mirror>/omniclaude.git<rest>`, which the
+# daemon answers "access denied or repository not exported"; a job's checkout
+# of such a sibling failed. It also sent `.../omniclaude.git` to
+# `omniclaude.git.git`.
+#
+# git takes the LONGEST matching `insteadOf`, so for each redirected address and
+# each character a repository name may continue with, an identity rule for
+# address+character wins over the redirect and leaves that URL where it was.
+# It covers every longer name, including repositories that do not exist yet,
+# so the hook needs no repository list. A longer address that has its own
+# redirect gets no identity rule: that would be a second rule for one address.
+_c2_env_add_prefix_guards() {
+    local upstream char
+    for upstream in ${_C2_REWRITTEN}; do
+        for char in {a..z} {A..Z} {0..9} . _ -; do
+            [[ "${_C2_REWRITTEN}" == *" ${upstream}${char} "* ]] || _c2_env_add_config "url.${upstream}${char}.insteadOf" "${upstream}${char}"
+        done
+    done
 }
 
 # Flushes rewrites and the HTTP stall bound together, with one config count.
@@ -375,6 +403,7 @@ _c2_rewrite_flush() {
     if [[ "${_C2_REWRITE_COUNT}" -eq 0 ]]; then
         return 0
     fi
+    _c2_env_add_prefix_guards
     if [[ -z "${GITHUB_ENV:-}" || ! -w "${GITHUB_ENV}" ]]; then
         echo "[c2-mirror-rewrite] GITHUB_ENV unwritable; ${_C2_REWRITE_COUNT} job git setting(s) not applied (fail-open)."
         return 0
@@ -441,24 +470,20 @@ _c2_ensure_head_sha_fetched() {
     timeout "${_c2_t}" git -C "${workspace_dir}" fetch --quiet "${infra_mirror}" "${GITHUB_SHA}" 2>/dev/null || true
 }
 
+# True when a redirect mechanism must do nothing: its own kill switch ($1), a
+# spent budget (OMN-18802: skipped whole rather than paying one more clamped
+# probe per pin or ref), the mirror kill switch, or no writable GITHUB_ENV.
+_c2_rewrite_skipped() {
+    [[ "$1" == "1" ]] || _c2_budget_spent \
+        || [[ "${OMNI_GIT_MIRROR_DISABLE:-0}" == "1" || -z "${GITHUB_ENV:-}" || ! -w "${GITHUB_ENV}" ]]
+}
+
 wire_uv_git_mirror_rewrite() {
     local workspace_dir="$1"
 
     # `if`, not an AND-list: under `set -e` a false AND-list would return
     # non-zero from the function. Same reasoning as the pre-seed kill switch.
-    if [[ "${OMNI_GIT_MIRROR_REWRITE_DISABLE:-0}" == "1" ]]; then
-        return 0
-    fi
-
-    # OMN-18802: a spent budget skips this whole mechanism rather than
-    # entering it and paying one more clamped probe per discovered pin.
-    if _c2_budget_spent; then
-        return 0
-    fi
-    if [[ "${OMNI_GIT_MIRROR_DISABLE:-0}" == "1" ]]; then
-        return 0
-    fi
-    if [[ -z "${GITHUB_ENV:-}" || ! -w "${GITHUB_ENV}" ]]; then
+    if _c2_rewrite_skipped "${OMNI_GIT_MIRROR_REWRITE_DISABLE:-0}"; then
         return 0
     fi
     command -v git >/dev/null 2>&1 || return 0
@@ -636,19 +661,7 @@ wire_sibling_checkout_mirror_rewrite() {
 
     # `if`, not an AND-list: same `set -e` reasoning as every kill switch
     # above -- a false AND-list would return non-zero and kill the hook.
-    if [[ "${OMNI_GIT_MIRROR_CHECKOUT_REWRITE_DISABLE:-0}" == "1" ]]; then
-        return 0
-    fi
-
-    # OMN-18802: a spent budget skips this whole mechanism rather than
-    # entering it and paying one more clamped probe per discovered ref.
-    if _c2_budget_spent; then
-        return 0
-    fi
-    if [[ "${OMNI_GIT_MIRROR_DISABLE:-0}" == "1" ]]; then
-        return 0
-    fi
-    if [[ -z "${GITHUB_ENV:-}" || ! -w "${GITHUB_ENV}" ]]; then
+    if _c2_rewrite_skipped "${OMNI_GIT_MIRROR_CHECKOUT_REWRITE_DISABLE:-0}"; then
         return 0
     fi
     command -v git >/dev/null 2>&1 || return 0
@@ -1351,7 +1364,12 @@ runner_tmp_headroom || true
 # gate is to fail fast, before any write-heavy step, when disk is critically
 # low. See the OMN-16363 comment block above disk_admission_gate() for why this
 # ordering is load-bearing.
-# >>> fork refusal (OMN-19998)
+# >>> fork refusal (OMN-19998, OMN-28212)
+# A public repository runs no job here either: these runners can reach copies of
+# private repositories, and a job holding the Docker socket reads them from disk, so
+# no guard on the copies alone can hold. The runner groups admit no public
+# repository; this applies the same rule on the runner, only where the payload says
+# the repository is public.
 # A pull request from a fork runs the fork's own workflow file, so nothing in the
 # base repository's routing can keep it off a lab runner: one approval click is
 # enough, and these runners hold the Docker socket and lab credentials. This runs
@@ -1361,12 +1379,12 @@ runner_tmp_headroom || true
 # and one that cannot be read refuses only on a pull-request ref, so a defect here
 # cannot fail any other job.
 fork_payload="${GITHUB_EVENT_PATH:-${RUNNER_TEMP:-${RUNNER_HOME:-${HOME:-}/actions-runner}/${RUNNER_WORK_DIR:-_work}/_temp}/_github_workflow/event.json}"
-fork_verdict="$(jq -r 'if .pull_request then [.pull_request.head.repo.full_name, .pull_request.base.repo.full_name] elif .workflow_run then [.workflow_run.head_repository.full_name, .repository.full_name] else [0, 0] end | if .[0] == .[1] then empty else "\(.[0] // "a deleted fork")" end' "${fork_payload}" 2>/dev/null)" || fork_verdict="unproven"
+fork_verdict="$(jq -r 'if .repository.private == false then "a public repository, OMN-28212" else (if .pull_request then [.pull_request.head.repo.full_name, .pull_request.base.repo.full_name] elif .workflow_run then [.workflow_run.head_repository.full_name, .repository.full_name] else [0, 0] end | if .[0] == .[1] then empty else "the head repository \(.[0] // "of a deleted fork") is not the base repository" end) end' "${fork_payload}" 2>/dev/null)" || fork_verdict="unproven"
 if [[ -n "${fork_verdict}" && ("${fork_verdict}" != "unproven" || "${GITHUB_REF:-}" == refs/pull/*) ]]; then
-    echo "::error::OMN-19998: refused on this runner: the head repository (${fork_verdict}) is not the base repository. A fork's code does not run on a lab runner."
+    echo "::error::OMN-19998: refused on this runner (${fork_verdict}). Neither a fork's code nor a public repository's job runs on a lab runner."
     exit 1
 fi
-# <<< fork refusal (OMN-19998)
+# <<< fork refusal (OMN-19998, OMN-28212)
 disk_admission_gate || exit 1
 
 # Deliberately called before the workspace-reset logic below, and guarded with

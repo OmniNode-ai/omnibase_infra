@@ -65,6 +65,10 @@ script="${script//"${strip}"/}"
 # the real host; point it at the harness dir so the remote cd succeeds.
 default_host_dir="/home""/jonah/.omnibase/runners"
 script="${script//"${default_host_dir}"/"${FAKE_HOST_DIR}"}"
+if [[ "$*" == *"-f - config --format json"* ]]; then
+    cat  # OMN-28190: the group lines, rendered
+    exit 0
+fi
 if [[ "${script}" == *'$(cat)'* ]]; then
     stdin_copy="$(cat)"
     printf '%s' "${stdin_copy}" >> "${log_dir}/ssh_stdin.log"
@@ -92,6 +96,10 @@ FAKE_GH = """\
 log_dir="${FAKE_LOG_DIR}"
 if [[ "$*" == *"registration-token"* ]]; then
     printf '%s\\n' "${FAKE_TOKEN}"
+    exit 0
+fi
+if [[ "$*" == *"runner-groups"* ]]; then
+    echo '[{"runner_groups":[{"name":"omnibase-ci","allows_public_repositories":false},{"name":"omnibase-deploy","allows_public_repositories":false}]}]'
     exit 0
 fi
 if [[ "$*" == *"actions/runners"* ]]; then

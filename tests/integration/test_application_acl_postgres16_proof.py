@@ -4,12 +4,13 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.helpers.compose_isolation import isolated_project_name
 
 _ROOT = Path(__file__).parents[2]
 _COMPOSE = _ROOT / "docker" / "application-acl-proof" / "compose.yml"
@@ -19,7 +20,7 @@ _HAS_DOCKER = shutil.which("docker") is not None
 @pytest.mark.slow
 @pytest.mark.skipif(not _HAS_DOCKER, reason="Requires a Docker engine")
 def test_rebuilt_postgres16_acl_and_rollback_proof() -> None:
-    project_name = f"application-acl-proof-{os.getpid()}"
+    project_name = isolated_project_name("application-acl-proof")
     command = [
         "docker",
         "compose",

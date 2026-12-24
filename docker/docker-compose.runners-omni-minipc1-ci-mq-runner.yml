@@ -8,9 +8,12 @@
 # runner. It carries one merge-queue runner so the queue rests on more than two hosts.
 #
 # SAME LABEL SET AS THE h051 AND h053 MERGE-QUEUE POOLS: RUNNER_LABELS is self-hosted,omnibase-ci-mq,linux,x64,arch-amd64
-# and nothing else, so no pull-request job can land here, and RUNNER_GROUP is the private-only group named by
-# MQ_RUNNER_GROUP, which the unit refuses to render without. Both MQ_RUNNER_GROUP and GITHUB_ORG_URL come from the settings
-# store when the installer can read it and from the installer's own environment when it cannot.
+# and nothing else, so no pull-request job can land here, and RUNNER_GROUP is a group that admits no public repository
+# (allows_public_repositories is false), named by MQ_RUNNER_GROUP in the settings store (folder /shared/env), which the
+# unit refuses to render without. No separate group is needed: an existing group with that property is fine. The
+# installer scripts/deploy-runners.sh reads the group's setting and refuses a public, missing or unreadable group
+# before a registration. Both MQ_RUNNER_GROUP and GITHUB_ORG_URL come from the settings store when the installer can
+# read it and from the installer's own environment when it cannot.
 #
 # NOT THE h051 AND h053 SHAPE, each difference deliberate:
 #   - Sized for a 7 GiB host with 4 cores: one runner at 3g with no swap (memswap equals the limit, so a
@@ -46,6 +49,8 @@ x-runner-host-zoneinfo: &runner-host-zoneinfo
     create_host_path: false
 x-runner-base: &runner-base
   image: omninode-runner:latest
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   restart: unless-stopped
   mem_limit: 3g
   memswap_limit: 3g
@@ -55,8 +60,10 @@ x-runner-base: &runner-base
     RUNNER_LABELS: self-hosted,omnibase-ci-mq,linux,x64,arch-amd64
     GITHUB_ORG_URL: ${GITHUB_ORG_URL:?GITHUB_ORG_URL must be set (settings store /shared/env, or the installer's environment when the store cannot be read)}
     RUNNER_TOKEN: ${RUNNER_TOKEN}
-    RUNNER_GROUP: ${MQ_RUNNER_GROUP:?MQ_RUNNER_GROUP must be set (settings store /shared/env, or the installer's environment) to the private-only merge-queue runner group the operator placed}
+    RUNNER_GROUP: ${MQ_RUNNER_GROUP:?MQ_RUNNER_GROUP must be set (settings store /shared/env, or the installer's environment) to a runner group that admits no public repository}
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    # OMN-28212: the host's git mirror, reached through the host gateway alias.
+    OMNI_GIT_MIRROR_HOST: host.docker.internal
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"

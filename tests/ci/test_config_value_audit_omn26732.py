@@ -8,6 +8,7 @@ import hashlib
 import os
 import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -48,6 +49,27 @@ def _is_named(path: str, named: set[str]) -> bool:
     return path in named or _digest(path) in named
 
 
+def _line_digest(line: str) -> str:
+    """Digest of one stripped line, so a line is recognised after it moves."""
+    return hashlib.sha1(line.strip().encode()).hexdigest()[:10]
+
+
+def _recorded_digests(audit: dict, path: str) -> Counter[str]:
+    """Probe-line digests the audit holds for a path, the largest count of any kind."""
+    held: Counter[str] = Counter()
+    for kind in audit["kinds"].values():
+        for row in kind["files"]:
+            if row.get("path") == path or row.get("path_sha1") == _digest(path):
+                held |= Counter(row.get("probe", []))
+    return held
+
+
+def _unrecorded(audit: dict, path: str, text: str) -> Counter[str]:
+    """Probe lines of a file that the audit does not hold."""
+    found = Counter(_line_digest(li) for li in text.splitlines() if _PROBE.search(li))
+    return found - _recorded_digests(audit, path)
+
+
 def _probe_hits() -> set[str]:
     tracked = subprocess.run(
         ["git", "ls-files"],
@@ -85,6 +107,31 @@ def test_ac1_probe_control_detects_an_unnamed_file() -> None:
     assert not _is_named("src/not_in_the_audit.py", named)
     assert _PROBE.search("slot coder-5090 at " + ".".join(["10", "1", "2", "3"]))
     assert not _PROBE.search("nothing to see here")
+
+
+@pytest.mark.unit
+def test_ac1_every_probe_line_is_named() -> None:
+    audit = _audit()
+    missing = sorted(
+        path
+        for path in _probe_hits()
+        if _unrecorded(audit, path, (_ROOT / path).read_text("utf-8", "replace"))
+    )
+    assert not missing, (
+        "files with a coder slot id or private address line the audit does not "
+        f"hold (add the line and its digest to that file's row): {missing}"
+    )
+
+
+@pytest.mark.unit
+def test_ac1_probe_line_control_detects_a_new_line_in_a_named_file() -> None:
+    old = "slot: coder-5090"
+    new = "host: " + ".".join(["10", "1", "2", "3"])
+    row = {"path": "a.yaml", "lines": [1], "probe": [_line_digest(old)]}
+    audit = {"kinds": {"addresses": {"files": [row]}}}
+    assert not _unrecorded(audit, "a.yaml", old)
+    assert _unrecorded(audit, "a.yaml", f"{old}\n{new}")
+    assert _unrecorded(audit, "a.yaml", f"{old}\n{old}")
 
 
 @pytest.mark.unit
