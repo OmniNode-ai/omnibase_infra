@@ -63,6 +63,15 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: "uv run pytest tests/unit/cli/test_delegate_backlog_receipt.py -q --no-cov -k claim_evidence_read -p no:randomly"
+  - id: dod-omn22211-integration-proof-cli-on-dev
+    description: 'The changed delegate CLI runs one send on the dev lane and exits 0. It does not exercise the claim read, which runs only when a wait ends with records ahead and needs READ on the claim topics; that live reading is still open. Only the local Done gate runs it and it binds no acceptance criterion.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          uv run onex delegate "Write two plain sentences that explain what a message queue is and why a caller might wait on it." --task-type document --bus kafka --lane dev --locus deployed-lane --json --state-root .onex_state/omn22211-proof | tail -n 1 | python3 -c 'import json,sys; assert json.load(sys.stdin)["exit_code"] == 0'
+        cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn22211-deploy-claim-read-on-dev
     description: 'Post-merge deploy probe: dev carries the claim read the CLI runs. It reads dev, which holds the file only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion.'
     source: manual
