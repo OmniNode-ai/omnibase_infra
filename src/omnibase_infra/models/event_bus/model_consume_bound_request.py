@@ -10,11 +10,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ModelConsumeBoundRequest(BaseModel):
-    """One contract, by the name its store entry is keyed by and its declaration."""
+    """One contract, by the key of its store entry and its declaration."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    contract_name: str = Field(min_length=1, description="The contract's name.")
+    contract_key: str = Field(
+        min_length=1, description="The contract's name, its store entry's key."
+    )
     contract_path: Path = Field(description="The node's contract.yaml.")
 
 

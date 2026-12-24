@@ -224,7 +224,7 @@ class HandlerConsumeBound:
         """
         declared = load_consume_concurrency(request.contract_path)
         stored = await read_stored_consume_concurrency(
-            request.contract_name, self._environ
+            request.contract_key, self._environ
         )
         return declared if stored is None else stored
 
@@ -235,6 +235,6 @@ class HandlerConsumeBound:
         """The bound auto-wiring applies to a discovered contract."""
         return await cls(environ=environ).handle(
             ModelConsumeBoundRequest(
-                contract_name=contract.name, contract_path=contract.contract_path
+                contract_key=contract.name, contract_path=contract.contract_path
             )
         )

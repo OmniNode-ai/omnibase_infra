@@ -142,7 +142,7 @@ event_bus:
 async def _bound(path: Path, environ: Mapping[str, str] = ENVIRON) -> int:
     """The bound the node handler answers for the contract."""
     result = await HandlerConsumeBound(environ=environ).handle(
-        ModelConsumeBoundRequest(contract_name=NODE, contract_path=path)
+        ModelConsumeBoundRequest(contract_key=NODE, contract_path=path)
     )
     return result.max_in_flight_records
 
