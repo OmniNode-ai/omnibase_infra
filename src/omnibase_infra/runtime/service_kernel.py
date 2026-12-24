@@ -66,6 +66,7 @@ Note:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import math
@@ -5318,6 +5319,11 @@ async def bootstrap() -> int:
                 )
             runtime_health_monitor = None
 
+        # OMN-27109: the runs in flight finish before anything stops, for up to
+        # the bus's stored bound, which is on top of the runtime's stop grace.
+        if drain_for_stop := getattr(event_bus, "drain_for_stop", None):
+            await drain_for_stop()
+
         # Stop runtime FIRST so introspection tasks flush their final events
         # while the event bus is still active. Moving this before consumer
         # unsubscribe fixes the ~29 introspection errors per shutdown cycle
@@ -5415,10 +5421,8 @@ async def bootstrap() -> int:
         # Stop WiringHealthChecker periodic emission (OMN-6133)
         if wiring_health_task is not None:
             wiring_health_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await wiring_health_task
-            except asyncio.CancelledError:
-                pass
             logger.debug(
                 "WiringHealthChecker periodic emission stopped (correlation_id=%s)",
                 correlation_id,
@@ -5428,10 +5432,8 @@ async def bootstrap() -> int:
         # Stop NOT_READY contract reconciliation loop (OMN-15215)
         if not_ready_reconciliation_task is not None:
             not_ready_reconciliation_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await not_ready_reconciliation_task
-            except asyncio.CancelledError:
-                pass
             logger.debug(
                 "Unattached-contract reconciliation loop stopped (correlation_id=%s)",
                 correlation_id,
