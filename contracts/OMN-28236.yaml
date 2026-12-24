@@ -21,10 +21,10 @@ emergency_bypass:
   follow_up_ticket_id: ""
 dod_evidence:
   - id: dod-omn28236-vendored-one-row-index
-    description: "AC3: the vendored file creates the unique index on sender and message id."
+    description: "AC3: the vendored file creates the unique index on sender and message id and is declared with its digest and class."
     source: manual
     binds_ac: [AC3]
     checks:
-      - check_type: command
-        check_value: grep -q "CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_messages_sender_message_id" docker/migrations/forward/nodes/node_projection_agent_message/0002_agent_messages_one_row_per_message.sql
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/docker/test_vendored_agent_message_index_omn28236.py -q
         cwd: .
