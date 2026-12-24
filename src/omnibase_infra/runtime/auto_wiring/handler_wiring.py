@@ -6216,6 +6216,8 @@ def _make_stateful_dispatch_callback(
         )
         while True:
             try:
+                # Sweep first: a restart may already be past a row's deadline.
+                await _terminalise_abandoned_rows()
                 # Sooner than the cadence when a row's deadline is sooner.
                 delay = interval
                 if completion_bound is not None and hasattr(
@@ -6230,7 +6232,6 @@ def _make_stateful_dispatch_callback(
                             if left > 0:
                                 delay = min(delay, left)
                 await asyncio.sleep(delay)
-                await _terminalise_abandoned_rows()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — a sweep failure must not kill the sweeper

@@ -166,8 +166,13 @@ async def _collect(
         seen.append((record.topic, json.loads(record.value), time.monotonic()))
 
 
+@pytest.mark.parametrize(
+    "down_seconds",
+    [0, BOUND_SECONDS + 5],
+    ids=["back-inside-bound", "down-past-bound"],
+)
 def test_restart_between_publish_and_completion_yields_one_typed_terminal(
-    broker: str, store: EphemeralPostgres, tmp_path: Path
+    broker: str, store: EphemeralPostgres, tmp_path: Path, down_seconds: int
 ) -> None:
     for filename in (
         "090_create_delegation_workflow_state.sql",
@@ -177,10 +182,12 @@ def test_restart_between_publish_and_completion_yields_one_typed_terminal(
     ):
         applied = store.psql("-v", "ON_ERROR_STOP=1", "-f", str(FORWARD_DIR / filename))
         assert applied.returncode == 0, applied.stderr
-    asyncio.run(_drive(broker, store, tmp_path))
+    asyncio.run(_drive(broker, store, tmp_path, down_seconds))
 
 
-async def _drive(broker: str, pg: EphemeralPostgres, tmp_path: Path) -> None:
+async def _drive(
+    broker: str, pg: EphemeralPostgres, tmp_path: Path, down_seconds: int
+) -> None:
     run = uuid.uuid4().hex[:8]
     prefix = "onex.evt.omnibase-infra.omn18296"  # onex-topic-allow: test fixture
     request_topic = f"{prefix}-request-{run}.v1"
@@ -266,17 +273,22 @@ async def _drive(broker: str, pg: EphemeralPostgres, tmp_path: Path) -> None:
         # Between publish and completion: the owner dies and comes back.
         await asyncio.sleep(1)
         first.kill()
+        await asyncio.sleep(down_seconds)
         second = _Runtime(argv, env, tmp_path / "second.log")
         await second.wait_for("ready")
+        back_at = time.monotonic()
 
         def terminals() -> list[tuple[str, dict[str, object], float]]:
             return [s for s in seen if s[0] in (completed_topic, failed_topic)]
 
-        deadline = published_at + BOUND_SECONDS + SLACK_SECONDS
+        # A runtime that is back only after the bound cannot answer before it
+        # is back; it then owes the terminal at once.
+        deadline = max(published_at + BOUND_SECONDS, back_at) + SLACK_SECONDS
         while not terminals() and time.monotonic() < deadline:
             await asyncio.sleep(0.1)
         assert terminals(), (
-            f"no terminal within the declared {BOUND_SECONDS}s bound: "
+            f"no terminal within the declared {BOUND_SECONDS}s bound "
+            f"(runtime back {back_at - published_at:.1f}s after publish): "
             f"{(tmp_path / 'second.log').read_text()[-3000:]}"
         )
 
