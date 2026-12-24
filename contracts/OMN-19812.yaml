@@ -1,222 +1,37 @@
-schema_version: "1.0.0"
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
 ticket_id: OMN-19812
-title: C28 consumer-flow probe gives a booting dev runtime a bounded boot grace
-summary: C28 run 38653017024 (2026-10-14T23:16Z) graded the dev lane INDETERMINATE because omninode-runtime stayed ('running', 'starting') after two 300 s settle windows; the runtime was booting after a deploy (compose-up 23:15:53Z) and its /health passed at 23:28:29Z, inside its declared start budget. A settle window in which every unsettled container reports Docker health starting is now extended by boot_grace_seconds (default 300 s), so a booting lane is measured; an unhealthy or stopped container still ends the window at settle_seconds and grades INDETERMINATE.
+title: The heartbeat loop outlives a cancellation that is not its own
+summary: >-
+  The consumer-flow window of a process rides one node's heartbeat. That node's heartbeat loop took any asyncio.CancelledError as its own cancellation and ended for the life of the process, so every consumer-flow row stopped with it. A cancellation that comes out of something a beat awaited is now a failed beat and the loop goes on. Cancelling the loop's own task still stops it.
+delivers: [AC5]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
-  - id: req-omn19812-exit-codes
-    statement: The C28 consumer-flow probe's process exit code is its verdict.
+  - id: req-heartbeat-loop-outlives-foreign-cancel
+    statement: A cancellation that is not the heartbeat task's own never ends the heartbeat loop.
     acceptance:
-      - id: AC1
-        statement: "AC1: a probe script grades all three C28 clauses and the boot premise and exits 0 only when every one holds, 1 when one fails, 2 when it could not look -- falsifier: uv run pytest tests/ci/test_c28_consumer_flow_probe.py fails when any grading branch is removed"
-      - id: AC4
-        statement: "AC4: a deliberately broken run is RED, not green: the probe exits 1 when a named subscription kind has no instrumented row or a live group is unreachable -- falsifier: uv run pytest tests/ci/test_c28_consumer_flow_probe.py -k red"
-  - id: req-omn19812-workflow-runner-selection
-    statement: The scheduled C28 workflow runs the probe on the lab runner the overlay selects and uploads its record.
-    acceptance:
-      - id: AC2
-        statement: "AC2: the scheduled workflow chain-canary-c28-consumer-flow.yml runs the probe on the lab runner selected through vars.LAB_PROBE_RUNS_ON_JSON against the dev lane and uploads its record -- falsifier: uv run --frozen pytest tests/ci/test_c28_consumer_flow_probe.py::test_the_workflow_runs_the_probe_beside_the_resolved_lane"
-  - id: req-omn19812-board-registration
-    statement: The beta board takes C28's proof state from the scheduled workflow, not from a hand readback.
-    acceptance:
-      - id: AC3
-        statement: "AC3: beta_board_data.py PROBES carries exactly one C28 entry naming that workflow, and READBACKS carries no C28 entry, its prose kept verbatim in EVIDENCE -- falsifier: uv run pytest tests/scripts/test_c28_consumer_flow_probe_registration.py"
+      - id: AC5
+        statement: >-
+          the runtime's heartbeat loop keeps running after a cancellation that is not its own, so the node's heartbeat and the consumer-flow window it carries go on -- falsifier: uv run pytest tests/unit/mixins/test_heartbeat_loop_foreign_cancel_omn19812.py, two tests fail at the merge base
 evidence_requirements:
   - kind: tests
-    description: Focused unit and integration tests of the C28 docker target and full handler cover the booting lane, the never-booting bound and the unchanged unhealthy-lane bound.
-    command: uv run pytest tests/unit/nodes/node_board_probe_effect/test_handler_docker_consumer_flow_target.py tests/integration/nodes/test_board_probe_consumer_flow_omn19931.py -q
+    description: The foreign-cancellation loop tests.
+    command: uv run --frozen pytest tests/unit/mixins/test_heartbeat_loop_foreign_cancel_omn19812.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
-  - id: dod-omn19812-ac7-http-refusal-cause
-    description: Unit coverage and a real loopback HTTP server exercise the projection refusal through urllib, collection, grading and record serialization, including the bounded read and no-retry behavior.
+  - id: dod-omn19812-heartbeat-foreign-cancel
+    description: >-
+      The loop keeps beating and carries a flow window after a foreign cancellation, counts repeated ones as failed beats, and still stops when its own task is cancelled. Two of the three tests fail at the merge base.
     source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC5]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/nodes/node_board_probe_effect/test_consumer_flow_lane_http_error_cause.py tests/integration/nodes/test_consumer_flow_http_error_cause_omn19812.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC7
-  - id: dod-omn19812-deploy-http-refusal-cause
-    description: The C28 probe executes the checkout's lane transport. This hosted-runner loopback readback exercises that transport through the board result and JSON record; it requires neither Docker nor a private lane and does not claim a deployed service rollout.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/integration/nodes/test_consumer_flow_http_error_cause_omn19812.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC7
-  - id: dod-omn19812-ac1-boot-grace
-    description: The focused C28 tests pass at this head; the booting-lane tests fail at the merge base with the run's own ConsumerFlowLaneUnsettledError.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run pytest tests/unit/nodes/node_board_probe_effect/test_handler_docker_consumer_flow_target.py -q
-        cwd: ${OMNI_HOME}/omnibase_infra
-      - check_type: test_passes
-        check_value: uv run pytest tests/integration/nodes/test_board_probe_consumer_flow_omn19931.py -q
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC5
-  - id: dod-omn19812-ac1-literal-exit-codes
-    description: The probe tests pin the literal exit codes 0, 1 and 2 on the probe process itself, so a mutated EXIT_OK, EXIT_FINDINGS or EXIT_INPUT, a Record.exit_code that always returns 0, or a main that drops its return value fails them; every grading branch (kinds, negative, cursor, boot) keeps its own failing test.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_c28_consumer_flow_probe.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC1
-  - id: dod-omn19812-ac4-red-exits-1
-    description: The red cases assert the process exit code 1 for a named subscription kind with no instrumented row and for an unreachable live group, and every red grading test still asserts its named failed check.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_c28_consumer_flow_probe.py -q --no-cov -k red
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC4
-  - id: dod-omn19812-deploy-boot-grace-shipped
-    description: The C28 producer runs node_board_probe_effect from the dev checkout on the lab runner, so the deployed surface is the source at the merged head; the boot grace is present in the lane transport there.
-    source: manual
-    checks:
-      - check_type: command
-        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_lane.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -cF 'boot_deadline = deadline + boot_grace_seconds'
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC5
-  - id: dod-omn19812-ac2-probe-on-resolved-lab-runner
-    description: "AC2 offline workflow coverage checks the schedule and workflow_dispatch triggers, overlay runner selection, dev compose project resolution, propagation of the resolved lane and projection URL into the node request, and upload of the generated record even on failure. The upload rejects a missing record. These tests add coverage of existing behavior; they do not claim a live scheduled run or a merged product fix."
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_c28_consumer_flow_probe.py::test_the_workflow_runs_the_probe_beside_the_resolved_lane -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_c28_workflow_ac2_omn19812.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC2
-  - id: dod-omn19812-ac6-runtime-nofile
-    description: The compose render test passes at this head and fails at the merge base, naming omninode-runtime and every other runtime-image service that inherited the daemon's soft 1024.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/infra/test_runtime_nofile_ulimit_omn19812.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC6
-  - id: dod-omn19812-deploy-runtime-nofile-shipped
-    description: The dev lane deploys docker-compose.infra.yml from the dev checkout, so the merged head's x-runtime-base carries the nofile limit the deployed runtime starts with.
-    source: manual
-    checks:
-      - check_type: command
-        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.infra.yml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -c 'soft:.65536'
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC6
-  - id: dod-omn19812-ac3-board-registration
-    description: The ticket's own falsifier runs in the sibling board checkout, which the hosted runner does not have, so it is run by hand there and not bound as a hosted check; its registration test reads the board's PROBES, READBACKS and EVIDENCE tables and fails when the C28 PROBES entry, the missing READBACKS entry or the kept EVIDENCE prose is absent. The contract-shape test here fails at the merge base, where the contract declares no AC3, and passes here. At the sibling's origin/dev f16faf507e09 the falsifier gave 6 passed.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_contract_ac3_board_registration_omn19812.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC3
-  - id: dod-omn19812-ac2-broker-login
-    description: "The stability broker requires SASL (OMN-26121), so the probe's rpk calls run as the probe's own SCRAM login stability-c28-probe: the workflow reads its password by name from the dev secret store into a mode-600 file, the node hands it to docker exec --env-file, and a login that cannot be read grades INDETERMINATE before any rpk call. The tests fail at the merge base (21 of 22 fail there) and pass at this head; the grading tests (-k red) stay green."
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/nodes/node_board_probe_effect/test_consumer_flow_broker_login_omn19812.py tests/ci/test_c28_broker_login_workflow_omn19812.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_c28_consumer_flow_probe.py -q --no-cov -k red
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC2
-      - AC4
-  - id: dod-omn19812-deploy-broker-login-shipped
-    description: The C28 producer runs node_board_probe_effect from the dev checkout on the lab runner, so the deployed surface is the source at the merged head; the probe's rpk wrapper carries the env-file login and the workflow carries the secret-store read at that head.
-    source: manual
-    checks:
-      - check_type: command
-        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_board_probe_effect/handlers/_consumer_flow_lane.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -cF -- '"--env-file"'
-        cwd: ${OMNI_HOME}/omnibase_infra
-      - check_type: command
-        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/.github/workflows/chain-canary-c28-consumer-flow.yml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -cF 'STABILITY_TEST_KAFKA_SASL_PASSWORD_'
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC2
-  - id: dod-omn19812-ac5-ac7-retired
-    description: AC5, AC6 and AC7 were deleted from OMN-19812. This item retires the claims of the six items that bound them and keeps their regression tests running. Its contract-shape test fails at the merge base, where the contract still declares AC5 to AC7, and passes here; it is bound to AC1 only so the item carries a bound, falsifiable check.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_contract_retired_acs_omn19812.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/infra/test_runtime_nofile_ulimit_omn19812.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC1
-    supersedes_ac_binding:
-      - item: dod-omn19812-ac1-boot-grace
-        label: AC5
-        reason_kind: no_longer_applicable
-        reason: AC5 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: m4-operator-1025
-        retired_at: '2026-10-28T11:00:00Z'
-      - item: dod-omn19812-deploy-boot-grace-shipped
-        label: AC5
-        reason_kind: no_longer_applicable
-        reason: AC5 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: m4-operator-1025
-        retired_at: '2026-10-28T11:00:00Z'
-      - item: dod-omn19812-ac6-runtime-nofile
-        label: AC6
-        reason_kind: no_longer_applicable
-        reason: AC6 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: m4-operator-1025
-        retired_at: '2026-10-28T11:00:00Z'
-      - item: dod-omn19812-deploy-runtime-nofile-shipped
-        label: AC6
-        reason_kind: no_longer_applicable
-        reason: AC6 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: m4-operator-1025
-        retired_at: '2026-10-28T11:00:00Z'
-      - item: dod-omn19812-ac7-http-refusal-cause
-        label: AC7
-        reason_kind: no_longer_applicable
-        reason: AC7 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: m4-operator-1025
-        retired_at: '2026-10-28T11:00:00Z'
-      - item: dod-omn19812-deploy-http-refusal-cause
-        label: AC7
-        reason_kind: no_longer_applicable
-        reason: AC7 was deleted from the ticket, so the item that bound it no longer proves a criterion the ticket carries.
-        retired_by: m4-operator-1025
-        retired_at: '2026-10-28T11:00:00Z'
-  - id: dod-omn19812-verify-runner-infisical-names
-    description: The three verify runners pass the four Infisical names the C28 probe reads the stability lane's secret through, in the default form, and stay identical in every field but their three identity fields. The new test fails against the merge base, where the compose file declares no Infisical name, and passes here.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_verify_runner_infisical_names_omn19812.py tests/ci/test_verify_runner_credential_read_only_omn18408.py tests/ci/test_deploy_runners_add_idle_omn22478.py -q --no-cov
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC2
-  - id: dod-omn19812-deploy-runner-infisical-shipped
-    description: The runners are rolled from the deployed copy of docker-compose.runners.yml, so the merged head's compose file carries the name on all three verify runners.
-    source: manual
-    checks:
-      - check_type: command
-        check_value: test "$(grep -cE '^ +INFISICAL_CLIENT_SECRET:[ ]+[$][{]INFISICAL_CLIENT_SECRET:-[}]$' docker/docker-compose.runners.yml)" -eq 3
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC2
+        check_value: uv run --frozen pytest tests/unit/mixins/test_heartbeat_loop_foreign_cancel_omn19812.py -q -n 0 --no-cov
+        cwd: .
