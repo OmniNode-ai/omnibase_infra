@@ -23,6 +23,12 @@ requirements:
       - id: AC3
         statement: |-
           AC3: the dev profile attaches projection_claude_hook_events, its boot priority names it and no dev member row selects it -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_dev_hook_events_main_owner_omn27110.py -q fails at the merge base and passes on the change
+  - id: req-omn27110-routing-audit-infra-override
+    statement: "The runner routing audit passes on the declared state of the private infra repository's trusted runner variable and fails on a drift of it."
+    acceptance:
+      - id: AC4
+        statement: |-
+          AC4: the runner routing audit passes on a repository state that matches the declared policy and still fails on a real drift of the private infra repository's trusted runner variable -- falsifier: uv run pytest tests/ci -q -k routing_audit_infra_override
 evidence_requirements:
   - kind: tests
     description: "Each declared lab host renders the delegation member on the effects role in the dev runtime's group, with no address or secret in the compose file."
@@ -79,9 +85,26 @@ dod_evidence:
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k legacy
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC2]
+  - id: dod-omn27110-ac2-criterion-pin
+    description: >-
+      The live AC2 criterion is accepted here by hash. The criterion is bound by dod-omn27110-reaccept-ac2; this item carries the pin and no binding.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k legacy
+        cwd: ${OMNI_HOME}/omnibase_infra
     ac_bindings:
       - label: AC2
         criterion_hash: f65c92cf35e568193f278ad75ad80833f612acb267cb7cd93ab0f3d4f0eaba01
         proposed_by: lane=q-sprint-omn-27110
         accepted_by: landing-L69797
         accepted_at: "2026-12-24T00:51:00Z"
+  - id: dod-omn27110-ac4-routing-audit-infra-override
+    description: >-
+      The audit reports nothing on the declared value of the private infra repository's trusted runner variable, reports one finding for a missing, hosted, other or non-JSON value, and refuses a policy that leaves that repository unaudited.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_runner_routing_audit.py -q -k routing_audit_infra_override --no-cov -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC4]

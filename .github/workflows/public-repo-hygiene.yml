@@ -34,6 +34,7 @@ name: Public Repo Hygiene
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [dev]
 
 # OMN-19640: cancel only superseded pull request runs.
@@ -44,6 +45,7 @@ concurrency:
 
 jobs:
   public-repo-hygiene:
+    if: ${{ !github.event.pull_request.draft }}
     uses: OmniNode-ai/omniclaude/.github/workflows/public-repo-hygiene-reusable.yml@ed4300f8a427ead7f099daf69cedc012907cdbd3
     with:
       mode: report

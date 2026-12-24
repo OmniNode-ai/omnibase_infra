@@ -41,7 +41,7 @@ on:
     # workflow against an already-saturated fleet. The body/title/base-parsing
     # gates and every occ-preflight eval-path caller KEEP `edited`; that split
     # is machine-checked in tests/ci/test_edited_trigger_scope_omn16171.py.
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   merge_group:
 
@@ -56,6 +56,7 @@ permissions:
 
 jobs:
   duplication-sweep:
+    if: ${{ !github.event.pull_request.draft }}
     name: Duplication Sweep
     # OMNI_RUNNER_SELECTOR_V1 - trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest.
     runs-on: ubuntu-latest

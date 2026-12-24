@@ -42,6 +42,7 @@ name: Advisory Job Gate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -52,5 +53,6 @@ permissions:
 
 jobs:
   advisory-job-gate:
+    if: ${{ !github.event.pull_request.draft }}
     uses: OmniNode-ai/omniclaude/.github/workflows/advisory-job-gate-reusable.yml@6ccd525e2b6390869d18f8e00d1b36294aa5550a
     secrets: inherit

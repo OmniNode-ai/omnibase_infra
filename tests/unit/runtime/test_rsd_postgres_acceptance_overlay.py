@@ -358,9 +358,11 @@ def test_explicit_plugin_harness_covers_missing_and_mismatch_paths(
         "-p", "omnibase_infra.testing.rsd_postgres_acceptance_plugin"
     )
     missing.assert_outcomes(errors=1)
-    assert (
-        "overlay path must be explicit" in missing.stdout.str() + missing.stderr.str()
-    )
+    refusal = missing.stdout.str() + missing.stderr.str()
+    assert "overlay path must be explicit" in refusal
+    # OMN-20932: the overlay is private lane config; the refusal says where it is.
+    assert "ONEX_LANE_OVERLAY_DIR" in refusal
+    assert "ONEX_WORKSPACE_CONFIG_ROOT" in refusal
 
     mismatch = pytester.makefile(
         ".yaml",

@@ -66,3 +66,36 @@ def test_the_agent_entry_reads_this_machines_first_hostname_label() -> None:
     with patch("platform.node", return_value="BRAVO.lab.example"):
         assert fence("bravo").foreign is False
         assert fence("delegation:alpha").foreign is True
+
+
+def test_the_fence_and_the_redeploy_node_read_the_key_with_one_split(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OMN-28269: change the split and both readers must follow it."""
+    from types import SimpleNamespace
+
+    from omnibase_infra.models.model_member_key import ModelMemberKey
+    from omnibase_infra.nodes.node_dev_member_redeploy_effect import (
+        runtime_dev_member_redeploy as redeploy,
+    )
+
+    asked: list[str] = []
+
+    def parse(member: str) -> ModelMemberKey:
+        asked.append(member)
+        return ModelMemberKey(kind="", host="bravo")
+
+    monkeypatch.setattr(ModelMemberKey, "parse", parse)
+
+    assert _decide("alpha").foreign is False
+    command: Any = SimpleNamespace(member="alpha", runtime_lane="dev")
+    with pytest.raises(redeploy.MemberRedeployRefusedError, match="'bravo'"):
+        redeploy.redeploy_member(
+            command,
+            members={},
+            agent_host="bravo",
+            build_image=lambda: "unused",
+            store_env=lambda row: {},
+            compose_file=Path("unused.yml"),
+        )
+    assert asked == ["alpha", "alpha"]

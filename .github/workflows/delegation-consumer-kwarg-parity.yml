@@ -27,6 +27,7 @@ name: Delegation Consumer Keyword Parity
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   merge_group:
   workflow_dispatch:
@@ -51,6 +52,7 @@ env:
 
 jobs:
   consumer-kwarg-parity:
+    if: ${{ !github.event.pull_request.draft }}
     name: consumer-kwarg-parity
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks use ubuntu-latest.
     runs-on: ubuntu-latest

@@ -72,7 +72,7 @@ on:
     # ci:ready or a draft->ready flip retriggers this workflow's evaluation
     # of the hostile-review job's if:. `edited` is absent: no job here reads
     # the pull request's title or body.
-    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review, converted_to_draft]
 
 permissions:
   pull-requests: write
@@ -96,9 +96,7 @@ jobs:
     # anyway, and adversarial review of automated lock/evidence bumps is
     # pure lab-GPU burn.
     if: >-
-      (github.event_name != 'pull_request' || github.base_ref != 'dev' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:ready'))
-      && github.event.pull_request.user.login != 'dependabot[bot]'
-      && github.event.pull_request.user.login != 'onexbot-occ-writer[bot]'
+      ${{ !github.event.pull_request.draft && ((github.event_name != 'pull_request' || github.base_ref != 'dev' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:ready')) && github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.user.login != 'onexbot-occ-writer[bot]') }}
     name: Hostile Reviewer (adversarial gate)
     # RUNNER CARVE-OUT (OMN-17492 follow-up; same shape as omniclaude
     # OMN-18415). The reviewers are LAN-only, so the trusted branch reads a
@@ -776,7 +774,7 @@ jobs:
     # reviewer must not needs-cascade the gate into a vacuous skip), and both
     # fail-closed branches below are unchanged. Only a cancelled run is silent,
     # which is correct -- a superseded run has no verdict to report.
-    if: ${{ !cancelled() }}
+    if: ${{ !github.event.pull_request.draft && !cancelled() }}
     steps:
       - name: Evaluate gate
         working-directory: ${{ github.workspace }}
@@ -830,7 +828,8 @@ jobs:
     # does not block a merge the way a failed one does. The event guard stays
     # for the same reason it was written: off a pull request there is no
     # PR_NUMBER for the checker to read.
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    if: >-
+      ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     needs: [hostile-review]
     # The property the condition above preserves: a skipped/degraded reviewer

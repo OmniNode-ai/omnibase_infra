@@ -138,7 +138,8 @@ def repository_name_release(tmp_path: Path) -> tuple[Path, Path, str]:
     )
     vocabulary = tmp_path / "vocabulary.yaml"
     vocabulary.write_text(
-        "private_repo_names: [example_secret, example-other, example.other]\n",
+        "private_repo_names: [example_secret, example-other, example.other]\n"
+        "host_nicknames: ['(?<![a-z0-9.])examplebox[0-9]*']\n",
         encoding="utf-8",
     )
     return entry, vocabulary, subject
@@ -169,6 +170,28 @@ def test_public_repository_changelog_filters_private_subject_names(
     assert "(#4612)" in changelog
 
 
+def test_public_repository_changelog_filters_lab_host_nicknames(
+    tmp_path: Path, repository_name_release: tuple[Path, Path, str]
+) -> None:
+    """The hygiene gate refuses a lab host name on an added line (OMN-18595)."""
+    entry, vocabulary, _ = repository_name_release
+    with entry.open("a", encoding="utf-8") as handle:
+        handle.write("- fix: ExampleBox2-ci-runner binds its host table (#4613)\n")
+    (tmp_path / "CHANGELOG.md").write_text("", encoding="utf-8")
+    code, output = _run_node(
+        tmp_path,
+        tmp_path,
+        entry,
+        repo_name="public-example",
+        visibility="public",
+        vocabulary=vocabulary,
+    )
+    assert code == 0, output
+    changelog = (tmp_path / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "examplebox" not in changelog.lower()
+    assert "-ci-runner binds its host table (#4613)" in changelog
+
+
 def test_private_repository_changelog_preserves_the_release_block(
     tmp_path: Path, repository_name_release: tuple[Path, Path, str]
 ) -> None:
@@ -187,7 +210,16 @@ def test_private_repository_changelog_preserves_the_release_block(
     assert changelog == entry.read_text(encoding="utf-8").rstrip("\n") + "\n\n"
 
 
-@pytest.mark.parametrize("invalid_vocabulary", [None, "private_repo_names: []", "["])
+@pytest.mark.parametrize(
+    "invalid_vocabulary",
+    [
+        None,
+        "private_repo_names: []",
+        "[",
+        "private_repo_names: [example_secret]",
+        "private_repo_names: [example_secret]\nhost_nicknames: ['(']",
+    ],
+)
 def test_public_repository_refuses_to_write_without_a_valid_vocabulary(
     tmp_path: Path,
     repository_name_release: tuple[Path, Path, str],

@@ -807,7 +807,7 @@ rsync_artifacts() {
         "${REPO_ROOT}/docker/runners/entrypoint.sh" \
         "${REPO_ROOT}/docker/runners/cgroup-cpu-env.sh" \
         "${REPO_ROOT}/docker/runners/runner-job-started.sh" \
-        "${REPO_ROOT}/docker/runners/runner-monitor.sh" \
+        "${REPO_ROOT}/docker/runners/runner-monitor.sh" "${REPO_ROOT}/docker/runners/git-mirror-refresh.sh" "${REPO_ROOT}/docker/runners/git-mirror-repos.txt" \
         "${REPO_ROOT}/docker/runners/healthcheck.sh" \
         "${REPO_ROOT}/docker/runners/model-review-healthcheck.sh" \
         "${REPO_ROOT}/docker/runners/omni-curl" \

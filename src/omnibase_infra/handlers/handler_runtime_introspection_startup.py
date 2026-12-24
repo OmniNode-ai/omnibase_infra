@@ -733,15 +733,34 @@ class HandlerRuntimeIntrospectionStartup:
             published = True
             try:
                 published = await self.publish_beat(service)
-            except asyncio.CancelledError:
-                logger.debug(
-                    f"Heartbeat loop cancelled for {node_id}",
+            except asyncio.CancelledError as cancelled:
+                task = asyncio.current_task()
+                if stop_event.is_set() or (task is not None and task.cancelling()):
+                    logger.debug(
+                        f"Heartbeat loop cancelled for {node_id}",
+                        extra={
+                            "node_id": node_id,
+                            "correlation_id": str(loop_correlation_id),
+                        },
+                    )
+                    break
+                # OMN-19812: this task was not cancelled, so the cancellation came
+                # out of something the beat awaited. That beat failed; ending the
+                # loop here would stop the node's heartbeat, and the consumer-flow
+                # window that rides it, for the life of the process.
+                published = False
+                service.heartbeat_account.record_failure(
+                    f"{type(cancelled).__name__}: {cancelled}"
+                )
+                logger.exception(
+                    f"Failed to publish heartbeat for {node_id}: "
+                    "a cancellation that is not this loop's own",
                     extra={
                         "node_id": node_id,
                         "correlation_id": str(loop_correlation_id),
+                        "error_type": type(cancelled).__name__,
                     },
                 )
-                break
             except Exception as e:
                 logger.exception(
                     f"Error in heartbeat loop for {node_id}",

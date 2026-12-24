@@ -45,6 +45,11 @@ ExecStart=/usr/lib/git-core/git-daemon \
     /data/scratch/git-mirror
 Restart=always
 RestartSec=5
+# OMN-28212: git:// has no login and a bridge gateway is a host address, so the listen address alone lets every
+# container, pod and routed LAN peer read the private mirrors. Every source is denied but those named here.
+# The host names its runner subnets in a drop-in (IPAddressAllow= lines accumulate). None named: closed.
+IPAddressDeny=any
+IPAddressAllow=localhost
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/data/scratch/git-mirror

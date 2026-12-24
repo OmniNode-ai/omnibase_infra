@@ -67,6 +67,7 @@ name: CI Bus Overlay Binding
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   push:
     branches: [dev]
@@ -86,6 +87,7 @@ permissions:
 
 jobs:
   ci-bus-overlay-binding:
+    if: ${{ !github.event.pull_request.draft }}
     name: ci-bus-overlay-binding
     # OMN-23246: public repository jobs run on a hosted runner; the lab route is
     # taken only by a private caller (OMN-22867, public runner placement).
