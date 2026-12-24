@@ -3,7 +3,7 @@ ticket_id: OMN-27110
 title: "Dev delegation is served by runtime members on several lab hosts, declared in the dev member host list"
 summary: >-
   Adds a delegation member of the dev runtime for h051, h053 and h202: config/dev_member_hosts.yaml declares them and docker/docker-compose.dev-delegation-member.yml starts a member that joins only the delegate-skill group. Continues omnibase_infra#6620, which was filed under OMN-21430.
-delivers: [AC1, AC2, AC3]
+delivers: [AC2, AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -70,21 +70,6 @@ dod_evidence:
         check_value: |-
           ssh h051 'test -z "$(docker ps -aq --filter label=com.docker.compose.project=dev-runtime-member)"'
         cwd: .
-  - id: dod-omn27110-reaccept-ac1
-    description: >-
-      AC1: accepted against the live criterion by hash; the check is the one of dod-omn27110-ac1-delegation-members-declared. The behaviour was merged earlier.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run pytest tests/unit/test_dev_delegation_member_hosts_omn21430.py -q --no-cov -n 0 -p no:cacheprovider
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac: [AC1]
-    ac_bindings:
-      - label: AC1
-        criterion_hash: 6dcb7450ec608439634403f9d69faef087be9606a1dad965b0826386c6682280
-        proposed_by: lane=q-sprint-omn-27110
-        accepted_by: landing-L69797
-        accepted_at: "2026-12-24T00:51:00Z"
   - id: dod-omn27110-reaccept-ac2
     description: >-
       AC2: accepted against the live criterion by hash; the check is the one of dod-omn27110-legacy-member-retired-on-redeploy. The behaviour was merged earlier.
@@ -97,21 +82,6 @@ dod_evidence:
     ac_bindings:
       - label: AC2
         criterion_hash: f65c92cf35e568193f278ad75ad80833f612acb267cb7cd93ab0f3d4f0eaba01
-        proposed_by: lane=q-sprint-omn-27110
-        accepted_by: landing-L69797
-        accepted_at: "2026-12-24T00:51:00Z"
-  - id: dod-omn27110-reaccept-ac3
-    description: >-
-      AC3: accepted against the live criterion by hash; the check is the one of dod-omn27110-ac3-hook-events-one-owner. The behaviour was merged earlier.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run pytest tests/unit/runtime/auto_wiring/test_dev_hook_events_main_owner_omn27110.py -q --no-cov -n 0 -p no:cacheprovider
-        cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac: [AC3]
-    ac_bindings:
-      - label: AC3
-        criterion_hash: 74761b5a4ccc17a999e2be42cff33c9dd59c946824d3c66c1ea2f7ca16514780
         proposed_by: lane=q-sprint-omn-27110
         accepted_by: landing-L69797
         accepted_at: "2026-12-24T00:51:00Z"
