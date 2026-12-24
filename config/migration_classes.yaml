@@ -601,3 +601,4 @@ migrations:
   forward/nodes/node_ticket_hand_edit_alarm_effect/0002_grant_omninode_runtime_ticket_hand_edit_tables.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the three ticket hand-edit tables
   forward/nodes/node_projection_agent_message/0000_create_agent_messages.sql: forward-only # CREATE TABLE agent_messages, three indexes and CREATE OR REPLACE VIEW agent_message_board
   forward/nodes/node_projection_agent_message/0001_grant_tenant_projection_writer_agent_messages.sql: forward-only # GRANT SELECT, INSERT, UPDATE to tenant_projection_writer on agent_messages and USAGE on its projection_cursor sequence
+  forward/nodes/node_projection_agent_message/0002_agent_messages_one_row_per_message.sql: forward-only # CREATE UNIQUE INDEX on agent_messages (from_agent, message_id): a writer without ON CONFLICT would fail on a resend
