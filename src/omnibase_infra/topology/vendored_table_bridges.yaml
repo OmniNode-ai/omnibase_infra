@@ -64,3 +64,10 @@
   prefix: ""
   opts: {access: write, role: dod_criterion_verdict}
   tables: [dod_verify_criterion_verdicts]
+# OMN-21128: infra vendors exemplar_registry (node_projection_exemplar_registry 0000-0001) ahead of the omnimarket node contract (omnimarket#8894); 0001 grants omninode_runtime SELECT, INSERT, UPDATE. Retired when the omnimarket pin carries the node.
+- ticket: OMN-21128 # omnimarket#8894
+  node: node_projection_exemplar_registry
+  create: 0000_create_exemplar_registry.sql
+  prefix: ""
+  opts: {access: read_write, role: exemplar_registry}
+  tables: [exemplar_registry]
