@@ -29,12 +29,15 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>@BREW_PYTHON@</string>
+        <string>@UV_BIN@</string>
+        <string>run</string>
+        <string>--frozen</string>
+        <string>--project</string>
+        <string>@INFRA_ROOT@</string>
+        <string>python</string>
         <string>@OMNI_HOME@/omnibase_infra/scripts/worktree_prune_timer.py</string>
         <string>--config</string>
         <string>@OMNI_HOME@/omnibase_infra/config/worktree_prune_timer.yaml</string>
-        <string>--ledger</string>
-        <string>@OMNI_HOME@/docs/tracking/ROLLING_WORK_LEDGER.md</string>
         <string>--state-dir</string>
         <string>@OMNI_HOME@/.onex_state/worktree-prune</string>
         <string>--execute</string>
@@ -47,6 +50,15 @@
         <!-- launchd does not inherit a shell PATH; uv and git must be findable -->
         <key>PATH</key>
         <string>@HOME@/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <!-- the work-ledger reader node and the bus append (OMN-28262) -->
+        <key>ONEX_SKILL_OVERLAY_ROOTS</key>
+        <string>@ONEX_SKILL_OVERLAY_ROOTS@</string>
+        <key>ONEX_WORKSPACE_CONFIG_ROOT</key>
+        <string>@ONEX_WORKSPACE_CONFIG_ROOT@</string>
+        <key>ONEX_LEDGER_BUS_APPEND_COMMAND</key>
+        <string>@ONEX_LEDGER_BUS_APPEND_COMMAND@</string>
+        <key>ONEX_LEDGER_HOST_NAME</key>
+        <string>@ONEX_LEDGER_HOST_NAME@</string>
     </dict>
 
     <!-- Daily, in the same early window as the other morning processes and

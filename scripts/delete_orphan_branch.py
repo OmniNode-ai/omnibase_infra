@@ -32,8 +32,15 @@ guard's narrow, per-ref door for exactly the refs it has cleared.
 3. Its commit survives the deletion as a resolvable reference, on ANY of three
    evidence paths: it is fully merged into the clone's upstream default branch;
    or a MERGED pull request whose head ref is this branch has a head oid that
-   CONTAINS the tip; or the tip oid is recorded verbatim in the cited ledger.
-4. The consent citation resolves to an OPERATOR-CONSENT row.
+   CONTAINS the tip; or the tip oid is recorded verbatim in a ledger row of the last 30 days.
+4. The consent citation, the UTC stamp of a ledger row, resolves to exactly one
+   OPERATOR-CONSENT row.
+
+## Where the rows come from (OMN-28262)
+
+Both ledger reads ask the work-ledger reader node, which answers from the
+database. No ledger file is opened or named, and a reader that does not answer
+is a refusal, never a pass.
 
 ## Why the merged-pull-request path exists (OMN-18825)
 
@@ -76,9 +83,16 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-CONSENT_MARKER = "| OPERATOR-CONSENT |"
-CITATION_RE = re.compile(r"^(?P<path>.+):(?P<line>[1-9][0-9]*)$")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from omnibase_infra.handlers.ledger_bus_calls import (
+    LedgerReadRefusedError,
+    ledger_holds,
+    read_consent_row,
+)
+
 OID_RE = re.compile(r"^[0-9a-f]{40}$")
+# A reader name the overlay already lists in moved_readers for branch deletion.
+READER_NAME = "worktree-triage"
 
 
 class RefusedError(Exception):
@@ -101,32 +115,6 @@ class BranchVerdict:
 def _run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     """Run a command with stderr CAPTURED, never discarded (CLAUDE.md rule 16)."""
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False)
-
-
-def resolve_consent(citation: str, omni_home: Path) -> str:
-    """Return the cited row, or raise. A relative path resolves against OMNI_HOME."""
-    match = CITATION_RE.match(citation)
-    if match is None:
-        raise RefusedError(
-            f"consent citation {citation!r} is not of the form <path>:<line>"
-        )
-    raw = Path(match.group("path"))
-    path = raw if raw.is_absolute() else omni_home / raw
-    if not path.is_file():
-        raise RefusedError(f"consent citation path does not exist: {path}")
-    number = int(match.group("line"))
-    lines = path.read_text(encoding="utf-8").splitlines()
-    if number > len(lines):
-        raise RefusedError(
-            f"consent citation line {number} is past the end of {path} "
-            f"({len(lines)} lines)"
-        )
-    row = lines[number - 1]
-    if CONSENT_MARKER not in row:
-        raise RefusedError(
-            f"{path}:{number} is not an OPERATOR-CONSENT row; it reads: {row[:120]!r}"
-        )
-    return row
 
 
 def repo_slug(repo: Path) -> str | None:
@@ -271,13 +259,6 @@ def head_contains_tip(repo: Path, tip: str, head_oid: str) -> bool:
     return ancestor.returncode == 0
 
 
-def tip_is_recorded(tip: str, ledger: Path) -> bool:
-    """True when the full 40-hex tip appears verbatim in the ledger."""
-    if not ledger.is_file():
-        raise RefusedError(f"ledger not readable for tip lookup: {ledger}")
-    return tip in ledger.read_text(encoding="utf-8")
-
-
 def classify(
     repo: Path,
     branch: str,
@@ -285,7 +266,6 @@ def classify(
     slug: str | None,
     upstream: str | None,
     held: set[str],
-    ledger: Path,
 ) -> BranchVerdict:
     """Decide one branch. Every refusal names the clause it failed."""
     ref = f"refs/heads/{branch}"
@@ -331,12 +311,40 @@ def classify(
         if head_contains_tip(repo, tip, pull_request.head_ref_oid):
             return verdict(True, "merged_pull_request", tip)
 
-    if tip_is_recorded(tip, ledger):
+    if ledger_holds(os.environ, READER_NAME, tip):
         return verdict(True, "tip_recorded_in_ledger", tip)
 
     if merged_prs:
         return verdict(False, "merged_pr_head_does_not_contain_local_tip", tip)
     return verdict(False, "unmerged_and_tip_not_recorded", tip)
+
+
+def guard_citation(repo: Path, consent_row: str, stamp: str) -> str:
+    """Keep the consent row the reader answered beside the clone's guard log.
+
+    The canonical-clone ref guard resolves ``<path>:<line>``, so the door hands it
+    a copy of the database row. The copy stays, as the guard's log names it.
+    """
+    found = _run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        ]
+    )
+    if found.returncode != 0:
+        raise RefusedError(f"cannot find the git directory of {repo}")
+    directory = Path(found.stdout.strip()) / "onex-branch-delete-consent"
+    try:
+        directory.mkdir(exist_ok=True)
+        path = directory / f"{stamp.replace(':', '')}.row"
+        path.write_text(consent_row + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise RefusedError(f"cannot keep the consent row: {exc}") from exc
+    return f"{path}:1"
 
 
 def delete(repo: Path, verdict: BranchVerdict, citation: str) -> BranchVerdict:
@@ -370,8 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--consent",
         required=True,
-        help="`<path>:<line>` citing an OPERATOR-CONSENT ledger row. A relative "
-        "path resolves against OMNI_HOME.",
+        help="UTC stamp of the OPERATOR-CONSENT ledger row, as YYYY-MM-DDTHH:MM:SSZ.",
     )
     parser.add_argument("--repo", required=True, help="Path to the canonical clone.")
     parser.add_argument(
@@ -393,12 +400,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="Emit the report as JSON.")
     args = parser.parse_args(argv)
 
-    omni_home_raw = os.environ.get("OMNI_HOME")
-    if not omni_home_raw:
-        print("ERROR: OMNI_HOME is not set", file=sys.stderr)
-        return 2
-    omni_home = Path(omni_home_raw)
-
     branches = list(args.branch)
     if args.branches_file:
         for line in Path(args.branches_file).read_text(encoding="utf-8").splitlines():
@@ -411,17 +412,12 @@ def main(argv: list[str] | None = None) -> int:
 
     repo = Path(args.repo).resolve()
     try:
-        consent_row = resolve_consent(args.consent, omni_home)
+        consent_row = read_consent_row(os.environ, READER_NAME, args.consent)
         held = checked_out_branches(repo)
-    except RefusedError as exc:
+        door = guard_citation(repo, consent_row, args.consent) if args.execute else ""
+    except (RefusedError, LedgerReadRefusedError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 3
-
-    # The ledger the tip must be recorded in is the file the consent cites: the
-    # authorisation and the durable record of what was destroyed are the same
-    # artifact, so a tip can never be "recorded" somewhere nobody is reading.
-    ledger_raw = Path(args.consent.rsplit(":", 1)[0])
-    ledger = ledger_raw if ledger_raw.is_absolute() else omni_home / ledger_raw
 
     slug = repo_slug(repo)
     upstream = default_branch(repo)
@@ -435,9 +431,8 @@ def main(argv: list[str] | None = None) -> int:
                 slug=slug,
                 upstream=upstream,
                 held=held,
-                ledger=ledger,
             )
-        except RefusedError as exc:
+        except (RefusedError, LedgerReadRefusedError) as exc:
             verdict = BranchVerdict(
                 repo=repo.name,
                 branch=branch,
@@ -448,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
                 deleted=False,
             )
         if verdict.eligible and args.execute:
-            verdict = delete(repo, verdict, args.consent)
+            verdict = delete(repo, verdict, door)
         verdicts.append(verdict)
 
     report = {
