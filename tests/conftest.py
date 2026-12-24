@@ -92,9 +92,7 @@ def _strip_inherited_git_environment() -> None:
             os.environ.pop(key)
 
 
-_NEEDS_INTERNAL_CLONE = frozenset(
-    {"test_ledger_watermark_omn17023.py", "test_ledger_write_guard_omn19513.py"}
-)
+_NEEDS_INTERNAL_CLONE = frozenset({"test_ledger_write_guard_omn19513.py"})
 
 
 def pytest_collection_modifyitems(
