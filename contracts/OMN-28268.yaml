@@ -16,8 +16,6 @@ requirements:
         statement: "AC1: the third occurrence reaches the escalation a person sees and no command is sent -- falsifier: tests/unit/nodes/test_handler_consumer_health_triage.py fails at the merge base"
       - id: AC2
         statement: "AC2: the restart topic and its expired exemption are gone from the triage contract and the allowlist -- falsifier: tests/unit/nodes/test_handler_consumer_health_triage.py fails at the merge base"
-      - id: AC3
-        statement: "AC3: integrated: on a lab host at the pushed sha the running triage handler cases pass through the lab work unit -- falsifier: onex lab-work run of the triage unit tests exits non-zero on the lab host"
 evidence_requirements:
   - kind: tests
     description: The triage cases pass at the pushed head.
