@@ -219,6 +219,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "nodes/node_setup_local_provision_effect/runtime_stability_sasl_env.py",
         "nodes/node_setup_local_provision_effect/runtime_overlay_revision.py",
         "nodes/node_setup_local_provision_effect/runtime_host_broker_layer.py",
+        "nodes/node_setup_local_provision_effect/runtime_host_store_env.py",
     ):
         module_name = "omnibase_infra." + relative.removesuffix(".py").replace("/", ".")
         if module_name in sys.modules:
@@ -1388,13 +1389,9 @@ def _sync_own_unit_after_pull(agent_dir: str) -> str | None:
     OMN-20037: pulling the PATH fix left the installed unit stale for two days.
     A re-exec cannot pick up systemd's changed unit environment; a restart can.
     """
-    if sys.platform != "linux":
-        return None
     try:
         unit_name = own_unit_name_from_cgroup(Path("/proc/self/cgroup").read_text())
     except OSError:
-        return None
-    if unit_name is None:
         return None
     repo_root = Path(agent_dir).resolve().parents[1]
     changed = sync_own_unit(
@@ -1405,6 +1402,9 @@ def _sync_own_unit_after_pull(agent_dir: str) -> str | None:
         home=Path.home(),
         runner=lambda cmd: _run(cmd, timeout=60).returncode,
         stamp=datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"),
+        store_check=load_dev_boot_guard(
+            "nodes.node_setup_local_provision_effect.runtime_host_store_env"
+        ).refuse_absent_store_names,
     )
     return unit_name if changed else None
 

@@ -1,0 +1,36 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27842
+title: "the deploy agent install refuses a unit whose store names the store does not hold"
+summary: >-
+  sync_own_unit reads the store names the new unit text declares and asks the host store reader for each before it replaces the running unit; an absent name raises a typed refusal that names the key and the store folder, prints no value, and leaves the running unit file untouched. The live refusal on a lab host (AC2) is not delivered here.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27842-refuse-absent-store-names
+    statement: >-
+      The install refuses a unit whose declared store names are absent from the store.
+    acceptance:
+      - id: AC1
+        statement: >-
+          AC1: the install refuses, before it replaces a running unit, any unit whose declared store names are absent from the store, naming each missing key and the store path and printing no value -- falsifier: a red-first pytest with a fixture unit naming an absent key, which sees the unit replaced or the refusal naming no key or no path.
+evidence_requirements:
+  - kind: tests
+    description: >-
+      The unit-drift tests pass.
+    command: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_unit_drift.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27842-refuse-absent-store-names
+    description: >-
+      A fixture unit naming two store keys where the fixture store holds one is not installed: the running unit file is byte-identical, no backup is made, no reload runs, the refusal names the missing key and the store folder and prints no value; a unit whose names are all held installs as before. At the merge base the refusal class does not exist.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_unit_drift.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
