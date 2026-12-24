@@ -225,7 +225,9 @@ _NACKS = [
     pytest.param(
         BoundaryDlqNotPersistedError(TOPIC, "c", ValueError("x")), id="boundary_dlq"
     ),
-    pytest.param(BoundaryApplyPublishError("not published"), id="apply_publish"),
+    pytest.param(
+        BoundaryApplyPublishError(TOPIC, "c", ValueError("x")), id="apply_publish"
+    ),
     pytest.param(
         BoundaryPublishError("not published"), id="apply_publish_from_state_io"
     ),
