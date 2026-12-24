@@ -18,6 +18,9 @@ from omnibase_infra.models.prepr_pool.model_prepr_pool_placement import (
     ModelPreprPoolPlacement,
     PreprPoolTargetRefusedError,
 )
+from omnibase_infra.models.prepr_pool.model_prepr_pool_pressure_bars import (
+    ModelPreprPoolPressureBars,
+)
 from omnibase_infra.models.prepr_pool.model_prepr_pool_probe import (
     ModelPreprPoolProbe,
 )
@@ -28,6 +31,7 @@ __all__: list[str] = [
     "ModelPreprPoolMember",
     "ModelPreprPoolOverlay",
     "ModelPreprPoolPlacement",
+    "ModelPreprPoolPressureBars",
     "ModelPreprPoolProbe",
     "PreprPoolTargetRefusedError",
 ]
