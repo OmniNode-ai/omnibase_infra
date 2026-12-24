@@ -30,7 +30,7 @@
 - : the board probe node's ten consumer-flow timeout literals are contract defaults its handlers read (#6848)
 - : the C15 check passes the canary skill a writable state root and runs it off the event loop (#6845)
 - fix: a discovery skip that leaves an active topic without its consumer fails a strict boot (#6847)
-- : omnipc2-ci-runner binds RUNNER_LAB_HOST_TABLE, and pool_env_prefix exports the store for a compose that names only the reader (#6839)
+- : …-ci-runner binds RUNNER_LAB_HOST_TABLE, and pool_env_prefix exports the store for a compose that names only the reader (#6839)
 - fix: the Sibling Release Compatibility Gate check refuses pull requests whose omnibase-core pin is newer than the dev tag infra locks (#6835)
 
 ## v0.38.108 (2026-12-20)
