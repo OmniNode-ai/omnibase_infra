@@ -1,44 +1,47 @@
 schema_version: "1.0.0"
 ticket_id: OMN-26893
-title: "h051 merge-queue runners keep the uv cache on a disk-backed volume, off the memory-charged tmpfs"
+title: "The runner job-start hook keeps the runner's own uv cache under a declared size limit"
 summary: >-
-  The h051 merge-queue runners kept UV_CACHE_DIR inside the tmpfs job workspace, which counts against the 10 GiB container memory limit. The declaration now puts the uv cache on a per-runner named volume on disk; mem_limit and the per-job TMPDIR reap are unchanged.
+  The job-start hook measures UV_CACHE_DIR before a job and, past RUNNER_UV_CACHE_MAX_MB from the settings store, runs uv cache prune and then empties the cache if it is still over. Only the h051 merge-queue pool, whose cache is one volume per runner, declares the setting. An empty setting bounds nothing.
+delivers: [AC1, AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
-  - id: req-omn26893-uv-cache-on-disk
+  - id: req-omn26893-uv-cache-bound
     statement: >-
-      The uv cache of each h051 merge-queue runner is on a disk-backed named volume, not in a tmpfs.
+      The uv cache of an h051 merge-queue runner is held under a declared size limit by the job-start hook.
     acceptance:
+      - id: AC1
+        statement: >-
+          AC1: the runner job-start hook keeps the uv cache under a declared size limit -- falsifier: a test of the hook that fills a cache past the limit and asserts it is pruned below it
       - id: AC3
         statement: >-
-          AC3: UV_CACHE_DIR of every hp051-ci-mq-runner service is a per-runner named volume outside every tmpfs mount, with mem_limit still 10g -- falsifier: a test of the compose declaration that fails when the cache path lies in or under a tmpfs target
+          AC3: the runner job-start hook keeps its own uv cache under the size limit set by RUNNER_UV_CACHE_MAX_MB, pruning with uv cache prune before a job runs, with no limit number in code -- falsifier: tests/scripts/test_runner_job_started_uv_cache_bound_omn26893.py fills a cache past the limit and fails unless the hook leaves it below the limit
 evidence_requirements:
   - kind: tests
-    description: >-
-      The compose declaration test passes with the volume and fails with UV_CACHE_DIR under the tmpfs workspace.
-    command: uv run --frozen pytest tests/ci/test_ci_mq_pool_omn22123.py -q -n 0 -p no:cacheprovider
+    description: The hook cases fill a cache past the limit and fail at the merge base.
+    command: uv run --frozen pytest tests/scripts/test_runner_job_started_uv_cache_bound_omn26893.py -q -n 0 -p no:cacheprovider
 emergency_bypass:
   enabled: false
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
-  - id: dod-omn26893-ac3-uv-cache-disk-volume
+  - id: dod-omn26893-uv-cache-bound
     description: >-
-      The test reads the h051 merge-queue compose and requires UV_CACHE_DIR to be a named volume outside every tmpfs target; at the merge base, where the cache sits under the tmpfs workspace, it fails.
+      The hook test fills a cache past the limit and requires it below the limit after the hook runs; at the merge base the hook leaves it whole.
     source: manual
+    binds_ac: [AC1, AC3]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_ci_mq_pool_omn22123.py -q -n 0 -p no:cacheprovider
+        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_uv_cache_bound_omn26893.py -q -n 0 -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac: [AC3]
-  - id: dod-omn26893-ac3-deploy-compose-uv-cache
+  - id: dod-omn26893-deploy-compose-uv-limit
     description: >-
-      Docker renders the h051 merge-queue compose without interpolation and the output names the per-runner uv cache volume; at the merge base, where the cache sits in the tmpfs workspace, the grep finds nothing.
+      Docker renders the h051 merge-queue compose without interpolation and the output names the limit setting; at the merge base the grep finds nothing.
     source: manual
+    binds_ac: [AC3]
     checks:
       - check_type: command
-        check_value: docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config --no-interpolate | grep -q hp051-ci-mq-runner-1-uv-cache
+        check_value: docker compose -f docker/docker-compose.runners-hp051-ci-mq-runner.yml config --no-interpolate | grep -q RUNNER_UV_CACHE_MAX_MB
         cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac: [AC3]

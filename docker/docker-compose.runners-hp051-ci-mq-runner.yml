@@ -148,6 +148,9 @@ x-runner-base: &runner-base
     # new volume is seeded runner-owned and the entrypoint needs no chown.
     UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
     UV_LINK_MODE: copy
+    # OMN-26893: the job-start hook prunes this runner's own uv cache past this many MB. Settings store /shared/env, read by
+    # the installer; empty means the hook bounds nothing.
+    RUNNER_UV_CACHE_MAX_MB: ${RUNNER_UV_CACHE_MAX_MB:-}
     TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock

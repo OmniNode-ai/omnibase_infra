@@ -120,10 +120,7 @@ _c2_budget_remaining() {
     now="$(date +%s)"
     elapsed=$(( now - _C2_BUDGET_START ))
     remaining=$(( _C2_HOOK_BUDGET_SECONDS - elapsed ))
-    if [[ "${remaining}" -lt 0 ]]; then
-        remaining=0
-    fi
-    printf '%s' "${remaining}"
+    printf '%s' "$(( remaining > 0 ? remaining : 0 ))"
 }
 
 # Echo the duration a `timeout` may be given here: the smaller of what the call
@@ -139,11 +136,7 @@ _c2_budget_timeout() {
     local want="$1" remaining
     remaining="$(_c2_budget_remaining)"
     [[ "${remaining}" -gt 0 ]] || return 1
-    if [[ "${want}" -lt "${remaining}" ]]; then
-        printf '%s' "${want}"
-    else
-        printf '%s' "${remaining}"
-    fi
+    printf '%s' "$(( want < remaining ? want : remaining ))"
 }
 
 # True when the budget is gone. Says so exactly once per job: the point is a
@@ -922,8 +915,6 @@ reset_job_workspace() {
 
     [[ "${canonical_workspace}" == "${canonical_work_root}/"*/* ]] || { echo "[runner-job-started] Refusing to clean workspace outside ${canonical_work_root}: ${canonical_workspace}" >&2; return 1; }
 
-    [[ "${canonical_workspace}" != "/" && "${canonical_workspace}" != "${canonical_work_root}" ]] || { echo "[runner-job-started] Refusing unsafe workspace path: ${canonical_workspace}" >&2; return 1; }
-
     echo "[runner-job-started] Resetting workspace: ${canonical_workspace}"
 
     err_file="$(mktemp)"
@@ -1205,9 +1196,6 @@ wire_pypi_cache() {
     local runner="${RUNNER_NAME:-unknown}"
     local ctx="runner=${runner} run=${GITHUB_RUN_ID:-?} job=${GITHUB_JOB:-?}"
 
-    if [[ "${_C1_PYPI_RUNNERS}" == "NONE" ]]; then
-        return 0
-    fi
     if [[ "${_C1_PYPI_RUNNERS}" != "ALL" ]]; then
         case " ${_C1_PYPI_RUNNERS} " in
             *" ${runner} "*) ;;
@@ -1223,12 +1211,8 @@ wire_pypi_cache() {
         return 0
     fi
 
-    if [[ -z "${GITHUB_ENV:-}" ]]; then
-        _c1_audit "${ctx} NOOP GITHUB_ENV-unset -- job-started hooks cannot export env on this runner version; job unaffected (direct pypi.org egress)"
-        return 0
-    fi
-    if [[ ! -f "${GITHUB_ENV}" || ! -w "${GITHUB_ENV}" ]]; then
-        _c1_audit "${ctx} NOOP GITHUB_ENV=${GITHUB_ENV} not-writable; job unaffected (direct pypi.org egress)"
+    if [[ ! -f "${GITHUB_ENV:-}" || ! -w "${GITHUB_ENV:-}" ]]; then
+        _c1_audit "${ctx} NOOP GITHUB_ENV=${GITHUB_ENV:-<unset>} not-writable; job unaffected (direct pypi.org egress)"
         return 0
     fi
     if ! command -v curl >/dev/null 2>&1; then
@@ -1354,8 +1338,23 @@ runner_tmp_headroom() {
     return 0
 }
 
+# OMN-26893 -- keep this runner's own uv cache under RUNNER_UV_CACHE_MAX_MB (settings store; unset means no bound). Only a
+# pool with a cache per runner declares it: before a job nothing uses that cache. `clean` empties what `prune` keeps.
+runner_uv_cache_bound() {
+    local max="${RUNNER_UV_CACHE_MAX_MB:-}" cache="${UV_CACHE_DIR:-}" verb used bound
+    [[ "${max}" =~ ^[0-9]+$ && -d "${cache}" ]] || return 0
+    for verb in prune clean; do
+        bound="$(_c2_budget_timeout 30)" || return 0
+        used="$(timeout "${bound}" du -sm -- "${cache}" | cut -f1)"
+        [[ "${used}" -gt "${max}" ]] || return 0
+        echo "[runner-uv-cache] ${cache} holds ${used} MB, limit ${max} MB: uv cache ${verb}"
+        timeout "${bound}" uv cache "${verb}" --cache-dir "${cache}" || true
+    done
+}
+
 runner_tmp_reap || true
 runner_tmp_headroom || true
+runner_uv_cache_bound || true
 
 # OMN-16363 -- disk-admission gate runs FIRST, before every other step in this
 # hook (including wire_pypi_cache and the workspace reset below). This is the
