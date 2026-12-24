@@ -8,13 +8,17 @@ one and a bus that cannot honour one are both refused.
 
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncIterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from pydantic import ValidationError
 
+import omnibase_infra
 import omnibase_infra.event_bus.event_bus_kafka as bus_module
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
@@ -32,6 +36,7 @@ from omnibase_infra.protocols import ProtocolFailedDeliveryDeclarer
 from omnibase_infra.runtime.auto_wiring.models.model_consume_concurrency import (
     ModelConsumeConcurrency,
 )
+from scripts import dlq_replay
 from tests.unit.event_bus.test_ebp1_first_delivery_nack import (
     GROUP,
     TOPIC,
@@ -179,6 +184,139 @@ async def test_second_run_through_the_real_consume_loop(
         if failure_class == "redelivery_declined":
             assert "descriptor.idempotent" in letter["failure_reason"]
             assert "handler" in letter["failure_reason"]
+
+
+@pytest.mark.asyncio
+async def test_second_run_refusal_outlives_a_new_subscribe(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second subscribe or an unsubscribe does not forget what was declared."""
+    monkeypatch.setattr(bus_module, "DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS", 0.0)
+
+    async def _raises(_offset: int, _delivery: int) -> None:
+        raise RuntimeError("handler")
+
+    async def _noop(_message: object) -> None:
+        return None
+
+    async def _declare(bus: EventBusKafka) -> None:
+        await _preflight(tmp_path, "", bus).handle(
+            ModelContractSubscribePreflightRequest(topic=TOPIC)
+        )
+        with patch.object(bus, "_start_consumer_with_retry", AsyncMock()):
+            with patch.object(bus, "_stop_consumer_for_topic", AsyncMock()):
+                handle = await bus.subscribe(TOPIC, group_id=GROUP, on_message=_noop)
+                await handle.stop()
+                await bus.subscribe(TOPIC, group_id=GROUP, on_message=_noop)
+
+    partition = _Partition(500)
+    async with _Process(partition, _raises, declare=_declare) as process:
+        await process.until_committed(501)
+
+        assert partition.delivered == [500]
+        [letter] = process.dead_letters
+        assert letter["failure_class"] == "redelivery_declined"
+        assert "descriptor.idempotent" in letter["failure_reason"]
+        assert "handler" in letter["failure_reason"]
+
+
+@pytest.mark.asyncio
+async def test_second_run_is_not_made_by_the_inmemory_bus(tmp_path: Path) -> None:
+    """The in-memory bus accepts the refusal and hands a failed record over once."""
+    calls: list[int] = []
+
+    async def _raises(_message: object) -> None:
+        calls.append(1)
+        raise RuntimeError("handler")
+
+    bus = EventBusInmemory()
+    await bus.start()
+    await _preflight(tmp_path, "", bus).handle(
+        ModelContractSubscribePreflightRequest(topic=TOPIC)
+    )
+    await bus.subscribe(TOPIC, group_id=GROUP, on_message=_raises)
+    await bus.publish(TOPIC, None, b"{}")
+    await bus.close()
+
+    assert calls == [1]
+
+
+@pytest.mark.asyncio
+async def test_second_run_is_refused_for_the_ticket_making_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shipped contract that says nothing: a second run could file a second ticket."""
+    monkeypatch.setattr(bus_module, "DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS", 0.0)
+    contract = (
+        Path(omnibase_infra.__file__).parent
+        / "nodes/node_db_error_linear_effect/contract.yaml"
+    )
+    assert contract.is_file()
+
+    async def _raises(_offset: int, _delivery: int) -> None:
+        raise RuntimeError("handler")
+
+    async def _declare(bus: EventBusKafka) -> None:
+        await HandlerContractSubscribePreflight(
+            event_bus=bus,
+            contract_name=contract.parent.name,
+            consumer_group=GROUP,
+            concurrency=ModelConsumeConcurrency(),
+            handover=None,
+            environment="local",
+            failed_delivery=load_failed_delivery_policy(contract),
+        ).handle(ModelContractSubscribePreflightRequest(topic=TOPIC))
+
+    partition = _Partition(500)
+    async with _Process(partition, _raises, declare=_declare) as process:
+        await process.until_committed(501)
+
+        assert partition.delivered == [500]
+        [letter] = process.dead_letters
+        assert letter["failure_class"] == "redelivery_declined"
+
+
+@pytest.mark.asyncio
+async def test_second_run_declined_record_is_listed_by_the_dead_letter_command(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``scripts/dlq_replay.py --dlq-topic <topic> list`` names the class."""
+    monkeypatch.setattr(bus_module, "DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS", 0.0)
+
+    async def _raises(_offset: int, _delivery: int) -> None:
+        raise RuntimeError("handler")
+
+    async def _declare(bus: EventBusKafka) -> None:
+        await _preflight(tmp_path, "", bus).handle(
+            ModelContractSubscribePreflightRequest(topic=TOPIC)
+        )
+
+    partition = _Partition(500)
+    async with _Process(partition, _raises, declare=_declare) as process:
+        await process.until_committed(501)
+        [letter] = process.dead_letters
+
+    async def _records() -> AsyncIterator[SimpleNamespace]:
+        yield SimpleNamespace(value=json.dumps(letter).encode(), offset=0, partition=0)
+
+    class _Reader(dlq_replay.DLQConsumer):
+        async def start(self) -> None:
+            self._started = True
+            self._consumer = _records()
+
+        async def stop(self) -> None:
+            return None
+
+    monkeypatch.setattr(dlq_replay, "DLQConsumer", _Reader)
+    args = dlq_replay.create_parser().parse_args(
+        ["--bootstrap-servers", "localhost:9092", "--dlq-topic", "dlq", "list"]
+    )
+
+    assert await dlq_replay.cmd_list(args) == 0
+    assert "failure_class=redelivery_declined" in capsys.readouterr().out
 
 
 def test_declared_key_is_read(tmp_path: Path) -> None:
