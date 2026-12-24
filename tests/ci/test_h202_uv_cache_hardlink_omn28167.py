@@ -139,7 +139,7 @@ def _run(hook: Path, home: Path, drop_percent: str = "101") -> str:
     env["RUNNER_HOME"] = str(home)
     env["RUNNER_UV_CACHE_DROP_PERCENT"] = drop_percent
     done = subprocess.run(
-        ["bash", str(hook)],
+        ["bash", "-e", "-o", "pipefail", str(hook)],  # the flags the runner uses
         env=env,
         capture_output=True,
         text=True,
