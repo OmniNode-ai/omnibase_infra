@@ -190,6 +190,7 @@ def _make_mock_bin(
     vr_gh_status: str | None,
     call_log: Path,
     slack_log: Path,
+    fleet_docker_status: str | None = "Up (healthy)",
 ) -> None:
     """Mock docker / gh / timeout / date.
 
@@ -208,6 +209,13 @@ def _make_mock_bin(
         vr_ps_lines = f'printf "%s\\t%s\\n" "{VR}" "{vr_docker_status}"'
         for _peer in VR_PEERS:
             vr_ps_lines += f'\n            printf "%s\\t%s\\n" "{_peer}" "Up (healthy)"'
+
+    fleet_ps_lines = ":"
+    if fleet_docker_status is not None:
+        fleet_ps_lines = "\n".join(
+            f'printf "%s\\t%s\\n" "{PREFIX}-{i}" "{fleet_docker_status}"'
+            for i in range(1, TEST_FLEET_COUNT + 1)
+        )
 
     cp_ps_lines = ""
     if cp1_docker_status is not None:
@@ -237,9 +245,7 @@ def _make_mock_bin(
             elif [[ "${{filter}}" == "omninode-verify-runner-" ]]; then
               {vr_ps_lines if vr_ps_lines else ":"}
             else
-              for i in $(seq 1 {TEST_FLEET_COUNT}); do
-                printf '%s\\t%s\\n' "{PREFIX}-${{i}}" "Up (healthy)"
-              done
+              {fleet_ps_lines}
             fi
             ;;
           inspect)
@@ -375,6 +381,7 @@ def _run_monitor(
     vr_docker_status: str | None = "Up (healthy)",
     vr_gh_status: str | None = "online",
     auto_bounce: bool = False,
+    fleet_docker_status: str | None = "Up (healthy)",
 ) -> tuple[dict[str, object], str, Path]:
     """Run the real monitor script; return (parsed state, stdout, tmp_path).
 
@@ -400,6 +407,7 @@ def _run_monitor(
         vr_gh_status=vr_gh_status,
         call_log=call_log,
         slack_log=slack_log,
+        fleet_docker_status=fleet_docker_status,
     )
 
     env = {
@@ -671,3 +679,51 @@ class TestVerifyRunnerAlerting:
             call_log.read_text(encoding="utf-8") if call_log.exists() else ""
         )
         assert VR not in call_log_text
+
+
+class TestFleetRunnerPositiveControl:
+    """AC3: a general-pool outage still pages beside the widened check."""
+
+    def test_a_missing_fleet_runner_still_pages(self, tmp_path: Path) -> None:
+        state, _stdout, tmp = _run_monitor(tmp_path, fleet_docker_status=None)
+        assert not state.get("customer_plane_alert_present")
+        assert state["alert_count"] == 1
+        slack_payload = (tmp / "slack-messages.log").read_text(encoding="utf-8")
+        assert f"{PREFIX}-1: MISSING (no container)" in slack_payload
+
+    def test_fleet_and_customer_plane_outages_both_reach_the_alert_text(
+        self, tmp_path: Path
+    ) -> None:
+        state, _stdout, tmp = _run_monitor(
+            tmp_path,
+            fleet_docker_status=None,
+            cp1_docker_status="Exited (1) 2 minutes ago",
+        )
+        assert state["alert_count"] == 2
+        slack_payload = (tmp / "slack-messages.log").read_text(encoding="utf-8")
+        assert f"{PREFIX}-1: MISSING (no container)" in slack_payload
+        assert (
+            f"{CP1}: Docker Exited (1) 2 minutes ago [customer-plane, alert-only]"
+            in slack_payload
+        )
+
+
+class TestComposeResidualComment:
+    """AC4: the compose comment records alerting coverage, not auto-bounce."""
+
+    def test_comment_records_alerting_but_not_auto_bounce(self) -> None:
+        compose = REPO_ROOT / "docker" / "docker-compose.runners.yml"
+        comment = " ".join(
+            " ".join(
+                line.strip().lstrip("#")
+                for line in compose.read_text(encoding="utf-8").splitlines()
+                if line.strip().startswith("#")
+            ).split()
+        )
+        assert "MONITORING (OMN-18396)" in comment
+        assert (
+            "checks Docker + GitHub-registration status for exactly these two names"
+            in comment
+        )
+        assert "AUTO-BOUNCE remains OUT of scope" in comment
+        assert "invisible to its health alerting" not in comment
