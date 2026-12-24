@@ -58,10 +58,6 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC2
-    ac_bindings:
-      - label: AC2
-        criterion_hash: 1e81b1bc3e0a109f497f4707e34f8570fa518cd5b36536efc58cccf4f6e0c8f9
-        proposed_by: lane=q-sprint-omn-21799
   - id: dod-omn21799-ac3-cloud-ci
     description: The required-output_path test for all five scope models and the filesystem integration readback run from the checkout with no network access and no pushed-commit dependency, so they hold locally, on the lab and on a hosted runner.
     source: manual
@@ -84,3 +80,20 @@ dod_evidence:
       - label: AC3
         criterion_hash: 25b891af7a173871b552b3e9458f162962b45c3c63a36549c6febd230ed88c94
         proposed_by: lane=q-sprint-omn-21799
+  - id: dod-omn21799-ac2-output-path-required-accepted
+    description: >-
+      AC2 binding accepted by a second lane. At the head both checks pass; with the merge-base source the script check fails, and with the node sources from before the required-output_path change the model and handler tests fail.
+    source: manual
+    ac_bindings:
+      - label: AC2
+        criterion_hash: 1e81b1bc3e0a109f497f4707e34f8570fa518cd5b36536efc58cccf4f6e0c8f9
+        proposed_by: lane=q-sprint-omn-21799
+        accepted_by: lane=secondcheck-0635
+        accepted_at: '2026-12-24T07:59:34Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_scope_canary/test_scope_models.py tests/unit/nodes/test_scope_canary/test_scope_workflow_integration.py tests/unit/nodes/test_scope_canary/test_handler_scope_file_read.py tests/unit/nodes/test_scope_canary/test_handler_scope_extract.py tests/unit/nodes/node_scope_extract_compute/test_scope_extract_dispatch_entrypoint_omn14832.py tests/unit/nodes/node_scope_extract_compute/test_node_scope_extract_compute_golden_equivalence.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_scope_canary/test_scope_check_script.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
