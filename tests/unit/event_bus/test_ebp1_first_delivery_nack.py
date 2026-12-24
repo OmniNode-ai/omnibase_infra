@@ -331,6 +331,31 @@ async def test_a_handler_cut_by_every_stop_is_dead_lettered_at_the_limit(
 
 
 @pytest.mark.asyncio
+async def test_a_rebalance_that_keeps_a_partition_does_not_run_a_record_twice() -> None:
+    """A rejoin refetches from the committed offset, where the record still sits.
+
+    Only the concurrent driver polls while a handler runs, so only it can be
+    handed a record it is already running.
+    """
+    partition = _Partition(500)
+    release = asyncio.Event()
+
+    async def _until_released(_offset: int, _delivery: int) -> None:
+        await release.wait()
+
+    async with _Process(partition, _until_released, max_in_flight=3) as process:
+        await process.until(lambda: partition.delivered == [500])
+        process.consumer.position_ = partition.committed.offset  # The rejoin.
+        await process.until(lambda: process.consumer.position_ > 500)  # Refetched.
+        await asyncio.sleep(0.05)
+        assert partition.delivered == [500], "the running record was run again"
+        release.set()
+        await process.until(lambda: partition.committed.offset == 501)
+
+    assert partition.delivered == [500]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("max_in_flight", [1, 2])
 async def test_a_count_another_replica_stored_is_read_when_the_partition_returns(
     max_in_flight: int,

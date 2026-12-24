@@ -4719,6 +4719,8 @@ class EventBusKafka(
         ledger = ConcurrentCommitLedger()
         commit_lock = asyncio.Lock()
         resumed = ModelResumedDeliveryCounts()
+        # The (partition, offset) each open dispatch task is running.
+        running: dict[asyncio.Task[None], tuple[int, int] | None] = {}
 
         def _rewinds() -> ModelDeferredRewinds:
             return ModelDeferredRewinds(
@@ -4894,16 +4896,24 @@ class EventBusKafka(
                             # A rewind is pending: every later record in this
                             # batch sits past the rewind point and is stale.
                             break
+                        coordinate = _record_coordinate(msg)
+                        # OMN-19260: a rebalance that keeps a partition rewinds
+                        # its fetch to the committed offset, which hands over
+                        # records still running here. Running one again would
+                        # repeat its writes beside the first run.
+                        if coordinate and coordinate in running.values():
+                            continue
                         # Backpressure. Acquiring yields to the running
                         # handlers, so the bound is an upper bound on
                         # concurrency rather than a target.
                         await semaphore.acquire()
-                        coordinate = _record_coordinate(msg)
                         if coordinate is not None:
                             ledger.dispatched(*coordinate)
                         task = asyncio.create_task(_dispatch_one(msg, position == 0))
                         in_flight.add(task)
                         task.add_done_callback(in_flight.discard)
+                        running[task] = coordinate
+                        task.add_done_callback(running.pop)
                         self._record_tasks[task] = (topic, group_id)
                         task.add_done_callback(self._record_tasks.pop)
 
