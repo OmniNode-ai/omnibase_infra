@@ -313,6 +313,33 @@ class TestTheVerdictSelection:
 
 
 @pytest.mark.unit
+class TestTheRowNamesTheDatabase:
+    """Every row that speaks of a backup says which database it means."""
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            _run_payload(1),
+            _run_payload(1, conclusion="failure"),
+            _run_payload(73),
+            _run_payload(40, status="in_progress", conclusion=None),
+            {"total_count": 0, "workflow_runs": []},
+            {"message": "Not Found"},
+        ],
+        ids=["ok", "failed", "stopped", "wedged", "never-ran", "removed"],
+    )
+    def test_the_row_names_the_production_managed_database(
+        self, tmp_path: Path, payload: dict
+    ) -> None:
+        row = _run(tmp_path, payload)
+        assert "production managed database (AWS RDS)" in row
+        assert "s3" not in row.split("https://")[0], (
+            "a managed database is not backed up as objects this gate reads"
+        )
+        assert row.count("|") == 3
+
+
+@pytest.mark.unit
 class TestNoBypass:
     def test_the_check_cannot_be_silenced_into_a_green(self, tmp_path: Path) -> None:
         """Disabling the check removes the row; it must never fake an OK one.

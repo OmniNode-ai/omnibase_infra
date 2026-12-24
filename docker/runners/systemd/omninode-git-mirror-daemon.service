@@ -1,11 +1,9 @@
 # OMN-14027 C2 — serve the local bare mirrors to the runner containers.
 #
-# Bound to the docker bridge gateway address ONLY (172.18.0.1, the
-# `docker_default` network all 72 runners sit on). It is NOT reachable from the
-# LAN or from Tailscale, so the unauthenticated git:// transport never exposes
-# the private mirrors beyond containers that already receive an authenticated
-# checkout of the same code. `--export-all` is safe for the same reason and
-# avoids having to touch every mirror with a git-daemon-export-ok marker.
+# Bound to the gateway address of the `docker_default` network the runners sit on.
+# The bind alone limits nobody: a LAN peer that routes the bridge subnet through this host reaches it, as does any
+# container. The IPAddressDeny/IPAddressAllow lines below are what limit the unauthenticated git:// transport.
+# `--export-all` avoids having to mark every mirror with a git-daemon-export-ok file.
 #
 # Why git:// and not a bind-mounted file:// path: mounting the mirror root into
 # the runners would require recreating all 72 containers, which kills every
@@ -36,6 +34,11 @@ Restart=always
 RestartSec=5
 # Read-only exposure: the daemon never gets receive-pack, so a compromised
 # container cannot write to the mirrors.
+# OMN-28212: git:// has no login and a bridge gateway is a host address, so the listen address alone lets every
+# container, pod and routed LAN peer read the private mirrors. Every source is denied but those named here.
+# The host names its runner subnets in a drop-in (IPAddressAllow= lines accumulate). None named: closed.
+IPAddressDeny=any
+IPAddressAllow=localhost
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/home/jonah/.omnibase/runners/git-mirror
