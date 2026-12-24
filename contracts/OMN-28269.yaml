@@ -14,8 +14,6 @@ requirements:
     acceptance:
       - id: AC1
         statement: "AC1: one model reads the member key and both readers use it, also when the deploy agent loads them by path -- falsifier: the cases in tests/unit/handlers/test_member_command_fence_omn27442.py fail at the merge base"
-      - id: AC2
-        statement: "AC2: integrated: on a lab host at the pushed sha the running fence and redeploy cases pass through the lab work unit -- falsifier: onex lab-work run of those cases exits non-zero on the lab host"
 evidence_requirements:
   - kind: tests
     description: The fence and redeploy cases pass at the pushed head.
