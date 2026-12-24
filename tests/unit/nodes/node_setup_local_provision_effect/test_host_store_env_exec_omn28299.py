@@ -50,6 +50,7 @@ def _start(tmp_path: Path, *command: str) -> subprocess.Popen[str]:
         stderr=subprocess.PIPE,
         text=True,
         env={"PRESET": "kept-from-the-environment", "PATH": os.defpath},
+        start_new_session=True,
     )
 
 
