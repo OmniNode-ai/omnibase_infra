@@ -3,7 +3,7 @@ ticket_id: OMN-27110
 title: "Dev delegation is served by runtime members on several lab hosts, declared in the dev member host list"
 summary: >-
   Adds a delegation member of the dev runtime for h051, h053 and h202: config/dev_member_hosts.yaml declares them and docker/docker-compose.dev-delegation-member.yml starts a member that joins only the delegate-skill group. Continues omnibase_infra#6620, which was filed under OMN-21430.
-delivers: [AC4]
+delivers: [AC2, AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -76,6 +76,29 @@ dod_evidence:
         check_value: |-
           ssh h051 'test -z "$(docker ps -aq --filter label=com.docker.compose.project=dev-runtime-member)"'
         cwd: .
+  - id: dod-omn27110-reaccept-ac2
+    description: >-
+      AC2: accepted against the live criterion by hash; the check is the one of dod-omn27110-legacy-member-retired-on-redeploy. The behaviour was merged earlier.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k legacy
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC2]
+  - id: dod-omn27110-ac2-criterion-pin
+    description: >-
+      The live AC2 criterion is accepted here by hash. The criterion is bound by dod-omn27110-reaccept-ac2; this item carries the pin and no binding.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q -k legacy
+        cwd: ${OMNI_HOME}/omnibase_infra
+    ac_bindings:
+      - label: AC2
+        criterion_hash: f65c92cf35e568193f278ad75ad80833f612acb267cb7cd93ab0f3d4f0eaba01
+        proposed_by: lane=q-sprint-omn-27110
+        accepted_by: landing-L69797
+        accepted_at: "2026-12-24T00:51:00Z"
   - id: dod-omn27110-ac4-routing-audit-infra-override
     description: >-
       The audit reports nothing on the declared value of the private infra repository's trusted runner variable, reports one finding for a missing, hosted, other or non-JSON value, and refuses a policy that leaves that repository unaudited.
