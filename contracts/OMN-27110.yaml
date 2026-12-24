@@ -83,6 +83,8 @@ dod_evidence:
       - label: AC1
         criterion_hash: 6dcb7450ec608439634403f9d69faef087be9606a1dad965b0826386c6682280
         proposed_by: lane=q-sprint-omn-27110
+        accepted_by: landing-L69797
+        accepted_at: "2026-12-24T00:51:00Z"
   - id: dod-omn27110-reaccept-ac2
     description: >-
       AC2: accepted against the live criterion by hash; the check is the one of dod-omn27110-legacy-member-retired-on-redeploy. The behaviour was merged earlier.
@@ -96,6 +98,8 @@ dod_evidence:
       - label: AC2
         criterion_hash: f65c92cf35e568193f278ad75ad80833f612acb267cb7cd93ab0f3d4f0eaba01
         proposed_by: lane=q-sprint-omn-27110
+        accepted_by: landing-L69797
+        accepted_at: "2026-12-24T00:51:00Z"
   - id: dod-omn27110-reaccept-ac3
     description: >-
       AC3: accepted against the live criterion by hash; the check is the one of dod-omn27110-ac3-hook-events-one-owner. The behaviour was merged earlier.
@@ -109,3 +113,5 @@ dod_evidence:
       - label: AC3
         criterion_hash: 74761b5a4ccc17a999e2be42cff33c9dd59c946824d3c66c1ea2f7ca16514780
         proposed_by: lane=q-sprint-omn-27110
+        accepted_by: landing-L69797
+        accepted_at: "2026-12-24T00:51:00Z"
