@@ -105,6 +105,7 @@ databases:
               - dod_verify_criterion_verdicts
               - dod_verify_runs
               - done_items
+              - exemplar_registry
               - floor_integration_pass
               - floor_integration_rows
               - gate_store_reservations
@@ -600,5 +601,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: fa7294cd33bfdfca932b161d067b1e4538c7ac476935223c57aaac1b44af274d
+  sha256: 27a70e61caa63f53b1a5a2a703d2bca7b688ceddeeed6564056ab88469fea8ea
 topology_instance: onex-prod

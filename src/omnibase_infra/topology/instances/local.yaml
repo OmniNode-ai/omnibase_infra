@@ -102,6 +102,7 @@ databases:
               - dod_verify_criterion_verdicts
               - dod_verify_runs
               - done_items
+              - exemplar_registry
               - floor_integration_pass
               - floor_integration_rows
               - gate_store_reservations
