@@ -1364,7 +1364,12 @@ runner_tmp_headroom || true
 # gate is to fail fast, before any write-heavy step, when disk is critically
 # low. See the OMN-16363 comment block above disk_admission_gate() for why this
 # ordering is load-bearing.
-# >>> fork refusal (OMN-19998)
+# >>> fork refusal (OMN-19998, OMN-28212)
+# A public repository runs no job here either: these runners can reach copies of
+# private repositories, and a job holding the Docker socket reads them from disk, so
+# no guard on the copies alone can hold. The runner groups admit no public
+# repository; this applies the same rule on the runner, only where the payload says
+# the repository is public.
 # A pull request from a fork runs the fork's own workflow file, so nothing in the
 # base repository's routing can keep it off a lab runner: one approval click is
 # enough, and these runners hold the Docker socket and lab credentials. This runs
@@ -1374,12 +1379,12 @@ runner_tmp_headroom || true
 # and one that cannot be read refuses only on a pull-request ref, so a defect here
 # cannot fail any other job.
 fork_payload="${GITHUB_EVENT_PATH:-${RUNNER_TEMP:-${RUNNER_HOME:-${HOME:-}/actions-runner}/${RUNNER_WORK_DIR:-_work}/_temp}/_github_workflow/event.json}"
-fork_verdict="$(jq -r 'if .pull_request then [.pull_request.head.repo.full_name, .pull_request.base.repo.full_name] elif .workflow_run then [.workflow_run.head_repository.full_name, .repository.full_name] else [0, 0] end | if .[0] == .[1] then empty else "\(.[0] // "a deleted fork")" end' "${fork_payload}" 2>/dev/null)" || fork_verdict="unproven"
+fork_verdict="$(jq -r 'if .repository.private == false then "a public repository, OMN-28212" else (if .pull_request then [.pull_request.head.repo.full_name, .pull_request.base.repo.full_name] elif .workflow_run then [.workflow_run.head_repository.full_name, .repository.full_name] else [0, 0] end | if .[0] == .[1] then empty else "the head repository \(.[0] // "of a deleted fork") is not the base repository" end) end' "${fork_payload}" 2>/dev/null)" || fork_verdict="unproven"
 if [[ -n "${fork_verdict}" && ("${fork_verdict}" != "unproven" || "${GITHUB_REF:-}" == refs/pull/*) ]]; then
-    echo "::error::OMN-19998: refused on this runner: the head repository (${fork_verdict}) is not the base repository. A fork's code does not run on a lab runner."
+    echo "::error::OMN-19998: refused on this runner (${fork_verdict}). Neither a fork's code nor a public repository's job runs on a lab runner."
     exit 1
 fi
-# <<< fork refusal (OMN-19998)
+# <<< fork refusal (OMN-19998, OMN-28212)
 disk_admission_gate || exit 1
 
 # Deliberately called before the workspace-reset logic below, and guarded with
