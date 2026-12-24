@@ -31,6 +31,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_h202_uv_cache_hardlink_omn28167.py -q --no-cov -n 0
         cwd: .
+  - id: dod-omn28167-deploy-live-runner
+    description: A runner of the merge-queue pool is running with hardlink installs from the cache on its own work mount. Red until the merged Compose has reached it.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "docker exec h202-ci-mq-runner-1 printenv UV_LINK_MODE UV_CACHE_DIR | tr '\\n' ' ' | grep -q '^hardlink .*/_work/.uv-cache '"
 emergency_bypass:
   enabled: false
   justification: ""
