@@ -1,0 +1,323 @@
+TLC2 Version 2026.09.25.163503 (rev: 8f4bc8b)
+Running breadth-first search Model-Checking with fp 113 and seed 6919157516900729527 with 4 workers on 32 cores with 12633MB heap and 64MB offheap memory [pid: 2699765] (Linux 7.0.0-31-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module BusFailedDelivery
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module BusFailedDelivery
+Starting... (2026-12-23 23:49:17)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 23:49:17.
+Error: Invariant StopBound is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 0
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"idle", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<0, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {}
+
+State 2: <Dispatch(1) line 81, col 5 to line 89, col 52 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 0
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"run", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<0, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {}
+
+State 3: <StopBegin line 150, col 14 to line 153, col 88 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "stopping"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 1
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"run", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<0, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {}
+
+State 4: <Cut(1) line 155, col 11 to line 161, col 59 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "stopping"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 1
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"rew", "idle">>
+/\ cutNow = {1}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<0, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 5: <StopEnd line 169, col 5 to line 177, col 68 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "down"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 1
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"idle", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<1, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 6: <Start line 186, col 10 to line 188, col 67 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 1
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"idle", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<1, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 7: <Dispatch(1) line 81, col 5 to line 89, col 52 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 1
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"run", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<1, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 8: <StopBegin line 150, col 14 to line 153, col 88 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "stopping"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 2
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"run", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<1, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 9: <Cut(1) line 155, col 11 to line 161, col 59 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "stopping"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 2
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"rew", "idle">>
+/\ cutNow = {1}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<1, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 10: <StopEnd line 169, col 5 to line 177, col 68 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "down"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 2
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"idle", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<2, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 11: <Start line 186, col 10 to line 188, col 67 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 2
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"idle", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<2, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 12: <Dispatch(1) line 81, col 5 to line 89, col 52 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 2
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"run", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<2, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 13: <StopBegin line 150, col 14 to line 153, col 88 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "stopping"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 3
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"run", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<2, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 14: <Cut(1) line 155, col 11 to line 161, col 59 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "stopping"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 3
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"rew", "idle">>
+/\ cutNow = {1}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<2, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 15: <StopEnd line 169, col 5 to line 177, col 68 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "down"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 3
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"idle", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<3, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+13105 states generated, 8091 distinct states found, 2342 states left on queue.
+The depth of the complete state graph search is 17.
+Finished in 00s at (2026-12-23 23:49:17)
+Trace exploration spec path: ./BusFailedDelivery_TTrace_1798087757.tla
+exit=12

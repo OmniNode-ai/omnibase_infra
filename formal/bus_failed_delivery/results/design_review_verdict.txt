@@ -1,0 +1,39 @@
+# Design-review verdict: what the bus does with a delivery that failed (OMN-19260)
+
+Verdict: **PASS with conditions.** Reviewed against the TLC output in this directory, bound to
+`model.sha256`. Reviewer: GLM, one round, on the draft before the last header comments;
+the spec's actions and properties did not change after it and TLC was run again.
+
+| Config | Expected | TLC result | Distinct states |
+| --- | --- | --- | --- |
+| Model.cfg | pass | No error has been found, 0 states left on queue | 76174 |
+| concurrent.cfg | pass | No error has been found, 0 states left on queue | 464885 |
+| unsafe.cfg | pass | No error has been found, 0 states left on queue | 17258 |
+| unsafe_concurrent.cfg | pass | No error has been found, 0 states left on queue | 209450 |
+| mut_ack_cut.cfg (the code before this change) | counterexample | NoLoss violated | 174 |
+| mut_ack_fail.cfg (the code before this change) | counterexample | NoLoss violated | 61 |
+| mut_ack_unconfirmed.cfg | counterexample | NoLoss violated | 391 |
+| mut_no_cut_count.cfg | counterexample | StopBound violated | 8091 |
+| mut_no_dead_letter.cfg | counterexample | StopBound violated | 138 |
+| mut_redeliver_unsafe.cfg | counterexample | UnsafeNotRepeated violated | 155 |
+| wit_redelivered.cfg | witness violated | NoCutReturned violated | 565 |
+
+## Findings and what was done
+
+1. The reviewer said NoLoss is not checked in the passing configs. It is: all four list it, and
+   test_design_states_every_property holds them to it.
+2. A raise during a stop is counted with the cancelled ones. This is the design: without it a
+   handler that answers its cancellation by raising would come back after every stop. The header
+   now says so.
+3. A death before the slow dispatch is marked is not counted. This is how the count worked before
+   this change and it is not widened here.
+4. UnsafeNotRepeated leaves out the second run after a death. The header now says so.
+5. AllSettled says only that the offset reaches the end; NoLoss says what each passed record is.
+
+## Conditions the build must meet
+
+1. A node that declares failed_delivery.redeliver: false can still run twice after a death. Only
+   the node can close that, with a key or a read before its write.
+2. Every node whose second run repeats an outside write must carry the declaration before a
+   runtime starts with this change.
+3. Deaths under a concurrently consumed record are not counted, as before this change.
