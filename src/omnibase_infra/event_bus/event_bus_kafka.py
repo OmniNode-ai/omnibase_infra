@@ -548,8 +548,9 @@ class EventBusKafka(
         # OMN-20117: the concurrent driver's per-record tasks, which own the
         # finish-and-commit accounting for a settled dispatch. ``close()``
         # waits for them after settling the dispatches so the commit lands
-        # before the consumers stop.
-        self._record_tasks: set[asyncio.Task[None]] = set()
+        # before the consumers stop. Each is keyed to its consumer's
+        # (topic, group), so a drain waits for its own records only (OMN-23906).
+        self._record_tasks: dict[asyncio.Task[None], tuple[str, str]] = {}
 
         # OMN-19355: dispatches abandoned at their deadline that have not
         # returned yet, oldest first, with what they were dispatching. A Python
@@ -2144,8 +2145,11 @@ class EventBusKafka(
                     await asyncio.wait(live)
                 while (topic, group_id) in self._active_serial_batches:
                     await asyncio.sleep(0.01)
-                accounting = {task for task in self._record_tasks if not task.done()}
-                if accounting:
+                # OMN-23906: this consumer's records only. Another
+                # subscription's record task may be the very handler awaiting
+                # this drain, which then waits on itself until the bound.
+                key = (topic, group_id)
+                if accounting := {t for t, k in self._record_tasks.items() if k == key}:
                     await asyncio.wait(accounting)
         except TimeoutError:
             logger.warning(
@@ -4861,8 +4865,8 @@ class EventBusKafka(
                         task = asyncio.create_task(_dispatch_one(msg))
                         in_flight.add(task)
                         task.add_done_callback(in_flight.discard)
-                        self._record_tasks.add(task)
-                        task.add_done_callback(self._record_tasks.discard)
+                        self._record_tasks[task] = (topic, group_id)
+                        task.add_done_callback(self._record_tasks.pop)
 
                 if task_errors:
                     break

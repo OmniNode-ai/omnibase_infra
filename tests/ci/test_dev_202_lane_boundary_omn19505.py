@@ -32,6 +32,7 @@ directions where a direction exists:
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,10 @@ from scripts.lane_census_plan import build_plan, resolve_host, validate_hosts
 from scripts.preflight_lane_deploy_attribution import (
     GOVERNED_LANES,
     GRANT_INTERLOCK_LANES,
+    EnumGrantVerdict,
+    build_record,
+    lane_from_compose_project,
+    resolve_grant_block,
 )
 from tests.helpers.lane_census_fixtures import (
     LAB_MANIFEST,
@@ -159,6 +164,49 @@ def test_dev_202_lane_boundary_is_not_in_the_prod_grant_interlock() -> None:
     """AC2, gate 2. No grant resolves anything from this lane."""
     assert LANE not in GRANT_INTERLOCK_LANES
     assert frozenset({"stability-test"}) == GRANT_INTERLOCK_LANES
+
+
+def _attribution_record(compose_project: str) -> dict[str, Any]:
+    """The preflight's verdict for a deploy of ``compose_project`` with no reason set."""
+    lane = lane_from_compose_project(compose_project)
+    now = datetime(2026, 12, 23, 20, 0, tzinfo=UTC)
+    grant_block = resolve_grant_block(
+        lane=lane, now=now, grants_file=None, grants_repo=None
+    )
+    return build_record(
+        lane=lane,
+        compose_project=compose_project,
+        source="test",
+        invoking_command="test",
+        mode="deploy",
+        env={},
+        now=now,
+        grant_block=grant_block,
+    )
+
+
+def test_dev_202_lane_boundary_deploy_attribution_preflight_runs_no_grant_interlock() -> (
+    None
+):
+    """AC2 as the preflight applies it: this lane owes no reason and reads no grant."""
+    record = _attribution_record(COMPOSE_PROJECT)
+    assert record["lane"] == LANE
+    assert record["attribution_required"] is False
+    assert record["grant_guard"]["applies"] is False
+    assert record["grant_guard"]["verdict"] == EnumGrantVerdict.NOT_APPLICABLE.value
+    assert record["result"] == "ALLOW", record["refusal_reasons"]
+
+
+def test_dev_202_lane_boundary_grant_interlock_positive_control_refuses_without_reason() -> (
+    None
+):
+    """Positive control: the same path refuses a governed lane's unattributed deploy."""
+    (interlocked,) = GRANT_INTERLOCK_LANES
+    record = _attribution_record(f"omnibase-infra-{interlocked}")
+    assert record["lane"] == interlocked
+    assert record["attribution_required"] is True
+    assert record["grant_guard"]["applies"] is True
+    assert record["result"] == "REFUSE"
 
 
 @pytest.mark.lab_overlay

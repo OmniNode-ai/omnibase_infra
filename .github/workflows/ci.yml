@@ -5765,6 +5765,7 @@ jobs:
             tests/integration/migrations/test_102_tenant_projection_writer_role_omn15425.py \
             tests/integration/migrations/test_omn18992_projection_zero_rows.py \
             tests/integration/migrations/test_contract_persistence_handlers_sql_live.py \
+            tests/integration/migrations/test_contract_registry_chain_upserts_omn21031.py \
             tests/integration/migrations/test_c28_live_groups_reader_omn28024.py \
             -m ephemeral_pg \
             -v -rs --tb=short -p no:randomly
@@ -6363,6 +6364,7 @@ jobs:
             tests/integration/handlers/test_handler_qdrant_integration.py \
             tests/integration/event_bus/test_dlq_integration.py \
             tests/integration/event_bus/test_in_flight_delivery_limit_redpanda_omn19260.py \
+            tests/integration/event_bus/test_omn23906_reply_read_from_handler_redpanda.py \
             tests/integration/nodes/test_node_reward_binder_effect.py \
             tests/integration/handlers/test_handler_graph_integration.py \
             tests/integration/correlation/test_correlation_propagation_heavy.py \
