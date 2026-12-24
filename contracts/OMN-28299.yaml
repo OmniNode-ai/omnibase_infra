@@ -41,6 +41,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/nodes/node_setup_local_provision_effect/test_host_store_env_exec_omn28299.py tests/unit/nodes/test_host_store_env_exec_omn24239.py tests/unit/nodes/test_host_store_env_omn24239.py tests/unit/nodes/test_runtime_host_store_env_fallback_omn24239.py tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py -q --no-cov -n 0
         cwd: .
+  - id: dod-omn28299-hosted-deploy-probe
+    description: "Deploy scope: the reader a lab host pulls at the checked-out revision holds the process hand-over, read from GitHub so the hosted runner can run it. The live agent hosts are read by hand after the roll."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"_replace_process(command[0]\" >/dev/null'"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""
