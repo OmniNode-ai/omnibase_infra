@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28269
+title: "The dev member command key is parsed in two places"
+summary: "The member command fence and the member redeploy node read the member key with one model, which the deploy agent also loads by path."
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-one-member-key-split
+    statement: The reader before the load gate and the node after it cannot read the member key differently.
+    acceptance:
+      - id: AC1
+        statement: "AC1: one model reads the member key and both readers use it, also when the deploy agent loads them by path -- falsifier: the cases in tests/unit/handlers/test_member_command_fence_omn27442.py fail at the merge base"
+      - id: AC2
+        statement: "AC2: integrated: on a lab host at the pushed sha the running fence and redeploy cases pass through the lab work unit -- falsifier: onex lab-work run of those cases exits non-zero on the lab host"
+evidence_requirements:
+  - kind: tests
+    description: The fence and redeploy cases pass at the pushed head.
+    command: uv run pytest tests/unit/handlers/test_member_command_fence_omn27442.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28269-one-split
+    description: "AC1: replace the split and both readers follow; the agent's by-path load carries it."
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: uv run pytest tests/unit/handlers/test_member_command_fence_omn27442.py scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q
+  - id: dod-omn28269-integration-proof
+    description: "AC2: on a lab host, at the pushed sha, the cases run through the lab work unit."
+    source: manual
+    binds_ac: [AC2]
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28269 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/handlers/test_member_command_fence_omn27442.py scripts/deploy-agent/tests/unit/test_member_redeploy_omn27397.py -q --no-cov
