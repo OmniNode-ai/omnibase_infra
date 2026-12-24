@@ -11,7 +11,9 @@
 name: Seed Provenance Check
 
 on:
+  # OMN-26815: a push of a draft's branch runs nothing.
   push:
+    branches: [main, dev]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:

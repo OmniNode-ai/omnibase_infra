@@ -22,6 +22,8 @@ that would run on a draft fails here. To copy it into a repository:
 * a workflow that starts on ``pull_request`` or ``pull_request_target`` lists the
   types ``ready_for_review`` (marking ready runs it once on that head) and
   ``converted_to_draft`` (its concurrency group then cancels what is waiting);
+* a ``push`` trigger names its branches or tags, or it runs on every push of
+  a draft's branch;
 * each of its jobs is skipped on a draft, by
   ``if: ${{ !github.event.pull_request.draft }}`` (joined to any condition it
   already has) or because it needs a job that is. A skipped job takes no runner.
@@ -208,6 +210,18 @@ def _compose(path: Path) -> yaml.Node | None:
     return yaml.compose(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
 
 
+def _push_on_every_branch(document: yaml.Node | None) -> bool:
+    """A push trigger with no branch or tag filter runs on a draft's own pushes."""
+    on = _pairs(document).get("on", (None, None))[1]
+    if on is None:
+        return False
+    if not isinstance(on, yaml.MappingNode):
+        names = on.value if isinstance(on, yaml.SequenceNode) else [on]
+        return any(item.value == "push" for item in names)
+    push = _pairs(on).get("push")
+    return push is not None and not {"branches", "tags"} & set(_pairs(push[1]))
+
+
 def check(root: Path, required: frozenset[str] = REQUIRED_CHECK_NAMES) -> list[str]:
     findings: list[str] = []
     refusing = 0
@@ -215,6 +229,8 @@ def check(root: Path, required: frozenset[str] = REQUIRED_CHECK_NAMES) -> list[s
         document = _compose(path)
         jobs = _jobs(document)
         refusing += sum(job.refuses for job in jobs.values())
+        if _push_on_every_branch(document):
+            findings.append(f"{path.name}: push names no branch, so a draft runs it")
         triggers = _pull_request_triggers(document)
         if not triggers:
             continue
@@ -314,6 +330,15 @@ def test_a_new_pull_request_workflow_without_the_rule_is_refused(
     assert "new.yml: pull_request types lack ready_for_review" in findings
     assert "new.yml: pull_request types lack converted_to_draft" in findings
     assert "new.yml: job lint runs on a draft" in findings
+
+
+def test_a_push_trigger_that_names_no_branch_is_refused(tmp_path: Path) -> None:
+    body = "on:\n  push:\njobs:\n  lint:\n    runs-on: fleet\n"
+    root = _repo(tmp_path, new=body)
+    assert check(root) == ["new.yml: push names no branch, so a draft runs it"]
+    named = body.replace("  push:\n", "  push:\n    branches: [main]\n")
+    (root / ".github/workflows/new.yml").write_text(named, encoding="utf-8")
+    assert check(root) == []
 
 
 def test_a_job_skipped_with_its_dependency_needs_no_line_of_its_own(
