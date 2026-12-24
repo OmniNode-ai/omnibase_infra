@@ -34,6 +34,7 @@ evidence_requirements:
   - kind: "tests"
     description: "The dispatch tests pass at the head and the DUAL_WRITE one fails at the merge base."
     command: "uv run pytest tests/unit/runtime/auto_wiring/test_topic_migration_executor_dispatch_omn21050.py tests/integration/test_topic_migration_executor_bus_omn21050.py tests/unit/nodes/node_topic_migration_executor_effect -q"
+delivers: [AC3]
 emergency_bypass:
   enabled: false
   justification: ""
@@ -82,3 +83,18 @@ dod_evidence:
         check_value: 'uv run pytest -q "tests/unit/runtime/auto_wiring/test_topic_migration_executor_dispatch_omn21050.py::test_cutover_with_residual_lag_emits_no_cutover_lifecycle_event"'
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: ["AC3"]
+  - id: "dod-omn21050-ac3-wired-drain-gate"
+    description: "AC3. The drain gate the kernel builds (real adapter, observer and gate, aiokafka clients that refuse requests until started) blocks a CUTOVER with residual lag and emits the event once drained. Fails at the merge base with NodeNotReadyError."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/nodes/node_topic_migration_executor_effect/test_runtime_wired_drain_gate_omn21050.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC3"]
+  - id: "dod-omn21050-deploy-lag-clients-started"
+    description: "Deploy scope: the runtime dependency builder ships the lag adapter that starts its clients on first use."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/topic_migration_dependencies.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -cF 'await self._unstarted_consumer.start()'"
+        cwd: "${OMNI_HOME}/omnibase_infra"
