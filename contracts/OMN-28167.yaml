@@ -3,7 +3,7 @@ ticket_id: OMN-28167
 title: The h202 runner pools install Python packages by hardlink from a cache no other runner can write
 summary: >-
   On h202 uv copied every package out of a pool-wide cache on another mount, ext4 flushed each copied file when it closed, one environment took 10 to 26 minutes and installs that long ended exit 141. Each h202 runner now keeps its uv cache on its own work mount, so uv hardlinks, and the job-completed hook checks the cache against each wheel's RECORD before the next job reads it.
-delivers: [AC1, AC2]
+delivers: [AC1, AC2, AC20]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -18,7 +18,15 @@ requirements:
     acceptance:
       - id: AC2
         statement: "AC2: a cache entry with an edited, added or removed file is dropped by the job-completed hook and an unchanged entry is kept -- falsifier: the same test file, run on Linux"
+  - id: "req-omn28167-joined-agent-starts"
+    statement: "A cluster agent that joined before starts while the settings store does not answer."
+    acceptance:
+      - id: "AC20"
+        statement: "AC20: isolated: given the k3s agent directory of a node that holds its kubelet certificate, key and CA certificate, the host store reader starts the agent with a placeholder that holds no secret when the store does not answer, and starts nothing on a node that never joined -- falsifier: uv run pytest tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
 evidence_requirements:
+  - kind: "tests"
+    description: "The host store reader starts a joined node with the store down and no other node."
+    command: "uv run --frozen pytest tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py -q --no-cov -n 0"
   - kind: tests
     description: The pool declarations and the job-completed hook, run against a scratch runner home.
     command: uv run --frozen pytest tests/ci/test_h202_uv_cache_hardlink_omn28167.py -q --no-cov -n 0
@@ -47,6 +55,14 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "docker exec h202-ci-mq-runner-1 printenv UV_LINK_MODE UV_CACHE_DIR" | tr '\n' ' ' | grep -q '^hardlink .*/_work/.uv-cache '
+  - id: "dod-omn28167-joined-agent-starts"
+    description: "AC20: The host store reader starts a joined node with the store down and no other node."
+    source: manual
+    binds_ac: [AC20]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py -q --no-cov -n 0"
+        cwd: .
 emergency_bypass:
   enabled: false
   justification: ""
