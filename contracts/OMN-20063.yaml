@@ -40,6 +40,8 @@ dod_evidence:
       - label: AC2
         criterion_hash: 05a373dd0d95a8819b845709e7ed00a5ca39677c7913142e72515469dbcd4862
         proposed_by: lane=q-sprint-omn-20063r
+        accepted_by: lane=verify6884-1145
+        accepted_at: '2026-12-24T16:55:00Z'
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_prepush_hook_host_identity_guard.py::test_lab_isolation_makes_the_remote_verify_leg_resolve_to_no_evidence tests/ci/test_prepush_hook_host_identity_guard.py::test_without_the_isolation_the_stub_gh_yields_a_full_suite_pass -q -n 0 --no-cov
