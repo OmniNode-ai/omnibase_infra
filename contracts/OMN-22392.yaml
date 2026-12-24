@@ -74,5 +74,6 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: >-
-          bash -o pipefail -c 'ssh -o BatchMode=yes ${LAB_DEV_DOCKER_HOST} "docker exec omnibase-infra-redpanda rpk group list" | awk "NR==1{h=/GROUP/} /gateway-canary-probe-/{n++} END{print n+0; exit !(h && n==0)}"'
+        check_value: ssh "$DEPLOY_PROBE_HOST" "docker exec omnibase-infra-redpanda rpk group list | grep -c GROUP | grep -x 1"
+      - check_type: command
+        check_value: ssh "$DEPLOY_PROBE_HOST" "docker exec omnibase-infra-redpanda rpk group list | grep -c gateway-canary-probe- | grep -x 0"
