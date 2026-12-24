@@ -1,0 +1,34 @@
+schema_version: 1.0.0
+ticket_id: OMN-28311
+title: The bus runs a failed job a second time only when its contract says a second run is safe
+summary: >-
+  A contract with no failed_delivery block is delivered again only when it says descriptor.idempotent true. One that says false or nothing has its record dead-lettered on the first failure, with the missing statement as the reason. A block still decides both ways. AC2 is read on a lab host later and is not part of this change.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28311-second-run
+    statement: A second run needs the contract's word that it is safe.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: isolated: a contract that reads from the bus and has no `failed_delivery` block gets another delivery after a failed run only when it says `descriptor.idempotent: true`; a contract that says false or says nothing gets none, whatever kind of node it is, and its record goes to the dead letters with the missing statement as the reason; a `failed_delivery` block still decides both ways -- falsifier: uv run pytest tests/unit/runtime/test_omn19260_failed_delivery_contract.py -q -k second_run fails at the merge base'
+evidence_requirements:
+  - kind: tests
+    description: A failed record is delivered again only on the contract's word, through the real consume loop.
+    command: uv run --frozen pytest tests/unit/runtime/test_omn19260_failed_delivery_contract.py -q --no-cov -n 0 -p no:randomly -k second_run
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28311-second-run
+    description: >-
+      Contract file to loader to preflight to the real Kafka consume loop. At the merge base a contract that says nothing is handled three times.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_omn19260_failed_delivery_contract.py -q --no-cov -n 0 -p no:randomly -k second_run
+        cwd: .
