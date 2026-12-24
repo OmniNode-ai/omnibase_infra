@@ -91,4 +91,3 @@ dod_evidence:
       - check_type: "command"
         check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-21052 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/nodes/node_coding_agent/test_fsm_breaker_runtime_wiring.py -q --no-cov -n 0 -p no:cacheprovider'
         cwd: "${OMNI_HOME}/omnibase_infra"
-    binds_ac: ["AC2"]
