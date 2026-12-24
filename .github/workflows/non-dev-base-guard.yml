@@ -13,7 +13,7 @@ name: Non-dev base guard
 
 on:
   pull_request:
-    types: [opened, edited, synchronize]
+    types: [opened, edited, synchronize, ready_for_review, converted_to_draft]
 
 concurrency:
   # OMN-13949: cancel superseded PR runs to free saturated runners. merge_group
@@ -26,6 +26,7 @@ permissions:
 
 jobs:
   non-dev-base-guard:
+    if: ${{ !github.event.pull_request.draft }}
     name: non-dev-base-guard
     runs-on: ubuntu-latest
     timeout-minutes: 5

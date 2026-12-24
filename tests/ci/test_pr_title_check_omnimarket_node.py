@@ -154,7 +154,7 @@ def test_manifest_row_names_the_local_producer() -> None:
     assert row["producer_kind"] == "local"
     assert row["workflow"] == "pr-title-check.yml"
     assert row["job_path"] == ["pr-title"]
-    assert row["skip_semantics"] == "never"
+    assert row["skip_semantics"] == "neutral_ok"  # the draft skip only (OMN-26815)
     assert "cross_repo_ref" not in row
     assert "onex_change_control" not in row["rationale"]
 

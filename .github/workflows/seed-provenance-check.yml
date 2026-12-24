@@ -13,6 +13,7 @@ name: Seed Provenance Check
 on:
   push:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
 
 concurrency:
@@ -23,6 +24,7 @@ concurrency:
 
 jobs:
   seed-provenance-check:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Seed Provenance Check
     runs-on: ubuntu-latest

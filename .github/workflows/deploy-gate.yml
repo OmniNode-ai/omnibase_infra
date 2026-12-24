@@ -23,7 +23,7 @@ on:
     # red stays on the head (omnibase_infra#5217). Unlike ci.yml (OMN-16171)
     # this workflow is one job, not a ~48-job matrix. Pinned by
     # tests/ci/test_body_reading_workflows_trigger_on_edit_omn17427.py.
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review, converted_to_draft]
   merge_group:
 
 concurrency:
@@ -40,7 +40,8 @@ jobs:
     # merge_group events carry no PR draft/label state and are unaffected
     # (github.event_name != 'pull_request' short-circuits). Main-boundary
     # carve-out unchanged: any PR targeting main always runs this job.
-    if: github.event_name != 'pull_request' || github.base_ref != 'dev' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:ready')
+    if: >-
+      ${{ !github.event.pull_request.draft && (github.event_name != 'pull_request' || github.base_ref != 'dev' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:ready')) }}
     uses: OmniNode-ai/omniclaude/.github/workflows/deploy-gate-reusable.yml@ed4300f8a427ead7f099daf69cedc012907cdbd3
     secrets: inherit
     with:

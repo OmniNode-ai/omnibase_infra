@@ -23,6 +23,7 @@ name: Prod Promotion Lineage (OMN-12626)
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - "scripts/check_prod_promotion_lineage.py"
       - "tests/scripts/test_check_prod_promotion_lineage.py"
@@ -65,7 +66,7 @@ jobs:
   guard-tests:
     name: Prod promotion-lineage guard tests
     # Run on PRs and pushes; skipped for the reusable workflow_call path.
-    if: github.event_name != 'workflow_call'
+    if: ${{ !github.event.pull_request.draft && github.event_name != 'workflow_call' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -93,7 +94,8 @@ jobs:
   lineage-check:
     name: Enforce clean + promoted build source
     # Only runs when invoked by the prod build (workflow_call with enforce).
-    if: github.event_name == 'workflow_call' && inputs.enforce_lineage
+    if: >-
+      ${{ !github.event.pull_request.draft && github.event_name == 'workflow_call' && inputs.enforce_lineage }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 

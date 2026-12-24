@@ -1915,7 +1915,9 @@ def test_runner_audit_is_reused_inside_required_ci_and_precommit() -> None:
     ci = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
     caller = ci["jobs"]["runner-routing-audit"]
     assert caller["uses"] == "./.github/workflows/runner-routing-audit.yml"
-    assert "if" not in caller and "needs" not in caller
+    # The draft rule's condition is the only one it carries (OMN-26815).
+    assert caller["if"] == "${{ !github.event.pull_request.draft }}"
+    assert "needs" not in caller
     gate_path = REPO_ROOT / "scripts/ci/ci_summary_gate.py"
     spec = importlib.util.spec_from_file_location("runner_audit_summary", gate_path)
     assert spec and spec.loader

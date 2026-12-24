@@ -49,8 +49,8 @@ gates:
     producer_kind: local
     workflow: pr-title-check.yml
     job_path: ["pr-title"]
-    skip_semantics: never
-    rationale: "OMN-21009: the local job runs the pinned published title-check node with no job-level if or path filter. The context is not yet required on dev; the orchestrator adds enforcement after merge."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. OMN-21009: the local job runs the pinned published title-check node with no job-level if or path filter. The context is not yet required on dev; the orchestrator adds enforcement after merge."
   - name: "CI Summary"
     mode: REQUIRED
     producer_kind: local
@@ -65,16 +65,16 @@ gates:
     producer_kind: local
     workflow: omni-standards-compliance.yml
     job_path: ["handler-contract-compliance"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
   - name: "repo-evidence / dod-verify"
     mode: REQUIRED
     producer_kind: cross_repo
     caller_workflow: call-repo-evidence-gate.yml
     caller_job: repo-evidence
     cross_repo_ref: "OmniNode-ai/omnibase_core/.github/workflows/receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246" # dev-20261201095312-8d3e8407c315
-    skip_semantics: never
-    rationale: "OMN-20074: CI Summary requires the repo-owned evidence verdict through EXPECTED_EXTERNAL_CONTEXTS on pull_request runs. An absent, red or skipped verdict blocks CI Summary. The caller runs on pull_request with no job-level condition or path filter."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. OMN-20074: CI Summary requires the repo-owned evidence verdict through EXPECTED_EXTERNAL_CONTEXTS on pull_request runs. An absent, red or skipped verdict blocks CI Summary. The caller runs on pull_request with no job-level condition or path filter."
   - name: "Hostile Review Thread Gate"
     mode: RETIRED
     rationale: "OMN-22478, operator RULING 2026-11-05T20:27:56Z: the automated review holds no merge, so this context left CI Summary's EXPECTED_EXTERNAL_CONTEXTS and hostile-reviewer.yml's pull request trigger stopped. Reviews run by hand until the review route is fixed. The workflow, its scripts and its tests stay in place."
@@ -84,15 +84,15 @@ gates:
     caller_workflow: call-reject-skip.yml
     caller_job: call-reject-skip-token
     cross_repo_ref: "OmniNode-ai/omniclaude/.github/workflows/reject-deploy-gate-skip.yml@ff230264ac3300d7ced43564dc921f44558110fe"
-    skip_semantics: never
-    rationale: "Skip-token bypass scanner (OMN-10347/10422/10971) — the gate this guard's own design is modeled on. Caller job has no if:, no path filter, pull_request+merge_group trigger present."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Skip-token bypass scanner (OMN-10347/10422/10971) — the gate this guard's own design is modeled on. Caller job has no if:, no path filter, pull_request+merge_group trigger present."
   - name: "URL Authority Gate"
     mode: REQUIRED
     producer_kind: local
     workflow: url-authority-gate.yml
     job_path: ["url-authority-gate"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
   - name: "deploy-gate / deploy-gate"
     mode: REQUIRED
     producer_kind: cross_repo
@@ -124,72 +124,72 @@ gates:
     producer_kind: local
     workflow: ci.yml
     job_path: ["topic-gates"]
-    skip_semantics: never
-    rationale: "OMN-26822: the topic enum drift check and the topic naming lint run as steps of one job, each step guarded by `if: ${{ !cancelled() }}`. Job-level `if: always()` only, no path filter."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. OMN-26822: the topic enum drift check and the topic naming lint run as steps of one job, each step guarded by `if: ${{ !cancelled() }}`. Job-level `if: always()` only, no path filter."
   - name: "Topic Drift Check"
     mode: REQUIRED
     producer_kind: local
     workflow: ci.yml
     job_path: ["topic-drift-check"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter."
   - name: "dispatcher-route-coverage"
     mode: REQUIRED
     producer_kind: local
     workflow: dispatcher-route-coverage.yml
     job_path: ["dispatcher-route-coverage"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
   - name: "Canonical Inference Gate"
     mode: REQUIRED
     producer_kind: local
     workflow: canonical-inference-gate.yml
     job_path: ["canonical-inference-gate"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
   - name: "Dep Provenance Gate"
     mode: REQUIRED
     producer_kind: local
     workflow: dep-provenance-gate.yml
     job_path: ["dep-provenance-gate"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
   - name: "reason-graph"
     mode: REQUIRED
     producer_kind: local
     workflow: product-readiness-shadow.yml
     job_path: ["reason-graph"]
-    skip_semantics: never
-    rationale: "Product Readiness shadow reason-graph aggregator (OMN-14707/OMN-14644 Phase 3) — job-level `if: always()`, needs the 3 independent subcheck jobs only. Live required status check on omnibase_infra dev branch protection."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Product Readiness shadow reason-graph aggregator (OMN-14707/OMN-14644 Phase 3) — job-level `if: always()`, needs the 3 independent subcheck jobs only. Live required status check on omnibase_infra dev branch protection."
   - name: "shell-hygiene"
     mode: REQUIRED
     producer_kind: local
     workflow: shellcheck-gate.yml
     job_path: ["shell-hygiene"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request trigger present (no merge_group on this workflow, but pull_request alone satisfies the PR-reachable-trigger requirement)."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request trigger present (no merge_group on this workflow, but pull_request alone satisfies the PR-reachable-trigger requirement)."
   - name: "node-migration-sync / node-migration-sync"
     mode: REQUIRED
     producer_kind: local
     workflow: ci.yml
     reusable_workflow: node-migration-sync.yml
     job_path: ["node-migration-sync", "node-migration-sync"]
-    skip_semantics: never
-    rationale: "OMN-14975: unconditional reusable caller in ci.yml, registered in STRICT_GATE_JOBS so failure/skipped/absence cannot pass the required CI Summary. Live dev branch protection read 2026-10-04 requires only CI Summary; the old standalone context is not directly required. Caller covers pull_request and merge_group, with no path filter or job-level if:."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. OMN-14975: unconditional reusable caller in ci.yml, registered in STRICT_GATE_JOBS so failure/skipped/absence cannot pass the required CI Summary. Live dev branch protection read 2026-10-04 requires only CI Summary; the old standalone context is not directly required. Caller covers pull_request and merge_group, with no path filter or job-level if:."
   - name: "contract-validation"
     mode: REQUIRED
     producer_kind: local
     workflow: contract-validation.yml
     job_path: ["contract-validation"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present. Intentionally lenient on missing contracts (skips rather than fails when no ticket/contract is present) — that leniency is internal to the job's own steps, not a job-level if: skip vector."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present. Intentionally lenient on missing contracts (skips rather than fails when no ticket/contract is present) — that leniency is internal to the job's own steps, not a job-level if: skip vector."
   - name: "receipt-honesty"
     mode: REQUIRED
     producer_kind: local
     workflow: receipt-honesty.yml
     job_path: ["receipt-honesty"]
-    skip_semantics: never
-    rationale: "Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
+    skip_semantics: neutral_ok
+    rationale: "OMN-26815: a draft runs one failing check, so the only skip here is the draft's. A draft skip is never green: CI Summary, the context branch protection requires, fails on a draft, and drops draft-era skips after ready. tests/ci/test_draft_runs_nothing_omn26815.py refuses any other condition on this job. Live required status check on omnibase_infra dev branch protection. No job-level if:, no path filter, pull_request+merge_group trigger present."
   - name: "required-check-skip-guard / check-skip-vectors"
     mode: ADVISORY
     producer_kind: cross_repo
