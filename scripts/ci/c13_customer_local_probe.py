@@ -293,7 +293,7 @@ def parse_connects(
 
     ``<... connect resumed>`` continuation lines carry no address and are
     skipped: the address is always on the line that opened the call. An nscd
-    connect stays a name lookup unless its thread opens an account file next.
+    connect stays a name lookup unless unanswered and followed by an account file.
     """
     connects: list[Connect] = []
     asked: dict[str, list[int]] = {}  # thread -> nscd connects not yet explained
@@ -325,7 +325,7 @@ def parse_connects(
         kind = classify(
             family, host, port, path, model_port=model_port, model_host=model_host
         )
-        if family == "AF_UNIX" and kind == "name_lookup":
+        if kind == "name_lookup" and family == "AF_UNIX" and line[-4:] != " = 0":
             asked.setdefault(thread, []).append(len(connects))
         else:
             asked.pop(thread, None)

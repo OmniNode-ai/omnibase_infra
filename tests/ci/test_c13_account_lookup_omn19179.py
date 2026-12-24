@@ -144,3 +144,14 @@ def test_the_tracer_records_the_database_files() -> None:
         + '9 openat(AT_FDCWD, "/usr/lib/python3.12/os.py", O_RDONLY) = 3\n'
     )
     assert kept == RECORDED["account_passwd"]
+
+
+@pytest.mark.unit
+def test_a_lookup_a_daemon_answered_is_not_explained_by_a_later_account_read() -> None:
+    account = RECORDED["account_passwd"]
+    answered = account.splitlines()[0].replace(
+        "-1 ENOENT (No such file or directory)", "0"
+    )
+    kinds = _kinds(f"{answered}\n{account}")
+    assert kinds.count("name_lookup") == 1
+    assert kinds.count("account_lookup") == 2
