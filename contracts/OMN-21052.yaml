@@ -3,6 +3,7 @@ ticket_id: "OMN-21052"
 title: "An invoke command for an unsafe coding-agent workspace never reached a rejected terminal event: the workspace-validated verdict carried no command, the FSM advance carried no state, and no node published the rejected terminal"
 summary: "On the lab dev lane the COMPUTE node rejected an out-of-root workspace correctly, then the orchestrator raised on the verdict because it required a verdict-and-command payload the COMPUTE node never published; the auto-wiring boundary retried the failure and published a failed terminal on every attempt. The validate command and the verdict now carry the originating invoke command, so the orchestrator needs no stored state. On a rejection it emits a typed FSM advance (prior state plus event, a model payload so the applier does not double-nest it) and the single REJECTED result on the failed terminal topic. No subprocess and no completed event."
 is_seam_ticket: false
+delivers: ["AC2", "AC3"]
 interface_change: false
 interfaces_touched: []
 context:
@@ -23,6 +24,8 @@ requirements:
     acceptance:
       - id: "AC2"
         statement: "AC2: the labelled criterion of the same name on the ticket; its recorded criterion_hash and lane acceptance are retained in context.ac_binding_provenance."
+      - id: "AC3"
+        statement: "AC3: the circuit breaker trips to FAILED after the declared number of failures, through the same entry point the runtime uses -- falsifier: uv run pytest tests/unit/nodes/node_coding_agent -q -k breaker"
 evidence_requirements:
   - kind: "tests"
     description: "The rejection chain drives compute and orchestrator through the real dispatch engine and applier, each hop fed the previous hop's published payload."
@@ -54,5 +57,29 @@ dod_evidence:
     checks:
       - check_type: "test_passes"
         check_value: 'uv run pytest -q "tests/unit/nodes/node_coding_agent/test_rejection_path_real_dispatch.py::TestRejectedWorkspaceReachesOneFailedTerminal::test_out_of_root_workspace_ends_in_one_rejected_terminal_no_subprocess"'
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC2"]
+  - id: "dod-omn21052-ac2-reducer-state-hop"
+    description: "AC2: the reducer hop of the rejected command. The reducer returned a projection that no runtime delivers, so the REJECTED state reached no topic. The node is wired from its contract by wire_from_manifest on an in-memory bus and the state is read off the state-updated topic. Fails with the reducer's src/ change reverted."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: 'uv run pytest -q "tests/unit/nodes/node_coding_agent/test_fsm_breaker_runtime_wiring.py::test_rejected_workspace_advance_publishes_the_rejected_state"'
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC2"]
+  - id: "dod-omn21052-ac3-breaker-runtime-wiring"
+    description: "AC3: INVOKE_FAILED advances go through the runtime's auto-wiring of the reducer, each fed the state the previous one published, and the run reaches FAILED at the declared threshold (2 and 3) and not before."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: 'uv run pytest -q tests/unit/nodes/node_coding_agent/test_fsm_breaker_runtime_wiring.py -k breaker'
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC3"]
+  - id: "dod-omn21052-reducer-deploy-probe"
+    description: "Deploy probe. The reducer contract at the checked-out commit declares the folded state as a published event; the probe reads it from GitHub at that commit and exits nonzero on a tree without it, so it fails at the merge base. The readout after the deploy agent rolls the image is one record on coding-agent-fsm-state-updated.v1 with current_state rejected for an out-of-root invoke command."
+    source: "manual"
+    checks:
+      - check_type: "command"
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_coding_agent_fsm_reducer/contract.yaml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -cF 'event_type: \"CodingAgentFsmState\"'"
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: ["AC2"]

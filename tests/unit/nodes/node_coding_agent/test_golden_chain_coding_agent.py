@@ -357,7 +357,7 @@ class TestOrchestratorDispatch:
 
 @pytest.mark.unit
 class TestFsmReducerDispatch:
-    async def test_reducer_handle_emits_state_and_projection(self) -> None:
+    async def test_reducer_handle_returns_the_advanced_state(self) -> None:
         handler = HandlerCodingAgentFsm()
         corr = uuid4()
         advance = ModelCodingAgentFsmAdvance(
@@ -369,17 +369,9 @@ class TestFsmReducerDispatch:
         envelope: ModelEventEnvelope[ModelCodingAgentFsmAdvance] = ModelEventEnvelope(
             payload=advance, correlation_id=corr
         )
-        output = await handler.handle(envelope)
-        assert output.node_kind == EnumNodeKind.REDUCER
-        # state projection + trace projection
-        assert len(output.projections) == 2
-        new_state = output.projections[0]
+        new_state = await handler.handle(envelope)
         assert isinstance(new_state, ModelCodingAgentFsmState)
         assert new_state.current_state == EnumCodingAgentFsmState.VALIDATING
-        # REDUCER must not emit events/intents/result.
-        assert output.events == ()
-        assert output.intents == ()
-        assert output.result is None
 
     def test_workspace_rejected_to_rejected_no_invoke_intent(self) -> None:
         corr = uuid4()
@@ -738,10 +730,9 @@ class TestEndToEndCredentialIndependentChain:
 
         # REDUCER folds the orchestrator's advance -> terminal REJECTED.
         reducer = HandlerCodingAgentFsm()
-        fsm_out = await reducer.handle(
+        final_state = await reducer.handle(
             ModelEventEnvelope(payload=advance_event.payload, correlation_id=corr)
         )
-        final_state = fsm_out.projections[0]
         assert final_state.current_state == EnumCodingAgentFsmState.REJECTED
         assert final_state.current_state in TERMINAL_STATES
 
