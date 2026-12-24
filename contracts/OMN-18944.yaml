@@ -4,6 +4,7 @@ title: The database backup alarm says which database it means
 summary: >
   Text of the lab reporter's backup row only. Part of OMN-18944: the ticket's AC-1 to AC-5 are not claimed here and stay open on the ticket. The text is true once the gate the row reads judges the production managed database (a companion change in the deployment repository), so this lands after it.
 
+delivers: [AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -11,8 +12,8 @@ requirements:
   - id: req-omn18944-alarm-names-database
     statement: A person reading the alarm knows which database it is about.
     acceptance:
-      - id: DoD1
-        statement: 'DoD1: every row that speaks of a backup names the production managed database, in one row line'
+      - id: AC6
+        statement: 'AC6: every row that speaks of a backup names the production managed database, in one row line'
 evidence_requirements:
   - kind: tests
     description: The deployed function, driven against recorded run payloads.
@@ -29,4 +30,4 @@ dod_evidence:
       - check_type: command
         check_value: uv run pytest tests/scripts/test_postgres_backup_freshness_row_omn18944.py -q -k names_the_production_managed_database
     binds_ac:
-      - DoD1
+      - AC6
