@@ -1083,3 +1083,50 @@ class TestKafkaEventBusMessageSizeLimits:
             )
         finally:
             await bus.close()
+
+
+class TestGatewayCanaryProbeConsumerGroups:
+    """OMN-22392: the canary probe reads back without leaving a group behind."""
+
+    @pytest.mark.asyncio
+    async def test_probe_runs_leave_no_consumer_group_on_the_broker(
+        self, kafka_bootstrap_servers: str
+    ) -> None:
+        """Two real probe runs pass and the broker lists no group for them."""
+        from aiokafka.admin import AIOKafkaAdminClient
+
+        from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
+        from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
+            ModelGatewayCanaryConfig,
+        )
+        from omnibase_infra.runtime.gateway_canary_probe import check_canary_leg
+
+        # A leg name of its own, so only this test's runs can match the prefix.
+        leg = f"it-{uuid.uuid4().hex[:8]}"
+        topic = (
+            f"onex.evt.omnibase-infra.canary-{leg}.v1"  # onex-topic-allow: OMN-22392
+        )
+        canary = ModelGatewayCanaryConfig(
+            topic=topic,
+            cadence_seconds=60,
+            produce_deadline_seconds=TEST_TIMEOUT_SECONDS,
+            readback_deadline_seconds=TEST_TIMEOUT_SECONDS,
+        )
+        config = ModelKafkaEventBusConfig(bootstrap_servers=kafka_bootstrap_servers)
+
+        for _run in range(2):
+            result = await check_canary_leg(
+                leg=leg, bus_config=config, topic=topic, canary=canary
+            )
+            assert result.passed, result.detail
+
+        admin = AIOKafkaAdminClient(bootstrap_servers=kafka_bootstrap_servers)
+        await admin.start()
+        try:
+            listed = [str(group[0]) for group in await admin.list_consumer_groups()]
+        finally:
+            await admin.delete_topics([topic])
+            await admin.close()
+
+        prefix = f"gateway-canary-probe-{leg}-"
+        assert [g for g in listed if g.startswith(prefix)] == []

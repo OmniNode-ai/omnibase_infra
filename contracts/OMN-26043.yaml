@@ -11,10 +11,19 @@ requirements:
     acceptance:
       - id: AC26043001
         statement: 'AC26043001: a recorded current-shape delegate receipt reads its one local attempt (known good), the old receipt.result.attempts path reads none on that recording (known bad), and a climbed attempt or a receipt with no attempt at either path still fails local_model'
+  - id: req-omn26043-c13-account-lookup
+    statement: The C13 grader tells an account-record lookup from a host lookup by the database file the asking thread opens next, and every live session carries one control of each.
+    acceptance:
+      - id: AC26043002
+        statement: 'AC26043002: a traced session that reads its own account record passes zero_provider (known good), a traced getaddrinfo or gethostbyname still fails it (known bad), a name-service connect with no database read fails, and a session without either lookup control fails'
 evidence_requirements:
+  - kind: tests
+    description: The C13 account and host lookup grading tests over recorded strace output
+    command: uv run --frozen pytest tests/ci/test_c13_account_lookup_omn19179.py -q --no-cov -n 0 -p no:randomly
   - kind: tests
     description: The C13 customer-local probe grading tests, including the recorded terminal-payload receipt and the known good and known bad receipts of the current shape
     command: uv run --frozen pytest tests/ci/test_c13_customer_local_probe_omn19179.py -q --no-cov -n 0 -p no:randomly
+delivers: [AC26043002]
 emergency_bypass:
   enabled: false
   justification: ''
@@ -35,4 +44,12 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_c13_customer_local_probe_omn19179.py -k "recorded_terminal_payload_attempt" -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26043-c13-account-lookup
+    description: Recorded account lookups pass zero_provider and recorded host lookups fail it. The known-good tests fail on the base commit, where every nscd connect read as a name lookup.
+    source: manual
+    binds_ac: [AC26043002]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_c13_account_lookup_omn19179.py -q --no-cov -n 0 -p no:randomly
         cwd: .

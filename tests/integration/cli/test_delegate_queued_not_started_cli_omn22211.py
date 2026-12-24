@@ -6,7 +6,8 @@
 Drives the real click entry point, the real hard-timeout backstop, the real
 receipt writer and the real in-memory bus against a contract whose handler
 blocks. Only the broker queue-depth probe is replaced, because no broker is
-present: it reports the backlog the deployed run 91fda261 observed.
+present: it reports the backlog the deployed run 91fda261 observed, and the claim
+state a stub consumer states.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from click.testing import CliRunner
 from omnibase_infra.cli import cli_delegate
 from omnibase_infra.cli.cli_delegate import delegate_command
 from omnibase_infra.cli.model_delegate_queue_depth import ModelDelegateQueueDepth
+from omnibase_infra.enums.enum_delegate_claim_state import EnumDelegateClaimState
 from tests.helpers.cli_registry_stand_in import (
     use_stand_in_registry,
     wiring_authority,
@@ -48,7 +50,10 @@ def _no_ambient_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, records_ahead: int | None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    records_ahead: int | None,
+    claim_state: EnumDelegateClaimState = EnumDelegateClaimState.NOT_CLAIMED,
 ) -> dict[str, object]:
     contract_path = tmp_path / "contract.yaml"
     contract_path.write_text(_BLOCKING_NOOP_CONTRACT, encoding="utf-8")
@@ -67,6 +72,7 @@ def _run(
             records_ahead=records_ahead,
             backlog_records=None if records_ahead is None else records_ahead + 1,
             consumer_group="delegate-consumer-group",
+            claim_state=claim_state,
         ),
     )
     state_root = tmp_path / "state"
@@ -102,6 +108,18 @@ def test_backlog_ahead_of_command_records_queued_not_started(
     assert receipt["terminal_class"] == "queued_not_started"
     assert receipt["terminal_recorded"] is False
     assert receipt["attempts"] == []
+
+
+@pytest.mark.integration
+def test_backlog_ahead_with_claim_state_unread_stays_a_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    receipt = _run(tmp_path, monkeypatch, 50, EnumDelegateClaimState.UNREAD)
+
+    assert receipt["terminal_class"] == "timeout"
+    queue_depth = receipt["queue_depth"]
+    assert isinstance(queue_depth, dict)
+    assert queue_depth["claim_state"] == "unread"
 
 
 @pytest.mark.integration

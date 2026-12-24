@@ -17,7 +17,9 @@ from uuid import uuid4
 import pytest
 from click.testing import CliRunner
 
+from omnibase_infra.cli import cli_delegate
 from omnibase_infra.cli.cli_delegate import _write_payload, delegate_command
+from omnibase_infra.cli.omnimarket_drift_guard import OmnimarketDriftError
 
 pytestmark = pytest.mark.unit
 
@@ -89,6 +91,29 @@ def test_synthetic_without_surface_is_refused_before_dispatch(tmp_path: Path) ->
     assert result.exit_code == 2
     assert "source_surface" in result.output
     assert not (tmp_path / "tmp").exists()
+
+
+def test_synthetic_without_surface_is_refused_ahead_of_host_preflight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal is about the flags, so a host that fails preflight gives it too."""
+
+    def _drifted(**_: object) -> None:
+        raise OmnimarketDriftError("installed omnimarket has drifted")
+
+    monkeypatch.setattr(cli_delegate, "check_omnimarket_drift", _drifted)
+    arguments = ["x", "--traffic-class", "synthetic", "--state-root", str(tmp_path)]
+
+    refused = CliRunner().invoke(delegate_command, arguments)
+    # Positive control: a valid pair does reach the failing preflight.
+    reached = CliRunner().invoke(
+        delegate_command, [*arguments, "--source-surface", "probe-ladder"]
+    )
+
+    assert refused.exit_code == 2
+    assert "source_surface" in refused.output
+    assert reached.exit_code == 1
+    assert "drifted" in reached.output
 
 
 def test_unknown_traffic_class_is_refused_by_the_flag() -> None:

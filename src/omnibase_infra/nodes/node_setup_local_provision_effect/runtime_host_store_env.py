@@ -19,6 +19,14 @@ the process environment, so no file holds it). ``NAME=KEY`` reads the store key
 systemd unit or a bring-up line starts its process from the store with no shell
 ``eval`` and no file. The command never starts when any name cannot be read.
 
+With ``--k3s-agent-dir DIR`` a cluster agent that has joined before starts even when the
+store does not answer, because the store may run in the cluster the agent belongs to
+(OMN-28167). ``DIR`` is k3s's own ``<data-dir>/agent``. When it holds the node's kubelet
+certificate, its key and the cluster's CA certificate, every requested name is set to a
+placeholder in the shape of a k3s join token: the public CA hash and no secret. k3s refuses an
+empty token but signs a joined node in by its certificate. A node that never joined has no
+certificate, and its command does not start.
+
 The identity file is the host's bootstrap file. Exactly five names are read from it,
 by reading and never by sourcing: ``INFISICAL_ADDR``, ``INFISICAL_PROJECT_ID``,
 ``INFISICAL_ENVIRONMENT_SLUG``, ``INFISICAL_CLIENT_ID`` and ``INFISICAL_CLIENT_SECRET``.
@@ -38,6 +46,7 @@ hold no installed package, run it with their system ``python3``.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import json
 import os
@@ -68,6 +77,8 @@ IDENTITY_NAMES = (
     "INFISICAL_CLIENT_SECRET",
 )
 FALLBACKS_NAME = "INFISICAL_ADDR_FALLBACKS"
+_K3S_NODE_FILES = ("client-kubelet.crt", "client-kubelet.key")
+_K3S_CA_FILE = "server-ca.crt"
 _EXIT_FAILED = 1
 _EXIT_USAGE = 64
 
@@ -231,6 +242,19 @@ def read_host_store(
     return values
 
 
+def k3s_node_placeholder(agent_dir: Path) -> str | None:
+    """A well-formed k3s token that holds no secret, or ``None`` when this node never joined."""
+    try:
+        if not all((agent_dir / name).stat().st_size for name in _K3S_NODE_FILES):
+            return None
+        public_ca = (agent_dir / _K3S_CA_FILE).read_bytes()
+    except OSError:
+        return None
+    if not public_ca:
+        return None
+    return f"K10{hashlib.sha256(public_ca).hexdigest()}::node:node-certificate"
+
+
 def split_command(argv: Sequence[str]) -> tuple[list[str], list[str] | None]:
     """The reader's own arguments and, after the first ``--``, the command to start."""
     items = list(argv)
@@ -263,6 +287,7 @@ def main(
     parser.add_argument("--folder", required=True)
     parser.add_argument("--timeout-seconds", type=float, required=True)
     parser.add_argument("--only-unset", action="store_true")
+    parser.add_argument("--k3s-agent-dir", type=Path)
     own, command = split_command(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(own)
     env = os.environ if environ is None else environ
@@ -286,11 +311,20 @@ def main(
     except (OSError, HostStoreError) as exc:
         detail = exc if isinstance(exc, HostStoreError) else type(exc).__name__
         sys.stderr.write(f"HOST_STORE_ENV_FAILED {detail}\n")
-        return _EXIT_FAILED
-    sys.stderr.write(
-        f"HOST_STORE_ENV folder={args.folder} resolved={','.join(sorted(values)) or '-'} "
-        f"kept={','.join(kept) or '-'}\n"
-    )
+        placeholder = (
+            k3s_node_placeholder(args.k3s_agent_dir)
+            if args.k3s_agent_dir is not None and command is not None
+            else None
+        )
+        if placeholder is None:
+            return _EXIT_FAILED
+        values = dict.fromkeys(wanted, placeholder)
+        sys.stderr.write("HOST_STORE_ENV_NODE_CERTIFICATE starting a joined node\n")
+    else:
+        sys.stderr.write(
+            f"HOST_STORE_ENV folder={args.folder} resolved={','.join(sorted(values)) or '-'} "
+            f"kept={','.join(kept) or '-'}\n"
+        )
     if command is not None:
         sys.stderr.flush()
         try:
