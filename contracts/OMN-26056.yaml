@@ -41,7 +41,7 @@ dod_evidence:
     checks:
       - check_type: "command"
         check_value: |-
-          env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-26056 --kind test -- python3 -c '
+          env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-26056 --kind test --need initdb --need pg_ctl -- python3 -c '
           import getpass, os, random, subprocess, sys, tempfile
           d = tempfile.mkdtemp()
           b = "/usr/lib/postgresql/16/bin/"
