@@ -7,7 +7,8 @@ events show it attached for the token's tenant, so a forwarder that pulls must
 also attach. This keeper does it over the same injected HTTPS client and the same
 bearer token as the pull: attach, then a heartbeat every interval the cloud
 named, then a fresh attach when a heartbeat is refused or the renewal instant the
-cloud declared has come. On close it detaches, and a machine that dies without
+cloud declared has come. The attach alone carries a newly minted token, because
+the cloud ends a session with its token (OMN-28210). On close it detaches, and a machine that dies without
 closing stops heartbeating, so its session lapses on the cloud's own clock.
 
 The attach response is read through the gateway client's own model
@@ -58,11 +59,13 @@ class NodeGatewayAttachKeeper:
         *,
         config: ModelGatewayHttpsInboundConfig,
         resolve_token: Callable[[], Awaitable[str | None]],
+        resolve_attach_token: Callable[[], Awaitable[str | None]],
         client_factory: Callable[[], httpx.AsyncClient],
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._config = config
         self._resolve_token = resolve_token
+        self._resolve_attach_token = resolve_attach_token
         self._client_factory = client_factory
         self._clock = clock
         self._client: httpx.AsyncClient | None = None
@@ -117,8 +120,19 @@ class NodeGatewayAttachKeeper:
                 attachment = await self._attach(client)
                 self._attachment = attachment
                 attached.set()
-                delay = _RETRY_SECONDS
-                await self._heartbeat_until_renewal(client, attachment)
+                if attachment.renewal.renew_at > self._clock():
+                    delay = _RETRY_SECONDS
+                    await self._heartbeat_until_renewal(client, attachment)
+                    continue
+                # The session is held, but attaching again at once could be
+                # answered the same way for as long as the gateway says so.
+                logger.warning(
+                    "gateway attach named a renewal instant that is not later than "
+                    "now; attaching again in %.0fs",
+                    delay,
+                )
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, _RETRY_MAX_SECONDS)
             except InfraUnavailableError as exc:
                 # Not attached any more as far as this machine can tell: the
                 # source holds its pulls until the next attach succeeds.
@@ -139,6 +153,7 @@ class NodeGatewayAttachKeeper:
                 client,
                 _HEARTBEAT,
                 {"session_id": str(attachment.session.session_id)},
+                resolve=self._resolve_token,
             )
 
     async def _attach(self, client: httpx.AsyncClient) -> ModelGatewayAttachment:
@@ -146,7 +161,9 @@ class NodeGatewayAttachKeeper:
         url = self._config.model_list_url
         if url is not None:
             body["served_models"] = await self._served_models(client, url)
-        response = await self._post(client, _ATTACH, body)
+        response = await self._post(
+            client, _ATTACH, body, resolve=self._resolve_attach_token
+        )
         try:
             return ModelGatewayAttachment.model_validate_json(response.content)
         except ValidationError as exc:
@@ -198,16 +215,23 @@ class NodeGatewayAttachKeeper:
                     "session_id": str(attachment.session.session_id),
                     "reason": _DETACH_REASON,
                 },
+                resolve=self._resolve_token,
             )
         except InfraUnavailableError as exc:
             # The session still lapses when heartbeats stop; say so, do not hide it.
             logger.warning("gateway detach not confirmed: %s", exc)
 
     async def _post(
-        self, client: httpx.AsyncClient, route: str, body: dict[str, object]
+        self,
+        client: httpx.AsyncClient,
+        route: str,
+        body: dict[str, object],
+        *,
+        resolve: Callable[[], Awaitable[str | None]],
     ) -> httpx.Response:
-        # Resolved per call: the bearer token expires and is re-read from its store.
-        token = await self._resolve_token()
+        # Resolved per call: the bearer token expires. ``resolve`` is the cached
+        # token, or a newly minted one for the attach call.
+        token = await resolve()
         if not token:
             raise InfraUnavailableError("gateway session credential did not resolve")
         try:

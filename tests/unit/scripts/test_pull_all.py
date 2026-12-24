@@ -2263,11 +2263,13 @@ class TestKnowledgeBaseClonesInRegistry:
         listed = repos_block.split()
         fleet = load_runner_fleet_config(RUNNER_FLEET)
         assert fleet.git_mirror is not None
-        knowledge_bases = [
-            r for r in fleet.git_mirror.repos if r.startswith("knowledge")
-        ]
+        mirrored = [r for r in fleet.git_mirror.repos if r.startswith("knowledge")]
+        # OMN-28212: the fleet list names only the public book; a host adds the
+        # other clone in its environment, so REPOS must hold one more than it.
+        assert mirrored == ["knowledge_base"], mirrored
+        knowledge_bases = {r for r in listed if r.startswith("knowledge")}
         assert len(knowledge_bases) == 2, knowledge_bases
-        for name in knowledge_bases:
+        for name in mirrored:
             assert name in listed, (
                 f"{name} is a canonical clone under $OMNI_HOME that lanes read, "
                 f"but a bare pull-all.sh never syncs it; REPOS={listed}"

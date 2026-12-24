@@ -4,6 +4,19 @@
 #
 # Dev-lane broker readiness probe (OMN-18789).
 #
+# TWO SEPARATE QUESTIONS (OMN-27797)
+# ----------------------------------
+# With no flag, which is what a healthcheck or a kubelet probe runs, the verdict
+# is about the BROKER only: metadata answers and a partition read returns
+# numbers. No consumer group is listed, so none can change it. A pod that is not
+# Ready is removed from its Service, so one stuck client there refuses every
+# other client that dials the Service name: on 2026-12-23 the reply group of one
+# finished delegation request held a lab broker NOT READY for twenty minutes
+# while it served reads and writes.
+# `--consumers` also asks whether a consumer group has stopped committing, and
+# exits 1 with `group_not_synced` so that a scheduled caller can raise an alarm.
+# Never wire `--consumers` to a readiness, liveness or container healthcheck.
+#
 # WHAT THIS REPLACES, AND WHY
 # ---------------------------
 # The dev lane's broker healthcheck was:
@@ -30,9 +43,10 @@
 #     topic must return numeric offsets for every partition. This is the same
 #     ListOffsets path that failed during the outage.
 #
-# (2) CONSUMER-GROUP SYNC. A group that is `Stable`, holds at least one member,
-#     is BEHIND, has committed at least once, and has not moved its committed
-#     offset for longer than the declared window is NOT READY. That is the
+# (2) CONSUMER-GROUP SYNC, under `--consumers` only. A group that is
+#     `Stable`, holds at least one member, is BEHIND, has committed at least
+#     once, and has not moved its committed offset for longer than the declared
+#     window is reported NOT READY. That is the
 #     exact shape the outage left behind: `STATE Stable MEMBERS 1` at
 #     CURRENT-OFFSET 7473 against LOG-END-OFFSET 7478, byte-identical across
 #     two samples twenty-two seconds apart, for an hour.
@@ -58,9 +72,9 @@
 # NOT READY verdict makes `docker ps` say `unhealthy` and restarts nothing.
 # This probe reports; it does not act.
 #
-# STATE. One line per group in the state file, which lives in the container's
-# `/tmp` and is therefore discarded on recreate -- a rebuilt broker starts its
-# observation window fresh, which is correct.
+# STATE. `--consumers` keeps one line per group in the state file. It measures
+# how long an offset has stood still, so its caller hands it the same file on
+# every run (`--state`); a discarded file starts the windows fresh.
 #
 # EXIT: 0 READY, 1 NOT READY. The reason token is printed on both streams so it
 # survives `docker inspect`'s healthcheck log either way.
@@ -70,12 +84,14 @@ set -uo pipefail
 DECLARATION_PATH="/etc/onex/broker_readiness_declaration.conf"
 STATE_PATH="/tmp/onex-broker-readiness.state"
 NOW=""
+CONSUMERS=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --declaration) DECLARATION_PATH="$2"; shift 2 ;;
     --state)       STATE_PATH="$2";       shift 2 ;;
     --now)         NOW="$2";              shift 2 ;;
+    --consumers)   CONSUMERS=1;           shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -158,11 +174,9 @@ if [ -z "$topic_names" ]; then
   ready no_topics "broker answered over ${mode}; cluster carries no topics yet"
 fi
 
-target=""
-for name in $topic_names; do
-  if [ "$name" = "$probe_topic" ]; then target="$name"; break; fi
-done
-[ -n "$target" ] || target="$(printf '%s\n' "$topic_names" | head -n 1)"
+# The declared probe topic when it is listed, else the first one that is.
+target="$(printf '%s\n' "$topic_names" | grep -Fx -- "$probe_topic")" ||
+  target="$(printf '%s\n' "$topic_names" | head -n 1)"
 
 describe="$(rpk topic describe -p "$target" 2>&1)" ||
   not_ready partition_read_failed \
@@ -191,6 +205,9 @@ if [ "$offsets_verdict" != "ok" ]; then
   not_ready partition_read_failed \
     "offset read on ${target} returned ${offsets_verdict}: $(printf '%s' "$describe" | head -n 1)"
 fi
+
+# Readiness ends here: everything it read is the broker's own.
+[ -n "$CONSUMERS" ] || ready broker_serving "offset read on ${target} returned over ${mode}"
 
 # --- check 2: a group that has committed before must still be committing -----
 # A group whose name ends in a declared exempt suffix is not judged (OMN-21789):

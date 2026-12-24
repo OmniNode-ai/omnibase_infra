@@ -4,12 +4,13 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.helpers.compose_isolation import isolated_project_name
 
 _ROOT = Path(__file__).parents[2]
 _COMPOSE = _ROOT / "docker" / "application-domain-enforcement" / "compose.yml"
@@ -19,7 +20,7 @@ _HAS_DOCKER = shutil.which("docker") is not None
 @pytest.mark.slow
 @pytest.mark.skipif(not _HAS_DOCKER, reason="Requires a Docker engine")
 def test_rebuilt_postgres16_application_domain_enforcement() -> None:
-    project_name = f"application-domain-enforcement-{os.getpid()}"
+    project_name = isolated_project_name("application-domain-enforcement")
     command = ["docker", "compose", "-p", project_name, "-f", str(_COMPOSE)]
     result = subprocess.run(
         [

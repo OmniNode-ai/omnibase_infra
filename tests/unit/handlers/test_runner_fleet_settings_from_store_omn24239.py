@@ -142,6 +142,15 @@ class Host:
         return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
 
 
+def _fleet_read() -> str:
+    return POLICY.fleet.read_fragment(
+        reader=POLICY.home_path(POLICY.store_reader_home_relative),
+        bootstrap=POLICY.home_path(POLICY.bootstrap_home_relative),
+        folder=POLICY.store_folder,
+        timeout_seconds=POLICY.store_timeout_seconds,
+    )
+
+
 def _installer_prefix() -> str:
     found = re.search(
         r"^REMOTE_STORE_ENV='([^']*)'$",
@@ -162,19 +171,17 @@ def _monitor_reads() -> str:
 
 
 def test_the_policy_declares_each_fleet_name_with_its_store_key() -> None:
-    assert dict(POLICY.fleet_setting_keys) == NAMES
+    assert dict(POLICY.fleet.setting_keys) == NAMES
 
 
 def test_the_installer_carries_the_policys_fleet_read_word_for_word() -> None:
-    assert POLICY.fleet_read_fragment() in _installer_prefix()
+    assert _fleet_read() in _installer_prefix()
 
 
 def test_the_main_fleet_files_pool_prefix_carries_the_fleet_read() -> None:
     prefix = POLICY.pool_env_prefix(MAIN_COMPOSE.read_text(encoding="utf-8"))
-    assert POLICY.fleet_read_fragment() in prefix
-    assert POLICY.fleet_read_fragment() not in POLICY.pool_env_prefix(
-        "x: ${RUNNER_STORE_READER}\n"
-    )
+    assert _fleet_read() in prefix
+    assert _fleet_read() not in POLICY.pool_env_prefix("x: ${RUNNER_STORE_READER}\n")
 
 
 def test_an_installer_compose_command_starts_with_every_name_from_its_store_key(
@@ -182,7 +189,7 @@ def test_an_installer_compose_command_starts_with_every_name_from_its_store_key(
 ) -> None:
     host = Host(tmp_path, store.server.server_port)
 
-    done = host.run(f"set -euo pipefail; {POLICY.fleet_read_fragment()}{MAIN_COMMAND}")
+    done = host.run(f"set -euo pipefail; {_fleet_read()}{MAIN_COMMAND}")
 
     assert done.returncode == 0, done.stderr
     seen = host.seen()
@@ -198,7 +205,7 @@ def test_an_installer_compose_command_is_refused_naming_the_missing_name(
     del store.keys[f"H201_{NAMES[missing]}"]
     host = Host(tmp_path, store.server.server_port)
 
-    done = host.run(f"set -euo pipefail; {POLICY.fleet_read_fragment()}{MAIN_COMMAND}")
+    done = host.run(f"set -euo pipefail; {_fleet_read()}{MAIN_COMMAND}")
 
     assert done.returncode != 0
     assert missing in done.stderr
@@ -210,7 +217,7 @@ def test_a_host_that_declares_no_name_is_refused_saying_so(
 ) -> None:
     host = Host(tmp_path, store.server.server_port, host_name="")
 
-    done = host.run(f"{POLICY.fleet_read_fragment()}{MAIN_COMMAND}")
+    done = host.run(f"{_fleet_read()}{MAIN_COMMAND}")
 
     assert done.returncode != 0
     assert "ONEX_LEDGER_HOST_NAME" in done.stderr
@@ -227,7 +234,7 @@ def test_another_pools_compose_command_and_a_plain_docker_command_read_nothing(
         "docker compose -p x -f docker-compose.runners-hp051-ci-runner.yml up -d",
         "docker ps",
     ):
-        done = host.run(f"set -euo pipefail; {POLICY.fleet_read_fragment()}{command}")
+        done = host.run(f"set -euo pipefail; {_fleet_read()}{command}")
         assert done.returncode == 0, done.stderr
 
     assert store.asked == []

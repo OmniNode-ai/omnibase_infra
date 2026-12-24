@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import shlex
@@ -19,6 +20,7 @@ from omnibase_infra.models.model_action_archive_cache_fill_result import (
 )
 from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
 from omnibase_infra.models.model_deploy_runners_result import ModelDeployRunnersResult
+from omnibase_infra.models.model_runner_group_policy import ModelRunnerGroupPolicy
 from omnibase_infra.models.model_runner_host_volume_policy import (
     ModelRunnerHostVolumePolicy,
 )
@@ -37,6 +39,11 @@ from omnibase_infra.observability.runner_health.model_runner_fleet_config import
 _LOG = logging.getLogger(__name__)
 _PAUSE_DIR_TARGET_SUFFIX = "/.onex-disk-admission-pause"
 _WORK_TARGET_SUFFIX = "/actions-runner/_work"
+_COMPOSE_PREAMBLE = (
+    'export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"; '
+    'if [ -f "$HOME/.omnibase/runners/docker-cli/config.json" ]; then '
+    'export DOCKER_CONFIG="$HOME/.omnibase/runners/docker-cli"; fi; '
+)
 # The node's runtime entry for the cache fill, run as a file so this handler names no
 # node module (the node-boundary gate keeps handlers from importing their node).
 _FILL_ENTRY = (
@@ -257,9 +264,104 @@ class HandlerDeployRunners:
                 (),
             )
 
+    async def _render_local_compose(
+        self, request: ModelDeployRunnersRequest, timeout: int
+    ) -> ModelRunnerTmpCompose:
+        """Render the group lines of this checkout's Compose file on the runner host."""
+        compose_text = Path(request.compose_file).read_text()
+        document = ModelRunnerGroupPolicy().group_document(compose_text)
+        table = ModelRunnerLabHostTablePolicy()
+        env_prefix = table.pool_env_prefix(
+            compose_text, signing_key=False, environ=request.forwarded_environment
+        )
+        # The installer reads the org URL from the store for every pool.
+        if "${GITHUB_ORG_URL" in document:
+            env_prefix += table.store_read_fragment(("GITHUB_ORG_URL",))
+        compose = shlex.join(
+            [
+                "docker",
+                "compose",
+                "--project-directory",
+                str(Path(request.host_dir) / "docker"),
+                "-f",
+                "-",
+                "config",
+                "--format",
+                "json",
+            ]
+        )
+        process = await asyncio.create_subprocess_exec(
+            "ssh",
+            "--",
+            request.host,
+            f"set -eu; {_COMPOSE_PREAMBLE}{env_prefix}{compose}",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, _ = await asyncio.wait_for(
+                process.communicate(document.encode()), timeout
+            )
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise
+        if process.returncode:
+            raise OSError(f"SSH exited {process.returncode}")
+        return ModelRunnerTmpCompose.model_validate_json(stdout)
+
+    async def _read_runner_groups(self, org: str, timeout: int) -> object:
+        """The organisation's runner groups, read with the deploying machine's gh login."""
+        process = await asyncio.create_subprocess_exec(
+            "gh",
+            "api",
+            "--paginate",
+            "--slurp",
+            f"/orgs/{org}/actions/runner-groups?per_page=100",
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, _ = await asyncio.wait_for(process.communicate(), timeout)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise
+        if process.returncode:
+            raise OSError(f"gh exited {process.returncode}")
+        return json.loads(stdout)
+
+    async def _group_refusal(
+        self, request: ModelDeployRunnersRequest, timeout: int
+    ) -> str | None:
+        """OMN-28190: why no runner may register from this Compose file, or None."""
+        policy = ModelRunnerGroupPolicy()
+        try:
+            rendered = await self._render_local_compose(request, timeout)
+            targets = policy.targets(rendered, request.org)
+        except (OSError, ValueError, TimeoutError):
+            targets = ()
+        if not targets:
+            return f"RUNNER-GROUP-UNREAD host={request.host}: the group its runners register in cannot be read from the Compose file."
+        for org, group in targets:
+            try:
+                listing = await self._read_runner_groups(org, timeout)
+                refused = policy.refusal(org, group, listing)
+            except (OSError, ValueError, TimeoutError):
+                return f"RUNNER-GROUP-UNREAD org={org} group={group}: its settings could not be read."
+            if refused is not None:
+                return refused
+        return None
+
     async def handle(
         self, request: ModelDeployRunnersRequest
     ) -> ModelDeployRunnersResult:
+        if request.group_check and not request.dry_run:
+            refusal = await self._group_refusal(
+                request, ModelRunnerTmpPolicy().timeout_seconds
+            )
+            if refusal is not None:
+                return ModelDeployRunnersResult(success=False, error_message=refusal)
         if not request.secondary or request.dry_run:
             return ModelDeployRunnersResult(success=True)
         try:
@@ -304,14 +406,9 @@ class HandlerDeployRunners:
                     "json",
                 ]
             )
-            preamble = (
-                'export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"; '
-                'if [ -f "$HOME/.omnibase/runners/docker-cli/config.json" ]; then '
-                'export DOCKER_CONFIG="$HOME/.omnibase/runners/docker-cli"; fi; '
-            )
             rendered = await self._remote(
                 request.host,
-                f"set -eu; {preamble}{env_prefix}{exports} {compose}",
+                f"set -eu; {_COMPOSE_PREAMBLE}{env_prefix}{exports} {compose}",
                 policy.timeout_seconds,
             )
             services = ModelRunnerTmpCompose.model_validate_json(rendered).services

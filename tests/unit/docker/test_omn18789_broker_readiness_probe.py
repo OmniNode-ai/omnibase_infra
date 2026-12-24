@@ -21,6 +21,9 @@ surface anyone watches reported healthy for the whole 97 minutes:
   has node 0 as its leader. It simply says nothing about whether a READ against
   that leader returns, which is the only question a client asks.
 
+The probe answers those separately since OMN-27797: readiness (no flag) reads
+offsets only, and ``--consumers`` also judges the groups.
+
 So the two assertions this file makes are:
 
 1. the verdict is derived from an offset read actually returning numbers, and
@@ -247,6 +250,7 @@ class ProbeRunner(Protocol):
         now: int,
         state: Path | None = ...,
         declaration: Path | None = ...,
+        consumers: bool = ...,
     ) -> subprocess.CompletedProcess[str]: ...
 
 
@@ -260,6 +264,7 @@ def probe_env(tmp_path: Path) -> ProbeRunner:
         now: int,
         state: Path | None = None,
         declaration: Path | None = None,
+        consumers: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         bindir = tmp_path / "bin"
         bindir.mkdir(exist_ok=True)
@@ -278,6 +283,7 @@ def probe_env(tmp_path: Path) -> ProbeRunner:
                 str(state or (tmp_path / "state")),
                 "--now",
                 str(now),
+                *(["--consumers"] if consumers else []),
             ],
             capture_output=True,
             text=True,
@@ -327,7 +333,7 @@ def test_pre_change_healthcheck_is_green_on_the_outage_stub(tmp_path: Path) -> N
 
 def test_probe_is_not_ready_when_the_offset_read_fails(probe_env: ProbeRunner) -> None:
     """AC2. ``cluster health`` says Healthy; the offset read says not_leader."""
-    result = probe_env(STUB_OUTAGE, now=1_000_000)
+    result = probe_env(STUB_OUTAGE, now=1_000_000, consumers=False)
     assert result.returncode != 0, (
         "the probe must be NOT READY when an offset read returns "
         f"not_leader_for_partition.\nstdout={result.stdout}\nstderr={result.stderr}"
@@ -357,7 +363,7 @@ def test_probe_never_consults_cluster_health_or_leaderless_count() -> None:
 def test_probe_is_not_ready_when_the_broker_is_unreachable(
     probe_env: ProbeRunner,
 ) -> None:
-    result = probe_env(STUB_UNREACHABLE, now=1_000_000)
+    result = probe_env(STUB_UNREACHABLE, now=1_000_000, consumers=False)
     assert result.returncode != 0
     assert "broker_unreachable" in (result.stdout + result.stderr)
 
@@ -445,7 +451,7 @@ def test_empty_cluster_is_ready(probe_env: ProbeRunner) -> None:
     ``redpanda-scram-user`` gates on ``service_healthy``, so a probe that failed
     closed here would make a fresh lane undeployable.
     """
-    result = probe_env(STUB_EMPTY_CLUSTER, now=1_000_000)
+    result = probe_env(STUB_EMPTY_CLUSTER, now=1_000_000, consumers=False)
     assert result.returncode == 0, (
         f"a topic-less cluster must be READY.\nstderr={result.stderr}"
     )
@@ -721,7 +727,7 @@ def test_probe_reads_the_declared_internal_topic_not_the_first_visible_one(
     different one is how a probe goes green on the wrong question, which is the
     entire defect this ticket is about.
     """
-    result = probe_env(STUB_INTERNAL_TOPIC_HIDDEN, now=1_000_000)
+    result = probe_env(STUB_INTERNAL_TOPIC_HIDDEN, now=1_000_000, consumers=False)
     assert result.returncode == 0, result.stderr
     assert _declared("probe_topic") in result.stdout, (
         "the probe read a topic other than the declared one -- it is not "

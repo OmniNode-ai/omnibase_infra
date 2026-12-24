@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-26732"
 title: "Every configuration value in omnibase_infra is listed with where it belongs, with a move plan that keeps dev building"
 summary: "A read-only audit record, docs/decisions/config-value-audit-omn-26732.yaml, lists every configuration value by kind with file and line, names its home with a reason, orders the move value first, and answers the runtime account grant question. Nothing in the repository is moved by this change."
-delivers: [AC1, AC2, AC3, AC4]
+delivers: [AC1]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -33,6 +33,14 @@ dod_evidence:
     checks:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/ci/test_config_value_audit_omn26732.py -k ac1 -q"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn26732-ac1-lines"
+    description: "Every line holding a coder slot id or a private address is recorded in the audit by its content digest, so a new or changed one in an already named file fails, and the control shows it."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_config_value_audit_omn26732.py -k probe_line -q"
         cwd: "."
     binds_ac: ["AC1"]
   - id: "dod-omn26732-ac2"

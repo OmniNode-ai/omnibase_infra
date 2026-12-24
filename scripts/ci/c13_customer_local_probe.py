@@ -153,6 +153,8 @@ LOCAL_BACKEND_IDS: Final[tuple[str, ...]] = ("local-coder", "local-heavy-reasoni
 
 #: A local attempt that failed this way never got an answer: the lab model server, not the product.
 LAB_MODEL_FAILURES: Final[tuple[str, ...]] = ("timeout", "provider_call_failed")
+#: The one zero_provider reason a lab server that generated nothing causes (OMN-28217).
+SILENT_SERVER: Final = "the model server's own token counter moved"
 
 _INET_RE: Final = re.compile(
     r"sa_family=AF_INET, sin_port=htons\((?P<port>\d+)\), "
@@ -586,8 +588,7 @@ def grade_zero_provider(obs: Mapping[str, Any]) -> Clause:
     clause.evidence["connects_by_step"] = per_step
 
     # Positive control 1: the instrument saw the process that did the work.
-    configured = per_step.get("configured", {})
-    if configured.get("model", 0) < 1:
+    if per_step.get("configured", {}).get("model", 0) < 1:
         clause.reasons.append(
             "positive control failed: the configured run shows no connect to the model server, so the "
             "tracer did not see the process that answered and its zero is unproven"
@@ -597,7 +598,7 @@ def grade_zero_provider(obs: Mapping[str, Any]) -> Clause:
     delta = metrics.get("configured_tokens_predicted_delta")
     if not isinstance(delta, int) or delta < 1:
         clause.reasons.append(
-            f"positive control failed: the model server's own token counter moved by {delta!r} over the configured run"
+            f"positive control failed: {SILENT_SERVER} by {delta!r} over the configured run"
         )
 
     # Positive control 2: the parser recognises an outbound connect.
@@ -652,7 +653,9 @@ def lab_model_cause(receipt: Any, clauses: Sequence[Clause]) -> bool:
         and any(a.get("failure_class") in LAB_MODEL_FAILURES for a in attempts)
         and all(a.get("tier") == "local" for a in attempts)
         and not any(a.get("acceptance_decision") == "accept" for a in attempts)
-        and {c.name for c in clauses if not c.passed} <= {"three_files", "local_model"}
+        # A failed clause counts unless its every reason is the silent server's (OMN-28217).
+        and {c.name for c in clauses for r in c.reasons if SILENT_SERVER not in r}
+        <= {"three_files", "local_model"}
     )
 
 
@@ -917,8 +920,7 @@ def observe_live(args: argparse.Namespace) -> dict[str, Any]:
     trace_dir = Path(args.trace_dir).resolve()
     for directory in (workdir, trace_dir):
         directory.mkdir(parents=True, exist_ok=True)
-    onex = customer_bin / "onex"
-    if not onex.exists():
+    if not (onex := customer_bin / "onex").exists():
         raise ProbeInputError(f"no onex at {onex}; the customer install did not happen")
     base_url = model_base_url(model_host, int(args.model_port))
     served = served_model_ids(base_url)

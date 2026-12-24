@@ -1,0 +1,33 @@
+schema_version: "1.0.0"
+ticket_id: OMN-19505
+title: Declare the second-host deployed lane with its own compose overlay
+summary: >-
+  Evidence for the merged lane declaration (omnibase_infra #4095, 76521e155), with added preflight coverage for the lane's compose project. Only AC2 is bound: AC1 reads private configuration and AC3 is a run on the lane's own host, and the hosted verifier has neither. AC4 is a host readback and is not bound. Test and contract only; no runtime path changes.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers: [AC2]
+requirements:
+  - id: req-omn-19505-ungoverned-lane
+    statement: The new lane is outside deploy-attribution governance and the grant interlock.
+    acceptance:
+      - id: AC2
+        statement: 'AC2: the labelled criterion of the same name on the ticket.'
+evidence_requirements:
+  - kind: tests
+    description: Set membership and the preflight decision path for the lane's compose project, with a refusing control.
+    command: uv run pytest tests/ci/test_dev_202_lane_boundary_omn19505.py -k "governed or grant_interlock or deploy_attribution" -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn19505-ac2-lane-not-governed
+    description: >-
+      The new lane is in neither set, a deploy of its compose project owes no reason and runs no grant interlock, and an unattributed deploy of the grant-interlock lane is refused. The membership property is a non-regression invariant, so this is coverage-only evidence.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_dev_202_lane_boundary_omn19505.py -k "governed or grant_interlock or deploy_attribution" -q
+        cwd: ${OMNI_HOME}/omnibase_infra

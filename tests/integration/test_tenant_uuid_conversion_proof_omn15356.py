@@ -13,12 +13,13 @@ tmpfs-backed PostgreSQL 16 container from scratch every run.
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.helpers.compose_isolation import isolated_project_name
 
 _ROOT = Path(__file__).parents[2]
 _COMPOSE = _ROOT / "docker" / "tenant-uuid-conversion-proof" / "compose.yml"
@@ -28,7 +29,7 @@ _HAS_DOCKER = shutil.which("docker") is not None
 @pytest.mark.slow
 @pytest.mark.skipif(not _HAS_DOCKER, reason="Requires a Docker engine")
 def test_capability_scores_tenant_uuid_conversion_proof() -> None:
-    project_name = f"tenant-uuid-conversion-proof-{os.getpid()}"
+    project_name = isolated_project_name("tenant-uuid-conversion-proof")
     command = [
         "docker",
         "compose",

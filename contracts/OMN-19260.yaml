@@ -1,0 +1,44 @@
+schema_version: 1.0.0
+ticket_id: OMN-19260
+title: Bound a record that ends its consumer process
+summary: >-
+  A serial dispatch that outlives consumer_dispatch_withhold_after_seconds is counted in the committed offset's metadata, and at consumer_in_flight_delivery_limit the record is dead-lettered with failure class in_flight_delivery_exhausted. This change delivers AC6 only; AC1 to AC5 are not part of it.
+delivers: [AC6]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn19260-in-flight-delivery-limit
+    statement: A record whose consumer process ends under it is bounded across processes.
+    acceptance:
+      - id: AC6
+        statement: 'AC6: isolated: a record whose consumer process ended while its dispatch was running is counted in a place that outlives the process, and at a limit that is a contract default with a settings store override it goes to the dead letter topic with its own failure class and the offset moves past it, so one command cannot kill its reader for ever -- falsifier: uv run pytest tests/unit/event_bus/test_in_flight_delivery_limit_omn19260.py -q fails at the merge base, and fails when a third process start at a limit of two dispatches the same record again'
+evidence_requirements:
+  - kind: tests
+    description: A third process start at a limit of two dead-letters the record instead of dispatching it.
+    command: uv run --frozen pytest tests/unit/event_bus/test_in_flight_delivery_limit_omn19260.py -q --no-cov -n 0 -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn19260-in-flight-limit
+    description: >-
+      Drives the serial batch path across bus instances over a fake broker that keeps committed offsets. At the merge base a third start at a limit of two dispatches the record again.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_in_flight_delivery_limit_omn19260.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn19260-deploy-probe
+    description: >-
+      The DLQ replay engine that the deploy carries refuses a record of the new failure class; the read goes to the pushed head on the live repository and fails where the symbol is absent.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC6]
+    checks:
+      - check_type: command
+        check_value: curl --fail --silent --show-error "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/nodes/node_dlq_replay_effect/engine_dlq_replay.py" | grep -cF 'EnumDlqFailureClass.IN_FLIGHT_DELIVERY_EXHAUSTED'
+        cwd: .

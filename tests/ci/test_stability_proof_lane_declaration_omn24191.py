@@ -15,11 +15,12 @@ the resolver and the three workflows:
 * each workflow's resolver step requires exactly the fields the golden value
   declares (a workflow that adds a required field fails here, so the
   declaration is revisited);
-* the declared lane satisfies exactly the proofs it can satisfy today (C28
-  and C16); C15 still needs ``tenant_id`` (the tenant its bus submission is stamped
-  with, OMN-23566), which the stability lane does not declare; C16 reads the runtime's own ``ingress_url``, which serves the tenant
-  route ``POST /v1/workflows`` (OMN-26122);
-* a lane that declares ``tenant_id`` satisfies all three (control);
+* the declared lane carries every field any workflow requires, so it
+  satisfies all three proofs; C15 needs ``tenant_id`` (the tenant its bus
+  submission is stamped with, OMN-23566) and C16 reads the runtime's own
+  ``ingress_url``, which serves the tenant route ``POST /v1/workflows``
+  (OMN-26122);
+* a lane without ``tenant_id`` is refused by C15 only (control);
 * a workflow requiring an undeclared field is refused (control);
 * a loopback or host-alias URL is refused by the resolver (control).
 """
@@ -48,7 +49,9 @@ GOLDEN_VALUE = (
     '"docker_runs_on":["self-hosted","label-a"],'
     '"ingress_url":"http://192.0.2.10:18085",'
     '"projection_url":"http://192.0.2.10:13002",'
-    '"deploy_agent_url":"http://192.0.2.10:8098"}]'
+    '"deploy_agent_url":"http://192.0.2.10:8098",'
+    '"gateway_url":"http://192.0.2.10:18085",'
+    '"tenant_id":"820272f9-4aaf-5add-a2df-0af942852ab2"}]'
 )
 
 PROOF_REQUIRES: dict[str, str] = {
@@ -59,12 +62,8 @@ PROOF_REQUIRES: dict[str, str] = {
     ),
 }
 
-# C15 still needs tenant_id, which the stability lane does not declare.
-# C16 reads the runtime's own ingress_url (OMN-26122).
-PROOFS_SATISFIED_TODAY = {
-    "chain-canary-c16-receipt-identity.yml",
-    "chain-canary-c28-consumer-flow.yml",
-}
+# The fields the deployment overlay's entry declares satisfy all three proofs.
+PROOFS_SATISFIED_TODAY = set(PROOF_REQUIRES)
 
 STABILITY_MATCH = "lane_role=stability"
 
@@ -122,36 +121,30 @@ def test_each_workflow_requires_the_spelled_fields(workflow: str) -> None:
 def test_the_declared_lane_satisfies_exactly_the_proofs_satisfied_today() -> None:
     lanes = _lanes()
     satisfied: set[str] = set()
-    tried_by_workflow: dict[str, str] = {}
     for workflow, required in PROOF_REQUIRES.items():
-        lane, tried = resolver.choose_lane(
+        lane, _tried = resolver.choose_lane(
             lanes, required.split(), lambda url: None, {"lane_role": "stability"}
         )
-        tried_by_workflow[workflow] = " | ".join(tried)
         if lane is not None:
             satisfied.add(workflow)
     assert satisfied == PROOFS_SATISFIED_TODAY, (
         f"the declared lane satisfies {sorted(satisfied)}, not "
         f"{sorted(PROOFS_SATISFIED_TODAY)}"
     )
-    for workflow in PROOF_REQUIRES:
-        if workflow not in PROOFS_SATISFIED_TODAY:
-            assert "does not declare tenant_id" in tried_by_workflow[workflow], (
-                f"{workflow}: the refusal does not name the missing field"
-            )
 
 
-def test_a_lane_with_tenant_id_satisfies_all_three() -> None:
+def test_a_lane_without_tenant_id_is_refused_by_c15_only() -> None:
     lanes = _lanes()
-    lanes[0]["tenant_id"] = "820272f9-4aaf-5add-a2df-0af942852ab2"
+    del lanes[0]["tenant_id"]
+    refused: dict[str, str] = {}
     for workflow, required in PROOF_REQUIRES.items():
-        lane, _tried = resolver.choose_lane(
+        lane, tried = resolver.choose_lane(
             lanes, required.split(), lambda url: None, {"lane_role": "stability"}
         )
-        assert lane is not None, (
-            f"{workflow}: a lane that declares tenant_id still does not "
-            f"satisfy the proof; PROOFS_SATISFIED_TODAY must be updated"
-        )
+        if lane is None:
+            refused[workflow] = " | ".join(tried)
+    assert set(refused) == {"chain-canary.yml"}
+    assert "does not declare tenant_id" in refused["chain-canary.yml"]
 
 
 def test_c16_is_refused_naming_ingress_url_when_the_lane_declares_none() -> None:
