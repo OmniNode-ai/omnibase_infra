@@ -35,3 +35,10 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/mixins/test_heartbeat_loop_foreign_cancel_omn19812.py -q -n 0 --no-cov
         cwd: .
+  - id: dod-deploy
+    description: >-
+      Deploy probe: the heartbeat loop module GitHub serves at the PR branch tells its own cancellation from another one. The live proof of a deployed runtime is read after rollout; this probe proves source identity only.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: 'gh api -H ''Accept: application/vnd.github.raw'' "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runtime_introspection_startup.py?ref=jonah/omn-19812-heartbeat-survives-foreign-cancel" | grep -q ''task.cancelling()'''
