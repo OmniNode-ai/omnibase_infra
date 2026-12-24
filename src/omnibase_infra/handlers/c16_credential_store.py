@@ -6,9 +6,10 @@ The C11 and C16 probes read their API key from an environment variable. On a
 runner the workflow fetch step fills it; on a lab host nothing does, so a lane
 that found it unset could not tell a missing identity from a missing key. The
 by-reference form closes that: ``--credential-store-key KEY`` reads ``KEY`` from
-the dev store folder through ``read_host_store`` and the host identity file
-(``~/.omnibase/.env``), the same reader the host-start path uses. The value is
-returned to the caller and never printed or logged; messages carry names only.
+the dev store folder through ``read_host_store`` and the host identity file the
+caller names with ``--credential-identity-file``, the same reader the host-start
+path uses. The value is returned to the caller and never printed or logged;
+messages carry names only.
 """
 
 from __future__ import annotations
@@ -143,8 +144,11 @@ def add_store_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--credential-identity-file",
-        default="~/.omnibase/.env",
-        help="Host identity file the by-reference read signs in with.",
+        default="",
+        help=(
+            "Host identity file the by-reference read signs in with; required "
+            "with --credential-store-key."
+        ),
     )
     parser.add_argument("--credential-store-timeout", type=float, default=20.0)
 
@@ -153,6 +157,11 @@ def store_ref_from_args(args: argparse.Namespace) -> CredentialStoreRef | None:
     """The reference the options name, or None when no key was given."""
     if not args.credential_store_key:
         return None
+    if not args.credential_identity_file:
+        raise ProbeInputError(
+            f"{STORE_KEY_OPTION} needs --credential-identity-file, the host identity "
+            "file the by-reference read signs in with; this probe holds no path"
+        )
     return CredentialStoreRef(
         args.credential_store_key,
         args.credential_store_timeout,

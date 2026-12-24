@@ -22,22 +22,19 @@ from omnibase_infra.handlers.store_dev_lane_install import (
 
 #: The deploy agent's own declaration of the directory it reads its store from (OMN-19998).
 ENV_AGENT_STATE_DIR = "DEPLOY_AGENT_STATE_DIR"
-#: Where the dev agent's installed unit declares it, read when the environment names none.
-DEV_AGENT_UNIT = Path("/etc/systemd/system/deploy-agent-dev.service")
 _UNIT_STATE_DIR = re.compile(
     rf"^Environment=\"?{ENV_AGENT_STATE_DIR}=(\S+?)\"?\s*$", re.MULTILINE
 )
 
 
-def _declared_agent_state_dir(
-    env: Mapping[str, str], unit_file: Path = DEV_AGENT_UNIT
-) -> Path:
+def _declared_agent_state_dir(env: Mapping[str, str], unit_file: Path | None) -> Path:
     """The state directory the deploy agent declares: its environment, else its unit.
 
-    No default (rule 8): when neither names one the register is refused.
+    The unit file is the one the caller names with ``--agent-unit-file``.
+    No default (rule 8): when neither names a directory the register is refused.
     """
     named = env.get(ENV_AGENT_STATE_DIR, "").strip()
-    if not named:
+    if not named and unit_file is not None:
         try:
             found = _UNIT_STATE_DIR.search(unit_file.read_text(encoding="utf-8"))
         except OSError:
@@ -46,7 +43,12 @@ def _declared_agent_state_dir(
     if not named:
         raise DevLaneBranchInstallRefusedError(
             f"the deploy agent's declared state dir is unknown: {ENV_AGENT_STATE_DIR} "
-            f"is unset and {unit_file} does not declare it"
+            "is unset and "
+            + (
+                "no --agent-unit-file names its installed unit"
+                if unit_file is None
+                else f"{unit_file} does not declare it"
+            )
         )
     return Path(named)
 
@@ -63,15 +65,15 @@ def _resolve_register_state_dir(given: Path | None, declared: Path) -> Path:
     return declared
 
 
-def register_state_dir(
-    args: argparse.Namespace, env: Mapping[str, str] | None, unit_file: Path
-) -> Path:
+def register_state_dir(args: argparse.Namespace, env: Mapping[str, str] | None) -> Path:
     """The state dir a command works in; a register is held to the agent's own."""
     if args.command != "register":
         return Path(args.state_dir)
     return _resolve_register_state_dir(
         args.state_dir,
-        _declared_agent_state_dir(os.environ if env is None else env, unit_file),
+        _declared_agent_state_dir(
+            os.environ if env is None else env, args.agent_unit_file
+        ),
     )
 
 
@@ -114,6 +116,14 @@ def build_parser() -> argparse.ArgumentParser:
             )
     reg = sub.choices["register"]
     reg.add_argument("--lane", required=True)
+    reg.add_argument(
+        "--agent-unit-file",
+        type=Path,
+        help=(
+            "the deploy agent's installed unit; read for its state dir when "
+            f"{ENV_AGENT_STATE_DIR} is unset"
+        ),
+    )
     reg.add_argument("--id", dest="install_id")
     reg.add_argument("--repo", required=True)
     reg.add_argument("--pr", type=int)
@@ -163,7 +173,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 __all__ = [
-    "DEV_AGENT_UNIT",
     "ENV_AGENT_STATE_DIR",
     "build_parser",
     "register_state_dir",
