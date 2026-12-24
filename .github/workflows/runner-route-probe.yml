@@ -31,6 +31,7 @@ name: runner-route-probe
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - "scripts/ci/runner_route_decision.py"
       - "scripts/ci/runner_saturation_record.py"
@@ -57,6 +58,7 @@ permissions:
 jobs:
   # --- shape (a): a normal job's outputs feeding a peer job's runs-on -------
   route-inline:
+    if: ${{ !github.event.pull_request.draft }}
     name: route-inline
     # Hosted by policy: a router must not queue behind the fleet it routes onto.
     runs-on: ubuntu-latest
@@ -154,6 +156,7 @@ jobs:
 
   # --- shape (b): a reusable-workflow job's outputs feeding runs-on --------
   route-reusable:
+    if: ${{ !github.event.pull_request.draft }}
     name: route-reusable
     uses: ./.github/workflows/runner-route-reusable.yml
     with:
@@ -186,7 +189,7 @@ jobs:
   route-wiring-proof:
     name: Runner Route Wiring Proof (OMN-18031)
     needs: [route-inline, consume-inline, route-reusable, consume-reusable]
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

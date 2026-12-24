@@ -23,6 +23,7 @@ name: Governed helper primitive gate (OMN-18629)
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
   push:
     branches: [dev, main]
@@ -38,6 +39,7 @@ permissions:
 
 jobs:
   governed-helper-primitive-gate:
+    if: ${{ !github.event.pull_request.draft }}
     name: Governed helper primitive gate
     runs-on: ubuntu-latest
     steps:

@@ -10,6 +10,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 SUMMARY_GATE = ROOT / "scripts" / "ci" / "ci_summary_gate.py"
@@ -33,7 +35,7 @@ def _jobs() -> dict[str, Any]:
 def test_detector_job_has_no_dependency_and_no_condition(job_id: str) -> None:
     job = _jobs()[job_id]
     assert "needs" not in job, f"{job_id} must not wait on any job, preflight included"
-    assert "if" not in job, f"{job_id} must run on every event"
+    assert job["if"] == DRAFT_IF, f"{job_id} must run on every event"
 
 
 @pytest.mark.unit

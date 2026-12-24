@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-26815
+title: CI cost reductions from the 30 November review
+summary: >-
+  A draft pull request runs one failing check and nothing else. CI Summary, the one context branch protection requires, fails at its first step on a draft, every other job of every pull request workflow is skipped, and marking the pull request ready runs the full set on that head (AC13). Push and merge queue runs are unchanged.
+delivers: [AC13]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26815-draft-runs-nothing
+    statement: A draft pull request runs one failing check and nothing else, and marking it ready runs the full set once.
+    acceptance:
+      - id: AC13
+        statement: >-
+          a draft pull request runs one failing check and no other job, marking it ready runs the full set once, and no required context reports success on a draft -- falsifier: uv run pytest tests/ci/test_draft_runs_nothing_omn26815.py -q, failing at the merge base
+evidence_requirements:
+  - kind: tests
+    description: The draft rule test.
+    command: uv run --frozen pytest tests/ci/test_draft_runs_nothing_omn26815.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26815-draft-runs-nothing
+    description: >-
+      Every job of every pull request workflow is skipped on a draft except CI Summary, which fails; a new workflow or job without the rule is refused; a skip left by the draft is no verdict after ready. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC13]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_draft_runs_nothing_omn26815.py -q -n 0 --no-cov
+        cwd: .

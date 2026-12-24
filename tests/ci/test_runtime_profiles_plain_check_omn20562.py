@@ -20,6 +20,7 @@ import yaml
 from omnibase_core.validation.validator_runtime_profiles import (
     ValidatorRuntimeProfiles,
 )
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = pytest.mark.unit
 
@@ -62,7 +63,7 @@ def test_no_runtime_profiles_allowlist_exists(path: Path) -> None:
 def test_ci_job_runs_the_validator_with_no_allowlist() -> None:
     workflow = yaml.safe_load(CI_WORKFLOW.read_text())
     job = workflow["jobs"]["runtime-profiles-validator"]
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
     assert "needs" not in job
     script = "\n".join(str(step.get("run", "")) for step in job["steps"])
     assert PLAIN_CALL in script

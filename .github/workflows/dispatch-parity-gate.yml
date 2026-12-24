@@ -24,6 +24,7 @@ name: Dispatch Parity Gate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
     paths:
       # Selection logic + everything that can move it. Keep in sync with the
@@ -59,6 +60,7 @@ env:
 
 jobs:
   dispatch-parity-gate:
+    if: ${{ !github.event.pull_request.draft }}
     name: dispatch-parity-gate
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks use ubuntu-latest.
     runs-on: ubuntu-latest
