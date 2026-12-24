@@ -99,7 +99,6 @@ dod_evidence:
     description: "On a lab host, at the pushed sha, the restart case runs through the lab work unit against a throwaway broker and store."
     source: "manual"
     execution_scope: "local_done_gate"
-    binds_ac: ["AC5"]
     checks:
       - check_type: "command"
         check_value: >-
