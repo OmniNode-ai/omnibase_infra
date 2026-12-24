@@ -4771,20 +4771,18 @@ class EventBusKafka(
                 for partition, position in moved.items():
                     ledger.committed(partition, position)
 
-        async def _dispatch_one(msg: object) -> None:
+        async def _dispatch_one(msg: object, batch_first: bool) -> None:
             coordinate = _record_coordinate(msg)
             settled: bool | None = None
             try:
-                if coordinate is not None and (
-                    first := await resumed.first(
+                if coordinate is not None and batch_first:
+                    stored = await resumed.read(
                         consumer, str(getattr(msg, "topic", topic)), *coordinate
                     )
-                ):
                     settled = await self._dead_letter_exhausted(
-                        first, msg, topic, group_id, correlation_id
+                        stored, msg, topic, group_id, correlation_id
                     )
                     if settled is False:
-                        resumed.forget(coordinate[0])
                         await self._rewind_after_unpersisted_dlq(
                             consumer,
                             msg,
@@ -4825,8 +4823,19 @@ class EventBusKafka(
                 semaphore.release()
 
         async def _settle_rewinds() -> None:
-            """Drain, then move the fetch position back. Nothing may be running."""
+            """Drain, then move the fetch position back. Nothing may be running.
+
+            A stop counts its cut records here, whether the driver was still
+            polling when the drain cancelled them or had already left its loop.
+            """
             await _drain()
+            if self._shutdown:
+                await resumed.count_cut(
+                    consumer,
+                    rewind_requests,
+                    ledger,
+                    functools.partial(self._failed_deliveries.was_cut, topic, group_id),
+                )
             await self._apply_deferred_rewinds(consumer, _rewinds())
             for partition, offset in rewind_requests.items():
                 ledger.rebase(partition, offset)
@@ -4871,7 +4880,7 @@ class EventBusKafka(
                         or task_errors
                     ):
                         break
-                    for msg in records:
+                    for position, msg in enumerate(records):
                         if self._shutdown or self._group_paused(topic, group_id):
                             logger.debug(
                                 f"Consumer loop shutdown signal received for topic {topic}",
@@ -4892,7 +4901,7 @@ class EventBusKafka(
                         coordinate = _record_coordinate(msg)
                         if coordinate is not None:
                             ledger.dispatched(*coordinate)
-                        task = asyncio.create_task(_dispatch_one(msg))
+                        task = asyncio.create_task(_dispatch_one(msg, position == 0))
                         in_flight.add(task)
                         task.add_done_callback(in_flight.discard)
                         self._record_tasks[task] = (topic, group_id)
@@ -4911,19 +4920,7 @@ class EventBusKafka(
             if rewind_requests:
                 # A request recorded on the way out is still a record that
                 # exists nowhere durable. Settle it before the loop exits.
-                if self._shutdown:
-                    await resumed.count_cut(
-                        consumer,
-                        rewind_requests,
-                        ledger,
-                        functools.partial(
-                            self._failed_deliveries.was_cut, topic, group_id
-                        ),
-                    )
-                await self._apply_deferred_rewinds(consumer, _rewinds())
-                for partition, offset in rewind_requests.items():
-                    ledger.rebase(partition, offset)
-                rewind_requests.clear()
+                await _settle_rewinds()
 
         if task_errors:
             raise task_errors[0]

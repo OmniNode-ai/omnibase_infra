@@ -52,6 +52,7 @@ class _Partition:
 
     def __init__(self, *offsets: int) -> None:
         self.offsets = list(offsets)
+        self.idle_poll_seconds = 0.005
         self.committed = OffsetAndMetadata(offsets[0], "")
         self.delivered: list[int] = []
 
@@ -74,7 +75,7 @@ class _Consumer:
     ) -> dict[TopicPartition, list[MagicMock]]:
         batch = [o for o in self.partition.offsets if o >= self.position_]
         if not batch:
-            await asyncio.sleep(0.005)
+            await asyncio.sleep(self.partition.idle_poll_seconds)
             return {}
         self.position_ = batch[-1] + 1
         await asyncio.sleep(0)
@@ -303,11 +304,14 @@ async def test_a_handler_cut_by_a_stop_is_delivered_to_the_next_process(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("idle_poll_seconds", [0.005, 2.0], ids=["busy", "idle"])
 @pytest.mark.parametrize("max_in_flight", [1, 2])
 async def test_a_handler_cut_by_every_stop_is_dead_lettered_at_the_limit(
-    max_in_flight: int,
+    max_in_flight: int, idle_poll_seconds: float
 ) -> None:
+    """``idle``: a real broker's poll is still waiting when the drain cuts."""
     partition = _Partition(500)
+    partition.idle_poll_seconds = idle_poll_seconds
     for deliveries in (1, 2):
         async with _Process(
             partition, _hang, max_in_flight=max_in_flight, limit=2
@@ -323,6 +327,26 @@ async def test_a_handler_cut_by_every_stop_is_dead_lettered_at_the_limit(
         await third.until_committed(501)
     assert partition.delivered == [500, 500], "the limit of two was passed"
     [letter] = third.dead_letters
+    assert letter["failure_class"] == "failed_delivery_exhausted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("max_in_flight", [1, 2])
+async def test_a_count_another_replica_stored_is_read_when_the_partition_returns(
+    max_in_flight: int,
+) -> None:
+    """This process read the partition, lost it, and was given it back."""
+    partition = _Partition(500)
+    async with _Process(
+        partition, _return, max_in_flight=max_in_flight, limit=2
+    ) as process:
+        await process.until_committed(501)
+        # Two other replicas were stopped under 501, then it came back here.
+        partition.committed = OffsetAndMetadata(501, "onex-stopped:2")
+        partition.offsets.append(501)
+        await process.until_committed(502)
+    assert partition.delivered == [500], "the limit of two was passed"
+    [letter] = process.dead_letters
     assert letter["failure_class"] == "failed_delivery_exhausted"
 
 
