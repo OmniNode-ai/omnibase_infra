@@ -205,7 +205,7 @@ async def _replay_via_event_bus(handler: object, bus: object) -> object:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.unit
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_dlq_envelope_of_refused_record_carries_source_record() -> None:
     """Through the real seam, quarantine names topic, partition and offset."""
@@ -224,7 +224,7 @@ async def test_dlq_envelope_of_refused_record_carries_source_record() -> None:
     assert body["source_offset"] == _SOURCE_OFFSET
 
 
-@pytest.mark.unit
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_direct_dispatch_without_delivery_publishes_no_source_keys() -> None:
     """No delivery behind the dispatch, no coordinates: none of the three keys."""
