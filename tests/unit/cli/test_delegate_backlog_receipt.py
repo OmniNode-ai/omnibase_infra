@@ -32,6 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from aiokafka.errors import TopicAuthorizationFailedError
 from aiokafka.structs import OffsetAndTimestamp, TopicPartition
 
 from omnibase_core.enums.enum_skill_result_status import EnumSkillResultStatus
@@ -442,8 +443,10 @@ class _FakeBroker:
         self.constructed = 0
         self._positions: dict[TopicPartition, int] = {}
 
-    def __call__(self, **_kwargs: object) -> _FakeBroker:
+    def __call__(self, *topics: str, **_kwargs: object) -> _FakeBroker:
+        # As aiokafka: only topics named at construction get partitions.
         self.constructed += 1
+        self.subscribed = topics
         return self
 
     async def start(self) -> None:
@@ -453,14 +456,14 @@ class _FakeBroker:
     async def stop(self) -> None:
         return None
 
-    async def topics(self) -> set[str]:
-        return set(_CLAIM_TOPICS)
-
-    def partitions_for_topic(self, topic: str) -> set[int] | None:
-        return None if topic in self.absent else {0}
-
-    def assign(self, partitions: list[TopicPartition]) -> None:
+    def assignment(self) -> set[TopicPartition]:
+        partitions = {
+            TopicPartition(topic, 0)
+            for topic in self.subscribed
+            if topic not in self.absent
+        }
         self._positions = dict.fromkeys(partitions, 0)
+        return partitions
 
     async def end_offsets(
         self, partitions: list[TopicPartition]
@@ -586,9 +589,14 @@ class TestClaimEvidenceRead:
                 "ConnectionError",
             ),
             (_FakeBroker(absent=(_REQUEST_TOPIC,)), _CLAIM_CONTRACT, _REQUEST_TOPIC),
+            (
+                _FakeBroker(start_error=TopicAuthorizationFailedError(_REQUEST_TOPIC)),
+                _CLAIM_CONTRACT,
+                _REQUEST_TOPIC,
+            ),
             (_FakeBroker(), "name: no_downstream\n", "KeyError"),
         ],
-        ids=["broker-error", "absent-topic", "no-declared-topic"],
+        ids=["broker-error", "absent-topic", "read-refused", "no-declared-topic"],
     )
     def test_claim_evidence_read_that_fails_says_unread_and_why(
         self,

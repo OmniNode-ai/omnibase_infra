@@ -33,7 +33,7 @@ from uuid import UUID
 
 import yaml
 from aiokafka import AIOKafkaConsumer
-from aiokafka.errors import KafkaError
+from aiokafka.errors import KafkaError, TopicAuthorizationFailedError
 from aiokafka.structs import TopicPartition
 
 from omnibase_infra.cli.delegate_queue_depth import (
@@ -125,6 +125,13 @@ async def read_delegate_claim(
     """Answer one claim question from the bus, within the depth probe's bound."""
     try:
         return await asyncio.wait_for(_read(request), QUEUE_DEPTH_PROBE_SECONDS)
+    except TopicAuthorizationFailedError as exc:
+        # Named apart: the shared sanitizer withholds this whole message, and
+        # its argument is the refused topic names, which a caller must see.
+        return ModelDelegateClaimReadResult(
+            claim_state=EnumDelegateClaimState.UNREAD,
+            evidence=f"the broker refused this principal READ on {exc.args}"[:300],
+        )
     except (
         KafkaError,
         OSError,
@@ -144,28 +151,26 @@ async def _read(
     request: ModelDelegateClaimReadRequest,
 ) -> ModelDelegateClaimReadResult:
     topics = _claim_topics(request.contract_path)
+    physical = {apply_topic_namespace(topic): topic for topic in topics}
+    # The topics go to the CONSTRUCTOR: that is what makes aiokafka fetch their
+    # metadata and assign their partitions. A consumer that assigns by hand
+    # reads cached metadata and sees no partitions for a topic that exists.
     consumer = AIOKafkaConsumer(
+        *physical,
         bootstrap_servers=request.broker,
         group_id=None,
         enable_auto_commit=False,
         **build_aiokafka_auth_kwargs_for(request.broker),
     )
-    await consumer.start()
     try:
-        # A full metadata fetch: a group-less consumer holds none yet.
-        await consumer.topics()
-        partitions: dict[TopicPartition, str] = {}
-        for topic in topics:
-            physical = apply_topic_namespace(topic)
-            numbers = consumer.partitions_for_topic(physical)
-            if not numbers:
-                return ModelDelegateClaimReadResult(
-                    claim_state=EnumDelegateClaimState.UNREAD,
-                    evidence=f"the broker showed no partitions for {topic}",
-                )
-            for number in numbers:
-                partitions[TopicPartition(physical, number)] = topic
-        consumer.assign(list(partitions))
+        await consumer.start()
+        partitions = {tp: physical[tp.topic] for tp in consumer.assignment()}
+        unseen = [topic for topic in topics if topic not in partitions.values()]
+        if unseen:
+            return ModelDelegateClaimReadResult(
+                claim_state=EnumDelegateClaimState.UNREAD,
+                evidence=f"the broker showed no partitions for {', '.join(unseen)}",
+            )
         ends = await consumer.end_offsets(list(partitions))
         since_ms = int((request.sent_after - _CLOCK_SKEW).timestamp() * 1000)
         starts = await consumer.offsets_for_times(dict.fromkeys(partitions, since_ms))
