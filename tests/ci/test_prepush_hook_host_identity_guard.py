@@ -52,6 +52,7 @@ from omnibase_core.validators.no_unguarded_git_subprocess import (
 from scripts.hooks.prepush_remote_verify import FULL_SUITE_SPLIT_COUNT
 from tests.ci._prepush_lab_isolation import (
     GH_AUTH_ENV_NAMES,
+    GH_HIDDEN_MESSAGE,
     gh_offline_env,
     network_free_lab_env,
 )
@@ -369,7 +370,7 @@ def _run_hook_with_stubbed_selection(
     env["PREPUSH_200_HOSTNAME"] = _GUARANTEED_NON_MATCHING_HOSTNAME
     env.update(de_designating_env())
     env.update(network_free_lab_env())
-    env.update(gh_offline_env())
+    env.update(gh_offline_env(env["PATH"]))
     for leaky in (
         "PREPUSH_FULL_SUITE",
         "PREPUSH_ALLOW_LOCAL_FULL_SUITE",
@@ -603,12 +604,15 @@ else:
 """
 
 
-def _verify_against_stub_gh(tmp_path: Path, *, isolated: bool) -> tuple[int, list[int]]:
+def _verify_against_stub_gh(
+    tmp_path: Path, *, isolated: bool
+) -> tuple[int, list[int], str]:
     """Run the remote-verify leg with the stub gh first on PATH.
 
     The starting env is that of a developer or runner logged in to gh; with
     ``isolated`` the isolation helper is applied over it. Returns the script's
-    exit code and the exit code of every gh call the stub recorded.
+    exit code, the exit code of every gh call the stub recorded and the
+    script's stderr.
     """
     head_sha = "0123456789abcdef0123456789abcdef01234567"
     stub_bin = tmp_path / "stub-bin"
@@ -632,7 +636,7 @@ def _verify_against_stub_gh(tmp_path: Path, *, isolated: bool) -> tuple[int, lis
     for name in GH_AUTH_ENV_NAMES:
         env[name] = "ambient-credential"
     if isolated:
-        env.update(gh_offline_env())
+        env.update(gh_offline_env(env["PATH"]))
 
     result = subprocess.run(
         [
@@ -649,8 +653,9 @@ def _verify_against_stub_gh(tmp_path: Path, *, isolated: bool) -> tuple[int, lis
         timeout=120,
         check=False,
     )
-    calls = witness.read_text(encoding="utf-8").splitlines()
-    return result.returncode, [json.loads(line)["exit"] for line in calls]
+    calls = witness.read_text(encoding="utf-8").splitlines() if witness.exists() else []
+    exits = [json.loads(line)["exit"] for line in calls]
+    return result.returncode, exits, result.stderr
 
 
 @pytest.mark.unit
@@ -658,10 +663,10 @@ def test_lab_isolation_makes_the_remote_verify_leg_resolve_to_no_evidence(
     tmp_path: Path,
 ) -> None:
     """OMN-20063: real CI evidence must not let a refusal harness pass."""
-    returncode, gh_exits = _verify_against_stub_gh(tmp_path, isolated=True)
+    returncode, gh_exits, stderr = _verify_against_stub_gh(tmp_path, isolated=True)
     assert returncode == 2, f"expected no evidence, got exit {returncode}"
-    assert gh_exits, "the stub gh was never invoked"
-    assert 0 not in gh_exits, f"gh succeeded under isolation: {gh_exits}"
+    assert gh_exits == [], f"the logged-in gh on PATH was reached: {gh_exits}"
+    assert GH_HIDDEN_MESSAGE in stderr, f"gh was never invoked: {stderr!r}"
 
 
 @pytest.mark.unit
@@ -669,7 +674,7 @@ def test_without_the_isolation_the_stub_gh_yields_a_full_suite_pass(
     tmp_path: Path,
 ) -> None:
     """Control for the isolation test: the same fixture can produce a pass."""
-    returncode, gh_exits = _verify_against_stub_gh(tmp_path, isolated=False)
+    returncode, gh_exits, _ = _verify_against_stub_gh(tmp_path, isolated=False)
     assert returncode == 0, f"expected the stub's evidence, got exit {returncode}"
     assert gh_exits
     assert set(gh_exits) == {0}
@@ -720,7 +725,7 @@ def test_the_heavy_harness_never_dispatches_a_real_lab_run(tmp_path: Path) -> No
     env["PREPUSH_200_HOSTNAME"] = _GUARANTEED_NON_MATCHING_HOSTNAME
     env.update(de_designating_env())
     env.update(network_free_lab_env())
-    env.update(gh_offline_env())
+    env.update(gh_offline_env(env["PATH"]))
 
     result = subprocess.run(
         ["bash", str(HOOK_SCRIPT)],
@@ -741,7 +746,9 @@ def test_the_heavy_harness_never_dispatches_a_real_lab_run(tmp_path: Path) -> No
     )
 
 
-_GH_OFFLINE_APPLICATION_RE = re.compile(r"^\s*env\.update\(gh_offline_env\(\)\)$", re.M)
+_GH_OFFLINE_APPLICATION_RE = re.compile(
+    r'^\s*env\.update\(gh_offline_env\(env\["PATH"\]\)\)$', re.M
+)
 
 
 def test_both_hook_harnesses_apply_the_lab_isolation() -> None:
