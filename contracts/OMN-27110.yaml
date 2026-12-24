@@ -3,7 +3,7 @@ ticket_id: OMN-27110
 title: "Dev delegation is served by runtime members on several lab hosts, declared in the dev member host list"
 summary: >-
   Adds a delegation member of the dev runtime for h051, h053 and h202: config/dev_member_hosts.yaml declares them and docker/docker-compose.dev-delegation-member.yml starts a member that joins only the delegate-skill group. Continues omnibase_infra#6620, which was filed under OMN-21430.
-delivers: [AC3]
+delivers: [AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -23,6 +23,12 @@ requirements:
       - id: AC3
         statement: |-
           AC3: the dev profile attaches projection_claude_hook_events, its boot priority names it and no dev member row selects it -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_dev_hook_events_main_owner_omn27110.py -q fails at the merge base and passes on the change
+  - id: req-omn27110-routing-audit-infra-override
+    statement: "The runner routing audit passes on the declared state of the private infra repository's trusted runner variable and fails on a drift of it."
+    acceptance:
+      - id: AC4
+        statement: |-
+          AC4: the runner routing audit passes on a repository state that matches the declared policy and still fails on a real drift of the private infra repository's trusted runner variable -- falsifier: uv run pytest tests/ci -q -k routing_audit_infra_override
 evidence_requirements:
   - kind: tests
     description: "Each declared lab host renders the delegation member on the effects role in the dev runtime's group, with no address or secret in the compose file."
@@ -70,3 +76,12 @@ dod_evidence:
         check_value: |-
           ssh h051 'test -z "$(docker ps -aq --filter label=com.docker.compose.project=dev-runtime-member)"'
         cwd: .
+  - id: dod-omn27110-ac4-routing-audit-infra-override
+    description: >-
+      The audit reports nothing on the declared value of the private infra repository's trusted runner variable, reports one finding for a missing, hosted, other or non-JSON value, and refuses a policy that leaves that repository unaudited.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_runner_routing_audit.py -q -k routing_audit_infra_override --no-cov -n 0 -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC4]
