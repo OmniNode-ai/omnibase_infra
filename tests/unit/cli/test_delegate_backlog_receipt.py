@@ -16,18 +16,23 @@ open ``queue_depth`` to learn the command had never started.
 * records ahead and uncommitted is not evidence of no claim; where no claim
   evidence was read the receipt says ``unread`` ->
   :class:`TestRecordsAheadIsNotClaimEvidence`
+* the claim is read from the bus, and only a complete read that finds no record
+  of the send says ``queued_not_started`` -> :class:`TestClaimEvidenceRead`
 * no records ahead, or an unobserved depth, stays a bare ``timeout`` ->
   :class:`TestAnythingElseStaysATimeout`
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from aiokafka.structs import OffsetAndTimestamp, TopicPartition
 
 from omnibase_core.enums.enum_skill_result_status import EnumSkillResultStatus
 from omnibase_core.models.dispatch.model_skill_result import ModelSkillResult
@@ -49,6 +54,7 @@ from omnibase_infra.enums.enum_delegate_incomplete_class import (
     EnumDelegateIncompleteClass,
 )
 from omnibase_infra.enums.enum_delegate_locus import EnumDelegateLocus
+from omnibase_infra.nodes.node_chain_canary_effect import delegate_claim_read
 from omnibase_infra.runtime_identity import collect_runtime_identity
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
@@ -384,3 +390,261 @@ class TestAnythingElseStaysATimeout:
         )
 
         assert written["terminal_class"] == "timeout"
+
+
+_REQUEST_TOPIC = "onex.cmd.test.delegation-request.v1"
+_HARNESS_TOPIC = "onex.cmd.test.delegation-harness.v1"
+_COMPLETED_TOPIC = "onex.evt.test.delegate-skill-completed.v1"
+_FAILED_TOPIC = "onex.evt.test.delegate-skill-failed.v1"
+_RUN_STEP_TOPIC = "onex.evt.test.delegation-run-step.v1"
+_CLAIM_TOPICS = (
+    _REQUEST_TOPIC,
+    _HARNESS_TOPIC,
+    _COMPLETED_TOPIC,
+    _FAILED_TOPIC,
+    _RUN_STEP_TOPIC,
+)
+_CLAIM_CONTRACT = f"""\
+name: node_delegate_skill_orchestrator
+runtime_dispatch:
+  terminal_events:
+    success: {_COMPLETED_TOPIC}
+    failure: {_FAILED_TOPIC}
+  run_step_event: {_RUN_STEP_TOPIC}
+delegation_runtime_dispatch:
+  topics:
+    command: {_REQUEST_TOPIC}
+    harness_command: {_HARNESS_TOPIC}
+"""
+
+
+class _Record:
+    partition = 0
+
+    def __init__(self, topic: str, value: bytes) -> None:
+        self.topic = topic
+        self.value = value
+
+
+class _FakeBroker:
+    """One partition per topic, holding the records a test puts there."""
+
+    def __init__(
+        self,
+        records: dict[str, list[bytes]] | None = None,
+        *,
+        absent: tuple[str, ...] = (),
+        start_error: Exception | None = None,
+    ) -> None:
+        self.records = records or {}
+        self.absent = absent
+        self.start_error = start_error
+        self.constructed = 0
+        self._positions: dict[TopicPartition, int] = {}
+
+    def __call__(self, **_kwargs: object) -> _FakeBroker:
+        self.constructed += 1
+        return self
+
+    async def start(self) -> None:
+        if self.start_error is not None:
+            raise self.start_error
+
+    async def stop(self) -> None:
+        return None
+
+    async def topics(self) -> set[str]:
+        return set(_CLAIM_TOPICS)
+
+    def partitions_for_topic(self, topic: str) -> set[int] | None:
+        return None if topic in self.absent else {0}
+
+    def assign(self, partitions: list[TopicPartition]) -> None:
+        self._positions = dict.fromkeys(partitions, 0)
+
+    async def end_offsets(
+        self, partitions: list[TopicPartition]
+    ) -> dict[TopicPartition, int]:
+        return {tp: len(self.records.get(tp.topic, [])) for tp in partitions}
+
+    async def offsets_for_times(
+        self, times: dict[TopicPartition, int]
+    ) -> dict[TopicPartition, OffsetAndTimestamp | None]:
+        return {
+            tp: OffsetAndTimestamp(0, ms) if self.records.get(tp.topic) else None
+            for tp, ms in times.items()
+        }
+
+    def seek(self, partition: TopicPartition, offset: int) -> None:
+        self._positions[partition] = offset
+
+    async def position(self, partition: TopicPartition) -> int:
+        return self._positions[partition]
+
+    async def getone(self, *partitions: TopicPartition) -> _Record:
+        for tp in partitions:
+            position = self._positions[tp]
+            values = self.records.get(tp.topic, [])
+            if position < len(values):
+                self._positions[tp] = position + 1
+                return _Record(tp.topic, values[position])
+        raise AssertionError("read past the end offsets")
+
+
+def _envelope(correlation_id: uuid.UUID) -> bytes:
+    return json.dumps({"correlation_id": str(correlation_id)}).encode()
+
+
+def _send_with_claim_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    broker: _FakeBroker,
+    correlation_id: uuid.UUID,
+    *,
+    backlog: int = 51,
+    contract: str = _CLAIM_CONTRACT,
+) -> dict[str, object]:
+    """The runtime-timeout receipt, written over the real observer and claim read."""
+
+    async def _backlog(**_kwargs: object) -> int:
+        return backlog
+
+    monkeypatch.setattr(delegate_queue_depth, "consumer_group_topic_backlog", _backlog)
+    monkeypatch.setattr(delegate_claim_read, "AIOKafkaConsumer", broker)
+    monkeypatch.setattr(
+        delegate_claim_read,
+        "build_aiokafka_auth_kwargs_for",
+        lambda _broker: {},
+    )
+    contract_path = tmp_path / "delegate-contract.yaml"
+    contract_path.write_text(contract, encoding="utf-8")
+    observer = functools.partial(
+        delegate_claim_read.observe_delegate_queue_depth,
+        bus="kafka",
+        broker="broker.example:19092",
+        command_topic="onex.cmd.test.delegate-skill.v1",
+        consumer_groups=(_GROUP,),
+        correlation_id=correlation_id,
+        contract_path=contract_path,
+        sent_after=datetime.now(UTC),
+    )
+    receipt = _runtime_timeout_receipt()
+    state_root = tmp_path / "state"
+    with pytest.raises(DelegateTerminalUnresolvedError):
+        _write_local_run_files(
+            receipt=receipt,
+            state_root=state_root,
+            addressing=_ADDRESSING,
+            prompt="2^100 mod 997",
+            task_type="reasoning",
+            task_type_resolution="explicit",
+            queue_depth_observer=observer,
+        )
+    return _read_receipt(state_root / "runs" / str(receipt.run_id))
+
+
+def _claim_state(receipt: dict[str, object]) -> str:
+    queue_depth = receipt["queue_depth"]
+    assert isinstance(queue_depth, dict)
+    return str(queue_depth["claim_state"])
+
+
+class TestClaimEvidenceRead:
+    def test_claim_evidence_read_with_no_record_is_queued_not_started(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Other sends are being served: their records are not this one's claim.
+        broker = _FakeBroker({_REQUEST_TOPIC: [_envelope(uuid.uuid4())]})
+
+        receipt = _send_with_claim_read(tmp_path, monkeypatch, broker, uuid.uuid4())
+
+        assert receipt["terminal_class"] == "queued_not_started"
+        assert _claim_state(receipt) == "not_claimed"
+        assert _REQUEST_TOPIC in str(receipt["failure_reason"])
+
+    @pytest.mark.parametrize("topic", _CLAIM_TOPICS)
+    def test_claim_evidence_read_that_finds_the_send_stays_a_timeout(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, topic: str
+    ) -> None:
+        correlation_id = uuid.uuid4()
+        broker = _FakeBroker(
+            {topic: [_envelope(uuid.uuid4()), _envelope(correlation_id)]}
+        )
+
+        receipt = _send_with_claim_read(tmp_path, monkeypatch, broker, correlation_id)
+
+        assert receipt["terminal_class"] == "timeout"
+        assert _claim_state(receipt) == "claimed"
+        assert topic in str(receipt["failure_reason"])
+
+    @pytest.mark.parametrize(
+        ("broker", "contract", "named"),
+        [
+            (
+                _FakeBroker(start_error=ConnectionError("refused")),
+                _CLAIM_CONTRACT,
+                "ConnectionError",
+            ),
+            (_FakeBroker(absent=(_REQUEST_TOPIC,)), _CLAIM_CONTRACT, _REQUEST_TOPIC),
+            (_FakeBroker(), "name: no_downstream\n", "KeyError"),
+        ],
+        ids=["broker-error", "absent-topic", "no-declared-topic"],
+    )
+    def test_claim_evidence_read_that_fails_says_unread_and_why(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        broker: _FakeBroker,
+        contract: str,
+        named: str,
+    ) -> None:
+        receipt = _send_with_claim_read(
+            tmp_path, monkeypatch, broker, uuid.uuid4(), contract=contract
+        )
+
+        assert receipt["terminal_class"] == "timeout"
+        assert _claim_state(receipt) == "unread"
+        assert named in str(receipt["failure_reason"])
+
+    def test_claim_evidence_read_is_skipped_with_nothing_ahead(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        broker = _FakeBroker()
+
+        receipt = _send_with_claim_read(
+            tmp_path, monkeypatch, broker, uuid.uuid4(), backlog=1
+        )
+
+        assert broker.constructed == 0
+        assert _claim_state(receipt) == "unread"
+
+    def test_claim_evidence_read_is_asked_for_the_send_the_cli_made(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: dict[str, object] = {}
+
+        def _observer(**kwargs: object) -> ModelDelegateQueueDepth:
+            asked.update(kwargs)
+            return _depth(50)
+
+        state_root = _prepare(monkeypatch, tmp_path)
+        monkeypatch.setattr(cli_delegate, "run_receipt_mode", _hang)
+        monkeypatch.setattr(cli_delegate, "observe_delegate_queue_depth", _observer)
+        before = datetime.now(UTC)
+
+        run_delegate(
+            prompt="2^100 mod 997",
+            task_type=None,
+            max_tokens=None,
+            state_root=state_root,
+            timeout=1,
+            verbose=False,
+            emit_socket=tmp_path / "no-daemon.sock",
+        )
+
+        receipt = _read_receipt(_only_run_dir(state_root))
+        assert str(asked["correlation_id"]) == receipt["correlation_id"]
+        assert asked["contract_path"] == tmp_path / "contract.yaml"
+        sent_after = asked["sent_after"]
+        assert isinstance(sent_after, datetime)
+        assert before <= sent_after <= datetime.now(UTC)
