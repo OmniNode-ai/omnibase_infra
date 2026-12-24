@@ -4541,13 +4541,6 @@ def run_delegate(
             # a run still in progress -- the whole of the 2026-08-26 "no result
             # at all" report. Nothing here invents a terminal: the receipt says
             # FAILED, and says what was awaited and for how long.
-            # OMN-18852: a bare timeout does not tell the caller whether
-            # the run was slow or merely behind, and on the .201 dev lane on
-            # 2026-09-19 it was ALWAYS the second -- queue wait grew 3s ->
-            # 445s across nine delegations while a control run's own
-            # inference took 1.559s. The depth is OBSERVED from the broker
-            # here, never supplied or assumed, and an unresolvable one says
-            # so rather than printing a zero that would read as an idle queue.
             queue_depth = observe_delegate_queue_depth(
                 bus=bus,
                 broker=locus_decision.broker,
