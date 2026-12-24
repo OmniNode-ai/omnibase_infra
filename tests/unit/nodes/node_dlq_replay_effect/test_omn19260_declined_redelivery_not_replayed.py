@@ -1,9 +1,12 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""OMN-19260: a replay is a second run, so a declined redelivery is not replayed.
+"""OMN-19260: a replay is a further run, so a record whose bound is spent stays put.
 
-A record whose redelivery bound was used up is different: its node is safe to run
-again, so the replay engine may still try it.
+A declined redelivery must not run a second time. A record that used up its
+delivery limit must not run again either: a replay restarts the count, so the
+limit would bound nothing, and a node that declares nothing is not known to be
+safe to repeat. The stop test on a lab cluster saw such a record replayed and
+run again seconds after it was dead-lettered.
 """
 
 from __future__ import annotations
@@ -27,14 +30,14 @@ _DLQ = "test-dlq-commands"
 
 
 @pytest.mark.parametrize(
-    ("failure_class", "replayed"),
+    "failure_class",
     [
-        (EnumDlqFailureClass.REDELIVERY_DECLINED, False),
-        (EnumDlqFailureClass.FAILED_DELIVERY_EXHAUSTED, True),
+        EnumDlqFailureClass.REDELIVERY_DECLINED,
+        EnumDlqFailureClass.FAILED_DELIVERY_EXHAUSTED,
     ],
 )
-def test_only_a_repeat_safe_record_is_replayed(
-    failure_class: EnumDlqFailureClass, replayed: bool
+def test_a_record_the_bus_gave_up_on_is_not_replayed(
+    failure_class: EnumDlqFailureClass,
 ) -> None:
     message = ModelDlqMessage.from_kafka_message(
         {
@@ -54,4 +57,5 @@ def test_only_a_repeat_safe_record_is_replayed(
         bootstrap_servers="localhost:9092", dlq_topic=_DLQ, max_replay_count=5
     )
     eligible, reason = should_replay(message, config)
-    assert eligible is replayed, reason
+    assert eligible is False, reason
+    assert failure_class.value in reason

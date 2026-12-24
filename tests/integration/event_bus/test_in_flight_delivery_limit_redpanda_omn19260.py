@@ -246,3 +246,195 @@ async def test_a_declined_redelivery_does_not_repeat_a_write_that_was_sent(
         end=signal.SIGTERM,
     )
     assert case.wrote == 1, "the outside write was repeated"
+
+
+_PATHS = pytest.mark.parametrize(
+    "path", [(), ("concurrent",)], ids=["serial", "concurrent"]
+)
+
+
+async def _until(reader: subprocess.Popen[bytes], seen: Callable[[], bool]) -> None:
+    async with asyncio.timeout(90):
+        while not seen():
+            assert reader.poll() is None, "the reader process ended early"
+            await asyncio.sleep(0.1)
+
+
+async def _stop(reader: subprocess.Popen[bytes], end: signal.Signals) -> None:
+    await asyncio.sleep(1.0)  # The slow dispatch is marked by now.
+    reader.send_signal(end)
+    await asyncio.to_thread(reader.wait, 60)
+
+
+@_PATHS
+@pytest.mark.asyncio
+@pytest.mark.timeout(240)
+async def test_a_record_every_stop_cuts_is_dead_lettered_at_the_limit(
+    ensure_test_topic: Callable[[str, int], Coroutine[None, None, str]],
+    tmp_path: Path,
+    path: tuple[str, ...],
+) -> None:
+    case = await _redeploy(ensure_test_topic, tmp_path, "unsent")
+    bootstrap, _, dead_letter_topic, *_ = case.args
+    for stops in (1, 2):
+        await case.run(
+            "60",
+            *path,
+            until=lambda stops=stops: _lines(case.record).count(case.value) == stops,
+            end=signal.SIGTERM,
+        )
+
+    third = _start_reader(*case.args, "60", *path)
+    try:
+        body = await _dead_letter(bootstrap, dead_letter_topic)
+        await _stop(third, signal.SIGTERM)
+    finally:
+        await _reap(third)
+
+    assert body["failure_class"] == "failed_delivery_exhausted"
+    assert _lines(case.record) == [case.value, case.value]
+    assert await case.committed() == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(240)
+async def test_two_records_in_flight_at_a_stop_are_each_written_once(
+    ensure_test_topic: Callable[[str, int], Coroutine[None, None, str]],
+    tmp_path: Path,
+) -> None:
+    case = await _redeploy(ensure_test_topic, tmp_path, "unsent")
+    bootstrap, topic, *_ = case.args
+    second = f"unsent-second-{case.value}"
+    await _publish(bootstrap, topic, second)
+
+    await case.run(
+        "60",
+        "concurrent",
+        until=lambda: {case.value, second} <= set(_lines(case.record)),
+        end=signal.SIGTERM,
+    )
+    assert not [line for line in _lines(case.record) if line.startswith("wrote ")]
+    assert await case.committed() == 0, "a cut record was acknowledged"
+
+    after = _start_reader(*case.args, "0", "concurrent")
+    try:
+        await _until(
+            after,
+            lambda: {f"wrote {case.value}", f"wrote {second}"}
+            <= set(_lines(case.record)),
+        )
+        await _stop(after, signal.SIGTERM)
+    finally:
+        await _reap(after)
+
+    assert case.wrote == 1
+    assert _lines(case.record).count(f"wrote {second}") == 1
+    assert await case.committed() == 2
+
+
+class _Replicas:
+    """Reader processes of one group, each with its own record of what it ran."""
+
+    def __init__(self, args: tuple[str, ...], tmp_path: Path, path: tuple[str, ...]):
+        self.bootstrap, self.topic, self.dead_letter_topic, self.group_id, _ = args
+        self.tmp_path, self.path = tmp_path, path
+        self.readers: dict[str, subprocess.Popen[bytes]] = {}
+
+    def start(self, name: str, hold: str) -> None:
+        self.readers[name] = _start_reader(
+            self.bootstrap,
+            self.topic,
+            self.dead_letter_topic,
+            self.group_id,
+            str(self.tmp_path / name),
+            hold,
+            f"instance={name}-{self.group_id[-10:]}",
+            *self.path,
+        )
+
+    def ran(self, name: str) -> list[str]:
+        return _lines(self.tmp_path / name)
+
+    async def until_ran(self, name: str, value: str) -> None:
+        await _until(self.readers[name], lambda: value in self.ran(name))
+
+    async def holder(self, value: str, *names: str) -> str:
+        async with asyncio.timeout(90):
+            while not (held := [n for n in names if value in self.ran(n)]):
+                await asyncio.sleep(0.1)
+        [name] = held
+        return name
+
+    async def stop(self, name: str, end: signal.Signals) -> None:
+        await _stop(self.readers[name], end)
+
+    async def reap(self) -> None:
+        for reader in self.readers.values():
+            await _reap(reader)
+
+
+@_PATHS
+@pytest.mark.parametrize("end", [signal.SIGTERM, signal.SIGKILL], ids=["stop", "kill"])
+@pytest.mark.asyncio
+@pytest.mark.timeout(240)
+async def test_the_other_replica_delivers_what_a_stopped_one_held(
+    ensure_test_topic: Callable[[str, int], Coroutine[None, None, str]],
+    tmp_path: Path,
+    end: signal.Signals,
+    path: tuple[str, ...],
+) -> None:
+    case = await _redeploy(ensure_test_topic, tmp_path, "unsent")
+    replicas = _Replicas(case.args, tmp_path, path)
+    try:
+        replicas.start("a", "8")
+        replicas.start("b", "8")
+        first = await replicas.holder(case.value, "a", "b")
+        other = "b" if first == "a" else "a"
+        await replicas.stop(first, end)
+        await replicas.until_ran(other, f"wrote {case.value}")
+        await replicas.stop(other, signal.SIGTERM)
+    finally:
+        await replicas.reap()
+
+    assert replicas.ran(first) == [case.value]
+    assert replicas.ran(other) == [case.value, f"wrote {case.value}"]
+
+
+@_PATHS
+@pytest.mark.asyncio
+@pytest.mark.timeout(240)
+async def test_the_count_follows_a_partition_back_to_a_replica_that_had_it(
+    ensure_test_topic: Callable[[str, int], Coroutine[None, None, str]],
+    tmp_path: Path,
+    path: tuple[str, ...],
+) -> None:
+    case = await _redeploy(ensure_test_topic, tmp_path, "plain")
+    replicas = _Replicas(case.args, tmp_path, path)
+    held = f"unsent-{case.value}"
+    try:
+        # "z" reads alone first, then "a" joins and takes the one partition.
+        replicas.start("z", "60")
+        await replicas.until_ran("z", case.value)
+        replicas.start("a", "60")
+        async with asyncio.timeout(90):
+            probe = 0
+            while not replicas.ran("a"):
+                probe += 1
+                await _publish(replicas.bootstrap, replicas.topic, f"probe-{probe}")
+                await asyncio.sleep(2.0)
+        await asyncio.sleep(2.0)  # The probes are committed.
+
+        await _publish(replicas.bootstrap, replicas.topic, held)
+        await replicas.until_ran("a", held)
+        await replicas.stop("a", signal.SIGTERM)  # The first cut.
+        await replicas.until_ran("z", held)
+        await replicas.stop("z", signal.SIGTERM)  # The second cut.
+
+        replicas.start("next", "60")
+        body = await _dead_letter(replicas.bootstrap, replicas.dead_letter_topic)
+        await replicas.stop("next", signal.SIGTERM)
+    finally:
+        await replicas.reap()
+
+    assert body["failure_class"] == "failed_delivery_exhausted"
+    assert held not in replicas.ran("next"), "the record was delivered a third time"

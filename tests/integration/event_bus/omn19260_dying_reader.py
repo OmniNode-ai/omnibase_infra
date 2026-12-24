@@ -13,8 +13,10 @@ write is a ``wrote <value>`` line in the file. SIGTERM closes the bus and ends
 the process, as a deleted pod does; the drain is shorter than a long hold.
 
 Arguments: bootstrap servers, topic, dead letter topic, group id, record file,
-then optionally the seconds to hold and ``declined`` for a subscription whose
-contract declines redelivery.
+then optionally the seconds to hold, ``declined`` for a subscription whose
+contract declines redelivery, ``concurrent`` for one that declares
+``consume_concurrency`` and ``instance=<id>``, the static member id of one
+replica among several on the same host.
 """
 
 from __future__ import annotations
@@ -39,6 +41,15 @@ async def _main() -> None:
     bootstrap, topic, dead_letter_topic, group_id, record_file = sys.argv[1:6]
     hold = float(sys.argv[6]) if len(sys.argv) > 6 else 0.0
     declined = "declined" in sys.argv[7:]
+    concurrent = "concurrent" in sys.argv[7:]
+    instance = next(
+        (
+            a.removeprefix("instance=")
+            for a in sys.argv[7:]
+            if a.startswith("instance=")
+        ),
+        None,
+    )
     record = Path(record_file)
     stopping = asyncio.Event()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stopping.set)
@@ -53,6 +64,7 @@ async def _main() -> None:
             heartbeat_interval_ms=1000,
             auto_offset_reset="earliest",
             consumer_shutdown_drain_seconds=1.0,
+            group_instance_id=instance,
         )
     )
     await bus.start()
@@ -76,6 +88,10 @@ async def _main() -> None:
 
     if declined:
         bus.declare_failed_delivery(topic=topic, group_id=group_id, redeliver=False)
+    if concurrent:
+        bus.declare_consume_concurrency(
+            topic=topic, group_id=group_id, max_in_flight_records=2
+        )
     await bus.subscribe(topic, on_message=_on_message, group_id=group_id)
     try:
         await asyncio.wait_for(stopping.wait(), LIFETIME_SECONDS)

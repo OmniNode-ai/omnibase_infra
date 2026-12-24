@@ -590,6 +590,17 @@ def should_replay(
             "run (OMN-19260)",
         )
 
+    exhausted = EnumDlqFailureClass.FAILED_DELIVERY_EXHAUSTED.value
+    if (
+        message.failure_class == exhausted
+        or f"failure_class={exhausted}" in message.failure_reason
+    ):
+        return (
+            False,
+            f"Delivery limit spent: failure_class={exhausted}, a replay starts "
+            "the count again, so the limit would bound nothing (OMN-19260)",
+        )
+
     publisher_malformed = EnumDlqFailureClass.PUBLISHER_MALFORMED.value
     if (
         message.failure_class == publisher_malformed

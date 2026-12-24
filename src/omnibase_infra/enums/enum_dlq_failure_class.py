@@ -56,6 +56,7 @@ class EnumDlqFailureClass(str, Enum):
             (OMN-19260).
         FAILED_DELIVERY_EXHAUSTED: The handler raised, or was cancelled by a
             clean stop, on every delivery up to the declared limit (OMN-19260).
+            Never replayed: a replay would start the count again.
         REDELIVERY_DECLINED: The handler raised or was cancelled once, and the
             node's contract says a second run would repeat an outside write
             (OMN-19260). Check outside before replaying it.
