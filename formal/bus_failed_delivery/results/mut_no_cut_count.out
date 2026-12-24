@@ -1,5 +1,5 @@
 TLC2 Version 2026.09.25.163503 (rev: 8f4bc8b)
-Running breadth-first search Model-Checking with fp 113 and seed 6919157516900729527 with 4 workers on 32 cores with 12633MB heap and 64MB offheap memory [pid: 2699765] (Linux 7.0.0-31-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 6 and seed -1716474054023538559 with 4 workers on 32 cores with 12633MB heap and 64MB offheap memory [pid: 109307] (Linux 7.0.0-31-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -11,9 +11,9 @@ Semantic processing of module BusFailedDelivery
 Linting of module TLCExt
 Linting of module _TLCTrace
 Linting of module BusFailedDelivery
-Starting... (2026-12-23 23:49:17)
+Starting... (2026-12-24 00:39:57)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-23 23:49:17.
+Finished computing initial states: 1 distinct state generated at 2026-12-24 00:39:57.
 Error: Invariant StopBound is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -316,8 +316,8 @@ State 15: <StopEnd line 169, col 5 to line 177, col 68 of module BusFailedDelive
 /\ dead = {}
 /\ ended = {1}
 
-13105 states generated, 8091 distinct states found, 2342 states left on queue.
-The depth of the complete state graph search is 17.
-Finished in 00s at (2026-12-23 23:49:17)
-Trace exploration spec path: ./BusFailedDelivery_TTrace_1798087757.tla
+12679 states generated, 7857 distinct states found, 2312 states left on queue.
+The depth of the complete state graph search is 16.
+Finished in 00s at (2026-12-24 00:39:57)
+Trace exploration spec path: ./BusFailedDelivery_TTrace_1798090796.tla
 exit=12

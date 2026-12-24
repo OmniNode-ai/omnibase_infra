@@ -162,6 +162,7 @@ class _Process:
             return sent
 
         producer.send = AsyncMock(side_effect=_send)
+        producer.send_and_wait = AsyncMock(side_effect=_send)
         with patch.object(bus_module, "AIOKafkaProducer", return_value=producer):
             self.bus = EventBusKafka(config=self.config)
             await self.bus.start()

@@ -1,5 +1,5 @@
 TLC2 Version 2026.09.25.163503 (rev: 8f4bc8b)
-Running breadth-first search Model-Checking with fp 14 and seed -4664893365621243413 with 4 workers on 32 cores with 12633MB heap and 64MB offheap memory [pid: 2707364] (Linux 7.0.0-31-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 99 and seed -5526019310296571670 with 4 workers on 32 cores with 12633MB heap and 64MB offheap memory [pid: 114821] (Linux 7.0.0-31-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -11,9 +11,9 @@ Semantic processing of module BusFailedDelivery
 Linting of module TLCExt
 Linting of module _TLCTrace
 Linting of module BusFailedDelivery
-Starting... (2026-12-23 23:49:29)
+Starting... (2026-12-24 00:40:09)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-23 23:49:29.
+Finished computing initial states: 1 distinct state generated at 2026-12-24 00:40:09.
 Error: Invariant NoCutReturned is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -216,8 +216,8 @@ State 10: <StopEnd line 169, col 5 to line 177, col 68 of module BusFailedDelive
 /\ dead = {}
 /\ ended = {1}
 
-797 states generated, 565 distinct states found, 228 states left on queue.
+740 states generated, 523 distinct states found, 209 states left on queue.
 The depth of the complete state graph search is 10.
-Finished in 00s at (2026-12-23 23:49:29)
-Trace exploration spec path: ./BusFailedDelivery_TTrace_1798087769.tla
+Finished in 00s at (2026-12-24 00:40:09)
+Trace exploration spec path: ./BusFailedDelivery_TTrace_1798090808.tla
 exit=12

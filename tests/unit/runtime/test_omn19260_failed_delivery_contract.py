@@ -81,6 +81,8 @@ async def test_preflight_declares_it_for_the_subscription() -> None:
         contract_name="node_x",
         consumer_group="group",
         concurrency=ModelConsumeConcurrency(),
+        handover=None,
+        environment="local",
         failed_delivery=DECLINED,
     )
     await preflight.handle(ModelContractSubscribePreflightRequest(topic="t"))
@@ -96,5 +98,7 @@ def test_preflight_refuses_a_bus_that_cannot_honour_it() -> None:
             contract_name="node_x",
             consumer_group="group",
             concurrency=ModelConsumeConcurrency(),
+            handover=None,
+            environment="local",
             failed_delivery=DECLINED,
         )
