@@ -34,10 +34,9 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/event_bus -q -k shutdown_drain_reads_settings
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn27109-deploy-source
-    description: Hermetic source readback at the evaluated commit that the kernel drains the bus before it stops the runtime.
+    description: Source readback from the repository at the evaluated commit that the kernel drains the bus before it stops the runtime.
     source: manual
     checks:
       - check_type: command
-        check_value: |-
-          bash -o pipefail -c 'git show HEAD:src/omnibase_infra/runtime/service_kernel.py | grep -F "await drain_for_stop()" >/dev/null'
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/service_kernel.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"await drain_for_stop()\" >/dev/null'"
         cwd: ${OMNI_HOME}/omnibase_infra
