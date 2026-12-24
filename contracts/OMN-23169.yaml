@@ -29,3 +29,11 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/unit/migrations/test_omn23169_summary_excludes_experiment_vendored.py -q"
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: ["AC1"]
+  - id: "dod-omn23169-vendored-views-test"
+    description: "The vendored 0074, 104 and 105 match the omnimarket source checksums and have their tenant ledger rows and forward-only classes. At the merge base the files are absent and the test fails."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/migrations/test_omn23169_views_exclude_experiment_vendored.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    binds_ac: ["AC1"]
