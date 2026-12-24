@@ -26,6 +26,8 @@ from check_seed_provenance import (
     check_scripts,
 )
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 
 @pytest.mark.unit
 class TestHelperFunctions:
@@ -227,7 +229,7 @@ class TestGateWiring:
             assert not triggers[event]  # no path/branch/type filter
         job = workflow["jobs"]["seed-provenance-check"]
         assert job["name"] == self.context
-        assert "if" not in job
+        assert job["if"] == DRAFT_IF
         assert "needs" not in job
         assert not job.get("continue-on-error", False)
         steps = job["steps"]

@@ -21,6 +21,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -116,7 +118,7 @@ def test_job_keeps_context_triggers_routing_and_fail_closed_execution() -> None:
     assert job["runs-on"] == RUNS_ON
     assert job["timeout-minutes"] == 10
     assert job["permissions"] == {"contents": "read"}
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
     assert "needs" not in job
     assert "continue-on-error" not in job
     assert _workflow()[True] == {

@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from scripts.ci import ci_summary_gate
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = pytest.mark.unit
 
@@ -90,7 +91,8 @@ def test_shrink_only_baseline_is_wired_locally_and_in_ci(
     assert job["name"] == name
     assert job["uses"] == REUSABLE
     assert job["with"] == {"baseline-path": baseline_path, "parser": parser}
-    assert not ({"if", "needs", "secrets"} & job.keys())
+    assert job["if"] == DRAFT_IF
+    assert not ({"needs", "secrets"} & job.keys())
     assert job["permissions"] == {"contents": "read"}
 
     assert f"{name} / anti-growth-baseline" in ci_summary_gate.STRICT_GATE_JOBS

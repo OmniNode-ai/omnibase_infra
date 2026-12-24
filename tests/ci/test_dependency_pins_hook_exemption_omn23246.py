@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,7 +60,7 @@ def test_dependency_pins_job_still_calls_the_core_workflow_unconditionally() -> 
     assert str(job["uses"]).startswith(
         "OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@"
     )
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
     assert "needs" not in job
 
 

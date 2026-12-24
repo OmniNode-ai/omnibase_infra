@@ -34,6 +34,7 @@ from omnibase_core.validators.no_unguarded_git_subprocess import (
 )
 from scripts.ci import precommit_diff_scope as scope_mod
 from scripts.ci import run_validators_in_process as runner
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = pytest.mark.unit
 
@@ -510,7 +511,7 @@ def test_plugin_daemon_scope_fails_closed_on_an_unreadable_lockfile(
 def test_plugin_daemon_ci_yml_step_uses_the_scope_and_a_depth_two_checkout() -> None:
     workflow = yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8"))
     job = workflow["jobs"]["no-plugin-daemon-classes-gate"]
-    assert "needs" not in job and "if" not in job, (
+    assert "needs" not in job and job["if"] == DRAFT_IF, (
         "a shape-gate detector never waits on the preflight (OMN-20298)"
     )
     steps = job["steps"]

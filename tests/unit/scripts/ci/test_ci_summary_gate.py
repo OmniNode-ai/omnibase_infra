@@ -31,6 +31,7 @@ from scripts.ci.ci_summary_gate import (
     main,
     strict_gates_for_event,
 )
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = pytest.mark.unit
 
@@ -200,7 +201,7 @@ def test_stack_shape_gate_name_matches_ci_job() -> None:
     """A rename in ci.yml would leave the gate absent on every PR."""
     job = _load(CI_WORKFLOW)["jobs"]["stack-shape"]
     assert job["name"] == STACK_SHAPE_GATE
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
     assert "needs" not in job
 
 

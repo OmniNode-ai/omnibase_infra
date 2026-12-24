@@ -22,6 +22,7 @@ from scripts.ci.detect_test_paths import (
     compute_selection,
 )
 from scripts.ci.run_validators_in_process import parse_specs
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = [pytest.mark.unit]
 
@@ -426,7 +427,7 @@ def test_workflow_backstop_runs_the_same_reusable_on_every_pull_request(
         REPO_ROOT / ".github" / "workflows" / WORKFLOW_BACKSTOPS[hook_id]
     )
     job = workflow["jobs"][hook_id]
-    assert "if" not in job, f"{hook_id} caller acquired a job-level condition"
+    assert job["if"] == DRAFT_IF, f"{hook_id} caller acquired a job-level condition"
     assert not _is_true(job.get("continue-on-error", False))
     triggers = workflow.get("on", workflow.get(True))
     assert "pull_request" in triggers, f"{hook_id} caller does not run on pull_request"
@@ -471,7 +472,7 @@ def test_whole_tree_counterpart_is_in_its_required_job(hook_id: str) -> None:
                 f"and exact args {backstop.args!r}"
             )
 
-    assert "if" not in job, f"{backstop.job_id} acquired a job-level condition"
+    assert job["if"] == DRAFT_IF, f"{backstop.job_id} acquired a job-level condition"
     assert not _is_true(job.get("continue-on-error", False))
     checked_steps = [
         step

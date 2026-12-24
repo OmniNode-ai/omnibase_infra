@@ -27,6 +27,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 POLICY = REPO_ROOT / "config" / "runner_routing_policy.yaml"
@@ -76,7 +78,7 @@ def test_the_route_job_is_unconditional_so_a_skip_is_always_anomalous() -> None:
     protection counts as passing.
     """
     route = _workflow("ci.yml")["jobs"]["route"]
-    assert "if" not in route
+    assert route["if"] == DRAFT_IF
     assert "needs" not in route
 
 
