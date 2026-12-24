@@ -122,7 +122,16 @@ def test_job_keeps_context_triggers_routing_and_fail_closed_execution() -> None:
     assert "needs" not in job
     assert "continue-on-error" not in job
     assert _workflow()[True] == {
-        "pull_request": {"types": ["opened", "edited", "synchronize", "reopened"]}
+        "pull_request": {
+            "types": [
+                "opened",
+                "edited",
+                "synchronize",
+                "reopened",
+                "ready_for_review",
+                "converted_to_draft",
+            ]
+        }
     }
     for step in job["steps"]:
         assert "continue-on-error" not in step

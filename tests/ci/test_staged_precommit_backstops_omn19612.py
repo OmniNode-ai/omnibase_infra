@@ -472,7 +472,10 @@ def test_whole_tree_counterpart_is_in_its_required_job(hook_id: str) -> None:
                 f"and exact args {backstop.args!r}"
             )
 
-    assert job["if"] == DRAFT_IF, f"{backstop.job_id} acquired a job-level condition"
+    # None where the job is skipped on a draft through a job it needs (OMN-26815).
+    assert job.get("if") in (None, DRAFT_IF), (
+        f"{backstop.job_id} acquired a job-level condition"
+    )
     assert not _is_true(job.get("continue-on-error", False))
     checked_steps = [
         step

@@ -224,9 +224,19 @@ class TestGateWiring:
         )
         # PyYAML's YAML 1.1 loader treats the Actions 'on' key as True.
         triggers = workflow.get("on", workflow.get(True))
-        for event in ("pull_request", "merge_group", "push"):
+        for event in ("merge_group", "push"):
             assert event in triggers
             assert not triggers[event]  # no path/branch/type filter
+        # The types are the draft rule's (OMN-26815); no path or branch filter.
+        assert triggers["pull_request"] == {
+            "types": [
+                "opened",
+                "synchronize",
+                "reopened",
+                "ready_for_review",
+                "converted_to_draft",
+            ]
+        }
         job = workflow["jobs"]["seed-provenance-check"]
         assert job["name"] == self.context
         assert job["if"] == DRAFT_IF
