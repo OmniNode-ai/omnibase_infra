@@ -3,7 +3,7 @@
 
 """Kafka readback surface: assign + seek to the produced coordinate (OMN-15861).
 
-The ``gateway_canary_probe`` readback (OMN-15741) joins a consumer group at
+The ``gateway_canary_probe`` readback (OMN-15741) reads without a consumer group (OMN-22392), from
 ``auto_offset_reset="latest"`` and polls until it recognises a marker payload.
 That shape is right for a healthcheck -- it does not know where its record
 landed -- but wrong here, because a ``ModelPublishReceipt`` *does* carry the
