@@ -32,3 +32,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/test_omn19260_failed_delivery_contract.py -q --no-cov -n 0 -p no:randomly -k second_run
         cwd: .
+  - id: dod-omn28311-deploy-probe
+    description: >-
+      The loader that the deploy carries derives the answer from the contract's own word; the read goes to the pushed head on the live repository and fails where that code is absent. It is not a lab-host reading.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: curl --fail --silent --show-error "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/models/event_bus/model_failed_delivery_policy.py" | grep -cF 'says descriptor.idempotent'
+        cwd: .
