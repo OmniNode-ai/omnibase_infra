@@ -102,6 +102,7 @@ databases:
               - delegation_lab_job_outbox
               - delegation_lab_jobs
               - demo_readiness_latest
+              - dod_verify_criterion_verdicts
               - dod_verify_runs
               - done_items
               - floor_integration_pass
@@ -599,5 +600,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: fd4a783ff5e68a6dca45e4274cf28c08b399d693021a4c396278cf60b4a939dd
+  sha256: 6a337f47c3773c0e22282431591ad3edd96b96d46c52a4c22a37a6a6a67ceb97
 topology_instance: onex-dev
