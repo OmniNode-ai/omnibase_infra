@@ -288,6 +288,56 @@ def test_the_checker_honours_no_annotation_and_no_environment_override() -> None
 
 
 # ---------------------------------------------------------------------------
+# OMN-18630 AC3 — no lock verdict is recorded as an annotation on its line
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        "verdict: benign",
+        "holder recorded on the next line",
+        "allow lock-without-holder-record",
+    ],
+)
+def test_an_inline_annotation_on_a_bare_lock_does_not_silence_it(
+    annotation: str, tmp_path: Path
+) -> None:
+    """A verdict written on the offending line is honoured by nothing."""
+    (tmp_path / "lockme.sh").write_text(
+        f'if mkdir "${{LOCK_DIR}}"; then :; fi  # {annotation}\n', encoding="utf-8"
+    )
+    findings = gate.scan(
+        gate.load_policy(POLICY_PATH),
+        gate.Baseline(entries=()),
+        tmp_path,
+        ["lockme.sh"],
+    )
+    assert [f.pair_id for f in findings.new] == ["lock-without-holder-record"]
+
+
+def test_no_baselined_lock_line_carries_its_verdict_as_an_inline_comment() -> None:
+    """The verdict lives in the baseline, never on the line it judges."""
+    locks = [
+        entry
+        for entry in gate.load_baseline(BASELINE_PATH).entries
+        if entry.pair == "lock-without-holder-record"
+    ]
+    assert locks, "positive control: there are baselined lock sites to read"
+    for entry in locks:
+        matched = [
+            line.strip()
+            for line in (REPO_ROOT / entry.path)
+            .read_text(encoding="utf-8")
+            .splitlines()
+            if gate.line_digest(line.strip()) == entry.line_sha256_12
+        ]
+        assert len(matched) == entry.occurrences, entry
+        for line in matched:
+            assert not re.search(r"(^|[\s;])#", line), f"{entry.path}: {line}"
+
+
+# ---------------------------------------------------------------------------
 # AC5 — wired as a pre-commit hook and a CI job, asserted in the summary tuple
 # ---------------------------------------------------------------------------
 
