@@ -231,10 +231,13 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/integration/handlers/test_runner_image_roll_removed_registration_omn24239.py -n 0 --no-cov -q
         cwd: .
   - id: dod-omn24239-runner-fleet-settings-from-store
-    description: The installer and the runner monitor read the main fleet file's names from the store under the host's key prefix before a Compose command of that file, and a read that fails refuses the command naming the name. The test runs the real reader against a local stand-in store. Nothing is installed on a host by this change.
+    description: The installer and the runner monitor read the main fleet file's names from the store under the host's key prefix before a Compose command of that file, and a read that fails refuses the command naming the name. The test runs the real reader against a local stand-in store. The second host's verify runner file reads its four identity names the same way, and keeps the hand-placed env file as its source only while that file still assigns all four. Nothing is installed on a host by this change.
     source: manual
     binds_ac: [AC29]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_runner_fleet_settings_from_store_omn24239.py -n 0 --no-cov -q
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_runner_verify_store_identity_omn24239.py -n 0 --no-cov -q
         cwd: .

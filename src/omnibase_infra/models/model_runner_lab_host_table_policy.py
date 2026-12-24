@@ -180,14 +180,10 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         for name in names:
             if name in compose_text:
                 prefix += self.store_read_fragment((name,))
-        # OMN-24239: the main fleet file's own names, read when one of its Compose commands runs.
-        if f"${{{self.fleet.setting_keys[0][0]}" in compose_text:
-            prefix += self.fleet.read_fragment(
-                reader=self.home_path(self.store_reader_home_relative),
-                bootstrap=self.home_path(self.bootstrap_home_relative),
-                folder=self.store_folder,
-                timeout_seconds=self.store_timeout_seconds,
-            )
+        # OMN-24239: the main fleet file's own names and the second host's verify identity, read when one of their
+        # Compose commands runs.
+        if self.fleet.applies_to(compose_text):
+            prefix += self.fleet_read_fragment()
         # OMN-27700: a pool that mounts only the store reader and identity copy (no lab host table) still needs the
         # exports, or Compose refuses the unset name at the TMPDIR discovery render before any runner is created.
         if any(
@@ -196,6 +192,16 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         ):
             prefix += self.compose_env_prefix()
         return prefix
+
+    def fleet_read_fragment(self) -> str:
+        """:meth:`ModelRunnerFleetStoreSettings.read_fragment` with this policy's reader, bootstrap and env file."""
+        return self.fleet.read_fragment(
+            reader=self.home_path(self.store_reader_home_relative),
+            bootstrap=self.home_path(self.bootstrap_home_relative),
+            folder=self.store_folder,
+            timeout_seconds=self.store_timeout_seconds,
+            env_file=self.home_path(self.env_file_home_relative),
+        )
 
     def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
         """The remote shell fragment that exports ``names`` (default :attr:`store_setting_names`) from the settings store.

@@ -143,12 +143,7 @@ class Host:
 
 
 def _fleet_read() -> str:
-    return POLICY.fleet.read_fragment(
-        reader=POLICY.home_path(POLICY.store_reader_home_relative),
-        bootstrap=POLICY.home_path(POLICY.bootstrap_home_relative),
-        folder=POLICY.store_folder,
-        timeout_seconds=POLICY.store_timeout_seconds,
-    )
+    return POLICY.fleet_read_fragment()
 
 
 def _installer_prefix() -> str:
