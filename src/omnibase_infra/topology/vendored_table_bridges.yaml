@@ -54,3 +54,13 @@
   prefix: ""
   opts: {schema: public, access: read, role: agent_message_board}
   tables: [agent_message_board]
+# OMN-28271: infra vendors dod_verify_criterion_verdicts (node_projection_dod_verdict
+# 0005) ahead of the omnimarket contract pin (omnimarket#8843). The contract declares
+# access write, so the runtime refuses the writer without SELECT, INSERT and UPDATE.
+# Retired when the omnimarket pin carries the declaration.
+- ticket: OMN-28271 # omnimarket#8843
+  node: node_projection_dod_verdict
+  create: 0005_create_dod_verify_criterion_verdicts.sql
+  prefix: ""
+  opts: {access: write, role: dod_criterion_verdict}
+  tables: [dod_verify_criterion_verdicts]
