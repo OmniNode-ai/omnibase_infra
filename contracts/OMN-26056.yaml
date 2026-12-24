@@ -5,6 +5,8 @@ ticket_id: "OMN-26056"
 title: "The usage writer's grants are vendored apart from the fenced row-level security step"
 summary: >-
   Vendors omnimarket's node_projection_usage_by_model_day 0006 byte for byte with its ledger row and class. The writer's grants on the two usage tables were issued only by 0001, which the forward runners fence, so a fenced database refused every write and the dashboard's usage-by-model breakdown stayed empty. Applying it to a lane and reading rows on the dashboard are later parts of the criterion.
+delivers:
+  - AC3
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
