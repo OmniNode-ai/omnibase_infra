@@ -1348,6 +1348,7 @@ runner_uv_cache_bound() {
         used="$(timeout "${bound}" du -sm -- "${cache}" | cut -f1)"
         [[ "${used}" -gt "${max}" ]] || return 0
         echo "[runner-uv-cache] ${cache} holds ${used} MB, limit ${max} MB: uv cache ${verb}"
+        [[ -f "${cache}/CACHEDIR.TAG" ]] || printf 'Signature: 8a477f597d28d172789f06886806bc55' >"${cache}/CACHEDIR.TAG" || true # newer uv refuses an untagged cache
         timeout "${bound}" uv cache "${verb}" --cache-dir "${cache}" || true
     done
 }
