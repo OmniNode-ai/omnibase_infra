@@ -145,24 +145,3 @@ async def test_breaker_trips_to_failed_after_the_declared_failures(
     assert state.current_state == EnumCodingAgentFsmState.FAILED
     assert state.consecutive_failures == declared_failures
     assert (state.error_message or "").startswith("circuit breaker:")
-
-
-@pytest.mark.asyncio
-async def test_rejected_workspace_advance_publishes_the_rejected_state() -> None:
-    correlation_id = uuid4()
-    reducer = _ReducerOnTheBus()
-    await reducer.start()
-
-    try:
-        state = await reducer.fold(
-            _state(correlation_id, EnumCodingAgentFsmState.VALIDATING),
-            ModelCodingAgentEvent(
-                correlation_id=correlation_id,
-                kind=EnumCodingAgentEventKind.WORKSPACE_REJECTED,
-                error_message="outside the allowed roots",
-            ),
-        )
-    finally:
-        await reducer.bus.close()
-
-    assert state.current_state == EnumCodingAgentFsmState.REJECTED

@@ -64,7 +64,7 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: 'uv run pytest -q "tests/unit/nodes/node_coding_agent/test_fsm_breaker_runtime_wiring.py::test_rejected_workspace_advance_publishes_the_rejected_state"'
+        check_value: 'uv run pytest -q "tests/integration/nodes/test_coding_agent_fsm_state_on_bus_omn21052.py::test_rejected_workspace_advance_publishes_the_rejected_state"'
         cwd: "${OMNI_HOME}/omnibase_infra"
     binds_ac: ["AC2"]
   - id: "dod-omn21052-ac3-breaker-runtime-wiring"
@@ -89,5 +89,5 @@ dod_evidence:
     execution_scope: "local_done_gate"
     checks:
       - check_type: "command"
-        check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-21052 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/nodes/node_coding_agent/test_fsm_breaker_runtime_wiring.py -q --no-cov -n 0 -p no:cacheprovider'
+        check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-21052 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/nodes/node_coding_agent/test_fsm_breaker_runtime_wiring.py tests/integration/nodes/test_coding_agent_fsm_state_on_bus_omn21052.py -q --no-cov -n 0 -p no:cacheprovider'
         cwd: "${OMNI_HOME}/omnibase_infra"
