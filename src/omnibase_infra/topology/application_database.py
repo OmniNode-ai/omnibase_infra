@@ -203,8 +203,7 @@ _EXPECTED_BINDING_DSN_ENVS = {
 # process env var. Pinned per instance exactly as the env carriers above are,
 # so a silent carrier swap in either direction is drift and fails this check.
 #
-# Only `onex-dev`/`tenant_projection` has moved. That is deliberate and is the
-# whole migration for this ticket:
+# Only staging's `tenant_projection` has moved (OMN-17556):
 #
 #   * It is the binding with no env carrier anywhere on the plane -- no
 #     onex-dev manifest ever bound ONEX_TENANT_DB_URL, which is what held the
@@ -214,8 +213,8 @@ _EXPECTED_BINDING_DSN_ENVS = {
 #     incident driving it.
 #   * `local` keeps `dsn_env` because the compose lanes materialize it from the
 #     host .env, and the compose files are OMN-17562's lane, not this one.
-#   * `onex-prod` keeps `dsn_env` because a prod credential-path change needs a
-#     prod promotion gate this ticket does not open.
+#   * `onex-prod` keeps `dsn_env`. OMN-28185 decides how its main runtime reads
+#     tenant tables without the tenant writer's login.
 _EXPECTED_BINDING_SECRET_REFS = {
     "local": {},
     "onex-dev": {

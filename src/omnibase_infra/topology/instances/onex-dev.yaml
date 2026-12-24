@@ -15,10 +15,9 @@
 # onex-dev pod may hold a tenant_projection_writer DSN in its environment
 # (operator ruling 2026-09-03); the runtime resolves the logical name
 # `database.tenant_projection.dsn` through SecretResolver at the binding
-# boundary, in the ONE process that owns the binding -- the
-# RUNTIME_PROFILE=tenant-projection writer. The shared main and effects pods
-# never resolve it, because every contract that needs it moved to that profile,
-# so they carry no credential at all. Carrier exclusivity is enforced by the
+# boundary, in each process that opens the binding: the tenant writers, and the
+# main runtime, whose delegation routing reads the provider quota table through
+# it at start (OMN-20154). No pod carries the credential. Carrier exclusivity is enforced by the
 # model, not by convention: tests/unit/topology/
 # test_omn17556_store_resolved_binding.py.
 active_preset: application-cloud

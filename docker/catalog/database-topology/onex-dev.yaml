@@ -599,5 +599,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: fd4a783ff5e68a6dca45e4274cf28c08b399d693021a4c396278cf60b4a939dd
+  sha256: aa46141c8907daa5b27ab67604a4a7bacabde0d116ecc00185c86c03d9f715af
 topology_instance: onex-dev

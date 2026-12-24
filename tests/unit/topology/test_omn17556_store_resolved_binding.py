@@ -3,6 +3,8 @@
 
 """The ``tenant_projection`` DSN is store-carried on onex-dev (OMN-17556).
 
+onex-prod carries it the same way since OMN-28185.
+
 No onex-dev pod may hold a ``tenant_projection_writer`` DSN in its environment
 (operator ruling, 2026-09-03: no credential env var on ANY pod -- shared
 runtime, effects, AND dedicated writer pods). The binding therefore declares a
@@ -13,7 +15,7 @@ the VALUE.
 These tests pin the three things that make that safe, and each one fails for a
 DIFFERENT real regression rather than restating the same fact three ways:
 
-1. The onex-dev binding really is store-carried, and carries NO env fallback.
+1. Both cloud bindings really are store-carried, and carry NO env fallback.
    A regression here is someone "fixing" a boot failure by adding
    ``dsn_env: ONEX_TENANT_DB_URL`` back -- the exact move the ruling forbids.
 2. ``_resolve_binding_dsn`` reads the declared carrier and ONLY that carrier.
@@ -23,10 +25,9 @@ DIFFERENT real regression rather than restating the same fact three ways:
    carrier. A regression here is the store branch degrading to a warning while
    the handler wires with an empty DSN.
 
-The ``local`` and ``onex-prod`` instances deliberately keep ``dsn_env`` and are
-asserted to, so this migration cannot silently widen: ``local`` is fed by the
-compose lanes (OMN-17562's scope, not this ticket's) and ``onex-prod`` would
-need a prod promotion gate this ticket does not open.
+The ``local`` instance deliberately keeps ``dsn_env`` and is asserted to, so
+this migration cannot silently widen: it is fed by the compose lanes
+(OMN-17562's scope).
 """
 
 from __future__ import annotations
@@ -82,7 +83,7 @@ def test_onex_dev_tenant_projection_binding_is_store_carried() -> None:
 
 @pytest.mark.parametrize("instance", ["local", "onex-prod"])
 def test_unmigrated_instances_keep_their_env_carrier(instance: str) -> None:
-    """Only onex-dev moved. The other two are asserted, not assumed."""
+    """Only staging's instance moved. The other two are asserted, not assumed."""
     topology = load_environment_topology(instance, None)
     binding = topology.databases[_APPLICATION].bindings[_BINDING]
 
