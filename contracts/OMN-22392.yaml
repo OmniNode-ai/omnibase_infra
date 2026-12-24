@@ -67,3 +67,12 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/gateway_canary_probe.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F "group=None," > /dev/null'
+  - id: dod-007-integration-proof
+    description: "Live proof after the gateway forwarder runs a build holding this change and the dev broker's group retention (86400 s) has passed: the dev broker's group listing holds no gateway-canary-probe- group, and the listing itself is read (its header is present). Open until then; it binds no criterion."
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'ssh -o BatchMode=yes ${LAB_DEV_DOCKER_HOST} "docker exec omnibase-infra-redpanda rpk group list" | awk "NR==1{h=/GROUP/} /gateway-canary-probe-/{n++} END{print n+0; exit !(h && n==0)}"'
