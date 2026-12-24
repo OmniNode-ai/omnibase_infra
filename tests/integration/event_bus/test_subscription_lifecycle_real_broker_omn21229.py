@@ -95,7 +95,7 @@ async def test_start_failure_after_callback_insertion_then_retry_dispatches_once
     )
     await bus.start()
     real_start = bus._start_consumer_for_topic_unlocked
-    attempts = 0
+    failing = True
 
     async def _fail_after_start(
         topic_name: str,
@@ -103,13 +103,12 @@ async def test_start_failure_after_callback_insertion_then_retry_dispatches_once
         *,
         auto_offset_reset_override: str | None = None,
     ) -> None:
-        nonlocal attempts
-        attempts += 1
         await real_start(
             topic_name, group_id, auto_offset_reset_override=auto_offset_reset_override
         )
-        if attempts == 1:
+        if failing:
             # The consumer joined and its loop is running; now the start fails.
+            # Every attempt fails: subscribe retries a failed start (OMN-24562).
             await bus._stop_consumer_for_topic(topic_name, group_id)
             raise InfraConnectionError("injected start failure after the join")
 
@@ -118,6 +117,7 @@ async def test_start_failure_after_callback_insertion_then_retry_dispatches_once
             with pytest.raises(InfraConnectionError):
                 await bus.subscribe(topic, group_id=group, on_message=_callback)
             assert bus._subscribers.get(topic, []) == [], "a callback was left behind"
+            failing = False
 
             await _publish(bootstrap, topic, 1)
             handle = await bus.subscribe(topic, group_id=group, on_message=_callback)

@@ -3444,6 +3444,8 @@ class EventBusKafka(
                         return True
             return False
         except Exception as e:
+            if self._shutdown and isinstance(e, DispatchCancelledError):
+                raise  # OMN-21229: cut by the shutdown drain, so unfinished
             retry_count = event_message.headers.retry_count
             max_retries = event_message.headers.max_retries
             retries_exhausted = retry_count >= max_retries
@@ -4193,18 +4195,23 @@ class EventBusKafka(
             # OMN-21229: pause is per subscription. The group's consumer keeps
             # fetching while any sibling is live, so a paused subscription is
             # skipped here instead of being handed the record.
-            if subscription_id in self._paused_subscriptions:
+            if self._shutdown or subscription_id in self._paused_subscriptions:
+                if self._shutdown or self._group_paused(topic, group_id):
+                    return True  # a callback still to run: unfinished
                 continue
-            dispatch_offset_safe = await self._dispatch_to_subscriber(
-                callback,
-                subscription_id,
-                event_message,
-                topic,
-                group_id,
-                correlation_id,
-                record_coordinate=_record_coordinate(msg),
-                on_slow_dispatch=on_slow_dispatch,
-            )
+            try:
+                dispatch_offset_safe = await self._dispatch_to_subscriber(
+                    callback,
+                    subscription_id,
+                    event_message,
+                    topic,
+                    group_id,
+                    correlation_id,
+                    record_coordinate=_record_coordinate(msg),
+                    on_slow_dispatch=on_slow_dispatch,
+                )
+            except DispatchCancelledError:
+                return True
             # OMN-15232: same gate on the dispatch path. Every subscriber
             # still gets the message (one failing subscriber must not
             # starve the others), but if ANY of them exhausted retries
@@ -4520,13 +4527,6 @@ class EventBusKafka(
             for position, msg in enumerate(partition_records):
                 coordinate = _record_coordinate(msg)
                 if self._shutdown or self._group_paused(topic, group_id):
-                    logger.debug(
-                        f"Consumer loop shutdown signal received for topic {topic}",
-                        extra={
-                            "topic": topic,
-                            "correlation_id": str(correlation_id),
-                        },
-                    )
                     # OMN-20117: the rest of this batch was fetched but never
                     # processed. Under auto-commit the fetch position is past
                     # all of it, and the consumer commits that position when
@@ -4759,7 +4759,7 @@ class EventBusKafka(
         async def _dispatch_one(msg: object) -> None:
             coordinate = _record_coordinate(msg)
             try:
-                await self._process_consumed_record(
+                held = await self._process_consumed_record(
                     msg,
                     topic,
                     group_id,
@@ -4767,6 +4767,8 @@ class EventBusKafka(
                     consumer,
                     rewind_sink=rewind_requests,
                 )
+                if held and (self._shutdown or self._group_paused(topic, group_id)):
+                    return  # unfinished: the ledger stays pinned at it
                 if coordinate is not None:
                     # Settled: returned, quarantined, or asked for a rewind
                     # (the rewind floor caps the commit below it). Only now
@@ -4843,13 +4845,6 @@ class EventBusKafka(
                         break
                     for msg in records:
                         if self._shutdown or self._group_paused(topic, group_id):
-                            logger.debug(
-                                f"Consumer loop shutdown signal received for topic {topic}",
-                                extra={
-                                    "topic": topic,
-                                    "correlation_id": str(correlation_id),
-                                },
-                            )
                             break
                         if rewind_requests or task_errors:
                             # A rewind is pending: every later record in this

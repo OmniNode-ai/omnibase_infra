@@ -391,6 +391,80 @@ async def test_shutdown_with_a_fetched_batch_in_flight_commits_only_completed() 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("concurrency", [1, 2])
+async def test_callback_cut_by_the_shutdown_drain_is_not_committed(
+    concurrency: int,
+) -> None:
+    """A callback close() cancels is unfinished; the next one never starts."""
+    started: list[int] = []
+    both = asyncio.Event()
+    consumer = _FakeConsumer([_msg(BASE + i) for i in range(4)])
+
+    async def _callback(message: ModelEventMessage) -> None:
+        offset = int(message.offset)
+        started.append(offset)
+        if len(started) == concurrency:
+            both.set()
+        await asyncio.sleep(30)
+
+    with patch(
+        "omnibase_infra.event_bus.event_bus_kafka.AIOKafkaProducer",
+        return_value=_producer(),
+    ):
+        bus = EventBusKafka(
+            config=_config(
+                consumer_shutdown_drain_seconds=0.1,
+                consumer_shutdown_cancel_grace_seconds=0.5,
+            )
+        )
+        await bus.start()
+        bus.declare_consume_concurrency(
+            topic=TOPIC, group_id=GROUP, max_in_flight_records=concurrency
+        )
+        with patch.object(
+            bus, "_start_consumer_for_topic_unlocked", _consumer_starter(bus, consumer)
+        ):
+            await bus.subscribe(TOPIC, group_id=GROUP, on_message=_callback)
+        await asyncio.wait_for(both.wait(), timeout=2)
+        await bus.close()
+
+    assert started == [BASE + i for i in range(concurrency)], started
+    assert max(consumer.committed(), default=BASE) == BASE, consumer.committed()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_between_two_subscribers_leaves_the_record_uncommitted() -> None:
+    """The second callback never ran, so the record is not finished."""
+    started = asyncio.Event()
+    second: list[int] = []
+    consumer = _FakeConsumer([_msg(BASE)])
+
+    async def _first(message: ModelEventMessage) -> None:
+        started.set()
+        await asyncio.sleep(0.3)
+
+    async def _second(message: ModelEventMessage) -> None:
+        second.append(int(message.offset))
+
+    with patch(
+        "omnibase_infra.event_bus.event_bus_kafka.AIOKafkaProducer",
+        return_value=_producer(),
+    ):
+        bus = EventBusKafka(config=_config(consumer_shutdown_drain_seconds=5.0))
+        await bus.start()
+        with patch.object(
+            bus, "_start_consumer_for_topic_unlocked", _consumer_starter(bus, consumer)
+        ):
+            await bus.subscribe(TOPIC, group_id=GROUP, on_message=_first)
+            await bus.subscribe(TOPIC, group_id=GROUP, on_message=_second)
+        await asyncio.wait_for(started.wait(), timeout=2)
+        await bus.close()
+
+    assert second == []
+    assert consumer.committed() == [], consumer.committed()
+
+
+@pytest.mark.asyncio
 async def test_paused_handle_gets_no_record_while_its_group_sibling_runs() -> None:
     """Pause is per subscription: a paused-and-drained handle is handed nothing.
 
