@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from aiokafka.structs import TopicPartition
 from pydantic import BaseModel, ConfigDict
@@ -24,8 +25,8 @@ class ModelDeferredRewinds(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     topic: str
-    group_id: str
-    correlation_id: str
+    consumer_group: str
+    correlation_id: UUID
     requests: dict[int, int]
 
     def seek(self, consumer: AIOKafkaConsumer) -> None:
@@ -39,10 +40,10 @@ class ModelDeferredRewinds(BaseModel):
         for partition, offset in sorted(self.requests.items()):
             context = {
                 "topic": self.topic,
-                "group_id": self.group_id,
+                "group_id": self.consumer_group,
                 "partition": partition,
                 "offset": offset,
-                "correlation_id": self.correlation_id,
+                "correlation_id": str(self.correlation_id),
             }
             try:
                 consumer.seek(TopicPartition(self.topic, partition), offset)

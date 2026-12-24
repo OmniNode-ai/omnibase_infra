@@ -4723,8 +4723,8 @@ class EventBusKafka(
         def _rewinds() -> ModelDeferredRewinds:
             return ModelDeferredRewinds(
                 topic=topic,
-                group_id=group_id,
-                correlation_id=str(correlation_id),
+                consumer_group=group_id,
+                correlation_id=correlation_id,
                 requests=rewind_requests,
             )
 

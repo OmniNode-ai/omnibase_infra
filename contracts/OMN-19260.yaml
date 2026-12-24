@@ -54,7 +54,7 @@ dod_evidence:
     binds_ac: [AC4]
     checks:
       - check_type: command
-        check_value: grep -q failed_delivery_redelivered src/omnibase_infra/event_bus/event_bus_kafka.py && ! grep -q "retries available" src/omnibase_infra/event_bus/event_bus_kafka.py
+        check_value: grep -q failed_delivery_redelivered src/omnibase_infra/models/event_bus/model_failed_delivery_settler.py && ! grep -q "retries available" src/omnibase_infra/event_bus/event_bus_kafka.py
         cwd: .
   - id: dod-omn19260-in-flight-limit
     description: >-
