@@ -66,6 +66,8 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     mq_group_setting: str = "MQ_RUNNER_GROUP"
     #: The fleet's local LLM signing key; read in a call of its own, only by a compose that names it.
     signing_key_setting: str = "LOCAL_LLM_SHARED_SECRET"
+    #: OMN-26893: the job-start hook's uv cache limit; read in a call of its own, only by a compose that names it.
+    uv_cache_limit_setting: str = "RUNNER_UV_CACHE_MAX_MB"
     #: OMN-19998: the two names an installer's own environment may supply when the store cannot be read. Neither is a
     #: secret, which matters because the remote command string is an ssh argv; the signing key is never in this list.
     forwarded_setting_names: tuple[str, ...] = ("MQ_RUNNER_GROUP", "GITHUB_ORG_URL")
@@ -167,6 +169,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             compose_text, self.store_read_fragment
         )
         names = ((self.signing_key_setting,) if signing_key else ()) + (
+            self.uv_cache_limit_setting,
             self.mq_group_setting,
         )
         for name in names:
