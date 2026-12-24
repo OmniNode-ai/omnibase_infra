@@ -578,6 +578,29 @@ def should_replay(
             "end its consumer process again (OMN-19260)",
         )
 
+    declined = EnumDlqFailureClass.REDELIVERY_DECLINED.value
+    if (
+        message.failure_class == declined
+        or f"failure_class={declined}" in message.failure_reason
+    ):
+        return (
+            False,
+            f"Redelivery declined: failure_class={declined}, the node's contract "
+            "says a second run repeats an outside write, and a replay is a second "
+            "run (OMN-19260)",
+        )
+
+    exhausted = EnumDlqFailureClass.FAILED_DELIVERY_EXHAUSTED.value
+    if (
+        message.failure_class == exhausted
+        or f"failure_class={exhausted}" in message.failure_reason
+    ):
+        return (
+            False,
+            f"Delivery limit spent: failure_class={exhausted}, a replay starts "
+            "the count again, so the limit would bound nothing (OMN-19260)",
+        )
+
     publisher_malformed = EnumDlqFailureClass.PUBLISHER_MALFORMED.value
     if (
         message.failure_class == publisher_malformed
