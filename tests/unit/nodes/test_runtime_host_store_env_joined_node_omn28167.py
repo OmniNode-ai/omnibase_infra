@@ -9,7 +9,9 @@ and agents that read their join token from it stayed out of the cluster with it.
 from __future__ import annotations
 
 import hashlib
+import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -36,7 +38,12 @@ def _start(
             return {"accessToken": "synthetic"}
         return {"secret": {"secretValue": "from-the-store"}}
 
+    def stand_in(command: Sequence[str], environ: Mapping[str, str]) -> int:
+        # The real hand-over replaces the calling process, here the test runner.
+        return subprocess.run(list(command), env=dict(environ), check=False).returncode
+
     monkeypatch.setattr(host_store, "_call", call)
+    monkeypatch.setattr(host_store, "_exec", stand_in)
     identity = tmp_path / "identity"
     identity.write_text(
         "".join(

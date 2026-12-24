@@ -14,8 +14,8 @@ the process environment, so no file holds it). ``NAME=KEY`` reads the store key
 ``KEY`` into ``NAME``; a bare ``NAME`` reads the key of the same name. With
 ``--only-unset`` a name the environment already sets is left alone.
 
-``... NAME[=KEY] ... -- COMMAND [ARG ...]`` prints nothing and instead runs
-``COMMAND`` and exits with its exit, its environment the reader's own plus the values read, so a
+``... NAME[=KEY] ... -- COMMAND [ARG ...]`` prints nothing and instead replaces the reader
+with ``COMMAND``, its environment the reader's own plus the values read, so a
 systemd unit or a bring-up line starts its process from the store with no shell
 ``eval`` and no file. The command never starts when any name cannot be read.
 
@@ -51,7 +51,7 @@ import http.client
 import json
 import os
 import shlex
-import subprocess
+import signal
 import sys
 import urllib.parse
 from collections.abc import Mapping, Sequence
@@ -264,13 +264,24 @@ def split_command(argv: Sequence[str]) -> tuple[list[str], list[str] | None]:
     return items[:at], items[at + 1 :]
 
 
-def _exec(command: Sequence[str], environ: Mapping[str, str]) -> int:
-    """Run ``command`` (the caller's own argv after ``--``, no shell) and return its exit.
+#: The call that hands this process to the command: the PATH search of ``environ``, no
+#: shell, so the command's words reach it as the caller wrote them (OMN-28299).
+_replace_process = os.execvpe
 
-    A stop signal reaches the command too: systemd and docker signal the whole process
-    group, and the reader holds no state to clean up.
+
+def _exec(command: Sequence[str], environ: Mapping[str, str]) -> int:
+    """Replace this process with ``command`` (the caller's own argv after ``--``, no shell).
+
+    The command keeps the reader's process id, so the unit's or the container's main
+    process is the command itself: a signal reaches it with nothing in between, and a
+    unit that signals its main process alone stops it and leaves its children
+    (OMN-28299). The interpreter ignores two signals that the command must not inherit.
+    Returns only by raising ``OSError``, when the command cannot start.
     """
-    return subprocess.run(list(command), env=dict(environ), check=False).returncode
+    sys.stdout.flush()
+    for ignored in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(ignored, signal.SIG_DFL)
+    _replace_process(command[0], list(command), dict(environ))
 
 
 def shell_exports(values: Mapping[str, str]) -> str:
