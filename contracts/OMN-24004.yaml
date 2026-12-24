@@ -61,6 +61,8 @@ dod_evidence:
       - label: AC1
         criterion_hash: 8b2697074177a9ff194e40528390c051f5629908596b52fdcbab1f1a88cb798f
         proposed_by: lane=q-sprint-omn-24004
+        accepted_by: landing-L70053
+        accepted_at: "2026-12-24T12:28:31Z"
   - id: dod-omn24004-ac2
     description: >-
       AC2: Every state-table question is a declared point question, judged for status, watermark and page size. The behaviour merged earlier in omnibase_infra#5916.
@@ -74,6 +76,8 @@ dod_evidence:
       - label: AC2
         criterion_hash: db669553caf7d1fdcbcd6708a28c5b0b810d2ea2681588d7d5f87aa36fdfd4e8
         proposed_by: lane=q-sprint-omn-24004
+        accepted_by: landing-L70053
+        accepted_at: "2026-12-24T12:28:31Z"
   - id: dod-omn24004-ac3
     description: >-
       AC3: The command's query option takes open-rulings with a ticket. The behaviour merged earlier in omnibase_infra#5916.
@@ -87,3 +91,5 @@ dod_evidence:
       - label: AC3
         criterion_hash: f8368d240c43ae8974e71843b6b42da54ecfb38e7849b45872bce89040eb3513
         proposed_by: lane=q-sprint-omn-24004
+        accepted_by: landing-L70053
+        accepted_at: "2026-12-24T12:28:31Z"
