@@ -30,7 +30,7 @@ from tests.unit.mixins.test_mixin_node_introspection_heartbeat_health import (
     start_loop,
 )
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 
 class CancelledPublishBus(EventBusInmemory):
