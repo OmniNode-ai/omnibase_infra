@@ -304,18 +304,31 @@ async def test_a_silent_store_keeps_the_last_number_read(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("node", NODES)
 async def test_a_silent_store_is_waited_for_once_not_once_per_contract(
-    tmp_path: Path, store: _Store, caplog: pytest.LogCaptureFixture, node: str
+    tmp_path: Path,
+    store: _Store,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    node: str,
 ) -> None:
     store.silent = True
-    loop = asyncio.get_running_loop()
-    started = loop.time()
+    # Count the timed waits, not the clock: a slow host stretches the clock.
+    timed_waits: list[float] = []
+    real_wait = asyncio.wait
+
+    async def _counting_wait(reads: Any, *, timeout: float) -> Any:
+        timed_waits.append(timeout)
+        return await real_wait(reads, timeout=timeout)
+
+    monkeypatch.setattr(asyncio, "wait", _counting_wait)
 
     async with asyncio.timeout(SHORT_WAIT_SECONDS * 10):
         first = await asyncio.gather(*(_bound(tmp_path, node) for _ in range(20)))
+        waits_at_boot = len(timed_waits)
         later = [await _bound(tmp_path, f"{node}_{n}") for n in range(20)]
 
     assert [*first, *later] == [CONTRACT_BOUND] * 40
-    assert loop.time() - started < SHORT_WAIT_SECONDS * 3
+    assert waits_at_boot == 20
+    assert len(timed_waits) == waits_at_boot
     assert len(_errors(caplog)) == 1
 
 

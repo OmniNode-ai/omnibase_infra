@@ -69,7 +69,7 @@ _StoreBuilder = Callable[[Mapping[str, str], Mapping[str, str]], ProtocolOverlay
 _StoreOpener = Callable[[], ProtocolOverlayStore]
 
 
-class _StoreState:
+class ConsumeBoundStoreState:
     """What this process last learned from one store."""
 
     def __init__(self) -> None:
@@ -129,9 +129,9 @@ class _StoreState:
 _STORES: WeakKeyDictionary[
     asyncio.AbstractEventLoop, dict[_StoreKey, ProtocolOverlayStore]
 ] = WeakKeyDictionary()
-_STATES: WeakKeyDictionary[asyncio.AbstractEventLoop, dict[_StoreKey, _StoreState]] = (
-    WeakKeyDictionary()
-)
+_STATES: WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[_StoreKey, ConsumeBoundStoreState]
+] = WeakKeyDictionary()
 
 
 def _entry_bound(entry: JsonType) -> ModelConsumeConcurrency | None:
@@ -210,7 +210,7 @@ async def _read_record(open_store: _StoreOpener) -> _StoreRecord:
     """Build the store if need be and read the record, as one task.
 
     A refused login is each backend's own exception type, at the build or at the
-    read, so both fail the task and ``_StoreState.absorb`` names the failure.
+    read, so both fail the task and ``ConsumeBoundStoreState.absorb`` names the failure.
     """
     return await open_store().read_current(CONSUME_CONCURRENCY_OVERLAY_ID)
 
@@ -235,9 +235,9 @@ async def read_stored_consume_concurrency(
     try:
         key, open_store = _declared_store(environ, loop)
     except ConsumeConcurrencyStoreError as exc:
-        states.setdefault((), _StoreState()).report(str(exc))
+        states.setdefault((), ConsumeBoundStoreState()).report(str(exc))
         return None
-    state = states.setdefault(key, _StoreState())
+    state = states.setdefault(key, ConsumeBoundStoreState())
     read = state.read
     if read is None:
         read = state.read = loop.create_task(_read_record(open_store))
