@@ -2972,12 +2972,6 @@ async def bootstrap() -> int:
                     correlation_id,
                     exc_info=True,
                 )
-        else:
-            logger.info(
-                "PluginDelegation skipped by active runtime package filter "
-                "(correlation_id=%s)",
-                correlation_id,
-            )
 
         # Try to register PluginLlm (OMN-6600: LLM domain plugin).
         try:
