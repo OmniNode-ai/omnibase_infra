@@ -199,6 +199,20 @@ def _ledger_isolation(
 
 
 @pytest.fixture(autouse=True)
+def _delegate_runs_in_the_test_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``onex delegate`` called in-process stays in it, where a test's stand-ins are (OMN-20288).
+
+    A program's call runs in a process of its own, which no monkeypatch reaches. A test that
+    starts the command as a real process gets that behaviour.
+    """
+    from omnibase_infra.handlers import store_delegate_run_control
+
+    monkeypatch.setattr(
+        store_delegate_run_control, "called_by_a_program", lambda _prompt_file: False
+    )
+
+
+@pytest.fixture(autouse=True)
 def _contract_topic_scans_start_empty() -> None:
     """A test never reads a contract-topic scan another test stored (OMN-22607).
 

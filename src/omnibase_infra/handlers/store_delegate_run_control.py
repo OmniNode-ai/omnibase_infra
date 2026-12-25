@@ -11,6 +11,10 @@ Detached runs: ``--detach`` starts the command in its own session, so it goes on
 when the caller's shell ends the caller. A supervisor holds a lock on the run
 folder for as long as the command runs, keeps its stdout and stderr there and
 records its exit code; ``--read-run`` replays the three.
+
+A program that calls the command without ``--detach`` gets the same: its run is a
+detached one from the start, and the command only waits for it. The shell that
+stops the command, by a signal or a kill, ends the wait and never the run.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -28,6 +33,8 @@ from contextvars import ContextVar
 from pathlib import Path
 
 import click
+
+from omnibase_infra.handlers.store_delegate_caller_limit import read_caller_limit
 
 #: omnimarket's reader of the stored number (OMN-18873).
 BOUND_READER_MODULE = "omnimarket.handlers.delegation_caller_bound_reader"
@@ -40,6 +47,12 @@ LOCK_FILE = "detached.lock"
 #: ``run_id,correlation_id`` handed to the detached command, which pops it.
 DETACHED_IDS_ENV = "ONEX_DELEGATE_DETACHED_IDS"
 EXIT_STILL_RUNNING = 75
+#: Run with ``-m`` as the supervisor of a detached run.
+_MODULE = "omnibase_infra.handlers.store_delegate_run_control"
+#: ``click.Context.meta`` keys of what a detached start needs.
+_ARGUMENTS_META_KEY = "omnibase_infra.delegate.arguments"
+_IS_DETACHED_META_KEY = "omnibase_infra.delegate.is_detached"
+_WAITS_APART_META_KEY = "omnibase_infra.delegate.waits_apart"
 _UNATTRIBUTED_PREFIX = "unattributed:"
 _POLL_SECONDS = 0.2
 
@@ -174,8 +187,8 @@ def start_detached(
         ):
             # The supervisor inherits the lock, so the run reads as running from
             # before this function returns until the supervisor exits.
-            subprocess.Popen(
-                [sys.executable, "-P", "-m", __name__, str(run_dir), *command],
+            started = subprocess.Popen(
+                [sys.executable, "-P", "-m", _MODULE, str(run_dir), *command],
                 stdin=stdin,
                 stdout=out,
                 stderr=err,
@@ -183,6 +196,10 @@ def start_detached(
                 pass_fds=(lock,),
                 start_new_session=True,
             )
+        # It hands over to a child of its own and ends, so the supervisor is no
+        # descendant of the caller: a kill that walks the process tree misses it.
+        if started.wait() != 0:
+            raise click.ClickException(f"run {run_id} could not be started")
     finally:
         os.close(lock)
 
@@ -195,20 +212,31 @@ def read_detached(state_root: Path, run_id: str, wait_seconds: float) -> int:
             f"onex delegate: no detached run {run_id} under {state_root}", err=True
         )
         return 1
-    deadline = time.monotonic() + wait_seconds
+    if not _wait_for_end(run_dir, wait_seconds):
+        click.echo(
+            f"onex delegate: run {run_id} is still running; read it again with "
+            "--read-run, or add --wait <seconds>",
+            err=True,
+        )
+        return EXIT_STILL_RUNNING
+    return _replay(run_dir)
+
+
+def _wait_for_end(run_dir: Path, wait_seconds: float | None) -> bool:
+    """Whether the run ended within ``wait_seconds``; ``None`` waits until it ends."""
+    deadline = None if wait_seconds is None else time.monotonic() + wait_seconds
     while True:
         lock = _try_lock(run_dir / LOCK_FILE)
         if lock is not None:
             os.close(lock)
-            break
-        if time.monotonic() >= deadline:
-            click.echo(
-                f"onex delegate: run {run_id} is still running; read it again with "
-                "--read-run, or add --wait <seconds>",
-                err=True,
-            )
-            return EXIT_STILL_RUNNING
+            return True
+        if deadline is not None and time.monotonic() >= deadline:
+            return False
         time.sleep(_POLL_SECONDS)
+
+
+def _replay(run_dir: Path) -> int:
+    """Print what a finished run printed and return its exit code."""
     for name, stream in ((STDERR_FILE, sys.stderr), (STDOUT_FILE, sys.stdout)):
         stream.write((run_dir / name).read_text(encoding="utf-8", errors="replace"))
         stream.flush()
@@ -216,7 +244,7 @@ def read_detached(state_root: Path, run_id: str, wait_seconds: float) -> int:
         return int((run_dir / EXIT_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         click.echo(
-            f"onex delegate: run {run_id} ended without recording an exit code; "
+            f"onex delegate: run {run_dir.name} ended without recording an exit code; "
             f"see {run_dir / 'receipt.json'}",
             err=True,
         )
@@ -326,6 +354,29 @@ def caller_interrupt_guard() -> Iterator[None]:
             signal.signal(signum, handler if handler is not None else signal.SIG_DFL)
 
 
+def begin_command(
+    ctx: click.Context, arguments: Sequence[str]
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """The ids of the run this command is for; keeps what a detached start needs."""
+    given = detached_identity()
+    ctx.meta[_ARGUMENTS_META_KEY] = list(arguments)
+    ctx.meta[_IS_DETACHED_META_KEY] = given is not None
+    return given or (uuid.uuid4(), uuid.uuid4())
+
+
+def is_no_run_of_its_own(ctx: click.Context) -> bool:
+    """Whether the run this command names happens in another process."""
+    params = ctx.params
+    ctx.meta[_WAITS_APART_META_KEY] = not ctx.meta[
+        _IS_DETACHED_META_KEY
+    ] and called_by_a_program(params.get("prompt_file"))
+    return bool(
+        ctx.meta[_WAITS_APART_META_KEY]
+        or params.get("detach")
+        or params.get("read_run") is not None
+    )
+
+
 def detached_identity() -> tuple[uuid.UUID, uuid.UUID] | None:
     """The ids the detaching process gave this one, taken once."""
     given = os.environ.pop(DETACHED_IDS_ENV, "")
@@ -363,46 +414,127 @@ def detach_options[F: Callable[..., object]](command: F) -> F:
     return detach(read_run(wait(command)))
 
 
-def detach_or_read(
+def called_by_a_program(prompt_file: str | None) -> bool:
+    """Whether this call is one whose run must outlive it.
+
+    A person at a terminal keeps the run in the foreground, where Ctrl-C ends it.
+    A prompt file that is no regular file (a shell's ``<(...)``) belongs to this
+    process and could not be read by another one.
+    """
+    if not hasattr(os, "fork") or sys.stdout.isatty() or sys.stderr.isatty():
+        return False
+    return prompt_file in (None, "-") or Path(str(prompt_file)).is_file()
+
+
+def _pending_line(run_id: uuid.UUID, correlation_id: uuid.UUID) -> str:
+    return (
+        f'{{"skill_name": "delegate", "run_id": "{run_id}", '
+        f'"correlation_id": "{correlation_id}", "status": "pending"}}'
+    )
+
+
+def _wait_for_own_run(
+    start: Callable[[], None],
     *,
-    arguments: Sequence[str],
+    state_root: Path,
+    run_id: uuid.UUID,
+    correlation_id: uuid.UUID,
+    json_output: bool,
+    result_only: bool,
+) -> int:
+    """Start the run and wait for it as long as the caller's shell allows.
+
+    Returns the run's own exit code after printing what it printed, or 75 with
+    the command that reads the answer later.
+    """
+    run_dir = (state_root / "runs" / str(run_id)).resolve()
+    command = (
+        f"onex delegate --read-run {run_id} "
+        f"--state-root {shlex.quote(str(state_root.resolve()))}"
+    )
+    started = False
+    ended = False
+    try:
+        with caller_interrupt_guard():
+            start()
+            started = True
+            limit = read_caller_limit()
+            if limit.may_be_stopped and not result_only:
+                click.echo(
+                    f"onex delegate: if this shell stops, the run goes on; read its "
+                    f"answer with: {command}",
+                    err=True,
+                )
+            ended = _wait_for_end(run_dir, limit.seconds_left)
+    except DelegateCallerInterruptedError as exc:
+        if not started:
+            click.echo(f"{exc}; nothing was sent", err=True)
+            return 128 + exc.signum
+    if ended:
+        return _replay(run_dir)
+    # The caller may have closed its end already; the run does not depend on it.
+    with contextlib.suppress(OSError):
+        click.echo(
+            f"onex delegate: run {run_id} is still running and goes on without this "
+            f"shell; read its answer with: {command}",
+            err=True,
+        )
+        if json_output:
+            click.echo(_pending_line(run_id, correlation_id))
+    return EXIT_STILL_RUNNING
+
+
+def detach_or_read(
+    ctx: click.Context,
     command: Sequence[str],
     state_root: Path,
     run_id: uuid.UUID,
     correlation_id: uuid.UUID,
-    detach: bool,
-    read_run: uuid.UUID | None,
-    wait_seconds: float | None,
-    prompt: str | None,
-    prompt_file: str | None,
-    json_output: bool,
 ) -> int | None:
-    """Do what ``--detach`` or ``--read-run`` asks; ``None`` when neither was given."""
+    """Do what ``--detach`` or ``--read-run`` asks, or wait for a run of its own.
+
+    A call without either option that a program made is the last. ``None`` means
+    that the run happens in this process.
+    """
+    params = ctx.params
+    arguments: list[str] = ctx.meta[_ARGUMENTS_META_KEY]
+    detach = bool(params["detach"])
+    read_run: uuid.UUID | None = params["read_run"]
+    wait_seconds: float | None = params["wait_seconds"]
+    json_output = bool(params["force_json"])
     if detach and read_run is not None:
         raise click.UsageError("--detach and --read-run are mutually exclusive.")
     if wait_seconds is not None and read_run is None:
         raise click.UsageError("--wait needs --read-run.")
     if read_run is not None:
         return read_detached(state_root, str(read_run), wait_seconds or 0)
-    if not detach:
+    if not detach and not ctx.meta[_WAITS_APART_META_KEY]:
         return None
     end = arguments.index("--") if "--" in arguments else len(arguments)
     forwarded = [a for a in arguments[:end] if a != "--detach"] + list(arguments[end:])
-    reads_stdin = "-" in (prompt, prompt_file)
-    start_detached(
-        state_root,
-        str(run_id),
-        [*command, *forwarded],
-        sys.stdin.buffer.read() if reads_stdin else None,
-        environ={**os.environ, DETACHED_IDS_ENV: f"{run_id},{correlation_id}"},
-    )
-    if json_output:
-        click.echo(
-            f'{{"skill_name": "delegate", "run_id": "{run_id}", '
-            f'"correlation_id": "{correlation_id}", "status": "pending"}}'
+    reads_stdin = "-" in (params["prompt"], params["prompt_file"])
+    stdin_bytes = sys.stdin.buffer.read() if reads_stdin else None
+
+    def _start() -> None:
+        start_detached(
+            state_root,
+            str(run_id),
+            [*command, *forwarded],
+            stdin_bytes,
+            environ={**os.environ, DETACHED_IDS_ENV: f"{run_id},{correlation_id}"},
         )
-    else:
-        click.echo(str(run_id))
+
+    if not detach:
+        return _wait_for_own_run(
+            _start,
+            state_root=state_root,
+            run_id=run_id,
+            correlation_id=correlation_id,
+            json_output=json_output,
+            result_only=bool(params["result_only"]),
+        )
+    _start()
+    click.echo(_pending_line(run_id, correlation_id) if json_output else str(run_id))
     return 0
 
 
@@ -418,4 +550,6 @@ def _supervise(run_dir: Path, command: Sequence[str]) -> int:
 
 
 if __name__ == "__main__":
+    if os.fork():
+        os._exit(0)
     sys.exit(_supervise(Path(sys.argv[1]), sys.argv[2:]))
