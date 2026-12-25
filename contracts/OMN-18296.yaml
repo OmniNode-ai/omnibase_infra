@@ -2,7 +2,18 @@ schema_version: "1.0.0"
 ticket_id: "OMN-18296"
 title: "Autobind OCC evidence for OMN-18296"
 summary: "OCC Evidence-Source autobind companions (OMN-13317 F1) for PR #3479 and PR #2510."
+delivers: [AC1, AC3, AC5]
 is_seam_ticket: false
+requirements:
+  - id: req-omn18296-restart-mid-run
+    statement: A delegation whose owning runtime dies between publish and completion gets one typed terminal inside the declared bound.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a delegation whose owning runtime restarts between publish and completion reaches a terminal state within a bound declared in the relevant contract -- falsifier: a test that cycles the owning runtime between publish and completion still reads published past the bound"
+      - id: AC3
+        statement: "AC3: a delegation whose owning runtime restarts mid-flight is terminalised FAILED with a typed failure_class naming the restart, or resumed to completion, within that bound -- falsifier: the terminal carries no typed failure_class, or none arrives"
+      - id: AC5
+        statement: "AC5: a test with a throwaway broker stops the owning runtime between publish and completion and reads one typed terminal naming the restart within the declared bound -- falsifier: uv run pytest tests/integration/event_bus/test_omn18296_restart_mid_delegation.py -q fails at the merge base and passes on the change"
 interface_change: false
 interfaces_touched: []
 evidence_requirements:
@@ -67,3 +78,29 @@ dod_evidence:
         check_value: |-
           uv run pytest tests/unit/cli/test_cli_cloud.py tests/unit/delegation/test_omn18296_completion_bound.py -q
         cwd: "${OMNI_HOME}/omnimarket"
+  - id: "dod-omn18296-restart-mid-delegation"
+    description: "A runtime child process on a throwaway broker and store is killed between publish and completion and restarted; one typed FAILED terminal arrives inside the bound and a late response adds none."
+    source: "manual"
+    binds_ac: ["AC1", "AC3", "AC5"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/integration/event_bus/test_omn18296_restart_mid_delegation.py -q"
+        cwd: "."
+  - id: "dod-omn18296-restart-deploy-surface"
+    description: "Hosted-runner probe that reads the committed state_io wiring from GitHub at the checked-out commit and requires the close-before-publish step in it."
+    source: "manual"
+    binds_ac: ["AC3"]
+    checks:
+      - check_type: "command"
+        check_value: >-
+          bash -o pipefail -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/handler_wiring.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F "payload_json=closed" >/dev/null'
+        cwd: "."
+  - id: "dod-omn18296-integration-proof"
+    description: "On a lab host, at the pushed sha, the restart case runs through the lab work unit against a throwaway broker and store."
+    source: "manual"
+    execution_scope: "local_done_gate"
+    checks:
+      - check_type: "command"
+        check_value: >-
+          env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-18296 --kind test -- env CI=1 PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/integration/event_bus/test_omn18296_restart_mid_delegation.py -q --no-cov
+        cwd: "."
