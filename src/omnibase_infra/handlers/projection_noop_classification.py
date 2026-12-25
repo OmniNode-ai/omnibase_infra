@@ -23,10 +23,19 @@ rather than importing them.
 
 from __future__ import annotations
 
-from typing import Final
+import threading
+from typing import TYPE_CHECKING, Final
 
 from omnibase_infra.enums.enum_projection_noop_reason import EnumProjectionNoopReason
+from omnibase_infra.runtime.health.projection_apply_flow import (
+    describe_projection_apply_divergence,
+)
 from omnibase_infra.topics.platform_topic_suffixes import SUFFIX_RUNTIME_TICK
+
+if TYPE_CHECKING:
+    from omnibase_infra.models.health.model_projection_apply_flow_verdict import (
+        ModelProjectionApplyFlowVerdict,
+    )
 
 #: OMN-18992. The optional field a projection handler uses to say "I wrote
 #: nothing ON PURPOSE, and here is how many rows an ordering guard refused".
@@ -60,6 +69,101 @@ def read_attested_noop_reason(
     if reason is EnumProjectionNoopReason.TICK and topic != SUFFIX_RUNTIME_TICK:
         return None
     return reason
+
+
+#: OMN-18910. The optional field a projection writer uses to report its
+#: CUMULATIVE count of deltas it discarded since process start. A gauge, not a
+#: per-call delta, because the graded fact is whether it RISES across windows:
+#: one discard is legitimate idempotence and a high flat count is a measured
+#: steady state, so a per-call increment could not tell those from loss.
+#:
+#: Optional on exactly the terms ``ROWS_REFUSED_KEY`` is, and for the same
+#: reason: a writer that omits it behaves precisely as it does today, which is
+#: what makes this consumer-first across the repository boundary. The producer
+#: half is an ``omnimarket`` change and is NOT in this ticket.
+#:
+#: This is NOT the projection-api's snapshot-cache drop counter. That gauge
+#: lives in a different container, is unreachable from this process, and is
+#: already graded where it belongs -- the serving cache reads itself stale on a
+#: drop streak, landed under OMN-18905 / omnimarket#2728. Do not add a second
+#: reading of it here.
+DELTAS_DROPPED_TOTAL_KEY: Final[str] = "deltas_dropped_total"
+
+
+def _extract_deltas_dropped_total(result: object) -> int | None:
+    """The writer's cumulative discarded-delta gauge, or ``None`` if unreported.
+
+    OMN-18910. ``None`` and ``0`` are different facts and must stay that way:
+    zero is a writer saying "I have discarded nothing", while ``None`` is a
+    writer that does not report at all, and recording the second as the first
+    would publish a measured clean series over a projection nobody is
+    measuring.
+    """
+    if isinstance(result, dict) and DELTAS_DROPPED_TOTAL_KEY in result:
+        try:
+            total = int(result[DELTAS_DROPPED_TOTAL_KEY])
+        except (TypeError, ValueError):
+            return None
+        return total if total >= 0 else None
+    return None
+
+
+def describe_zero_row_cause(result: object, *, topic: str | None) -> str:
+    """Say what a zero-row return was, for the health page (OMN-18975).
+
+    A declared no-op names its reason. Otherwise only the handler's boolean
+    result fields are quoted (``event_inserted=False``): they say which branch
+    returned, and carry no identifier or payload text onto the page.
+    """
+    reason = read_attested_noop_reason(result, topic=topic)
+    if reason is not None:
+        return f"declared {reason.value}"
+    if isinstance(result, dict):
+        flags = sorted((k, v) for k, v in result.items() if type(v) is bool)[:4]
+        if flags:
+            quoted = ", ".join(f"{k}={v}" for k, v in flags)
+            return f"no declared reason ({quoted})"
+    return "no declared reason"
+
+
+#: Per projection, what its zero-row returns have been since it last wrote.
+_CAUSES_SINCE_WRITE: dict[str, dict[str, int]] = {}
+_CAUSES_LOCK = threading.Lock()
+
+
+def record_zero_row_cause(
+    projection: str,
+    topic: str,
+    result: object,
+    *,
+    rows_upserted: int,
+    rows_refused: int,
+    not_applicable: int,
+) -> None:
+    """Tally why a dispatch wrote nothing; a write clears the projection's tally."""
+    with _CAUSES_LOCK:
+        if rows_upserted > 0:
+            _CAUSES_SINCE_WRITE.pop(projection, None)
+        elif not (rows_refused or not_applicable or topic == SUFFIX_RUNTIME_TICK):
+            causes = _CAUSES_SINCE_WRITE.setdefault(projection, {})
+            cause = describe_zero_row_cause(result, topic=topic)
+            causes[cause] = causes.get(cause, 0) + 1
+
+
+def describe_named_divergence(verdict: ModelProjectionApplyFlowVerdict) -> str:
+    """The apply-divergence detail with each projection named beside its causes."""
+    named: list[str] = []
+    with _CAUSES_LOCK:
+        for projection in verdict.diverging_projections:
+            ranked = sorted(
+                _CAUSES_SINCE_WRITE.get(projection, {}).items(),
+                key=lambda item: (-item[1], item[0]),
+            )[:3]
+            text = "; ".join(f"{cause} x{count}" for cause, count in ranked)
+            named.append(f"{projection} [{text or 'no zero-row return recorded'}]")
+    return describe_projection_apply_divergence(
+        verdict.model_copy(update={"diverging_projections": tuple(named)})
+    )
 
 
 def is_windowless_consumer_flow_heartbeat(
