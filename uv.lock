@@ -2399,8 +2399,8 @@ wheels = [
 
 [[package]]
 name = "omnibase-core"
-version = "0.47.97.dev1+gc0b38edb"
-source = { git = "https://github.com/OmniNode-ai/omnibase_core.git?tag=dev-20261221092308-c0b38edbe005#c0b38edbe005433ded0e31522e18d9cb3d87f278" }
+version = "0.47.100"
+source = { git = "https://github.com/OmniNode-ai/omnibase_core.git?tag=dev-20261225082526-7225d4e68f40#7225d4e68f40bee5479da77262ebd25b6e1f7372" }
 dependencies = [
     { name = "blake3" },
     { name = "click" },
@@ -2521,7 +2521,7 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.20.0,<5.0.0" },
     { name = "mcp", specifier = ">=2.3.0,<3.0.0" },
     { name = "neo4j", specifier = ">=5.15.0,<7.0.0" },
-    { name = "omnibase-core", git = "https://github.com/OmniNode-ai/omnibase_core.git?tag=dev-20261221092308-c0b38edbe005" },
+    { name = "omnibase-core", git = "https://github.com/OmniNode-ai/omnibase_core.git?tag=dev-20261225082526-7225d4e68f40" },
     { name = "omnibase-spi", specifier = ">=0.23.15,<0.24.0" },
     { name = "opentelemetry-api", specifier = ">=1.27.0,<1.46.0" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.27.0,<1.46.0" },
