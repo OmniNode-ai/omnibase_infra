@@ -93,7 +93,7 @@ dod_evidence:
     checks:
       - check_type: "command"
         check_value: >-
-          gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/handler_wiring.py?ref=$(git rev-parse HEAD)" -H "Accept: application/vnd.github.raw" | grep -q 'payload_json=closed'
+          bash -o pipefail -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/handler_wiring.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F "payload_json=closed" >/dev/null'
         cwd: "."
   - id: "dod-omn18296-integration-proof"
     description: "On a lab host, at the pushed sha, the restart case runs through the lab work unit against a throwaway broker and store."

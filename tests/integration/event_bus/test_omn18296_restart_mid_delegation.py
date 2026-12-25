@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -124,6 +125,7 @@ class _Runtime:
             stdout=subprocess.PIPE,
             stderr=log.open("w"),
             text=True,
+            start_new_session=True,
         )
         threading.Thread(target=self._pump, daemon=True).start()
 
@@ -141,7 +143,8 @@ class _Runtime:
             await asyncio.sleep(0.1)
 
     def kill(self) -> None:
-        self._process.kill()
+        if self._process.returncode is None:
+            os.killpg(self._process.pid, signal.SIGKILL)
         self._process.wait(timeout=30)
 
 
