@@ -33,6 +33,19 @@ name: runtime_lane_node_exclusion
 version: 1
 profiles:
   dev:
+    # Who declares this profile's lane (OMN-26460). The onex-dev omninode-runtime
+    # Deployment declares onex-lab, which has no profile here; the dev-bus main-g,
+    # main-h and main-k runtimes declare compose-dev and read this one (their
+    # "Auto-wiring node selection" log lines, read 2026-12-25).
+    declared_by:
+      - lane: compose-dev
+        source: docker/docker-compose.dev-lane.yml
+      - lane: compose-dev
+        source: omninode_infra:k8s/onex-lab/dev-bus-main-g/deployment.yaml
+      - lane: compose-dev
+        source: omninode_infra:k8s/onex-lab/dev-bus-main-h/deployment.yaml
+      - lane: compose-dev
+        source: omninode_infra:k8s/onex-lab/dev-bus-main-k/deployment.yaml
     excluded_contracts:
       - baseline_probe_capture
       - canary_score_reducer

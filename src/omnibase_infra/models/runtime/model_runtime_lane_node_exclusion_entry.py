@@ -11,6 +11,9 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from omnibase_infra.models.runtime.model_runtime_lane_declaration import (
+    ModelRuntimeLaneDeclaration,
+)
 from omnibase_infra.models.runtime.model_runtime_lane_use_path import (
     ModelRuntimeLaneUsePath,
 )
@@ -29,6 +32,13 @@ class ModelRuntimeLaneNodeExclusionEntry(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
+    declared_by: tuple[ModelRuntimeLaneDeclaration, ...] = Field(
+        default_factory=tuple,
+        description=(
+            "The deployment files that declare a lane of this profile. Never read "
+            "at boot: the regression fails when a profile has none."
+        ),
+    )
     excluded_contracts: tuple[str, ...] = Field(
         default_factory=tuple,
         description="Contract names this lane does not attach.",

@@ -75,6 +75,18 @@ class ModelRuntimeLaneNodeExclusion(BaseModel):
                 f"profiles {unknown} belong to no registered runtime lane "
                 f"(known profiles {sorted(known)})"
             )
+        for profile, entry in value.items():
+            foreign = sorted(
+                declaration.lane
+                for declaration in entry.declared_by
+                if declaration.lane not in REGISTERED_RUNTIME_LANES
+                or lane_profile(declaration.lane) != profile
+            )
+            if foreign:
+                raise ValueError(
+                    f"profile {profile!r} is declared by lanes {foreign}, which "
+                    "are not registered lanes of that profile"
+                )
         return value
 
     @classmethod
