@@ -81,8 +81,12 @@ _FENCE: Final[re.Pattern[str]] = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _PY_LINE_LIMIT: Final = 88
 
 
-def _filter_private_repository_names(entry: str, vocabulary_file: str | None) -> str:
-    """Omit private slugs from new public subjects using the hygiene gate's data."""
+def _filter_public_release_subjects(entry: str, vocabulary_file: str | None) -> str:
+    """Omit private slugs and lab host names from new public subjects.
+
+    ``private_repo_names`` are literals; ``host_nicknames`` are regex fragments, as
+    the hygiene gate reads them (OMN-18595).
+    """
     if not vocabulary_file:
         msg = "public release notes require a hygiene vocabulary file"
         raise ValueError(msg)
@@ -104,6 +108,22 @@ def _filter_private_repository_names(entry: str, vocabulary_file: str | None) ->
         msg = "release hygiene vocabulary requires a nonempty private_repo_names list"
         raise ValueError(msg)
 
+    host_nicknames = (
+        vocabulary.get("host_nicknames") if isinstance(vocabulary, dict) else None
+    )
+    if (
+        not isinstance(host_nicknames, list)
+        or not host_nicknames
+        or not all(isinstance(nick, str) and nick.strip() for nick in host_nicknames)
+    ):
+        msg = "release hygiene vocabulary requires a nonempty host_nicknames list"
+        raise ValueError(msg)
+    try:
+        compiled_nicks = [re.compile(nick, re.I) for nick in host_nicknames]
+    except re.error as exc:
+        msg = "release hygiene vocabulary host_nicknames contain invalid regex"
+        raise ValueError(msg) from exc
+
     # Keep the same token boundaries as the hygiene check. A longer name that
     # shares a prefix must be substituted before a shorter matching name.
     alternatives = "|".join(
@@ -112,7 +132,10 @@ def _filter_private_repository_names(entry: str, vocabulary_file: str | None) ->
     pattern = re.compile(rf"(?<![a-z0-9_-])(?:{alternatives})(?![a-z0-9_-])", re.I)
     header, marker, included = entry.partition(f"\n{_INCLUDED_SINCE}")
     since, newline, subjects = included.partition("\n")
-    return header + marker + since + newline + pattern.sub("…", subjects)
+    subjects = pattern.sub("…", subjects)
+    for nick_pattern in compiled_nicks:
+        subjects = nick_pattern.sub("…", subjects)
+    return header + marker + since + newline + subjects
 
 
 def release_cut_gate_needs_changelog(clone: Path) -> bool:
@@ -469,7 +492,7 @@ class HandlerReleaseNotesApply:
         try:
             entry = Path(request.entry_file).read_text(encoding="utf-8")
             if request.repository_visibility == "public":
-                entry = _filter_private_repository_names(
+                entry = _filter_public_release_subjects(
                     entry, request.hygiene_vocabulary_file
                 )
             target, staged = apply_release_notes(

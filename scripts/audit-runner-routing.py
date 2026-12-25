@@ -38,7 +38,6 @@ PUBLIC_PR_RUNNER_VARIABLE = "OMNI_PUBLIC_PR_RUNS_ON_JSON"
 TRUSTED_CI_RUNNER_VARIABLE = "OMNI_TRUSTED_CI_RUNS_ON_JSON"
 # The GitHub-hosted label a job may not pin directly without a policy exception.
 HOSTED_RUNNER_LABEL = "ubuntu-latest"
-REQUIRED_CI_RUNNER_VARIABLE = "OMNI_REQUIRED_CI_RUNS_ON_JSON"
 FORK_PR_PREDICATE = (
     "github.event_name=='pull_request'&&"
     "github.event.pull_request.head.repo.full_name!=github.repository"
@@ -114,6 +113,8 @@ def _derive_fleet_overrides(policy: dict[str, Any]) -> dict[str, Any]:
     }
     if clash := sorted(derived.keys() & explicit.keys()):
         raise ValueError(f"repository_overrides{clash} duplicates the fleet variable")
+    if unread := sorted(derived.keys() - set(policy.get("repositories") or [])):
+        raise ValueError(f"fleet repositories {unread} are not audited, so never read")
     trusted["repository_overrides"] = {**explicit, **derived}
     return policy
 
@@ -238,15 +239,7 @@ def _variables(args: list[str]) -> list[dict[str, Any]]:
 
 
 def _read_variables(args: list[str]) -> list[dict[str, Any]]:
-    result = _run_gh(
-        [
-            "variable",
-            "list",
-            *args,
-            "--json",
-            "name,value",
-        ]
-    )
+    result = _run_gh(["variable", "list", *args, "--json", "name,value"])
     if result.returncode != 0:
         raise _read_failed("gh variable list", result)
     try:

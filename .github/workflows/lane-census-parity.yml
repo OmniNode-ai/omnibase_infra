@@ -26,6 +26,7 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   workflow_dispatch:
 
@@ -42,6 +43,7 @@ env:
 
 jobs:
   lab-overlay-tests:
+    if: ${{ !github.event.pull_request.draft }}
     name: Lab-overlay parity tests (OMN-20934)
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -40,6 +40,9 @@ from omnibase_infra.models.runtime.model_runtime_lane_node_exclusion import (
     RUNTIME_LANE_NODE_EXCLUSION_CONTRACT,
     ModelRuntimeLaneNodeExclusion,
 )
+from omnibase_infra.models.runtime.model_runtime_node_selection import (
+    ModelRuntimeNodeSelection,
+)
 from omnibase_infra.runtime.auto_wiring import (
     discover_contracts,
     filter_manifest_for_runtime_profile,
@@ -62,6 +65,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 CONTRACTS_DIR = REPO_ROOT / "contracts"
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "dev_job_ae286985"
 DEV_LANE = f"{LANE_PROFILE_PREFIX}dev"
+RENAMED_FIXTURE = FIXTURES.parent / "dev_omn26460_renamed_exclusion"
 NAMED_IN_INCIDENT = "compliance_orchestrator"
 
 _FAILED_TO_LOAD = re.compile(
@@ -195,3 +199,24 @@ def test_incident_record_names_what_the_recorded_row_explains(
         if r.entry_point_name in named and r.error == recorded["error"]
     ]
     assert not still_reported, still_reported
+
+
+def test_renamed_contract_leaves_no_recorded_discovery_error(
+    dev_env: dict[str, str],
+) -> None:
+    """A contract renamed in omnimarket is excluded under the name discovery returns.
+
+    omnimarket renamed ``baseline_capture`` to ``baseline_probe_capture`` and the dev
+    exclusion kept the old name, so dev discovery reported the recorded row. omnimarket
+    is not installed here, so the discovered names are stated from the recorded row:
+    every other declared name, plus the new name in place of the old one.
+    """
+    recorded = json.loads((RENAMED_FIXTURE / "discovery_error_row.json").read_text())
+    old, new = recorded["entry_point_name"], recorded["renamed_to"]
+    selection = ModelRuntimeNodeSelection.from_env(dev_env)
+    discovered = (set(_dev_excluded()) - {old}) | {new}
+
+    rows = selection.stale_declared_errors(discovered)
+
+    assert [r.error for r in rows] == []
+    assert not selection.admits(new), f"{new} must stay unattached on dev"

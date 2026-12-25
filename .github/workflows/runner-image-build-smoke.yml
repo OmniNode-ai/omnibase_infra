@@ -20,6 +20,7 @@ name: Runner Image Build Smoke
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev, develop]
     paths:
       - 'docker/runners/**'
@@ -41,6 +42,7 @@ permissions:
 
 jobs:
   runner-image-build-smoke:
+    if: ${{ !github.event.pull_request.draft }}
     name: runner-image-build-smoke
     # OMNI_RUNNER_SELECTOR_V1 — trusted Docker jobs default to self-hosted
     # omnibase-ci; public forks default to ubuntu-latest.
@@ -303,6 +305,7 @@ jobs:
   # execution stay proven NATIVELY by the job above, on the architecture being
   # provisioned.
   runner-image-multiarch-smoke:
+    if: ${{ !github.event.pull_request.draft }}
     name: runner-image-multiarch-smoke
     # Same placement chain as the job above: docker-executing, so the narrower
     # docker variable governs it ahead of the trusted seam.

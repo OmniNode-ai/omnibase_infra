@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20063
+title: A stub gh proves the pre-push host-guard isolation leaves the remote-verify leg with no evidence
+summary: >-
+  The earlier AC2 test ran the remote-verify script from a synthetic repository that lacks scripts/ci, so the script exited 1 on an import error and the test passed with or without the isolation. The test now runs the real script against a recording stub gh on PATH, and a control shows the same stub yields a pass for a logged-in gh. Test-only change. The isolation helper puts a gh that only refuses first on PATH and empties gh's credentials, so the logged-in gh is never reached. AC1 and AC3 were delivered earlier and are not claimed here.
+delivers: [AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20063-isolation-proof
+    statement: The isolation helper keeps the hook's remote-verify leg from reading evidence through gh.
+    acceptance:
+      - id: AC2
+        statement: "AC2: a test proves the isolation helper hides the gh binary from the hook (a stub gh on PATH that records invocations, asserted non-successful) -- falsifier: uv run pytest tests/ci/test_prepush_hook_host_identity_guard.py -q -k isolation"
+evidence_requirements:
+  - kind: tests
+    description: The isolation test and its logged-in control.
+    command: uv run --frozen pytest tests/ci/test_prepush_hook_host_identity_guard.py -q -k isolation --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20063-stub-gh-isolation
+    description: >-
+      With a logged-in recording stub gh on PATH, the isolated run exits 2 without reaching it and names the hiding gh; the logged-in control against the same stub exits 0. The control test is absent at the merge base.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_prepush_hook_host_identity_guard.py::test_lab_isolation_makes_the_remote_verify_leg_resolve_to_no_evidence tests/ci/test_prepush_hook_host_identity_guard.py::test_without_the_isolation_the_stub_gh_yields_a_full_suite_pass -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn20063-ac2-accepted
+    description: 'AC2: the binding of the isolation test and its control, to be accepted by a second lane that re-runs them at the head.'
+    source: manual
+    ac_bindings:
+      - label: AC2
+        criterion_hash: 05a373dd0d95a8819b845709e7ed00a5ca39677c7913142e72515469dbcd4862
+        proposed_by: lane=q-sprint-omn-20063r
+        accepted_by: lane=verify6884-1145
+        accepted_at: '2026-12-24T16:55:00Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_prepush_hook_host_identity_guard.py::test_lab_isolation_makes_the_remote_verify_leg_resolve_to_no_evidence tests/ci/test_prepush_hook_host_identity_guard.py::test_without_the_isolation_the_stub_gh_yields_a_full_suite_pass -q -n 0 --no-cov
+        cwd: .

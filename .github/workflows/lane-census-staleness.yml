@@ -70,6 +70,7 @@ on:
       - "scripts/generate_claude_lane_block.py"
       - "tests/helpers/lane_census_fixtures.py"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
     paths:
       - ".github/workflows/lane-census-staleness.yml"
@@ -97,6 +98,7 @@ env:
 
 jobs:
   lane-census-staleness:
+    if: ${{ !github.event.pull_request.draft }}
     name: Lane Census Staleness + E-5 Env Drift (OMN-13034)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest;
     # public fork PRs use ubuntu-latest. A fork PR has no secrets, so it cannot

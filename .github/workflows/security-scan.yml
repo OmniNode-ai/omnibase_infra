@@ -15,7 +15,7 @@ on:
     # OMN-16216: labeled/unlabeled/ready_for_review so applying/removing
     # ci:ready or a draft->ready flip retriggers this workflow's evaluation
     # of the codeql job's if:.
-    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review, converted_to_draft]
   schedule:
     # Run weekly on Monday at 06:00 UTC
     - cron: "0 6 * * 1"
@@ -44,7 +44,8 @@ jobs:
     # no code change needed, so gating this job on draft/ci:ready is safe
     # as-is for pull_request events. push/schedule are unaffected (no PR to
     # gate on). Main-boundary carve-out unchanged.
-    if: github.event_name != 'pull_request' || github.base_ref != 'dev' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:ready')
+    if: >-
+      ${{ !github.event.pull_request.draft && (github.event_name != 'pull_request' || github.base_ref != 'dev' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:ready')) }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -80,6 +81,7 @@ jobs:
   # never on an internal one. The action pin is the one the reference security-scan workflow of this
   # organization carries.
   secret-scan:
+    if: ${{ !github.event.pull_request.draft }}
     name: Secret Scanning
     runs-on: ubuntu-latest
     timeout-minutes: 30

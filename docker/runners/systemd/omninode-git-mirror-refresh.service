@@ -17,6 +17,8 @@ Environment=HOME=/home/jonah
 # Deployed copy, not the git checkout -- same staging convention the runner
 # compose bind-mounts use (/home/jonah/.omnibase/runners/docker/runners/*.sh),
 # so a half-pulled checkout can never change what the fleet executes.
+# OMN-28212: the host's own OMNI_GIT_MIRROR_EXTRA_REPOS, for a repository this public repository does not name.
+EnvironmentFile=-/etc/default/omninode-git-mirror
 ExecStart=/home/jonah/.omnibase/runners/docker/runners/git-mirror-refresh.sh
 # A failed upstream fetch leaves a stale-but-usable mirror; the runner-side
 # pre-seed is fail-open, so a non-zero exit must not escalate.

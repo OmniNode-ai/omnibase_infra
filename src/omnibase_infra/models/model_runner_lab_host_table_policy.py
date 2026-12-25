@@ -69,6 +69,8 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     mq_group_setting: str = "MQ_RUNNER_GROUP"
     #: The fleet's local LLM signing key; read in a call of its own, only by a compose that names it.
     signing_key_setting: str = "LOCAL_LLM_SHARED_SECRET"
+    #: OMN-26893: the job-start hook's uv cache limit; read in a call of its own, only by a compose that names it.
+    uv_cache_limit_setting: str = "RUNNER_UV_CACHE_MAX_MB"
     #: OMN-19998: the two names an installer's own environment may supply when the store cannot be read. Neither is a
     #: secret, which matters because the remote command string is an ssh argv; the signing key is never in this list.
     forwarded_setting_names: tuple[str, ...] = ("MQ_RUNNER_GROUP", "GITHUB_ORG_URL")
@@ -175,6 +177,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             compose_text, self.store_read_fragment
         )
         names = ((self.signing_key_setting,) if signing_key else ()) + (
+            self.uv_cache_limit_setting,
             self.mq_group_setting,
         )
         for name in names:
@@ -288,14 +291,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         try:
             answer = (await run(host, self.copy_script(projection), timeout)).strip()
         except (OSError, TimeoutError):
-            return self._refusal(f"COPY host={host}: cannot copy the projection.")
+            return _refusal(f"COPY host={host}: cannot copy the projection.")
         kind, _, path = answer.partition(":")
         if kind == "MISSING" and path:
-            return self._refusal(
+            return _refusal(
                 f"PROJECTION host={host} path={path}: the overlay projection is missing or empty."
             )
         if kind != "COPIED" or not path.startswith("/"):
-            return self._refusal(f"COPY host={host}: unreadable copy answer.")
+            return _refusal(f"COPY host={host}: unreadable copy answer.")
         try:
             actual = await run(
                 host, f"LC_ALL=C stat -c '%F:%u:%a' -- {shlex.quote(path)}", timeout
@@ -303,17 +306,15 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         except (OSError, TimeoutError):
             actual = ""
         if actual.strip() != f"regular file:{uid}:{self.copy_mode}":
-            return self._refusal(
+            return _refusal(
                 f"VERIFY host={host} path={path}: owner or mode readback failed."
             )
         try:
             bootstrap = (await run(host, bootstrap_copy_script(self), timeout)).strip()
         except (OSError, TimeoutError):
-            return self._refusal(
-                f"BOOTSTRAP host={host}: cannot copy the store identity."
-            )
+            return _refusal(f"BOOTSTRAP host={host}: cannot copy the store identity.")
         if bootstrap.partition(":")[0] not in ("COPIED", "MISSING"):
-            return self._refusal(f"BOOTSTRAP host={host}: unreadable copy answer.")
+            return _refusal(f"BOOTSTRAP host={host}: unreadable copy answer.")
         env_word = self.home_path(env_file)
         try:
             current = await run(
@@ -365,9 +366,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                             self.signing_key_setting,
                         )
         except (OSError, TimeoutError, ValueError):
-            return self._refusal(
-                f"ENV host={host} path={env_file}: cannot update the key."
-            )
+            return _refusal(f"ENV host={host} path={env_file}: cannot update the key.")
         _LOG.info(
             "RUNNER-LAB-HOST-TABLE-READY host=%s path=%s uid=%s mode=%s",
             host,
@@ -377,11 +376,11 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         )
         return ModelRunnerLabHostTableResult(success=True, path=path)
 
-    @staticmethod
-    def _refusal(detail: str) -> ModelRunnerLabHostTableResult:
-        return ModelRunnerLabHostTableResult(
-            success=False, error_message=f"RUNNER-LAB-HOST-TABLE-{detail}"
-        )
+
+def _refusal(detail: str) -> ModelRunnerLabHostTableResult:
+    return ModelRunnerLabHostTableResult(
+        success=False, error_message=f"RUNNER-LAB-HOST-TABLE-{detail}"
+    )
 
 
 def without_signing_key(policy: ModelRunnerLabHostTablePolicy, content: str) -> str:

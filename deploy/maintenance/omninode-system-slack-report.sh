@@ -1101,7 +1101,7 @@ check_postgres_backup_freshness() {
   local api_message
   api_message=$(jq -r 'if type=="object" then (.message // "") else "" end' <<<"$body" 2>/dev/null) || api_message=""
   if [[ "$api_message" == "Not Found" ]]; then
-    printf 'backup|CRITICAL|postgres-freshness|workflow %s does not exist on %s in %s; the production backup freshness gate has been removed and nothing is checking the backup\n' \
+    printf 'backup|CRITICAL|postgres-freshness|workflow %s does not exist on %s in %s; the production managed database (AWS RDS) backup gate has been removed and nothing is checking that backup\n' \
       "$workflow" "$branch" "$repo"
     return 0
   fi
@@ -1121,7 +1121,7 @@ check_postgres_backup_freshness() {
   local run conclusion status started html_url
   run=$(jq -c '[.workflow_runs[]? | select(.event=="schedule" or .event=="workflow_dispatch")] | sort_by(.run_started_at) | last // empty' <<<"$body" 2>/dev/null) || run=""
   if [[ -z "$run" || "$run" == "null" ]]; then
-    printf 'backup|CRITICAL|postgres-freshness|%s has NO scheduled run on %s; the production backup is unverified and nothing is checking it\n' \
+    printf 'backup|CRITICAL|postgres-freshness|%s has NO scheduled run on %s; the production managed database (AWS RDS) backup is unverified and nothing is checking it\n' \
       "$workflow" "$branch"
     return 0
   fi
@@ -1149,7 +1149,7 @@ check_postgres_backup_freshness() {
   # longer than the staleness window is the same silence as one that never ran.
   if [[ "$status" != "completed" ]]; then
     if (( age_hours >= stale_hours )); then
-      printf 'backup|CRITICAL|postgres-freshness|the freshness gate has been %s for %sh; the production backup is unverified — %s\n' \
+      printf 'backup|CRITICAL|postgres-freshness|the freshness gate has been %s for %sh; the production managed database (AWS RDS) backup is unverified — %s\n' \
         "$status" "$age_hours" "$html_url"
       return 0
     fi
@@ -1158,13 +1158,13 @@ check_postgres_backup_freshness() {
   fi
 
   if (( age_hours >= stale_hours )); then
-    printf 'backup|CRITICAL|postgres-freshness|the freshness gate last ran %sh ago (bar %sh); the production backup is unverified and the gate itself may have stopped — %s\n' \
+    printf 'backup|CRITICAL|postgres-freshness|the freshness gate last ran %sh ago (bar %sh); the production managed database (AWS RDS) backup is unverified and the gate itself may have stopped — %s\n' \
       "$age_hours" "$stale_hours" "$html_url"
     return 0
   fi
 
   if [[ "$conclusion" != "success" ]]; then
-    printf 'backup|CRITICAL|postgres-freshness|the production Postgres backup FAILED its freshness check (%s, %sh ago): a backup is absent, stale or empty in s3 — %s\n' \
+    printf 'backup|CRITICAL|postgres-freshness|the production managed database (AWS RDS) backup FAILED its freshness check (%s, %sh ago): automated backup or second-region copy missing, old or unreadable; not a lab or dev database — %s\n' \
       "$conclusion" "$age_hours" "$html_url"
     return 0
   fi
@@ -1173,7 +1173,7 @@ check_postgres_backup_freshness() {
   # this lands in is what a person reads at 08:00, and "verified" with no
   # subject cannot be told apart from a row asserting something it never
   # measured -- which is the failure mode this whole check exists to remove.
-  printf 'backup|OK|postgres-freshness|every declared cluster has a fresh Postgres backup, verified %sh ago by %s on %s\n' \
+  printf 'backup|OK|postgres-freshness|fresh Postgres backup of the production managed database (AWS RDS), verified %sh ago by %s on %s\n' \
     "$age_hours" "$workflow" "$branch"
 }
 

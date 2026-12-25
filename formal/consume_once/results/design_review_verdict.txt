@@ -1,0 +1,77 @@
+# Design-review verdict: once-only handling on the contract-node path (OMN-28286)
+
+Verdict: **build design B.** Design A lets a node that is not safe to repeat
+write twice in every way of reading once a process can die, and runs a handler
+twice with no fault when two copies are read at once.
+
+Model: `formal/consume_once/ConsumeOnce.tla`. Results in this directory are
+bound to `model.sha256`. TLC2 Version 2026.11.03.180953 (rev: 309e489),
+`-workers 4`, Java 17.0.21.1 in `eclipse-temurin:17-jre-alpine` on a lab host,
+tla2tools.jar sha256
+`e20447644bfabd29d6bd0fc2c0eb1473fb301c1a0e4dfe1961938ce5a191edbf`.
+
+## Design against way of reading
+
+Bounds: two steps, one early input, one death, one move. `*` marks one step.
+
+| Design, way of reading | OnceNoFault | NoLoss | NoDrop | NoSecondWrite | NoRunAfterCommit | AllSettled* |
+| --- | --- | --- | --- | --- | --- | --- |
+| A, one record at a time | holds | holds | holds | FAILS | holds | holds |
+| A, two records at a time* | FAILS | holds | holds | FAILS | FAILS | holds |
+| A, partition moves | holds (1) | holds | holds | FAILS | FAILS | holds |
+| A, two partitions* | FAILS | holds | holds | FAILS | FAILS | holds |
+| B, one record at a time | holds | holds | holds | holds | holds | holds |
+| B, two records at a time | holds | FAILS (2) | holds | holds | FAILS (3) | holds |
+| B, partition moves | holds (1) | holds | holds | holds | FAILS (3) | holds |
+| B, two partitions | holds | FAILS (2) | holds | holds | FAILS (3) | holds |
+
+1. OnceNoFault says nothing about a run with a moved partition. In the moves way
+   it therefore covers only the runs without one.
+2. B commits a copy while the record that holds the started mark is still
+   running. The offset then passes a message that is not yet handled. The
+   message is not dropped (NoDrop): the holder stays uncommitted and ends
+   handled or in the dead letters.
+3. Only the node that is safe to repeat. A handler that already ran and was
+   published runs again after a death or a move. The unsafe node does not
+   (NoSecondWrite holds).
+
+Broken variants: `mut_no_mark` violates OnceNoFault (the code of today),
+`mut_mark_first` NoLoss, `mut_id_without_cause` OnceNoFault (the second step is
+dropped), `mut_topic_key` NoLoss, `mut_late_mark` NoRunAfterCommit.
+`wit_copy_skipped`: the early input publishes the saved message again and the
+second record is skipped.
+
+`b_*_acting_only`: when only the node that is not safe to repeat consults the
+mark, it still runs once per message with no fault and never writes twice
+(two partitions checked with one step).
+
+## What B costs
+
+- A death after the started mark and before the handler sends the message to
+  the dead letters as "outcome unknown", although the handler never ran.
+- A moved partition makes the new reader find started-by-this-record while the
+  old handler still runs. The record goes to the dead letters, and the old run
+  then finishes. Someone has to read the dead letters against the finished mark.
+
+## Review by a model that did not write this one
+
+GLM 5.3, one round (receipt dfe86d1c-fcc6-4616-866f-6cad8b8d602d). Each finding
+was checked against the model and the recorded traces.
+
+1. `Keys` holds ids 0 to 2, so more than two steps would fail to evaluate.
+   True. Not changed: no cfg uses more than two.
+2. `RowDie` is not enabled in the saved state. No change: a death there leaves
+   the row as it is and recovery publishes it once.
+3. OnceNoFault also demands one run of the safe node. Intended; `ActingOnce`
+   and `b_*_acting_only` are the narrower statement.
+4. `NoCopySkipped` also counts copies not made by the early input. True of the
+   definition; the recorded trace has no death and skips the early copy.
+5. NoDrop could lose a chain of copies. False: it is checked in every state, so
+   the last copy to commit needs an uncommitted twin or an accounted message.
+6. `TypeOK` checks few variables. True. No property rests on it.
+
+## Not modelled
+
+A store that cannot be read, a handler that raises, a failed publish, a failed
+dead-letter write, expiry of a mark, more than two steps, more than one death
+or move.

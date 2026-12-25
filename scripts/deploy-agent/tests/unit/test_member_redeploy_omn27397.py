@@ -11,7 +11,9 @@ on any lane but dev is refused with a typed error, before any build.
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -403,3 +405,24 @@ def test_member_redeploy_refuses_when_the_legacy_member_cannot_be_removed() -> N
         == handler.EnumMemberRedeployRefusal.LEGACY_MEMBER_NOT_REMOVED
     )
     assert not any("up" in c for c in rec.calls)
+
+
+def test_the_agent_reads_the_member_key_from_its_own_checkout() -> None:
+    """OMN-28269: the agent loads by path, so the shared model is loaded that way too.
+
+    A fresh interpreter, so no earlier import of the package stands in for the load.
+    """
+    probe = (
+        "from deploy_agent import executor\n"
+        "node = executor.load_dev_boot_guard("
+        "'nodes.node_dev_member_redeploy_effect.runtime_dev_member_redeploy')\n"
+        "print(node.member_key('delegation:h051'))\n"
+    )
+    found = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+    )
+    assert found.stdout.strip() == "('delegation', 'h051')"

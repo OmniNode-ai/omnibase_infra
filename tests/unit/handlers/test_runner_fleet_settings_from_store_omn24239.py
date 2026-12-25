@@ -20,9 +20,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+import yaml
 
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
+)
+from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
+    ModelRunnerFleetConfig,
 )
 
 pytestmark = pytest.mark.unit
@@ -288,3 +292,118 @@ def test_the_env_file_counts_the_fleet_names_as_served_and_asks_their_keys(
 def test_no_compose_comment_sends_the_probe_identity_to_an_env_file() -> None:
     text = MAIN_COMPOSE.read_text(encoding="utf-8")
     assert ".env beside this file" not in text
+
+
+FLEET_CONFIG = ROOT / "config" / "runner_fleet.yaml"
+#: What ``hostname`` answers on the primary host: the first label of the declared ``runner_host``.
+PRIMARY_MACHINE = yaml.safe_load(FLEET_CONFIG.read_text(encoding="utf-8"))[
+    "runner_host"
+].split(".")[0]
+
+
+def _primary_without_a_declared_name(
+    root: Path, port: int, *, machine: str, host_name: str = ""
+) -> Host:
+    """A host whose bootstrap file declares no name, carrying the repo's fleet config and answering ``hostname``."""
+    host = Host(root, port, host_name=host_name)
+    deployed = host.home / POLICY.fleet.fleet_config_home_relative
+    deployed.parent.mkdir(parents=True, exist_ok=True)
+    deployed.write_bytes(FLEET_CONFIG.read_bytes())
+    shim = root / "bin" / "hostname"
+    shim.write_text(f"#!/bin/sh\necho {machine}\n", encoding="utf-8")
+    shim.chmod(0o755)
+    return host
+
+
+def _config_reader() -> str:
+    """The monitor's own ``config_field``, pointed at the deployed fleet config."""
+    text = MONITOR_SCRIPT.read_text(encoding="utf-8")
+    start = text.index("config_field() {")
+    function = text[start : text.index("\n}\n", start) + 3]
+    return (
+        f'RUNNER_FLEET_CONFIG_PATH="$HOME/{POLICY.fleet.fleet_config_home_relative}"\n'
+        f'{function}RUNNER_HOST="$(config_field runner_host)"\n'
+    )
+
+
+def test_the_fleet_config_names_the_primary_host_its_store_keys_are_filed_under() -> (
+    None
+):
+    """The seam: the declared name is the store key prefix, and it belongs to the declared primary host."""
+    config = ModelRunnerFleetConfig.model_validate(
+        yaml.safe_load(FLEET_CONFIG.read_text(encoding="utf-8"))
+    )
+    assert config.primary_host().short_name == "h201"
+
+
+def test_the_primary_host_declaring_no_name_reads_under_the_fleet_configs_name(
+    tmp_path: Path, store: Store
+) -> None:
+    host = _primary_without_a_declared_name(
+        tmp_path, store.server.server_port, machine=PRIMARY_MACHINE
+    )
+
+    done = host.run(f"set -euo pipefail; {_fleet_read()}{MAIN_COMMAND}")
+
+    assert done.returncode == 0, done.stderr
+    assert sorted(store.asked) == sorted(_full())
+
+
+@pytest.mark.parametrize(
+    "compose_file",
+    [
+        "docker-compose.runners.yml",
+        "docker-compose.runners-omnipc2-verify-runner.yml",
+    ],
+)
+def test_another_machine_never_takes_the_primary_hosts_name(
+    tmp_path: Path, store: Store, compose_file: str
+) -> None:
+    """The fleet config is synced to every host, so only the primary itself may use the name in it."""
+    host = _primary_without_a_declared_name(
+        tmp_path, store.server.server_port, machine="another-runner-host"
+    )
+
+    done = host.run(f"{_fleet_read()}docker compose -f /srv/{compose_file} up -d")
+
+    assert done.returncode != 0
+    assert "NO_ONEX_LEDGER_HOST_NAME_DECLARED" in done.stderr
+    assert not any(key.startswith("H201_") for key in store.asked)
+    assert not host.record.exists()
+
+
+def test_the_hosts_own_declaration_wins_over_the_fleet_config(
+    tmp_path: Path, store: Store
+) -> None:
+    store.keys.update(_full("H999"))
+    host = _primary_without_a_declared_name(
+        tmp_path,
+        store.server.server_port,
+        machine=PRIMARY_MACHINE,
+        host_name="h999",
+    )
+
+    done = host.run(f"set -euo pipefail; {_fleet_read()}{MAIN_COMMAND}")
+
+    assert done.returncode == 0, done.stderr
+    assert sorted(store.asked) == sorted(_full("H999"))
+
+
+def test_the_monitor_on_the_primary_host_reads_under_the_fleet_configs_name(
+    tmp_path: Path, store: Store
+) -> None:
+    store.keys.update(
+        SLACK_BOT_TOKEN="t", SLACK_CHANNEL_ID="c", LOCAL_LLM_SHARED_SECRET="s"
+    )
+    host = _primary_without_a_declared_name(
+        tmp_path, store.server.server_port, machine=PRIMARY_MACHINE
+    )
+
+    done = host.run(
+        f"set -euo pipefail\n{_config_reader()}{_monitor_reads()}\ndocker compose config"
+    )
+
+    assert done.returncode == 0, done.stderr
+    seen = host.seen()
+    for name in NAMES:
+        assert seen[name] == f"value-of-{name}"

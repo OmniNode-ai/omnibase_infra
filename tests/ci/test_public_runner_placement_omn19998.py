@@ -21,6 +21,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -108,7 +110,7 @@ def test_ci_job_runs_the_core_check_unconditionally_on_a_hosted_runner() -> None
     assert job["name"] == JOB_NAME
     assert job["runs-on"] == "ubuntu-latest"
     assert "needs" not in job
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
     steps = job["steps"]
     assert isinstance(steps, list)
     runs = "\n".join(str(step.get("run", "")) for step in steps)

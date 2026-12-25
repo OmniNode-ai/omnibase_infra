@@ -52,6 +52,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 FORWARD_DIR = REPO_ROOT / "docker" / "migrations" / "forward"
 CROSS_DB_LEDGER = FORWARD_DIR / "cross-database-flat-migrations.yaml"
@@ -309,7 +311,7 @@ class TestTheFromEmptyProofIsAGate:
         assert job["name"] == "Sanitized Legacy RDS Fixture Proof"
         assert job["uses"] == "./.github/workflows/legacy-rds-fixture-proof.yml"
         # A STRICT gate may never legitimately skip.
-        assert "if" not in job
+        assert job["if"] == DRAFT_IF
         assert "needs" not in job
 
     def test_the_fixture_workflow_does_not_self_trigger_on_pull_request(self) -> None:

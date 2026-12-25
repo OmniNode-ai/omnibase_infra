@@ -5,6 +5,7 @@ name: Application ACL PostgreSQL 16 Proof
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev, develop]
     paths:
       - ".github/workflows/application-acl-postgres16-proof.yml"
@@ -32,6 +33,7 @@ concurrency:
 
 jobs:
   rebuilt-postgres16-proof:
+    if: ${{ !github.event.pull_request.draft }}
     name: Rebuilt PostgreSQL 16 ACL and rollback proof
     env:
       COMPOSE_PROJECT_NAME: application-acl-proof-${{ github.run_id }}-${{ github.run_attempt }}

@@ -33,6 +33,9 @@ class ModelRunnerFleetStoreSettings(BaseModel):
     #: The name under which a host declares its own short name (environment or bootstrap file); upper-cased it is
     #: the prefix of the host's store keys. No prefix is written here.
     host_name_setting: str = "ONEX_LEDGER_HOST_NAME"
+    #: The fleet config the installer syncs to every runner host, and the host row field naming a host's prefix.
+    fleet_config_home_relative: str = ".omnibase/runners/config/runner_fleet.yaml"
+    fleet_config_name_field: str = "short_name"
 
     def identity_names(self) -> tuple[str, ...]:
         """The names of ``setting_keys`` that make up the probe's store identity."""
@@ -50,15 +53,20 @@ class ModelRunnerFleetStoreSettings(BaseModel):
         )
 
     def host_prefix_script(self, bootstrap: str) -> str:
-        """The remote shell fragment that sets ``p`` to the host's store key prefix, from the host's own declaration.
+        """The remote shell fragment that sets ``p`` to the host's store key prefix, from the host's declaration.
 
-        ``bootstrap`` is the shell word naming the host's bootstrap file. The environment wins over that file. A host
-        that declares nothing gets a prefix that says so, which the store holds no key under, so a read that needs one
-        refuses naming it.
+        ``bootstrap`` is the shell word naming the host's bootstrap file. The environment wins over that file, and both
+        win over the deployed fleet config's row for the primary host: the config is synced to every runner host, so that
+        row's name is taken only where ``hostname`` matches its ``runner_host``. A host with no name from any of the
+        three gets a prefix that says so, which the store holds no key under, so a read that needs one refuses.
         """
         name = self.host_name_setting
+        config = f'"$HOME"/{self.fleet_config_home_relative}'
+        row = f"/^  - host: $onex_p\\$/,/^  - host:/s/^    {self.fleet_config_name_field}: *//p"
         return (
             f'h="${{{name}:-}}"; [ -n "$h" ] || h="$(sed -n "s/^export //; s/^{name}=//p" {bootstrap} | tr -d \\")" || h=; '
+            f'if [ -z "$h" ] && [ -f {config} ]; then onex_p="$(sed -n "s/^runner_host: *//p" {config})"; '
+            f'if [ "${{onex_p%%.*}}" = "$(hostname | cut -d. -f1)" ]; then h="$(sed -n "{row}" {config})"; fi; fi; '
             f'p="$(printf %s "$h" | tr a-z A-Z | tr -c A-Z0-9 _)"; p="${{p:-NO_{name}_DECLARED}}"; '
         )
 
