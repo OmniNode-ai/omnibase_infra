@@ -182,7 +182,10 @@ def test_the_command_and_bound_come_from_the_declaration_not_the_guard(
                     "argv": ["ledger", "query", "--query", "holds"],
                     "timeout_s": 3,
                     "attempts": 1,
-                }
+                },
+                "post_roll_readiness": yaml.safe_load(
+                    CONTRACT.read_text(encoding="utf-8")
+                )["post_roll_readiness"],
             }
         )
     )
@@ -213,3 +216,21 @@ def test_a_failed_roll_is_not_asked_for_a_ledger_proof(
     assert len(_ledger_commands(docker)) == 1, (
         "the roll is not gated on the ledger; the restore is read once, for its receipt"
     )
+
+
+def test_a_ready_runtime_is_asked_for_the_proof_without_waiting(
+    tmp_path: Path, docker: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fake dev host that is ready must not send the guard into the readiness wait.
+
+    The wait polls with real sleeps for the declared window (OMN-27233), so a fake that
+    does not answer a probe costs about five minutes per roll and cancels the CI job.
+    """
+    waited = Mock()
+    monkeypatch.setattr(boot_guard_tests.guard_mod, "_sleep", waited)
+    guard, mark_failed = _roll(tmp_path)
+    with guard.protect(JOB, COMMIT, mark_failed):
+        pass
+    waited.assert_not_called()
+    mark_failed.assert_not_called()
+    assert len(_ledger_commands(docker)) == 1
