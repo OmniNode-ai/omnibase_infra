@@ -233,6 +233,7 @@ migrations:
   forward/nodes/node_projection_context_roi/003_context_roi_scores_tenant_id_and_rls.sql: forward-only # ALTER TABLE ENABLE ROW LEVEL; ALTER TABLE FORCE ROW LEVEL; DROP
   forward/nodes/node_projection_context_roi/004_add_code_eval_trial_columns.sql: expand-only # additive ADD COLUMN IF NOT EXISTS, every column nullable or defaulted
   forward/nodes/node_projection_cost_by_repo/0001_create_cost_by_repo_snapshots.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT COST_BY_REPO_SNAPSHOTS_PKEY; ALTER TABLE ADD CONSTRAINT UQ_COST_BY_REPO_RE
+  forward/nodes/node_projection_cost_by_repo/0002_cost_by_repo_applied_records.sql: forward-only # ALTER TABLE ADD COLUMN on a table 0001 created, NOT NULL with an empty list as default (additive; declared forward-only per the checker's rule)
   forward/nodes/node_projection_cost_by_repo/0002_grant_omninode_runtime_cost_by_repo_snapshots.sql: expand-only
   forward/nodes/node_projection_cost_summary/0001_create_llm_cost_aggregates.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT LLM_COST_AGGREGATES_PKEY; ALTER TABLE ADD CONSTRAINT UNIQUE_AGGREGATION_KE
   forward/nodes/node_projection_cost_summary/0002_llm_cost_aggregates_tenant_id_and_rls.sql: forward-only # ALTER TABLE ENABLE ROW LEVEL; ALTER TABLE FORCE ROW LEVEL; DROP
@@ -497,6 +498,7 @@ migrations:
   forward/nodes/node_projection_session_replay/0002_grant_omninode_runtime_session_replay_snapshots.sql: expand-only
   forward/nodes/node_projection_skill_executions/0001_create_skill_execution_snapshots.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT SKILL_EXECUTION_SNAPSHOTS_PKEY; ALTER TABLE ADD CONSTRAINT UQ_SKILL_EXEC_S
   forward/nodes/node_projection_skill_executions/0002_skill_execution_snapshots_tenant_id_and_rls.sql: forward-only # ALTER TABLE ENABLE ROW LEVEL; ALTER TABLE FORCE ROW LEVEL; DROP
+  forward/nodes/node_projection_skill_executions/0003_skill_execution_applied_records.sql: forward-only # ALTER TABLE ADD COLUMN on a table 0001 created, NOT NULL with an empty list as default (additive; declared forward-only per the checker's rule)
   forward/nodes/node_projection_skill_lifecycle/0001_create_skill_executions.sql: forward-only # NOT NULL and constraint reconciliation
   forward/nodes/node_projection_skill_lifecycle/0002_grant_tenant_projection_writer_skill_executions.sql: forward-only # enforced tenant RLS
   forward/nodes/node_projection_skill_lifecycle/0003_grant_app_dashboard_select_skill_executions.sql: forward-only # reader SELECT grant for the RLS-scoped dashboard role
