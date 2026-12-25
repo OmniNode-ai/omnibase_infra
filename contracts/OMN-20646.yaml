@@ -45,3 +45,13 @@ dod_evidence:
       - check_type: command
         check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/consumer_group_cut_names.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"def cut_name_candidates\" >/dev/null'"
         cwd: .
+  - id: dod-omn20646-integration-proof-deployed-delegate
+    description: >-
+      One delegate command in the deployed-lane form against the lab dev bus. The client asks the chain check before it sends, so a refused chain makes the command exit non-zero. Run from an install that holds this change.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: onex delegate "Reply with the single word ok." --task-type document --ticket OMN-20646 --bus kafka --lane dev --locus deployed-lane
+        cwd: ${OMNI_HOME}/omnibase_infra
