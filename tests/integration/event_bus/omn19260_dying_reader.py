@@ -9,14 +9,18 @@ commit and no clean shutdown.
 
 A value that starts with ``unsent`` is held first and written outside after, one
 that starts with ``sent`` is written outside first and held after. The outside
-write is a ``wrote <value>`` line in the file. SIGTERM closes the bus and ends
+write is a ``wrote <value>`` line in the file. A value that starts with
+``raises`` raises on every delivery, one that starts with ``flaky`` raises on the
+first only and is written on a later one. SIGTERM closes the bus and ends
 the process, as a deleted pod does; the drain is shorter than a long hold.
 
 Arguments: bootstrap servers, topic, dead letter topic, group id, record file,
 then optionally the seconds to hold, ``declined`` for a subscription whose
 contract declines redelivery, ``concurrent`` for one that declares
-``consume_concurrency`` and ``instance=<id>``, the static member id of one
-replica among several on the same host.
+``consume_concurrency``, ``instance=<id>``, the static member id of one replica
+among several on the same host, and ``contract=<path>``, a contract file whose
+answer about a failed delivery reaches the bus as auto-wiring hands it over: the
+loader, then the subscribe preflight (OMN-28311).
 """
 
 from __future__ import annotations
@@ -30,6 +34,21 @@ from pathlib import Path
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.models import ModelEventMessage
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
+from omnibase_infra.handlers.handler_contract_subscribe_preflight import (
+    HandlerContractSubscribePreflight,
+)
+from omnibase_infra.models.event_bus.model_contract_subscribe_preflight_request import (
+    ModelContractSubscribePreflightRequest,
+)
+from omnibase_infra.runtime.auto_wiring.models.model_consume_concurrency import (
+    ModelConsumeConcurrency,
+)
+from omnibase_infra.runtime.auto_wiring.models.model_contract_version import (
+    ModelContractVersion,
+)
+from omnibase_infra.runtime.auto_wiring.models.model_discovered_contract import (
+    ModelDiscoveredContract,
+)
 
 EXIT_POISONED = 17
 # Long past consumer_dispatch_withhold_after_seconds, so the count is committed.
@@ -47,6 +66,14 @@ async def _main() -> None:
             a.removeprefix("instance=")
             for a in sys.argv[7:]
             if a.startswith("instance=")
+        ),
+        None,
+    )
+    contract_path = next(
+        (
+            a.removeprefix("contract=")
+            for a in sys.argv[7:]
+            if a.startswith("contract=")
         ),
         None,
     )
@@ -76,6 +103,12 @@ async def _main() -> None:
     async def _on_message(message: ModelEventMessage) -> None:
         value = message.value.decode()
         _append(value)
+        if value.startswith("raises"):
+            raise RuntimeError("planted handler failure")
+        if value.startswith("flaky"):
+            if record.read_text(encoding="utf-8").splitlines().count(value) == 1:
+                raise RuntimeError("planted handler failure")
+            _append(f"wrote {value}")
         if value.startswith("sent"):
             _append(f"wrote {value}")
         if value.startswith(("sent", "unsent")):
@@ -86,7 +119,25 @@ async def _main() -> None:
             await asyncio.sleep(SECONDS_BEFORE_DEATH)
             os._exit(EXIT_POISONED)
 
-    if declined:
+    if contract_path is not None:
+        contract = ModelDiscoveredContract(
+            name="node_planted",
+            node_type="EFFECT_GENERIC",
+            contract_version=ModelContractVersion(major=1, minor=0, patch=0),
+            contract_path=Path(contract_path),
+            entry_point_name="node_planted",
+            package_name="omnibase_infra",
+        )
+        preflight = HandlerContractSubscribePreflight.from_contract(
+            contract,
+            concurrency=ModelConsumeConcurrency(),
+            environ={},
+            event_bus=bus,
+            environment="local",
+            consumer_group=group_id,
+        )
+        await preflight.handle(ModelContractSubscribePreflightRequest(topic=topic))
+    elif declined:
         bus.declare_failed_delivery(topic=topic, group_id=group_id, redeliver=False)
     if concurrent:
         bus.declare_consume_concurrency(

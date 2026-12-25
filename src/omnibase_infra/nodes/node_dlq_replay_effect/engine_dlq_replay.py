@@ -586,8 +586,8 @@ def should_replay(
         return (
             False,
             f"Redelivery declined: failure_class={declined}, the node's contract "
-            "says a second run repeats an outside write, and a replay is a second "
-            "run (OMN-19260)",
+            "does not allow a second run, and a replay is a second run "
+            "(OMN-19260)",
         )
 
     exhausted = EnumDlqFailureClass.FAILED_DELIVERY_EXHAUSTED.value
