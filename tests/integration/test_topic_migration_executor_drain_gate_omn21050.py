@@ -56,10 +56,10 @@ from omnibase_infra.runtime.auto_wiring.handler_wiring import (
 from omnibase_infra.runtime.message_dispatch_engine import MessageDispatchEngine
 from omnibase_infra.topics.topic_namespace import apply_topic_namespace
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 _CONTRACT_PATH = (
-    Path(__file__).resolve().parents[4]
+    Path(__file__).resolve().parents[2]
     / "src/omnibase_infra/nodes/node_topic_migration_executor_effect/contract.yaml"
 )
 _OLD_TOPIC = "onex.evt.labproof.omn21050-old.v1"

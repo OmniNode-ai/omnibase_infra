@@ -146,7 +146,7 @@ from omnibase_infra.handlers.projection_noop_classification import (
 )
 from omnibase_infra.handlers.topic_migration_dependencies import (
     TOPIC_MIGRATION_EXECUTOR_DEPS,
-    build_drain_proof_gate,
+    build_drain_proof_dependencies,
     required_handler_init_params,
     warm_topic_migration_scan,
 )
@@ -8867,7 +8867,7 @@ def _build_topic_migration_executor_dependencies(
             bootstrap_servers=bootstrap_servers,
             contracts_root=_contracts_root_for_runtime_dependencies(),
         ),
-        "drain_proof_gate": build_drain_proof_gate(admin, consumer),
+        **build_drain_proof_dependencies(admin, consumer),
     }
 
 
@@ -8986,6 +8986,10 @@ def _materialize_known_handler_dependencies(
     handler_dependencies = dict(merged.get(handler_name, {}))
     for name in required_params:
         handler_dependencies.setdefault(name, available[name])
+    if "start_lag_clients" in available:
+        handler_dependencies.setdefault(
+            "start_lag_clients", available["start_lag_clients"]
+        )
     if "dispatch_port" in constructor_params and "dispatch_port" in available:
         handler_dependencies.setdefault("dispatch_port", available["dispatch_port"])
     if "db_dsn" in constructor_params:
