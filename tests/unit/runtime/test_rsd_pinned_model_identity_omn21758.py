@@ -181,10 +181,15 @@ def test_contract_load_failures_are_configuration_errors(
 
 
 def test_model_imports_do_not_read_the_contract() -> None:
+    # OMN-28041: core models take numeric field defaults from a contract packaged
+    # in omnibase_core, read once when the first model class is defined. Load that
+    # cache before the tripwire, which then refuses every other resource read.
     completed = subprocess.run(
         [
             sys.executable,
             "-c",
+            "from omnibase_core.models.configuration."
+            "model_contract_parameter_defaults import _packaged; _packaged(); "
             "import importlib.resources; "
             "importlib.resources.files = lambda *args: "
             "(_ for _ in ()).throw(AssertionError('import must not read contract')); "
