@@ -883,9 +883,6 @@ entries:
     content_sha1: 38d2b7c964b563bd5574a5d6d454f51eeb25c594
   - path: scripts/ci/c13_customer_local_probe.py
     family: O
-    content_sha1: 38d2b7c964b563bd5574a5d6d454f51eeb25c594
-  - path: scripts/ci/c13_customer_local_probe.py
-    family: O
     content_sha1: f7e81d83c87306d700004686e555a62eb4f4e081
   - path: scripts/ci/c13_customer_local_probe.py
     family: P

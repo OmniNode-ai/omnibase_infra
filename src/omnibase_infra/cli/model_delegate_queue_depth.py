@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from omnibase_infra.enums.enum_delegate_claim_state import EnumDelegateClaimState
+
 __all__ = ["ModelDelegateQueueDepth"]
 
 
@@ -58,6 +60,10 @@ class ModelDelegateQueueDepth(BaseModel):
         ),
     )
 
+    # The backlog is not a claim reading: a claimed command can still be
+    # uncommitted, with records ahead of it (OMN-22211).
+    claim_state: EnumDelegateClaimState = EnumDelegateClaimState.UNREAD
+
     @model_validator(mode="after")
     def _exactly_one_of_depth_or_reason(self) -> ModelDelegateQueueDepth:
         """A depth and a reason are mutually exclusive, and one is required.
@@ -70,15 +76,11 @@ class ModelDelegateQueueDepth(BaseModel):
         has_reason = bool(self.unresolved_reason)
         if has_depth == has_reason:
             raise ValueError(
-                "ModelDelegateQueueDepth requires exactly one of "
-                f"records_ahead ({self.records_ahead!r}) and "
-                f"unresolved_reason ({self.unresolved_reason!r})"
+                "ModelDelegateQueueDepth requires exactly one of records_ahead "
+                f"({self.records_ahead!r}), unresolved_reason ({self.unresolved_reason!r})"
             )
         if has_depth and self.backlog_records is None:
-            raise ValueError(
-                "an observed records_ahead must report the backlog_records it "
-                "was derived from"
-            )
+            raise ValueError("records_ahead requires the backlog_records behind it")
         return self
 
     def describe(self) -> str:
@@ -94,5 +96,5 @@ class ModelDelegateQueueDepth(BaseModel):
         return (
             f"{self.records_ahead} record(s) were ahead of it, still "
             f"uncommitted by {self.consumer_group} (observed backlog "
-            f"{self.backlog_records})"
+            f"{self.backlog_records}); claim state {self.claim_state.value}"
         )

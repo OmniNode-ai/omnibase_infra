@@ -37,6 +37,7 @@ __all__ = [
     "DELEGATE_TICKET_METADATA_KEY",
     "build_delegate_provenance",
     "build_delegate_request_payload",
+    "load_flag_checked_probe_ladder",
     "load_probe_ladder",
 ]
 
@@ -108,6 +109,24 @@ def load_probe_ladder(
     if not isinstance(loaded, dict):
         raise ValueError(f"--probe-ladder file {path} must hold a mapping of rungs")
     return {str(key): value for key, value in loaded.items()}
+
+
+def load_flag_checked_probe_ladder(
+    path: Path | None, *, traffic_class: str | None, source_surface: str | None
+) -> dict[str, object] | None:
+    """Refuse a bad traffic flag pair, then load the probe ladder (OMN-23163).
+
+    The command calls this while it validates its arguments, so synthetic
+    traffic with no ``source_surface`` is refused before any host preflight.
+    The source used here only satisfies the model: the request's own ``source``
+    is stamped when the payload is built.
+    """
+    build_delegate_provenance(
+        source="argument-check",
+        traffic_class=traffic_class,
+        source_surface=source_surface,
+    )
+    return load_probe_ladder(path, traffic_class=traffic_class)
 
 
 def build_delegate_request_payload(

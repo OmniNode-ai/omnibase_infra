@@ -20,6 +20,9 @@ from omnibase_infra.models.prepr_pool.model_prepr_pool_placement import (
     AUTO_POSITIVE_CONTROL,
     ModelPreprPoolPlacement,
 )
+from omnibase_infra.models.prepr_pool.model_prepr_pool_pressure_bars import (
+    ModelPreprPoolPressureBars,
+)
 
 
 class ModelPreprPoolProbe(BaseModel):
@@ -36,12 +39,61 @@ class ModelPreprPoolProbe(BaseModel):
     lease: dict[str, str] | None = None
     # every port listening on the host; None when the probe printed no list
     listening: frozenset[int] | None = None
+    # Linux pressure stall, "some" avg60 percent; None where the host has no such file
+    cpu_pressure: float | None = None
+    io_pressure: float | None = None
     # the free port blocks a slot may move to (OMN-19998); set by the caller
     offsets: tuple[int, ...] = ()
 
     @property
     def load_ratio(self) -> float:
         return self.load1 / self.cores if self.cores else float("inf")
+
+    def overload(self, max_load_ratio: float, bars: ModelPreprPoolPressureBars) -> str:
+        """Why the host is too loaded to start a proof on, or '' (OMN-18893).
+
+        With both pressure bars given and both pressures read, they decide and the
+        load average refuses nothing: it counts runnable tasks and tasks blocked on
+        a disk alike, so a load bar of one per core refused hosts whose other work
+        is admitted by pressure, and took one whose disk was stalled. Otherwise the
+        pool table's load bar decides.
+        """
+        if (
+            bars.cpu is None
+            or bars.io is None
+            or self.cpu_pressure is None
+            or self.io_pressure is None
+        ):
+            if self.load_ratio > max_load_ratio:
+                return f"ratio {self.load_ratio:.2f} > {max_load_ratio}"
+            return ""
+        reads = (
+            ("CPU", self.cpu_pressure, bars.cpu),
+            ("IO", self.io_pressure, bars.io),
+        )
+        return ", ".join(
+            f"{name} pressure {have:.1f}% > {bar:g}%"
+            for name, have, bar in reads
+            if have > bar
+        )
+
+    def load_verdict(
+        self, max_load_ratio: float, bars: ModelPreprPoolPressureBars
+    ) -> tuple[str, str]:
+        """FREE or OVERLOADED, and the reading that says so."""
+        load = f"load {self.load1:.1f} on {self.cores} cores"
+        why = self.overload(max_load_ratio, bars)
+        return ("OVERLOADED", f"{load} ({why})") if why else ("FREE", load)
+
+    def reading(self) -> dict[str, object]:
+        """What the probe measured, for ``status --json``."""
+        return {
+            "cores": self.cores,
+            "load1": self.load1,
+            "cpu_pressure": self.cpu_pressure,
+            "io_pressure": self.io_pressure,
+            "running_projects": self.other_projects,
+        }
 
     def judge(
         self,
@@ -93,6 +145,7 @@ class ModelPreprPoolProbe(BaseModel):
     def command(ports: Sequence[int], compose_project: str, lease_dir: str) -> str:
         """The read-only shell command that reports one host."""
         alternation = "|".join(str(p) for p in ports)
+        some_avg60 = "sed -n 's/^some .*avg60=\\([0-9.]*\\).*/\\1/p' /proc/pressure"
         listen = "(ss -ltn 2>/dev/null || lsof -nP -iTCP -sTCP:LISTEN)"
         return (
             "echo CORES=$(getconf _NPROCESSORS_ONLN); "
@@ -104,6 +157,8 @@ class ModelPreprPoolProbe(BaseModel):
             "| tr -dc '0-9\\n' | sort -un | tr '\\n' ,); "
             "echo PROJECTS=$(docker ps --format '{{.Label \"com.docker.compose.project\"}}' "
             "| sort | uniq -c | awk '{printf \"%s:%s,\", $2, $1}'); "
+            f"echo CPUPSI=$({some_avg60}/cpu 2>/dev/null); "
+            f"echo IOPSI=$({some_avg60}/io 2>/dev/null); "
             f"echo LEASE=$(cat $HOME/{lease_dir}/lease.json 2>/dev/null | tr -d '\\n')"
         )
 
@@ -124,6 +179,10 @@ class ModelPreprPoolProbe(BaseModel):
                 "slot_containers": int(kv.get("SLOT", "0").split()[0] or 0),
                 "slot_listeners": int(kv.get("LISTEN", "0").split()[0] or 0),
             }
+            pressures = {
+                field: float(kv[key]) if kv.get(key) else None
+                for field, key in (("cpu_pressure", "CPUPSI"), ("io_pressure", "IOPSI"))
+            }
         except ValueError:
             return cls(error=f"unparseable probe: {out[:200]!r}")
         projects = {}
@@ -142,7 +201,13 @@ class ModelPreprPoolProbe(BaseModel):
             if "LISTENING" in kv
             else None
         )
-        return cls(other_projects=projects, lease=lease, listening=listening, **counts)
+        return cls(
+            other_projects=projects,
+            lease=lease,
+            listening=listening,
+            **counts,
+            **pressures,
+        )
 
 
 def _parse_ts(value: str) -> dt.datetime | None:

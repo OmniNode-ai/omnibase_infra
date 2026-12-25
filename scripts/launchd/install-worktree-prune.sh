@@ -40,20 +40,20 @@ fi
 # The brew interpreter, by literal resolved path. launchd runs with a
 # restricted PATH and no login shell, so neither 'python3' nor a
 # $(brew --prefix) expansion resolves inside the agent (Operating Rule 11).
-BREW_PYTHON=""
-for candidate in /opt/homebrew/bin/python3.13 /usr/local/bin/python3.13; do
-  [[ -x "${candidate}" ]] && { BREW_PYTHON="${candidate}"; break; }
-done
-[[ -n "${BREW_PYTHON}" ]] || {
-  echo "ERROR: no brew python3.13 at /opt/homebrew/bin or /usr/local/bin" >&2
-  exit 1
-}
+: "${ONEX_SKILL_OVERLAY_ROOTS:?}" "${ONEX_WORKSPACE_CONFIG_ROOT:?}" "${ONEX_LEDGER_BUS_APPEND_COMMAND:?}" "${ONEX_LEDGER_HOST_NAME:?}" "${ONEX_LEDGER_READER_COMMAND:?}"
+UV_BIN="$(command -v uv)"
+INFRA_ROOT="$(cd "${HERE}/../.." && pwd)"
 
 mkdir -p "${OMNI_HOME}/.onex_state/worktree-prune" "${HOME}/Library/LaunchAgents"
 
 sed -e "s|@OMNI_HOME@|${OMNI_HOME}|g" \
-    -e "s|@BREW_PYTHON@|${BREW_PYTHON}|g" \
+    -e "s|@UV_BIN@|${UV_BIN}|g" \
+    -e "s|@INFRA_ROOT@|${INFRA_ROOT}|g" \
     -e "s|@HOME@|${HOME}|g" \
+    -e "s|@ONEX_SKILL_OVERLAY_ROOTS@|${ONEX_SKILL_OVERLAY_ROOTS}|g" \
+    -e "s|@ONEX_WORKSPACE_CONFIG_ROOT@|${ONEX_WORKSPACE_CONFIG_ROOT}|g" \
+    -e "s|@ONEX_LEDGER_BUS_APPEND_COMMAND@|${ONEX_LEDGER_BUS_APPEND_COMMAND}|g" -e "s|@ONEX_LEDGER_READER_COMMAND@|${ONEX_LEDGER_READER_COMMAND}|g" \
+    -e "s|@ONEX_LEDGER_HOST_NAME@|${ONEX_LEDGER_HOST_NAME}|g" \
     "${TEMPLATE}" > "${TARGET}"
 
 plutil -lint "${TARGET}" >/dev/null
@@ -62,7 +62,7 @@ launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "${TARGET}"
 
 echo "installed ${LABEL} -> ${TARGET}"
-echo "interpreter: ${BREW_PYTHON}"
+echo "uv: ${UV_BIN}"
 echo
 echo "READBACK — a loaded-but-bootout'd job looks installed and does nothing,"
 echo "so check the label AND, after the first run, a fresh log entry:"

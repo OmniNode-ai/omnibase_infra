@@ -99,8 +99,10 @@ databases:
               - delegation_lab_job_outbox
               - delegation_lab_jobs
               - demo_readiness_latest
+              - dod_verify_criterion_verdicts
               - dod_verify_runs
               - done_items
+              - exemplar_registry
               - floor_integration_pass
               - floor_integration_rows
               - gate_store_reservations

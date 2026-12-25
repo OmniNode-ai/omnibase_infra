@@ -65,6 +65,8 @@ GOAL_FILE = NODE_DIR / "0003_dod_verify_runs_goal.sql"
 #: columns, so a verdict row names the repository and commit its contract was
 #: read at. Listed here so the ledger check below counts it.
 CONTRACT_SUBJECT_FILE = NODE_DIR / "0004_dod_verify_runs_contract_subject.sql"
+#: Added by OMN-28271: the per-criterion verdict table of the same node.
+CRITERION_FILE = NODE_DIR / "0005_create_dod_verify_criterion_verdicts.sql"
 LEDGER = (
     REPO_ROOT
     / "docker"
@@ -268,10 +270,10 @@ def test_the_vendored_pair_matches_the_checksum_the_ledger_records() -> None:
     test proves nothing -- the skip-count ratchet said so by name. This one
     executes everywhere.
 
-    The node vendors five files as of OMN-20696: the original create and grant
+    The node vendors six files as of OMN-28271: the original create and grant
     pair from OMN-18900, the delegation_correlation_id column migration
     (OMN-19514, #4102), the goal verdict column migration (OMN-20025) and the
-    contract-subject column migration. "The pair" in this test's name is
+    contract-subject column migration and the per-criterion table. "The pair" in this test's name is
     historical; the ledger check below covers everything this node vendors,
     not a fixed count of two.
     """
@@ -281,6 +283,7 @@ def test_the_vendored_pair_matches_the_checksum_the_ledger_records() -> None:
         DELEGATION_CORRELATION_FILE,
         GOAL_FILE,
         CONTRACT_SUBJECT_FILE,
+        CRITERION_FILE,
     )
     recorded = _ledger_digests()
     assert set(recorded) == {path.name for path in vendored_files}, (

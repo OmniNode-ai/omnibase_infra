@@ -11,6 +11,11 @@ reader that exits 3 (not in the overlays' ``moved_readers``), 1 (stale), 69 (unr
 be run is a refusal (:class:`LedgerReadRefusedError`): nothing is read from the ledger file in its
 place.
 
+CONSENT AND TIPS (OMN-28262). ``read_consent_row`` answers the one OPERATOR-CONSENT row stamped at a
+cited instant, and ``ledger_holds`` whether a row of the last 30 days holds a text. Both ask the
+command ``ONEX_LEDGER_READER_COMMAND`` declares; no declared command, or no answer, is a refusal.
+The reader node is named by the host's configuration, never by this package.
+
 WRITE. ``append_row_over_bus`` runs the bus append command (omnimarket's ``work-ledger append``)
 with the row on stdin and ``--lane``, ``--host``, ``--request-id`` and ``--rows-file -`` on its
 command line. ``onex-ledger`` is not used for it: that tool takes the ledger file path as its target
@@ -19,11 +24,17 @@ even in bus mode.
 
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 from collections.abc import Mapping
 
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
+
+READER_COMMAND_ENV = "ONEX_LEDGER_READER_COMMAND"
+_ROW_STAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+# The widest window a rows read takes (the reader node's own bound).
+_WIDEST_WINDOW_HOURS = 30 * 24
 
 
 class LedgerReadRefusedError(OSError):
@@ -35,7 +46,7 @@ def call_reader(
     reader_command: str,
     reader: str,
     query: str,
-    window_hours: int,
+    window_hours: int | None,
     extra: tuple[str, ...] = (),
 ) -> list[str]:
     """One reader call; the lines it printed, or a refusal."""
@@ -45,8 +56,7 @@ def call_reader(
         reader,
         "--query",
         query,
-        "--window-hours",
-        str(window_hours),
+        *(() if window_hours is None else ("--window-hours", str(window_hours))),
         *extra,
     ]
     try:
@@ -65,6 +75,48 @@ def call_reader(
             f"ledger reader exit {proc.returncode} ({query}): {summary[0]}"
         )
     return (proc.stdout or "").splitlines()
+
+
+def reader_command_from(environ: Mapping[str, str]) -> str:
+    """The declared reader command, or a refusal."""
+    declared = environ.get(READER_COMMAND_ENV, "").strip()
+    if declared:
+        return declared
+    raise LedgerReadRefusedError(f"no ledger reader command: set {READER_COMMAND_ENV}")
+
+
+def read_consent_row(environ: Mapping[str, str], reader: str, stamp: str) -> str:
+    """The one OPERATOR-CONSENT row stamped ``stamp``, or a refusal."""
+    if _ROW_STAMP.match(stamp) is None:
+        raise LedgerReadRefusedError(
+            f"consent citation {stamp!r} is not a row stamp YYYY-MM-DDTHH:MM:SSZ"
+        )
+    lines = call_reader(
+        reader_command_from(environ),
+        reader,
+        "row-at",
+        None,
+        ("--at", stamp, "--kind", "OPERATOR-CONSENT"),
+    )
+    rows = [x for x in lines if x.startswith(f"{stamp} | OPERATOR-CONSENT |")]
+    if len(rows) != 1:
+        raise LedgerReadRefusedError(
+            f"expected one OPERATOR-CONSENT row stamped {stamp}, "
+            f"the ledger reader answered {len(rows)}"
+        )
+    return rows[0]
+
+
+def ledger_holds(environ: Mapping[str, str], reader: str, text: str) -> bool:
+    """True when a ledger row of the last 30 days holds ``text``."""
+    lines = call_reader(
+        reader_command_from(environ),
+        reader,
+        "rows",
+        _WIDEST_WINDOW_HOURS,
+        ("--term", text),
+    )
+    return any(text in line for line in lines)
 
 
 def append_row_over_bus(
@@ -107,4 +159,11 @@ def append_row_over_bus(
     return ""
 
 
-__all__ = ["LedgerReadRefusedError", "append_row_over_bus", "call_reader"]
+__all__ = [
+    "LedgerReadRefusedError",
+    "append_row_over_bus",
+    "call_reader",
+    "ledger_holds",
+    "read_consent_row",
+    "reader_command_from",
+]

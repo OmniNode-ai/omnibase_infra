@@ -1,0 +1,12 @@
+# OMN-28167 — every six hours: after a weekly TRIM the host was waiting on its disk
+# again within ten hours. Persistent is off, so a reboot never starts a catch-up TRIM.
+[Unit]
+Description=OmniNode runner host TRIM of the root disk timer (OMN-28167)
+
+[Timer]
+OnCalendar=*-*-* 05/6:00:00 UTC
+AccuracySec=1min
+Unit=onex-root-trim.service
+
+[Install]
+WantedBy=timers.target

@@ -16,7 +16,9 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from omnibase_infra.cli import cli_delegate
 from omnibase_infra.cli.cli_delegate import delegate_command
+from omnibase_infra.cli.omnimarket_drift_guard import OmnimarketDriftError
 
 pytestmark = pytest.mark.integration
 
@@ -41,6 +43,26 @@ class TestTrafficClassFlagsOnTheCommandLine:
         assert result.exit_code == 2
         assert "source_surface" in result.output
         assert not (tmp_path / "tmp").exists(), "nothing may be written before refusal"
+
+    def test_the_refusal_comes_ahead_of_a_failing_host_preflight(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def _drifted(**_: object) -> None:
+            raise OmnimarketDriftError("installed omnimarket has drifted")
+
+        monkeypatch.setattr(cli_delegate, "check_omnimarket_drift", _drifted)
+        result = _invoke(
+            [
+                "Reply with exactly: OK",
+                "--traffic-class",
+                "synthetic",
+                "--state-root",
+                str(tmp_path),
+            ]
+        )
+        assert result.exit_code == 2
+        assert "source_surface" in result.output
+        assert "drifted" not in result.output
 
     def test_an_unknown_traffic_class_is_refused_at_the_flag(
         self, tmp_path: Path

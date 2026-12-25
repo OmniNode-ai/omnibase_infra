@@ -31,13 +31,14 @@ class EnumDelegateIncompleteClass(str, Enum):
     recorded ``timeout`` and no terminal payload."""
 
     QUEUED_NOT_STARTED = "queued_not_started"
-    """The wait ended while the command was still queued behind records the
-    consumer group had yet to commit (OMN-22211).
+    """The wait ended while the command was still queued behind the consumer
+    (OMN-22211).
 
-    A timeout whose observed queue depth shows records ahead of this command.
-    The receipt's ``queue_depth`` names the depth. Not a lost command and not a
-    slow run: the consumer had not reached it. A timeout whose depth is zero or
-    could not be observed stays ``timeout``.
+    A timeout whose observed queue depth shows records ahead of this command,
+    with evidence that no consumer claimed it. The receipt's ``queue_depth``
+    names the depth and the claim state. Records ahead and uncommitted is not
+    that evidence: a timeout whose claim state is claimed or unread, or whose
+    depth is zero or could not be observed, stays ``timeout``.
     """
 
     INTERRUPTED = "interrupted"
