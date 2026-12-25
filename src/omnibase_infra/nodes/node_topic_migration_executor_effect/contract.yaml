@@ -80,7 +80,7 @@ dependencies:
     required: true
   - name: "drain_proof_gate"
     type: "service"
-    description: "ServiceDrainProofGate enforcing old-group drain before retirement"
+    description: "ServiceDrainProofGate enforcing old-group drain before retirement. The runtime builds its Kafka lag clients unstarted and hands the handler a start call, awaited before a CUTOVER or COMPLETE gate read and not for DUAL_WRITE or DUAL_READ (OMN-21050)"
     required: true
   - name: "event_bus"
     type: "service"
@@ -91,7 +91,7 @@ metadata:
   author: "OmniNode Team"
   license: "MIT"
   created: "2026-06-02"
-  updated: "2026-10-12"
+  updated: "2026-12-25"
   tags:
     - effect
     - migration
