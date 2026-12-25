@@ -10,6 +10,7 @@ still reported. The environment is read through the overlay package.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -27,7 +28,7 @@ class ModelHandlerActivation(BaseModel):
     required_env: tuple[str, ...] = Field(default_factory=tuple)
 
     @classmethod
-    def from_contract(cls, contract: dict[str, object]) -> ModelHandlerActivation:
+    def from_contract(cls, contract: Mapping[str, object]) -> ModelHandlerActivation:
         """Read the block from a parsed contract; no block means always load."""
         return cls.model_validate(contract.get("activation") or {})
 
