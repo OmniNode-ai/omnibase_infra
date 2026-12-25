@@ -1,0 +1,29 @@
+Picked up JAVA_TOOL_OPTIONS: -Xmx2g
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 88 and seed 1805583289797671804 with 4 workers on 4 cores with 1820MB heap and 64MB offheap memory [pid: 366821] (Linux 6.8.0-155-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /data/lab-run/runs/.tmp/tmp.o9mayiV8y8/ConsumeOnce.tla
+Parsing file /tmp/tlc-509223260562215492/Naturals.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-509223260562215492/Sequences.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-509223260562215492/FiniteSets.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module ConsumeOnce
+Linting of module ConsumeOnce
+Starting... (2026-12-24 23:28:02)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-24 23:28:06.
+Progress(9) at 2026-12-24 23:28:09: 1,036 states generated (1,036 s/min), 530 distinct states found (530 ds/min), 245 states left on queue.
+Progress(24) at 2026-12-24 23:29:09: 381,844 states generated (380,808 s/min), 114,986 distinct states found (114,456 ds/min), 18,380 states left on queue.
+Progress(29) at 2026-12-24 23:30:09: 820,911 states generated (439,067 s/min), 242,127 distinct states found (127,141 ds/min), 24,193 states left on queue.
+Progress(35) at 2026-12-24 23:31:09: 1,279,696 states generated (458,785 s/min), 378,534 distinct states found (136,407 ds/min), 24,718 states left on queue.
+Progress(46) at 2026-12-24 23:32:09: 1,814,229 states generated (534,533 s/min), 533,152 distinct states found (154,618 ds/min), 4,085 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 3.8E-8
+  based on the actual fingerprints:  val = 3.0E-8
+1840949 states generated, 540461 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 53.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 2).
+Finished in 04min 23s at (2026-12-24 23:32:14)

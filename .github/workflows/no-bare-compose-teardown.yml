@@ -14,6 +14,7 @@ name: No bare compose teardown (OMN-13886)
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [dev, main]
 
@@ -23,6 +24,7 @@ concurrency:
 
 jobs:
   no-bare-compose-teardown:
+    if: ${{ !github.event.pull_request.draft }}
     name: No bare compose teardown
     # OMNI_RUNNER_SELECTOR_V1 - trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest.
     runs-on: ubuntu-latest

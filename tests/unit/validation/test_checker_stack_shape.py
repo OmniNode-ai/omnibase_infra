@@ -789,8 +789,10 @@ def test_ci_job_runs_unconditionally_on_every_pull_request() -> None:
     workflow = yaml.safe_load((_REPO / ".github/workflows/ci.yml").read_text())
     job = workflow["jobs"][_JOB]
     assert job["name"] == _CONTEXT
-    # no `if`, no `needs`, no path filter: a baseline-only PR is judged too
-    assert not {"if", "needs", "paths", "paths-ignore"} & set(job)
+    # no `needs`, no path filter and no `if` but the draft rule's (OMN-26815):
+    # a baseline-only PR is judged too
+    assert job["if"] == "${{ !github.event.pull_request.draft }}"
+    assert not {"needs", "paths", "paths-ignore"} & set(job)
     triggers = workflow[True] if True in workflow else workflow["on"]
     assert not {"paths", "paths-ignore"} & set(triggers["pull_request"])
     steps = "\n".join(str(s.get("run", "")) for s in job["steps"])

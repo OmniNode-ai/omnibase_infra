@@ -40,6 +40,7 @@ name: Dispatcher Route Coverage
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   push:
     branches: [main]
@@ -56,6 +57,7 @@ permissions:
 
 jobs:
   dispatcher-route-coverage:
+    if: ${{ !github.event.pull_request.draft }}
     name: dispatcher-route-coverage
     runs-on: ubuntu-latest
     # OMN-14017: sparse omnimarket checkout can spend most of the old 15-minute

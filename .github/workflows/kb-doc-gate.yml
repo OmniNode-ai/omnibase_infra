@@ -33,6 +33,7 @@ name: KB Doc Gate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [dev]
 
 # OMN-19640: cancel only superseded pull request runs.
@@ -43,6 +44,7 @@ concurrency:
 
 jobs:
   kb-doc-gate:
+    if: ${{ !github.event.pull_request.draft }}
     uses: OmniNode-ai/omniclaude/.github/workflows/kb-doc-gate-reusable.yml@6ccd525e2b6390869d18f8e00d1b36294aa5550a
     with:
       mode: strict

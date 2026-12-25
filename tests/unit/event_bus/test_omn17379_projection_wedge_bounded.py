@@ -411,10 +411,8 @@ class TestATransientFailureStillRewindsForever:
             mock_producer,
             [RuntimeError("handler blew up")],
             # Retries exhausted, which is the condition under which the generic
-            # arm dead-letters. With budget remaining it takes the
-            # "retries available" branch and neither DLQs nor rewinds, and this
-            # control would pass for a reason that has nothing to do with the
-            # withhold bound.
+            # arm dead-letters at once. With budget remaining the record
+            # is delivered again first (OMN-19260).
             retry_count=5,
         )
         assert len(dlq_calls) == 1

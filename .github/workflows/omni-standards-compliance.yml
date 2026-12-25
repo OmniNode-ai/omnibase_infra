@@ -7,6 +7,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev, develop]
   merge_group:
   workflow_dispatch:
@@ -36,6 +37,7 @@ env:
 
 jobs:
   type-safety:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Type Safety Validation
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
@@ -86,6 +88,7 @@ jobs:
           fi
 
   type-union-check:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: PEP 604 Type Union Check (UP007)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
@@ -131,6 +134,7 @@ jobs:
         run: uv run ruff check src/ --select UP007,UP006
 
   handler-contract-compliance:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Handler Contract Compliance
     runs-on: ubuntu-latest
@@ -187,7 +191,7 @@ jobs:
       - type-safety
       - type-union-check
       - handler-contract-compliance
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     steps:
       - name: Check standards results
         run: |
@@ -212,6 +216,7 @@ jobs:
           echo "Omni Standards Gate PASSED"
 
   ci-naming-convention:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: CI Naming Convention
     runs-on: ubuntu-latest

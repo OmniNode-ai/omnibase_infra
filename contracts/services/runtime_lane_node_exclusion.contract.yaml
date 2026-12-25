@@ -34,7 +34,7 @@ version: 1
 profiles:
   dev:
     excluded_contracts:
-      - baseline_capture
+      - baseline_probe_capture
       - canary_score_reducer
       - capture_silence_watch_effect
       - close_out

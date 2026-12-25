@@ -8,8 +8,8 @@ the gate's recreate window is spent by the first command it admits, so on 2026-1
 command (taken at 01:00Z and refused ``foreign_member``) cost every command behind it an hour,
 at 02:00Z and 03:00Z again.
 
-Pure: ``handle(request) -> decision``, no clock, no I/O. The key is parsed the way the member
-redeploy node parses it (``rpartition(":")``), so the two never disagree about the host.
+Pure: ``handle(request) -> decision``, no clock, no I/O. The key is split by
+``ModelMemberKey.parse``, which the member redeploy node uses too.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from omnibase_infra.models.model_member_command_fence_decision import (
 from omnibase_infra.models.model_member_command_fence_request import (
     ModelMemberCommandFenceRequest,
 )
+from omnibase_infra.models.model_member_key import ModelMemberKey
 
 
 class HandlerMemberCommandFence:
@@ -41,7 +42,7 @@ class HandlerMemberCommandFence:
     ) -> ModelMemberCommandFenceDecision:
         if not request.member:
             return ModelMemberCommandFenceDecision(foreign=False)
-        host = request.member.rpartition(":")[2]
+        host = ModelMemberKey.parse(request.member).host
         if host == request.agent_host:
             return ModelMemberCommandFenceDecision(foreign=False, host=host)
         return ModelMemberCommandFenceDecision(

@@ -19,7 +19,7 @@ name: Artifact Reconciliation Webhook
 
 on:
   pull_request:
-    types: [opened, synchronize, closed, reopened]
+    types: [opened, synchronize, closed, reopened, ready_for_review, converted_to_draft]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -33,6 +33,7 @@ concurrency:
 
 jobs:
   publish-pr-webhook:
+    if: ${{ !github.event.pull_request.draft }}
     name: Publish PR Webhook Event
     runs-on: ubuntu-latest
     # OMN-14017: shared CI env creation can legitimately spend several minutes

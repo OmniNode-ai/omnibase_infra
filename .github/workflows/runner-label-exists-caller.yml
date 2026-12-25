@@ -26,7 +26,7 @@ name: Runner Label Exists
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   merge_group:
     types: [checks_requested]
@@ -40,6 +40,7 @@ concurrency:
 
 jobs:
   runner-label-exists:
+    if: ${{ !github.event.pull_request.draft }}
     uses: OmniNode-ai/omniclaude/.github/workflows/runner-label-exists-reusable.yml@9a56b9fcee48e5221bfc2ae71b5a82bb9e11a751
     secrets:
       # The Actions job token cannot read the ORGANISATION runner listing --

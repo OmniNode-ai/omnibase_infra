@@ -27,6 +27,7 @@ name: fresh-deploy-fitness
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   push:
     branches: [main]
@@ -45,6 +46,7 @@ env:
 
 jobs:
   release-identity:
+    if: ${{ !github.event.pull_request.draft }}
     name: release-identity
     runs-on: ubuntu-latest
     # OMN-21939: this gate runs omnibase_core's node_release_identity_check_compute
@@ -68,6 +70,7 @@ jobs:
             --root . --base "origin/${BASE}"
 
   terminal-cost-completeness:
+    if: ${{ !github.event.pull_request.draft }}
     name: terminal-cost-completeness
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -81,6 +84,7 @@ jobs:
         run: python scripts/check_terminal_cost_completeness.py
 
   context-field-presence:
+    if: ${{ !github.event.pull_request.draft }}
     name: context-field-presence
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -96,6 +100,7 @@ jobs:
         run: python scripts/check_context_field_presence.py
 
   sibling-lock-pins:
+    if: ${{ !github.event.pull_request.draft }}
     name: sibling-lock-pins
     # The workspace-build sibling-pin recurrence ratchet (OMN-12977) is a
     # build-time guard whose blocking direction is "a STALE clone that is BEHIND
@@ -125,6 +130,7 @@ jobs:
           uv run --frozen pytest tests/scripts/test_check_sibling_lock_pins.py -q -p no:cacheprovider
 
   pinned-wheel-skew:
+    if: ${{ !github.event.pull_request.draft }}
     name: pinned-wheel-skew
     # ADVISORY (continue-on-error). The original baseline flagged build-provenance drift,
     # including a stale release pin and a floating branch ref. Wiring

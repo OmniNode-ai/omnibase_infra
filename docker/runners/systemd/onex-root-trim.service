@@ -1,0 +1,21 @@
+# OMN-28167 — TRIM of the root disk of a runner host that writes heavily.
+#
+# A systemd SYSTEM unit, one-shot, fired by onex-root-trim.timer. The distribution's
+# fstrim.timer is weekly. A runner host that keeps CI work trees on one small NVMe disk
+# wrote 13.75 TB to a 1 TB drive in the four days after a weekly TRIM; its small
+# synchronous writes slowed until every process on the host waited for the disk, and a
+# TRIM brought them back.
+#
+# Install on the host, from this directory:
+#   sudo install -m 0644 onex-root-trim.service onex-root-trim.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now onex-root-trim.timer
+# Check:  journalctl -u onex-root-trim.service -n 20
+# Undo:   sudo systemctl disable --now onex-root-trim.timer
+[Unit]
+Description=OmniNode runner host TRIM of the root disk (OMN-28167)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/fstrim --verbose /
+TimeoutStartSec=3h
+SyslogIdentifier=onex-root-trim

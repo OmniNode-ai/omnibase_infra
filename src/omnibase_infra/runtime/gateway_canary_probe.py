@@ -135,17 +135,17 @@ async def check_canary_leg(
 ) -> ModelCanaryLegResult:
     """Produce one tiny canary record to ``topic`` and confirm readback.
 
-    Uses a fresh, unique consumer group so every invocation joins at
-    ``auto_offset_reset="latest"`` -- the probe only ever waits for the record
-    it just produced, never replays history, so repeated runs cannot build up
-    unbounded lag on the dedicated canary topic.
+    Joins no consumer group (OMN-22392): a per-run group stays listed on
+    the broker with no consumer after the probe exits. With ``group=None``
+    the transport assigns every partition and resolves its starting position
+    at ``auto_offset_reset="latest"`` during ``start()``, so the probe still
+    only reads records published after it started, never replays history.
     """
     await _ensure_topic_exists(bus_config, topic, admin_factory=admin_factory)
     correlation_id = uuid4().hex.encode("ascii")
-    group = f"gateway-canary-probe-{leg}-{uuid4().hex}"
     transport = transport_factory(
         config=bus_config,
-        group=group,
+        group=None,
         topics=(topic,),
         auto_offset_reset="latest",
     )
