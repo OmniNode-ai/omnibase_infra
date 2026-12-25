@@ -68,6 +68,11 @@ class _GatedBus(EventBusKafka):
         self.subscribed: list[str] = []
         self.published: list[str] = []
 
+    def declare_failed_delivery(
+        self, *, topic: str, group_id: str, redeliver: bool, reason: str = ""
+    ) -> None:
+        """This double never redelivers, and has no consume loop to tell."""
+
     async def publish(
         self,
         topic: str,

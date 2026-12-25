@@ -1898,14 +1898,12 @@ class EventBusKafka(
         self._consume_concurrency[(topic, group_id)] = max_in_flight_records
 
     def declare_failed_delivery(
-        self, *, topic: str, group_id: str, redeliver: bool
+        self, *, topic: str, group_id: str, redeliver: bool, reason: str = ""
     ) -> None:
-        """Say whether a failed record of this subscription may be repeated.
-
-        Implements ``ProtocolFailedDeliveryDeclarer`` (OMN-19260). ``group_id``
-        is the resolved group, as for ``declare_consume_concurrency``.
-        """
-        self._failed_deliveries.declare(topic, group_id, redeliver=redeliver)
+        """Declare repeat safety (``ProtocolFailedDeliveryDeclarer``, resolved group)."""
+        self._failed_deliveries.declare(
+            topic, group_id, redeliver=redeliver, reason=reason
+        )
 
     async def subscribe(
         self,

@@ -66,12 +66,20 @@ def store_address() -> Iterator[str]:
         thread.join(timeout=5)
 
 
-def _dead_address() -> str:
-    """An address on this machine that refuses connections."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    return f"http://127.0.0.1:{port}"
+def _dead_addresses(count: int) -> list[str]:
+    """``count`` different addresses on this machine that refuse connections.
+
+    Every probe stays bound until all ports are read: a port released before the
+    next bind can be handed out again, and the reader drops a repeated address.
+    """
+    probes = [socket.socket() for _ in range(count)]
+    try:
+        for probe in probes:
+            probe.bind(("127.0.0.1", 0))
+        return [f"http://127.0.0.1:{probe.getsockname()[1]}" for probe in probes]
+    finally:
+        for probe in probes:
+            probe.close()
 
 
 def _identity(tmp_path: Path, addresses: list[str]) -> Path:
@@ -110,7 +118,7 @@ def _run(identity: Path) -> subprocess.CompletedProcess[str]:
 def test_the_reader_process_answers_from_the_second_address_when_the_first_is_down(
     tmp_path: Path, store_address: str
 ) -> None:
-    result = _run(_identity(tmp_path, [_dead_address(), store_address]))
+    result = _run(_identity(tmp_path, [*_dead_addresses(1), store_address]))
     assert result.returncode == 0
     assert result.stdout == "export ONEX_MCP_ALLOWED_HOSTS=synthetic-host.invalid\n"
     assert "synthetic" not in result.stderr
@@ -119,7 +127,7 @@ def test_the_reader_process_answers_from_the_second_address_when_the_first_is_do
 def test_the_reader_process_names_every_address_it_tried_when_none_answers(
     tmp_path: Path,
 ) -> None:
-    first, second = _dead_address(), _dead_address()
+    first, second = _dead_addresses(2)
     result = _run(_identity(tmp_path, [first, second]))
     assert result.returncode == 1
     assert result.stdout == ""

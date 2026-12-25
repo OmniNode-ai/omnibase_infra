@@ -29,6 +29,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from omnibase_infra.runtime.auto_wiring.handler_wiring import _record_projection_apply
 from omnibase_infra.runtime.health.container_healthcheck import (
     evaluate_health_response,
 )
@@ -298,3 +299,40 @@ def test_an_unreported_gauge_leaves_the_drop_dimension_green() -> None:
 
     series = [w[0].deltas_dropped_total for w in counters.retained_windows()]
     assert series == [0, 0, 0, 0]
+
+
+@pytest.mark.asyncio
+async def test_a_projection_that_wrote_nothing_is_named_with_its_cause() -> None:
+    """OMN-18975: the detail says what the zero-row returns were, not only who."""
+
+    class GoalTraceWriter:
+        pass
+
+    writer = GoalTraceWriter()
+    already_stored = {
+        "rows_upserted": 0,
+        "event_inserted": False,
+        "scope_skipped": True,
+        "event_id": "ff41d2b5-e3d1-5628-80a6-f41568dbd4e8",
+    }
+    for result in (already_stored,) * 24 + (
+        {"rows_upserted": 0, "projection_noop_reason": "skipped"},
+    ):
+        _record_projection_apply(
+            handler_instance=writer,
+            topic="onex.evt.omniclaude.hook-event.v1",
+            rows_upserted=0,
+            rows_refused=0,
+            result=result,
+        )
+
+    dimension = _dimension(await _run_once(), "projection_apply_divergence")
+
+    assert dimension is not None
+    assert dimension.status == "DEGRADED"
+    assert (
+        "GoalTraceWriter [no declared reason "
+        "(event_inserted=False, scope_skipped=True) x24; declared skipped x1]"
+        in dimension.detail
+    )
+    assert "ff41d2b5" not in dimension.detail

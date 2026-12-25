@@ -4552,6 +4552,7 @@ async def bootstrap() -> int:
             # Without this the gate waits forever on a contract the interleave
             # filtered out, and /ready is 503 for the life of the process.
             _attach_exclusions: list[ModelContractAttachExclusion] = []
+            _seen = health_server.attach_reading.recording(_contract_attach_gate.record)
             # OMN-18087: the runtime config contract declares which contracts
             # join at boot. ``in_use`` joins only the contracts whose topics
             # hold a record on the broker and starts each of the rest on its
@@ -4715,9 +4716,7 @@ async def bootstrap() -> int:
                             # readiness gate so a contract that converges late
                             # flips /ready to 200 without a pod restart, and one
                             # that regresses flips it back.
-                            on_attempt=lambda _subscribed, results: (
-                                _contract_attach_gate.record(results)
-                            ),
+                            on_attempt=lambda _subscribed, results: _seen(results),
                         )
                     except asyncio.CancelledError:
                         raise
