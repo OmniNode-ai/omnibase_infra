@@ -1,0 +1,40 @@
+schema_version: 1.0.0
+ticket_id: OMN-18975
+title: The runtime health page reports later attach attempts and names why a projection wrote nothing
+summary: >-
+  The health page held the attach reading of the boot pass for the life of the process, so a contract that attached on a retry or a first request stayed reported as not attached. It now folds in every later attempt and names the contracts still not attached. The apply divergence detail now says what the zero-row returns of each named projection were.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn18975-reading
+    statement: The health page reads the current attach state and names the cause of an empty projection.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the runtime health page reports a contract as not attached only while it is not attached, and a projection that writes nothing from its events is named with its cause -- falsifier: the runtime health test fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: A later attach clears the page's reading, and a diverging projection is named with what its zero-row returns were.
+    command: uv run --frozen pytest tests/unit/runtime/test_service_health_attach_readiness.py tests/unit/services/test_runtime_health_projection_apply_dimensions_omn18910.py -q --no-cov -n 0
+dod_evidence:
+  - id: dod-omn18975-health
+    description: The runtime health tests for the later attach reading and the named cause. Both fail at the merge base.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_service_health_attach_readiness.py tests/unit/services/test_runtime_health_projection_apply_dimensions_omn18910.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn18975-hosted-deploy-probe
+    description: "Deploy scope: the health service a runtime pulls at the checked-out revision folds in later attempts, read from GitHub so the hosted runner can run it."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/services/health_checker.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"def record_attach_results\" >/dev/null'"
+        cwd: "."
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
