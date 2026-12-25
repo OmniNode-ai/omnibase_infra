@@ -511,10 +511,10 @@ kinds:
       - {path: src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml, rule: R_SRC_SHAPE, lines: [46, 49, 52]}
       - {path: src/omnibase_infra/observability/runner_health/model_runner_fleet_pool.py, rule: R_SRC_SHAPE, lines: [16]}
   ports:
-    count_lines: 4023
-    count_files: 764
+    count_lines: 4017
+    count_files: 763
     by_home:
-      contract-shape: 3805
+      contract-shape: 3799
       overlay: 218
     files:
       - {path: .env.example, rule: R_PORT_OVERLAY, lines: [51, 66, 68, 74]}
