@@ -27,12 +27,12 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/unit/runtime/test_service_health_attach_readiness.py tests/unit/services/test_runtime_health_projection_apply_dimensions_omn18910.py -q --no-cov -n 0
         cwd: .
   - id: dod-omn18975-hosted-deploy-probe
-    description: "Deploy scope: the health service a runtime pulls at the checked-out revision folds in later attempts, read from GitHub so the hosted runner can run it."
+    description: "Deploy scope: the health service a runtime pulls at the checked-out revision holds the attach reading that folds in later attempts, read from GitHub so the hosted runner can run it."
     source: manual
     binds_ac: []
     checks:
       - check_type: command
-        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/services/health_checker.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"def record_attach_results\" >/dev/null'"
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/services/health_checker.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"self.attach_reading = AttachReading()\" >/dev/null'"
         cwd: "."
 emergency_bypass:
   enabled: false
