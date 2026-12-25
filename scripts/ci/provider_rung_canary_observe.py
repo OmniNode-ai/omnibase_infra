@@ -5,9 +5,9 @@
 
 WHAT THIS IS
     The half of the provider-rung liveness canary that executes in the deployed
-    interpreter of the dev lane's ``omninode-runtime-effects`` container, as
+    interpreter of the dev lane's ``omninode-runtime-effects`` pod, as
     the runtime's own user. ``provider_rung_canary_probe.py`` pipes this file
-    to ``docker exec -i -u <user> <container> python - <contract>`` and grades
+    to ``kubectl exec -i deploy/<deployment> -- python - <contract>`` and grades
     what it prints. This file GRADES NOTHING: it reports raw facts per request
     (status, exception family, response shape, provider error code) and the
     verdict is decided on the runner, by a grader tested offline against

@@ -24,7 +24,9 @@ Hermetic: the verdict functions are driven over fixtures. No docker, no network.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -39,6 +41,7 @@ from scripts.ci.check_dev_lane_staleness import (
     RELATION_DESCENDANT,
     RELATION_IDENTICAL,
     RELATION_UNRELATED,
+    REVISION_LABEL,
     Ancestry,
     Divergence,
     LaneRevision,
@@ -48,6 +51,7 @@ from scripts.ci.check_dev_lane_staleness import (
     evaluate_convergence,
     normalize_revision,
     parse_ancestry,
+    read_kubernetes_revision,
     revisions_match,
 )
 
@@ -737,3 +741,65 @@ class TestAncestryResolver:
 
         assert staleness_module._run_convergence_mode(args) == 0
         assert observed_reads == [MEASURED_REVISION, LANE_DESCENDANT_18388]
+
+
+class TestTheKubernetesRead:
+    """OMN-27649: the revision is the label of the image the Ready pods run."""
+
+    IMAGE = "lab-registry.onex:30500/onex-lab/omninode-runtime"
+
+    def _kubectl(self, *, ready: str = "True") -> Callable[[list[str]], Any]:
+        def pod(tag: str) -> dict[str, Any]:
+            return {
+                "metadata": {},
+                "status": {"conditions": [{"type": "Ready", "status": ready}]},
+                "spec": {
+                    "containers": [{"name": "rt", "image": f"{self.IMAGE}:{tag}"}]
+                },
+            }
+
+        def kubectl(args: list[str]) -> Any:
+            if "deploy" in args:
+                return {"spec": {"selector": {"matchLabels": {"app": "rt"}}}}
+            if "pods" in args:
+                return {"items": [pod("20260102T0-bbb"), pod("20260101T0-aaa")]}
+            address = {"type": "InternalIP", "address": "10.0.0.1"}
+            return {"items": [{"status": {"addresses": [address]}}]}
+
+        return kubectl
+
+    def test_it_reads_the_oldest_ready_image_from_a_node(self) -> None:
+        urls: list[str] = []
+
+        def registry(url: str, accept: str) -> Any:
+            urls.append(url)
+            if "/manifests/" in url:
+                return {"config": {"digest": "sha256:1"}}
+            return {"config": {"Labels": {REVISION_LABEL: MEASURED_REVISION}}}
+
+        lane = read_kubernetes_revision(
+            "onex-dev", "rt", kubectl=self._kubectl(), registry_get=registry
+        )
+        assert lane.revision == MEASURED_REVISION
+        assert lane.compose_project == "kubernetes:onex-dev"
+        assert urls[0] == (
+            "http://10.0.0.1:30500/v2/onex-lab/omninode-runtime/manifests/20260101T0-aaa"
+        )
+
+    def test_no_ready_pod_fails_closed(self) -> None:
+        with pytest.raises(RuntimeError, match="no Ready pod"):
+            read_kubernetes_revision(
+                "onex-dev",
+                "rt",
+                kubectl=self._kubectl(ready="False"),
+                registry_get=lambda url, accept: {},
+            )
+
+    def test_an_unreadable_registry_fails_closed(self) -> None:
+        def registry(url: str, accept: str) -> Any:
+            raise OSError("refused")
+
+        with pytest.raises(RuntimeError, match="no node served"):
+            read_kubernetes_revision(
+                "onex-dev", "rt", kubectl=self._kubectl(), registry_get=registry
+            )

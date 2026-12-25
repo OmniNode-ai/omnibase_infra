@@ -20,14 +20,15 @@
 #
 # HOW IT READS THE SUBJECT
 #   scripts/ci/provider_rung_canary_observe.py is piped to
-#   `docker exec -i -u omniinfra omninode-runtime-effects python - <contract>`
-#   through this runner's docker socket, so it runs in the DEPLOYED runtime
-#   interpreter, as the runtime's own user, against the contract the runtime
-#   binds as BIFROST_CONTRACT_PATH, and resolves each key through the runtime's
-#   own lane secret mapping. The key never leaves that process: the observer
-#   prints raw facts only, scrubbed of every resolved value. The grading runs
-#   here, in scripts/ci/provider_rung_canary_probe.py, and is tested offline in
-#   tests/ci/test_provider_rung_canary_probe_omn16987.py.
+#   `kubectl exec -i deploy/omninode-runtime-effects -n onex-dev -- python - <contract>`
+#   (OMN-27649), so it runs in the DEPLOYED dev runtime interpreter against the
+#   contract the runtime binds as BIFROST_CONTRACT_PATH, and resolves each key
+#   through the runtime's own mapping. The key never leaves that process: the
+#   observer prints raw facts only, scrubbed of every resolved value. The grading
+#   runs here, in scripts/ci/provider_rung_canary_probe.py, and is tested offline
+#   in tests/ci/test_provider_rung_canary_probe_omn16987.py. This needs a runner
+#   holding a kubeconfig with pods/exec in onex-dev; a hosted runner has none and
+#   the probe exits 2.
 #
 #   Every run also sends one request per distinct endpoint carrying a
 #   deliberately invalid key, and that request must be refused as an auth
@@ -155,8 +156,8 @@ jobs:
           # NOT `set -e`: a non-zero probe is the verdict and must still write
           # its record before the job ends.
           python3 scripts/ci/provider_rung_canary_probe.py \
-            --container omninode-runtime-effects \
-            --user omniinfra \
+            --namespace onex-dev \
+            --deployment omninode-runtime-effects \
             --contract-path /app/data/delegation/bifrost_delegation.yaml \
             --record provider-rung-canary.json \
             --summary "${GITHUB_STEP_SUMMARY}"

@@ -375,10 +375,10 @@ def test_no_key_material_in_the_observation_or_the_record(tmp_path: Path) -> Non
     summary_path = tmp_path / "summary.md"
     rc = probe.main(
         [
-            "--container",
-            "c",
-            "--user",
-            "u",
+            "--namespace",
+            "n",
+            "--deployment",
+            "d",
             "--contract-path",
             "p",
             "--replay",
@@ -522,61 +522,62 @@ def test_an_observer_error_is_could_not_run_not_a_verdict() -> None:
         probe.parse_observer_output("Traceback (most recent call last):\n")
 
 
-def _fake_docker(tmp_path: Path, body: str) -> str:
-    script = tmp_path / "docker"
+def _fake_kubectl(tmp_path: Path, body: str) -> str:
+    script = tmp_path / "kubectl"
     script.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return str(script)
 
 
 _ARGS = [
-    "--container",
+    "--namespace",
+    "onex-dev",
+    "--deployment",
     "omninode-runtime-effects",
-    "--user",
-    "omniinfra",
     "--contract-path",
     "/app/data/delegation/bifrost_delegation.yaml",
 ]
 
 
 @pytest.mark.unit
-def test_an_unreachable_container_cannot_produce_a_pass(tmp_path: Path) -> None:
-    docker = _fake_docker(tmp_path, 'echo "error: no such object" >&2; exit 1')
+def test_an_unreachable_cluster_cannot_produce_a_pass(tmp_path: Path) -> None:
+    kubectl = _fake_kubectl(tmp_path, 'echo "error: not found" >&2; exit 1')
     record_path = tmp_path / "rec.json"
-    rc = probe.main([*_ARGS, "--docker-bin", docker, "--record", str(record_path)])
+    rc = probe.main([*_ARGS, "--kubectl-bin", kubectl, "--record", str(record_path)])
     assert rc == probe.EXIT_INPUT
     assert not record_path.exists()
 
 
 @pytest.mark.unit
-def test_a_stopped_container_cannot_produce_a_pass(tmp_path: Path) -> None:
-    docker = _fake_docker(tmp_path, 'echo "img|exited|2026-09-24T00:00:00Z"')
-    assert probe.main([*_ARGS, "--docker-bin", docker]) == probe.EXIT_INPUT
+def test_a_deployment_with_no_ready_pod_cannot_produce_a_pass(tmp_path: Path) -> None:
+    kubectl = _fake_kubectl(tmp_path, 'echo "img|"')
+    assert probe.main([*_ARGS, "--kubectl-bin", kubectl]) == probe.EXIT_INPUT
 
 
 @pytest.mark.unit
-def test_the_live_path_grades_what_the_container_printed(tmp_path: Path) -> None:
-    """The docker argv is pinned, the inspect never asks for the environment,
+def test_the_live_path_grades_what_the_pod_printed(tmp_path: Path) -> None:
+    """The kubectl argv is pinned, the get never asks for the environment,
     and the exec's stdout is what gets graded."""
     obs = json.dumps(_without_openrouter())
     argv_log = tmp_path / "argv.log"
-    docker = _fake_docker(
+    kubectl = _fake_kubectl(
         tmp_path,
-        f'echo "$@" >> "{argv_log}"\n'
-        'if [ "$1" = inspect ]; then echo "omnibase-infra-runtime-effects|running|t"; exit 0; fi\n'
+        f'printf "%s\\n" "$*" >> "{argv_log}"\n'
+        'if [ "$3" = get ]; then echo "registry:1/runtime:tag|1"; exit 0; fi\n'
         "cat > /dev/null\n"
         f"cat <<'JSON'\n{obs}\nJSON",
     )
     record_path = tmp_path / "rec.json"
-    rc = probe.main([*_ARGS, "--docker-bin", docker, "--record", str(record_path)])
+    rc = probe.main([*_ARGS, "--kubectl-bin", kubectl, "--record", str(record_path)])
     assert rc == probe.EXIT_OK
     calls = argv_log.read_text(encoding="utf-8").splitlines()
     assert calls[0] == (
-        "inspect --format {{.Config.Image}}|{{.State.Status}}|{{.State.StartedAt}} "
-        "omninode-runtime-effects"
+        "-n onex-dev get deploy omninode-runtime-effects -o "
+        "jsonpath={.spec.template.spec.containers[0].image}|{.status.readyReplicas}"
     )
     assert calls[1] == (
-        "exec -i -u omniinfra omninode-runtime-effects python - "
+        "-n onex-dev exec -i deploy/omninode-runtime-effects -c "
+        "omninode-runtime-effects -- python - "
         "/app/data/delegation/bifrost_delegation.yaml"
     )
     written = json.loads(record_path.read_text(encoding="utf-8"))
@@ -587,7 +588,7 @@ def test_the_live_path_grades_what_the_container_printed(tmp_path: Path) -> None
 @pytest.mark.unit
 def test_the_contract_path_has_no_default() -> None:
     with pytest.raises(SystemExit):
-        probe.main(["--container", "c", "--user", "u"])
+        probe.main(["--namespace", "n", "--deployment", "d"])
 
 
 # ---------------------------------------------------------------- the workflow

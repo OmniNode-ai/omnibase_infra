@@ -14,7 +14,7 @@ WHAT THIS IS
     ``0``  every probed rung is LIVE and every wrong-key control was refused
     ``1``  at least one rung is not LIVE, or a control did not bite; the
            record names each one and why
-    ``2``  the probe could not run at all (no container, docker refused, the
+    ``2``  the probe could not run at all (no ready pod, kubectl refused, the
            observer could not load the contract). Deliberately distinct from
            ``1``: "I could not look" is not "a rung is dead".
 
@@ -24,8 +24,8 @@ WHAT THIS IS
 
 HOW IT READS THE SUBJECT
     ``provider_rung_canary_observe.py`` is piped to
-    ``docker exec -i -u <user> <container> python - <contract>`` on the lane's
-    host. It reports raw facts per request and grades nothing. The verdicts are
+    ``kubectl exec -i deploy/<deployment> -- python - <contract>`` in the dev
+    runtime's namespace. It reports raw facts per request and grades nothing. The verdicts are
     decided HERE, from those facts, by rules declared in this file and tested
     offline over recorded observations.
 
@@ -381,12 +381,13 @@ def grade(obs: dict[str, Any]) -> Record:
     return record
 
 
-def _docker(
-    docker_bin: str, args: list[str], *, stdin: str | None, timeout: float
+def _kubectl(
+    kubectl_bin: str, args: list[str], *, stdin: str | None, timeout: float
 ) -> str:
+    verb = args[2]
     try:
         proc = subprocess.run(
-            [docker_bin, *args],
+            [kubectl_bin, *args],
             input=stdin,
             capture_output=True,
             text=True,
@@ -395,54 +396,67 @@ def _docker(
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ProbeInputError(
-            f"docker {args[0]} could not run: {type(exc).__name__}"
+            f"kubectl {verb} could not run: {type(exc).__name__}"
         ) from exc
     if proc.returncode != 0:
         raise ProbeInputError(
-            f"docker {args[0]} exited {proc.returncode}: {proc.stderr.strip()[:400]}"
+            f"kubectl {verb} exited {proc.returncode}: {proc.stderr.strip()[:400]}"
         )
     return proc.stdout
 
 
 def observe_live(
     *,
-    docker_bin: str,
-    container: str,
-    user: str,
+    kubectl_bin: str,
+    namespace: str,
+    deployment: str,
     contract_path: str,
     timeout: float,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    # The format names three non-secret fields only. `docker inspect` without a
-    # format would return the container's environment, which holds the keys.
-    inspect = _docker(
-        docker_bin,
+    # The jsonpath names two non-secret fields only; the whole object would
+    # carry the pod template's environment.
+    read = _kubectl(
+        kubectl_bin,
         [
-            "inspect",
-            "--format",
-            "{{.Config.Image}}|{{.State.Status}}|{{.State.StartedAt}}",
-            container,
+            "-n",
+            namespace,
+            "get",
+            "deploy",
+            deployment,
+            "-o",
+            "jsonpath={.spec.template.spec.containers[0].image}|{.status.readyReplicas}",
         ],
         stdin=None,
         timeout=timeout,
     ).strip()
-    image, _, rest = inspect.partition("|")
-    status, _, started = rest.partition("|")
+    image, _, ready = read.partition("|")
     target = {
-        "container": container,
-        "user": user,
+        "namespace": namespace,
+        "deployment": deployment,
         "image": image,
-        "status": status,
-        "started_at": started,
+        "ready_replicas": ready,
     }
-    if status != "running":
-        raise ProbeInputError(f"container {container!r} is {status!r}, not running")
+    if not ready.isdigit() or int(ready) < 1:
+        raise ProbeInputError(f"deploy/{deployment} in {namespace} has no ready pod")
     try:
         source = OBSERVER.read_text(encoding="utf-8")
     except OSError as exc:
         raise ProbeInputError(f"observer not readable at {OBSERVER}: {exc}") from exc
-    out = _docker(
-        docker_bin,
-        ["exec", "-i", "-u", user, container, "python", "-", contract_path],
+    out = _kubectl(
+        kubectl_bin,
+        [
+            "-n",
+            namespace,
+            "exec",
+            "-i",
+            f"deploy/{deployment}",
+            "-c",
+            deployment,
+            "--",
+            "python",
+            "-",
+            contract_path,
+        ],
         stdin=source,
         timeout=timeout,
     )
@@ -486,7 +500,7 @@ def _render_summary(record: Record, *, target: dict[str, Any], as_of: str) -> st
     lines = [
         "## Provider-rung liveness canary (OMN-16987)",
         "",
-        f"**Verdict: `{record.verdict}`** on `{target.get('container')}` "
+        f"**Verdict: `{record.verdict}`** on `{target.get('deployment')}` "
         f"(`{target.get('image')}`) at `{as_of}`.",
         "",
         record.detail,
@@ -521,14 +535,14 @@ def _render_summary(record: Record, *, target: dict[str, Any], as_of: str) -> st
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__ and __doc__.splitlines()[0])
-    parser.add_argument("--container", required=True)
-    parser.add_argument("--user", required=True)
+    parser.add_argument("--namespace", required=True)
+    parser.add_argument("--deployment", required=True)
     parser.add_argument(
         "--contract-path",
         required=True,
         help="The merged delegation contract the runtime binds as BIFROST_CONTRACT_PATH.",
     )
-    parser.add_argument("--docker-bin", default="docker")
+    parser.add_argument("--kubectl-bin", default="kubectl")
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument(
         "--replay",
@@ -549,12 +563,12 @@ def main(argv: list[str] | None = None) -> int:
                     f"replay file {args.replay!r} is not JSON"
                 ) from exc
             obs = checked_payload(replayed)
-            target: dict[str, Any] = {"container": "<replay>", "image": None}
+            target: dict[str, Any] = {"deployment": "<replay>", "image": None}
         else:
             obs, target = observe_live(
-                docker_bin=args.docker_bin,
-                container=args.container,
-                user=args.user,
+                kubectl_bin=args.kubectl_bin,
+                namespace=args.namespace,
+                deployment=args.deployment,
                 contract_path=args.contract_path,
                 timeout=args.timeout,
             )
@@ -579,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.summary, "a", encoding="utf-8") as handle:
             handle.write(_render_summary(record, target=target, as_of=as_of))
 
-    print(f"container: {target.get('container')}  image: {target.get('image')}")
+    print(f"deployment: {target.get('deployment')}  image: {target.get('image')}")
     for r in record.rungs:
         print(f"{r['backend_id']:<32} {r['verdict']:<22} http={r.get('http_status')}")
     for c in record.controls:

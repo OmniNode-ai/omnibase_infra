@@ -1,0 +1,27 @@
+schema_version: 1.0.0
+ticket_id: OMN-27649
+title: The dev lane checks can read the Kubernetes dev runtime
+summary: >-
+  Adds Kubernetes readers to the staleness guard, the lane liveness gate and the provider-rung canary probe. It does not move the scheduled workflows, so the ticket's criteria stay open.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers: []
+requirements: []
+evidence_requirements:
+  - kind: tests
+    description: The Kubernetes reader tests.
+    command: uv run pytest tests/ci/test_dev_lane_liveness_kubernetes_omn27649.py tests/ci/test_dev_lane_staleness.py tests/ci/test_provider_rung_canary_probe_omn16987.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27649-kubernetes-readers
+    description: >-
+      The three checks' Kubernetes readers pass against stand-in kubectl, curl and registry, including the red cases.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_dev_lane_liveness_kubernetes_omn27649.py tests/ci/test_dev_lane_staleness.py tests/ci/test_provider_rung_canary_probe_omn16987.py -q -p no:cacheprovider
+        cwd: .

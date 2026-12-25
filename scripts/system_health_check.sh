@@ -20,6 +20,12 @@
 #                   skips the checks that need POSTGRES_HOST / VALKEY_HOST /
 #                   INFISICAL_* credentials. This is the mode the scheduled
 #                   enforcement surface runs (OMN-15190).
+#   --kubernetes-namespace NS
+#                   With --lane: grade the lane's Kubernetes namespace NS instead
+#                   of the compose project (OMN-27649). Same three checks, read
+#                   with kubectl. Zero Deployments, an unready Deployment, a
+#                   failed Job no CronJob owns, a non-200 /health, an unhealthy
+#                   broker or a cluster that cannot be read is RED.
 #   --verbose       Show detailed output for each check
 #   --help          Show this help message
 #
@@ -76,6 +82,9 @@ FLAG_CI=false
 FLAG_CROSS_REPO=false
 FLAG_VERBOSE=false
 FLAG_LANE=false
+KUBERNETES_NAMESPACE=""
+KUBERNETES_HEALTH_BODY=""
+DEV_LANE_RUNTIME_SERVICE="${DEV_LANE_RUNTIME_SERVICE:-onex-dev-runtime-lan}"
 
 # ----- Lane keep-alive posture (OMN-15190) -----
 # 1 = the lab/dev lane is expected to be UP at all times (operator ruling
@@ -168,6 +177,8 @@ while [[ $# -gt 0 ]]; do
         --ci)         FLAG_CI=true; FLAG_JSON=true; shift ;;
         --cross-repo) FLAG_CROSS_REPO=true; shift ;;
         --lane)       FLAG_LANE=true; shift ;;
+        --kubernetes-namespace)
+            KUBERNETES_NAMESPACE="${2:?--kubernetes-namespace needs a namespace}"; shift 2 ;;
         --verbose)    FLAG_VERBOSE=true; shift ;;
         --help|-h)    show_help ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -682,6 +693,111 @@ check_infisical_folders() {
     log_check "$name" "green" "all /shared/<transport>/ folders present (${total}/${total})"
 }
 
+# ----- Kubernetes lane (OMN-27649) -----
+
+check_kubernetes_lane_liveness() {
+    local name="dev_lane_liveness" ns="$KUBERNETES_NAMESPACE"
+
+    local objects
+    if ! objects=$(kubectl -n "$ns" get deploy,jobs -o json); then
+        log_check "$name" "red" "cannot read namespace ${ns} — lane liveness is unprovable (fail-closed)"
+        return
+    fi
+
+    local problems
+    if ! problems=$(printf '%s' "$objects" | python3 -c '
+import json, sys
+items = json.load(sys.stdin)["items"]
+deploys = [i for i in items if i["kind"] == "Deployment"]
+if not deploys:
+    print("ZERO")
+for d in deploys:
+    want = d["spec"].get("replicas", 1)
+    ready = d.get("status", {}).get("readyReplicas", 0)
+    if ready < want:
+        print("deploy/%s %d/%d ready" % (d["metadata"]["name"], ready, want))
+for j in items:
+    if j["kind"] != "Job":
+        continue
+    if any(o.get("kind") == "CronJob" for o in j["metadata"].get("ownerReferences", [])):
+        continue
+    conditions = j.get("status", {}).get("conditions", [])
+    if any(c["type"] == "Failed" and c["status"] == "True" for c in conditions):
+        print("job/%s failed" % j["metadata"]["name"])
+'); then
+        log_check "$name" "red" "namespace ${ns} listing could not be judged (fail-closed)"
+        return
+    fi
+
+    if [[ "$problems" == "ZERO" ]]; then
+        local severity="yellow"
+        [[ "$LANE_KEEPALIVE" == "1" ]] && severity="red"
+        log_check "$name" "$severity" "namespace ${ns} has ZERO Deployments"
+        return
+    fi
+
+    local endpoint code="000" body
+    endpoint=$(kubectl -n "$ns" get svc "$DEV_LANE_RUNTIME_SERVICE" \
+        -o 'jsonpath={.status.loadBalancer.ingress[0].ip}:{.spec.ports[0].port}') || endpoint=""
+    if [[ -n "$endpoint" && "$endpoint" != :* ]]; then
+        body=$(mktemp)
+        code=$(curl -s -o "$body" -w '%{http_code}' --connect-timeout 3 --max-time 8 \
+            "http://${endpoint}/health") || code="000"
+        KUBERNETES_HEALTH_BODY=$(cat "$body")
+        rm -f "$body"
+    fi
+    if [[ "$code" != "200" ]]; then
+        problems="${problems:+${problems}$'\n'}runtime /health via svc/${DEV_LANE_RUNTIME_SERVICE} returned ${code}"
+    fi
+
+    if [[ -n "$problems" ]]; then
+        log_check "$name" "red" "namespace ${ns} DEGRADED — ${problems//$'\n'/; }"
+        return
+    fi
+    log_check "$name" "green" "namespace ${ns}: every Deployment ready, /health 200"
+}
+
+# The broker is the one the runtime itself reports in /health, so a moved bus is
+# followed rather than a stale one probed.
+check_kubernetes_redpanda() {
+    local name="redpanda"
+    local target
+    if ! target=$(printf '%s' "$KUBERNETES_HEALTH_BODY" | python3 -c '
+import json, sys
+servers = json.load(sys.stdin)["details"]["event_bus"]["bootstrap_servers"]
+host = servers.split(",")[0].split(":")[0].split(".")
+print(host[1], host[0])
+'); then
+        log_check "$name" "red" "runtime /health names no broker — broker health is unprovable (fail-closed)"
+        return
+    fi
+
+    local broker_ns broker result
+    read -r broker_ns broker <<<"$target"
+    if ! result=$(kubectl -n "$broker_ns" exec "deploy/${broker}" -- rpk cluster health 2>&1); then
+        log_check "$name" "red" "rpk health could not run in ${broker_ns}/${broker}: $(json_escape "$result")"
+    elif printf '%s\n' "$result" | grep -qE '^[[:space:]]*Healthy:[[:space:]]+true'; then
+        log_check "$name" "green" "cluster healthy (${broker_ns}/${broker})"
+    else
+        log_check "$name" "red" "cluster not healthy (${broker_ns}/${broker}): $(json_escape "$result")"
+    fi
+}
+
+check_kubernetes_runtime_containers() {
+    local name="runtime_containers" missing=() d ready
+    for d in omninode-runtime omninode-runtime-effects; do
+        ready=$(kubectl -n "$KUBERNETES_NAMESPACE" get deploy "$d" -o 'jsonpath={.status.readyReplicas}') || ready=""
+        [[ "$ready" =~ ^[1-9][0-9]*$ ]] || missing+=("$d")
+    done
+    if [[ ${#missing[@]} -eq 0 ]]; then
+        log_check "$name" "green" "runtime deployments ready (2/2)"
+        return
+    fi
+    local severity="yellow"
+    [[ "$LANE_KEEPALIVE" == "1" ]] && severity="red"
+    log_check "$name" "$severity" "not ready: ${missing[*]}"
+}
+
 # =====================================================================
 # Run all checks
 # =====================================================================
@@ -693,7 +809,15 @@ if [[ "$FLAG_JSON" == "false" ]]; then
     echo ""
 fi
 
-if [[ "$FLAG_LANE" == "true" ]]; then
+if [[ -n "$KUBERNETES_NAMESPACE" ]]; then
+    if [[ "$FLAG_LANE" != "true" ]]; then
+        echo "--kubernetes-namespace is a --lane mode" >&2
+        exit 2
+    fi
+    check_kubernetes_lane_liveness
+    check_kubernetes_redpanda
+    check_kubernetes_runtime_containers
+elif [[ "$FLAG_LANE" == "true" ]]; then
     # Lane-liveness subset (OMN-15190). Runs from the containerized deploy
     # runner, which has docker.sock + host-gateway network reachability but
     # none of the POSTGRES_/VALKEY_/INFISICAL_ credentials the full gate

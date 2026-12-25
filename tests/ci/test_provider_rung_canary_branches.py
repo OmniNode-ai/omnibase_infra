@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 
 BACKEND = "fake-provider"
 ENDPOINT = "https://provider.invalid/chat/completions"
-ARGS = ["--container", "fake", "--user", "fake", "--contract-path", "/fake.yaml"]
+ARGS = ["--namespace", "fake", "--deployment", "fake", "--contract-path", "/fake.yaml"]
 
 
 @pytest.fixture(autouse=True)
@@ -206,9 +206,9 @@ def test_invalid_or_unmatched_quota_rules_preserve_quota_dead(
 
 
 @pytest.mark.parametrize(
-    "error", [OSError("fake failure"), subprocess.TimeoutExpired("fake-docker", 1)]
+    "error", [OSError("fake failure"), subprocess.TimeoutExpired("fake-kubectl", 1)]
 )
-def test_docker_start_failure_is_an_input_error(
+def test_kubectl_start_failure_is_an_input_error(
     monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
     def fail(*args: Any, **kwargs: Any) -> None:
@@ -216,7 +216,9 @@ def test_docker_start_failure_is_an_input_error(
 
     monkeypatch.setattr(probe.subprocess, "run", fail)
     with pytest.raises(probe.ProbeInputError, match=type(error).__name__) as caught:
-        probe._docker("fake-docker", ["inspect", "fake"], stdin=None, timeout=1)
+        probe._kubectl(
+            "fake-kubectl", ["-n", "fake", "get"], stdin=None, timeout=1
+        )
     assert caught.value.__cause__ is error
 
 
@@ -225,12 +227,12 @@ def test_unreadable_observer_cannot_execute_or_report_ok(
 ) -> None:
     calls: list[list[str]] = []
 
-    def inspect_only(docker_bin: str, args: list[str], **kwargs: Any) -> str:
+    def get_only(kubectl_bin: str, args: list[str], **kwargs: Any) -> str:
         calls.append(args)
-        assert args[0] == "inspect"
-        return "fake-image|running|fake-start"
+        assert args[2] == "get"
+        return "fake-image|1"
 
-    monkeypatch.setattr(probe, "_docker", inspect_only)
+    monkeypatch.setattr(probe, "_kubectl", get_only)
     monkeypatch.setattr(probe, "OBSERVER", tmp_path / "missing.py")
     assert probe.main(ARGS) == probe.EXIT_INPUT
     assert len(calls) == 1

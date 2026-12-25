@@ -1726,6 +1726,85 @@ def read_lane_revision(container: str) -> LaneRevision:
     return parse_docker_inspect(json.loads(raw))
 
 
+KubectlJson = Callable[[list[str]], Any]
+RegistryGet = Callable[[str, str], Any]
+
+_MANIFEST_TYPES = (
+    "application/vnd.docker.distribution.manifest.v2+json, "
+    "application/vnd.oci.image.manifest.v1+json"
+)
+
+
+def _kubectl_json(args: list[str]) -> Any:
+    return json.loads(_run(["kubectl", *args, "-o", "json"]))
+
+
+def _registry_get(url: str, accept: str) -> Any:
+    request = urllib.request.Request(url, headers={"Accept": accept})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
+def read_kubernetes_revision(
+    namespace: str,
+    deployment: str,
+    *,
+    kubectl: KubectlJson = _kubectl_json,
+    registry_get: RegistryGet = _registry_get,
+) -> LaneRevision:
+    """Read the identity labels of the image the Deployment's Ready pods run.
+
+    OMN-27649. The pod names an image in the lab registry; its labels are the
+    same OCI labels ``docker inspect`` reads off a container. The registry is
+    reached at a node's InternalIP on the port the image reference names, so no
+    host is written here. During a rollout the oldest tag is judged. Read-only.
+    """
+    spec = kubectl(["-n", namespace, "get", "deploy", deployment])["spec"]
+    selector = ",".join(
+        f"{k}={v}" for k, v in sorted(spec["selector"]["matchLabels"].items())
+    )
+    pods = kubectl(["-n", namespace, "get", "pods", "-l", selector])["items"]
+    images = sorted(
+        container["image"]
+        for pod in pods
+        if not pod["metadata"].get("deletionTimestamp")
+        and any(
+            c.get("type") == "Ready" and c.get("status") == "True"
+            for c in pod.get("status", {}).get("conditions", [])
+        )
+        for container in pod["spec"]["containers"]
+        if container["name"] == deployment
+    )
+    if not images:
+        raise RuntimeError(f"no Ready pod of deploy/{deployment} in {namespace}")
+    reference, _, tag = images[0].rpartition(":")
+    host, _, repository = reference.partition("/")
+    port = host.rpartition(":")[2]
+    if not (tag and repository and port.isdigit()):
+        raise ValueError(f"image {images[0]!r} is not <registry>:<port>/<repo>:<tag>")
+    failures: list[str] = []
+    for node in kubectl(["get", "nodes"])["items"]:
+        for address in node["status"]["addresses"]:
+            if address["type"] != "InternalIP":
+                continue
+            base = f"http://{address['address']}:{port}/v2/{repository}"
+            try:
+                manifest = registry_get(f"{base}/manifests/{tag}", _MANIFEST_TYPES)
+                digest = manifest["config"]["digest"]
+                config = registry_get(f"{base}/blobs/{digest}", "application/json")
+            except (OSError, ValueError, KeyError) as exc:
+                failures.append(f"{address['address']}: {type(exc).__name__}")
+                continue
+            labels = config.get("config", {}).get("Labels") or {}
+            return LaneRevision(
+                revision=str(labels.get(REVISION_LABEL, "")),
+                compose_project=f"kubernetes:{namespace}",
+                build_source=str(labels.get("com.omninode.build_source", "unknown")),
+                state="running",
+            )
+    raise RuntimeError(f"no node served the labels of {images[0]}: {failures}")
+
+
 def parse_docker_inspect(payload: Any) -> LaneRevision:
     """Project one ``docker inspect`` object onto the fields the verdict uses.
 
@@ -1954,6 +2033,12 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--container", default=None)
+    parser.add_argument(
+        "--kubernetes-deployment",
+        default="",
+        help="OMN-27649: read this Deployment's running image instead of docker",
+    )
+    parser.add_argument("--kubernetes-namespace", default="onex-dev")
     parser.add_argument("--compose-project", default=None)
     # OMN-19507 AC2. Before this guard reads a lane, the workflow asks it WHICH
     # lane: the trigger job routes the command it published
@@ -2124,9 +2209,17 @@ def main(argv: list[str] | None = None) -> int:
         return write_lane_env(receipt_lane=args.lane)
 
     try:
-        args.container, args.compose_project = resolve_lane_target(
-            args.lane, args.container, args.compose_project
-        )
+        if args.kubernetes_deployment:
+            if args.lane or args.observe or args.expect_revision:
+                raise ValueError(
+                    "--kubernetes-deployment answers the staleness read only"
+                )
+            args.container = f"deploy/{args.kubernetes_deployment}"
+            args.compose_project = f"kubernetes:{args.kubernetes_namespace}"
+        else:
+            args.container, args.compose_project = resolve_lane_target(
+                args.lane, args.container, args.compose_project
+            )
         if args.observe:
             return _run_observation_mode(args)
         if args.expect_revision:
@@ -2148,7 +2241,12 @@ def _read_lane(args: argparse.Namespace) -> LaneRevision:
             build_source="supplied",
             state="running",
         )
-    lane = read_lane_revision(args.container)
+    if args.kubernetes_deployment:
+        lane = read_kubernetes_revision(
+            args.kubernetes_namespace, args.kubernetes_deployment
+        )
+    else:
+        lane = read_lane_revision(args.container)
     assert_lane_fence(lane, args.container, args.compose_project)
     return LaneRevision(
         revision=normalize_revision(lane.revision),
