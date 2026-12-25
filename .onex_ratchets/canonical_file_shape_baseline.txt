@@ -496,7 +496,6 @@ scripts/verify_deployed_versions.py
 scripts/worktree-gc.sh
 scripts/worktree_prune_timer.py
 scripts/worktree_reaper.py
-src/__init__.py
 src/omnibase_infra/__about__.py
 src/omnibase_infra/__init__.py
 src/omnibase_infra/adapters/_internal/__init__.py
