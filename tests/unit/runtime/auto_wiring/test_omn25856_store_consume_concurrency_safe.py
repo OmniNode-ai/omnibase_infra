@@ -304,18 +304,32 @@ async def test_a_silent_store_keeps_the_last_number_read(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("node", NODES)
 async def test_a_silent_store_is_waited_for_once_not_once_per_contract(
-    tmp_path: Path, store: _Store, caplog: pytest.LogCaptureFixture, node: str
+    tmp_path: Path,
+    store: _Store,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    node: str,
 ) -> None:
     store.silent = True
-    loop = asyncio.get_running_loop()
-    started = loop.time()
+    # Count the bounded waits, not wall time: a loaded runner is slow to parse
+    # forty contract files whether or not any attach waits on the store.
+    waits = 0
+    bounded_wait = asyncio.wait
 
-    async with asyncio.timeout(SHORT_WAIT_SECONDS * 10):
+    async def _counting_wait(*args: Any, **kwargs: Any) -> Any:
+        nonlocal waits
+        waits += 1
+        return await bounded_wait(*args, **kwargs)
+
+    monkeypatch.setattr(handler_consume_bound.asyncio, "wait", _counting_wait)
+
+    async with asyncio.timeout(SHORT_WAIT_SECONDS * 50):
         first = await asyncio.gather(*(_bound(tmp_path, node) for _ in range(20)))
+        assert waits == 20
         later = [await _bound(tmp_path, f"{node}_{n}") for n in range(20)]
 
     assert [*first, *later] == [CONTRACT_BOUND] * 40
-    assert loop.time() - started < SHORT_WAIT_SECONDS * 3
+    assert waits == 20
     assert len(_errors(caplog)) == 1
 
 
