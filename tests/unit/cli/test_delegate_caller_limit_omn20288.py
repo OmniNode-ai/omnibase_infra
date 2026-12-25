@@ -97,6 +97,18 @@ def test_a_shell_older_than_the_stored_time_has_a_longer_limit() -> None:
     assert limit == (None, True)
 
 
+def test_a_program_in_an_agent_shell_that_gave_the_command_its_own_group() -> None:
+    table = _table("python step.py")
+    table[_COMMAND] = table[_COMMAND]._replace(group=_COMMAND)
+    limit = read_caller_limit(
+        pid=_COMMAND,
+        environ=_AGENT,
+        table=table,
+        stored_wait=lambda: pytest.fail("the store was read"),
+    )
+    assert limit == (None, False)
+
+
 def test_outside_an_agent_shell_the_stored_time_is_not_asked_for() -> None:
     limit = read_caller_limit(
         pid=_COMMAND,

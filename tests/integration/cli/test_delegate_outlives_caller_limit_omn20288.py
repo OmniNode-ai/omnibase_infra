@@ -63,7 +63,9 @@ def _start(
     environ = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
     environ["OMN20288_PROGRAM"] = program
     if agent_shell:
+        # The agent's shell leads the group and starts the command as its child.
         environ["CLAUDECODE"] = "1"
+        before = ("bash", "-c", '"$@"; exit $?', "bash", *before)
     return subprocess.Popen(
         [
             *before,

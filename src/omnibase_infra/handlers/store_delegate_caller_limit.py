@@ -122,17 +122,21 @@ def read_caller_limit(
 ) -> CallerLimit:
     """The time the wait may still take.
 
+    Before a limit that was read, as much time is kept free as this command took
+    to get here: that is how slow the host is now, and the last line has to be
+    written before the limit.
+
     The stored time counts from the start of the shell command, which is the
-    leader of this process's group. Before a limit that was read, as much time is
-    kept free as this command took to get here: that is how slow the host is now,
-    and the last line has to be written before the limit. A shell already older than the stored time
+    leader of this process's group. A shell already older than the stored time
     has a longer limit than the shortest one, so the stored time says nothing
-    about it.
+    about it. Nor does it about a command that leads its own group: the agent's
+    shell did not start that one, a program with a limit of its own did.
     """
     environ = os.environ if environ is None else environ
     table = read_process_table() if table is None else table
     pid = os.getpid() if pid is None else pid
-    own = table.get(pid)
+    started = pid
+    own = table.get(started)
     kept_free = _at_most(own.age if own is not None else 0.0)
     left: list[float] = []
     seen: set[int] = set()
@@ -145,7 +149,7 @@ def read_caller_limit(
         pid = row.parent
     if left:
         return CallerLimit(max(0.0, min(left)), True)
-    if not environ.get(AGENT_SHELL_ENV):
+    if not environ.get(AGENT_SHELL_ENV) or (own is not None and own.group == started):
         return CallerLimit(None, False)
     try:
         stored = stored_wait()
