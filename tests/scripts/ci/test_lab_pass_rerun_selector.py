@@ -66,7 +66,7 @@ def _verdict(
         "sha": sha,
         "subject": subject,
         "token": refusal,
-        "lanes": {"compose-dev": refusal},
+        "lanes": {"k8s-dev": refusal},
         "first_read_at": first_read_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "run_id": run_id,
         "run_attempt": attempt,
@@ -202,7 +202,9 @@ class TestRerunEndToEnd:
         surface = FakeSurface()
         surface.add(receipt(SHA_DF6F, EnumLabLane.ONEX_LAB))
         if compose_dev_outcome is not None:
-            surface.add(receipt(SHA_3E4A, outcome=compose_dev_outcome))
+            surface.add(
+                receipt(SHA_3E4A, EnumLabLane.K8S_DEV, outcome=compose_dev_outcome)
+            )
         verdict = _verdict(
             run_id=35812000001,
             sha=SHA_DF6F,
@@ -254,7 +256,7 @@ class TestRerunEndToEnd:
         )
         assert code == 0, output
         assert posted == [f"repos/{REPO}/actions/runs/35812000001/rerun-failed-jobs"]
-        assert "compose-dev" in output
+        assert "k8s-dev" in output
 
     def test_a_fail_receipt_re_runs_nothing(
         self, monkeypatch: pytest.MonkeyPatch

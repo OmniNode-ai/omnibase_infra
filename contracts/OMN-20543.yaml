@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-20543
+title: The ci.yml service-host steps retry their connect and name what they saw when it fails
+summary: Three ci.yml jobs each carried their own connect probe for a service container. They now use one local composite action that retries for a declared window and on failure prints every address tried, the container state and its last log lines. This change delivers the AC4 falsifier for these steps; a live read on each self-hosted runner set is not part of it. AC1 to AC3 are not delivered here.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers: [AC4]
+requirements:
+  - id: req-omn20543-ci-service-retry
+    statement: The step that resolves a service host reaches a started service, and when it cannot it prints what it tried and the service container state.
+    acceptance:
+      - id: AC4
+        statement: "AC4: the step that exports the Postgres service reaches a started service on every self-hosted runner set, and when it cannot it prints what it tried and the service container state -- falsifier: uv run pytest tests/ci -k postgres_export with a service that starts listening after the first attempt, which must pass, and one that never listens, which must fail naming host, port and container state"
+evidence_requirements:
+  - kind: tests
+    description: Each job's own resolving script passes against a late listener and fails with address, port and container state against none.
+    command: uv run --frozen pytest tests/ci/test_ci_service_host_postgres_export_omn20543.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20543-ci-ac4
+    description: "AC4: a late-starting service is reached by each ci.yml resolving step; a silent one fails naming address, port and container state."
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ci_service_host_postgres_export_omn20543.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra

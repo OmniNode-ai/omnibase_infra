@@ -135,7 +135,7 @@ def test_delivery_workflow_reads_default_lanes_not_the_retired_k3s_one() -> None
     assert " --lane " not in step["run"]
     assert "k3s" not in step["run"]
     assert '--sha "${GITHUB_SHA}"' in step["run"]
-    assert "--require-lane compose-dev" in step["run"]
+    assert "--require-lane k8s-dev" in step["run"]
     assert "--resolve-runtime-ancestor" in step["run"]
     assert "if" not in step
 
@@ -226,7 +226,7 @@ def test_reread_waits_for_persistent_pass(monkeypatch, state) -> None:
     verdict = _verdict(run_id=900, refusal="ABSENT")
     verdict["exact_lanes"] = {K3S.value: SHA_4ACA}
     verdict["lanes"][K3S.value] = "ABSENT"
-    surface = FakeSurface(receipts=[receipt(SHA_4ACA)])
+    surface = FakeSurface(receipts=[receipt(SHA_4ACA, lab.EnumLabLane.K8S_DEV)])
     if state != "absent":
         surface.add(receipt(SHA_4ACA, K3S, outcome="fail" if state == "fail" else "ok"))
     monkeypatch.setattr(lab, "_gh_api", surface)
@@ -248,12 +248,6 @@ def test_reread_waits_for_persistent_pass(monkeypatch, state) -> None:
         == 0
     )
     assert bool(posted) is (state == "pass")
-
-
-def test_reread_is_ordered_after_the_compose_dev_receipt_upload() -> None:
-    job = _workflow("runtime-rebuild-trigger.yml")["jobs"]["rerun-refused-deliveries"]
-    assert "verify-lane-converged" in job["needs"]
-    assert "verify-lab-overlay-converged" not in job["needs"]
 
 
 @pytest.mark.parametrize("state", ["fail", "unreadable"])

@@ -69,7 +69,7 @@ name: product-readiness-shadow
 on:
   pull_request:
     branches: [main, dev]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
 
 permissions:
@@ -108,6 +108,7 @@ jobs:
   # evidence exists. They run the SAME toolchain the authoritative ci.yml product
   # jobs run (ruff / mypy / a hermetic pytest slice), just decoupled from OCC.
   lint-shadow:
+    if: ${{ !github.event.pull_request.draft }}
     name: lint (shadow)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -128,6 +129,7 @@ jobs:
         run: uv run ruff check src/ tests/
 
   typecheck-shadow:
+    if: ${{ !github.event.pull_request.draft }}
     name: typecheck (shadow)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -152,6 +154,7 @@ jobs:
         run: uv run mypy src/omnibase_infra scripts/deploy-agent/deploy_agent
 
   tests-shadow:
+    if: ${{ !github.event.pull_request.draft }}
     # Fast, HERMETIC unit slice — NO postgres/redis/kafka/consul services. The
     # coverage dimension is folded into this job for the shadow surface: its
     # conclusion is passed as BOTH tests_conclusion and coverage_conclusion below.
@@ -190,7 +193,7 @@ jobs:
   reason-graph:
     name: reason-graph
     needs: [lint-shadow, typecheck-shadow, tests-shadow]
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

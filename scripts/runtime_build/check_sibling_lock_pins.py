@@ -357,13 +357,12 @@ def compare_pins(
     reasons: list[str] = []
 
     derived = actual.version_derived
-    # A git-derived version is a function of the commit: it is not compared, and
-    # the lock's commit proves the pin (a lock naming none cannot).
+    # A git-derived version follows the commit, so the lock's commit proves the pin;
+    # a lock naming none is compared by version (a clone at a release tag reads it).
     locked_rev = expected.git_rev or (expected.git_commit if derived else None)
-    if derived and locked_rev is None:
+    if derived and locked_rev is None and expected.version != actual.version:
         reasons.append(
-            f"git-derived version cannot be verified: the lock pin for "
-            f"{expected.package} names no commit"
+            f"git-derived version cannot be verified: {expected.package} lock names no commit"
         )
     drift_direction = (
         "none" if derived else _classify_drift(expected.version, actual.version)

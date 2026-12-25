@@ -1,3 +1,117 @@
+## v0.38.111 (2026-12-25)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.111 by the scheduled release train.
+- 22 release-relevant commit(s) merged since v0.38.110.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.110
+- fix: run a failed record again only when its contract says it is safe (#6948)
+- fix: the consumer health triage sends no restart command that nothing reads (#6919)
+- fix: a runtime beside the one it replaces reads ready as a standby (#6957)
+- chore: vendor the criterion readings table migration (#6955)
+- feat: the host store reader reserves a cluster agent's memory from its record (#6956)
+- fix: a stop waits for runs in flight up to the stored drain bound (#6952)
+- fix: read prune and branch-delete ledger rows from the work-ledger reader (#6949)
+- fix: name the source record in the projection dead-letter envelope (#6951)
+- fix: the host store reader replaces itself with the command it starts (#6947)
+- chore: vendor the exemplar registry table migrations (#6946)
+- : keep the runner's own uv cache under a declared size limit (#6942)
+- fix: vendor the usage writer's grants apart from the fenced 0001 (#6934)
+- fix: judge a proof host by the caller's pressure bars, not one task per core (#6935)
+- fix: a delivery cut by a pod stop is delivered again instead of lost (#6923)
+- : Require claim evidence for queued_not_started (#6937)
+- fix: the host store reader starts a joined cluster agent when the store is down (#6936)
+- chore: vendor the per-criterion verdict table migration (#6933)
+- fix: refuse synthetic traffic with no source surface before host preflight (#6931)
+- fix: stop the gateway canary probe creating a consumer group on every run (#6930)
+- chore: vendor the one-row-per-agent-message migration (#6922)
+- fix: the member command key is read in one place (#6920)
+- fix: release notes omit lab host names from public release subjects (#6921)
+
+## v0.38.110 (2026-12-23)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.110 by the scheduled release train.
+- 26 release-relevant commit(s) merged since v0.38.108.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.108
+- feat: write one INFO line per dispatched command (#6882)
+- fix: the deployment database selection applies to the application database only (#6870)
+- feat: onex skill context_pack dispatches to the deployed lane (#6876)
+- fix: drain a runner before it is stopped, and let the roll wait for the gap between two jobs (#6875)
+- : the slot teardown finds shared servers by the name a slot uses, and a stuck release raises one alarm (#6868)
+- : a member without the lazy-start ingress wires what it owns at boot (#6871)
+- feat: a runner host declares its volumes, and a wrong one is refused (#6869)
+- : the --ephemeral stand-up counts a runner that registered and exited 0 as success (#6864)
+- fix: a token-free runner roll refuses a runner GitHub no longer lists (#6865)
+- : the runner installer removes the signing key from a kept docker/.env (#6853)
+- fix: a deployment names its own application database for the projection identity check (#6858)
+- fix: the attach keeper parses the session_event the gateway sends (#6860)
+- fix: the three killed CI runner pools take their memory from a measured contract default (#6857)
+- : the dev candidate-image preflight parses the routes of every active runtime package (#6855)
+- : vendor the weekly quality view length guard (#6854)
+- : the C28 check reads its lane without docker and the image ships its probe (#6846)
+- : two 7 GiB lab hosts carry small merge-queue runner pools, and the installer takes the group and org URL from its environment when the store is down (#6824)
+- : a deploy lane's verify block can name Kubernetes Services in place of Docker objects (#6852)
+- : the lab proof probe prints each changed node's contract-declared lab_proof_surface, and node_board_probe_effect declares that it runs from the chain canary workflow (#6851)
+- : DRAFT, after the omnibase_core dev tag: the onex.cli.help entry values are references to the help strings (#6843)
+- : an attaching machine names the models it serves and the gateway session event carries them (#6850)
+- : the board probe node's ten consumer-flow timeout literals are contract defaults its handlers read (#6848)
+- : the C15 check passes the canary skill a writable state root and runs it off the event loop (#6845)
+- fix: a discovery skip that leaves an active topic without its consumer fails a strict boot (#6847)
+- : …-ci-runner binds RUNNER_LAB_HOST_TABLE, and pool_env_prefix exports the store for a compose that names only the reader (#6839)
+- fix: the Sibling Release Compatibility Gate check refuses pull requests whose omnibase-core pin is newer than the dev tag infra locks (#6835)
+
+## v0.38.108 (2026-12-20)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.108 by the scheduled release train.
+- 11 release-relevant commit(s) merged since v0.38.107.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.107
+- : the C16 submit is sent once more under the same correlation id when the gateway's answer never arrives (#6823)
+- : role_omnidash reads the FORCE row level security tables the C19 chain probes (#6827)
+- : the work-ledger query client stamps its sender from the caller's lane, launchd label or process (#6826)
+- : a gateway-lane volume whose gateway_workflows predates the token split gets the three columns, so the C16 submit stops answering 500 (#6820)
+- : the host store reader tries an ordered list of store addresses (#6825)
+- feat: vendor the usage_by_model_day route-key migration 0005 (#6822)
+- : ChainPropagationError imports its violation model for type checking only (client import chain, with measured findings) (#6790)
+- : the stability SASL render reads the store location from the declared lane env (#6811)
+- : a declared verb retires a host unit that a CronJob replaced, so the dead h201 nightly sweep unit leaves the host and the manifest (#6814)
+- : the dispatch venv reconciler accepts a declared branch install with an expiry (#6817)
+- : FORCE row security on delegation_events, classified for the fence (#6805)
+
+## v0.38.107 (2026-12-19)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.107 by the scheduled release train.
+- 19 release-relevant commit(s) merged since v0.38.106.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.106
+- : vendor the work_ledger_state inbox and claim index migration 0016 from omnimarket (#6813)
+- : the ledger query client stamps requested_at and max_age_seconds (#6801)
+- : lane resolve no longer imports the node framework (store read 2.9-4.6 s to 0.5-1.8 s) (#6786)
+- : the lab merge build pushes the cloud-migrate bundle under the merge tag (#6804)
+- : the ledger query client sends window-digest and repo-rows to the point lane (#6802)
+- : sanitize_error_string keeps typed delegation failure codes and llm key slot names (#6792)
+- : Skip passive recorders in single-owner command-topic judge (#6774)
+- : node_projection_delegation 0009c resets drifted dashboard views before 0010 (#6773)
+- : /ready reports parse_counts and time_to_ready_seconds (#6771)
+- : the pool drift render exports a signing key placeholder so a stopped runner's pool can be read (#6780)
+- feat: vendor the savings free-runs-zero migration 103 (#6777)
+- : scope a failed mount's 503 to its own path prefix (#6775)
+- fix: pair OpenTelemetry core caps with instrumentation so pip installs the newest omninode-onex (#6772)
+- : the https legs mint a fresh attach token on every pull, heartbeat and publish (#6770)
+- : vendor agent_messages migrations and grant tenant_projection_writer (#6734)
+- : the pool roll reads the signing key before it renders a Compose file that requires it (#6760)
+- : provision the lab overlay source clone from the settings store (#6762)
+- : the merge-build push logs in as a push identity and reads digests back with it (#6761)
+- : a merge build's push publishes a ledger row per outcome and its job reading needs a pushed tag (#6758)
+
 ## v0.38.106 (2026-12-16)
 
 ### Release

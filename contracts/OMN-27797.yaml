@@ -3,7 +3,7 @@ ticket_id: OMN-27797
 title: The dev broker readiness probe judges the slow dod_verify consumer group against its own declared bound
 summary: >-
   The dev broker flapped unhealthy on group_not_synced (06:58Z and 07:35:57Z on 2026-12-18) because the DoD verification node commits after a whole command, which takes minutes on a loaded host, so its committed offset sat still past the base 300 s window while the broker served every read. A named slow group prefix now has its own declared bound (1800 s) in the readiness declaration. It is a longer bound, not an exemption. The probe's key parsing is one loop over the declared keys, so the baselined script does not grow.
-delivers: [AC1, AC2]
+delivers: [AC4, AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -15,6 +15,13 @@ requirements:
         statement: "AC1: a unit test fails today because the probe reads a dod_verify group unchanged for 546 s while behind as group_not_synced, and passes once the declared slow window judges it -- falsifier: uv run pytest tests/unit/docker/test_omn27797_slow_group_window.py -k ready_while_one_command_runs"
       - id: AC2
         statement: "AC2: a dod_verify group unchanged past the slow window is still NOT READY, and the probe fails closed when a slow key is missing or malformed -- falsifier: uv run pytest tests/unit/docker/test_omn27797_slow_group_window.py -k 'not_ready_past or fails_closed or rejects'"
+  - id: req-omn27797-readiness-reads-no-group
+    statement: The broker's readiness verdict reads no consumer group, and a separate consumer check still reports a group that stopped committing.
+    acceptance:
+      - id: AC4
+        statement: "AC4: a unit test fails today because the probe reads the broker NOT READY while one finished request's reply group is frozen, and passes once readiness reads only the broker -- falsifier: uv run pytest tests/unit/docker/test_omn27797_readiness_ignores_consumer_groups.py -k broker_is_ready"
+      - id: AC6
+        statement: "AC6: the probe run with --consumers exits 1 with group_not_synced for the same frozen group -- falsifier: uv run pytest tests/unit/docker/test_omn27797_readiness_ignores_consumer_groups.py -k consumer_check"
 evidence_requirements:
   - kind: tests
     description: The slow-group bound, its positive controls and the fail-closed declaration checks, beside the existing probe suites.
@@ -39,4 +46,20 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/docker/test_omn27797_slow_group_window.py -q -n 0 --no-cov -k "not_ready_past or fails_closed or rejects or outlasts"
+        cwd: .
+  - id: dod-omn27797-readiness-ignores-consumer-groups
+    description: With one reply group frozen past every declared window, the probe with no flag is READY and lists no consumer group.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_omn27797_readiness_ignores_consumer_groups.py -q -n 0 --no-cov -k broker_is_ready
+        cwd: .
+  - id: dod-omn27797-consumer-check-still-reports
+    description: The consumer check reports the same frozen group.
+    source: manual
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_omn27797_readiness_ignores_consumer_groups.py -q -n 0 --no-cov -k consumer_check
         cwd: .

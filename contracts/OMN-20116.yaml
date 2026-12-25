@@ -1,0 +1,41 @@
+schema_version: '1.0.0'
+ticket_id: OMN-20116
+title: No test runs a mutating docker compose verb on a project it did not mint
+summary: The catalog round-trip test and its ratchet landed earlier. The ratchet read only subprocess.run-style argv lists, so a from-import, os.system, an asyncio subprocess, a shell string or an f-string project starting with a lane name got past it. The scan now covers those spellings, and three real-Docker proofs take their project from isolated_project_name. AC3 and AC4 belong to other repositories and stay unbound.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20116-compose-isolation
+    statement: No test runs docker compose on a project, container, volume or network a lane owns.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the catalog round-trip integration test starts its stack under a compose project of its own with no lane container, volume or network name and no published host port'
+      - id: AC2
+        statement: 'AC2: a test in tests/ that runs a mutating docker compose verb with no -p, or with a declared lane project, fails the unit suite, and any compose project a test did not mint with the onex-test- prefix is refused'
+evidence_requirements:
+  - kind: tests
+    description: The compose isolation ratchets and their red controls.
+    command: uv run --frozen pytest tests/unit/infra/test_test_compose_isolation_omn17427.py -q --no-cov -n 0 -p no:randomly
+delivers: [AC1, AC2]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20116-roundtrip-document
+    description: The document the catalog round-trip test starts names only objects the test minted and publishes no host port, and the default-project document is refused.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_test_compose_isolation_omn17427.py -q --no-cov -n 0 -p no:randomly -k "catalog_roundtrip_document or default_project_document"
+        cwd: .
+  - id: dod-omn20116-compose-ratchet
+    description: The incident argv and each other spelling of a mutating compose call on a project the test did not mint are refused, and no test in the tree does it.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_test_compose_isolation_omn17427.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

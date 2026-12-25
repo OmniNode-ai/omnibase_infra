@@ -277,6 +277,12 @@ def _github_env_pairs(github_env_path: Path) -> tuple[int, list[tuple[str, str]]
     return count, pairs
 
 
+def _redirect_pairs(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The fetch redirects and push pins, without the identity `insteadOf`
+    rules that keep a redirect off longer repository names (OMN-28212)."""
+    return [(key, value) for key, value in pairs if key != f"url.{value}.insteadOf"]
+
+
 def _run_functions(
     *,
     workspace_dir: Path,
@@ -383,7 +389,10 @@ def test_branch_ref_present_on_mirror_installs_rewrite(tmp_path: Path) -> None:
         assert result.returncode == 0, result.stderr
 
         count, pairs = _github_env_pairs(Path(env["GITHUB_ENV"]))
-        assert count == 2, f"expected one fetch+push pair; got {result.stderr}"
+        assert count == len(pairs)
+        assert len(_redirect_pairs(pairs)) == 2, (
+            f"expected one fetch+push pair; got {result.stderr}"
+        )
         fetch_key = f"url.git://{host}:{port}/omnimarket.git.insteadOf"
         assert (fetch_key, "https://github.com/OmniNode-ai/omnimarket") in pairs
         push_key = "url.https://github.com/OmniNode-ai/omnimarket.pushInsteadOf"
@@ -457,7 +466,8 @@ def test_exact_sha_present_on_mirror_installs_rewrite(
     )
     assert result.returncode == 0, result.stderr
     count, pairs = _github_env_pairs(Path(env["GITHUB_ENV"]))
-    assert count == 2, result.stderr
+    assert count == len(pairs)
+    assert len(_redirect_pairs(pairs)) == 2, result.stderr
     fetch_key = f"url.git://{host}:{port}/fixture-sibling.git.insteadOf"
     assert (fetch_key, "https://github.com/OmniNode-ai/fixture-sibling") in pairs
 
@@ -776,8 +786,9 @@ source = {{ git = "https://github.com/OmniNode-ai/fixture-sibling.git?rev={fixtu
     )
     assert result.returncode == 0, result.stderr
     count, pairs = _github_env_pairs(Path(env["GITHUB_ENV"]))
-    assert count == 4, (
-        f"expected 2 pairs (uv + sibling) = 4 entries, got {count}: {result.stderr}"
+    assert count == len(pairs)
+    assert len(_redirect_pairs(pairs)) == 4, (
+        f"expected 2 pairs (uv + sibling) = 4 entries: {result.stderr}"
     )
     fixture_fetch_key = f"url.git://{host}:{port}/fixture-sibling.git.insteadOf"
     market_fetch_key = f"url.git://{host}:{port}/omnimarket.git.insteadOf"
@@ -862,10 +873,13 @@ def test_full_script_success_path_installs_sibling_checkout_rewrite(
     )
     assert result.returncode == 0, result.stderr
     count, pairs = _github_env_pairs(github_env)
-    assert count == 4, result.stderr
+    assert count == len(pairs)
+    assert len(_redirect_pairs(pairs)) == 4, result.stderr
     assert ("http.lowSpeedLimit", "1") in pairs
     assert ("http.lowSpeedTime", "60") in pairs
-    rewrite_pairs = [(key, value) for key, value in pairs if key.startswith("url.")]
+    rewrite_pairs = [
+        (key, value) for key, value in _redirect_pairs(pairs) if key.startswith("url.")
+    ]
     assert len(rewrite_pairs) == 2, result.stderr
     fetch_key = f"url.git://{host}:{port}/omnimarket.git.insteadOf"
     assert (fetch_key, "https://github.com/OmniNode-ai/omnimarket") in rewrite_pairs

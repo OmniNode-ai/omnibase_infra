@@ -20,6 +20,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from scripts.ci.lab_pass_receipt import (
+    REQUIRED_DEV_LANE,
+    REQUIRED_DEV_LANE_CHECKS,
     EnumLabLane,
     ModelLabPassCheck,
     ModelLabPassReceipt,
@@ -52,6 +54,12 @@ def receipt(
     checks: list[ModelLabPassCheck] = [
         ModelLabPassCheck(name="ready_main", ok=True, evidence="GET /ready -> 200")
     ]
+    if lane is REQUIRED_DEV_LANE:
+        checks.extend(
+            ModelLabPassCheck(name=name, ok=True, evidence=f"{name} read")
+            for name in REQUIRED_DEV_LANE_CHECKS
+            if outcome != "indeterminate" or name != "deployed_revision"
+        )
     if outcome == "fail":
         checks.append(
             ModelLabPassCheck(

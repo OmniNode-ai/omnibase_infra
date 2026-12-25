@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-27960
+title: The cloud dev analytics role reads the FORCE-RLS tables the C19 chain probes and its dead-letter legs read their expected verdicts
+summary: >-
+  After the membership grant of OMN-27954 the C19 chain on cloud dev reads the four golden legs ATTRIBUTED_OK but CROSS_TENANT_READ and UNSCOPED_READ read CONTROL_FAILED, because role_omnidash holds no SELECT on the FORCE row level security tables the probe reads. This change adds the node migration that grants it. AC2 and AC3 of the ticket are not bound here.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27960-role-omnidash-select
+    statement: role_omnidash can SELECT every FORCE row level security table of the analytics database, so the C19 refusal legs have a relation they can measure.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a forward node migration grants role_omnidash SELECT on exactly the FORCE row level security tables the CROSS_TENANT_READ and UNSCOPED_READ legs read, is classed in migration_classes.yaml, and the migration tests pass with the grant read back from the catalog -- falsifier: uv run pytest tests -q -k 'role_omnidash and select' on the migration fails at the merge base where the grant does not exist"
+evidence_requirements:
+  - kind: tests
+    description: The migration grants SELECT on exactly the tables whose final stream state is FORCE, resolves its principal, reads the grant back from the catalog, is classed and is declared with its checksum.
+    command: uv run --frozen pytest tests/unit/db/test_role_omnidash_force_rls_select_grants_omn27960.py -q --no-cov -n 0 -p no:randomly
+dod_evidence:
+  - id: dod-omn27960-role-omnidash-select
+    description: The new node migration grants role_omnidash SELECT on exactly the FORCE-RLS tables, is classed forward-only and carries its declared checksum. Fails at the merge base, where the file does not exist.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/db/test_role_omnidash_force_rls_select_grants_omn27960.py -q --no-cov -n 0 -p no:randomly -k "role_omnidash and select"
+        cwd: .
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""

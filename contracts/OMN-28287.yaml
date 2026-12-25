@@ -1,0 +1,50 @@
+schema_version: 1.0.0
+ticket_id: OMN-28287
+title: A lab machine that also works outside the cluster keeps that memory back from the scheduler
+summary: >-
+  A lab cluster node offered the scheduler all of its memory. The host store reader that starts the agent now reads the host's own record from the settings store and passes it to the kubelet as its system reservation. No record, or a record that cannot be read, leaves the start as it was and says so in one line. No amount is in code, and nothing is written to the store or applied to a host here.
+delivers: [AC1, AC2, AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28287-amount-from-record
+    statement: The agent's reservation comes from the host's record in the settings store.
+    acceptance:
+      - id: AC1
+        statement: "AC1: each host's agent takes the reserved amount from its record in the settings store, and no amount appears in code, a contract or a manifest -- falsifier: a pytest under tests/ for the agent start path that feeds a store record and reads the reservation argument passed to the kubelet, red at the merge base"
+  - id: req-omn28287-no-record
+    statement: A host without a record starts as before.
+    acceptance:
+      - id: AC2
+        statement: "AC2: without a record the agent behaves as it does today and says so in one line -- falsifier: a pytest under tests/ with a store that has no record asserts no reservation argument is passed and exactly one line names the absent record, red at the merge base"
+  - id: req-omn28287-unreadable-store
+    statement: An unreadable record never keeps an agent down.
+    acceptance:
+      - id: AC3
+        statement: "AC3: an unreadable store never stops an agent from starting -- falsifier: a pytest under tests/ with a store that raises, times out or returns an unparseable value asserts the agent is started and one line names the reason, red at the merge base"
+evidence_requirements:
+  - kind: tests
+    description: The reader's start path with a record, without one, and with a record it cannot read or use.
+    command: uv run --frozen pytest tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py -q --no-cov -n 0
+dod_evidence:
+  - id: dod-omn28287-reader-reservation
+    description: The stored amount reaches the kubelet argument, a missing record changes nothing, and no store fault stops the start. Fails at the merge base.
+    source: manual
+    binds_ac: [AC1, AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn28287-hosted-deploy-probe
+    description: "Deploy scope: the reader a lab host pulls at the checked-out revision takes the reservation option, read from GitHub so the hosted runner can run it. The live agent hosts are read by hand after the install."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"k3s-reserved-memory\" >/dev/null'"
+        cwd: "."
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""

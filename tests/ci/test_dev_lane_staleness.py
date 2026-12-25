@@ -56,7 +56,6 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 STALENESS_WORKFLOW = WORKFLOWS / "dev-lane-staleness.yml"
-TRIGGER_WORKFLOW = WORKFLOWS / "runtime-rebuild-trigger.yml"
 
 # --- the live readback, 2026-09-06T18:4xZ ------------------------------------
 MEASURED_REVISION = "2ea74bc4de76"
@@ -322,46 +321,6 @@ class TestTheWiring:
         body = STALENESS_WORKFLOW.read_text(encoding="utf-8")
         assert "--positive-control" in body
 
-    def test_the_post_merge_workflow_gained_a_convergence_job(self) -> None:
-        document = yaml.safe_load(TRIGGER_WORKFLOW.read_text(encoding="utf-8"))
-        jobs = document["jobs"]
-        assert "verify-lane-converged" in jobs, (
-            "AC4 requires a delivered-but-not-applied redeploy to surface on the "
-            "same run that published it"
-        )
-        job = jobs["verify-lane-converged"]
-        assert job["needs"] == "trigger-rebuild"
-        assert "scripts/ci/check_dev_lane_staleness.py" in yaml.dump(job)
-        assert "--expect-revision" in yaml.dump(job)
-
-    def test_the_convergence_wait_only_runs_when_a_command_was_published(
-        self,
-    ) -> None:
-        # OMN-18976: the JOB runs for every dev merge, because a NON_RUNTIME
-        # merge must still answer for merges queued behind an earlier one. The
-        # WAIT is what a no-op trigger run has no use for, so the gate on the
-        # publisher's own output moved from the job onto the wait.
-        document = yaml.safe_load(TRIGGER_WORKFLOW.read_text(encoding="utf-8"))
-        job = document["jobs"]["verify-lane-converged"]
-        assert "runtime_lane == 'dev'" in job["if"]
-        converge = next(s for s in job["steps"] if s.get("id") == "converge")
-        run = converge["run"]
-        assert run.index('if [[ "$PUBLISHED" != "true" ]]') < run.index(
-            "--expect-revision"
-        ), "an unpublished merge must leave the step before the wait"
-
-    def test_the_convergence_job_checks_out_trusted_base_ref_not_fork_code(
-        self,
-    ) -> None:
-        """This job runs on the self-hosted fleet. A merged fork PR must not put
-        fork-authored code on it — check out the base branch explicitly."""
-        document = yaml.safe_load(TRIGGER_WORKFLOW.read_text(encoding="utf-8"))
-        steps = document["jobs"]["verify-lane-converged"]["steps"]
-        checkout = next(
-            s for s in steps if str(s.get("uses", "")).startswith("actions/checkout")
-        )
-        assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.ref }}"
-
 
 class TestTheVerdictClaimsOnlyWhatTheGuardKnows:
     """The NOT_CONVERGED text asserted a fact the guard cannot observe.
@@ -439,20 +398,6 @@ class TestTheVerdictClaimsOnlyWhatTheGuardKnows:
         detail = self._detail()
         assert "onex.dlq.omnibase-infra.omnimarket.v1" in detail
         assert "delivered-but-not-applied" in detail
-
-    def test_the_workflow_does_not_derive_the_bound_as_end_to_end_latency(
-        self,
-    ) -> None:
-        from pathlib import Path
-
-        text = Path(".github/workflows/runtime-rebuild-trigger.yml").read_text(
-            encoding="utf-8"
-        )
-        assert "The wait bound is derived from" not in text, (
-            "660000 ms bounds ONE correlation's execution, not the queue ahead "
-            "of it; deriving a wall-clock convergence bound from it is the "
-            "false premise that made a 25-minute wait look sufficient"
-        )
 
 
 # --- OMN-18388: a lane running a DESCENDANT has exercised the change ---------
@@ -693,84 +638,6 @@ class TestTheConvergenceEvidence:
             converged=False,
         )
         assert MERGE_SHA_18388[:12] in evidence
-
-
-class TestTheReceiptCarriesTheAncestryEvidence:
-    """AC2's wiring half: the receipt's sha stays exact, its evidence is live."""
-
-    @staticmethod
-    def _verify_job() -> dict:
-        document = yaml.safe_load(TRIGGER_WORKFLOW.read_text(encoding="utf-8"))
-        return document["jobs"]["verify-lane-converged"]
-
-    def test_the_receipt_sha_is_the_unmodified_merge_sha(self) -> None:
-        emit = next(
-            s
-            for s in self._verify_job()["steps"]
-            if "lab_pass_receipt.py emit" in str(s.get("run", ""))
-        )
-        assert '--sha "$MERGE_SHA"' in emit["run"], (
-            "rule 24(b) keys the artifact by the exact merge sha; a descendant "
-            "window belongs in the CHECK, never in the key"
-        )
-
-    def test_the_deployed_revision_evidence_comes_from_the_converge_step(self) -> None:
-        emit = next(
-            s
-            for s in self._verify_job()["steps"]
-            if "lab_pass_receipt.py emit" in str(s.get("run", ""))
-        )
-        assert "steps.converge.outputs.evidence" in yaml.dump(emit), (
-            "a static evidence string cannot name the revision the lane was "
-            "actually observed at, which is what AC2 requires"
-        )
-
-    def test_the_evidence_is_passed_through_env_not_interpolated_into_the_shell(
-        self,
-    ) -> None:
-        emit = next(
-            s
-            for s in self._verify_job()["steps"]
-            if "lab_pass_receipt.py emit" in str(s.get("run", ""))
-        )
-        assert "steps.converge.outputs.evidence" not in str(emit["run"]), (
-            "expression-interpolating a value into a run block is the script "
-            "injection shape; pass it through env and dereference the variable"
-        )
-
-    def test_cancelled_or_skipped_convergence_is_recorded_as_inconclusive(
-        self,
-    ) -> None:
-        emit = next(
-            s
-            for s in self._verify_job()["steps"]
-            if "lab_pass_receipt.py emit" in str(s.get("run", ""))
-        )
-        body = emit["run"]
-        assert "CONVERGE_OUTCOME" in yaml.dump(emit)
-        # OMN-18573. A guard that ended without writing its own verdict has
-        # established nothing about the LANE, so the fallback records
-        # INDETERMINATE rather than FAIL. It is still not a pass -- the receipt
-        # stays non-PASS and rule 24(b) still refuses the sha -- and the
-        # evidence still names the outcome the step ended on, which is the
-        # property this test has always been about.
-        assert "the convergence guard ended ${CONVERGE_OUTCOME}" in body
-        assert "DEPLOYED_REVISION_VERDICT=indeterminate" in body
-        assert "DEPLOYED_REVISION_VERDICT=ok" not in body.split("if [[")[0]
-        assert "steps.converge.outcome == 'success' && 'ok' || 'fail'" not in yaml.dump(
-            emit
-        )
-
-    def test_fallback_evidence_uses_a_validated_merge_sha_copy(self) -> None:
-        emit = next(
-            s
-            for s in self._verify_job()["steps"]
-            if "lab_pass_receipt.py emit" in str(s.get("run", ""))
-        )
-        body = emit["run"]
-        assert "SAFE_MERGE_SHA" in body
-        assert "^[0-9a-f]{40}$" in body
-        assert "--expect-revision ${SAFE_MERGE_SHA}" in body
 
 
 class TestAncestryResolver:

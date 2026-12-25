@@ -53,6 +53,9 @@ class EnumFullSuiteReason(StrEnum):
     # the three tests that failed in the queue never ran. Passed in by CI,
     # never inferred here: the selector has no GitHub access and must not.
     UNVALIDATED_PUSH = "unvalidated_push"
+    # A narrowed selection is so wide that the narrowed shard ceiling would
+    # pack shards denser than the full-suite run, so it runs as the full suite.
+    SELECTION_NEEDS_FULL_PARITY = "selection_needs_full_parity"
 
 
 # A selectable pytest target: a directory under the root-collected `tests/`
@@ -119,10 +122,8 @@ class ModelTestSelection(BaseModel):
 
     @model_validator(mode="after")
     def validate_full_suite_reason(self) -> Self:
-        if self.is_full_suite and self.full_suite_reason is None:
-            raise ValueError("full_suite_reason required when is_full_suite=True")
-        if not self.is_full_suite and self.full_suite_reason is not None:
-            raise ValueError("full_suite_reason forbidden when is_full_suite=False")
+        if self.is_full_suite != (self.full_suite_reason is not None):
+            raise ValueError("full_suite_reason is set exactly when is_full_suite=True")
         if len(self.matrix) != self.split_count:
             raise ValueError(
                 f"matrix length {len(self.matrix)} must equal split_count {self.split_count}"

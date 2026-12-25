@@ -30,6 +30,7 @@ from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
 )
 from scripts.ci.ci_summary_gate import EXPECTED_EXTERNAL_CONTEXTS, STRICT_GATE_JOBS
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = [pytest.mark.unit]
 
@@ -81,7 +82,7 @@ def test_a_scan_that_left_the_local_stages_is_a_strict_ci_job(hook_id: str) -> N
         assert baseline in local
     # A strict CI Summary row: a skipped or cancelled conclusion fails it.
     assert job["name"] in (*STRICT_GATE_JOBS, *EXPECTED_EXTERNAL_CONTEXTS)
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
 
 
 def _matches(hook: dict[str, Any], path: str) -> bool:

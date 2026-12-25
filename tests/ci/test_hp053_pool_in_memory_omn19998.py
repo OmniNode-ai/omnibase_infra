@@ -18,6 +18,7 @@ from typing import Any, cast
 import pytest
 import yaml
 
+from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -31,16 +32,20 @@ RUNNER_HOME = "${RUNNER_USER_HOME:-/home/runner}"
 PREFIX = "hp053-ci-runner"
 SCRATCH = "tmp"
 NVME_ROOT = "/mnt/h053-nvme/runners/hp053-ci-runner"
-# container target -> source relative to <root>/<N>
+# container target -> source relative to <root>/<N>: the two directories a runner owns
 JOB_DIRECTORIES = {
     f"{RUNNER_HOME}/actions-runner/_work": "work",
     f"{RUNNER_HOME}/{SCRATCH}": SCRATCH,
-    f"{RUNNER_HOME}/.cache/pip": "cache/pip",
-    f"{RUNNER_HOME}/.cache/pre-commit": "cache/pre-commit",
-    f"{RUNNER_HOME}/.cache/pnpm": "cache/pnpm",
-    f"{RUNNER_HOME}/.cache/ms-playwright": "cache/ms-playwright",
-    f"{RUNNER_HOME}/.cache/omni/ci-envs": "cache/ci-envs",
-    f"{RUNNER_HOME}/.npm": "cache/npm",
+}
+# container target -> source relative to <root>/shared-cache (OMN-27865): ONE copy per pool, mounted into every runner
+SHARED_CACHES = {
+    f"{RUNNER_HOME}/.cache/pip": "pip",
+    f"{RUNNER_HOME}/.cache/pre-commit": "pre-commit",
+    f"{RUNNER_HOME}/.cache/pnpm": "pnpm",
+    f"{RUNNER_HOME}/.cache/ms-playwright": "ms-playwright",
+    f"{RUNNER_HOME}/.cache/omni/ci-envs": "ci-envs",
+    f"{RUNNER_HOME}/.npm": "npm",
+    f"{RUNNER_HOME}/.cache/uv": "uv",
 }
 GIB = 1024**3
 SLICE = (
@@ -86,6 +91,11 @@ def test_every_job_directory_is_a_bind_under_the_declared_nvme_root_and_none_is_
         binds = _binds(service)
         for target, relative in JOB_DIRECTORIES.items():
             assert binds[target] == f"{NVME_ROOT}/{number}/{relative}", (name, target)
+        for target, relative in SHARED_CACHES.items():
+            assert binds[target] == f"{NVME_ROOT}/shared-cache/{relative}", (
+                name,
+                target,
+            )
         # Nothing of the job path sits on the root volume: the old /data/scratch binds are gone.
         for volume in service["volumes"]:
             assert "/data/scratch" not in repr(volume), (name, volume)
@@ -114,23 +124,21 @@ def test_the_limits_are_the_ones_the_host_memory_reads_allow() -> None:
     services = _services()
     assert len(services) == 12
     for name, service in services.items():
-        assert service["mem_limit"] == service["memswap_limit"] == "6g", name
+        assert service["mem_limit"] == service["memswap_limit"], name
+        assert service["mem_limit"].startswith("${RUNNER_MEM_LIMIT_HP053_CI_RUNNER:?")
         assert float(service["cpus"]) == 5.0, name
-    total = sum(_size_bytes_of_limit(s["mem_limit"]) for s in services.values())
+    # OMN-28045: the limit is the node contract default, not a literal in the Compose file.
+    block = ModelRunnerMemoryPolicy.from_contract().containers["hp053-ci-runner"]
+    total = len(services) * block.limit_bytes
     # The slice read from disk must admit every runner at its limit, and cap it with headroom for job containers.
     assert total <= _slice_limit("MemoryHigh") <= _slice_limit("MemoryMax")
     assert _slice_limit("MemoryMax") - total >= 1 * GIB
     # OMN-26093: the pool shares the slice with the four merge-queue runners (4 GiB each, read 2026-11-19), so all
-    # sixteen at their limits are 88 GiB (OMN-25640: twelve general runners), which the slice's MemoryMax admits.
+    # sixteen at their limits are 184 GiB (OMN-28045: 14 GiB each), which the slice's MemoryMax admits.
     assert total + 4 * 4 * GIB <= _slice_limit("MemoryMax")
     # OMN-27830: the release-ephemeral pool (eight 6 GiB runners) shares the slice, so the cap is 200 GiB (operator
     # 2026-12-18) against the host's roughly 380 GiB, and it still admits every limit of both pools.
     assert _slice_limit("MemoryMax") <= 200 * GIB
-
-
-def _size_bytes_of_limit(value: str) -> int:
-    assert value.endswith("g"), value
-    return int(value[:-1]) * GIB
 
 
 def test_every_runner_reads_the_host_timezone_database_read_only() -> None:

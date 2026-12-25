@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- OMN-28212: the git mirror refresh of a macOS runner host, one built-in git command: it fetches each bare mirror
+     listed under onex.mirrorRepo in the account's git config. launchd never overlaps two runs of one job, so there is one
+     upstream fetch per repo per interval. @RUNNER_HOME@ is filled in at install time. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>ai.omninode.git-mirror-refresh</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/env</string>
+    <string>git</string>
+    <string>for-each-repo</string>
+    <string>--config=onex.mirrorRepo</string>
+    <string>fetch</string>
+    <string>--quiet</string>
+    <string>--prune</string>
+    <string>origin</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>@RUNNER_HOME@</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/opt/coreutils/libexec/gnubin:/opt/homebrew/opt/util-linux/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartInterval</key>
+  <integer>120</integer>
+</dict>
+</plist>

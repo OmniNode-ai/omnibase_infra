@@ -26,11 +26,15 @@
 #      (`up -d --no-deps --force-recreate`), under its own compose project
 #      (`-p <prefix>`) so it never shares one with another file in the same
 #      directory
-#   5. Wait until every targeted runner reads online, one registry read per poll
+#   5. Wait until every targeted runner reads online (--ephemeral: or has finished its job and exited 0)
 #   Skips: every cron install (they belong to the primary host and a local
 #   crontab entry per host would replace the primary's), --remove-orphans, the
 #   stale report. Refuses --soft, --rolling, --retire-surplus and --add, which
 #   are written against the primary host's compose file.
+#   OMN-19998, a host the settings store cannot serve: MQ_RUNNER_GROUP and GITHUB_ORG_URL set in this
+#   script's environment lead every remote command (the store read keeps them); no default is baked in.
+#   The registration token is read from --token-file=<file>, or the file REG_TOKEN_FILE names, when given
+#   (never an argument or a log line); without one it is minted through gh as before.
 #   --pool=<prefix> selects one of the host row's `pools:` (config/runner_fleet.yaml)
 #   instead of the row's own prefix. Pools on the PRIMARY host live in the
 #   primary compose file and are stood up with --add, so --pool refuses it.
@@ -436,7 +440,7 @@ SYNC_PATHS=(
     # OMN-18819: absent until 2026-09-19, which is the mechanical reason
     # OMN-16056's four added mirrors never reached the fleet while that ticket
     # read Done for a month. Nothing else carries this file.
-    "docker/runners/git-mirror-refresh.sh"
+    "docker/runners/git-mirror-refresh.sh" "docker/runners/git-mirror-repos.txt"
     "docker/runners/toolcache-seed.sh"
     "docker/runners/healthcheck.sh"
     "docker/runners/model-review-healthcheck.sh"
@@ -509,7 +513,8 @@ RELABEL_DEFAULT_LABEL="omnibase-ci-multiarch"
 RELABEL_DRAIN_TIMEOUT_SECONDS="${RELABEL_DRAIN_TIMEOUT_SECONDS:-1800}"
 # An operator-supplied file is an alternative to DEPLOY_RUNNER_TOKEN.
 # This script only reads it; it never obtains or persists a registration token.
-TOKEN_FILE=""
+# OMN-19998: REG_TOKEN_FILE names the file when --token-file is not given, so the path (never the token) can be set in the environment.
+TOKEN_FILE="${REG_TOKEN_FILE:-}"
 
 for arg in "$@"; do
     case "${arg}" in
@@ -523,7 +528,7 @@ for arg in "$@"; do
         --retire-pool) RETIRE_POOL=true ;;
         --relabel)    RELABEL_ROLL=true; RELABEL_LABEL="${RELABEL_DEFAULT_LABEL}" ;;
         --relabel=*)  RELABEL_ROLL=true; RELABEL_LABEL="${arg#*=}" ;;
-        --drain-timeout=*) RELABEL_DRAIN_TIMEOUT_SECONDS="${arg#*=}" ;;
+        --drain-timeout=*) RELABEL_DRAIN_TIMEOUT_SECONDS="${arg#*=}"; ROLL_DRAIN_WAIT_SECONDS="${arg#*=}" ;;
         --limit=*)    ROLL_LIMIT="${arg#*=}" ;;
         --only=*)     ROLL_ONLY="${arg#*=}" ;;
         --token-file=*) TOKEN_FILE="${arg#*=}" ;;
@@ -550,7 +555,7 @@ for arg in "$@"; do
             echo "  --relabel[=LABEL]  Drain-then-relabel roll: re-register the ONLINE pool with"
             echo "                the labels its compose renders (must carry LABEL, default"
             echo "                ${RELABEL_DEFAULT_LABEL}), one idle runner at a time, count unchanged."
-            echo "  --drain-timeout=SECONDS  With --relabel: wait for busy runners (default 1800). --token-file=PATH: registration token file (over SSH stdin)."
+            echo "  --drain-timeout=SECONDS  With --relabel: wait for busy runners (default 1800). With --host and --rolling: wait at each runner for the gap between two jobs, at most 3600 (default 0). --token-file=PATH: registration token file (over SSH stdin)."
             echo "  --host=NAME   Select a declared fleet host (default: the primary; a secondary stands up additively)."
             echo "  --pool=PREFIX Select a declared additional pool of a secondary host."
             echo "  --ephemeral   With --host and --pool: stand the pool up as throwaway runners (<prefix>-eph-N), same labels."
@@ -599,7 +604,7 @@ if [[ -n "${TARGET_HOST}" && "${TARGET_HOST}" != "${RUNNER_HOST}" ]]; then
     # OMN-19998: a host row (never a pool) may declare `compose_file` and
     # `compose_service_prefix`; an undeclared field keeps the derived name.
     COMPOSE_FILE="docker/$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_file) 2>/dev/null || echo "docker-compose.runners-${RUNNER_NAME_PREFIX}${EPHEMERAL_SUFFIX}.yml")"
-    COMPOSE_SERVICE_PREFIX="$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_service_prefix) 2>/dev/null || echo "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}")"; [[ -z "${EPHEMERAL_INFIX}" ]] || RUNNER_BUILD_TAG="omninode-runner-${RUNNER_NAME_PREFIX}:v$(jq -r '"\(.image_version)-\(.identity_digest)"' docker/runners/runner-image.lock.json)"
+    COMPOSE_SERVICE_PREFIX="$([[ -z "${TARGET_POOL}" ]] && (runner_host_field "${TARGET_HOST}" compose_service_prefix) 2>/dev/null || echo "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}")"; [[ -z "${EPHEMERAL_INFIX}" ]] || RUNNER_BUILD_TAG="omninode-runner-${RUNNER_NAME_PREFIX}:v$(jq -r '"\(.image_version)-\(.identity_digest)"' docker/runners/runner-image.lock.json)"; ! grep -q RUNNER_MEM_LIMIT_ "${REPO_ROOT}/${COMPOSE_FILE}" || RUNNER_MEM_ENV="$(uv run --frozen --project "${REPO_ROOT}" python -c 'import sys; from pathlib import Path; from omnibase_infra.models.model_runner_memory_policy import ModelRunnerMemoryPolicy as M; from omnibase_infra.models.model_runner_lab_host_table_policy import ModelRunnerLabHostTablePolicy as T; print(M.from_contract().env_prefix(Path(sys.argv[1]).read_text(), T().store_read_fragment))' "${REPO_ROOT}/${COMPOSE_FILE}")"
     # OMN-19998: an ephemeral pool builds and runs the persistent pool's own versioned image (the tag handler_runner_image_roll.py derives from the lock), never an omninode-runner:latest the host does not hold.
     [[ -f "${COMPOSE_FILE}" ]] || {
         echo "[deploy-runners] ERROR: host ${RUNNER_HOST} declares prefix ${RUNNER_NAME_PREFIX} but ${COMPOSE_FILE} does not exist" >&2
@@ -663,7 +668,6 @@ run_ssh() {
 
 fetch_registration_token() {
     log "Fetching GitHub Actions registration token for org ${RUNNER_ORG}..." >&2
-    # Separate declaration from assignment so set -e catches gh api failures
     local token
     token=$(gh api --method POST "/orgs/${RUNNER_ORG}/actions/runners/registration-token" --jq .token) \
         || err "gh api failed. Check gh auth and org admin permissions (need admin:org scope)."
@@ -698,15 +702,24 @@ REMOTE_READ_TOKEN='RUNNER_TOKEN=$(cat); if [ -z "${RUNNER_TOKEN}" ]; then echo "
 # store does not hold yet never blanks the signing key, and the lab host table copy's path is exported from where the
 # deploy puts it. The text is ModelRunnerLabHostTablePolicy.compose_env_prefix(), held equal by
 # tests/unit/handlers/test_runner_host_settings_from_store_omn24239.py. No host file carries either.
+# OMN-26893: the uv cache limit of the job-start hook is read in a call of its own, so a store that lacks it blanks nothing else.
 # OMN-20266: the merge-queue pools' runner group name (MQ_RUNNER_GROUP) is read between the two, in a call of its own, so a
 # store that lacks it blanks neither the key nor the shared settings, and compose refuses the unset name, naming it.
-REMOTE_STORE_ENV='r="$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME/.omnibase/.env" LOCAL_LLM_SHARED_SECRET)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env MQ_RUNNER_GROUP)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env GITHUB_ORG_URL LLM_ENDPOINT_CIDR_ALLOWLIST UV_HTTP_TIMEOUT)"; fi; export RUNNER_LAB_HOST_TABLE="$HOME"/.omnibase/runners/lab-host-table/lab_run_hosts.yaml; export RUNNER_STORE_READER="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; export RUNNER_STORE_BOOTSTRAP="$HOME"/.omnibase/runners/store-bootstrap/bootstrap.env; '
+REMOTE_STORE_ENV='r="$HOME/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME/.omnibase/.env" LOCAL_LLM_SHARED_SECRET)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env RUNNER_UV_CACHE_MAX_MB)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env MQ_RUNNER_GROUP)"; fi; r="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; if [ -f "$r" ]; then eval "$(python3 "$r" --folder /shared/env --timeout-seconds 10 --only-unset "$HOME"/.omnibase/.env GITHUB_ORG_URL LLM_ENDPOINT_CIDR_ALLOWLIST UV_HTTP_TIMEOUT)"; fi; export RUNNER_LAB_HOST_TABLE="$HOME"/.omnibase/runners/lab-host-table/lab_run_hosts.yaml; export RUNNER_STORE_READER="$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py; export RUNNER_STORE_BOOTSTRAP="$HOME"/.omnibase/runners/store-bootstrap/bootstrap.env; '
+
+# OMN-19998: the merge-queue group and the org URL the settings store serves, taken from this installer's own environment
+# when it sets them, so a pool can be stood up while the store host is down. Each is exported ahead of the store reads, which
+# run with --only-unset and so keep it; a name left unset or empty is not exported and no default is supplied. The two are not
+# secrets (this text is an ssh argv); the signing key is never forwarded. The names in the loop are held equal to
+# ModelRunnerLabHostTablePolicy.forwarded_setting_names by tests/unit/scripts/test_deploy_runners_env_fallback_omn19998.py.
+fwd=""; for fwd_name in MQ_RUNNER_GROUP GITHUB_ORG_URL; do [[ -z "${!fwd_name:-}" ]] || fwd+="export ${fwd_name}=$(printf %q "${!fwd_name}"); "; done
+REMOTE_STORE_ENV="${fwd}${REMOTE_STORE_ENV}"
 
 # ssh_token_stdin <token> <remote script> [<prefix for the remote script>]
 ssh_token_stdin() {
     local token="${1}" script="${2}" prefix="${3:-}"
     if "${DRY_RUN}"; then log "[DRY RUN] ssh ${RUNNER_HOST}: ${script} (registration token on stdin)"; return 0; fi
-    printf '%s' "${token}" | ssh "${RUNNER_HOST}" "${prefix}${REMOTE_STORE_ENV}${script}"
+    printf '%s' "${token}" | ssh "${RUNNER_HOST}" "${prefix}${REMOTE_STORE_ENV}${RUNNER_MEM_ENV-}${script}"
 }
 
 # ---------------------------------------------------------------------------
@@ -795,7 +808,7 @@ rsync_artifacts() {
         "${REPO_ROOT}/docker/runners/entrypoint.sh" \
         "${REPO_ROOT}/docker/runners/cgroup-cpu-env.sh" \
         "${REPO_ROOT}/docker/runners/runner-job-started.sh" \
-        "${REPO_ROOT}/docker/runners/runner-monitor.sh" \
+        "${REPO_ROOT}/docker/runners/runner-monitor.sh" "${REPO_ROOT}/docker/runners/git-mirror-refresh.sh" "${REPO_ROOT}/docker/runners/git-mirror-repos.txt" \
         "${REPO_ROOT}/docker/runners/healthcheck.sh" \
         "${REPO_ROOT}/docker/runners/model-review-healthcheck.sh" \
         "${REPO_ROOT}/docker/runners/omni-curl" \
@@ -913,12 +926,8 @@ deploy_runners() {
     # the next force-recreate.
     local compose_cmd="docker compose -f ${RUNNER_HOST_DIR}/docker/docker-compose.runners.yml -f ${RUNNER_HOST_DIR}/docker/docker-compose.model-review-canary.yml"
 
-    local up_flags="--force-recreate --remove-orphans"
-
     log "Deploying runners on ${RUNNER_HOST} (force-recreate ensures fresh env)..."
 
-    # The token arrives on stdin (see ssh_token_stdin); no metacharacter in it
-    # can reach a shell parser, so no encoding is needed either.
     ssh_token_stdin "${token}" "
         set -euo pipefail
         ${REMOTE_READ_TOKEN}
@@ -926,7 +935,7 @@ deploy_runners() {
         if [ '${SKIP_BUILD}' = 'false' ]; then
             bash scripts/ci/build_runner_image.sh --tag omninode-runner:latest
         fi
-        ${compose_cmd} up -d ${up_flags}
+        ${compose_cmd} up -d --force-recreate --remove-orphans
     "
 
     log "Docker compose deploy complete."
@@ -1364,30 +1373,30 @@ install_host_artifact_freshness_cron() {
     # OMN-18819: logs live under the workspace, never /tmp -- a standing rule
     # on this host, and self-defeating besides, because the evidence of a
     # drift run should outlive a reboot.
-    local log_dir="${repo_root}/.onex_state/runner-fleet-logs"
-    mkdir -p "${log_dir}"
+    local log_dir="${repo_root}/.onex_state/runner-fleet-logs" uv_dir
+    mkdir -p "${log_dir}"; uv_dir="$(command -v uv)"; uv_dir="${uv_dir%/*}" # OMN-28172: cron's PATH lacks a user's uv
 
-    local cron_line="*/30 * * * * cd ${repo_root} && uv run python scripts/ci/check_runner_host_artifact_freshness.py --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/freshness.log 2>&1 # runner-host-artifact-freshness-check"
+    local cron_line="*/30 * * * * cd ${repo_root} && ${uv_dir}/uv run python scripts/ci/check_runner_host_artifact_freshness.py --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/freshness.log 2>&1 # runner-host-artifact-freshness-check"
 
     # The converge half. Reporting drift and not fixing it is what left a
     # merged hook sitting un-deployed until somebody copied it by hand.
     # Resolved from origin/dev, so an in-flight local edit is never pushed to
     # the fleet; the fetch is part of the entry so the ref is not itself stale.
-    local converge_line="*/30 * * * * cd ${repo_root} && git fetch --quiet origin dev && uv run python scripts/ci/check_runner_host_artifact_freshness.py --mode converge --ref origin/dev --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/converge.log 2>&1 # runner-host-hook-converge"
+    local converge_line="*/30 * * * * cd ${repo_root} && git fetch --quiet origin dev && ${uv_dir}/uv run python scripts/ci/check_runner_host_artifact_freshness.py --mode converge --ref origin/dev --runner-host ${RUNNER_HOST} --runner-host-dir ${RUNNER_HOST_DIR} >> ${log_dir}/converge.log 2>&1 # runner-host-hook-converge"
 
     # OMN-22478: the hook mount drift check, tracked here. It reads the hook
     # path each runner container EXECUTES (not the unused copy baked into the
     # image) and alerts on a change in the finding count, as the host-only
     # script it replaces did. That script's crontab entry (tag hook-mount-drift)
     # is dropped below in the same write, so the alert has one source.
-    local drift_line="*/15 * * * * cd ${repo_root} && (uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_hook_mount_drift --hook-dir ${RUNNER_HOST_DIR}/docker/runners --container-match '^omninode-(runner-|deploy-runner$|verify-runner-|customer-plane-runner-)' --state-file ${log_dir}/hook-mount-drift.state --alert-env-file ${RUNNER_HOST_DIR}/.monitor-env --docker-timeout 60 --notify-timeout 20) >> ${log_dir}/hook-mount-drift.log 2>&1 # runner-host-hook-mount-drift"
+    local drift_line="*/15 * * * * cd ${repo_root} && (${uv_dir}/uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_hook_mount_drift --hook-dir ${RUNNER_HOST_DIR}/docker/runners --container-match '^omninode-(runner-|deploy-runner$|verify-runner-|customer-plane-runner-)' --state-file ${log_dir}/hook-mount-drift.state --alert-env-file ${RUNNER_HOST_DIR}/.monitor-env --docker-timeout 60 --notify-timeout 20) >> ${log_dir}/hook-mount-drift.log 2>&1 # runner-host-hook-mount-drift"
 
     # OMN-26105: the config drift pass. Host drift counts running containers per pool, so a runner created before a
     # pool Compose change (the OMN-19311 store mounts) reads healthy for weeks. Each pass reads every secondary CI
     # pool's mounts and declared env against the synced Compose (ModelRunnerConfigDriftPolicy), rolls ONE idle runner of
     # a pool that differs with no registration token (a runner holding cached credentials needs none; any other is
     # refused naming --token-file), and appends one ledger STATUS carrying installed= and the observed= readback.
-    local config_drift_line="*/15 * * * * set -a && . ~/.omnibase/.env && set +a && cd ${repo_root} && uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_config_drift --repo-root ${repo_root} --fleet-config ${RUNNER_FLEET_CONFIG} --ledger-append-cmd \"\${ONEX_RUNNER_DRIFT_LEDGER_CMD:-}\" >> ${log_dir}/config-drift.log 2>&1 # runner-host-config-drift"
+    local config_drift_line="*/15 * * * * set -a && . ~/.omnibase/.env && set +a && cd ${repo_root} && ${uv_dir}/uv run python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_config_drift --repo-root ${repo_root} --fleet-config ${RUNNER_FLEET_CONFIG} --ledger-append-cmd \"\${ONEX_RUNNER_DRIFT_LEDGER_CMD:-}\" >> ${log_dir}/config-drift.log 2>&1 # runner-host-config-drift"
 
     local existing
     existing=$(crontab -l 2>/dev/null || true)
@@ -1448,7 +1457,6 @@ add_services_deploy() {
     local reg_handle="dry-run-handle"
     if ! "${DRY_RUN}"; then
         reg_handle="${DEPLOY_RUNNER_TOKEN:-}"
-        # supplied_registration_token: --token-file when given, else DEPLOY_RUNNER_TOKEN.
         [[ -z "${TOKEN_FILE}" ]] || reg_handle=$(<"${TOKEN_FILE}") || err "Cannot read --token-file=${TOKEN_FILE}."
         [[ -n "${reg_handle//[[:space:]]/}" ]] || err "--add requires DEPLOY_RUNNER_TOKEN or --token-file with an org registration token (it mints none through gh). The operator mints one: gh api --method POST /orgs/${RUNNER_ORG}/actions/runners/registration-token --jq .token > <token-file>, then --token-file=<token-file>."
     fi
@@ -2042,12 +2050,8 @@ secondary_ssh() {
     # stdin from /dev/null: the per-runner loop below reads its targets from a
     # here-string, and an ssh that inherits stdin swallows every line after the
     # first (the first 16-runner run on .202 created one runner and waited on 15).
-    ssh "${RUNNER_HOST}" "${SECONDARY_PATH_PREAMBLE} ${REMOTE_STORE_ENV}$1" </dev/null
+    ssh "${RUNNER_HOST}" "${SECONDARY_PATH_PREAMBLE} ${REMOTE_STORE_ENV}${RUNNER_MEM_ENV-}$1" </dev/null
 }
-
-# The compose variables this file reads a registration token from. The .200 and
-# .202 verify files predate this function and each named their own; reading the
-# names from the file keeps them working without editing a live runner's file.
 
 secondary_target_names() {
     local count="${RUNNER_COUNT}" i
@@ -2061,7 +2065,7 @@ secondary_target_names() {
 
 # OMN-19998: dispatch preparation through the contract-backed effect.
 ensure_runner_tmp_dirs() {
-    jq -n --arg host "${RUNNER_HOST}" --arg host_dir "${RUNNER_HOST_DIR}" --arg compose_file "${REPO_ROOT}/${COMPOSE_FILE}" --arg prefix "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}" --argjson count "${RUNNER_COUNT}" --argjson dry_run "${DRY_RUN}" --argjson secondary "${SECONDARY_HOST}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg clone_root "${OMNI_HOME:-}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" '$ARGS.named | with_entries(select(.value != ""))' | uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_deploy_runners --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_deploy_runners/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-tmp"
+    jq -n --arg host "${RUNNER_HOST}" --arg host_dir "${RUNNER_HOST_DIR}" --arg compose_file "${REPO_ROOT}/${COMPOSE_FILE}" --arg prefix "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}" --argjson count "${RUNNER_COUNT}" --argjson dry_run "${DRY_RUN}" --argjson secondary "${SECONDARY_HOST}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg clone_root "${OMNI_HOME:-}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg MQ_RUNNER_GROUP "${MQ_RUNNER_GROUP:-}" --arg GITHUB_ORG_URL "${GITHUB_ORG_URL:-}" --arg org "${RUNNER_ORG}" --argjson artifacts_only "${ARTIFACTS_ONLY}" '$ARGS.named | .group_check = (.artifacts_only | not) | del(.artifacts_only) | {forwarded_environment: ({MQ_RUNNER_GROUP, GITHUB_ORG_URL} | with_entries(select(.value != "")))} + del(.MQ_RUNNER_GROUP, .GITHUB_ORG_URL) | with_entries(select(.value != ""))' | uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_deploy_runners --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_deploy_runners/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-tmp"
 }
 
 # One registry read, then "<name> <status>" per target name ("unknown" when the
@@ -2123,14 +2127,11 @@ secondary_deploy() {
         [[ -n "${states}" ]] || err "the org runner registry read came back empty; refusing to decide what to create"
     fi
 
-    local reg_handle
-    if "${DRY_RUN}"; then
-        reg_handle="dry-run-handle"
-    else
-        reg_handle="$(fetch_registration_token)"
-    fi
-    local exports=""
-    local v
+    local reg_handle exports="" v
+    # OMN-19998: a token file is the operator-minted token, never one minted here; it reaches the host on ssh stdin (an empty one is refused there).
+    if "${DRY_RUN}"; then reg_handle="dry-run-handle"
+    elif [[ -n "${TOKEN_FILE}" ]]; then reg_handle=$(tr -d '[:space:]' < "${TOKEN_FILE}")
+    else reg_handle="$(fetch_registration_token)"; fi
     for v in ${token_vars}; do
         exports="${exports} ${v}=\"\${handle}\"; export ${v};"
     done
@@ -2168,8 +2169,9 @@ secondary_deploy() {
     local elapsed=0 pending
     while true; do
         pending=$(secondary_registry_states | awk '$2 != "online" {print $1}')
+        [[ -z "${EPHEMERAL_INFIX}" || -z "${pending}" ]] || pending=$({ secondary_ssh "for n in $(echo ${pending}); do echo \$n \$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' \$n) \$(docker logs \$n 2>&1 | grep -cF '[entrypoint] Ephemeral runner finished (exit 0)'); done" || true; } | uv run --frozen --project "${REPO_ROOT}" python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_ephemeral_completion ${pending})
         if [[ -z "${pending}" ]]; then
-            log "All targeted ${RUNNER_NAME_PREFIX} runners are online (~${elapsed}s)."
+            log "All targeted ${RUNNER_NAME_PREFIX} runners are online or finished (~${elapsed}s)."
             return 0
         fi
         if [[ "${elapsed}" -ge "${POLL_MAX_SECONDS}" ]]; then
@@ -2221,7 +2223,7 @@ relabel_remote() {
     if "${SECONDARY_HOST}"; then
         preamble="${SECONDARY_PATH_PREAMBLE} "
     fi
-    ssh "${RUNNER_HOST}" "${preamble}${REMOTE_STORE_ENV}$1" </dev/null
+    ssh "${RUNNER_HOST}" "${preamble}${REMOTE_STORE_ENV}${RUNNER_MEM_ENV-}$1" </dev/null
 }
 
 relabel_compose_cmd() {
@@ -2358,9 +2360,7 @@ relabel_recreate() {
         exports="${exports} ${v}=\"\${handle}\"; export ${v};"
     done
     local preamble=""
-    if "${SECONDARY_HOST}"; then
-        preamble="${SECONDARY_PATH_PREAMBLE} "
-    fi
+    ! "${SECONDARY_HOST}" || preamble="${SECONDARY_PATH_PREAMBLE} "
     local compose_cmd
     compose_cmd=$(relabel_compose_cmd)
     printf '%s' "${token}" | ssh "${RUNNER_HOST}" "${preamble}
@@ -2618,7 +2618,8 @@ main() {
         if "${RELABEL_ROLL}" || "${SOFT_DEPLOY}" || "${RETIRE_SURPLUS}" || "${ARTIFACTS_ONLY}" || [[ -n "${ADD_SERVICES}" ]]; then err "Secondary --rolling is mutually exclusive with every other deploy mode."; fi
         # OMN-26105: no --token-file is allowed. The roll then recreates only runners whose credential volume holds a
         # cached registration and refuses any other naming --token-file (HandlerRunnerImageRoll).
-        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | if .token_path == "" then del(.token_path) else . end' |
+        [[ -z "${TOKEN_FILE}" ]] || SECONDARY_HOST=false ensure_runner_tmp_dirs >&2 || err "runner group check refused; no runner was registered."
+        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --arg drain_wait_seconds "${ROLL_DRAIN_WAIT_SECONDS:-0}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | .drain_wait_seconds |= tonumber | if .token_path == "" then del(.token_path) else . end' |
             uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_runner_image_roll --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --timeout 9600 --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-image-roll"
         return
     fi
@@ -2653,6 +2654,9 @@ main() {
         log "=== deploy-runners.sh complete (retire-surplus) ==="
         return 0
     fi
+
+    # OMN-28190: before add, rolling or a full deploy registers a runner; add and rolling refuse a missing token themselves.
+    "${SOFT_DEPLOY}" || "${DRY_RUN}" || { [[ -z "${TOKEN_FILE}${DEPLOY_RUNNER_TOKEN:-}" ]] && { "${ROLLING_DEPLOY}" || [[ -n "${ADD_SERVICES}" ]]; }; } || ensure_runner_tmp_dirs >&2 || err "runner group check refused; no runner was registered."
 
     if "${SOFT_DEPLOY}" && "${ROLLING_DEPLOY}"; then
         err "--soft and --rolling are mutually exclusive: --soft never recreates a container, so it cannot carry a container-env change, which is the only reason to roll."

@@ -3,7 +3,7 @@
 """OMN-26623 deployment identity for the weekly delegation-quality view.
 
 Catch a missing or edited vendor of node_projection_delegation 0070 (the
-weekly delegation-quality view), an absent or wrong tenant-ledger binding, a
+weekly delegation-quality view) and of 0073 (its length guard), an absent or wrong tenant-ledger binding, a
 class other than forward-only, and a topology that does not let the delegation
 writer read the new view.
 """
@@ -25,6 +25,11 @@ VENDORED = {
     "0070_delegation_quality_weekly_view.sql": (
         "ab07af95dbe35fbc2c80fc9f03d26450c01e3b83ffd35e0a56c0bf1bbb6d16d2",
         "d16e5e1574135a31cc63650216885f55c534901f",
+    ),
+    # OMN-26623: the view of 0070 with its array length inside a CASE.
+    "0073_delegation_quality_weekly_view_length_guard.sql": (
+        "80568a5251713ab907b6597e3fa79e980a6f911b257a247f2ce6cc3807c6a833",
+        "b8f59c6096b16edf00ab16468c099e361357bf72",
     ),
 }
 

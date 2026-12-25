@@ -72,9 +72,6 @@ OBSERVED_SHA = "78bbba2f9b28cf11ef8dccf45e07a251381700d4"
 # a NEW emitter in either workflow turns this red rather than inheriting the
 # test's silence.
 EMITTING_JOBS: dict[Path, set[str]] = {
-    REPO_ROOT / ".github/workflows/runtime-rebuild-trigger.yml": {
-        "verify-lane-converged",
-    },
     # One emitter in the reusable. The k3s lab overlay job (OMN-23422) is
     # retired, so there is no second invocation here that could deliberately
     # omit the argument (AC2).

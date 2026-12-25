@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28210
+title: The forwarder's attach keeper attaches with a newly minted token and never spins
+summary: >-
+  The attach keeper attached again with its cached token at the renewal instant, the new session ended with that same token, and the keeper attached at once again. The attach call now carries a newly minted token, and an answer whose renewal instant is not later than the keeper's clock is held and waited on with a growing delay. Heartbeat, detach and pull keep the cached token. AC2, the live 15 minute reading, is not delivered here.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+evidence_requirements:
+  - kind: tests
+    description: The attach keeper renewal tests.
+    command: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_attach_keeper_renews_with_new_token.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28210-attach-new-token
+    description: >-
+      With 300 second tokens and a 120 second margin the keeper attaches twice in 300 seconds of the injected clock with two different tokens, a renewal instant that is not later than now is waited on with a growing delay, and the registered source gives the keeper a new token to attach. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_attach_keeper_renews_with_new_token.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28210-deploy-attach-keeper-in-container
+    description: The same test file runs in a clean container against the source as shipped.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_attach_keeper_renews_with_new_token.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .

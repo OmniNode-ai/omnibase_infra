@@ -24,6 +24,7 @@ event classification.
 
 from __future__ import annotations
 
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -54,7 +55,7 @@ def _envelope() -> dict[str, object]:
         "payload": {"correlation_id": str(uuid4())},
         "partition_key": None,
         "correlation_id": str(uuid4()),
-        "event_type": "onex.evt.test.reducer.v1",
+        "event_type": "test.reducer",
         "envelope_id": str(uuid4()),
     }
 
@@ -207,71 +208,53 @@ class TestNodeKindAndProjectorKeyHelpers:
 
 @pytest.mark.unit
 class TestFsmReducerCrossBoundary:
-    async def test_fsm_reducer_output_flows_through_adapter(self) -> None:
-        """Cross-boundary regression: the REAL HandlerCodingAgentFsm's two
-        ``for_reducer`` projections now reach ``projection_intents`` through the
-        dispatch adapter instead of being silently dropped (OMN-14598).
+    async def test_fsm_reducer_state_is_classified_as_a_published_event(self) -> None:
+        """The REAL HandlerCodingAgentFsm's folded state reaches ``output_events``
+        under the contract's own ``published_events`` map (OMN-21052). A
+        projection from this node is delivered to no topic.
         """
         from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
-        from omnibase_infra.event_bus.topic_constants import (
-            derive_event_type_alias_for_topic,
-        )
-        from omnibase_infra.models.coding_agent.enum_agent_sandbox import (
+        from omnibase_infra.models.coding_agent import (
             EnumAgentSandbox,
-        )
-        from omnibase_infra.models.coding_agent.enum_coding_agent import EnumCodingAgent
-        from omnibase_infra.models.coding_agent.enum_coding_agent_event_kind import (
+            EnumCodingAgent,
             EnumCodingAgentEventKind,
-        )
-        from omnibase_infra.models.coding_agent.enum_coding_agent_fsm_state import (
             EnumCodingAgentFsmState,
-        )
-        from omnibase_infra.models.coding_agent.model_coding_agent_event import (
             ModelCodingAgentEvent,
-        )
-        from omnibase_infra.models.coding_agent.model_coding_agent_fsm_state import (
             ModelCodingAgentFsmState,
         )
-        from omnibase_infra.nodes.node_coding_agent_fsm_reducer.handlers.handler_coding_agent_fsm import (
-            HandlerCodingAgentFsm,
+        from omnibase_infra.nodes.node_coding_agent_fsm_reducer.handlers import (
+            handler_coding_agent_fsm,
+        )
+        from omnibase_infra.runtime.event_bus_subcontract_wiring import (
+            load_published_events_map,
         )
 
         corr = uuid4()
-        handler = HandlerCodingAgentFsm()
-        payload = {
-            "state": ModelCodingAgentFsmState(
-                correlation_id=corr,
-                agent=EnumCodingAgent.CLAUDE,
-                sandbox=EnumAgentSandbox.READ_ONLY,
-                current_state=EnumCodingAgentFsmState.IDLE,
-            ).model_dump(mode="json"),
-            "event": ModelCodingAgentEvent(
-                correlation_id=corr,
-                kind=EnumCodingAgentEventKind.INVOKE_REQUESTED,
-            ).model_dump(mode="json"),
-        }
         envelope: ModelEventEnvelope[object] = ModelEventEnvelope(
-            payload=payload,
+            payload={
+                "state": ModelCodingAgentFsmState(
+                    correlation_id=corr,
+                    agent=EnumCodingAgent.CLAUDE,
+                    sandbox=EnumAgentSandbox.READ_ONLY,
+                    current_state=EnumCodingAgentFsmState.IDLE,
+                ).model_dump(mode="json"),
+                "event": ModelCodingAgentEvent(
+                    correlation_id=corr,
+                    kind=EnumCodingAgentEventKind.INVOKE_REQUESTED,
+                ).model_dump(mode="json"),
+            },
             correlation_id=corr,
-            # OMN-18013: the consume boundary stamps the derived alias, never the
-            # topic. Deriving it here means this test cannot pass on a spelling
-            # the bus does not carry.
-            event_type=derive_event_type_alias_for_topic(
-                "onex.evt.omnibase-infra.coding-agent-fsm-advance.v1"  # onex-topic-allow: the topic whose alias is derived on this line
-            ),
         )
+        output = await handler_coding_agent_fsm.HandlerCodingAgentFsm().handle(envelope)
+        contract = Path(handler_coding_agent_fsm.__file__).parents[1] / "contract.yaml"
 
-        output = await handler.handle(envelope)
-        # The handler emits exactly two reducer projections (state + trace).
-        assert len(output.projections) == 2
-
-        # Feed the real handler output through the adapter as the runtime would.
         result = _normalize_handler_result(
-            output, envelope, "ModelCodingAgentFsmAdvance", EnumNodeKind.REDUCER
+            output,
+            envelope,
+            "ModelCodingAgentFsmAdvance",
+            EnumNodeKind.REDUCER,
+            frozenset(load_published_events_map(contract)),
         )
         assert result is not None
-        # Previously ZERO; now both projections are carried as projection_intents.
-        assert len(result.projection_intents) == 2
-        assert result.output_events == []
-        keys = {pi.projector_key for pi in result.projection_intents}
-        assert keys == {"coding_agent_fsm_state", "coding_agent_trace_projection"}
+        assert result.output_events == [output]
+        assert result.projection_intents == ()

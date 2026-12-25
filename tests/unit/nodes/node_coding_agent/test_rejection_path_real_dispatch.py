@@ -213,13 +213,12 @@ class TestRejectedWorkspaceReachesOneFailedTerminal:
         # The FSM advance must be a payload the reducer can fold: the reducer
         # accepts it and lands in REJECTED.
         advance = by_topic[_FSM_ADVANCE_TOPIC].payload
-        reducer_output = await HandlerCodingAgentFsm().handle(
+        folded_state = await HandlerCodingAgentFsm().handle(
             ModelEventEnvelope(
                 payload=advance.model_dump(mode="json"),
                 correlation_id=command.correlation_id,
             )
         )
-        folded_state = reducer_output.projections[0]
         assert folded_state.current_state == EnumCodingAgentFsmState.REJECTED
 
     @pytest.mark.asyncio

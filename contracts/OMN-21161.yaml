@@ -1,0 +1,57 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-21161"
+title: "usage_by_model_day keys by route: vendor the contract migration"
+summary: "omnibase_infra vendors omnimarket node_projection_usage_by_model_day 0005_usage_by_model_day_tier_key.sql byte for byte into docker/migrations/forward/nodes/node_projection_usage_by_model_day/, with its ledger row and a contract migration class. The migration makes (tenant_id, usage_day, model_id, cost_tier_name) the primary key. The migration, the writer behaviour and their real-Postgres test live in omnimarket; this change holds only the vendored copy and its declarations."
+delivers: [AC1, AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn21161-route-key-vendored"
+    statement: "Migration 0005 is vendored with a ledger row whose sha256 matches the file and is declared contract, and the deploy-safety gates that read every vendored migration pass for it."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1 (omnibase_infra part): 0005 is declared contract in config/migration_classes.yaml and passes the class checker -- falsifier: scripts/validation/check_migration_class.py exits 1 when 0005 is declared expand-only, because it drops and re-adds the primary key"
+      - id: "AC4"
+        statement: "AC4 (omnibase_infra part): 0005 is vendored with a ledger row whose sha256 equals the file, and the node migration safety gates pass for it -- falsifier: scripts/validation/validate_application_migration_manifest.py exits 1 with a conflicting checksum when the vendored bytes differ from the ledger row"
+evidence_requirements:
+  - kind: "tests"
+    description: "The vendor test, the validators and the node migration safety tests pass at the head; on the merge base the vendor test fails (0005 absent) and the parameterized tests have no 0005 case."
+    command: "uv run --frozen pytest tests/ci/test_omn21161_usage_tier_key_vendor.py -q --no-cov && uv run --frozen pytest tests/ci/test_node_migration_shape_reconciliation.py tests/unit/db/test_migration_cluster_privilege_guard_omn17301.py tests/unit/db/test_migration_no_database_level_privilege_omn16759.py -k 0005_usage_by_model_day_tier_key -q --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn21161-infra-contract-class"
+    description: "The class checker accepts every declaration, with 0005 declared contract; declaring it expand-only makes the checker exit 1 (measured 2026-12-19)."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen python scripts/validation/check_migration_class.py && uv run --frozen pytest tests/ci/test_omn21161_usage_tier_key_vendor.py -k declared_the_contract_half -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn21161-infra-vendored-ledger"
+    description: "The ledger validator accepts 0005 with its sha256; an altered vendored copy makes it exit 1 with a conflicting checksum (measured 2026-12-19)."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen python scripts/validation/validate_application_migration_manifest.py && uv run --frozen pytest tests/ci/test_omn21161_usage_tier_key_vendor.py -k ledger_row_binds -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC4"]
+  - id: "dod-omn21161-infra-safety-gates"
+    description: "The node migration safety tests run their 0005 cases: no reconciliation reintroduces a drop, no role DDL outside a guarded block, no database-level privilege."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_node_migration_shape_reconciliation.py tests/unit/db/test_migration_cluster_privilege_guard_omn17301.py tests/unit/db/test_migration_no_database_level_privilege_omn16759.py -k 0005_usage_by_model_day_tier_key -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC4"]
+  - id: "dod-omn21161-infra-vendor-test"
+    description: "The vendored 0005 is the omnimarket source byte for byte (git blob f6292be2793dd1ab3c3e39a9abfd58ca03048ee9), its ledger row carries its sha256 in the tenant scope, and it is declared contract. All three fail at the merge base, where 0005 is absent; declaring it forward-only or altering its bytes fails them too (measured 2026-12-19)."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_omn21161_usage_tier_key_vendor.py -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC1", "AC4"]

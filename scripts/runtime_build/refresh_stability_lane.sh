@@ -508,7 +508,7 @@ git_clone() {
 PIN_ENTRIES="$(sed -nE 's/^  (omnibase_infra|omnibase_core|omnimarket): *([^ #]+).*/\1=\2/p' "${PIN_FILE:-/dev/null}")"
 for repo in omnibase_infra omnibase_core omnimarket; do
     tag="$(printf '%s\n%s\n' "${PIN_ENTRIES}" "${REF:+omnibase_infra=${REF}}" | sed -n "s/^${repo}=//p" | tail -n 1)"
-    if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! git_clone "${OMNI_HOME}/${repo}" rev-parse -q --verify "refs/tags/${tag}^{commit}" >/dev/null; then err "release-tag-only: ${repo} ref '${tag:-<none>}' is not a v<major>.<minor>.<patch> release tag of ${OMNI_HOME}/${repo}; a dev tag, bare sha, branch or dev omnimarket ref is refused. Nothing was read from the lane, tagged, checked out, built or restarted (OMN-21611)."; exit 64; fi
+    if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! git_clone "${OMNI_HOME}/${repo}" rev-parse -q --verify "refs/tags/${tag}^{commit}" >/dev/null; then err "release-tag-only: ${repo} ref '${tag:-<none>}' is not a v<major>.<minor>.<patch> release tag of ${OMNI_HOME}/${repo}; a dev tag, bare sha, branch or dev omnimarket ref is refused. Nothing was read from the lane, tagged, checked out, built or restarted (OMN-21611). The pin file is config/lab/lane-overlays/${LANE}.release-pin.yaml under ONEX_WORKSPACE_CONFIG_ROOT, or pass --pin-file (OMN-20932)."; exit 64; fi
     # omnibase_infra comes first, so the sibling list starts empty, never inherited.
     if [[ "${repo}" == "omnibase_infra" ]]; then REF="${tag}"; DEPLOY_SIBLING_REFS=""; else DEPLOY_SIBLING_REFS+="${DEPLOY_SIBLING_REFS:+ }${repo}=${tag}"; fi
 done
@@ -528,7 +528,7 @@ trap 'rm -rf "${WORKDIR}"' EXIT
 # the ONEX_DEPLOY_LANE_ENV_EXPORTS line that has onex-runtime-deploy source them after the
 # operator env, so they survive. An overlay that cannot be rendered stops the refresh
 # here, before anything is read from the lane, built or restarted.
-LANE_ENV_EXPORTS="$(run_python "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_stability_sasl_env.py" "${REPO_ROOT}/docker/$(resolve_lane_overlay_filename "${COMPOSE_PROJECT}")" "${OMNIBASE_OPERATOR_ENV_FILE}" "${MODE}" && PYTHONPATH="${REPO_ROOT}/scripts/deploy-agent${PYTHONPATH:+:${PYTHONPATH}}" run_python "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_llm_endpoint_env.py" "${OMNI_HOME}" "${STATE_DIR}" with-declaration)" || { err "LANE_ENV_FRAGMENT_REFUSED: the lane env (the broker SASL passwords from the store, STABILITY_SASL_RENDER_FAILED above when it is that, or the llm_endpoints overlay render) could not be rendered (reason above); nothing was built or restarted."; exit 64; }
+LANE_ENV_EXPORTS="$(PYTHONPATH="${REPO_ROOT}/scripts/deploy-agent${PYTHONPATH:+:${PYTHONPATH}}" run_python "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_stability_sasl_env.py" "${REPO_ROOT}/docker/$(resolve_lane_overlay_filename "${COMPOSE_PROJECT}")" "${OMNIBASE_OPERATOR_ENV_FILE}" "${MODE}" && PYTHONPATH="${REPO_ROOT}/scripts/deploy-agent${PYTHONPATH:+:${PYTHONPATH}}" run_python "${REPO_ROOT}/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_llm_endpoint_env.py" "${OMNI_HOME}" "${STATE_DIR}" with-declaration)" || { err "LANE_ENV_FRAGMENT_REFUSED: the lane env (the broker SASL passwords from the store, STABILITY_SASL_RENDER_FAILED above when it is that, or the llm_endpoints overlay render) could not be rendered (reason above); nothing was built or restarted."; exit 64; }
 # shellcheck source=/dev/null
 source <(printf '%s' "${LANE_ENV_EXPORTS}")
 

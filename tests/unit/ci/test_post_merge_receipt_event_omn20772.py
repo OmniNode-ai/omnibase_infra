@@ -438,46 +438,6 @@ def test_post_merge_receipt_event_lane_identity_cli_writes_nothing_when_unreadab
     assert "unreadable" in reason
 
 
-def _lab_pass_steps() -> list[dict[str, Any]]:
-    import yaml
-
-    workflow = yaml.safe_load(
-        (REPO_ROOT / ".github/workflows/runtime-rebuild-trigger.yml").read_text(
-            encoding="utf-8"
-        )
-    )
-    for job in workflow["jobs"].values():
-        if any(
-            "lab_pass_receipt.py emit" in step.get("run", "")
-            and "--event-out" in step.get("run", "")
-            for step in job.get("steps", [])
-        ):
-            return list(job["steps"])
-    raise AssertionError("no job emits the lab-pass receipt with its bus event")
-
-
-def _step_running(steps: list[dict[str, Any]], needle: str) -> int:
-    for index, step in enumerate(steps):
-        if needle in step.get("run", ""):
-            return index
-    raise AssertionError(f"no step runs {needle!r}")
-
-
-def test_post_merge_receipt_event_workflow_reads_identity_emits_and_publishes() -> None:
-    steps = _lab_pass_steps()
-    identity = _step_running(steps, "lab_pass_receipt.py lane-identity")
-    emit = _step_running(steps, "lab_pass_receipt.py emit")
-    publish = _step_running(steps, "publish_lab_fact_event.py")
-
-    assert identity < emit < publish
-    assert "--identity-json" in steps[emit]["run"]
-    assert "--post-merge-event-out" in steps[emit]["run"]
-    assert "post-merge-event.json" in steps[publish]["run"]
-    assert steps[publish]["if"] == "always()"
-    assert "KAFKA_SASL_PASSWORD" not in steps[publish]["run"]
-    assert "KAFKA_SASL_PASSWORD" in steps[publish]["env"]
-
-
 def test_post_merge_receipt_event_publisher_takes_every_event_and_never_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

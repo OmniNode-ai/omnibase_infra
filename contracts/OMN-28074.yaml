@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28074
+title: The two CI runner pool rows state the measured working set and margin their memory need comes from
+summary: >-
+  The pool Compose files already take a 14 GiB limit from the node_runner_image_roll contract (OMN-28045). The two table rows held the measured charge itself with no margin. Each now states working_set_mib and margin, and need_mib is their product. AC2 is a read-back on the running hosts and is not claimed here.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28074-runner-pool-need
+    statement: Each of the two runner pool needs is a measured working set times a stated margin, covered by the pool limit.
+    acceptance:
+      - id: AC1
+        statement: "AC1: each of the two pool compose files carries a mem_limit at or above the need_mib its table row names, and each need_mib is a measured working set times a stated margin -- falsifier: uv run pytest tests/ci/test_service_memory_need_omn27559.py -q fails when a limit is below need_mib"
+evidence_requirements:
+  - kind: tests
+    description: The pool rows state their working set and margin, and every compose limit covers its need.
+    command: "uv run --frozen pytest tests/ci/test_service_memory_need_omn27559.py -q --no-cov -n 0 -p no:cacheprovider"
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28074-ac1
+    description: The pool rows state their working set and margin, need_mib is their product, and every compose limit covers its need. Fails at the merge base, where the rows state neither.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_service_memory_need_omn27559.py -q --no-cov -n 0 -p no:cacheprovider"
+        cwd: .

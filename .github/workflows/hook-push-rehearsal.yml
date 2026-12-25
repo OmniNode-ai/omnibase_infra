@@ -20,6 +20,7 @@ name: Hook Push Rehearsal
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
 
 concurrency:
@@ -31,6 +32,7 @@ permissions:
 
 jobs:
   hook-push-rehearsal:
+    if: ${{ !github.event.pull_request.draft }}
     name: hook-push-rehearsal / rehearse
     # A literal hosted label: config/runner_routing_policy.yaml hosted_runner_allowlist (OMN-19998).
     runs-on: ubuntu-latest

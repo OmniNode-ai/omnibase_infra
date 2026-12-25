@@ -930,8 +930,6 @@ hosted_runner_allowlist:
     reason: "OMN-22867: the job(s) cut, decide touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
   - path: .github/workflows/runner-image-build-smoke.yml
     reason: "OMN-22867: the job(s) runner-image-multiarch-smoke touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
-  - path: .github/workflows/runtime-rebuild-trigger.yml
-    reason: "OMN-22867: the job(s) rerun-refused-deliveries touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
   - path: .github/workflows/runtime-rebuild-trigger-reusable.yml
     reason: "OMN-22867: the job(s) deliver-sibling-candidate touch no lab service (GitHub API, registry or release work only). This is a public repository and CI runners are for private repositories only (RULING 2026-10-16T07:07:09Z), so those jobs are pinned to a literal GitHub-hosted label; any other job in this file still routes through its selector."
   - path: .github/workflows/sibling-lock-refresh.yml

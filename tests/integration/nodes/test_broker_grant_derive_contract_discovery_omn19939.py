@@ -179,7 +179,7 @@ def test_discovered_derivation_feeds_the_developer_principal_issuer(
     # OMN-26302: plus WRITE and DESCRIBE on the host job claim run topic.
     # OMN-26609: plus WRITE and DESCRIBE on the work-ledger point query request topic.
     # OMN-27556: plus WRITE and DESCRIBE on the lane work ingress topic, READ and DESCRIBE on its three result topics.
-    assert len(rows) == 224
+    assert len(rows) == 230
     assert any(row.resource == "group" and row.pattern == "prefixed" for row in rows)
     assert {row.operation for row in rows if row.name == "*"} == {"describe"}
     scoped_expected = {

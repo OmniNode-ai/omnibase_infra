@@ -230,10 +230,11 @@ evidence_artifacts:
     rationale: >-
       The ephemeral kind candidate render/wiring smoke receipt for the delivered sha. Its absence remains fatal to candidate-boot-gate, but it cannot satisfy the persistent lab-pass gate.
   # OMN-19233: the staging delivery gate's own verdict, one per run attempt.
-  # The compose-dev emitter's re-run selector (runtime-rebuild-trigger.yml,
-  # job rerun-refused-deliveries) reads it to decide whether a refused delivery
-  # is re-run once the subject's compose-dev PASS uploads, so its absence would
-  # silently leave a refused sha un-re-read.
+  # The lab receipt writer's re-run selector (lab_pass_receipt.py
+  # rerun-refused-deliveries, run from the private CI overlay repository,
+  # OMN-18145) reads it to decide whether a refused delivery is re-run once the
+  # subject's k8s-dev PASS is held, so its absence would silently leave a
+  # refused sha un-re-read.
   - id: lab-pass-gate-verdict
     workflow: .github/workflows/deliver-dev-candidate-to-staging.yml
     job: lab-pass-gate
@@ -242,34 +243,7 @@ evidence_artifacts:
     required_paths:
       - /tmp/lab-pass-gate-verdict/verdict.json
     rationale: >-
-      The staging delivery gate's verdict for one run attempt (token, proof subject, first gate read). The compose-dev emitter re-runs a delivery refused PENDING, ABSENT or INDETERMINATE only on the strength of this record (plan PS-5, decision S).
-  - id: lab-pass-receipt-compose-dev
-    workflow: .github/workflows/runtime-rebuild-trigger.yml
-    job: verify-lane-converged
-    producer_step: "Emit the compose-dev lab-pass receipt"
-    artifact_name: lab-pass-receipt-${{ needs.trigger-rebuild.outputs.receipt_lane }}-${{ needs.trigger-rebuild.outputs.source_sha }}
-    required_paths:
-      - ${LAB_PASS_DIR}/receipt.json
-    rationale: >-
-      The .201 compose dev lane's lab pass for the merged sha (rule 24(a)). The lane half of the name is the routed deploy-agent instance's receipt lane (OMN-19507 AC2, config/deploy_lane_routing.yaml); omnibase_infra merges route to dev-201, so it reads compose-dev.
-  - id: lab-pass-observation-compose-dev
-    workflow: .github/workflows/runtime-rebuild-trigger.yml
-    job: verify-lane-converged
-    producer_step: "Emit the compose-dev lab-pass receipt"
-    artifact_name: lab-pass-observation-${{ needs.trigger-rebuild.outputs.receipt_lane }}-${{ needs.trigger-rebuild.outputs.source_sha }}
-    required_paths:
-      - ${LAB_PASS_DIR}/receipt.json
-    rationale: >-
-      The dev lane probed as it is, on a merge that published no rebuild, when the lane contains receipt-less runtime-affecting merges no run ever answered for (OMN-18976, the durable floor). It is keyed by the non-runtime merge and uploaded under a name no gate reads: it is the source the re-emission job re-keys onto each of those merges, exactly as a converged run's own receipt is. Written only while the deploy agent is idle, so a lane mid-rebuild is never probed for it.
-  - id: lab-pass-receipt-compose-dev-reemitted
-    workflow: .github/workflows/runtime-rebuild-trigger.yml
-    job: reemit-queued-receipts
-    producer_step: "Upload the re-emitted receipt"
-    artifact_name: lab-pass-receipt-compose-dev-${{ matrix.candidate.sha }}
-    required_paths:
-      - ${LAB_PASS_DIR}/receipt.json
-    rationale: >-
-      The .201 compose dev lane's lab pass for a merge the converged image contains but whose own run could not answer for it (OMN-18976, OMN-18988): either it was QUEUED behind another deploy and emitted no receipt, or its receipt FAILED on binding-class checks alone, which records that the run could not bind its observation rather than that the lane was unhealthy. Its evidence is the converged run's own probes, re-keyed rather than re-taken, because those reads were made against the image that contains this sha. Carries converged_via naming the lane surface that bound it, so it is tellable apart from a receipt the sha's own run wrote. A receipt whose health checks genuinely failed is never re-emitted.
+      The staging delivery gate's verdict for one run attempt (token, proof subject, first gate read). The k8s-dev receipt writer re-runs a delivery refused PENDING, ABSENT or INDETERMINATE only on the strength of this record (plan PS-5, decision S).
   - id: lab-pass-receipt-compose-dev-sibling
     workflow: .github/workflows/runtime-rebuild-trigger-reusable.yml
     job: verify-sibling-converged

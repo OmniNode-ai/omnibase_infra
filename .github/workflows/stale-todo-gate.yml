@@ -19,6 +19,7 @@ name: Stale TODO Gate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
 
 concurrency:
@@ -29,6 +30,7 @@ concurrency:
 
 jobs:
   stale-todo-gate:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Stale TODO Gate
     runs-on: ubuntu-latest

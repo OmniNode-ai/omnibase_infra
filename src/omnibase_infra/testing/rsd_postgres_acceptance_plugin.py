@@ -48,7 +48,9 @@ def postgres_lifecycle_connection_factory(
 ) -> PostgresLifecycleConnectionFactory:
     configured = request.config.getoption("--rsd-postgres-acceptance-overlay")
     if not isinstance(configured, str) or not configured:
-        pytest.fail("RSD PostgreSQL acceptance overlay path must be explicit")
+        pytest.fail(
+            "RSD PostgreSQL acceptance overlay path must be explicit: pass --rsd-postgres-acceptance-overlay with dev.rsd-postgres-acceptance.yaml from ONEX_LANE_OVERLAY_DIR, or config/lab/lane-overlays under ONEX_WORKSPACE_CONFIG_ROOT"
+        )
     resolver_value = getattr(
         request.config, "rsd_postgres_acceptance_capability_resolver", None
     )
@@ -59,9 +61,7 @@ def postgres_lifecycle_connection_factory(
         capability_ref = load_overlay(Path(configured)).postgres_capability_ref
     except (OSError, ValidationError, YAMLError):
         pytest.fail("RSD PostgreSQL acceptance overlay is invalid", pytrace=False)
-        raise AssertionError("unreachable")
     try:
         return resolve_postgres_lifecycle_factory(resolver, capability_ref)
     except RsdPostgresAcceptanceResolutionError as exc:
         pytest.fail(str(exc), pytrace=False)
-        raise AssertionError("unreachable")

@@ -20,8 +20,14 @@ from typing import IO, cast
 from omnibase_infra.nodes.node_board_probe_effect.handlers._consumer_flow_constants import (
     ANALYTICS_DB,
     BROKER_INTERNAL_ADDRESS,
+    DOCKER_INSPECT_TIMEOUT_SECONDS,
+    DOCKER_LOGS_TIMEOUT_SECONDS,
+    DOCKER_RUN_TIMEOUT_SECONDS,
     EXPOSURE_TOPIC,
+    HTTP_TIMEOUT_SECONDS,
+    LIVE_GROUPS_TIMEOUT_SECONDS,
     LIVE_WINDOW_SQL,
+    RPK_TIMEOUT_SECONDS,
 )
 from omnibase_infra.nodes.node_board_probe_effect.handlers._error_consumer_flow_input import (
     ConsumerFlowInputError,
@@ -108,7 +114,7 @@ class ConsumerFlowLane:
         self.docker = docker
         self.base_url = base_url
         self.containers = containers
-        self.http_timeout = 30.0
+        self.http_timeout = HTTP_TIMEOUT_SECONDS
         self.broker_principal = broker_principal
         self.broker_password_env_file = broker_password_env_file
         self.runner = runner
@@ -120,7 +126,9 @@ class ConsumerFlowLane:
     def identity(self) -> dict[str, TypedDictConsumerFlowIdentity]:
         out: dict[str, TypedDictConsumerFlowIdentity] = {}
         for name in self.containers.boot_containers:
-            raw = self._run([self.docker, "inspect", name], timeout=30)
+            raw = self._run(
+                [self.docker, "inspect", name], timeout=DOCKER_INSPECT_TIMEOUT_SECONDS
+            )
             try:
                 info = json.loads(raw)[0]
             except (ValueError, IndexError) as exc:
@@ -176,7 +184,11 @@ class ConsumerFlowLane:
         args.append(container)
         try:
             proc = self.runner(
-                args, capture_output=True, text=True, timeout=180, check=False
+                args,
+                capture_output=True,
+                text=True,
+                timeout=DOCKER_LOGS_TIMEOUT_SECONDS,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ConsumerFlowInputError(
@@ -190,7 +202,12 @@ class ConsumerFlowLane:
         return (proc.stdout + proc.stderr).splitlines()
 
     # ---- broker (credential stays inside the broker container) -----------
-    def rpk(self, *args: str, stdin: str | None = None, timeout: float = 60.0) -> str:
+    def rpk(
+        self,
+        *args: str,
+        stdin: str | None = None,
+        timeout: float = RPK_TIMEOUT_SECONDS,
+    ) -> str:
         # The credential reaches rpk through its environment, never as a -X flag:
         # the expanded flag would sit in the in-container rpk argv, which every user
         # on the host reads through `ps` (OMN-17427).
@@ -259,7 +276,8 @@ class ConsumerFlowLane:
         script = f'psql -U "$POSTGRES_USER" -d {ANALYTICS_DB} -AtX -v ON_ERROR_STOP=1 -c "{sql}"'
         PG_CONTAINER = self.containers.postgres_container  # the graded lane's own
         out = self._run(
-            [self.docker, "exec", PG_CONTAINER, "sh", "-c", script], timeout=120
+            [self.docker, "exec", PG_CONTAINER, "sh", "-c", script],
+            timeout=LIVE_GROUPS_TIMEOUT_SECONDS,
         )
         return sorted({line.strip() for line in out.splitlines() if line.strip()})
 
@@ -290,7 +308,11 @@ class ConsumerFlowLane:
         return cast("TypedDictConsumerFlowResponse", body)
 
     def _run(
-        self, args: Sequence[str], *, stdin: str | None = None, timeout: float = 120.0
+        self,
+        args: Sequence[str],
+        *,
+        stdin: str | None = None,
+        timeout: float = DOCKER_RUN_TIMEOUT_SECONDS,
     ) -> str:
         try:
             proc = self.runner(

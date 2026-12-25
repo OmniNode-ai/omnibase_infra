@@ -27,6 +27,7 @@ from typing import Any
 
 import pytest
 
+from omnibase_infra.handlers import c16_gateway_http as gateway_http
 from scripts.ci import c16_receipt_identity_probe as probe
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "omn19181"
@@ -246,7 +247,7 @@ def test_the_dying_run_differs_from_the_healthy_one_only_in_task_class() -> None
 
 @pytest.mark.unit
 def test_the_header_form_is_pinned() -> None:
-    assert probe.HEADER_NAME == "x-api-key"
+    assert gateway_http.HEADER_NAME == "x-api-key"
 
 
 @pytest.mark.unit
@@ -557,6 +558,82 @@ def test_an_accepted_submission_carries_no_error(
     )
     submitted = probe._submit("http://lane", {"prompt": "p"}, api_key="k", timeout=1.0)
     assert (submitted.workflow_id, submitted.error) == ("wf-1", None)
+
+
+@pytest.mark.unit
+def test_a_submit_that_times_out_is_resent_under_the_same_correlation_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OMN-27952: the stability gateway answered 20 s late while it still admitted the run.
+
+    Run 50500583146 graded R-DELEG-11 and R-DELEG-12 SKIP on ``TimeoutError`` although the
+    lane's gateway_workflows row for the healthy run was admitted at 14:49:21 and completed
+    at 14:50:09: the answer left the runtime after the probe's 20 s read timeout. The gateway
+    recovers a repeat (tenant, correlation_id) to the same workflow, so the probe repeats it.
+    """
+    bodies: list[Any] = []
+    answers: list[tuple[int | None, Any, str | None]] = [
+        (None, None, "TimeoutError"),
+        (202, {"workflow_id": "wf-1"}, None),
+    ]
+
+    def http(
+        _method: str, _url: str, *, body: Any = None, **_kwargs: Any
+    ) -> tuple[int | None, Any, str | None]:
+        bodies.append(body)
+        return answers.pop(0)
+
+    monkeypatch.setattr(probe, "_http", http)
+    submitted = probe._submit("http://lane", {"prompt": "p"}, api_key="k", timeout=1.0)
+    assert (submitted.workflow_id, submitted.error) == ("wf-1", None)
+    assert submitted.resent is True
+    assert len(bodies) == 2
+    assert bodies[0] == bodies[1]
+    assert bodies[0]["correlation_id"] == submitted.correlation_id
+
+
+@pytest.mark.unit
+def test_a_submit_that_never_answers_is_sent_twice_and_no_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def http(
+        _method: str, _url: str, **_kwargs: Any
+    ) -> tuple[int | None, Any, str | None]:
+        calls.append("post")
+        return None, None, "TimeoutError"
+
+    monkeypatch.setattr(probe, "_http", http)
+    submitted = probe._submit("http://lane", {"prompt": "p"}, api_key="k", timeout=1.0)
+    assert len(calls) == 2
+    assert submitted.resent is True
+    assert submitted.workflow_id is None
+    assert submitted.error == "TimeoutError"
+
+
+@pytest.mark.unit
+def test_a_gateway_refusal_is_not_resent(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def http(
+        _method: str, _url: str, **_kwargs: Any
+    ) -> tuple[int | None, Any, str | None]:
+        calls.append("post")
+        return 500, "Internal Server Error", None
+
+    monkeypatch.setattr(probe, "_http", http)
+    submitted = probe._submit("http://lane", {"prompt": "p"}, api_key="k", timeout=1.0)
+    assert calls == ["post"]
+    assert submitted.resent is False
+    assert submitted.error == "submit answered 500: Internal Server Error"
+
+
+@pytest.mark.unit
+def test_the_record_names_whether_the_submit_was_resent() -> None:
+    submitted = probe._Submitted(202, "wf-1", "cid", None, resent=True)
+    attempt = probe._attempt(submitted, probe.RunObservation(202), "")
+    assert attempt["submit_resent"] is True
 
 
 def _replay_once(status: int, body: Any) -> tuple[HTTPServer, str]:

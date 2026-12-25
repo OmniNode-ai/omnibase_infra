@@ -480,13 +480,13 @@ def test_kernel_records_boot_results_and_every_reconciliation_attempt() -> None:
     boot_record = source.index("boot_readiness_checks.record_boot_attach(")
     assert boot_record > subscribe, "boot attach results are never recorded"
 
-    assert "on_attempt=lambda _subscribed, results: (" in source, (
-        "the bounded NOT_READY reconciliation loop must hand every attempt to "
-        "the gate, or a contract that converges late never flips /ready to 200"
-    )
+    # OMN-18975: the same callback also refreshes the health page's reading.
+    assert (
+        "_seen = health_server.attach_reading.recording(_contract_attach_gate.record)"
+        in source
+    ), "an attempt must reach both the gate and the health page"
     reconcile_record = source.index(
-        "on_attempt=lambda _subscribed, results: (\n"
-        "                                _contract_attach_gate.record(results)"
+        "on_attempt=lambda _subscribed, results: _seen(results),"
     )
     assert reconcile_record > boot_record
 

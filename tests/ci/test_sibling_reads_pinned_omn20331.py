@@ -47,7 +47,6 @@ PINNED_WORKFLOWS = (
     "hostile-reviewer.yml",
     "r1-front-door-probe.yml",
     "receipt-honesty.yml",
-    "runtime-rebuild-trigger.yml",
     "skill-node-mapping-sync.yml",
 )
 

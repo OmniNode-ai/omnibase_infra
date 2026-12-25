@@ -180,6 +180,62 @@ def test_the_entrypoint_hands_a_root_owned_mount_to_the_runner_user() -> None:
     assert text.index(chown) < text.index('_as_runner "${RUNNER_HOME}/run.sh"')
 
 
+def test_the_entrypoint_hands_every_cache_bind_mount_to_the_runner_user(
+    tmp_path: Path,
+) -> None:
+    """OMN-19998: on 2026-12-20 the h051 pool was rolled with ``deploy-runners.sh --rolling``,
+    which runs ``compose up`` with no step that creates a bind source as the runner user, so
+    Docker created the seven shared cache directories (``~/.cache/uv``, ``pre-commit``, ...)
+    root-owned and every job's uv and pre-commit call failed with permission denied. The
+    top-level chown of ``~/.cache`` does not reach a mount nested beneath it, so the root
+    phase must chown each mount point at ``~/.npm`` or under ``~/.cache``, and nothing else.
+    """
+    home = "/home/runner"
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        "\n".join(
+            [
+                "1 0 8:1 / / rw - ext4 /dev/sda1 rw",
+                f"2 1 8:1 /x {home}/.cache/uv rw - ext4 /dev/sda1 rw",
+                f"3 1 8:1 /x {home}/.cache/omni/ci-envs rw - ext4 /dev/sda1 rw",
+                f"4 1 8:1 /x {home}/.npm rw - ext4 /dev/sda1 rw",
+                f"5 1 8:1 /x {home}/work rw - ext4 /dev/sda1 rw",
+                f"6 1 8:1 /x {home}/.cachefoo rw - ext4 /dev/sda1 rw",
+                f"7 1 8:1 /x {home}/.runner-creds rw - ext4 /dev/sda1 rw",
+                "",
+            ]
+        )
+    )
+    text = _ENTRYPOINT.read_text()
+    root_phase = text[
+        text.index('if [[ "$(id -u)" -eq 0 ]]; then\n    _fix_docker_socket_gid') :
+    ]
+    root_phase = root_phase[: root_phase.index("\nfi\n")]
+    line = next(ln for ln in root_phase.splitlines() if "chown" in ln).strip()
+    script = (
+        "set -euo pipefail\n"
+        f'RUNNER_USER_HOME="{home}"\n'
+        f'RUNNER_MOUNTINFO="{mountinfo}"\n'
+        f'RUNNER_HOME="{home}/actions-runner"\n'
+        "mkdir() { :; }\n"
+        'chown() { printf "%s\\n" "$@"; }\n'
+        f"{line}\n"
+    )
+    proc = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False
+    )
+    assert proc.returncode == 0, proc.stderr
+    chowned = proc.stdout.splitlines()
+    assert chowned[0] == "runner:runner"
+    assert set(chowned[1:]) == {
+        f"{home}/.cache",
+        f"{home}/actions-runner/_work",
+        f"{home}/.cache/uv",
+        f"{home}/.cache/omni/ci-envs",
+        f"{home}/.npm",
+    }
+
+
 _RENDER_ENV = {
     "DEPLOY_RUNNER_OMNI_HOME": "/placeholder",
     "DEPLOY_RUNNER_OPERATOR_ENV_FILE": "/placeholder",

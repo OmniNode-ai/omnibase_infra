@@ -1,0 +1,85 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# ONEX Node Contract
+# Node: NodePreprTeardownSlot
+#
+# The decision half of the pre-PR slot reaper (OMN-18896). The reaper
+# (scripts/runtime_build/prepr_teardown_slot.py, a systemd user timer on the
+# slot host) reads leases and runs teardowns from an immutable snapshot, under
+# the host's own interpreter; it loads stuck_release.py and slot_servers.py
+# (omnibase_infra/handlers/prepr_teardown_slot) from that snapshot by path, so
+# both are standard library only. This node serves the same decision on the bus side.
+name: "node_prepr_teardown_slot"
+contract_name: "node_prepr_teardown_slot"
+node_name: "node_prepr_teardown_slot"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_type: "COMPUTE_GENERIC"
+description: >
+  Pure compute node. prepr_slot.stuck_release follows one pre-PR slot's release across reaper ticks: an episode opens at the first tick that ends without a clean slot, keeps its clock while a teardown is still at work, ends when the slot is released or leased again, and is due for exactly one alarm once it has been open for longer than the bound measured from real releases.
+
+descriptor:
+  node_archetype: "compute"
+  purity: "pure"
+input_model:
+  name: "ModelStuckReleaseRequest"
+  module: "omnibase_infra.models.prepr_slot.model_stuck_release_request"
+  description: "One tick's verdict for a slot, its holder, the time and the episode the tick before left."
+output_model:
+  name: "ModelStuckReleaseResult"
+  module: "omnibase_infra.models.prepr_slot.model_stuck_release_result"
+  description: "The episode to keep and whether its alarm is due."
+capabilities:
+  - name: "prepr_slot.stuck_release"
+    description: "Decide when a slot release that does not finish becomes one alarm"
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - operation: "prepr_slot.stuck_release"
+      handler:
+        name: "HandlerStuckRelease"
+        module: "omnibase_infra.handlers.prepr_teardown_slot.handler_stuck_release"
+      description: "A tick's verdict plus the open episode to the next episode"
+      supported_operations:
+        - "prepr_slot.stuck_release"
+      input_model:
+        name: "ModelStuckReleaseRequest"
+        module: "omnibase_infra.models.prepr_slot.model_stuck_release_request"
+        description: "Input for one tick."
+      output_model:
+        name: "ModelStuckReleaseResult"
+        module: "omnibase_infra.models.prepr_slot.model_stuck_release_result"
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+  error_types:
+    - name: "ValidationError"
+      description: "The reading names a verdict the reaper does not produce"
+      recoverable: false
+health_check:
+  enabled: true
+  endpoint: "/health"
+  interval_seconds: 60
+  checks:
+    - name: "stuck_release_handler_loaded"
+      type: "handler"
+      critical: true
+metadata:
+  description: "Decides when a pre-PR slot release that does not finish becomes one alarm"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-12-22"
+  tags:
+    - "prepr-slot"
+    - "compute"

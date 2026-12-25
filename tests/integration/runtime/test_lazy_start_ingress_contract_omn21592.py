@@ -68,6 +68,11 @@ class _GatedBus(EventBusKafka):
         self.subscribed: list[str] = []
         self.published: list[str] = []
 
+    def declare_failed_delivery(
+        self, *, topic: str, group_id: str, redeliver: bool, reason: str = ""
+    ) -> None:
+        """This double never redelivers, and has no consume loop to tell."""
+
     async def publish(
         self,
         topic: str,
@@ -143,4 +148,46 @@ async def test_ingress_wiring_installs_the_wake_on_the_runtime_bus(
 
     assert bus.published == [topic]
     assert topic in bus.subscribed
+    StoreLazyStartDormant.clear()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_selected_member_without_the_ingress_subscribes_what_it_owns_at_boot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A member whose node selection leaves the ingress out serves its real contract from boot (OMN-26396 AC7)."""
+    root = tmp_path / "settings" / "runtime_contract_hotload"
+    root.mkdir(parents=True)
+    (root / "overlay.yaml").write_text(
+        "schema_version: 1\nlanes:\n  dogfood:\n    enabled: true\n"
+        "    mode: on_demand\n    allowed_environments: [local]\n"
+        "    lazy_start:\n      ingress_contract: node_lazy_start_ingress\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ONEX_SKILL_OVERLAY_ROOTS", str(tmp_path / "settings"))
+    monkeypatch.setenv("ONEX_RUNTIME_LANE", "dogfood")
+    monkeypatch.setenv("ONEX_RUNTIME_VERSION_HANDOVER", '{"enabled": false}')
+    StoreLazyStartDormant.clear()
+
+    boot = boot_manifest(discover_contracts_from_paths([DORMANT_CONTRACT]))
+    (owned,) = boot.contracts
+    assert owned.event_bus is not None
+    assert set(StoreLazyStartDormant.contracts()) == set()
+
+    bus = _GatedBus()
+    container = ModelONEXContainer()
+    assert container.service_registry is not None
+    key: type[object] = ProtocolEventBusSubscriber
+    await container.service_registry.register_instance(key, bus)
+    report = await wire_from_manifest(
+        boot,
+        MessageDispatchEngine(),
+        environment="local",
+        subscribe_immediately=True,
+        container=container,
+        event_bus=bus,
+    )
+    assert report.total_failed == 0
+    assert owned.event_bus.subscribe_topics[0] in bus.subscribed
     StoreLazyStartDormant.clear()

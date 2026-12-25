@@ -334,7 +334,6 @@ scripts/lane_container_memory_event.py
 scripts/lane_scratch.py
 scripts/launchd/install-lab-alarm.sh
 scripts/launchd/install-worktree-prune.sh
-scripts/ledger_watermark.py
 scripts/lib/merge_sweep_common.sh
 scripts/lib/venv_reconcile_lock.sh
 scripts/lint_compose_dangling_deps.py
@@ -610,7 +609,6 @@ src/omnibase_infra/cli/model_omnimarket_lag_stamp.py
 src/omnibase_infra/cli/model_receipt_runtime_summary.py
 src/omnibase_infra/cli/model_reset_action_result.py
 src/omnibase_infra/cli/model_skill_arg_spec.py
-src/omnibase_infra/cli/model_skill_mapping.py
 src/omnibase_infra/cli/model_skill_mapping_registry.py
 src/omnibase_infra/cli/model_skill_task_class_resolution.py
 src/omnibase_infra/cli/model_skill_terminal_publish_report.py

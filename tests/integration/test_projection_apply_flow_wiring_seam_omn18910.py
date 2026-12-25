@@ -259,3 +259,25 @@ def test_a_projection_wired_but_never_dispatched_is_still_in_scope() -> None:
     assert "1 dispatching projection(s)" in divergence.detail or "0 consumed" in (  # type: ignore[attr-defined]
         divergence.detail  # type: ignore[attr-defined]
     )
+
+
+class _AlreadyStoredProjection(_RefusingProjection):
+    """Returns the goal-trace writer's zero-row shape for an already-stored event."""
+
+    def handle(self, input_data: dict[str, object]) -> dict[str, int]:
+        return {"rows_upserted": 0, "event_inserted": False, "scope_skipped": True}
+
+
+@pytest.mark.integration
+def test_the_cause_of_an_empty_projection_travels_from_the_seam_to_the_detail() -> None:
+    """OMN-18975: the handler's return is what the health detail quotes."""
+    _drive(_AlreadyStoredProjection(), APPLY_DIVERGENCE_MIN_CONSUMED)
+
+    divergence = _dimension(asyncio.run(_run_monitor_once()), DIVERGENCE)
+
+    assert vars(divergence)["status"] == "DEGRADED"
+    assert (
+        "_AlreadyStoredProjection [no declared reason "
+        f"(event_inserted=False, scope_skipped=True) x{APPLY_DIVERGENCE_MIN_CONSUMED}]"
+        in vars(divergence)["detail"]
+    )

@@ -358,6 +358,12 @@ config:
     # https_ingest.ingest_auth_ref: both legs present the same bearer token, and
     # both routes must be on one host.
     #
+    # OMN-28106: a deployment may add `forwarder.model_endpoint_url`, this
+    # machine's own OpenAI-compatible endpoint, and `forwarder.served_models`,
+    # the models to announce when not all. The attach then names the models that
+    # endpoint lists, read again before every attach; a named model the endpoint
+    # does not list keeps the machine unattached.
+    #
     # The stored cursor advances only after every record of the batch is
     # published locally and marked, so a crash redelivers and never loses.
     # request_timeout_seconds must exceed wait_seconds.

@@ -67,15 +67,17 @@ _TICK_WAIT_TIMEOUT_SECONDS = 10.0
 async def _wait_for_ticks(
     scheduler: RuntimeScheduler,
     minimum: int,
-    timeout: float = _TICK_WAIT_TIMEOUT_SECONDS,
+    timeout: float | None = None,
 ) -> ModelRuntimeSchedulerMetrics:
     """Wait until the scheduler's own tick loop has emitted ``minimum`` ticks.
 
     This is a condition wait with a bounded timeout, not a fixed sleep: a fixed
     sleep followed by a count assertion measures how much CPU the runner gave
     the event loop, not whether the scheduler ticks (OMN-19382). Fails the test
-    if the condition is not met within ``timeout`` seconds.
+    if the condition is not met within ``timeout`` seconds, which defaults to
+    ``_TICK_WAIT_TIMEOUT_SECONDS`` as read at call time.
     """
+    bound = _TICK_WAIT_TIMEOUT_SECONDS if timeout is None else timeout
 
     async def _until_emitted() -> ModelRuntimeSchedulerMetrics:
         while True:
@@ -85,12 +87,12 @@ async def _wait_for_ticks(
             await asyncio.sleep(0.01)
 
     try:
-        return await asyncio.wait_for(_until_emitted(), timeout=timeout)
+        return await asyncio.wait_for(_until_emitted(), timeout=bound)
     except TimeoutError:
         emitted = (await scheduler.get_metrics()).ticks_emitted
         pytest.fail(
             f"tick loop emitted {emitted} tick(s); expected at least {minimum} "
-            f"within {timeout}s"
+            f"within {bound}s"
         )
 
 
@@ -825,13 +827,46 @@ class TestRuntimeSchedulerTickEmission:
         interval_s = scheduler_config.tick_interval_ms / 1000.0
         assert all(w is not None and 0.0 <= w <= interval_s for w in loop_waits)
 
+    @pytest.mark.parametrize(
+        "tick_count_test", ["interval", "full_lifecycle_with_metrics"]
+    )
     async def test_wait_for_ticks_fails_within_bound_when_loop_never_emits(
-        self, scheduler: RuntimeScheduler
+        self,
+        tick_count_test: str,
+        scheduler: RuntimeScheduler,
+        scheduler_config: ModelRuntimeSchedulerConfig,
+        mock_event_bus: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The bounded tick wait fails, rather than passing vacuously, when no
-        tick loop is running."""
-        with pytest.raises(pytest.fail.Exception, match="emitted 0 tick"):
-            await _wait_for_ticks(scheduler, minimum=1, timeout=0.2)
+        """Each tick-count test fails within the bound, rather than hanging or
+        passing, when the running scheduler's tick loop never emits (OMN-19382).
+        """
+
+        async def _silent_tick_loop() -> None:
+            await scheduler._shutdown_event.wait()
+
+        monkeypatch.setattr(scheduler, "_tick_loop", _silent_tick_loop)
+        monkeypatch.setitem(globals(), "_TICK_WAIT_TIMEOUT_SECONDS", 0.2)
+
+        async def _run_tick_count_test() -> None:
+            if tick_count_test == "interval":
+                await self.test_tick_loop_emits_at_interval(
+                    scheduler, scheduler_config, mock_event_bus
+                )
+            else:
+                await (
+                    TestRuntimeSchedulerIntegration().test_full_lifecycle_with_metrics(
+                        scheduler, mock_event_bus
+                    )
+                )
+
+        try:
+            with pytest.raises(pytest.fail.Exception, match="emitted 0 tick"):
+                # The outer limit turns an unbounded wait into a failure here.
+                await asyncio.wait_for(_run_tick_count_test(), timeout=5.0)
+        finally:
+            await scheduler.stop()
+        mock_event_bus.publish_envelope.assert_not_called()
 
 
 # ============================================================================

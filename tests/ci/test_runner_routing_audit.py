@@ -1915,7 +1915,9 @@ def test_runner_audit_is_reused_inside_required_ci_and_precommit() -> None:
     ci = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
     caller = ci["jobs"]["runner-routing-audit"]
     assert caller["uses"] == "./.github/workflows/runner-routing-audit.yml"
-    assert "if" not in caller and "needs" not in caller
+    # The draft rule's condition is the only one it carries (OMN-26815).
+    assert caller["if"] == "${{ !github.event.pull_request.draft }}"
+    assert "needs" not in caller
     gate_path = REPO_ROOT / "scripts/ci/ci_summary_gate.py"
     spec = importlib.util.spec_from_file_location("runner_audit_summary", gate_path)
     assert spec and spec.loader
@@ -2825,3 +2827,78 @@ def test_infra_override_is_derived_from_the_fleet_declaration_once() -> None:
     raw["trusted_runner_variable"]["repository_overrides"][repo] = derived
     with pytest.raises(ValueError, match="duplicates the fleet variable"):
         module._derive_fleet_overrides(raw)
+
+
+# OMN-27110 AC4: a state matching the declared policy passes; a real drift of the
+# private infra repository's trusted runner variable still fails.
+
+
+def _routing_audit_infra_findings(
+    monkeypatch: pytest.MonkeyPatch, repo_value: str | None
+) -> list:
+    module = _load_script()
+    policy = module._load_policy(POLICY)
+    repo = _hosted_infra_repository(policy)
+    trusted = policy["trusted_runner_variable"]
+    public = policy["public_pr_runner_variable"]
+
+    def variables(args: list[str]) -> list[dict[str, str]]:
+        if args == ["--org", "OmniNode-ai"]:
+            return [
+                {"name": trusted["name"], "value": '["ubuntu-latest"]'},
+                {"name": public["name"], "value": '["ubuntu-latest"]'},
+            ]
+        if args == ["--repo", f"OmniNode-ai/{repo}"]:
+            if repo_value is not None:
+                return [{"name": trusted["name"], "value": repo_value}]
+            return []
+        return []
+
+    monkeypatch.setattr(module, "_variables", variables)
+    return module.audit_github_variables({**policy, "repositories": [repo]})
+
+
+def test_routing_audit_infra_override_matching_state_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When the repo shadow holds the expected lab fleet pair the audit passes."""
+    findings = _routing_audit_infra_findings(monkeypatch, _LAB_FLEET_PAIR)
+    assert findings == []
+
+
+@pytest.mark.parametrize(
+    ("repo_value", "expected_substring"),
+    [
+        (None, "has no repo shadow"),
+        ('["ubuntu-latest"]', "drifted"),
+        ('["self-hosted","omnibase-ci"]', "drifted"),
+        ("not-json", "is not valid JSON"),
+    ],
+)
+def test_routing_audit_infra_override_real_drift_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    repo_value: str | None,
+    expected_substring: str,
+) -> None:
+    """Drifted, missing, or malformed repo shadows each produce exactly one finding."""
+    findings = _routing_audit_infra_findings(monkeypatch, repo_value)
+    assert len(findings) == 1, findings
+    repo = _hosted_infra_repository(_load_script()._load_policy(POLICY))
+    assert findings[0].scope == repo
+    assert expected_substring in findings[0].message
+
+
+def test_routing_audit_infra_override_unaudited_repository_is_refused(
+    tmp_path: Path,
+) -> None:
+    """Dropping the repository from the audited list would leave its variable unread,
+    so any drift of it would pass. The policy load refuses that state."""
+    module = _load_script()
+    raw = yaml.safe_load(POLICY.read_text(encoding="utf-8"))
+    repo = _hosted_infra_repository(module._load_policy(POLICY))
+    raw["repositories"] = [name for name in raw["repositories"] if name != repo]
+    edited = tmp_path / "policy.yaml"
+    edited.write_text(yaml.safe_dump(raw), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="are not audited, so never read"):
+        module._load_policy(edited)

@@ -271,8 +271,9 @@ class ModelGatewayForwarderConfig(BaseModel):
 
         The contract owns the refs, the bounds and the idempotency key; the
         deployment only NAMES the contract, via ``https_ingest_set`` (outbound,
-        OMN-16459) and ``https_inbound_set`` (inbound, OMN-27600). It adds one
-        value of its own, the inbound ``runtime_id``. A leg with no selector is
+        OMN-16459) and ``https_inbound_set`` (inbound, OMN-27600). It adds the
+        values only this machine knows: the inbound ``runtime_id`` and, optionally,
+        ``model_endpoint_url`` and ``served_models`` (OMN-28106). A leg with no selector is
         absent and the deployment keeps its Kafka leg for that direction.
 
         Both blocks are optional on this model, so a config round-tripped through
@@ -313,6 +314,9 @@ class ModelGatewayForwarderConfig(BaseModel):
             block[url_field] = resolve_ref(url_ref.strip(), f"{leg} url")
             if leg == "https_inbound":
                 block["runtime_id"] = composed.pop("runtime_id", None)
+                for own_value in ("model_endpoint_url", "served_models"):
+                    if own_value in composed:
+                        block[own_value] = composed.pop(own_value)
             composed[leg] = block
         return composed
 

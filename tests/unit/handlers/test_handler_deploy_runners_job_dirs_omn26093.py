@@ -24,6 +24,7 @@ from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunner
 from omnibase_infra.models.model_runner_lab_host_table_result import (
     ModelRunnerLabHostTableResult,
 )
+from tests.helpers.runner_volumes import roomy_volumes
 
 pytestmark = pytest.mark.unit
 
@@ -34,6 +35,15 @@ PREFIX = "hp053-ci-runner"
 NVME_ROOT = "/mnt/h053-nvme/runners/hp053-ci-runner"
 HOME = "/home/runner"
 SCRATCH = "tmp"
+SHARED_CACHE_NAMES = (
+    "pip",
+    "pre-commit",
+    "pnpm",
+    "ms-playwright",
+    "ci-envs",
+    "npm",
+    "uv",
+)
 POOL_COUNT = 12
 
 
@@ -78,6 +88,8 @@ class FakeHostHandler(HandlerDeployRunners):
         )  # OMN-26098: covered by test_handler_deploy_runners_lab_host_table_omn26098
 
     async def _remote(self, host: str, command: str, timeout: int) -> str:
+        if "df -Pk" in command:
+            return roomy_volumes(command)  # OMN-28173: covered by its own test
         if "compose" in command and "config" in command:
             return self._rendered
         if " install " in f" {command} ":
@@ -117,8 +129,9 @@ async def test_every_job_directory_is_created_runner_owned_under_the_declared_ro
         base = f"{NVME_ROOT}/{number}"
         expected[f"{base}/{SCRATCH}"] = (1001, "1777")
         expected[f"{base}/work"] = (1001, "755")
-        for cache in ("pip", "pre-commit", "pnpm", "ms-playwright", "ci-envs", "npm"):
-            expected[f"{base}/cache/{cache}"] = (1001, "755")
+    # OMN-27865: the caches are ONE copy per pool, prepared once, not once per runner.
+    for cache in SHARED_CACHE_NAMES:
+        expected[f"{NVME_ROOT}/shared-cache/{cache}"] = (1001, "755")
     assert handler.dirs == expected
     assert sorted(result.prepared) == sorted(expected)
 
@@ -139,18 +152,7 @@ async def test_a_pool_with_no_declared_root_prepares_tmpdir_and_caches_but_not_t
     assert result.success is True, result.error_message
     assert sorted(handler.dirs) == sorted(
         [f"{NVME_ROOT}/{n}/{SCRATCH}" for n in range(1, POOL_COUNT + 1)]
-        + [
-            f"{NVME_ROOT}/{n}/cache/{cache}"
-            for n in range(1, POOL_COUNT + 1)
-            for cache in (
-                "pip",
-                "pre-commit",
-                "pnpm",
-                "ms-playwright",
-                "ci-envs",
-                "npm",
-            )
-        ]
+        + [f"{NVME_ROOT}/shared-cache/{cache}" for cache in SHARED_CACHE_NAMES]
     )
 
 

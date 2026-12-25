@@ -205,6 +205,7 @@ def test_existing_reader_stdin_protocol_preserves_correlation_and_filters(
         "omnibase_infra.cli.cli_ledger.resolve_work_ledger_query_transport",
         lambda lane: ModelKafkaEventBusConfig(bootstrap_servers="broker.invalid:9092"),
     )
+    monkeypatch.setenv("ONEX_LEDGER_SENDER", "reader-under-test")
     cid = str(uuid4())
     request = {"query": "rows", "correlation_id": cid, "since": "2026-10-25T00:00:00Z"}
     if reader == "ledger-ask":
@@ -216,7 +217,13 @@ def test_existing_reader_stdin_protocol_preserves_correlation_and_filters(
     )
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["correlation_id"] == cid
-    assert wire.sent[0][1]["payload"] == request
+    sent = dict(wire.sent[0][1]["payload"])
+    # The client adds only the expiry stamps the node ages a request by (OMN-27896) and the
+    # caller's name the node's counting line prints (OMN-27953).
+    assert sent.pop("requested_at")
+    assert sent.pop("max_age_seconds") > 0
+    assert sent.pop("sender") == "reader-under-test"
+    assert sent == request
 
 
 @pytest.mark.parametrize("data", ["[]", "{", "null", '"a string"'])

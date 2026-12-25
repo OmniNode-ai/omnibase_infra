@@ -102,13 +102,6 @@ class TestServiceTopicRegistryResolve:
             == "onex.evt.omnibase-infra.consumer-health.v1"
         )
 
-    def test_resolve_consumer_restart_cmd(self) -> None:
-        registry = ServiceTopicRegistry.from_defaults()
-        assert (
-            registry.resolve(topic_keys.CONSUMER_RESTART_CMD)
-            == "onex.cmd.omnibase-infra.consumer-restart.v1"
-        )
-
     def test_resolve_runtime_error(self) -> None:
         registry = ServiceTopicRegistry.from_defaults()
         assert (

@@ -31,28 +31,6 @@ MIRROR_ROOT="${OMNI_GIT_MIRROR_ROOT:-${HOME}/.omnibase/runners/git-mirror}"
 GITHUB_ORG="${OMNI_GIT_MIRROR_ORG:-OmniNode-ai}"
 FETCH_TIMEOUT_SECONDS="${OMNI_GIT_MIRROR_FETCH_TIMEOUT:-600}"
 
-# High-traffic repos, in descending order of CI job volume. Adding a repo here
-# is the only change needed to mirror it -- the runner-side pre-seed keys off
-# GITHUB_REPOSITORY and silently no-ops for repos that have no mirror.
-MIRROR_REPOS=(
-    omnibase_infra
-    # OMN-19895: .201 had carried this entry as an undeclared hand edit since
-    # 2026-09-19; declared here so a fleet rsync keeps the mirror refreshed.
-    omninode_infra
-    omnibase_core
-    omnimarket
-    omniclaude
-    omniweb
-    omnimemory
-    knowledge_base
-    # OMN-20597: about 99% of self-hosted checkout minutes on 2026-10-04/05
-    # (2,048 of ~2,075 over 17 h, 551 checkouts, p50 158 s, max 1831 s) were
-    # this repo's depth-1 fetch of a 270 MB tree straight from github.com,
-    # because the pre-seed found no mirror for it. Mirrored repos check out in
-    # 0-4 s.
-    knowledge-base-internal
-)
-
 # OMN-16063 C2b -- serving settings every mirror must carry.
 #
 # allowFilter: the runner-side rewrite gate (wire_uv_git_mirror_rewrite in
@@ -168,6 +146,10 @@ echo "[git-mirror-refresh] start ${started_at} root=${MIRROR_ROOT}"
 
 rc=0
 
+# Mirrored: the list file beside this script, then this host's OMNI_GIT_MIRROR_EXTRA_REPOS (space-separated).
+repo_list="$(cat "${BASH_SOURCE[0]%/*}/git-mirror-repos.txt")"
+read -r -d '' -a MIRROR_REPOS <<<"${repo_list} ${OMNI_GIT_MIRROR_EXTRA_REPOS:-}" || true
+
 for repo in "${MIRROR_REPOS[@]}"; do
     mirror_dir="${MIRROR_ROOT}/${repo}.git"
     upstream="https://github.com/${GITHUB_ORG}/${repo}.git"
@@ -195,7 +177,9 @@ for repo in "${MIRROR_REPOS[@]}"; do
     if timeout "${FETCH_TIMEOUT_SECONDS}" git -C "${mirror_dir}" fetch --quiet --prune origin '+refs/*:refs/*'; then
         head_sha="$(git -C "${mirror_dir}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
         echo "[git-mirror-refresh] ${repo}: ok head=${head_sha}"
-        maintain_mirror_packs "${mirror_dir}" "${repo}" || rc=1
+        # OMN-28212: each fetched ref is a loose file until packed. A mirror with 10,772 of them on a spinning disk took
+        # 103 s to list its refs, longer than the job-start probe waits, so jobs read it as absent and cloned from GitHub.
+        git -C "${mirror_dir}" pack-refs --all && maintain_mirror_packs "${mirror_dir}" "${repo}" || rc=1
     else
         # A failed refresh is NOT fatal to CI: the runner-side pre-seed is
         # fail-open and a stale mirror still supplies almost every object.

@@ -97,13 +97,16 @@ databases:
               - compaction_current_context
               - compaction_receipts
               - consumer_flow_windows
+              - criterion_readings
               - delegate_skill_command_claims
               - delegation_budget_readings
               - delegation_lab_job_outbox
               - delegation_lab_jobs
               - demo_readiness_latest
+              - dod_verify_criterion_verdicts
               - dod_verify_runs
               - done_items
+              - exemplar_registry
               - floor_integration_pass
               - floor_integration_rows
               - gate_store_reservations
@@ -279,6 +282,45 @@ databases:
           - object_type: TABLE
             objects:
               - tenant_registry_mirror
+            privileges:
+              - SELECT
+            schema: public
+          - object_type: TABLE
+            objects:
+              - agent_routing_decisions
+              - capability_scores
+              - context_roi_scores
+              - delegation_budget_applied_events
+              - delegation_budget_state
+              - delegation_capability_cells
+              - delegation_dispositions
+              - delegation_eval_item_verdicts
+              - delegation_eval_items
+              - delegation_eval_results
+              - delegation_events
+              - delegation_judge_verdict_events
+              - delegation_shadow_comparisons
+              - dep_health_findings
+              - eval_item_scores
+              - eval_item_traces
+              - eval_run_closes
+              - eval_run_rates
+              - experiment_arm_results
+              - hook_events
+              - instruction_eval_aggregate_snapshots
+              - llm_cost_aggregates
+              - local_alerts
+              - local_environment
+              - local_identity
+              - pattern_learning_artifacts
+              - projection_delegation_inference_response_text
+              - provider_quota_state
+              - run_trace
+              - savings_estimates
+              - skill_execution_snapshots
+              - skill_executions
+              - usage_by_model_day
+              - usage_by_model_day_calls
             privileges:
               - SELECT
             schema: public
@@ -560,5 +602,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: 622a86a3cea19db6de083a32ddf5b2cf8abff56cd7713a0fbff9baa7b73de4b8
+  sha256: ff319bc4dd10dd4df85cb34cef33f2de2635932f178d5ab1651f7a940d19ad0d
 topology_instance: onex-dev

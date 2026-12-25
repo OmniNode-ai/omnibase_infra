@@ -13,6 +13,8 @@ requirements:
     acceptance:
       - id: AC1
         statement: "AC1: a start failure after callback insertion leaves no callback, and a retry dispatches once -- falsifier: the test counts two dispatches. Stop after drain completes the in-flight callback, and a SIGTERM to a runtime with a fetched batch in flight commits exactly the completed records before exit -- falsifier: the callback is cancelled, or the committed offset covers an unfinished record."
+      - id: AC2
+        statement: "AC2: a handler on a subscription with consume_concurrency can end its own per-request reply subscription without waiting on another subscription's records, the reply consumer leaves its group, and drain still waits for its own concurrent records -- falsifier: pytest tests/unit/event_bus/test_omn23906_unsubscribe_from_concurrent_handler.py"
 evidence_requirements:
   - kind: tests
     description: "The lifecycle tests and the neighbouring bus tests pass."
@@ -53,6 +55,20 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/event_bus/test_read_committed_omn22430.py tests/unit/event_bus/test_subscribe_ungrouped_omn17427.py tests/unit/event_bus/test_omn21229_subscription_lifecycle.py -q -p no:cacheprovider -k "ungrouped or kafka_close_stops or shutdown_with_a_fetched_batch"
+  - id: dod-006
+    description: "A handler running on a concurrent subscription subscribes a per-request reply group and ends it, with a reply and with none: the handler returns, the reply consumer is stopped and unregistered, and drain still waits for the drained subscription's own record. Both self-wait cases fail on the base commit."
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/event_bus/test_omn23906_unsubscribe_from_concurrent_handler.py -q -p no:cacheprovider
+  - id: dod-007
+    description: "On a real Redpanda broker a handler on a concurrent subscription subscribes a reply group, takes its reply and ends the read: the handler returns and the reply consumer is stopped. It times out on the base commit. The hosted dod-verify job has no broker, so it runs in the service-integration-suites job and on a lab host; scoped to the local Done gate with no criterion bound, because the hosted gate refuses a bound local_done_gate item. AC2 stays bound by dod-006, its declared falsifier."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/event_bus/test_omn23906_reply_read_from_handler_redpanda.py -q -p no:cacheprovider
   - id: dod-deploy
     description: "Deploy probe: the handle module GitHub serves at the PR branch defines the drain step. The live proof of the SIGTERM case against a real broker is the lab comment on the PR; this probe proves source identity only."
     source: generated

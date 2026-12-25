@@ -332,59 +332,28 @@ def test_runner_fleet_config_git_mirror_covers_every_ci_repo() -> None:
     assert config.git_mirror is not None
     assert set(config.git_mirror.repos) == {
         "omnibase_infra",
-        "omninode_infra",
         "omnibase_core",
         "omnimarket",
         "omniclaude",
-        "omniweb",
         "omnimemory",
         "knowledge_base",
-        "knowledge-base-internal",
     }
 
 
-def _refresh_script_mirror_repos(script_text: str) -> list[str]:
-    """The MIRROR_REPOS bash array as the refresh script executes it."""
-    match = re.search(r"^MIRROR_REPOS=\(\n(.*?)^\)$", script_text, re.M | re.S)
-    assert match is not None, "MIRROR_REPOS=( ... ) array not found"
-    repos: list[str] = []
-    for line in match.group(1).splitlines():
-        entry = line.split("#", 1)[0].strip()
-        if entry:
-            repos.append(entry)
-    return repos
-
-
-def test_runner_fleet_config_git_mirror_repos_match_refresh_script() -> None:
-    """OMN-20597: the yaml list is the fleet record and the script's
-    MIRROR_REPOS is what the host actually mirrors. Nothing compared them, so
-    omninode_infra was added to the script (OMN-19895) and never to the record.
-    A repo in one and not the other is either mirrored without a record or
-    recorded without a mirror; both read as coverage that is not there.
+def test_runner_fleet_config_git_mirror_repos_match_refresh_list() -> None:
+    """OMN-20597: the yaml list is the fleet record and the refresh script's list
+    file is what every host mirrors. Nothing compared them, so an entry was once
+    added to the script (OMN-19895) and never to the record. A repo in one and
+    not the other is either mirrored without a record or recorded without a
+    mirror; both read as coverage that is not there.
     """
     config = load_runner_fleet_config(REPO_ROOT / "config" / "runner_fleet.yaml")
-    script = REPO_ROOT / "docker" / "runners" / "git-mirror-refresh.sh"
+    repo_list = REPO_ROOT / "docker" / "runners" / "git-mirror-repos.txt"
 
     assert config.git_mirror is not None
-    assert list(config.git_mirror.repos) == _refresh_script_mirror_repos(
-        script.read_text(encoding="utf-8")
+    assert (
+        list(config.git_mirror.repos) == repo_list.read_text(encoding="utf-8").split()
     )
-
-
-def test_refresh_script_mirror_repos_parser_sees_a_divergence() -> None:
-    """Positive control for the parity test: the parser must return the array
-    entries and skip comments, or the parity assertion proves nothing."""
-    text = (
-        "set -euo pipefail\n"
-        "MIRROR_REPOS=(\n"
-        "    alpha\n"
-        "    # a comment line\n"
-        "    beta  # trailing comment\n"
-        ")\n"
-        'for repo in "${MIRROR_REPOS[@]}"; do :; done\n'
-    )
-    assert _refresh_script_mirror_repos(text) == ["alpha", "beta"]
-    assert _refresh_script_mirror_repos(text) != ["alpha", "beta", "gamma"]
 
 
 def test_runner_fleet_config_tool_cache_durability_is_recorded() -> None:
@@ -696,14 +665,18 @@ def test_deploy_ships_healthcheck_script_to_host() -> None:
 
 
 def test_job_dir_host_root_is_an_absolute_path_or_absent() -> None:
-    """OMN-26093: a host row's job-directory root is absolute, and only h053 declares one."""
+    """OMN-26093: a host row's job-directory root is absolute; h053 and the two OMN-19998 merge-queue hosts declare one."""
     config = load_runner_fleet_config(REPO_ROOT / "config" / "runner_fleet.yaml")
     declared = {
         host.host: host.job_dir_host_root
         for host in config.hosts
         if host.job_dir_host_root is not None
     }
-    assert declared == {"h053": "/mnt/h053-nvme/runners/hp053-ci-runner"}
+    assert declared == {
+        "h053": "/mnt/h053-nvme/runners/hp053-ci-runner",
+        "omnidad": "/var/lib/onex/runners/omnidad-ci-mq-runner",
+        "omni-minipc1": "/var/lib/onex/runners/omni-minipc1-ci-mq-runner",
+    }
     document = yaml.safe_load(
         (REPO_ROOT / "config" / "runner_fleet.yaml").read_text(encoding="utf-8")
     )

@@ -11,16 +11,20 @@
 # every hook 32 ways (the .202 `validate-spdx-headers` memcg OOM kills), and
 # `pytest -n auto` starts 32 xdist workers (the OMN-19209 per-job pins).
 #
-# `omni_cgroup_cpu_env [cpu.max path]` reads the container's own cgroup v2
+# `omni_cgroup_cpu_env [cpu.max path] [host threads]` reads the container's own cgroup v2
 # `cpu.max` (default /sys/fs/cgroup/cpu.max). When the quota is not `max`, it
 # computes N = ceil(quota / period) and exports, each only if not already set:
 #
 #   OMNI_CGROUP_CPUS=N               the count itself, for scripts to read
 #   PYTEST_XDIST_AUTO_NUM_WORKERS=N  what `pytest -n auto` starts
 #   OMP_NUM_THREADS=N                OpenMP pools; GNU `nproc` honours it too
-#   PRE_COMMIT_NO_CONCURRENCY=1      only when N <= 2; pre-commit has no
-#                                    numeric knob, and at 2 CPUs serial costs at
-#                                    most half of one hook's wall time
+#   PRE_COMMIT_NO_CONCURRENCY=1      when N is below the host's thread count, or
+#                                    N <= 2. pre-commit has no numeric knob: it
+#                                    starts one process per host thread, so a
+#                                    5-CPU runner on a 56-thread host would
+#                                    start 56 (OMN-28045). Serial costs hooks
+#                                    without `require_serial` their parallelism
+#                                    inside the quota.
 #
 # An unlimited quota (`max`), a missing or unreadable file (cgroup v1, or no
 # cgroup mount), or a malformed line exports nothing: no guess.
@@ -53,7 +57,7 @@ omni_cgroup_cpu_env() {
     export OMNI_CGROUP_CPUS="${OMNI_CGROUP_CPUS:-${cpus}}"
     export PYTEST_XDIST_AUTO_NUM_WORKERS="${PYTEST_XDIST_AUTO_NUM_WORKERS:-${cpus}}"
     export OMP_NUM_THREADS="${OMP_NUM_THREADS:-${cpus}}"
-    if (( cpus <= 2 )); then
+    if (( cpus <= 2 || cpus < ${2:-$(getconf _NPROCESSORS_ONLN)} )); then
         export PRE_COMMIT_NO_CONCURRENCY="${PRE_COMMIT_NO_CONCURRENCY:-1}"
     fi
     return 0

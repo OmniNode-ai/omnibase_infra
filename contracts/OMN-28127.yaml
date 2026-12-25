@@ -1,0 +1,61 @@
+schema_version: 1.0.0
+ticket_id: OMN-28127
+title: A deploy lane verify block can name Kubernetes Services in place of Docker objects
+summary: >-
+  A verify block of config/deploy_lane_routing.yaml required the deploy agent URL, a compose project and four container names for every instance, so a lane that runs on Kubernetes could not be declared. A block may now carry a kubernetes section in place of the Docker-only fields, each of its three readiness URLs must be the cluster address of a Service that section names, the lane environment of such a block names its namespace and no Docker value, and the container-label revision guard refuses such a lane by name.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28127-kubernetes-verify-block
+    statement: A deploy lane's verify block can be declared against Kubernetes Services, and a Docker lane resolves as before.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a verify block that declares kubernetes and no Docker-only field validates, its lane environment names the namespace and no Docker value, and a URL that is no declared Service's cluster address is refused -- falsifier: uv run pytest tests/ci/test_deploy_lane_verify_kubernetes_omn28127.py -q fails at the merge base and passes on the change"
+      - id: AC2
+        statement: "AC2: the container-label revision guard refuses a Kubernetes lane by name and still resolves a Docker lane as before -- falsifier: uv run pytest tests/ci/test_deploy_lane_verify_kubernetes_omn28127.py tests/ci/test_deploy_lane_verify_route_omn19507.py -q"
+      - id: AC3
+        statement: "AC3: the committed routing table is still read end to end by the real entry point, so no lane that was verifiable before is refused after the change -- falsifier: uv run pytest tests/ci/test_deploy_lane_verify_route_omn19507.py -q reads the committed table through the real resolver and still resolves every Docker lane's targets"
+      - id: AC4
+        statement: "AC4: integrated: the real entry point reads the committed routing table on a lab host at the pushed head and prints the Docker lane environment for the Docker dev lane, unchanged by the Kubernetes block support -- falsifier: python3 $OMNI_PLUGIN_ROOT/scripts/onex_lab_run.py --lane lableft-1520 --repo omnibase_infra --sha <pushed head> -- uv run python scripts/ci/check_dev_lane_staleness.py --write-lane-env with the Docker dev lane's receipt name as --lane, run on a lab host, exit 0 and the printed lane environment read back"
+evidence_requirements:
+  - kind: tests
+    description: The Kubernetes verify block tests and the existing route tests.
+    command: uv run pytest tests/ci/test_deploy_lane_verify_kubernetes_omn28127.py tests/ci/test_deploy_lane_verify_route_omn19507.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28127-ac1-kubernetes-block
+    description: >-
+      The Kubernetes verify block tests pass at this head. The test file is absent at the merge base, so the check fails there.
+    source: manual
+    binds_ac:
+      - AC1
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_deploy_lane_verify_kubernetes_omn28127.py tests/ci/test_deploy_lane_verify_route_omn19507.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28127-ac3-docker-lane-unchanged
+    description: >-
+      The real resolver reads the committed table and resolves each Docker lane's targets as before.
+    source: manual
+    binds_ac:
+      - AC3
+      - AC4
+    checks:
+      - check_type: command
+        check_value: uv run pytest tests/ci/test_deploy_lane_verify_route_omn19507.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28127-integration-proof-committed-table
+    description: >-
+      The real resolver reads the committed routing table end to end and each instance yields its lane environment.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/ci/test_deploy_lane_verify_committed_table_omn28127.py -q -p no:cacheprovider
+        cwd: .

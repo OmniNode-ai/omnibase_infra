@@ -5,7 +5,7 @@
   "terminal_recorded": false,
   "route_attributed": false,
   "attempts": [],
-  "expected_terminal_class": "queued_not_started",
+  "expected_terminal_class": "timeout",
   "queue_depth": {
     "records_ahead": 50,
     "backlog_records": 51,

@@ -3,7 +3,7 @@ ticket_id: OMN-26044
 title: node_projection_delegation 0010 applies over dashboard views a later migration widened
 summary: >-
   The staging migration Job stopped at node_projection_delegation 0010 with "cannot drop columns from view" because the database held the four dashboard views in a later, wider shape while node_schema_migrations did not record 0010. 0009b reads only platform_catalog.schema_migrations, which the Job never writes, so it changed nothing. 0010 and 0009b are declared and 0010 is applied on dev, so neither is edited; the lexical predecessor 0009c reads both ledgers and, when 0010 is recorded in neither, drops the four views in one transaction so 0010 creates them in its own shape.
-delivers: [AC1, AC2, AC3, AC4, AC5]
+delivers: [AC1, AC2, AC3, AC4, AC5, AC6, AC7]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -27,6 +27,16 @@ requirements:
     acceptance:
       - id: AC5
         statement: 'AC5: the Job loop over the directory applies on the staging and fresh states, fails at 0001 without 0000y, refuses a placeholder row holding data and changes nothing once 0001 is recorded; 0000y is declared with its sha256 and classified -- falsifier: uv run pytest tests/integration/migrations/test_inference_response_rekeyed_job_ledger_omn26044.py tests/unit/docker/test_vendored_delegation_predecessors_omn27064.py -k "0000y or omn26044"'
+  - id: req-omn26044-stability-declares-house-tenant
+    statement: Every runtime service of the stability lane that routes or runs delegation work declares the house tenant slug as its ONEX_TENANT_ID, overridable by STABILITY_TEST_TENANT_ID, because the delegation projection writer refuses a terminal that carries no declared tenant (OMN-20651) and the stability lane's tenant registry mirror is empty.
+    acceptance:
+      - id: AC6
+        statement: 'AC6: a render-shape test refuses an omninode-runtime, runtime-effects or runtime-worker service of the stability lane file that declares no ONEX_TENANT_ID or a different entry -- falsifier: uv run --frozen pytest tests/unit/docker/test_stability_house_tenant_omn26044.py -q --no-cov fails on the base compose and passes on the fix'
+  - id: req-omn26044-held-predecessor
+    statement: The compose forward-migration runner does not apply 0036a on a lane that holds 0037 back, because 0036a clears views only for the retype 0037 performs; where 0037 is released the runner still applies 0036a first and its guard still refuses an unknown reader. Recorded on the stability lane as exit 3 at 0036a over nine dependent views, before the seams phase.
+    acceptance:
+      - id: AC7
+        statement: 'AC7: the shipped runner over a database holding delegation_events.tenant_id as text and the nine dependent views skips 0036a, applies the migration after 0037, drops no view and records neither id on a lane that fences 0037, and on the dev lane that releases 0037 still applies 0036a and exits non-zero naming the unknown readers -- falsifier: uv run --frozen pytest tests/scripts/test_gated_predecessor_skip_omn26044.py -q --no-cov fails on the merge base runner and passes on the fix'
 evidence_requirements: []
 emergency_bypass:
   enabled: false
@@ -78,3 +88,30 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC5
+  - id: dod-omn26044-declares-tenant
+    description: The guard loads the stability lane file and fails when a runtime service lacks the house tenant entry; three of its cases fail on the base compose.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_stability_house_tenant_omn26044.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC6
+  - id: dod-omn26044-live-tenant
+    description: 'Post-merge probe: the default branch carries the stability tenant override name in the stability lane compose file, so the lane deploy renders it. It reads the default branch, which holds the entry only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it, and it binds no acceptance criterion so the hosted must-fail control has no item to run that cannot run there. The in-runtime proof (the lane container environment and a refused-terminal count of zero) is cited in the pull request comment.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: lane=stability; gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.${lane}-test.yml?ref=dev" --jq .content | base64 -d | grep -qF STABILITY_TEST_TENANT_ID
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: []
+  - id: dod-omn26044-held-predecessor
+    description: The shipped runner skips 0036a while 0037 is fenced and still runs it where 0037 is released, on a real Postgres holding the stability lane's shape.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_gated_predecessor_skip_omn26044.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC7

@@ -59,7 +59,10 @@ BASH = shutil.which("bash")
 
 
 def _run_function(
-    tmp_path: Path, cpu_max: str | None, preset: dict[str, str] | None = None
+    tmp_path: Path,
+    cpu_max: str | None,
+    preset: dict[str, str] | None = None,
+    host_threads: int = 56,
 ) -> dict[str, str]:
     """Source the script, call the function on a fixture cpu.max, return the
     subset of the resulting environment this ticket cares about."""
@@ -79,10 +82,11 @@ def _run_function(
         [
             BASH,
             "-c",
-            'set -euo pipefail; source "$1"; omni_cgroup_cpu_env "$2"; env',
+            'set -euo pipefail; source "$1"; omni_cgroup_cpu_env "$2" "$3"; env',
             "bash",
             str(CPU_ENV_SCRIPT),
             str(fixture),
+            str(host_threads),
         ],
         capture_output=True,
         text=True,
@@ -119,8 +123,20 @@ def test_fractional_quota_rounds_up(tmp_path: Path) -> None:
     }
 
 
-def test_eight_cpu_quota_leaves_precommit_concurrent(tmp_path: Path) -> None:
-    assert _run_function(tmp_path, "800000 100000") == {
+@pytest.mark.parametrize("cpus", [3, 5, 8])
+def test_quota_below_the_host_threads_makes_precommit_serial(
+    tmp_path: Path, cpus: int
+) -> None:
+    """OMN-28045: pre-commit starts one process per host thread, whatever the quota is."""
+    got = _run_function(tmp_path, f"{cpus}00000 100000", host_threads=56)
+    assert got["PRE_COMMIT_NO_CONCURRENCY"] == "1"
+    assert got["OMNI_CGROUP_CPUS"] == str(cpus)
+
+
+def test_quota_of_every_host_thread_leaves_precommit_concurrent(
+    tmp_path: Path,
+) -> None:
+    assert _run_function(tmp_path, "800000 100000", host_threads=8) == {
         "OMNI_CGROUP_CPUS": "8",
         "PYTEST_XDIST_AUTO_NUM_WORKERS": "8",
         "OMP_NUM_THREADS": "8",

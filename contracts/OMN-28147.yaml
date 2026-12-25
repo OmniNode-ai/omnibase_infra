@@ -1,0 +1,44 @@
+schema_version: "1.0.0"
+ticket_id: OMN-28147
+title: The one-job release pool is retired from the declared runner inventory
+summary: >-
+  Release jobs take a runner scale set on the lab Kubernetes cluster, so the Docker pool of eight one-job runners is removed: its fleet row, Compose files, memory needs and tests. A declared pool that nothing keeps filled held a host drift item open.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28147-release-pool-retired
+    statement: The one-job release pool is not declared anywhere the runner inventory is read from.
+    acceptance:
+      - id: AC2
+        statement: >-
+          AC2: the one-job release pool on the lab host is not in the declared runner inventory, its containers, folders, image and network are gone, and the host drift item for it is closed -- falsifier: uv run pytest tests/ci -q -k release_pool_is_retired in omnibase_infra fails when the pool row or its compose file returns
+evidence_requirements:
+  - kind: tests
+    description: The fleet file, the deploy files and the memory needs declare no one-job release pool; no host is touched.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci -q -n 0 --no-cov -k release_pool_is_retired
+delivers: [AC2]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28147-release-pool-retired
+    description: >-
+      Reads the fleet file, the runner deploy files and the memory needs; the tests fail at the merge base, where the pool is declared.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci -q -n 0 --no-cov -k release_pool_is_retired
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn28147-release-pool-deploy-probe
+    description: >-
+      Deploy scope: the pushed head's fleet file, read from GitHub at the checked-out revision, declares no release pool class. It fails if the file cannot be read.
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'f=$(gh api "repos/OmniNode-ai/omnibase_infra/contents/config/runner_fleet.yaml?ref=$(git rev-parse HEAD)" --jq .content | base64 -d) && grep -q "^hosts:" <<<"$f" && ! grep -q "release-ephemeral" <<<"$f"'
+        cwd: "."

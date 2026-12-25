@@ -62,6 +62,7 @@ name: Exposure Reader Coverage
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   push:
     branches: [main]
@@ -78,6 +79,7 @@ permissions:
 
 jobs:
   exposure-reader-coverage:
+    if: ${{ !github.event.pull_request.draft }}
     name: exposure-reader-coverage
     runs-on: ubuntu-latest
     # Matches dispatcher-route-coverage: sparse sibling checkouts can spend most
@@ -95,7 +97,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: OmniNode-ai/omnimarket
-          ref: cf08ddcc0d1034d3a409aa9d7cfa67fe8803d908 # .github/sibling-pins.yaml
+          ref: 67896ba85dfc29746579b5510d7db597a8ece48e # .github/sibling-pins.yaml
           path: omnimarket
           token: ${{ secrets.OMNI_GITHUB_TOKEN || github.token }}
           persist-credentials: false

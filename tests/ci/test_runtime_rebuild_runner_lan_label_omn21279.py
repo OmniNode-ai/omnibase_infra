@@ -33,7 +33,6 @@ def _can_land_on_h203_light(labels: list[str]) -> bool:
 @pytest.mark.parametrize(
     ("workflow_file", "job_id"),
     [
-        ("runtime-rebuild-trigger.yml", "trigger-rebuild"),
         ("runtime-rebuild-trigger-reusable.yml", "trigger-rebuild"),
         ("onex-api-lab-delivery-reusable.yml", "trigger-delivery"),
     ],

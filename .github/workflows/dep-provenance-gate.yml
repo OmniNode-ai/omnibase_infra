@@ -30,7 +30,7 @@ name: Dep Provenance Gate
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   merge_group:
 
@@ -43,6 +43,7 @@ concurrency:
 
 jobs:
   dep-provenance-gate:
+    if: ${{ !github.event.pull_request.draft }}
     name: Dep Provenance Gate
     # OMNI_RUNNER_SELECTOR_V1 - trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest.
     runs-on: ubuntu-latest

@@ -40,10 +40,6 @@ _LEDGER = (
     / "_ledger"
     / "application-migrations.tsv"
 )
-_BRIDGES = _ROOT / "src" / "omnibase_infra" / "topology" / "vendored_table_bridges.yaml"
-_EXPIRY_TEST = (
-    _ROOT / "tests" / "ci" / "test_supplemental_declaration_expiry_omn18863.py"
-)
 _PRINCIPAL = "tenant_projection_writer"
 _TABLE = "agent_messages"
 _WRITE = {"INSERT", "SELECT", "UPDATE"}
@@ -53,6 +49,9 @@ _EXPECTED_SHAS: dict[str, str] = {
     ),
     "0001_grant_tenant_projection_writer_agent_messages.sql": (
         "bc28a47d1eb7f5651334c6db9acf02e0d2a3ebb7372d269ed5e5b33d4e1a17b7"
+    ),
+    "0002_agent_messages_one_row_per_message.sql": (
+        "2107d88097582a6a0d163e40d631fa704497da4e38c58265fc0642c660af80ca"
     ),
 }
 _INSTANCES = tuple(sorted(p.stem for p in _INSTANCE_DIR.glob("*.yaml")))
@@ -109,7 +108,7 @@ def test_control_a_table_no_grant_names_reads_as_empty() -> None:
         assert _writer_privileges(document, "agent_messages_not_a_table") == set()
 
 
-def test_both_agent_message_migrations_are_vendored() -> None:
+def test_every_agent_message_migration_is_vendored() -> None:
     assert sorted(path.name for path in _VENDORED.glob("*.sql")) == sorted(
         _EXPECTED_SHAS
     )
@@ -128,23 +127,3 @@ def test_vendored_migrations_match_omnimarket_and_ledger() -> None:
         matching = [row for row in rows if row and row[0] == key]
         assert len(matching) == 1, (filename, matching)
         assert matching[0][5] == expected, (filename, matching[0])
-
-
-def test_vendored_table_bridge_entry_exists() -> None:
-    entries = cast("list[dict[str, Any]]", _load_list(_BRIDGES))
-    assert any(
-        entry.get("node") == "node_projection_agent_message"
-        and entry.get("create") == "0000_create_agent_messages.sql"
-        and entry.get("prefix") == ""
-        and entry.get("tables") == [_TABLE]
-        for entry in entries
-    ), entries
-
-
-def test_supplemental_declaration_expiry_lists_agent_messages() -> None:
-    assert f'"{_TABLE}":' in _EXPIRY_TEST.read_text(encoding="utf-8")
-
-
-def _load_list(path: Path) -> list[Any]:
-    raw: object = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return raw if isinstance(raw, list) else []

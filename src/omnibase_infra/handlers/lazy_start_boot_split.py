@@ -30,6 +30,9 @@ from omnibase_infra.runtime.auto_wiring.models import (
     ModelAutoWiringManifest,
     ModelDiscoveredContract,
 )
+from omnibase_infra.validation.checker_serving_skip import (
+    enforce_serving_skip_guard,
+)
 
 if TYPE_CHECKING:
     from omnibase_core.models.core.model_deployment_topology import (
@@ -223,9 +226,26 @@ def boot_manifest(
     environ: Mapping[str, str] | None = None,
     topology: ModelDeploymentTopology | None = None,
 ) -> ModelAutoWiringManifest:
-    """The kernel's boot manifest: the boot set on a lazy-start lane, else unchanged."""
+    """The kernel's boot manifest: the boot set on a lazy-start lane, else unchanged.
+
+    A member that does not own the lane's ingress contract keeps nothing dormant.
+
+    Every boot first runs the serving-skip guard (OMN-28028): a discovery skip that
+    leaves a topic in an active domain without its consumer fails a strict boot.
+    """
+    enforce_serving_skip_guard(manifest, environ)
     policy = lazy_start_policy_of_this_lane(environ)
     if policy is None:
+        return manifest
+    if policy.ingress_contract not in {c.name for c in manifest.contracts}:
+        # The ingress arms every wake of this process. A member whose node selection leaves it
+        # out could wake nothing, so it wires what it owns at boot (OMN-26396).
+        logger.info(
+            "Lazy start: %s is not owned here, so nothing could wake a dormant contract; "
+            "all %d owned contract(s) are wired at boot (OMN-26396)",
+            policy.ingress_contract,
+            manifest.total_discovered,
+        )
         return manifest
     boot, dormant = split_boot_manifest(manifest, policy)
     StoreLazyStartDormant.record(

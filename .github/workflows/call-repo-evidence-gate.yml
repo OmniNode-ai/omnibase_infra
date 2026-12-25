@@ -60,7 +60,7 @@ name: Repo Evidence Gate
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
     branches: [dev, main]
 
 concurrency:
@@ -73,6 +73,7 @@ permissions:
 
 jobs:
   repo-evidence:
+    if: ${{ !github.event.pull_request.draft }}
     uses: OmniNode-ai/omnibase_core/.github/workflows/receipt-gate.yml@8d3e8407c31530d5125665e66b9a2a9d27b9d246 # dev-20261201095312-8d3e8407c315; an omnibase_core dev-merge tag; carries OMN-26725 (declares DOD_VERIFY_START_BUDGET_S=540, without which the pinned verifier refuses with DISPATCH_BUDGET_NOT_DECLARED) and OMN-24318 (the PGDG key comes from the package mirror and each attempt is bounded, the curl 56 that reddened dod-verify), plus OMN-26434, OMN-26415, OMN-25958, OMN-25969 and OMN-23775 (OMN-20134, OMN-21853)
     with:
       evidence-source: caller
@@ -80,3 +81,6 @@ jobs:
       compare-with-occ: "false"
       shadow: "false"
       check-timeout-seconds: "180"
+      # OMN-21504: the dod_verify overlay the reusable's parent-ticket refusal reads. A pull
+      # request citing only these umbrella tickets is refused; it has no task contract of its own.
+      dod-verify-overlay: '{"schema_version":"dod_verify.v1","parent_tickets":["OMN-19998","OMN-17427"]}'

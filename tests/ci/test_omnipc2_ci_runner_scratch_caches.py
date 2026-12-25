@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""Every omnipc2-ci-runner service keeps its tool caches on /scratch, not in its layer.
+"""Every service of the pool keeps its job folders and caches on the declared fast volume, not in its layer.
 
-A runner's writable layer grew to 10 to 17 GB of tool caches and filled the .202
-root disk. Each service carries its own bind mount per tool, at the tool's default
+A runner's writable layer grew to 10 to 17 GB of tool caches and filled the host's
+root disk; then one copy per runner filled its SATA disk (OMN-28173). Each service carries a bind mount per tool, at the tool's default
 path, because a service's own `volumes:` list replaces the anchor's (YAML merge
 keys do not extend lists).
 """
@@ -31,6 +31,7 @@ CACHE_TARGETS = {
     "ci-envs": f"{RUNNER_HOME}/.cache/omni/ci-envs",
     "npm": f"{RUNNER_HOME}/.npm",
 }
+ROOT = "/data/runners/general"
 
 
 @pytest.fixture(scope="module")
@@ -48,13 +49,13 @@ def test_sixteen_runners_declared(services: dict[str, dict[str, object]]) -> Non
 
 @pytest.mark.unit
 @pytest.mark.parametrize("n", range(1, 17))
-def test_each_runner_binds_every_cache_to_its_own_scratch_dir(
+def test_each_runner_binds_every_cache_to_the_one_copy_of_the_pool(
     services: dict[str, dict[str, object]], n: int
 ) -> None:
     volumes = services[f"omnipc2-ci-runner-{n}"]["volumes"]
     assert isinstance(volumes, list)
     for tool, target in CACHE_TARGETS.items():
-        expected = f"/scratch/cache/runners/{n}/{tool}:{target}"
+        expected = f"{ROOT}/shared-cache/{tool}:{target}"
         assert expected in volumes, expected
 
 
@@ -80,14 +81,15 @@ JOB_DIR_TARGETS = {
 
 @pytest.mark.unit
 @pytest.mark.parametrize("n", range(1, 17))
-def test_each_runner_keeps_its_job_workspace_and_tmpdir_on_scratch(
+def test_each_runner_keeps_its_own_job_workspace_and_tmpdir(
     services: dict[str, dict[str, object]], n: int
 ) -> None:
-    """Job checkouts, venvs and temp files leave the boot NVMe."""
+    """Job checkouts, venvs and temp files are bind mounts, one folder per runner, off the slow disk."""
     volumes = services[f"omnipc2-ci-runner-{n}"]["volumes"]
     assert isinstance(volumes, list)
     for name, target in JOB_DIR_TARGETS.items():
-        expected = f"/scratch/runners/{n}/{name}:{target}"
+        expected = f"{ROOT}/{n}/{name}:{target}"
+        assert not any(str(v).startswith("/scratch/") for v in volumes)
         assert expected in volumes, expected
     environment = services[f"omnipc2-ci-runner-{n}"]["environment"]
     assert isinstance(environment, dict)
@@ -104,27 +106,3 @@ def test_no_bind_mount_hides_the_image_tmp(
         assert isinstance(volumes, list)
         targets = [PurePosixPath(str(v).split(":")[1]) for v in volumes]
         assert PurePosixPath("/") / "tmp" not in targets
-
-
-# OMN-19998: the uv cache sits inside the work mount so uv can hardlink.
-UV_CACHE_DIR = f"{RUNNER_HOME}/actions-runner/_work/.uv-cache"
-
-
-@pytest.mark.unit
-def test_uv_cache_shares_the_work_mount_so_installs_hardlink(
-    services: dict[str, dict[str, object]],
-) -> None:
-    """A hardlink cannot cross a mount; copy mode took a warm sync from 32 s to 262 s."""
-    assert len(services) == 16
-    for service in services.values():
-        volumes = service["volumes"]
-        environment = service["environment"]
-        assert isinstance(volumes, list)
-        assert isinstance(environment, dict)
-        assert environment["UV_CACHE_DIR"] == UV_CACHE_DIR
-        assert "UV_LINK_MODE" not in environment
-        targets = [PurePosixPath(str(v).split(":")[1]) for v in volumes]
-        mount_of_cache = [
-            t for t in targets if PurePosixPath(UV_CACHE_DIR).is_relative_to(t)
-        ]
-        assert mount_of_cache == [PurePosixPath(JOB_DIR_TARGETS["work"])]

@@ -81,16 +81,6 @@ units:
     installed: ~/.config/systemd/user/onex-build-loop.timer
     hosts:
       - omninode-pc
-  - name: onex-nightly-sweep.service
-    tracked: scripts/systemd/onex-nightly-sweep.service
-    installed: ~/.config/systemd/user/onex-nightly-sweep.service
-    hosts:
-      - omninode-pc
-  - name: onex-nightly-sweep.timer
-    tracked: scripts/systemd/onex-nightly-sweep.timer
-    installed: ~/.config/systemd/user/onex-nightly-sweep.timer
-    hosts:
-      - omninode-pc
   - name: omninode-git-mirror-daemon.service
     tracked: docker/runners/systemd/omninode-git-mirror-daemon.service
     installer: deploy/maintenance/omninode-host-maintenance-sync.sh

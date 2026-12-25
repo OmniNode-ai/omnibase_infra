@@ -58,6 +58,7 @@ from scripts.ci.ci_summary_gate import (
     strict_gates_for_event,
     validate_sweep_exclusions,
 )
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = pytest.mark.unit
 
@@ -301,7 +302,7 @@ class TestDelegationSeamGateOmn20183:
         workflow = _load_workflow(CI_WORKFLOW)
         job = workflow["jobs"]["delegation-seam-gate"]
         assert job["name"] == "delegation-seam-gate"
-        assert "if" not in job
+        assert job["if"] == DRAFT_IF
         assert "needs" not in job
         assert job["runs-on"] == workflow["jobs"]["subscribe-wiring-health"]["runs-on"]
         assert job["env"] == {
@@ -642,7 +643,7 @@ class TestCiSummaryGate:
         assert job["name"] == "node-migration-sync"
         assert job["uses"] == "./.github/workflows/node-migration-sync.yml"
         assert job["secrets"] == "inherit"
-        assert "if" not in job
+        assert job["if"] == DRAFT_IF
         assert "needs" not in job
         assert job.get("continue-on-error", False) is False
 
@@ -650,7 +651,9 @@ class TestCiSummaryGate:
         gate = "node-migration-sync / node-migration-sync"
         declaration = next(row for row in manifest["gates"] if row["name"] == gate)
         assert declaration["mode"] == "REQUIRED"
-        assert declaration["skip_semantics"] == "never"
+        # The draft skip only (OMN-26815); the draft rule test refuses any other.
+        assert declaration["skip_semantics"] == "neutral_ok"
+        assert "OMN-26815" in declaration["rationale"]
         assert declaration["workflow"] == "ci.yml"
         assert declaration["reusable_workflow"] == "node-migration-sync.yml"
         assert declaration["job_path"] == ["node-migration-sync", "node-migration-sync"]
@@ -733,8 +736,10 @@ class TestCiSummaryGate:
         # job-level `if:` is `success()` over needs, which would let an upstream
         # failure skip this job (skip-vector 5). The ONLY skip path must be the
         # docs_only clause.
-        assert if_expr.startswith("always() &&"), if_expr
-        assert if_expr.endswith("needs.zone-filter.outputs.docs_only != 'true'"), (
+        assert if_expr.startswith(
+            "${{ !github.event.pull_request.draft && always() &&"
+        ), if_expr
+        assert if_expr.endswith("needs.zone-filter.outputs.docs_only != 'true' }}"), (
             if_expr
         )
 
@@ -770,12 +775,12 @@ class TestGateNamesResolveToRealJobs:
             )
 
     def test_deploy_agent_gate_caller_is_unconditional(self) -> None:
-        # A STRICT gate may never legitimately skip, so the caller job must
-        # carry no `if:` and no `needs:` (OMN-15378 AC3).
+        # A STRICT gate may never legitimately skip, so the caller job carries
+        # no `needs:` and no `if:` but the draft rule's (OMN-15378, OMN-26815).
         job = _load_workflow(CI_WORKFLOW)["jobs"]["deploy-agent-tests"]
         assert job["name"] == "Deploy Agent Tests (OMN-15378)"
         assert job["uses"] == "./.github/workflows/deploy-agent-tests.yml"
-        assert "if" not in job
+        assert job["if"] == DRAFT_IF
         assert "needs" not in job
 
     def test_called_deploy_agent_workflow_does_not_self_trigger(self) -> None:
@@ -1106,7 +1111,7 @@ class TestCascadeReportIsOutsideRequiredContext:
         report = jobs["ci-cascade-reason-graph"]
         assert report["name"] == CASCADE_REPORT_JOB
         assert report["needs"] == ["ci-summary"]
-        assert report["if"] == "always()"
+        assert report["if"] == "${{ !github.event.pull_request.draft && always() }}"
         assert report["continue-on-error"] is True
         assert report["runs-on"] == jobs["ci-summary"]["runs-on"]
         assert report["timeout-minutes"] == 10
@@ -2751,7 +2756,7 @@ class TestExternalSweepExclusions:
         }
 
     def test_every_entry_carries_a_reason_an_owner_and_both_dates(self) -> None:
-        added_late = {"Enforce clean + promoted build source": "2026-09-22"}
+        renewed = "2026-12-19"
         # OMN-22478, operator RULING 2026-11-05T20:27:56Z: the automated review.
         review = {n for n in EXTERNAL_SWEEP_EXCLUSIONS if "Hostile Review" in n}
         for name, entry in EXTERNAL_SWEEP_EXCLUSIONS.items():
@@ -2761,8 +2766,8 @@ class TestExternalSweepExclusions:
                 continue
             assert entry.reason.strip(), name
             assert entry.ticket.startswith("OMN-"), name
-            assert entry.added == added_late.get(name, "2026-09-21"), name
-            assert entry.expires == "2026-12-20", name
+            assert entry.added == renewed, name
+            assert entry.expires == "2027-03-19", name
 
     def test_the_delegation_health_check_is_neither_registered_nor_excluded(
         self,
@@ -2794,6 +2799,17 @@ class TestExternalSweepExclusions:
             f"{expired}: re-argue the entry with fresh numbers and a new date, "
             "or delete it and let the sweep judge the name again"
         )
+
+    def test_no_shipped_entry_expires_on_2026_12_20(self) -> None:
+        """OMN-23415: the five 2026-09 entries were renewed with fresh numbers.
+
+        Fixed clock, so it is RED on the unrenewed registry today and stays
+        deterministic after the date passes.
+        """
+        _active, expired = active_sweep_exclusions(
+            EXTERNAL_SWEEP_EXCLUSIONS, now=datetime(2026, 12, 20, tzinfo=UTC)
+        )
+        assert expired == ()
 
     @pytest.mark.parametrize(
         ("entry", "fragment"),
@@ -3473,7 +3489,7 @@ class TestBusAclBoundaryGateOmn19928:
     def test_job_is_unconditional_and_runs_the_boundary_suite(self) -> None:
         job = _load_workflow(CI_WORKFLOW)["jobs"]["bus-acl-boundary"]
         assert job["name"] == BUS_ACL_BOUNDARY_GATE
-        assert "if" not in job
+        assert job["if"] == DRAFT_IF
         assert "needs" not in job
         run_steps = " ".join(str(step.get("run", "")) for step in job["steps"])
         assert "tests/integration/bus_acl_boundary/" in run_steps
@@ -3781,7 +3797,8 @@ class TestDraftReadySupersessionOmn19379:
         assert code == EXIT_FAILURE, report
 
     def test_live_poller_fetches_timeline_and_passes_exact_head(self) -> None:
-        poll = _load_workflow(CI_WORKFLOW)["jobs"]["ci-summary"]["steps"][1]
+        steps = _load_workflow(CI_WORKFLOW)["jobs"]["ci-summary"]["steps"]
+        poll = next(s for s in steps if str(s.get("name")).startswith("Poll run jobs"))
         assert "PR_NUMBER" in poll["env"]
         assert "issues/${PR_NUMBER}/timeline" in poll["run"]
         assert "--pr-timeline-file pr_timeline.json" in poll["run"]

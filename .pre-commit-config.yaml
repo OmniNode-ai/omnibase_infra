@@ -82,6 +82,15 @@ repos:
         files: ^(contracts/[^/]+\.yaml|tests/ci/test_contract_dod_evidence_id_length_omn17427\.py|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
+      # OMN-28212: a runner pool with no git mirror checks out from GitHub and
+      # nothing else reports it. The same test runs in the CI test splits.
+      - id: runner-pool-mirror-coverage
+        name: Every runner pool has a git mirror for its host (OMN-28212)
+        entry: uv run --frozen pytest tests/scripts/test_runner_pool_mirror_coverage.py -q --no-cov -n 0 -p no:randomly
+        language: system
+        files: ^(config/runner_fleet\.yaml|docker/docker-compose\.runners[^/]*\.yml|docker/runners/(systemd|launchd)/.*|tests/scripts/test_runner_pool_mirror_coverage\.py|\.pre-commit-config\.yaml)$
+        pass_filenames: false
+        stages: [pre-commit]
       - id: imperative-contract-guard-caller
         name: Caller-owned imperative guard regression (OMN-21004)
         entry: uv run --frozen pytest tests/ci/test_imperative_contract_guard_caller_omn21004.py -q -n 0
@@ -275,7 +284,7 @@ repos:
   #     its hook repository exports.
   #   - detect-secrets has no hook id in the omnibase_core hook repository.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       - id: canonical-file-shape
         args: [--rules, file-shape]
@@ -332,7 +341,7 @@ repos:
   # lab has a typed route packaged with this core, and the routes only shrink. CI twin:
   # the last steps of job public-runner-placement in .github/workflows/ci.yml read this rev.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       - id: check-public-lab-selection
         args: [--repo, omnibase_infra, --visibility, public]
@@ -346,7 +355,7 @@ repos:
   # refuses the computed runs-on of every public-repository job; this block is on the
   # same dev-merge tag as the other core blocks.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       - id: check-public-runner-placement
         args: [--repo, omnibase_infra, --visibility, public]
@@ -357,7 +366,7 @@ repos:
   # no suppression marker. CI twin job node-boundary-imports in
   # .github/workflows/ci.yml reads this rev from here.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       # OMN-17427: a whole-repo import-graph scan (~12s) run on every commit is
       # the commit path's second-largest fixed cost, and ci.yml's
@@ -382,7 +391,7 @@ repos:
   # suppression marker. .github/workflows/direct-model-call.yml reads this rev
   # from here. Server-side backstop: OMN-20299.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       # OMN-17427: the gate always scans the whole repository (a new call site can
       # be a new caller of an old one), ~40s on every commit; direct-model-call.yml
@@ -402,7 +411,7 @@ repos:
   # sourced from omnibase_core. Rev bumped to OMN-13026 (transport-mock-lint
   # hook added); OMN-13281 wires receipt-honesty to this block.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       - id: check-stub-implementations
         require_serial: true
@@ -428,7 +437,7 @@ repos:
   # shared baseline at omnibase_core/src/omnibase_core/validation/baselines/canonical_inference_baseline.json;
   # baseline is burn-down only. Suppression: # canonical-inference-ok: <reason>
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       - id: check-canonical-inference
         require_serial: true
@@ -439,7 +448,7 @@ repos:
   # shared baseline at omnibase_core/src/omnibase_core/validation/baselines/url_authority_baseline.json.
   # Baseline is burn-down only. Suppress with: # url-authority-ok: <reason>
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       - id: check-url-authority
         require_serial: true
@@ -455,7 +464,7 @@ repos:
   # job in .github/workflows/ci.yml (registered in scripts/ci/ci_summary_gate.py
   # STRICT_GATE_JOBS); this local hook is dev-ergonomics.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       - id: no-noncanonical-lifecycle-classes
         require_serial: true
@@ -513,6 +522,14 @@ repos:
         pass_filenames: false
         require_serial: true
         files: ^(scripts/deploy-runners\.sh|src/omnibase_infra/(handlers/handler_runner_(image_roll|pool_retire)\.py|models/model_runner_(config_drift_policy|pool_retire_.*)\.py|nodes/node_runner_pool_retire/.*)|tests/unit/handlers/test_handler_runner_(config_drift|pool_retire)_omn26105\.py|\.github/workflows/ci\.yml|\.pre-commit-config\.yaml)$
+        stages: [pre-commit]
+      - id: host-unit-retire
+        name: Host unit retire (OMN-24239)
+        entry: uv run --frozen pytest tests/unit/handlers/test_handler_host_unit_retire_omn24239.py -q -n 0 --no-cov
+        language: system
+        pass_filenames: false
+        require_serial: true
+        files: ^(deploy/(retired-host-units|unit-drift-manifest)\.yaml|scripts/deploy-timers\.sh|src/omnibase_infra/(handlers/handler_host_unit_retire\.py|models/model_host_unit_retire.*|nodes/node_host_unit_retire/.*)|tests/unit/handlers/test_handler_host_unit_retire_omn24239\.py|\.github/workflows/ci\.yml|\.pre-commit-config\.yaml)$
         stages: [pre-commit]
       # OMN-18786: same blocking scan as the CI Summary context.
       - id: seed-provenance-check
@@ -601,7 +618,7 @@ repos:
   # last TOPIC_* literals. The file holds DLQ builders only and the gate now fails
   # closed on any reintroduced literal — A5-full is complete.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       # OMN-18691 adds ONE path to this exclude: docker/docker-compose.ci-bus.yml.
       # Read the reason before adding a second — an allowlist entry is never a way
@@ -638,7 +655,7 @@ repos:
   # no-bare-feature-flags comes from omnibase_core (omnibase_core#1936, OMN-20919,
   # OCC retirement S8). A separate block keeps no-hardcoded-topics on the rev above.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       - id: no-bare-feature-flags
         require_serial: true
@@ -1035,9 +1052,9 @@ repos:
       # recorded clean-container session.
       - id: c13-customer-local-grading
         name: C13 customer-local grader (OMN-19179)
-        entry: uv run --frozen pytest tests/ci/test_c13_customer_local_probe_omn19179.py -q
+        entry: uv run --frozen pytest tests/ci/test_c13_customer_local_probe_omn19179.py tests/ci/test_c13_account_lookup_omn19179.py -q
         language: system
-        files: ^(scripts/ci/c13_customer_local_probe\.py|tests/ci/test_c13_customer_local_probe_omn19179\.py|tests/fixtures/omn19179/.*)$
+        files: ^(scripts/ci/c13_customer_local_probe\.py|tests/ci/test_c13_(customer_local_probe|account_lookup)_omn19179\.py|tests/fixtures/omn19179/.*)$
         pass_filenames: false
         stages: [pre-commit]
       # OMN-19195: the C12 producer's grader. Pins that the recorded lab
@@ -1131,14 +1148,21 @@ repos:
         name: Lab-pass criterion bindings and closer pin gate (OMN-18488)
         entry: uv run --frozen pytest tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488.py -q
         language: system
-        files: ^(scripts/ci/lab_pass_receipt\.py|src/omnibase_infra/nodes/node_evidence_autoclose_sweep_effect/.*|tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488\.py|\.github/workflows/(runtime-rebuild-trigger|deliver-dev-candidate-to-staging)\.yml)$
+        files: ^(scripts/ci/lab_pass_receipt\.py|src/omnibase_infra/nodes/node_evidence_autoclose_sweep_effect/.*|tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488\.py|\.github/workflows/deliver-dev-candidate-to-staging\.yml)$
         pass_filenames: false
         stages: [pre-commit]
       - id: persistent-lab-receipt
         name: Persistent lab apply receipt and candidate smoke isolation (OMN-18276)
         entry: uv run --frozen pytest tests/scripts/ci/test_persistent_lab_receipt_omn18276.py -q --no-cov
         language: system
-        files: ^(scripts/ci/(lab_pass_receipt|fetch_lab_overlay_record)\.py|tests/scripts/ci/test_persistent_lab_receipt_omn18276\.py|\.github/workflows/(runtime-rebuild-trigger|deliver-dev-candidate-to-staging|ci)\.yml|\.pre-commit-config\.yaml)$
+        files: ^(scripts/ci/(lab_pass_receipt|fetch_lab_overlay_record)\.py|tests/scripts/ci/test_persistent_lab_receipt_omn18276\.py|\.github/workflows/(deliver-dev-candidate-to-staging|ci)\.yml|\.pre-commit-config\.yaml)$
+        pass_filenames: false
+        stages: [pre-commit]
+      - id: retired-redeploy-trigger
+        name: No event-triggered job publishes the redeploy command (OMN-28161)
+        entry: uv run --frozen pytest tests/ci/test_retired_redeploy_trigger_omn28161.py -q --no-cov
+        language: system
+        files: ^(\.github/workflows/.*\.yml|tests/ci/test_retired_redeploy_trigger_omn28161\.py|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
       - id: d11-workflow-verdict-regression
@@ -2572,7 +2596,7 @@ repos:
   # architecture-handshakes/validator-requirements.yaml, ratcheted by this
   # repo's own architecture-handshakes/validator-requirements-baseline.yaml.
   - repo: https://github.com/OmniNode-ai/omnibase_core
-    rev: dev-20261213081718-8dc4baccc994
+    rev: dev-20261221092308-c0b38edbe005
     hooks:
       - id: validate-validator-requirements
         require_serial: true

@@ -167,23 +167,24 @@ def test_the_same_guard_accepts_a_sha_that_does_carry_a_pass_receipt(
     """The discriminator: a guard that rejects everything fails this test."""
     receipt = build_receipt(
         sha=ANNOUNCED_SHA,
-        lane=EnumLabLane.COMPOSE_DEV,
+        lane=EnumLabLane.K8S_DEV,
         started_at=datetime(2026, 9, 8, 7, 31, tzinfo=UTC),
         finished_at=datetime(2026, 9, 8, 7, 45, tzinfo=UTC),
         checks=[
             ModelLabPassCheck(
                 name="deployed_revision",
                 ok=True,
-                evidence=(
-                    "check_dev_lane_staleness.py --expect-revision "
-                    f"{ANNOUNCED_SHA} against the omnibase-infra compose project"
-                ),
-            )
+                evidence=f"the running pod names revision {ANNOUNCED_SHA}",
+            ),
+            ModelLabPassCheck(name="sign_in", ok=True, evidence="submitted, 202"),
+            ModelLabPassCheck(
+                name="delegation_answer", ok=True, evidence="answer row recorded"
+            ),
         ],
         agent_command_id=None,
     )
     surface = _SurfaceFromCapture(
-        {artifact_name(EnumLabLane.COMPOSE_DEV, ANNOUNCED_SHA): (receipt.to_json())}
+        {artifact_name(EnumLabLane.K8S_DEV, ANNOUNCED_SHA): (receipt.to_json())}
     )
     code, output = _run(surface, monkeypatch)
     assert code == 0

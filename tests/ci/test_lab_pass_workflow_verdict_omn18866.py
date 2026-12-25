@@ -305,6 +305,10 @@ class TestDeliveryWiring:
     def test_the_lab_pass_gate_job_reads_the_chain_canary_verdict(self) -> None:
         run = str(_gate_step()["run"])
         assert "--workflow chain-canary.yml" in run
+        # OMN-26940: this repository's copy is switched off and concludes
+        # `skipped` on every tick, so a read of it can never pass a delivery.
+        assert '--repo "OmniNode-ai/${CANARY_REPO}"' in run
+        assert "GITHUB_REPOSITORY" not in run
         assert "--branch dev" in run
         assert "--max-age-hours 3" in run
         assert "--event schedule" in run
@@ -315,6 +319,18 @@ class TestDeliveryWiring:
         step = _gate_step()
         assert "if" not in step, "a condition on the C15 step is a skip path"
         assert "continue-on-error" not in step
+
+    def test_the_canary_repository_resolves_fail_closed(self) -> None:
+        workflow = yaml.safe_load(_DELIVER.read_text(encoding="utf-8"))
+        steps = {s.get("id"): s for s in workflow["jobs"]["lab-pass-gate"]["steps"]}
+        resolve, minted = steps["canary-repo"], steps["canary-token"]
+        assert "if" not in resolve
+        assert "if" not in minted
+        assert resolve["env"]["CANARY_REPO"] == "${{ vars.OMNI_CHAIN_CANARY_REPO }}"
+        assert resolve["run"].count("exit 1") == 2
+        named = "${{ steps.canary-repo.outputs.name }}"
+        assert minted["with"]["repositories"] == named
+        assert minted["with"]["permission-actions"] == "read"
 
     def test_the_dispatch_still_needs_the_gate_job(self) -> None:
         workflow = yaml.safe_load(_DELIVER.read_text(encoding="utf-8"))

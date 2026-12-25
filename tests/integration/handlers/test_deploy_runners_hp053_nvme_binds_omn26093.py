@@ -27,6 +27,7 @@ from omnibase_infra.models.model_runner_lab_host_table_result import (
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
+from tests.helpers.runner_volumes import roomy_volumes
 
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = ROOT / "docker" / "docker-compose.runners-hp053-ci-runner.yml"
@@ -46,7 +47,10 @@ JOB_TARGET_SUFFIXES = (
     "/.cache/ms-playwright",
     "/.cache/omni/ci-envs",
     "/.npm",
+    "/.cache/uv",
 )
+# OMN-27865: a runner owns its workspace and TMPDIR; every cache is one shared copy under `<root>/shared-cache/`
+PER_RUNNER_SUFFIXES = ("/actions-runner/_work", f"/{SCRATCH}")
 
 
 def _compose_services() -> dict[str, Any]:
@@ -106,6 +110,8 @@ class RecordingHostHandler(HandlerDeployRunners):
         )  # OMN-26098: covered by test_handler_deploy_runners_lab_host_table_omn26098
 
     async def _remote(self, host: str, command: str, timeout: int) -> str:
+        if "df -Pk" in command:
+            return roomy_volumes(command)  # OMN-28173: covered by its own test
         if "compose" in command and "config" in command:
             return self._rendered
         if " install " in f" {command} ":
@@ -143,7 +149,12 @@ def test_every_job_path_of_every_runner_binds_under_the_fleet_rows_root() -> Non
             f"{RUNNER_HOME}{suffix}" for suffix in JOB_TARGET_SUFFIXES
         }, binds
         for target, source in binds.items():
-            assert source.startswith(f"{root}/{number}/"), (target, source)
+            owner = (
+                f"{root}/{number}/"
+                if target.removeprefix(RUNNER_HOME) in PER_RUNNER_SUFFIXES
+                else f"{root}/shared-cache/"
+            )
+            assert source.startswith(owner), (target, source)
             assert not source.startswith(ROOT_VOLUME_PREFIXES), (target, source)
     assert not any(
         isinstance(volume, dict) and volume.get("type") == "tmpfs"

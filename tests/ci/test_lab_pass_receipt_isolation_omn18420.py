@@ -59,7 +59,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "ci" / "lab_pass_receipt.py"
 
 WORKFLOWS = (
-    REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger.yml",
     REPO_ROOT / ".github" / "workflows" / "runtime-rebuild-trigger-reusable.yml",
 )
 

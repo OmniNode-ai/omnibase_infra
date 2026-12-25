@@ -9,6 +9,7 @@ propagation, which breaks distributed tracing capabilities.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from omnibase_core.enums import EnumCoreErrorCode
@@ -20,7 +21,12 @@ from omnibase_infra.errors.error_infra import (
 from omnibase_infra.models.errors.model_infra_error_context import (
     ModelInfraErrorContext,
 )
-from omnibase_infra.models.validation.model_chain_violation import ModelChainViolation
+
+if TYPE_CHECKING:
+    # Annotation only: a runtime import loads omnibase_infra.models.validation (~70 ms).
+    from omnibase_infra.models.validation.model_chain_violation import (
+        ModelChainViolation,
+    )
 
 
 class ChainPropagationError(RuntimeHostError):
@@ -56,15 +62,8 @@ class ChainPropagationError(RuntimeHostError):
         ...         violation_message="correlation_id mismatch",
         ...     ),
         ... ]
-        >>> context = ModelInfraErrorContext(
-        ...     operation="validate_chain",
-        ...     correlation_id=uuid4(),
-        ... )
-        >>> raise ChainPropagationError(
-        ...     "Chain validation failed",
-        ...     violations=violations,
-        ...     context=context,
-        ... )
+        >>> context = ModelInfraErrorContext(operation="chain", correlation_id=uuid4())
+        >>> raise ChainPropagationError("Chain failed", violations, context=context)
     """
 
     def __init__(

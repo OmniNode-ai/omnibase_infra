@@ -43,6 +43,12 @@ import httpx
 import pytest
 from pydantic import SecretStr, ValidationError
 
+from omnibase_infra.enums.enum_gateway_session_event_type import (
+    EnumGatewaySessionEventType,
+)
+from omnibase_infra.models.gateway.model_gateway_session_event import (
+    ModelGatewaySessionEvent,
+)
 from omnibase_infra.nodes.node_gateway_attach_effect.handlers.handler_gateway_attach import (
     HandlerGatewayAttach,
 )
@@ -51,9 +57,6 @@ from omnibase_infra.nodes.node_gateway_attach_effect.handlers.handler_gateway_he
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_renewal_mode import (
     EnumGatewayRenewalMode,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_event_type import (
-    EnumGatewaySessionEventType,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.enum_gateway_session_status import (
     EnumGatewaySessionStatus,
@@ -72,9 +75,6 @@ from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_heartb
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session import (
     ModelGatewaySession,
-)
-from omnibase_infra.nodes.node_gateway_attach_effect.models.model_gateway_session_event import (
-    ModelGatewaySessionEvent,
 )
 from omnibase_infra.nodes.node_gateway_attach_effect.services.service_gateway_renewal_policy import (
     assert_expiry_not_extended,
