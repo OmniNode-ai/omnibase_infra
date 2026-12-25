@@ -76,17 +76,20 @@ async def test_golden_the_client_accepts_open_rulings_and_returns_the_point_answ
 
 
 def test_the_point_queries_hold_every_state_backed_question_of_the_node() -> None:
+    """The node's state-table questions are declared, and judged as point answers.
+
+    The window reads the node also serves on its point lane are not answered
+    from the state table; their own tests hold them (OMN-27896).
+    """
+    state_backed = {"open-claims", "holds", "inbox", "open-rulings"}
     config = load_work_ledger_query_client_config()
-    assert set(config.point_queries) == {
-        "open-claims",
-        "holds",
-        "inbox",
-        "open-rulings",
-        # the store's narrowed window reads the node answers on its point lane (OMN-27896)
-        "window-digest",
-        "repo-rows",
-    }
+    assert state_backed <= set(config.point_queries)
     assert set(config.point_queries) <= set(config.queries)
+    for kind in state_backed:
+        assert config.answer_problem(kind, dict(OPEN_RULINGS_ANSWER)) is None
+        for missing in ("status", "watermark", "page_size"):
+            answer = dict(OPEN_RULINGS_ANSWER, **{missing: None})
+            assert config.answer_problem(kind, answer) is not None
 
 
 def test_cli_open_rulings_with_a_ticket_prints_the_nodes_answer(

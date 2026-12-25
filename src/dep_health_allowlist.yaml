@@ -11,18 +11,3 @@
 #
 # Review this list quarterly. Remove entries when the subscriber is wired.
 allowlist:
-  # --- consumer-restart ---
-  # Published by: node_consumer_health_triage_effect (omnibase_infra)
-  # Intended consumer: runtime-level consumer watchdog / supervisor process
-  # Status: genuinely_unwired — the restart command is designed to trigger
-  #         OS/process-level consumer restarts. The receiving component is the
-  #         runtime-worker service, which currently uses process-level restart
-  #         logic (util_consumer_restart), not a Kafka-subscribed ONEX node.
-  #         No node contract declares subscription to this topic.
-  # Expires: 2026-08-15 — either wire a dedicated node_consumer_restart_effect
-  #           or convert the runtime-worker to subscribe via Kafka.
-  - topic: "onex.cmd.omnibase-infra.consumer-restart.v1"
-    reason: "Consumer restart command targets runtime-worker process; no ONEX node subscriber exists yet — runtime-level watchdog planned."
-    owner_repo: omnibase_infra
-    planned_subscriber: node_consumer_restart_effect
-    expires_at: "2026-08-15"

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Unit tests for HandlerConsumerHealthTriage.
 
-Tests graduated response logic: Slack warning -> repeated -> restart -> Linear.
+Tests graduated response logic: Slack warning -> repeated -> Linear.
 
 Related Tickets:
     - OMN-5520: Create NodeConsumerHealthTriageEffect
@@ -11,10 +11,12 @@ Related Tickets:
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+import omnibase_infra
 from omnibase_infra.models.health.enum_consumer_health_event_type import (
     EnumConsumerHealthEventType,
 )
@@ -43,6 +45,22 @@ def _make_event(
         event_type=event_type,
         severity=severity,
     )
+
+
+def _pool_counting(occurrences: int) -> MagicMock:
+    """A pool whose upsert reports this many occurrences of one incident."""
+    conn = AsyncMock()
+    conn.fetchrow = AsyncMock(
+        return_value={"occurrence_count": occurrences, "incident_state": "open"}
+    )
+    conn.execute = AsyncMock()
+    db_pool = MagicMock()
+    db_pool.acquire = MagicMock(
+        return_value=AsyncMock(
+            __aenter__=AsyncMock(return_value=conn), __aexit__=AsyncMock()
+        )
+    )
+    return db_pool
 
 
 @pytest.mark.unit
@@ -112,72 +130,50 @@ class TestHandlerConsumerHealthTriage:
         assert result.action == "slack_repeated"
         assert result.occurrence_count == 2
 
-    @patch.dict(
-        "os.environ",
-        {
-            "ENABLE_CONSUMER_HEALTH_TRIAGE": "true",
-            "ENABLE_CONSUMER_AUTO_RESTART": "true",
-        },
-    )
-    async def test_third_occurrence_restart_command(self) -> None:
-        """Third occurrence triggers restart command when auto-restart enabled."""
-        db_pool = MagicMock()
-        conn = AsyncMock()
-        # First call: upsert returns count=3
-        # Second call: rate limit check returns no prior restarts
-        conn.fetchrow = AsyncMock(
-            side_effect=[
-                {"occurrence_count": 3, "incident_state": "open"},
-                None,  # No prior restarts
-            ]
-        )
-        conn.execute = AsyncMock()
-        db_pool.acquire = MagicMock(
-            return_value=AsyncMock(
-                __aenter__=AsyncMock(return_value=conn), __aexit__=AsyncMock()
-            )
+    @patch.dict("os.environ", {"ENABLE_CONSUMER_HEALTH_TRIAGE": "true"})
+    async def test_third_occurrence_reaches_a_ticket_and_sends_no_command(
+        self,
+    ) -> None:
+        """Nothing reads a restart command, so the third occurrence asks a person."""
+        linear_handler = AsyncMock()
+        handler = HandlerConsumerHealthTriage(
+            db_pool=_pool_counting(3), linear_handler=linear_handler
         )
 
-        producer = AsyncMock()
-        producer.send = AsyncMock()
-        handler = HandlerConsumerHealthTriage(db_pool=db_pool, producer=producer)
-        event = _make_event()
+        result = await handler.handle(_make_event())
 
-        result = await handler.handle(event)
+        assert result.action == "linear_ticket"
+        assert result.incident_state == "ticketed"
+        linear_handler.assert_awaited_once()
 
-        assert result.action == "restart_command"
-        assert result.incident_state == "restart_pending"
-        producer.send.assert_awaited_once()
-
-    @patch.dict(
-        "os.environ",
-        {
-            "ENABLE_CONSUMER_HEALTH_TRIAGE": "true",
-            "ENABLE_CONSUMER_AUTO_RESTART": "",
-        },
-    )
-    async def test_third_occurrence_no_restart_when_disabled(self) -> None:
-        """Third occurrence sends Slack repeated when auto-restart is disabled."""
-        db_pool = MagicMock()
-        conn = AsyncMock()
-        conn.fetchrow = AsyncMock(
-            return_value={"occurrence_count": 3, "incident_state": "open"}
-        )
-        db_pool.acquire = MagicMock(
-            return_value=AsyncMock(
-                __aenter__=AsyncMock(return_value=conn), __aexit__=AsyncMock()
-            )
-        )
-
+    @patch.dict("os.environ", {"ENABLE_CONSUMER_HEALTH_TRIAGE": "true"})
+    async def test_third_occurrence_without_a_ticket_handler_stays_open(
+        self,
+    ) -> None:
+        """With nowhere to file, the third occurrence still reaches Slack."""
         slack_handler = AsyncMock()
         handler = HandlerConsumerHealthTriage(
-            db_pool=db_pool, slack_handler=slack_handler
+            db_pool=_pool_counting(3), slack_handler=slack_handler
         )
-        event = _make_event()
 
-        result = await handler.handle(event)
+        result = await handler.handle(_make_event())
 
         assert result.action == "slack_repeated"
+        assert result.incident_state == "open"
+        slack_handler.assert_awaited_once()
+
+    def test_contract_and_allowlist_name_no_restart_command(self) -> None:
+        """The command nobody read is gone, and so is its expired exemption."""
+        source = Path(omnibase_infra.__file__).parent
+        contract = (
+            source / "nodes/node_consumer_health_triage_effect/contract.yaml"
+        ).read_text(encoding="utf-8")
+        allowlist = (source.parent / "dep_health_allowlist.yaml").read_text(
+            encoding="utf-8"
+        )
+
+        assert "consumer-restart" not in contract
+        assert "consumer-restart" not in allowlist
 
     def test_is_enabled_default_off(self) -> None:
         """Feature flag defaults to off."""

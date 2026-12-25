@@ -160,7 +160,6 @@ __all__: list[str] = [
     "SUFFIX_ROW_COUNT_DIAGNOSTIC",
     # Runtime health event pipeline (OMN-5529)
     "SUFFIX_CONSUMER_HEALTH",
-    "SUFFIX_CONSUMER_RESTART_CMD",
     "SUFFIX_RUNTIME_HEALTH_CHECK",
     "SUFFIX_RUNTIME_ERROR",
     # Runtime manifest publication (OMN-11196)

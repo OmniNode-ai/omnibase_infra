@@ -14,15 +14,6 @@
 # two pins drifted -- staleness by construction. This gate fails closed the moment
 # a pinned pair diverges, on either side.
 #
-# Adaptation from the omnimarket/omniclaude canary (which scanned a single
-# `ci.yml`): omnibase_infra pins its per-validator core SHAs in *dedicated* gate
-# workflow files, one validator per file (canonical-inference-gate.yml,
-# url-authority-gate.yml, ...), and ci.yml pins NO validator core SHA. So each
-# PIN_PAIRS row names the SPECIFIC CI workflow file to scan, giving a strict 1:1
-# hook<->gate comparison. A flat "scan every workflow for any core pin" (the
-# canary's shape) would cross-contaminate here -- one hook's rev would be compared
-# against every other validator's unrelated pin and false-fail.
-#
 # PIN_PAIRS below is a small, explicitly-verified table -- add a new pair only
 # after confirming (by hand, via `git diff <old-rev> <new-rev>` in omnibase_core)
 # that both sides really do reference the same validator, not two independently
@@ -53,7 +44,7 @@ PIN_PAIRS: tuple[tuple[str, str, str, str], ...] = (
         "check-canonical-inference",
         "https://github.com/OmniNode-ai/omnibase_core",
         ".github/workflows/canonical-inference-gate.yml",
-        "validator_canonical_inference",
+        "runtime_canonical_inference_check",
     ),
 )
 

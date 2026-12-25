@@ -1,9 +1,9 @@
 schema_version: 1.0.0
 ticket_id: OMN-19260
-title: Bound a record that ends its consumer process
+title: A delivery that ends without a result is never acknowledged
 summary: >-
-  A serial dispatch that outlives consumer_dispatch_withhold_after_seconds is counted in the committed offset's metadata, and at consumer_in_flight_delivery_limit the record is dead-lettered with failure class in_flight_delivery_exhausted. This change delivers AC6 only; AC1 to AC5 are not part of it.
-delivers: [AC6]
+  A serial dispatch that outlives consumer_dispatch_withhold_after_seconds is counted in the committed offset's metadata, and at consumer_in_flight_delivery_limit the record is dead-lettered with failure class in_flight_delivery_exhausted (AC6, already delivered). This change delivers AC1 to AC4: a handler that raised, or that a clean stop cancelled after the drain, leaves its record uncommitted and is delivered again up to the same limit, then dead-lettered. A contract that declares failed_delivery.redeliver false has its record dead-lettered at once instead. AC5 needs a deploy to the dev lane and is not part of it.
+delivers: [AC1, AC2, AC3, AC4, AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -13,7 +13,21 @@ requirements:
     acceptance:
       - id: AC6
         statement: 'AC6: isolated: a record whose consumer process ended while its dispatch was running is counted in a place that outlives the process, and at a limit that is a contract default with a settings store override it goes to the dead letter topic with its own failure class and the offset moves past it, so one command cannot kill its reader for ever -- falsifier: uv run pytest tests/unit/event_bus/test_in_flight_delivery_limit_omn19260.py -q fails at the merge base, and fails when a third process start at a limit of two dispatches the same record again'
+  - id: req-omn19260-first-delivery
+    statement: A record whose handler did not return is neither lost nor delivered without bound.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: a first delivery that raises BoundaryDlqNotPersistedError is delivered again, and the partition is rewound to that record -- falsifier: uv run pytest tests/unit/event_bus/test_ebp1_first_delivery_nack.py -q drives the real consume loop with a consumer that honours seek and fails at the merge base'
+      - id: AC2
+        statement: 'AC2: a first delivery that raises BoundaryApplyPublishError, or a state_io publish failure, is handled the same way -- falsifier: uv run pytest tests/unit/event_bus/test_ebp1_first_delivery_nack.py -q -k apply_publish fails at the merge base'
+      - id: AC3
+        statement: 'AC3: a first delivery that raises any other exception is dead-lettered or delivered again under a bound per record, never acknowledged with neither -- falsifier: uv run pytest tests/unit/event_bus/test_ebp1_first_delivery_nack.py -q -k generic fails at the merge base'
+      - id: AC4
+        statement: 'AC4: the log line that promised a redelivery no mechanism performs is gone -- falsifier: grep -n "retries available" src/omnibase_infra/event_bus/event_bus_kafka.py prints a line at the merge base'
 evidence_requirements:
+  - kind: tests
+    description: A record whose handler raised or was cut by a stop is delivered again, bounded, and one whose node declines redelivery is dead-lettered once.
+    command: uv run --frozen pytest tests/unit/event_bus/test_ebp1_first_delivery_nack.py -q --no-cov -n 0 -p no:randomly
   - kind: tests
     description: A third process start at a limit of two dead-letters the record instead of dispatching it.
     command: uv run --frozen pytest tests/unit/event_bus/test_in_flight_delivery_limit_omn19260.py -q --no-cov -n 0 -p no:randomly
@@ -22,6 +36,26 @@ emergency_bypass:
   justification: ""
   follow_up_ticket_id: ""
 dod_evidence:
+  - id: dod-omn19260-first-delivery
+    description: >-
+      Drives the real consume loop, serial and concurrent, and the real close over a partition that keeps its committed offset between bus instances. At the merge base the failed record is acknowledged and lost.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1, AC2, AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_ebp1_first_delivery_nack.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn19260-log-line
+    description: >-
+      The line that promised a redelivery is gone, and the line that replaces it names the mechanism.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: grep -q failed_delivery_redelivered src/omnibase_infra/models/event_bus/model_failed_delivery_settler.py && ! grep -q "retries available" src/omnibase_infra/event_bus/event_bus_kafka.py
+        cwd: .
   - id: dod-omn19260-in-flight-limit
     description: >-
       Drives the serial batch path across bus instances over a fake broker that keeps committed offsets. At the merge base a third start at a limit of two dispatches the record again.
