@@ -72,8 +72,8 @@ descriptor:
   agent_invocation: true
   # Credential HOME for the spawned claude/codex subprocess (OMN-13247 Phase B
   # dev-verify fix). The dev runtime container runs as root (HOME=/root) while the
-  # OAuth creds are bind-mounted at /home/omniinfra/.codex and
-  # /home/omniinfra/.claude (runtime-effects.yaml, OMN-13248). claude/codex read
+  # OAuth creds are bind-mounted in the runtime user's own home, as .codex and
+  # .claude (runtime-effects.yaml, OMN-13248). claude/codex read
   # AMBIENT auth from $HOME, so without overriding HOME for the child process the
   # CLIs look in /root and fail auth. This descriptor is resolved from the
   # ${env.VAR} overlay convention (no hardcoded /home/omniinfra in source) and the
@@ -102,3 +102,8 @@ metadata:
     - "OMN-13247"
     - "OMN-13245"
     - "OMN-13219"
+# OMN-19260: a failed record is dead-lettered at once, never delivered again. Drop this when
+# a second run is safe. It does not cover a process that dies.
+failed_delivery:
+  redeliver: false
+  reason: "A second run starts the coding agent on the same workspace again."

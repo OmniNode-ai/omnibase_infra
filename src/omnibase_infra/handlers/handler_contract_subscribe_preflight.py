@@ -112,6 +112,10 @@ from omnibase_infra.models.event_bus.model_contract_subscribe_preflight_request 
 from omnibase_infra.models.event_bus.model_contract_subscribe_preflight_result import (
     ModelContractSubscribePreflightResult,
 )
+from omnibase_infra.models.event_bus.model_failed_delivery_policy import (
+    ModelFailedDeliveryPolicy,
+    load_failed_delivery_policy,
+)
 from omnibase_infra.models.event_bus.model_offset_handover_result import (
     ModelOffsetHandoverResult,
 )
@@ -129,6 +133,9 @@ from omnibase_infra.protocols.protocol_consumer_group_lister import (
 )
 from omnibase_infra.protocols.protocol_consumer_group_offset_handover import (
     ProtocolConsumerGroupOffsetHandover,
+)
+from omnibase_infra.protocols.protocol_failed_delivery_declarer import (
+    ProtocolFailedDeliveryDeclarer,
 )
 from omnibase_infra.runtime.auto_wiring.models.model_consume_concurrency import (
     ModelConsumeConcurrency,
@@ -494,16 +501,14 @@ def resolve_retired_group(
             "group itself (OMN-22714)"
         )
     # The retired process's group goes through the same resolution as the
-    # successor's (topic scope, instance discriminator, length limit), by a bus
-    # object that holds this bus's configuration under the retired instance id
-    # and is never started.
-    retired_bus = EventBusKafka(
-        config=event_bus.config.model_copy(
-            update={"instance_id": handover.from_instance_id}
-        )
-    )
-    effective = retired_bus._resolve_effective_group_id(
-        to_group, topic, uuid4(), (topic, to_group)
+    # successor's (topic scope, instance discriminator, length limit), under the
+    # retired instance id.
+    effective = event_bus._resolve_effective_group_id(
+        to_group,
+        topic,
+        uuid4(),
+        (topic, to_group),
+        instance_id=handover.from_instance_id,
     )
     binding = event_bus.resolve_bus_binding(topic, consumer_group=effective)
     return binding.consumer_group or effective
@@ -689,6 +694,7 @@ class HandlerContractSubscribePreflight:
         environment: str,
         consumer_group: str,
         version_policy: ModelVersionHandoverPolicy | None = None,
+        failed_delivery: ModelFailedDeliveryPolicy | None = None,
     ) -> None:
         """Validate injected declarations and refuse a bus that cannot honour them.
 
@@ -705,6 +711,8 @@ class HandlerContractSubscribePreflight:
                 the other versions of itself (OMN-19998). Not given, the
                 model's defaults apply; the runtime wiring injects the policy
                 ``ONEX_RUNTIME_VERSION_HANDOVER`` declares.
+            failed_delivery: Whether a failed record may be delivered again
+                (OMN-19260). Not given, it may.
 
         Raises:
             ValueError: A declaration is malformed.
@@ -729,6 +737,17 @@ class HandlerContractSubscribePreflight:
                 "on the bus and record the declared bound before subscribing. "
                 "A declared bound that silently does "
                 "nothing is the defect OMN-18852 exists to remove"
+            )
+        self._failed_delivery = failed_delivery or ModelFailedDeliveryPolicy()
+        if not self._failed_delivery.redeliver and not isinstance(
+            event_bus, ProtocolFailedDeliveryDeclarer
+        ):
+            raise TypeError(
+                f"contract '{contract_name}' declares failed_delivery.redeliver: "
+                f"false, but the wired event bus ({type(event_bus).__name__}) "
+                "cannot be told not to redeliver, so a failed record would "
+                f"repeat its outside write: {self._failed_delivery.reason} "
+                "(OMN-19260)"
             )
         self._handover = handover
         if self._handover is not None and not supports_offset_handover(event_bus):
@@ -775,6 +794,7 @@ class HandlerContractSubscribePreflight:
             environment=environment,
             consumer_group=consumer_group,
             version_policy=load_version_handover_policy(environ),
+            failed_delivery=load_failed_delivery_policy(contract.contract_path),
         )
 
     @property
@@ -813,6 +833,21 @@ class HandlerContractSubscribePreflight:
                 self._consumer_group,
                 self._contract_name,
                 bound,
+            )
+        if not self._failed_delivery.redeliver and isinstance(
+            self._event_bus, ProtocolFailedDeliveryDeclarer
+        ):
+            self._event_bus.declare_failed_delivery(
+                topic=topic, group_id=self._consumer_group, redeliver=False
+            )
+            logger.info(
+                "Auto-wired failed delivery: topic=%s consumer_group=%s node=%s "
+                "redeliver=False -- a failed record is dead-lettered at once: %s "
+                "(OMN-19260)",
+                topic,
+                self._consumer_group,
+                self._contract_name,
+                self._failed_delivery.reason,
             )
         handover: ModelOffsetHandoverResult | None = None
         if self._handover is not None:

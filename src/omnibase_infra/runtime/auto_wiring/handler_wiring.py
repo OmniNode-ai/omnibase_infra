@@ -4367,6 +4367,7 @@ async def _route_projection_error_to_dlq(
     envelope: object,
     handler_name: str,
     failure_reason: str,
+    delivery: ModelMessageDeliveryContext | None = None,
 ) -> bool:
     """Publish a malformed/erroring projection event to a DLQ/quarantine sink.
 
@@ -4396,8 +4397,6 @@ async def _route_projection_error_to_dlq(
     the platform-wide quarantine sink (``build_dlq_topic("quarantine")``) so
     every drop reaches a declared, durable topic even when the contract has no
     DLQ topic of its own.
-
-    Generic for ALL projection handlers, not delegation-only.
 
     OMN-17862: returns ``True`` ONLY when the quarantine envelope's publication
     was **confirmed**, and ``False`` on every other outcome — no publishable
@@ -4441,10 +4440,7 @@ async def _route_projection_error_to_dlq(
         record_active_error,
     )
 
-    # OMN-16777: the handler DID raise and the message IS being dropped from the
-    # main path, whether or not the DLQ publish below succeeds. Count both facts
-    # here, at the top, so a subsequent publish failure cannot also erase the
-    # record that something failed.
+    # Counted first (OMN-16777), so a failed publish cannot erase the failure.
     record_active_error()
 
     used_quarantine_fallback = not dlq_topics
@@ -4460,7 +4456,8 @@ async def _route_projection_error_to_dlq(
         )
     else:
         dlq_topic = dlq_topics[0]
-    if event_bus is None or not hasattr(event_bus, "publish"):
+    publish = getattr(event_bus, "publish", None)
+    if not callable(publish):
         logger.error(
             "Projection handler %s would route malformed/erroring event to DLQ %s "
             "but no publishable event bus is bound: %s",
@@ -4481,10 +4478,7 @@ async def _route_projection_error_to_dlq(
         original_message = model_dump(mode="json")
     else:
         original_message = {"raw": str(payload)}
-    # OMN-18385: third of the three envelope-building sites (the other two are
-    # in MixinKafkaDlq). A projection payload reaches here as a decoded
-    # structure, so redact it structurally before it is serialised onto the
-    # durable dead-letter topic, and record the field names that were removed.
+    # OMN-18385: redact the decoded payload before it reaches the durable topic.
     from omnibase_infra.utils.util_dlq_credential_redaction import (
         redact_credential_fields,
     )
@@ -4502,17 +4496,11 @@ async def _route_projection_error_to_dlq(
     }
     if redacted_fields:
         dlq_envelope["redacted_fields"] = list(redacted_fields)
+    if delivery is not None:  # OMN-22811: a redrive re-reads the record here.
+        dlq_envelope["source_topic"] = delivery.topic
+        dlq_envelope["source_partition"] = delivery.partition
+        dlq_envelope["source_offset"] = delivery.offset
     raw = json.dumps(dlq_envelope, default=str).encode("utf-8")
-    publish = getattr(event_bus, "publish", None)
-    if not callable(publish):
-        logger.error(
-            "Projection handler %s would route malformed/erroring event to DLQ %s "
-            "but the bound event bus publish attribute is not callable: %s",
-            handler_name,
-            dlq_topic,
-            failure_reason,
-        )
-        return False
     try:
         receipt = await publish(dlq_topic, None, raw)
     except Exception as exc:  # noqa: BLE001 — reported to the caller as False, which withholds the offset
@@ -5295,6 +5283,7 @@ def _make_projection_dispatch_callback(
                     envelope,
                     handler_name,
                     f"{type(exc).__name__}: {_sanitize_exc(exc)}",
+                    delivery,
                 )
                 if not quarantined:
                     # BIND AN EXCEPTION, NEVER THE BOOLEAN. `write_path_failure

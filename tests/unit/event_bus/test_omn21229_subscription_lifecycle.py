@@ -434,14 +434,21 @@ async def test_callback_cut_by_the_shutdown_drain_is_not_committed(
 
 @pytest.mark.asyncio
 async def test_shutdown_between_two_subscribers_leaves_the_record_uncommitted() -> None:
-    """The second callback never ran, so the record is not finished."""
+    """The second callback never ran, so the record is not finished.
+
+    The first one outlasts the drain bound and returns when it is cut, so the
+    bus is stopping by the time the second would start.
+    """
     started = asyncio.Event()
     second: list[int] = []
     consumer = _FakeConsumer([_msg(BASE)])
 
     async def _first(message: ModelEventMessage) -> None:
         started.set()
-        await asyncio.sleep(0.3)
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            return
 
     async def _second(message: ModelEventMessage) -> None:
         second.append(int(message.offset))
@@ -450,7 +457,12 @@ async def test_shutdown_between_two_subscribers_leaves_the_record_uncommitted() 
         "omnibase_infra.event_bus.event_bus_kafka.AIOKafkaProducer",
         return_value=_producer(),
     ):
-        bus = EventBusKafka(config=_config(consumer_shutdown_drain_seconds=5.0))
+        bus = EventBusKafka(
+            config=_config(
+                consumer_shutdown_drain_seconds=0.1,
+                consumer_shutdown_cancel_grace_seconds=0.5,
+            )
+        )
         await bus.start()
         with patch.object(
             bus, "_start_consumer_for_topic_unlocked", _consumer_starter(bus, consumer)

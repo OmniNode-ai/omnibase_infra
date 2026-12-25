@@ -79,6 +79,9 @@ from omnibase_infra.protocols.protocol_dispatch_result_applier import (
 )
 from omnibase_infra.protocols.protocol_event_bus_like import ProtocolEventBusLike
 from omnibase_infra.protocols.protocol_event_projector import ProtocolEventProjector
+from omnibase_infra.protocols.protocol_failed_delivery_declarer import (
+    ProtocolFailedDeliveryDeclarer,
+)
 from omnibase_infra.protocols.protocol_idempotency_store import (
     ProtocolIdempotencyStore,
 )
@@ -127,6 +130,7 @@ __all__: list[str] = [
     "ProtocolCapabilityProjection",
     "ProtocolCapabilityQuery",
     "ProtocolConsumeConcurrencyDeclarer",
+    "ProtocolFailedDeliveryDeclarer",
     "ProtocolContainerAware",
     "ProtocolDispatchResultApplier",
     "ProtocolEventBusLike",
