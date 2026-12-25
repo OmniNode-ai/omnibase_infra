@@ -56,16 +56,38 @@ class ModelFailedDeliverySettler:
         self._capacity = capacity
         self._failures: OrderedDict[RecordKey, int] = OrderedDict()
         self._declined: dict[tuple[str, str], str] = {}
+        self._stated: set[tuple[str, str]] = set()
+        self._unstated: dict[tuple[str, str], int] = {}
         self._cut: set[tuple[str, str, int, int]] = set()
 
     def declare(
         self, topic: str, group_id: str, *, redeliver: bool, reason: str = ""
     ) -> None:
         """Record a subscription's declaration, replacing an earlier one."""
+        self._stated.add((topic, group_id))
         if redeliver:
             self._declined.pop((topic, group_id), None)
         else:
             self._declined[(topic, group_id)] = reason
+
+    def unstated_redeliveries(self) -> dict[tuple[str, str], int]:
+        """Repeats decided per (topic, group) that stated no answer (OMN-28337)."""
+        return dict(self._unstated)
+
+    def _count_unstated(self, topic: str, group_id: str) -> None:
+        """Count a repeat nobody stated as safe; warn on the first. Decides nothing."""
+        pair = (topic, group_id)
+        if pair in self._stated:
+            return
+        self._unstated[pair] = self._unstated.get(pair, 0) + 1
+        if self._unstated[pair] == 1:
+            logger.warning(
+                "failed_delivery_unstated topic=%s group=%s -- a failed record is "
+                "delivered again and this subscription never said whether a second "
+                "run is safe (OMN-28337)",
+                topic,
+                group_id,
+            )
 
     def was_cut(self, topic: str, group_id: str, partition: int, offset: int) -> bool:
         """Whether a stop of this process ended the record's handler.
@@ -121,6 +143,7 @@ class ModelFailedDeliverySettler:
             if cancelled or (failures < self._limit and not exhausted):
                 if stopping:
                     self._cut.add((topic, group_id, *coordinate))
+                self._count_unstated(topic, group_id)
                 logger.warning(
                     "failed_delivery_redelivered topic=%s record=%s error_type=%s "
                     "failures=%d limit=%d by=%s -- the offset stays at this "
