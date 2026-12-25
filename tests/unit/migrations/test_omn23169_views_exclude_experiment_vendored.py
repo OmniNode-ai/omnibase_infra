@@ -5,7 +5,7 @@
 Failure modes this delivery check catches:
 - a migration is absent from the infrastructure forward tree;
 - a vendored SQL file differs by even one byte from its source,
-  omnimarket#8856 at e988a09289de7536ff392b4e7ddc5d651f0b1458;
+  omnimarket#8856 at af9212578ff3436dd6c59cd37e6704e45ad62998;
 - its tenant ledger row is missing, duplicated, or has a wrong field;
 - its forward-only migration classification is missing or changed.
 
@@ -36,7 +36,7 @@ FORWARD = ROOT / "docker/migrations/forward"
         (
             "node_projection_savings",
             "104_savings_views_exclude_experiment.sql",
-            "c116b2353317ec93db266190e0237bfcc51639ff588004f6adf4eb5312e03964",
+            "cf3ad455b37f1ff654c40102505f1da5a38379decd1355ebd2e6dffa3ee68364",
         ),
         (
             "node_projection_savings",
