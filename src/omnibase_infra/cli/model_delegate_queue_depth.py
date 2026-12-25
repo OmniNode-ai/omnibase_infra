@@ -16,8 +16,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from omnibase_infra.enums.enum_delegate_claim_state import EnumDelegateClaimState
 
-__all__ = ["ModelDelegateQueueDepth"]
-
 
 class ModelDelegateQueueDepth(BaseModel):
     """An observation of the command queue, or a named reason there is none."""
@@ -63,6 +61,7 @@ class ModelDelegateQueueDepth(BaseModel):
     # The backlog is not a claim reading: a claimed command can still be
     # uncommitted, with records ahead of it (OMN-22211).
     claim_state: EnumDelegateClaimState = EnumDelegateClaimState.UNREAD
+    claim_evidence: str = ""  # what the claim read saw, or why it failed
 
     @model_validator(mode="after")
     def _exactly_one_of_depth_or_reason(self) -> ModelDelegateQueueDepth:
@@ -96,5 +95,5 @@ class ModelDelegateQueueDepth(BaseModel):
         return (
             f"{self.records_ahead} record(s) were ahead of it, still "
             f"uncommitted by {self.consumer_group} (observed backlog "
-            f"{self.backlog_records}); claim state {self.claim_state.value}"
+            f"{self.backlog_records}); claim state {self.claim_state.value} {self.claim_evidence}".rstrip()
         )

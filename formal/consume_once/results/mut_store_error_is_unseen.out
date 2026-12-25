@@ -1,0 +1,605 @@
+Picked up JAVA_TOOL_OPTIONS: -Xmx2g
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 80 and seed -4696796454148285627 with 4 workers on 4 cores with 1820MB heap and 64MB offheap memory [pid: 927800] (Linux 6.8.0-155-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /data/lab-run/runs/.tmp/tmp.5eEVZDPevU/ConsumeOnce.tla
+Parsing file /tmp/tlc-8887478936991574772/Naturals.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-8887478936991574772/Sequences.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-8887478936991574772/FiniteSets.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module ConsumeOnce
+Linting of module ConsumeOnce
+Starting... (2026-12-24 23:40:31)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-24 23:40:32.
+Error: Invariant NoSecondWrite is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ nxt = [conv |-> <<0>>, act |-> <<0>>]
+/\ runs = [conv |-> <<0>>, act |-> <<0>>]
+/\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<>>>>, cmd |-> <<<<>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] )
+/\ rpc = <<"idle">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 2: <Save(1) line 194, col 3 to line 199, col 31 of module ConsumeOnce>
+/\ nxt = [conv |-> <<0>>, act |-> <<0>>]
+/\ runs = [conv |-> <<0>>, act |-> <<0>>]
+/\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<>>>>, cmd |-> <<<<>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] )
+/\ rpc = <<"saved">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 3: <RowPublish(1) line 202, col 3 to line 207, col 31 of module ConsumeOnce>
+/\ nxt = [conv |-> <<0>>, act |-> <<0>>]
+/\ runs = [conv |-> <<0>>, act |-> <<0>>]
+/\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] )
+/\ rpc = <<"published">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 4: <Close(1) line 210, col 3 to line 214, col 31 of module ConsumeOnce>
+/\ nxt = [conv |-> <<0>>, act |-> <<0>>]
+/\ runs = [conv |-> <<0>>, act |-> <<0>>]
+/\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] )
+/\ rpc = <<"done">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 5: <Take(<<"conv", 1, 1>>,1) line 252, col 3 to line 262, col 31 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<0>>]
+/\ runs = [conv |-> <<0>>, act |-> <<0>>]
+/\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "taken", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] )
+/\ rpc = <<"done">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 6: <Check(<<"conv", 1, 1>>) line 298, col 3 to line 306, col 74 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<0>>]
+/\ runs = [conv |-> <<0>>, act |-> <<0>>]
+/\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "run", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] )
+/\ rpc = <<"done">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 7: <Run(<<"conv", 1, 1>>) line 324, col 3 to line 331, col 76 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<0>>]
+/\ runs = [conv |-> <<1>>, act |-> <<0>>]
+/\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "publish", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] )
+/\ rpc = <<"done">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 8: <Publish(<<"conv", 1, 1>>) line 343, col 3 to line 353, col 73 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<0>>]
+/\ runs = [conv |-> <<1>>, act |-> <<0>>]
+/\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "mark", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] )
+/\ rpc = <<"done">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 9: <Take(<<"act", 1, 1>>,1) line 252, col 3 to line 262, col 31 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<1>>]
+/\ runs = [conv |-> <<1>>, act |-> <<0>>]
+/\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "mark", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "taken", p |-> 1, off |-> 1, ep |-> 0] )
+/\ rpc = <<"done">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 10: <Check(<<"act", 1, 1>>) line 298, col 3 to line 306, col 74 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<1>>]
+/\ runs = [conv |-> <<1>>, act |-> <<0>>]
+/\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "started", rec |-> <<"cmd", 1, 1>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "mark", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "run", p |-> 1, off |-> 1, ep |-> 0] )
+/\ rpc = <<"done">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 11: <Run(<<"act", 1, 1>>) line 324, col 3 to line 331, col 76 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<1>>]
+/\ runs = [conv |-> <<1>>, act |-> <<1>>]
+/\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "started", rec |-> <<"cmd", 1, 1>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "mark", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "publish", p |-> 1, off |-> 1, ep |-> 0] )
+/\ rpc = <<"done">>
+/\ kills = 0
+/\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 12: <Die("act",1) line 446, col 3 to line 460, col 65 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<0>>]
+/\ runs = [conv |-> <<1>>, act |-> <<1>>]
+/\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "started", rec |-> <<"cmd", 1, 1>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "mark", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "idle", p |-> 1, off |-> 0, ep |-> 0] )
+/\ rpc = <<"done">>
+/\ kills = 1
+/\ ep = [conv |-> <<0>>, act |-> <<1>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 13: <Take(<<"act", 1, 1>>,1) line 252, col 3 to line 262, col 31 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<1>>]
+/\ runs = [conv |-> <<1>>, act |-> <<1>>]
+/\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "started", rec |-> <<"cmd", 1, 1>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "mark", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "taken", p |-> 1, off |-> 1, ep |-> 1] )
+/\ rpc = <<"done">>
+/\ kills = 1
+/\ ep = [conv |-> <<0>>, act |-> <<1>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 14: <Check(<<"act", 1, 1>>) line 298, col 3 to line 306, col 74 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<1>>]
+/\ runs = [conv |-> <<1>>, act |-> <<1>>]
+/\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "started", rec |-> <<"cmd", 1, 1>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "mark", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "run", p |-> 1, off |-> 1, ep |-> 1] )
+/\ rpc = <<"done">>
+/\ kills = 1
+/\ ep = [conv |-> <<0>>, act |-> <<1>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 1, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+State 15: <Run(<<"act", 1, 1>>) line 324, col 3 to line 331, col 76 of module ConsumeOnce>
+/\ nxt = [conv |-> <<1>>, act |-> <<1>>]
+/\ runs = [conv |-> <<1>>, act |-> <<2>>]
+/\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
+/\ moves = 0
+/\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
+/\ copySkip = FALSE
+/\ mark = ( <<"conv", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"conv", 1>> :> [st |-> "started", rec |-> <<"state", 1, 1>>] @@
+  <<"conv", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"act", 1>> :> [st |-> "started", rec |-> <<"cmd", 1, 1>>] @@
+  <<"act", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"state", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"cmd", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 0>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 1>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] @@
+  <<"aud", 2>> :> [st |-> "none", rec |-> <<"none", 0, 0>>] )
+/\ w = ( <<"conv", 1, 1>> :> [pc |-> "mark", p |-> 1, off |-> 1, ep |-> 0] @@
+  <<"act", 1, 1>> :> [pc |-> "publish", p |-> 1, off |-> 1, ep |-> 1] )
+/\ rpc = <<"done">>
+/\ kills = 1
+/\ ep = [conv |-> <<0>>, act |-> <<1>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 1, write |-> 0]
+/\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
+/\ early = 0
+/\ late = FALSE
+/\ com = [conv |-> <<0>>, act |-> <<0>>]
+/\ dead = [conv |-> {}, act |-> {}]
+/\ closed = <<FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
+/\ owner = [conv |-> <<1>>, act |-> <<1>>]
+
+4310 states generated, 1986 distinct states found, 546 states left on queue.
+The depth of the complete state graph search is 16.
+Finished in 05s at (2026-12-24 23:40:34)

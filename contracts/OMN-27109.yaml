@@ -1,0 +1,38 @@
+schema_version: 1.0.0
+ticket_id: OMN-27109
+title: A runtime stop waits for the runs in flight up to the bound the settings store holds
+summary: 'The stop drain was a fixed 10 s bus config default. The bus now takes the bound from the settings store record runtime_shutdown_drain, holds every record of no run in flight while it waits, keeps taking the later hops of runs in flight, and cuts what is left at the bound with the producer open. The kernel drains the bus before it stops the runtime, so the stored bound comes on top of the stop grace. AC1 and AC2 are not delivered by this change.'
+delivers: [AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-shutdown-drain-stored-bound
+    statement: A runtime stop waits for runs in flight up to the stored bound.
+    acceptance:
+      - id: AC3
+        statement: a stop waits for the delegation runs in flight up to the bound the settings store holds, takes no new command meanwhile, and ends a run still running at the bound with its typed shutdown record.
+evidence_requirements:
+  - kind: tests
+    description: The real consume loop over a fake broker and a fake settings store.
+    command: uv run --frozen pytest tests/unit/event_bus -q -k shutdown_drain_reads_settings
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27109-ac3-drain
+    description: The stop waits past the config bound for the stored one, holds a new command uncommitted, takes the later hop of the run in flight, and ends a run at the bound with its shutdown record.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus -q -k shutdown_drain_reads_settings
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27109-deploy-source
+    description: Source readback from the repository at the evaluated commit that the kernel drains the bus before it stops the runtime.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/service_kernel.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"await event_bus.drain_for_stop()\" >/dev/null'"
+        cwd: ${OMNI_HOME}/omnibase_infra

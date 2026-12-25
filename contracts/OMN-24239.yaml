@@ -225,3 +225,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_runner_image_roll_removed_registration_omn24239.py -n 0 --no-cov -q
         cwd: .
+  - id: dod-omn24239-dead-address-distinct
+    description: The live fallback test holds both probe sockets bound while it reads their ports, so its two unreachable store addresses always differ and the refusal it reads names both.
+    source: manual
+    binds_ac: [AC15]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/nodes/test_host_store_env_fallback_live_omn24239.py -n 0 --no-cov -q -k names_every_address
+        cwd: .

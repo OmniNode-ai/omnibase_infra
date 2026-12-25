@@ -13,8 +13,9 @@ the last two:
   (``ModelInFlightDeliveryCount``);
 * at the limit of failures in this process, or when its headers arrive exhausted,
   it is dead-lettered;
-* a node that declares ``failed_delivery.redeliver: false`` has it dead-lettered
-  on the first failure, because a second run would repeat an outside write.
+* a node whose contract declines another delivery (``failed_delivery.redeliver:
+  false``, or no block and no ``descriptor.idempotent: true``) has it
+  dead-lettered on the first failure, with the contract's reason.
 
 The decision is modelled in ``formal/bus_failed_delivery``.
 """
@@ -54,15 +55,17 @@ class ModelFailedDeliverySettler:
         self._limit = limit
         self._capacity = capacity
         self._failures: OrderedDict[RecordKey, int] = OrderedDict()
-        self._declined: set[tuple[str, str]] = set()
+        self._declined: dict[tuple[str, str], str] = {}
         self._cut: set[tuple[str, str, int, int]] = set()
 
-    def declare(self, topic: str, group_id: str, *, redeliver: bool) -> None:
+    def declare(
+        self, topic: str, group_id: str, *, redeliver: bool, reason: str = ""
+    ) -> None:
         """Record a subscription's declaration, replacing an earlier one."""
         if redeliver:
-            self._declined.discard((topic, group_id))
+            self._declined.pop((topic, group_id), None)
         else:
-            self._declined.add((topic, group_id))
+            self._declined[(topic, group_id)] = reason
 
     def was_cut(self, topic: str, group_id: str, partition: int, offset: int) -> bool:
         """Whether a stop of this process ended the record's handler.
@@ -139,6 +142,7 @@ class ModelFailedDeliverySettler:
             failure_class = EnumDlqFailureClass.FAILED_DELIVERY_EXHAUSTED
         # OMN-15232: only an explicit ``False`` counts as a confirmed
         # non-persist; duck-typed hosts returning ``None`` keep prior behavior.
+        reason = self._declined.get((topic, group_id), "")
         persisted = await self._bus._publish_to_dlq(
             original_topic=topic,
             failed_message=message,
@@ -146,6 +150,9 @@ class ModelFailedDeliverySettler:
             correlation_id=correlation_id,
             consumer_group=group_id,
             failure_class=failure_class,
+            reason_prefix=f"redelivery declined: {reason}; handler error: "
+            if reason
+            else "",
         )
         if persisted is not False:
             if coordinate is not None:

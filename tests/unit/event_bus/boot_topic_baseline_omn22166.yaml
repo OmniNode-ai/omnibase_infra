@@ -41,4 +41,5 @@ repo_slice:
   # OMN-26963 adds the c11-negative-paths and c12-provider-catalogue check and checked topics (4 more specs).
   # OMN-26963 adds the c28-consumer-flow and chain-canary check and checked topics (4 more specs).
   # OMN-27548 adds the gateway-route-request command topic (1 more spec).
-  max_specs: 239
+  # OMN-28268 lowers it by 1: the unread consumer-restart command topic is retired.
+  max_specs: 238

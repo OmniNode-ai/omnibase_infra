@@ -7,6 +7,10 @@ reader processes end inside the dispatch of one record, and the broker's group
 coordinator is what keeps the count between them. The third process must not
 dispatch that record: it dead-letters it and goes on to the next one.
 
+The ``second_run`` cases start from a contract file (OMN-28311): the loader and
+the subscribe preflight tell the bus whether a record whose handler raised may
+run again.
+
 The other cases are a redeploy: the reader gets SIGTERM, or is killed, while its
 handler is still working after the drain. The committed offset is read from the
 broker once the process is gone.
@@ -330,6 +334,99 @@ async def test_two_records_in_flight_at_a_stop_are_each_written_once(
     assert case.wrote == 1
     assert _lines(case.record).count(f"wrote {second}") == 1
     assert await case.committed() == 2
+
+
+async def _records_in(bootstrap: str, topic: str) -> int:
+    """How many records a one-partition topic of this run holds."""
+    consumer = AIOKafkaConsumer(bootstrap_servers=bootstrap)
+    await consumer.start()
+    try:
+        partition = TopicPartition(topic, 0)
+        consumer.assign([partition])
+        offsets = await consumer.end_offsets([partition])
+    finally:
+        await consumer.stop()
+    return int(offsets[partition])
+
+
+_SAYS_NOTHING = ""
+_SAYS_FALSE = "descriptor:\n  idempotent: false\n"
+_SAYS_TRUE = "descriptor:\n  idempotent: true\n"
+_BLOCK_REFUSES = (
+    "failed_delivery:\n  redeliver: false\n"
+    "  reason: A second run posts a second comment.\n"
+)
+_BLOCK_ALLOWS = "failed_delivery:\n  redeliver: true\n"
+
+
+def _planted_contract(tmp_path: Path, body: str) -> str:
+    path = tmp_path / "contract.yaml"
+    path.write_text("name: node_planted\n" + body, encoding="utf-8")
+    return f"contract={path}"
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (_SAYS_NOTHING, "does not say descriptor.idempotent: true"),
+        (_SAYS_FALSE, "says descriptor.idempotent: false"),
+        (_SAYS_TRUE + _BLOCK_REFUSES, "A second run posts a second comment."),
+    ],
+    ids=["says_nothing", "says_false", "block_refuses_over_true"],
+)
+@pytest.mark.asyncio
+@pytest.mark.timeout(240)
+async def test_no_second_run_dead_letters_the_record_and_reads_on(
+    ensure_test_topic: Callable[[str, int], Coroutine[None, None, str]],
+    tmp_path: Path,
+    body: str,
+    reason: str,
+) -> None:
+    case = await _redeploy(ensure_test_topic, tmp_path, "raises")
+    bootstrap, topic, dead_letter_topic, *_ = case.args
+    following = f"following-{case.value}"
+    await _publish(bootstrap, topic, following)
+
+    reader = _start_reader(*case.args, "0", _planted_contract(tmp_path, body))
+    try:
+        await _until(reader, lambda: following in _lines(case.record))
+        await _stop(reader, signal.SIGTERM)
+    finally:
+        await _reap(reader)
+
+    assert _lines(case.record) == [case.value, following]
+    letter = await _dead_letter(bootstrap, dead_letter_topic)
+    assert letter["failure_class"] == "redelivery_declined"
+    assert reason in str(letter["failure_reason"])
+    assert await _records_in(bootstrap, dead_letter_topic) == 1
+    assert await case.committed() == 2
+
+
+@pytest.mark.parametrize(
+    "body",
+    [_SAYS_TRUE, _SAYS_FALSE + _BLOCK_ALLOWS],
+    ids=["says_true", "block_allows_over_false"],
+)
+@pytest.mark.asyncio
+@pytest.mark.timeout(240)
+async def test_second_run_finishes_a_record_that_raised_once(
+    ensure_test_topic: Callable[[str, int], Coroutine[None, None, str]],
+    tmp_path: Path,
+    body: str,
+) -> None:
+    case = await _redeploy(ensure_test_topic, tmp_path, "flaky")
+    bootstrap, _, dead_letter_topic, *_ = case.args
+
+    reader = _start_reader(*case.args, "0", _planted_contract(tmp_path, body))
+    try:
+        await _until(reader, lambda: case.wrote > 0)
+        await _stop(reader, signal.SIGTERM)
+    finally:
+        await _reap(reader)
+
+    assert _lines(case.record) == [case.value, case.value, f"wrote {case.value}"]
+    assert await _records_in(bootstrap, dead_letter_topic) == 0
+    assert await case.committed() == 1
 
 
 class _Replicas:

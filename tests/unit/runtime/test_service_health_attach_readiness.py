@@ -271,3 +271,51 @@ class TestAttachReadinessJoin:
 
         assert body["status"] == "unhealthy"
         assert status == 503
+
+
+def _attached(name: str) -> ModelContractAttachResult:
+    return ModelContractAttachResult(
+        contract_name=name, status=EnumContractAttachStatus.ATTACHED
+    )
+
+
+@pytest.mark.unit
+class TestLaterAttachAttemptsRefreshTheReading:
+    """OMN-18975: the boot reading is not the page's answer for the whole process."""
+
+    @pytest.mark.asyncio
+    async def test_a_contract_attached_later_is_no_longer_reported(self) -> None:
+        server = ServiceHealth(runtime=_live_runtime(), version="1.0.0")
+        server.attach_readiness(_readiness(attached=0, required=2))
+
+        server.attach_reading.record((_attached("node_projection_delegation"),))
+        _, body = await _get_health(server)
+        wiring = body["details"]["components"]["runtime_wiring"]
+
+        assert wiring["details"]["attached_contracts"] == 1
+        assert wiring["details"]["not_ready_contract_count"] == 1
+        assert wiring["details"]["not_ready_contracts"] == [
+            "node_projection_delegation_1"
+        ]
+        assert "node_projection_delegation_1" in wiring["error"]
+
+        server.attach_reading.record((_attached("node_projection_delegation_1"),))
+        _, body = await _get_health(server)
+        wiring = body["details"]["components"]["runtime_wiring"]
+
+        assert wiring["status"] == "healthy"
+        assert wiring["details"]["not_ready_contracts"] == []
+
+    @pytest.mark.asyncio
+    async def test_the_attempt_callback_feeds_the_gate_and_the_page(self) -> None:
+        server = ServiceHealth(runtime=_live_runtime(), version="1.0.0")
+        seen: list[ModelContractAttachResult] = []
+        on_attempt = server.attach_reading.recording(seen.extend)
+
+        # A demand start can report before the kernel attaches the boot reading.
+        on_attempt((_attached("node_projection_delegation"),))
+        server.attach_readiness(_readiness(attached=0, required=1))
+        _, body = await _get_health(server)
+
+        assert [r.contract_name for r in seen] == ["node_projection_delegation"]
+        assert body["details"]["components"]["runtime_wiring"]["status"] == "healthy"

@@ -1,14 +1,17 @@
 # Design-review verdict: once-only handling on the contract-node path (OMN-28286)
 
-Verdict: **build design B.** Design A lets a node that is not safe to repeat
-write twice in every way of reading once a process can die, and runs a handler
-twice with no fault when two copies are read at once.
+Verdict: **build design B; with handlers that fail it keeps every property it
+keeps without them**, provided the started mark is never cleared on a raise, an
+unread store never means "not seen", and a swallowed failure is dead-lettered.
+Running without a mark loses NoSecondWrite; a failure swallowed with no dead
+letter loses NoDrop. Design A lets a node that is not safe to repeat write twice
+in every way of reading once a process can die, and runs a handler twice with no
+fault when two copies are read at once.
 
 Model: `formal/consume_once/ConsumeOnce.tla`. Results in this directory are
-bound to `model.sha256`. TLC2 Version 2026.11.03.180953 (rev: 309e489),
-`-workers 4`, Java 17.0.21.1 in `eclipse-temurin:17-jre-alpine` on a lab host,
-tla2tools.jar sha256
-`e20447644bfabd29d6bd0fc2c0eb1473fb301c1a0e4dfe1961938ce5a191edbf`.
+bound to `model.sha256`. TLC2 Version 2026.12.06.053005 (rev: ee917f6),
+`-workers 4`, `-Xmx2g`, Java 21.0.13.1 on a lab host, tla2tools.jar sha256
+`28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b`.
 
 ## Design against way of reading
 
@@ -55,7 +58,7 @@ mark, it still runs once per message with no fault and never writes twice
 
 ## Review by a model that did not write this one
 
-GLM 5.3, one round (receipt dfe86d1c-fcc6-4616-866f-6cad8b8d602d). Each finding
+GLM 5.3, one round, on the model before the failure extension (receipt dfe86d1c-fcc6-4616-866f-6cad8b8d602d). Each finding
 was checked against the model and the recorded traces.
 
 1. `Keys` holds ids 0 to 2, so more than two steps would fail to evaluate.
@@ -70,8 +73,102 @@ was checked against the model and the recorded traces.
    the last copy to commit needs an uncommitted twin or an accounted message.
 6. `TypeOK` checks few variables. True. No property rests on it.
 
+## When a handler, a publish or the mark store fails (AC6)
+
+Rule for the started mark: **never clear it when a handler raises.**
+
+| Case | Rule to build | What it costs |
+| --- | --- | --- |
+| A node safe to repeat raises | Keep the mark. The same record finds itself named and runs again, up to the limit, then goes to the dead letters. A copy is skipped. | A message that uses up the limit is in the dead letters and nothing handles it until a person acts. |
+| A node not safe to repeat raises, after or before its outside write | Keep the mark. Dead letters on the first failure, outcome unknown. | The bus cannot tell the two apart, so a person looks at every one, including those where nothing was written (`f_unsafe_raises_before_fails_NoDeadUnwritten`). |
+| The publish fails after the handler ran | The same two rules. | An unsafe node's record is in the dead letters although its write happened. Its output was not published. |
+| The finished mark cannot be written | Commit anyway. | The mark stays at started. Treating it as a failed delivery puts handled messages in the dead letters (`f_finish_unwritten_fail_fails_NoDeadHandled`). |
+| The store cannot be read before the handler | Do not run. Keep the offset and do not count a failure. | Nothing moves in that partition while the store is down (`f_store_down_hold_fails_AllSettled`). |
+
+With these rules design B keeps, in each way of reading, every property the
+table above shows it keeping without failures (`f_serial`, `f_concurrent`,
+`f_moves`, `f_partitions`, and AllSettled in `f_serial`, `f_concurrent_live`,
+`f_moves`, `f_partitions_live`). Bounds for these: one step, one early input,
+at most one raise, one failed publish, one failed read and one failed write,
+LIMIT 2, and one death or one move.
+
+The other choices for an unread store:
+
+- Run without a mark: loses NoSecondWrite (`f_store_open_fails_NoSecondWrite`,
+  `mut_store_error_is_unseen`).
+- Treat it as a failed delivery: loses none of the five, but a node not safe to
+  repeat is dead-lettered without having run
+  (`f_store_fail_fails_NoDeadUnwritten`).
+
+A copy that arrives while the first record is between two tries is skipped and
+committed. If the first record then goes to the dead letters, the message ends
+there (NoDrop holds). NoLoss fails for it with two partitions, as it already
+does without failures (`f_copy_between_tries_fails_NoLoss`).
+
+### What the code does today, and what has to change
+
+Paths are under `src/omnibase_infra/`; line numbers are at commit 5aab7cc18.
+
+- A failed delivery is an exception that leaves the subscriber callback:
+  `event_bus/event_bus_kafka.py:3487` calls
+  `ModelFailedDeliverySettler.settle`
+  (`models/event_bus/model_failed_delivery_settler.py:88`).
+- The count is in the memory of the process (`settle`, `_count`). A death or a
+  move to another process starts it again. A record also goes to the dead
+  letters when its headers arrive exhausted (line 107).
+- The offset may pass the record when it is delivered, or dead-lettered and the
+  dead letter confirmed. A node that declines redelivery is given up, and the
+  record LOST, when the dead letter is not confirmed (line 167).
+- **A handler raise on a contract node does not reach the bus.** The engine
+  returns a failed result, the callback raises it
+  (`runtime/auto_wiring/handler_wiring.py:7604`) and catches it again
+  (`:8170`). With `ONEX_BOUNDARY_DLQ_ENABLED` on, the record is dead-lettered
+  after one try and committed; off, it is committed with nothing recorded. The
+  runtime policy contract turns it on for two lanes and off for four. So a node
+  safe to repeat does not get its tries for a handler raise today
+  (`f_boundary_ack` holds; `f_boundary_drop_fails_NoDrop` fails). Building the
+  mark must not be done on a lane with the flag off.
+- A failed publish off the state-row path is dead-lettered and committed by the
+  callback (`handler_wiring.py:7551`); on the state-row path it reaches the bus
+  (`:7532`).
+- Holding a record for an unread store is **not possible today**: inside the
+  callback the error is caught and dead-lettered, and `settle` dead-letters a
+  node that declines redelivery on its first failure. AC4 needs an exception
+  that passes the callback and that the bus rewinds on without calling
+  `settle`.
+- The two older paths disagree about an unread store.
+  `runtime/runtime_host_process.py` (`_check_idempotency`) lets the message
+  through. The stores in `idempotency/` raise, and offer only
+  `check_and_record`: there is no started or finished state and no record name,
+  so design B needs a new store operation.
+
+### What the model does not hold, for the builder
+
+- A replay from the dead letters is a new record. Under B's rule it finds the
+  mark started by another record and is skipped and committed. A replay has to
+  clear the mark or carry the first record's name. Not modelled.
+- `_dispatch_with_bounded_retry` repeats a dispatch inside one delivery for an
+  error the engine did not turn into a result. The claim goes outside that loop,
+  and the loop must not run an unsafe node twice. Not modelled.
+
+### Review of the extension by a model that did not write it
+
+One round through `onex delegate` (a local lab model, run
+39a70f62-d782-4065-b845-c420622adaea). Five findings.
+
+1. A move resets the failure count, so an unsafe node could write twice. The
+   reset is what the code does; the second write does not happen (checked:
+   two members, one move, LIMIT 1).
+2. A held record never counts toward the limit. True and intended.
+3. A death drops finished offsets and an unsafe node runs again. It does not
+   (checked: one death, two records at a time, a failed mark write).
+4. NoLoss is empty for a topic no group reads. True of the definition; every
+   cfg has the acting group.
+5. A move before the mark write makes an unsafe node write twice. It does not
+   (checked: one move, a failed mark write).
+
 ## Not modelled
 
-A store that cannot be read, a handler that raises, a failed publish, a failed
-dead-letter write, expiry of a mark, more than two steps, more than one death
-or move.
+A failed write to the dead letters, a commit that fails for any reason but a
+moved partition, expiry of a mark, a replay from the dead letters, a clean stop
+as distinct from a death, more than two steps, more than one death or move.
