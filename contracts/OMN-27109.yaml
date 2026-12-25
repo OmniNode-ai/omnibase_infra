@@ -34,5 +34,5 @@ dod_evidence:
     source: manual
     checks:
       - check_type: command
-        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/service_kernel.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"await drain_for_stop()\" >/dev/null'"
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/service_kernel.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"await event_bus.drain_for_stop()\" >/dev/null'"
         cwd: ${OMNI_HOME}/omnibase_infra
