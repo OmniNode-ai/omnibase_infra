@@ -19,6 +19,7 @@ executor never moves a migration backward.
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -59,7 +60,11 @@ class HandlerTopicMigrationExecutor:
         provisioner: TopicProvisioner,
         drain_proof_gate: ServiceDrainProofGate,
         env: str = "dev",
+        start_lag_clients: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
+        # The runtime builds the gate's Kafka clients unstarted; a caller that
+        # started its own passes nothing.
+        self._start_lag_clients = start_lag_clients
         self._provisioner = provisioner
         self._drain_proof_gate = drain_proof_gate
         self._env = env
@@ -115,6 +120,12 @@ class HandlerTopicMigrationExecutor:
         old_topic = contract.old_binding.topic
         new_topic = contract.new_binding.topic
         old_group = contract.old_consumer_group
+
+        if self._start_lag_clients is not None and command.target_phase in (
+            EnumMigrationPhase.CUTOVER,
+            EnumMigrationPhase.COMPLETE,
+        ):
+            await self._start_lag_clients()
 
         new_provisioned = False
         retirement_allowed = False

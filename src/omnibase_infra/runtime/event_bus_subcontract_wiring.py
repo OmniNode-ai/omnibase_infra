@@ -126,12 +126,21 @@ from omnibase_infra.event_bus.topic_constants import (
     is_dlq_topic,
 )
 from omnibase_infra.handlers import handler_runtime_loop_lag_sampler as loop_lag
+from omnibase_infra.handlers.handler_contract_subscribe_preflight import (
+    state_failed_delivery,
+)
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.event_bus import (
     ModelConsumerRetryConfig,
     ModelDlqConfig,
     ModelIdempotencyConfig,
     ModelOffsetPolicyConfig,
+)
+from omnibase_infra.models.event_bus.model_failed_delivery_policy import (
+    load_failed_delivery_policy,
+)
+from omnibase_infra.models.event_bus.model_loaded_event_bus_subcontract import (
+    ModelLoadedEventBusSubcontract,
 )
 from omnibase_infra.observability.wiring_health import MixinConsumptionCounter
 from omnibase_infra.protocols import ProtocolIdempotencyStore
@@ -258,42 +267,6 @@ class EventBusSubcontractWiring(MixinConsumptionCounter):
         operations should be performed from a single async context. The underlying
         event bus implementations (EventBusKafka, EventBusInmemory) handle their
         own thread safety for message delivery.
-
-    Example:
-        ```python
-        from omnibase_infra.runtime import EventBusSubcontractWiring
-        from omnibase_infra.models.event_bus import (
-            ModelIdempotencyConfig,
-            ModelDlqConfig,
-            ModelConsumerRetryConfig,
-            ModelOffsetPolicyConfig,
-        )
-        from omnibase_infra.idempotency import StoreIdempotencyInmemory
-        from omnibase_core.models.contracts.subcontracts import ModelEventBusSubcontract
-
-        # Create wiring with full error handling configuration
-        wiring = EventBusSubcontractWiring(
-            event_bus=event_bus,
-            dispatch_engine=dispatch_engine,
-            environment="dev",
-            node_name="my-handler",
-            idempotency_store=StoreIdempotencyInmemory(),
-            idempotency_config=ModelIdempotencyConfig(enabled=True),
-            dlq_config=ModelDlqConfig(enabled=True),
-            retry_config=ModelConsumerRetryConfig.create_standard(),
-            offset_policy=ModelOffsetPolicyConfig(),
-        )
-
-        # Wire subscriptions from subcontract
-        subcontract = ModelEventBusSubcontract(
-            version=ModelSemVer(major=1, minor=0, patch=0),
-            subscribe_topics=["onex.evt.omniintelligence.intent-classified.v1"],  # onex-topic-allow: pending contract auto-wiring
-        )
-        await wiring.wire_subscriptions(subcontract, node_name="my-handler")
-
-        # Cleanup on shutdown
-        await wiring.cleanup()
-        ```
 
     Attributes:
         _event_bus: The event bus implementation (Kafka or in-memory)
@@ -458,40 +431,19 @@ class EventBusSubcontractWiring(MixinConsumptionCounter):
     ) -> None:
         """Wire Kafka subscriptions from subcontract.subscribe_topics.
 
-        Creates Kafka subscriptions for each topic declared in the subcontract's
-        subscribe_topics list. Each subscription uses a consumer group ID based
-        on the environment and node name for proper load balancing.
-
-        Consumer Group Naming:
-            Consumer groups are named as: {environment}.{node_name}
-            Example: "dev.registration-handler"
-
-            This ensures:
-            - Each node instance in an environment shares the same consumer group
-            - Multiple instances of the same node load-balance message processing
-            - Different environments are completely isolated
-
-            IMPORTANT: The same consumer_group is used for both subscriptions and
-            DLQ publishing to maintain traceability. DLQ messages include the
-            consumer_group that originally processed the message, enabling
-            correlation during replay and debugging.
+        Each topic is subscribed in the consumer group the bus derives from
+        ``{env}.{service}.{node_name}``, which is also the group DLQ records
+        carry. A subcontract read from a contract file first states that
+        contract's answer on a second run to the bus (OMN-28337).
 
         Args:
             subcontract: The event_bus subcontract from a handler's contract.
-                Contains subscribe_topics list with topic suffixes.
-            node_name: Name of the node/handler for consumer group identification.
-                Should be unique per handler type (e.g., "registration-handler").
+            node_name: Name of the node/handler, unique per handler type.
 
         Raises:
             InfraConnectionError: If Kafka connection fails during subscription.
             InfraTimeoutError: If subscription times out.
-
-        Example:
-            >>> subcontract = ModelEventBusSubcontract(
-            ...     version=ModelSemVer(major=1, minor=0, patch=0),
-            ...     subscribe_topics=contract.event_bus.subscribe_topics,
-            ... )
-            >>> await wiring.wire_subscriptions(subcontract, "registration-handler")
+            ValueError: The contract's answer on a second run is malformed.
         """
         if not subcontract.subscribe_topics:
             self._logger.debug(
@@ -500,6 +452,11 @@ class EventBusSubcontractWiring(MixinConsumptionCounter):
             )
             return
 
+        policy = (
+            load_failed_delivery_policy(subcontract.contract_path)
+            if isinstance(subcontract, ModelLoadedEventBusSubcontract)
+            else None
+        )
         for topic_suffix in subcontract.subscribe_topics:
             full_topic = self.resolve_topic(topic_suffix)
 
@@ -525,6 +482,15 @@ class EventBusSubcontractWiring(MixinConsumptionCounter):
             # used for this subscription to ensure DLQ messages have consistent
             # consumer_group metadata
             callback = self._create_dispatch_callback(full_topic, consumer_group)
+
+            if policy is not None:
+                state_failed_delivery(
+                    self._event_bus,
+                    policy,
+                    contract_name=node_name,
+                    topic=full_topic,
+                    group_id=consumer_group,
+                )
 
             # Subscribe and store unsubscribe callable
             unsubscribe = await self._event_bus.subscribe(
@@ -1349,7 +1315,7 @@ class EventBusSubcontractWiring(MixinConsumptionCounter):
 def load_event_bus_subcontract(
     contract_path: Path,
     logger: logging.Logger | None = None,
-) -> ModelEventBusSubcontract | None:
+) -> ModelLoadedEventBusSubcontract | None:
     """Load event_bus subcontract from contract YAML file.
 
     Reads a contract YAML file and extracts the event_bus section,
@@ -1445,7 +1411,9 @@ def load_event_bus_subcontract(
             for key, value in event_bus_data.items()
             if key in supported_fields
         }
-        return ModelEventBusSubcontract.model_validate(subcontract_data)
+        return ModelLoadedEventBusSubcontract.model_validate(
+            {**subcontract_data, "contract_path": contract_path}
+        )
 
     except yaml.YAMLError as e:
         _logger.warning(

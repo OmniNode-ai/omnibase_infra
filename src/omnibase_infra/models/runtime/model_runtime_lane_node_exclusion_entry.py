@@ -29,6 +29,14 @@ class ModelRuntimeLaneNodeExclusionEntry(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
+    declared_by: tuple[str, ...] = Field(
+        default_factory=tuple,
+        description=(
+            "Repository-relative deployment files that set ONEX_RUNTIME_LANE to "
+            "a lane of this profile. Never read at boot: the regression fails "
+            "when a profile names none."
+        ),
+    )
     excluded_contracts: tuple[str, ...] = Field(
         default_factory=tuple,
         description="Contract names this lane does not attach.",

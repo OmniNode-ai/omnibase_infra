@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28391
+title: The lab probe window list drops the delegation regression run that has no schedule
+summary: >-
+  omnimarket#8503 removed the schedule of delegation-regression-nightly.yml. The probe window list drops its D11 entry. The list and the omnimarket commit that CI pins must move together, because the pinned commit that still has the schedule requires the entry.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28391-window-list
+    statement: The committed probe window list names no workflow that has no schedule.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the committed list of probe windows names no workflow that has no schedule, so the check passes against the delegation regression workflow as it is on omnimarket today -- falsifier: `uv run pytest tests/ci/test_check_lab_probe_windows.py -q -k unscheduled_delegation_regression` fails at the merge base"
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28391-unscheduled-window
+    description: "AC1: the committed window list, checked against the unscheduled delegation regression workflow, reports no error for it. Fails at the merge base."
+    source: manual
+    binds_ac: [AC1]
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_check_lab_probe_windows.py -q -k unscheduled_delegation_regression
+        cwd: .
+  - id: dod-omn28391-integration-proof
+    description: Run the probe window tests at the pushed revision on a lab worker. It binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28391 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_check_lab_probe_windows.py -q --no-cov -n 0 -p no:randomly'
+        cwd: .

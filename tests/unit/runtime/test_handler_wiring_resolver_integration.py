@@ -437,7 +437,7 @@ class TestPrepareHandlerWiringDelegatesToResolver:
 
         admin_cls.assert_called_once_with(bootstrap_servers="localhost:9092")
         consumer_cls.assert_called_once_with(bootstrap_servers="localhost:9092")
-        assert set(deps) == {"provisioner", "drain_proof_gate"}
+        assert set(deps) == {"provisioner", "drain_proof_gate", "start_lag_clients"}
 
     @pytest.mark.unit
     def test_topic_migration_executor_builder_passes_msk_iam_auth(
@@ -462,7 +462,7 @@ class TestPrepareHandlerWiringDelegatesToResolver:
             assert kwargs["security_protocol"] == "SASL_SSL"
             assert kwargs["sasl_mechanism"] == "OAUTHBEARER"
             assert isinstance(kwargs["sasl_oauth_token_provider"], MSKTokenProvider)
-        assert set(deps) == {"provisioner", "drain_proof_gate"}
+        assert set(deps) == {"provisioner", "drain_proof_gate", "start_lag_clients"}
 
     @pytest.mark.unit
     @pytest.mark.asyncio
