@@ -34,6 +34,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -51,7 +52,7 @@ _REPO = Path(__file__).resolve().parents[3]
 _SCRIPT = _REPO / "scripts" / "lane-census-check.sh"
 
 _DRIFT_TOPIC = "onex.evt.infra.lane-census-drift.v1"
-_BROKER = "test-broker-container"
+_BROKER = "dev"
 # OMN-20934: the neutral fixture's required lane, read from its manifest.
 _LANE = NEUTRAL_LANE
 _LANE_OUTAGE_PS = (
@@ -71,7 +72,7 @@ def _run(
     args: list[str],
     tmp_path: Path,
     *,
-    broker_container: str | None = None,
+    bus_lane: str | None = None,
     produce_rc: int = 0,
     bootstrap: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], str, str]:
@@ -93,7 +94,6 @@ def _run(
         '  "inspect --format "*) shift 3; for n in "$@"; do printf '
         '\'{"Names":"/%s","State":{"Health":null},'
         '"Config":{"Healthcheck":null},"RestartCount":0}\\n\' "$n"; done ;;\n'
-        f'  "exec -i "*) cat > "{produced}"; exit {produce_rc} ;;\n'
         "  *) : ;;\n"
         "esac\n"
         "exit 0"
@@ -101,20 +101,33 @@ def _run(
     _shim(bin_dir, "docker", docker_body, calllog)
     _shim(bin_dir, "rpk", "exit 0", calllog)
     _shim(bin_dir, "hostname", f'echo "{NEUTRAL_HOSTNAME}"', calllog)
+    # OMN-27649: the publisher is stubbed at the interpreter; it records its call.
+    _shim(
+        bin_dir,
+        "census-python",
+        'if [[ "$1" == */publish_lab_fact_event.py ]]; then\n'
+        f'  echo "produce $*" >> "{calllog}"\n'
+        '  while [[ $# -gt 1 && "$1" != --event ]]; do shift; done\n'
+        f'  cat "$2" > "{produced}"; exit {produce_rc}\n'
+        "fi\n"
+        f'exec "{sys.executable}" "$@"',
+        calllog,
+    )
 
     env = dict(os.environ)
     env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    env["LANE_CENSUS_PYTHON"] = str(bin_dir / "census-python")
     env["LANE_CENSUS_DOCKER_SOCKET"] = "/nonexistent/lane-census-test.sock"
     env["HOME"] = str(tmp_path)
     env["ONEX_WORKSPACE_CONFIG_ROOT"] = str(NEUTRAL_CONFIG_ROOT)
     env["LANE_CENSUS_REGISTRY"] = str(NEUTRAL_REGISTRY)
     env.pop("LANE_MANIFEST", None)
-    for name in ("KAFKA_BOOTSTRAP_SERVERS", "LANE_MEMORY_BROKER_CONTAINER"):
+    for name in ("KAFKA_BOOTSTRAP_SERVERS", "LANE_CENSUS_BUS_LANE"):
         env.pop(name, None)
     if bootstrap is not None:
         env["KAFKA_BOOTSTRAP_SERVERS"] = bootstrap
-    if broker_container is not None:
-        env["LANE_MEMORY_BROKER_CONTAINER"] = broker_container
+    if bus_lane is not None:
+        env["LANE_CENSUS_BUS_LANE"] = bus_lane
 
     proc = subprocess.run(
         ["bash", str(_SCRIPT), *args],
@@ -136,10 +149,10 @@ def test_run_helper_sends_neither_broker_variable_by_default() -> None:
     """
     params = inspect.signature(_run).parameters
     assert params["bootstrap"].default is None
-    assert params["broker_container"].default is None
+    assert params["bus_lane"].default is None
 
 
-def test_lane_census_unpublishable_drift_fails_without_a_broker_container(
+def test_lane_census_unpublishable_drift_fails_without_a_bus_lane(
     tmp_path: Path,
 ) -> None:
     proc, calls, sent = _run(["--lane", _LANE], tmp_path)
@@ -157,11 +170,11 @@ def test_lane_census_empty_broker_variable_is_unset_not_indeterminate(
     named but empty publishes nothing and exits 8, exactly as an unset one does.
     """
     proc, calls, sent = _run(
-        ["--lane", _LANE, "--json"], tmp_path, broker_container="", bootstrap=""
+        ["--lane", _LANE, "--json"], tmp_path, bus_lane="", bootstrap=""
     )
     assert proc.returncode == 8, proc.stderr
     assert "produce" not in calls and not sent, calls
-    assert "LANE_MEMORY_BROKER_CONTAINER is unset" in proc.stderr
+    assert "LANE_CENSUS_BUS_LANE is unset" in proc.stderr
     plan = json.loads(proc.stdout)
     assert plan["has_drift"] is True
     assert plan["findings"]
@@ -170,11 +183,9 @@ def test_lane_census_empty_broker_variable_is_unset_not_indeterminate(
 def test_lane_census_unpublishable_drift_fails_when_the_produce_fails(
     tmp_path: Path,
 ) -> None:
-    proc, calls, _ = _run(
-        ["--lane", _LANE], tmp_path, broker_container=_BROKER, produce_rc=1
-    )
+    proc, calls, _ = _run(["--lane", _LANE], tmp_path, bus_lane=_BROKER, produce_rc=1)
     assert proc.returncode == 8, proc.stderr
-    assert f"exec -i {_BROKER}" in calls
+    assert f"--bus-lane {_BROKER}" in calls
     assert "NOT published" in proc.stderr
 
 
@@ -185,32 +196,27 @@ def test_lane_census_unpublishable_drift_fails_despite_a_bootstrap_address(
     proc, calls, _ = _run(
         ["--lane", _LANE],
         tmp_path,
-        broker_container=None,
+        bus_lane=None,
         bootstrap="redpanda:9092",
     )
     assert proc.returncode == 8, proc.stderr
     assert "rpk" not in calls, calls
 
 
-def test_lane_census_published_drift_exits_30_through_the_broker_container(
+def test_lane_census_published_drift_exits_30_through_the_bus_lane(
     tmp_path: Path,
 ) -> None:
-    proc, calls, sent = _run(["--lane", _LANE], tmp_path, broker_container=_BROKER)
+    proc, calls, sent = _run(["--lane", _LANE], tmp_path, bus_lane=_BROKER)
     assert proc.returncode == 30, proc.stderr
-    exec_lines = [c for c in calls.splitlines() if c.startswith("docker exec -i")]
-    assert len(exec_lines) == 1, calls
-    line = exec_lines[0]
-    assert f"exec -i {_BROKER} sh -c" in line
-    assert f'rpk topic produce "{_DRIFT_TOPIC}"' in line
-    # The SASL pair is named by variable and expanded inside the container.
-    assert "${DEV_KAFKA_SASL_USERNAME}" in line
-    assert "${DEV_KAFKA_SASL_PASSWORD}" in line
+    publishes = [c for c in calls.splitlines() if c.startswith("produce ")]
+    assert len(publishes) == 1, calls
+    assert f"--topic {_DRIFT_TOPIC}" in publishes[0]
+    assert f"--bus-lane {_BROKER}" in publishes[0]
+    assert "docker exec" not in calls, calls
     assert '"event_type"' in sent or '"findings"' in sent, sent
 
 
 def test_lane_census_dry_run_still_publishes_nothing(tmp_path: Path) -> None:
-    proc, calls, sent = _run(
-        ["--lane", _LANE, "--dry-run"], tmp_path, broker_container=_BROKER
-    )
+    proc, calls, sent = _run(["--lane", _LANE, "--dry-run"], tmp_path, bus_lane=_BROKER)
     assert proc.returncode == 30, proc.stderr
-    assert "exec -i" not in calls and not sent, calls
+    assert "produce " not in calls and not sent, calls

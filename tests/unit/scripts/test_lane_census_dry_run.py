@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -94,10 +95,21 @@ def _run(
     env["ONEX_WORKSPACE_CONFIG_ROOT"] = str(NEUTRAL_CONFIG_ROOT)
     env["LANE_CENSUS_REGISTRY"] = str(NEUTRAL_REGISTRY)
     env.pop("LANE_MANIFEST", None)
-    env.pop("LANE_MEMORY_BROKER_CONTAINER", None)
+    env.pop("LANE_CENSUS_BUS_LANE", None)
+    # OMN-27649: the publisher is stubbed; a publish is a "produce" line in calls.
+    env["LANE_CENSUS_PYTHON"] = str(bin_dir / "census-python")
+    _shim(
+        bin_dir,
+        "census-python",
+        'if [[ "$1" == */publish_lab_fact_event.py ]]; then\n'
+        f'  echo "produce $*" >> "{calllog}"; exit 0\n'
+        "fi\n"
+        f'exec "{sys.executable}" "$@"',
+        calllog,
+    )
     env.pop("LANE_CENSUS_DESIRED_STATE", None)
     if broker:
-        env["LANE_MEMORY_BROKER_CONTAINER"] = broker
+        env["LANE_CENSUS_BUS_LANE"] = broker
     env.update(extra_env or {})
 
     proc = subprocess.run(
@@ -135,7 +147,7 @@ def test_dry_run_does_not_publish(tmp_path: Path) -> None:
         tmp_path,
         ps_rows=_LANE_OUTAGE_PS,
         networks=_NO_NETWORKS,
-        broker="redpanda",
+        broker="dev",
     )
     assert proc.returncode == 30, proc.stderr
     assert "produce" not in calls, f"dry-run published to bus:\n{calls}"
@@ -147,13 +159,13 @@ def test_drift_exits_30(tmp_path: Path) -> None:
         tmp_path,
         ps_rows=_LANE_OUTAGE_PS,
         networks=_NO_NETWORKS,
-        broker="redpanda",
+        broker="dev",
     )
     assert proc.returncode == 30, proc.stderr
 
 
 def test_live_without_broker_does_not_publish(tmp_path: Path) -> None:
-    """No broker container => no publish (fail-fast, no default), exit 8."""
+    """No bus lane => no publish (fail-fast, no default), exit 8."""
     proc, calls = _run(
         ["--lane", _LANE],
         tmp_path,
@@ -197,7 +209,7 @@ def test_clean_lane_exits_zero(tmp_path: Path) -> None:
         tmp_path,
         ps_rows=ps,
         networks=networks,
-        broker="redpanda",
+        broker="dev",
     )
     assert proc.returncode == 0, proc.stderr
     assert "produce" not in calls, "clean lane must not publish"
@@ -215,7 +227,7 @@ def test_clean_lane_with_the_desired_state_removed_is_drift(tmp_path: Path) -> N
         tmp_path,
         ps_rows=ps,
         networks=networks,
-        broker="redpanda",
+        broker="dev",
         extra_env={"LANE_CENSUS_DESIRED_STATE": str(tmp_path / "removed.json")},
     )
     assert proc.returncode == 30, proc.stderr
@@ -237,7 +249,7 @@ def test_start_line_names_the_collector_revision(tmp_path: Path) -> None:
         tmp_path,
         ps_rows=ps,
         networks=networks,
-        broker="redpanda",
+        broker="dev",
         extra_env={"LANE_CENSUS_REVISION": revision},
     )
     assert proc.returncode == 0, proc.stderr
@@ -254,7 +266,7 @@ def test_start_line_says_unrecorded_when_no_revision_is_installed(
         tmp_path,
         ps_rows=ps,
         networks=networks,
-        broker="redpanda",
+        broker="dev",
         extra_env={"LANE_CENSUS_REVISION": ""},
     )
     assert proc.returncode == 0, proc.stderr

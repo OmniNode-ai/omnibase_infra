@@ -161,7 +161,7 @@ def _run(
     env["LANE_CENSUS_HOST"] = NEUTRAL_HOSTNAME
     env["LANE_CENSUS_PYTHON"] = sys.executable
     env["ONEX_LANE_LOCK_DIR"] = str(tmp_path / "locks")
-    for name in ("OMNIBASE_INFRA_COMPOSE_PROJECT", "LANE_MEMORY_BROKER_CONTAINER"):
+    for name in ("OMNIBASE_INFRA_COMPOSE_PROJECT", "LANE_CENSUS_BUS_LANE"):
         env.pop(name, None)
     if fail_ps:
         env["SHIM_FAIL_PS"] = "1"

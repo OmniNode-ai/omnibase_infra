@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-27649
+title: "The disk collector unit's lane census publishes to the Kubernetes broker"
+summary: >-
+  scripts/lane-census-check.sh produced its drift and memory events with docker exec inside the Docker dev broker container the installed unit named. It now publishes from the host to the declared bus lane (LANE_CENSUS_BUS_LANE), and the installer takes --bus-lane in place of --broker-container.
+delivers: [AC21]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27649-census-k8s-broker
+    statement: The disk collector unit census reads the Kubernetes broker.
+    acceptance:
+      - id: AC21
+        statement: "AC21: the disk collector unit census reads the Kubernetes broker; falsifier: the unit still names the omnibase-infra-redpanda container."
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27649-ac21-unit-names-no-docker-broker
+    description: The installer renders a unit that names the bus lane and no broker container, and neither the census nor the installer names the Docker broker.
+    source: manual
+    binds_ac: [AC21]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_lane_census_k8s_broker_omn27649.py tests/unit/scripts/test_lane_census_timer_dropin.py -q -n 0

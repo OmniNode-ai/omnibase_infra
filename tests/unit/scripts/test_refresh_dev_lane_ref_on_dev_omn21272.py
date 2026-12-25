@@ -137,7 +137,7 @@ class _Lane:
             "LANE_MANIFEST",
             "OMNIBASE_INFRA_COMPOSE_PROJECT",
             "ONEX_LANE_LOCK_HELD",
-            "LANE_MEMORY_BROKER_CONTAINER",
+            "LANE_CENSUS_BUS_LANE",
         ):
             env.pop(name, None)
         self.env = env

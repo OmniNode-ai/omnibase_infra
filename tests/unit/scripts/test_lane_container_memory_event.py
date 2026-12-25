@@ -59,6 +59,15 @@ def _load(name: str, path: Path) -> Any:
     return module
 
 
+_publisher_spec = importlib.util.spec_from_file_location(
+    "fake_census_publisher_omn27649",
+    Path(__file__).resolve().parent / "fake_census_publisher_omn27649.py",
+)
+assert _publisher_spec is not None and _publisher_spec.loader is not None
+publisher = importlib.util.module_from_spec(_publisher_spec)
+_publisher_spec.loader.exec_module(publisher)
+
+
 mem = _load("lane_container_memory_event", _SCRIPTS / "lane_container_memory_event.py")
 fake = _load(
     "fake_docker_engine_omn19959",
@@ -590,17 +599,13 @@ class _Pass:
         self.bin = tmp_path / "bin"
         self.bin.mkdir()
         self.produced = tmp_path / "produced.ndjson"
-        self.docker_calls = tmp_path / "docker-calls.log"
-        shim = self.bin / "docker"
-        shim.write_text(
-            "#!/usr/bin/env bash\n"
-            f'echo "$*" >> "{self.docker_calls}"\n'
-            'if [[ "$1" == exec ]]; then\n'
-            f'  cat >> "{self.produced}"\n'
-            '  exit "${STUB_PRODUCE_RC:-0}"\n'
-            "fi\n"
-            "exit 1\n"
+        self.publish_calls = tmp_path / "publish-calls.log"
+        self.python = publisher.write_interpreter(
+            self.bin, calls=self.publish_calls, produced=self.produced
         )
+        # No docker exec is the transport (OMN-27649): the shim fails every call.
+        shim = self.bin / "docker"
+        shim.write_text("#!/usr/bin/env bash\nexit 1\n")
         shim.chmod(shim.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
         self.state = self.home / ".local/state/onex/lane-container-memory-state.json"
         self.journal = tmp_path / "journal.txt"
@@ -611,14 +616,14 @@ class _Pass:
         self,
         host: Any,
         *,
-        broker: str | None = "omnibase-infra-dev-202-redpanda",
+        bus_lane: str | None = "dev",
         produce_rc: int = 0,
         extra: list[str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         env = {
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "HOME": str(self.home),
-            "LANE_CENSUS_PYTHON": sys.executable,
+            "LANE_CENSUS_PYTHON": self.python,
             "LANE_CENSUS_HOST": "omnipc2",
             "LANE_MANIFEST": str(_FIXTURES / "lane-manifest.yaml"),
             "LANE_MEMORY_RUNNER_FLEET_CONFIG": str(_FIXTURES / "runner_fleet.yaml"),
@@ -627,8 +632,10 @@ class _Pass:
         }
         overlay = _registry_overlay(self.home.parent, env["LANE_CENSUS_HOST"])
         env["LANE_CENSUS_REGISTRY"] = str(overlay)
-        if broker is not None:
-            env["LANE_MEMORY_BROKER_CONTAINER"] = broker
+        env["DEV_KAFKA_SASL_USERNAME"] = "census-user"
+        env["DEV_KAFKA_SASL_PASSWORD"] = "census-pass"
+        if bus_lane is not None:
+            env["LANE_CENSUS_BUS_LANE"] = bus_lane
         return subprocess.run(
             ["/bin/bash", str(_CENSUS_SH), "--memory", *(extra or [])],
             capture_output=True,
@@ -672,12 +679,14 @@ def test_a_clean_pass_publishes_one_event_and_exits_0(
         "omninode-sim-202-runtime-effects",
     }, "runner containers are not lane containers"
     assert event["ci_runs"] == [], "the fixture job is outside the last two hours"
-    call = census.docker_calls.read_text()
-    assert "exec -i omnibase-infra-dev-202-redpanda sh -c" in call
+    call = census.publish_calls.read_text()
     assert (
-        'rpk topic produce "onex.evt.omnibase-infra.lane-container-memory.v1"' in call
+        "--require-delivery --topic onex.evt.omnibase-infra.lane-container-memory.v1"
+        in call
     )
-    assert "DEV_KAFKA_SASL_USERNAME" in call, "the SASL pair is passed by NAME"
+    assert "--bus-lane dev" in call
+    assert "sasl_user=census-user" in call
+    assert "census-pass" not in call, "the password never reaches the argv"
     assert census.state.exists(), "a published pass advances the state"
 
 
@@ -734,7 +743,7 @@ def test_an_undeclared_host_publishes_no_memory_event(
                     _registry_overlay(census.home.parent, "a-declared-box")
                 ),
                 "LANE_MEMORY_RUNNER_FLEET_CONFIG": str(_FIXTURES / "runner_fleet.yaml"),
-                "LANE_MEMORY_BROKER_CONTAINER": "omnibase-infra-dev-202-redpanda",
+                "LANE_CENSUS_BUS_LANE": "dev",
                 **env_host,
             },
             cwd=_REPO,
@@ -773,16 +782,16 @@ def test_a_sustained_limit_hit_fails_and_a_restored_limit_clears(
         host.close()
 
 
-def test_an_unset_broker_container_exits_6_and_keeps_the_window(
+def test_an_unset_bus_lane_exits_6_and_keeps_the_window(
     census: _Pass, tmp_path: Path
 ) -> None:
     host = _host(tmp_path, _CLEAN)
     try:
-        result = census.run(host, broker=None)
+        result = census.run(host, bus_lane=None)
     finally:
         host.close()
     assert result.returncode == 6, result.stderr
-    assert "LANE_MEMORY_BROKER_CONTAINER is unset" in result.stderr
+    assert "LANE_CENSUS_BUS_LANE is unset" in result.stderr
     assert not census.state.exists(), "an unpublished window must not advance the state"
 
 

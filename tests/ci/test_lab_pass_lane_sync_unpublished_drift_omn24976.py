@@ -162,7 +162,7 @@ def _train_reason(
 def test_the_check_names_no_broker_so_drift_is_never_published(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("LANE_MEMORY_BROKER_CONTAINER", "ambient")
+    monkeypatch.setenv("LANE_CENSUS_BUS_LANE", "ambient")
     runner = _ReplayRunner(_recorded()["responses"])
 
     def run(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -173,7 +173,7 @@ def test_the_check_names_no_broker_so_drift_is_never_published(
     assert check.outcome is EnumLabPassCheckOutcome.FAIL, check.evidence
     census_env = runner.envs[-1]
     assert census_env is not None
-    assert census_env["LANE_MEMORY_BROKER_CONTAINER"] == ""
+    assert census_env["LANE_CENSUS_BUS_LANE"] == ""
     assert census_env["KAFKA_BOOTSTRAP_SERVERS"] == ""
 
 

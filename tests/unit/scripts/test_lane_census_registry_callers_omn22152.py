@@ -153,6 +153,8 @@ def _installer_env(
     bin_dir, _ = _stub_bin(tmp_path, NEUTRAL_HOSTNAME)
     cfg = tmp_path / "config-root"
     units = cfg / "systemd" / "lane-census"
+    (cfg / "config" / "lab").mkdir(parents=True, exist_ok=True)
+    (cfg / "config/lab/ci_bus_lanes.yaml").write_text("default: inmemory\n")
     (units / "onex-disk-gc.service.d").mkdir(parents=True)
     (units / "standalone").mkdir()
     (units / "onex-disk-gc.service.d" / "20-lane-census.conf").write_text(
@@ -171,6 +173,7 @@ def _installer_env(
         "HOME": str(home),
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "ONEX_WORKSPACE_CONFIG_ROOT": str(cfg),
+        "LANE_CENSUS_PYTHON": sys.executable,
     }
     if registry is not None:
         env["LANE_CENSUS_REGISTRY"] = str(registry)
@@ -205,8 +208,8 @@ def _install(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
             "/bin/bash",
             str(_INSTALLER),
             "--standalone",
-            "--broker-container",
-            "b",
+            "--bus-lane",
+            "dev",
             "--repo-root",
             str(_durable_clone(Path(env["HOME"]).parent)),
         ],
@@ -295,7 +298,7 @@ def _refresh(tmp_path: Path, *, roots: Path | None) -> subprocess.CompletedProce
         "LANE_CENSUS_REGISTRY",
         "ONEX_SKILL_OVERLAY_ROOTS",
         "OMNIBASE_INFRA_COMPOSE_PROJECT",
-        "LANE_MEMORY_BROKER_CONTAINER",
+        "LANE_CENSUS_BUS_LANE",
     ):
         env.pop(name, None)
     if roots is not None:

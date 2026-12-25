@@ -44,7 +44,7 @@ deliberately does not reproduce picked ``SASL_SSL`` whenever SASL credentials
 happened to be in the environment and took down every OCC companion mint on
 2026-09-07.
 
-WHY EVERY FAILURE EXITS 0. This script reports a FACT about a lab pass that has
+WHY EVERY FAILURE EXITS 0 (unless ``--require-delivery``). This script reports a FACT about a lab pass that has
 already finished. A broker that is unreachable is not a lane that failed, and
 failing the job here would convert an observability publish into a delivery
 outage. Every publish-side failure is loud on stderr and exits 0; the artifact,
@@ -63,8 +63,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-#: The one exit code this script has. See the module docstring.
+#: The only exit code without ``--require-delivery``. See the module docstring.
 EXIT_OK = 0
+EXIT_UNDELIVERED = 1
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TRIGGER_REBUILD = REPO_ROOT / "scripts" / "trigger_rebuild_on_merge.py"
@@ -108,62 +109,48 @@ def _load_trigger_rebuild() -> Any:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--event",
-        required=True,
-        action="append",
-        type=Path,
-        help=(
-            "the fact document to publish: `lab_pass_receipt.py emit "
-            "--event-out`, or `lane-census-check.sh --observed-out`. Repeat it "
-            "to publish several documents from one step; each is published, "
-            "and reported, on its own (OMN-20772)."
-        ),
-    )
-    parser.add_argument(
-        "--bus-lane",
-        default="dev",
-        help=(
-            "the CI bus lane id to publish on, as declared in the overlay. "
-            "A fact about the .201 dev lane belongs on `dev`."
-        ),
-    )
-    parser.add_argument(
-        "--bus-overlay",
-        type=Path,
-        default=None,
-        help=(
-            "path to the checked-in the CI overlay lane table config/lab/ci_bus_lanes.yaml, "
-            "sparse-checked-out by the calling job. Absent means there is no "
-            "declared transport to publish on, which is reported and skipped."
-        ),
-    )
+    # --event: a fact document (`lab_pass_receipt.py emit --event-out`, or
+    # `lane-census-check.sh --observed-out`). Repeat it to publish several from
+    # one step; each is published, and reported, on its own (OMN-20772).
+    parser.add_argument("--event", required=True, action="append", type=Path)
+    # --bus-lane: the CI bus lane id declared in the overlay. A fact about the
+    # .201 dev lane belongs on `dev`.
+    parser.add_argument("--bus-lane", default="dev")
+    # --bus-overlay: the checked-in lane table config/lab/ci_bus_lanes.yaml.
+    # Absent means no declared transport, which is reported and skipped.
+    parser.add_argument("--bus-overlay", type=Path, default=None)
+    # --topic: for a document that names none (the lane census memory event).
+    parser.add_argument("--topic", default="")
+    # --require-delivery: exit 1 unless every document was acknowledged, for a
+    # caller whose exit code says whether its alert was delivered (OMN-27649).
+    parser.add_argument("--require-delivery", action="store_true")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    for event_path in args.event:
-        _publish_one(event_path, args)
+    delivered = [_publish_one(event_path, args) for event_path in args.event]
+    if args.require_delivery and not all(delivered):
+        return EXIT_UNDELIVERED
     return EXIT_OK
 
 
-def _publish_one(event_path: Path, args: argparse.Namespace) -> int:
-    """Publish one fact document; every failure is a warning and ``EXIT_OK``."""
+def _publish_one(event_path: Path, args: argparse.Namespace) -> bool:
+    """Publish one fact document; True only when the broker acknowledged it."""
     if not event_path.is_file():
         _warn(f"no lab fact document at {event_path} — nothing to publish")
-        return EXIT_OK
+        return False
 
     try:
         payload: dict[str, Any] = json.loads(event_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         _warn(f"lab fact document at {event_path} is unreadable: {exc}")
-        return EXIT_OK
+        return False
 
-    topic = payload.get("topic")
+    topic = args.topic or payload.get("topic")
     if not isinstance(topic, str) or not topic:
         _warn("lab fact document names no topic — refusing to guess one")
-        return EXIT_OK
+        return False
 
     if args.bus_overlay is None or not args.bus_overlay.is_file():
         _warn(
@@ -171,7 +158,7 @@ def _publish_one(event_path: Path, args: argparse.Namespace) -> int:
             "transport is unknown and this publish is SKIPPED rather than "
             "guessed (OMN-18012)"
         )
-        return EXIT_OK
+        return False
 
     # OMN-18769: `injected_broker` is REQUIRED by the resolver and passing it is
     # not a formality -- it is the silent-drift guard from OMN-14800. When the
@@ -200,7 +187,7 @@ def _publish_one(event_path: Path, args: argparse.Namespace) -> int:
         _warn(
             f"cannot resolve the declared transport for lane {args.bus_lane!r}: {exc}"
         )
-        return EXIT_OK
+        return False
 
     try:
         config = trigger.build_kafka_producer_config(
@@ -212,13 +199,13 @@ def _publish_one(event_path: Path, args: argparse.Namespace) -> int:
         )
     except ValueError as exc:
         _warn(f"cannot build a producer for lane {args.bus_lane!r}: {exc}")
-        return EXIT_OK
+        return False
 
     try:
         from confluent_kafka import Producer
     except ImportError as exc:  # pragma: no cover - the CI image carries it
         _warn(f"confluent_kafka is unavailable: {exc}")
-        return EXIT_OK
+        return False
 
     # The message KEY is the lane, matching the projection's key_columns, so a
     # lane's facts land on one partition and their order is the order the
@@ -228,24 +215,32 @@ def _publish_one(event_path: Path, args: argparse.Namespace) -> int:
     # `observed_at`. The reducer guards on observed_at in SQL regardless -- this
     # makes the common case ordered rather than relying on that guard.
     key = payload.get("lane")
+    errors: list[object] = []
     try:
         producer = Producer(config)
         producer.produce(
             topic,
             key=key.encode() if isinstance(key, str) else None,
             value=json.dumps(payload).encode(),
+            # flush() returns 0 for a REFUSED message too, so only the delivery
+            # report says whether the broker took it (OMN-27649).
+            on_delivery=lambda err, _msg: errors.append(err) if err else None,
         )
         remaining = producer.flush(timeout=FLUSH_TIMEOUT_SECONDS)
     except Exception as exc:  # noqa: BLE001 — see the module docstring on exit 0
         _warn(f"lab fact publish to {topic} FAILED: {exc}")
-        return EXIT_OK
+        return False
 
     if remaining:
         _warn(
             f"lab fact publish to {topic} did not flush within "
             f"{FLUSH_TIMEOUT_SECONDS}s ({remaining} message(s) still queued)"
         )
-        return EXIT_OK
+        return False
+
+    if errors:
+        _warn(f"lab fact publish to {topic} was REFUSED: {errors[0]}")
+        return False
 
     # Named from the document's own fields, and only the ones it carries: a
     # lab-pass receipt has `result`/`lane`/`sha`, a census-observed document has
@@ -259,7 +254,7 @@ def _publish_one(event_path: Path, args: argparse.Namespace) -> int:
     print(
         f"published lab fact ({described}) to {topic} on lane {args.bus_lane!r} ({protocol})"
     )
-    return EXIT_OK
+    return True
 
 
 if __name__ == "__main__":  # pragma: no cover

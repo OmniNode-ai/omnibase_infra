@@ -33,14 +33,9 @@
 # THE MEMORY PASS (OMN-19959). With --memory the collector also reads every lane
 # container's cgroup v2 memory.max, memory.peak and memory.events, and the worker
 # logs of this host's runner containers, and the pass publishes ONE event on
-# onex.evt.omnibase-infra.lane-container-memory.v1 through the broker container
-# named by LANE_MEMORY_BROKER_CONTAINER (`rpk` is not on the lab host PATH, so the
-# produce runs inside that container, as runner-monitor.sh does). The SASL pair
-# is expanded inside the container from the variable NAMES in
-# LANE_MEMORY_BROKER_SASL_USER_VAR / LANE_MEMORY_BROKER_SASL_PASS_VAR; no value
-# ever reaches this host's argv. The previous pass's counters live in
-# LANE_MEMORY_STATE_PATH and advance only after a successful publish.
-#   exit 6  the memory event was not published (no broker container, or the produce failed)
+# onex.evt.omnibase-infra.lane-container-memory.v1. The previous pass's counters
+# live in LANE_MEMORY_STATE_PATH and advance only after a successful publish.
+#   exit 6  the memory event was not published (no bus lane, or the produce failed)
 #   exit 7  the memory counters or a runner worker log could not be read
 #   exit 31 a lane container was OOM-killed this window, or hit its limit in two consecutive passes
 # A memory code replaces a census 0 or 30; the census's own failure codes win.
@@ -85,16 +80,17 @@
 #             5 host undeclared (LANE_CENSUS_HOST, default `hostname`, names no entry
 #               of the host registry LANE_CENSUS_REGISTRY names — no plan, no
 #               event. OMN-19088, OMN-22152),
-#             8 drift detected and the drift event was NOT published (no broker
-#               container named, or the produce failed). A drift that reached the
+#             8 drift detected and the drift event was NOT published (no bus
+#               lane named, or the produce failed). A drift that reached the
 #               bus is 30; one that did not is 8, so a unit's exit code says
 #               whether the alert was delivered. OMN-20798.
 #
-# THE DRIFT EVENT TAKES THE MEMORY PASS'S TRANSPORT (OMN-20798). Both events are
-# produced inside the broker container named by LANE_MEMORY_BROKER_CONTAINER
-# (`rpk` is not on a lab host's PATH, and a lab broker's external listener
-# requires SASL). The earlier `rpk ... --brokers "$KAFKA_BOOTSTRAP_SERVERS"`
-# branch could not run on any lab host and is gone.
+# THE TRANSPORT (OMN-27649). Both events go from this host to the Kubernetes
+# broker of the bus lane LANE_CENSUS_BUS_LANE names: the address, protocol and
+# mechanism are that lane's declaration in LANE_CENSUS_BUS_OVERLAY (default
+# ONEX_WORKSPACE_CONFIG_ROOT/config/lab/ci_bus_lanes.yaml). The SASL pair is read
+# from the variables LANE_CENSUS_SASL_USER_VAR / LANE_CENSUS_SASL_PASS_VAR name
+# and reaches the publisher through its environment, never its argv.
 #
 # Host scoping (OMN-19088): only the lanes the host registry lists for this host
 # are evaluated; the rest are reported in `lanes_not_applicable`, and one of
@@ -139,7 +135,7 @@ EXIT_DESIRED_STATE_UNREADABLE=9
 MEMORY=false
 MEMORY_TOPIC="onex.evt.omnibase-infra.lane-container-memory.v1"
 MEMORY_EVENT_OUT=""
-# The memory event was not published: no broker container named, or the
+# The memory event was not published: no bus lane named, or the
 # produce failed. Distinct from every census code (0, 30, 2, 3, 4, 5).
 EXIT_MEMORY_UNPUBLISHED=6
 # The memory counters or a runner worker log could not be read or built.
@@ -292,22 +288,18 @@ fi
 while IFS= read -r line; do [[ -n "$line" ]] && log "$line"; done <"$SCRATCH/inventory.err"
 
 # ---------------------------------------------------------------------------
-# Produce one document to a topic through the broker container (OMN-19959,
-# OMN-20798). The SASL pair is expanded INSIDE the broker container by `sh -c`;
-# this host passes only the variable names. rpk reads RPK_USER / RPK_PASS /
-# RPK_SASL_MECHANISM from the environment, so no flag carries a credential.
-# Returns 0 on a published document; the caller logs its own context. Requires
-# LANE_MEMORY_BROKER_CONTAINER to be non-empty (callers check and report that).
+# Produce one document to a topic on the declared bus lane (OMN-27649). Returns 0
+# only when the broker acknowledged it; the caller logs its own context. Requires
+# LANE_CENSUS_BUS_LANE to be non-empty (callers check and report that).
 # ---------------------------------------------------------------------------
 broker_produce() {
   local topic="$1" file="$2"
-  local broker="${LANE_MEMORY_BROKER_CONTAINER}"
-  local user_var="${LANE_MEMORY_BROKER_SASL_USER_VAR:-DEV_KAFKA_SASL_USERNAME}"
-  local pass_var="${LANE_MEMORY_BROKER_SASL_PASS_VAR:-DEV_KAFKA_SASL_PASSWORD}"
-  local mechanism="${LANE_MEMORY_BROKER_SASL_MECHANISM:-SCRAM-SHA-256}"
-  docker exec -i "$broker" sh -c \
-      'RPK_USER="${'"$user_var"'}" RPK_PASS="${'"$pass_var"'}" RPK_SASL_MECHANISM="'"$mechanism"'" rpk topic produce "'"$topic"'"' \
-      <"$file" >>"$LOG_FILE" 2>&1
+  local user_var="${LANE_CENSUS_SASL_USER_VAR:-DEV_KAFKA_SASL_USERNAME}" pass_var="${LANE_CENSUS_SASL_PASS_VAR:-DEV_KAFKA_SASL_PASSWORD}"
+  local overlay="${LANE_CENSUS_BUS_OVERLAY:-${ONEX_WORKSPACE_CONFIG_ROOT:-}/config/lab/ci_bus_lanes.yaml}"
+  KAFKA_SASL_USERNAME="${!user_var:-}" KAFKA_SASL_PASSWORD="${!pass_var:-}" KAFKA_BOOTSTRAP_SERVERS="" \
+    "$LANE_CENSUS_PYTHON" "${SCRIPT_DIR}/ci/publish_lab_fact_event.py" \
+    --require-delivery --topic "$topic" --event "$file" \
+    --bus-lane "$LANE_CENSUS_BUS_LANE" --bus-overlay "$overlay" >>"$LOG_FILE" 2>&1
 }
 
 # ---------------------------------------------------------------------------
@@ -352,18 +344,18 @@ memory_pass() {
     return 0
   fi
 
-  local broker="${LANE_MEMORY_BROKER_CONTAINER:-}"
-  if [[ -z "$broker" ]]; then
-    log "MEMORY: LANE_MEMORY_BROKER_CONTAINER is unset — the memory event is NOT published (exit $EXIT_MEMORY_UNPUBLISHED)."
+  local lane="${LANE_CENSUS_BUS_LANE:-}"
+  if [[ -z "$lane" ]]; then
+    log "MEMORY: LANE_CENSUS_BUS_LANE is unset — the memory event is NOT published (exit $EXIT_MEMORY_UNPUBLISHED)."
     MEMORY_RC=$EXIT_MEMORY_UNPUBLISHED
     return 0
   fi
   if broker_produce "$MEMORY_TOPIC" "$event_file"; then
     mkdir -p "$(dirname "$MEMORY_STATE")"
     mv "$state_out" "$MEMORY_STATE"
-    log "MEMORY: published to $MEMORY_TOPIC via broker container $broker; state advanced."
+    log "MEMORY: published to $MEMORY_TOPIC on bus lane $lane; state advanced."
   else
-    log "MEMORY: produce to $MEMORY_TOPIC via broker container $broker FAILED — state NOT advanced (exit $EXIT_MEMORY_UNPUBLISHED)."
+    log "MEMORY: produce to $MEMORY_TOPIC on bus lane $lane FAILED — state NOT advanced (exit $EXIT_MEMORY_UNPUBLISHED)."
     MEMORY_RC=$EXIT_MEMORY_UNPUBLISHED
     return 0
   fi
@@ -497,20 +489,18 @@ if [[ "$DRY_RUN" == true ]]; then
   finish 30
 fi
 
-# Publish to the bus through the broker container (OMN-20798). The container is
-# a deployment fact the installer writes into the unit as
-# LANE_MEMORY_BROKER_CONTAINER; there is no default and no host-side `rpk`
-# fallback, so a host that names none fails here instead of logging "for manual
-# replay" and exiting as if the alert had been delivered.
-if [[ -z "${LANE_MEMORY_BROKER_CONTAINER:-}" ]]; then
-  log "DRIFT event NOT published: LANE_MEMORY_BROKER_CONTAINER is unset (exit $EXIT_DRIFT_UNPUBLISHED). Drift event logged above for manual replay."
+# Publish to the bus lane (OMN-20798, OMN-27649). The lane is a deployment fact
+# the installer writes into the unit; there is no default, so a host that names
+# none fails here instead of exiting as if the alert had been delivered.
+if [[ -z "${LANE_CENSUS_BUS_LANE:-}" ]]; then
+  log "DRIFT event NOT published: LANE_CENSUS_BUS_LANE is unset (exit $EXIT_DRIFT_UNPUBLISHED). Drift event logged above for manual replay."
   finish "$EXIT_DRIFT_UNPUBLISHED"
 fi
 printf '%s\n' "$EVENT_JSON" >"$SCRATCH/drift-event.json"
 if broker_produce "$DRIFT_TOPIC" "$SCRATCH/drift-event.json"; then
-  log "published lane-census-drift event to $DRIFT_TOPIC via broker container $LANE_MEMORY_BROKER_CONTAINER"
+  log "published lane-census-drift event to $DRIFT_TOPIC on bus lane $LANE_CENSUS_BUS_LANE"
 else
-  log "DRIFT event NOT published: produce to $DRIFT_TOPIC via broker container $LANE_MEMORY_BROKER_CONTAINER FAILED (exit $EXIT_DRIFT_UNPUBLISHED). Drift event logged above for manual replay."
+  log "DRIFT event NOT published: produce to $DRIFT_TOPIC on bus lane $LANE_CENSUS_BUS_LANE FAILED (exit $EXIT_DRIFT_UNPUBLISHED). Drift event logged above for manual replay."
   finish "$EXIT_DRIFT_UNPUBLISHED"
 fi
 
