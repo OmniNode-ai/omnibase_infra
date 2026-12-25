@@ -69,7 +69,8 @@ def _say_to_caller(line: str) -> None:
 
 def _open_private(path: Path, flags: int) -> int:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return os.open(path, flags | os.O_CREAT, 0o600)
+    flags |= os.O_CREAT
+    return os.open(path, flags, 0o600)
 
 
 def _try_lock(path: Path) -> int | None:
@@ -78,7 +79,9 @@ def _try_lock(path: Path) -> int | None:
 
     descriptor = _open_private(path, os.O_RDWR)
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        mode = fcntl.LOCK_EX
+        mode |= fcntl.LOCK_NB
+        fcntl.flock(descriptor, mode)
     except BlockingIOError:
         os.close(descriptor)
         return None
