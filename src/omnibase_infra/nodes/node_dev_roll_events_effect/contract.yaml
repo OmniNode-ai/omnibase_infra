@@ -134,6 +134,9 @@ handler_routing:
       handler:
         name: HandlerRecreateStopDrain
         module: omnibase_infra.handlers.handler_recreate_stop_drain
+      event_model:
+        name: ModelRecreateStopDrainRequest
+        module: omnibase_infra.models.model_recreate_stop_drain_request
 capabilities:
   - name: dev_roll.recreate_stop_drain
     description: Give a dev recreate the stored shutdown drain bound on top of each service's declared stop grace, so compose does not kill a runtime that is draining.

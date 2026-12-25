@@ -25,6 +25,12 @@ if TYPE_CHECKING:
     from omnibase_infra.models.coding_agent.model_subprocess_outcome import (
         ModelSubprocessOutcome,
     )
+    from omnibase_infra.models.model_recreate_stop_drain_request import (
+        ModelRecreateStopDrainRequest,
+    )
+    from omnibase_infra.models.model_recreate_stop_drain_result import (
+        ModelRecreateStopDrainResult,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +61,26 @@ class HandlerRecreateStopDrain:
     @property
     def handler_category(self) -> EnumHandlerTypeCategory:
         return EnumHandlerTypeCategory.EFFECT
+
+    def handle(
+        self, request: ModelRecreateStopDrainRequest
+    ) -> ModelRecreateStopDrainResult:
+        """Read the stored drain bound of the lane's running runtime.
+
+        Needs the deploy agent's package, so it answers only on a deploy host.
+        The result model is loaded here because the standalone agent imports
+        this module from files and does not load it.
+        """
+        execution = importlib.import_module("deploy_agent.executor")
+        result = importlib.import_module(
+            "omnibase_infra.models.model_recreate_stop_drain_result"
+        )
+        response: ModelRecreateStopDrainResult = result.ModelRecreateStopDrainResult(
+            drain_seconds=self.read_stored_drain_seconds(
+                execution.EnumRuntimeLane(request.lane), execution=execution
+            )
+        )
+        return response
 
     def read_stored_drain_seconds(
         self, lane: str, *, execution: ModuleType
