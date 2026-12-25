@@ -165,7 +165,7 @@ hosts:
     # list of the same shape) replaces this list.
     volumes:
       - {mount: /, kind: nvme, writers: [runner_work, runner_cache, image_store, swap]}
-      - {mount: /scratch, kind: ssd, writers: [lane_workspace]}
+      - {mount: /scratch, kind: ssd, writers: [lane_workspace, runner_work]}
     runner_name_prefix: omnipc2-verify-runner
     expected_count: 1
     classes: [verify]
