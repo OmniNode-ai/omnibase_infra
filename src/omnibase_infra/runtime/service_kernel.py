@@ -4582,7 +4582,7 @@ async def bootstrap() -> int:
                 provisioner=_cast("ProtocolTopicProvisioner | None", topic_provisioner),
                 exclusions_out=_attach_exclusions,
                 stops_out=plugin_unsubscribe_callbacks,
-                on_attempt=_seen,
+                on_attempt=_contract_attach_gate.record,
             )
             boot_readiness_checks.record_boot_attach(
                 _contract_attach_gate,

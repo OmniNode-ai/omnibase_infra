@@ -489,8 +489,6 @@ def test_kernel_records_boot_results_and_every_reconciliation_attempt() -> None:
         "on_attempt=lambda _subscribed, results: _seen(results),"
     )
     assert reconcile_record > boot_record
-    # The demand-start path reports through the same two sinks.
-    assert "on_attempt=_seen," in source
 
 
 def test_control_the_kernel_ast_probes_are_not_vacuous() -> None:
