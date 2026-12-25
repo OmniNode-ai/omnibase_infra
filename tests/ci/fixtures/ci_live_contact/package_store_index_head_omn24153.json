@@ -1,0 +1,16 @@
+{
+  "_provenance": {
+    "source": "curl -sS -I --max-time 8 against each lab package store's index, run on a lab host; addresses are not recorded because this repository is public",
+    "captured_utc": "2026-12-25T19:53:56Z"
+  },
+  "response": {
+    "first_store": {
+      "status": 200,
+      "curl_exit": 0
+    },
+    "second_store": {
+      "status": 200,
+      "curl_exit": 0
+    }
+  }
+}

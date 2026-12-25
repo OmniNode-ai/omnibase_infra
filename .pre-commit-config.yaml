@@ -837,6 +837,14 @@ repos:
         pass_filenames: false
         files: ^(docker/runners/runner-job-started\.sh|tests/scripts/test_runner_job_started_disk_admission\.py)$
         stages: [pre-commit]
+      - id: runner-package-store-wait
+        require_serial: true
+        name: Runner job-start hook waits for the package store (OMN-24153)
+        entry: uv run --frozen pytest tests/ci/test_runner_job_start_package_store_omn24153.py -q --no-cov
+        language: system
+        pass_filenames: false
+        files: ^(docker/runners/runner-job-started\.sh|tests/ci/test_runner_job_start_package_store_omn24153\.py|tests/ci/fixtures/ci_live_contact/package_store_index_head_omn24153\.json)$
+        stages: [pre-commit]
       - id: deploy-agent-health-convergence
         require_serial: true
         name: Deploy-agent health convergence (OMN-17427)
