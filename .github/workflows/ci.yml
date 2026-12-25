@@ -4688,7 +4688,7 @@ jobs:
   # tag as the workflow file is called at; no hook rev is exempt from the 14-tag bound.
   dependency-pins:
     if: ${{ !github.event.pull_request.draft }}
-    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261221092308-c0b38edbe005
+    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261225082526-7225d4e68f40
     with:
       omnibase-core-ref: dev-20261221092308-c0b38edbe005
     permissions:
