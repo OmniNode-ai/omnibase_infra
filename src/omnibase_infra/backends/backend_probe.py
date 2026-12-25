@@ -556,12 +556,11 @@ async def _live_chain_consumer_groups_async(
     timeout: float,
 ) -> tuple[str, ...]:
     """Identify complete topic-scoped bases, then ask about their command state."""
-    if command_topic not in subscribe_topics:
-        raise ValueError("subscribe_topics must include command_topic")
     from aiokafka.admin import AIOKafkaAdminClient
 
     from omnibase_core.event_bus.util_consumer_group import TOPIC_SCOPE_INFIX
     from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs_for
+    from omnibase_infra.handlers.consumer_group_cut_names import cut_name_candidates
 
     auth_kwargs = build_aiokafka_auth_kwargs_for(bootstrap_servers)
     principal_value = auth_kwargs.get("sasl_plain_username")
@@ -593,7 +592,7 @@ async def _live_chain_consumer_groups_async(
             base + TOPIC_SCOPE_INFIX + command_topic
             for base, topics in topics_by_base.items()
             if required.issubset(topics)
-        )
+        ) or cut_name_candidates(listing, required, command_topic)
     except BaseException:
         await admin.close()
         raise

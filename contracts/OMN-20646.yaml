@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20646
+title: The chain check finds a consumer whose group name was cut differently per topic
+summary: >-
+  A runtime hosting many nodes has a group base longer than the Kafka limit, so the event bus cuts it per topic and no two topics share a base. The check before sending now recognises that family of cut names and still refuses when a topic is missing. AC1 and AC2, the walker path measurements, are not claimed here.
+delivers: [AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20646-cut-names
+    statement: A consumer with cut group names is recognised only when it covers every topic.
+    acceptance:
+      - id: AC3
+        statement: >-
+          the check before sending recognises the second consumer when its group name was cut to the length limit with a different ending per topic, and still refuses when one of its topics has no Stable group -- falsifier: `uv run pytest tests/unit/backends/test_chain_groups_cut_names.py -q` fails at the merge base and passes on the change
+evidence_requirements:
+  - kind: tests
+    description: Cut group names built by the event bus are matched whole and refused when partial.
+    command: uv run --frozen pytest tests/unit/backends/test_chain_groups_cut_names.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20646-ac3-cut-group-names
+    description: >-
+      Nine names built by the event bus from a base over the limit return the command group; any eight of nine, two different long bases sharing a start, and short names ending in hex return none; the uncut case is unchanged. The nine-name test fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/backends/test_chain_groups_cut_names.py -q -n 0 --no-cov
+        cwd: .
