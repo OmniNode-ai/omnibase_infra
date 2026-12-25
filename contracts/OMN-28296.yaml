@@ -35,6 +35,42 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/event_bus/test_two_runtimes_share_groups_redpanda_omn28296.py -q --no-cov -n 0
         cwd: .
+  - id: dod-omn28296-integration-proof-two-runtimes
+    description: "Runs the change on a live surface: a lab host starts its own throwaway Redpanda, runs the two-runtimes test at the pushed head against it and removes it. CI=true makes a missing opt-in fail instead of skip and keeps the test off the default broker address. Hosted CI cannot reach the lab runner, so only the local Done gate runs this check."
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: |-
+          env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28296 --kind test --need docker --bus-lane dev --timeout 900 -- python3 -c 'import os, socket, subprocess, sys, time, uuid
+          s = socket.socket()
+          s.bind(("127.0.0.1", 0))
+          port = s.getsockname()[1]
+          s.close()
+          name = "omn28296-proof-" + uuid.uuid4().hex[:8]
+          image = "docker.redpanda.com/redpandadata/redpanda:v24.2.7"
+          broker = f"127.0.0.1:{port}"
+          start = ["docker", "run", "-d", "--name", name, "-p", f"{broker}:19092", image,
+              "redpanda", "start", "--mode", "dev-container", "--smp", "1", "--memory", "1G", "--reserve-memory", "0M",
+              "--kafka-addr", "internal://0.0.0.0:9092,external://0.0.0.0:19092",
+              "--advertise-kafka-addr", f"internal://127.0.0.1:9092,external://{broker}"]
+          env = dict(os.environ, CI="true", PYTHONDONTWRITEBYTECODE="1", KAFKA_INTEGRATION_TESTS="1",
+              KAFKA_BOOTSTRAP_SERVERS=broker, KAFKA_BROKER_ALLOWLIST=broker)
+          try:
+              subprocess.run(start, check=True)
+              end = time.time() + 90
+              health = ["docker", "exec", name, "rpk", "cluster", "health"]
+              while not any("Healthy:" in line and "true" in line for line in
+                      subprocess.run(health, capture_output=True, text=True).stdout.splitlines()):
+                  assert time.time() < end, "the throwaway broker never became healthy"
+                  time.sleep(2)
+              test = "tests/integration/event_bus/test_two_runtimes_share_groups_redpanda_omn28296.py"
+              code = subprocess.run(["uv", "run", "--frozen", "pytest", test, "-q", "--no-cov", "-n", "0", "-p", "no:randomly"], env=env).returncode
+          finally:
+              subprocess.run(["docker", "rm", "-f", name], check=False)
+          sys.exit(code)'
+        cwd: .
   - id: dod-omn28296-hosted-deploy-probe
     description: "Deploy scope: the runtime bus GitHub serves at the checked-out revision holds the peer-served readiness reading. The lab roll is read by hand after the change is taken."
     source: manual
