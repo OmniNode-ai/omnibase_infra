@@ -2217,7 +2217,7 @@ class DeployAgent:
             #
             # TARGETED, not unconditional. Only a dev-lane migration preflight
             # failure triggers it, because that is the one deploy failure a fresh
-            # cloud-migrate image can actually fix. A gateway refusal, an
+            # cloud-migrate image can actually fix. A lane-lock refusal, an
             # out-of-memory build or an unset compose variable would otherwise
             # each spend up to sixteen minutes rebuilding an unrelated image
             # under this agent's single-flight lock -- which rejects every

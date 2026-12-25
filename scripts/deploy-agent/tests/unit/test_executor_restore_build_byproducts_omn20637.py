@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 from deploy_agent import executor as executor_mod
-from deploy_agent.events import DEV_LANE_GATEWAY_SERVICES, EnumRuntimeLane, Scope
+from deploy_agent.events import EnumRuntimeLane, Scope
 from deploy_agent.executor import SELF_UPDATE_KNOWN_BYPRODUCT_PATHS, DeployExecutor
 
 pytestmark = pytest.mark.unit
@@ -162,39 +162,3 @@ def test_a_build_context_that_is_not_a_git_clone_does_not_fail_the_rebuild(
     monkeypatch.setattr(DeployExecutor, "_compose_up", lambda self, *a, **kw: None)
     _rebuild(Scope.CORE)
     assert built == [Scope.CORE]
-
-
-@pytest.mark.gateway_lane
-@pytest.mark.usefixtures("gateway_phase_available")
-@pytest.mark.parametrize("script_exit", [0, 1])
-def test_gateway_deploy_restores_what_its_own_staging_rewrote(
-    script_exit: int, build_clone: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """deploy-gateway.sh runs stage_workspace.sh in the same clone, after the lock."""
-    real_run = executor_mod._run
-
-    def run(
-        cmd: list[str], timeout: int, **kw: Any
-    ) -> subprocess.CompletedProcess[str]:
-        if cmd[0] != "bash":
-            return real_run(cmd, timeout, **kw)
-        _write_build_byproducts(build_clone)
-        return subprocess.CompletedProcess(cmd, script_exit, "", "")
-
-    monkeypatch.setattr(executor_mod, "_run", run)
-
-    def deploy() -> None:
-        DeployExecutor()._deploy_gateway_lane(
-            lambda phase, status: None,
-            lane=EnumRuntimeLane.DEV,
-            build_source="workspace",
-            targets=list(DEV_LANE_GATEWAY_SERVICES),
-            git_ref="origin/dev",
-        )
-
-    if script_exit:
-        with pytest.raises(RuntimeError, match="GATEWAY_DEPLOY_FAILED"):
-            deploy()
-    else:
-        deploy()
-    assert _tracked_status(build_clone) == ""
