@@ -83,13 +83,11 @@ PREFLIGHT_ERROR = (
 )
 OVERLAY_ERROR = "lab overlay: containerd import refused"
 
-#: An unrelated dev-lane failure. Its own measured shape, from the OMN-18134
-#: incident: the gateway step refused an unpinned build and took the job down.
-#: A fresh cloud-migrate image could not have helped, so the repair build must
-#: not run for it.
-GATEWAY_ERROR = RuntimeError(
-    "GATEWAY_DEPLOY_FAILED: bash scripts/deploy-gateway.sh --execute exited 5. "
-    "stderr: ERROR: DEPLOY_REF unset -- refusing to stage the AMBIENT host tree."
+#: An unrelated dev-lane failure: an unpinned workspace staging refusal. A fresh
+#: cloud-migrate image could not have helped, so the repair build must not run.
+UNRELATED_ERROR = RuntimeError(
+    "WORKSPACE_STAGE_FAILED: ERROR: DEPLOY_REF unset -- refusing to stage the "
+    "AMBIENT host tree."
 )
 
 _DIGEST = "sha256:" + "c" * 64
@@ -599,14 +597,14 @@ async def test_an_unrelated_dev_failure_does_not_trigger_a_repair_build(
     """The repair build is targeted, and this is the control that proves it.
 
     Without this the agent would rebuild the cloud-migrate image on EVERY dev
-    failure -- a gateway refusal, an out-of-memory build, an unset compose
+    failure -- a lane-lock refusal, an out-of-memory build, an unset compose
     variable -- spending up to sixteen minutes under the single-flight lock,
     which rejects every concurrent rebuild command outright, on an image that
     has nothing to do with the failure. And that path is by construction the
     busy one: while the lane is broken, every merge fails.
     """
     cmd = _dev_cmd()
-    fake_executor = _FakeExecutor(rebuild_error=GATEWAY_ERROR)
+    fake_executor = _FakeExecutor(rebuild_error=UNRELATED_ERROR)
     agent, store = _make_agent(tmp_path, monkeypatch, cmd, fake_executor)
 
     agent._run_deploy(cmd)
@@ -614,7 +612,7 @@ async def test_an_unrelated_dev_failure_does_not_trigger_a_repair_build(
     job = store.load(cmd.correlation_id)
     assert job is not None
     assert job.status == "failed"
-    assert any("GATEWAY_DEPLOY_FAILED" in error for error in job.errors)
+    assert any("WORKSPACE_STAGE_FAILED" in error for error in job.errors)
     assert _FakeApplier.calls == [], (
         "a failure a new migrate image cannot fix still triggered the repair build"
     )

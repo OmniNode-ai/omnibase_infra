@@ -6,7 +6,7 @@ summary: "Read live on 2026-11-03 through each broker's admin metrics: the dev b
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers: [AC3]
+delivers: [AC31]
 requirements:
   - id: req-omn22392-group-census
     statement: "The zero-consumer groups on the dev and CI buses are listed by prefix with counts, and the infra-owned group naming is pinned boot-stable against the recorded listing."
@@ -17,7 +17,15 @@ requirements:
         statement: "AC2: after the fix, a redeploy adds no new zero-consumer group -- falsifier: group count with zero members read before and after one redeploy on a proving lane, both numbers and read times in the PR"
       - id: AC3
         statement: "AC3: a regression test built from the recorded group listing (fixture path in the PR) fails on the current group naming and passes on the fix -- falsifier: uv run pytest on that test in omnibase_infra"
+  - id: req-omn22392-no-gateway-deploy-phase
+    statement: "Nothing read in the lab needs the Docker gateway forwarder and every dev instance had the phase turned off, so the deploy agent carries no gateway-deploy phase. The unit, compose file, deploy script and lab-proof check are later steps."
+    acceptance:
+      - id: AC31
+        statement: "AC31: the deploy agent has no gateway-deploy phase -- falsifier: the deploy agent phase test fails at the merge base and passes on the change"
 evidence_requirements:
+  - kind: tests
+    description: "The deploy agent has no gateway-deploy phase, the shipped routing table names none, and the lane flag mechanism still works for the remaining phases."
+    command: "uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_no_gateway_deploy_phase_omn22392.py -q -p no:cacheprovider"
   - kind: tests
     description: "The recorded census reconciles, names the per-call producer, and shows no omnibase_infra instance discriminator among the zero-consumer groups."
     command: "uv run pytest tests/unit/runtime/test_omn22392_consumer_group_census.py -q -p no:cacheprovider"
@@ -77,3 +85,30 @@ dod_evidence:
         check_value: ssh "$DEPLOY_PROBE_HOST" "docker exec omnibase-infra-redpanda rpk group list | grep -c GROUP | grep -x 1"
       - check_type: command
         check_value: ssh "$DEPLOY_PROBE_HOST" "docker exec omnibase-infra-redpanda rpk group list | grep -c gateway-canary-probe- | grep -x 0"
+  - id: dod-008
+    description: "The deploy agent phase test: no gateway-deploy phase, no gateway step or budget module, no dev scope naming the forwarder, and a routing table naming the phase is refused. It fails at the merge base."
+    source: generated
+    binds_ac: [AC31]
+    checks:
+      - check_type: command
+        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_no_gateway_deploy_phase_omn22392.py -q -p no:cacheprovider
+  - id: dod-009
+    description: >-
+      Deploy probe: load the shipped routing table the deploy agent reads and, for every declared dev instance, require that no composition names the gateway forwarder and that a full dev deploy is not responsible for it. It reads the code and table at the pull request head; no broker, container or deployed lane is read.
+    source: manual
+    binds_ac: [AC31]
+    checks:
+      - check_type: command
+        check_value: |-
+          env PYTHONDONTWRITEBYTECODE=1 uv run --frozen python -c 'import sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path.cwd() / "scripts/deploy-agent"))
+          from deploy_agent.events import EnumRuntimeLane, Scope, services_for_scope
+          from deploy_agent.executor import DEV_INSTANCE_LANE_CONFIGS, EnumInstancePhase, lane_config_for, select_dev_instance
+          assert "gateway-deploy" not in {p.value for p in EnumInstancePhase}
+          assert "gateway-forwarder" not in services_for_scope(Scope.FULL, lane=EnumRuntimeLane.DEV)
+          for name in sorted(DEV_INSTANCE_LANE_CONFIGS):
+              select_dev_instance(name)
+              config = lane_config_for(EnumRuntimeLane.DEV)
+              assert "gateway-forwarder" not in config.disabled_services, name
+              print(name, sorted(p.value for p in config.disabled_phases))'

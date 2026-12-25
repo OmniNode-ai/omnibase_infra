@@ -37,8 +37,7 @@
 # source clone, layered on the dev lane's infra plus dev-lane pair), compose
 # project, renamed Postgres and runtime containers, the host ports its overlay
 # publishes runtime main and effects on, the .201-only phases it never runs
-# (gateway-deploy, lab-overlay, onex-api-pin, infisical-seed; disabling
-# gateway-deploy also disables the gateway project's services), the services
+# (lab-overlay, onex-api-pin, infisical-seed), the services
 # its overlay disables by profile, its lab-pass receipt lane, and the
 # repositories that receipt may prove. The deploy agent builds its dev
 # composition from the block (deploy_agent/instance_lanes.py), so a new
@@ -125,16 +124,6 @@ instances:
     flags:
       max_dev_lag_minutes: 20
       max_probe_deferral_minutes: 45
-      # OMN-21629. The lab dev lane has no cloud edge. The cloud dev broker the
-      # gateway forwarder dialled has been deleted by the cloud owner, the
-      # forwarder failed TLS on every deploy, the gateway-deploy phase raised
-      # GATEWAY_DEPLOY_FAILED and the dev boot guard rolled the lane back for a
-      # fault outside the lab runtime. Standing ruling 2026-10-30T13:23:48Z:
-      # cloud delegation does not work and nothing is tied to the cloud. The
-      # phase and the gateway-forwarder service are off here, so the guard
-      # judges only the lab runtime. The phase stays available to any instance
-      # that omits this entry: remove the line to turn it back on.
-      disabled_phases: [gateway-deploy]
     verify:
       receipt_lane: compose-dev
       runner_labels: [self-hosted, omnibase-verify, host-201]
@@ -179,7 +168,7 @@ instances:
       postgres_container: omnibase-infra-dev-202-postgres
       runtime_container: omninode-dev-202-runtime
       health_ports: {main: 61085, effects: 61086}
-      disabled_phases: [gateway-deploy, lab-overlay, onex-api-pin, infisical-seed]
+      disabled_phases: [lab-overlay, onex-api-pin, infisical-seed]
       disabled_services: [onex-api, cloud-migration-files, cloud-migration, keycloak, infisical]
       receipt_lane: compose-dev-202
       proves: [omnimarket]
@@ -212,7 +201,7 @@ instances:
       postgres_container: omnibase-infra-canary-postgres
       runtime_container: omninode-canary-runtime
       health_ports: {main: 62085, effects: 62086}
-      disabled_phases: [gateway-deploy, lab-overlay, onex-api-pin, infisical-seed]
+      disabled_phases: [lab-overlay, onex-api-pin, infisical-seed]
       disabled_services: [onex-api, cloud-migration-files, cloud-migration, keycloak, infisical]
       receipt_lane: runtime-canary
       proves: []
