@@ -150,6 +150,7 @@ from omnibase_infra.handlers.projection_noop_classification import (
 )
 from omnibase_infra.handlers.topic_migration_dependencies import (
     TOPIC_MIGRATION_EXECUTOR_DEPS,
+    build_drain_proof_dependencies,
     required_handler_init_params,
     warm_topic_migration_scan,
 )
@@ -8821,25 +8822,18 @@ def _build_topic_migration_executor_dependencies(
 
     from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs_from_env
     from omnibase_infra.event_bus.service_topic_manager import TopicProvisioner
-    from omnibase_infra.migration.adapter_kafka_admin_lag import AdapterKafkaAdminLag
-    from omnibase_infra.migration.service_consumer_lag_observer import (
-        ServiceConsumerLagObserver,
-    )
-    from omnibase_infra.migration.service_drain_proof_gate import ServiceDrainProofGate
 
     bootstrap_servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]  # ONEX_EXCLUDE: env
     auth_kwargs = build_aiokafka_auth_kwargs_from_env()
     admin = AIOKafkaAdminClient(bootstrap_servers=bootstrap_servers, **auth_kwargs)
     consumer = AIOKafkaConsumer(bootstrap_servers=bootstrap_servers, **auth_kwargs)
-    lag_admin = AdapterKafkaAdminLag(admin, consumer)
-    observer = ServiceConsumerLagObserver(lag_admin)
     return {
         "provisioner": provisioner
         or TopicProvisioner(
             bootstrap_servers=bootstrap_servers,
             contracts_root=_contracts_root_for_runtime_dependencies(),
         ),
-        "drain_proof_gate": ServiceDrainProofGate(observer),
+        **build_drain_proof_dependencies(admin, consumer),
     }
 
 
@@ -8958,6 +8952,10 @@ def _materialize_known_handler_dependencies(
     handler_dependencies = dict(merged.get(handler_name, {}))
     for name in required_params:
         handler_dependencies.setdefault(name, available[name])
+    if "start_lag_clients" in available:
+        handler_dependencies.setdefault(
+            "start_lag_clients", available["start_lag_clients"]
+        )
     if "dispatch_port" in constructor_params and "dispatch_port" in available:
         handler_dependencies.setdefault("dispatch_port", available["dispatch_port"])
     if "db_dsn" in constructor_params:
