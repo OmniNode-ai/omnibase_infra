@@ -580,3 +580,77 @@ __all__: list[str] = [
     "TestParseModulePath",
     "TestValidatePluginNamespace",
 ]
+
+
+# ---------------------------------------------------------------------------
+# Tests: node selection gates the delegation entry point (OMN-28364)
+# ---------------------------------------------------------------------------
+
+_ORCHESTRATOR = "node_delegation_orchestrator"
+
+
+@pytest.mark.parametrize(
+    ("selection_env", "expected_accepted"),
+    [
+        pytest.param(
+            {"ONEX_RUNTIME_NODE_SELECTION": "node_registration_orchestrator"},
+            ("registration",),
+            id="selection-omits-orchestrator",
+        ),
+        pytest.param(
+            {"ONEX_RUNTIME_NODE_EXCLUSION": _ORCHESTRATOR},
+            ("registration",),
+            id="exclusion-names-orchestrator",
+        ),
+        pytest.param(
+            {"ONEX_RUNTIME_NODE_SELECTION": _ORCHESTRATOR},
+            ("delegation", "registration"),
+            id="control-selection-names-orchestrator",
+        ),
+        pytest.param(
+            {},
+            ("delegation", "registration"),
+            id="control-no-selection",
+        ),
+    ],
+)
+def test_omitted_node_selection_registers_no_delegation_plugin(
+    selection_env: dict[str, str],
+    expected_accepted: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Discovery obeys the node selection the kernel's own registration obeys."""
+    for name in (
+        "ONEX_RUNTIME_NODE_SELECTION",
+        "ONEX_RUNTIME_NODE_EXCLUSION",
+        "ONEX_RUNTIME_LANE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ONEX_ACTIVE_RUNTIME_PACKAGES", "omnibase_infra,omnimarket")
+    for name, value in selection_env.items():
+        monkeypatch.setenv(name, value)
+
+    delegation = _make_entry_point(
+        "delegation",
+        "omnimarket.nodes.node_delegation_orchestrator.plugin:PluginDelegation",
+        dist_name="omnimarket",
+    )
+    delegation.load.return_value = lambda: _FakePlugin("delegation")
+    registration = _make_entry_point(
+        "registration",
+        "omnibase_infra.nodes.node_registration_orchestrator.plugin:ServiceRegistration",
+    )
+    registration.load.return_value = lambda: _FakePlugin("registration")
+
+    registry = RegistryDomainPlugin()
+    with patch(
+        "omnibase_infra.runtime.protocol_domain_plugin.entry_points",
+        return_value=[registration, delegation],
+    ):
+        report = registry.discover_from_entry_points()
+
+    assert report.accepted == expected_accepted
+    assert (registry.get("delegation") is not None) == (
+        "delegation" in expected_accepted
+    )
+    assert delegation.load.called == ("delegation" in expected_accepted)

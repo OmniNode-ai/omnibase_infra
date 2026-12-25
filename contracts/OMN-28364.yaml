@@ -1,0 +1,48 @@
+schema_version: 1.0.0
+ticket_id: OMN-28364
+title: Entry point discovery obeys the node selection for the delegation plugin
+summary: >-
+  The kernel refused the delegation plugin under a node selection that omits the delegation orchestrator, then entry point discovery registered it again. Discovery now asks the same selection gate before it loads the delegation entry point.
+delivers: [AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28364-discovery-obeys-selection
+    statement: Entry point discovery registers no delegation plugin under a selection that omits the delegation orchestrator.
+    acceptance:
+      - id: AC1
+        statement: "AC1: under a node selection that omits the delegation orchestrator, entry point discovery does not register the delegation plugin again -- falsifier: the plugin selection test fails at the merge base and passes on the change"
+      - id: AC2
+        statement: "AC2: integrated: a running lab dev runtime member whose selection omits the delegation orchestrator holds no consumer group on a delegation topic -- falsifier: the running member's subscriptions list a delegation topic"
+      - id: AC3
+        statement: "AC3: isolated: under a node selection that omits the delegation orchestrator, entry point discovery registers no delegation plugin -- falsifier: uv run pytest tests/unit/runtime/test_discover_from_entry_points.py -q -k omitted_node_selection, failing at the merge base"
+evidence_requirements:
+  - kind: tests
+    description: Discovery under an omitting selection registers no delegation plugin.
+    command: uv run --frozen pytest tests/unit/runtime/test_discover_from_entry_points.py -q -k omitted_node_selection --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28364-discovery-obeys-selection
+    description: >-
+      Under a selection or exclusion that leaves out the delegation orchestrator, discovery neither loads nor registers the delegation entry point and still registers the other plugin; an unset selection and one naming the orchestrator still register both.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_discover_from_entry_points.py -q -k omitted_node_selection --no-cov
+        cwd: .
+  - id: dod-omn28364-deploy-runtime-carries-discovery-gate
+    description: >-
+      The dev runtime container carries the discovery gate; a runtime built before this change has no admits_plugin_entry_point method and the probe exits non-zero.
+    source: manual
+    binds_ac: []
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          docker exec omninode-runtime python -c 'import sys; from omnibase_infra.models.runtime.model_runtime_node_selection import ModelRuntimeNodeSelection as M; sys.exit(0 if M.from_env({"ONEX_RUNTIME_NODE_SELECTION": "projection_work_events"}).admits_plugin_entry_point("delegation", "") is False else 1)'
+        cwd: .
