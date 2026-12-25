@@ -32,7 +32,6 @@ from deploy_agent.events import (
     PhaseStatus,
     Scope,
     services_for_scope,
-    without_gateway_services,
 )
 from deploy_agent.executor import (
     DeployExecutor,
@@ -116,17 +115,7 @@ class TestRuntimeScopeComposeUp:
 
         assert captured_cmds, "Expected a docker compose up invocation"
         compose_cmd = next(c for c in captured_cmds if "up" in c)
-        # OMN-18108: _compose_up defaults to the DEV lane, whose runtime scope
-        # also carries the services declared only in the lane overlay.
-        # OMN-18134: minus the gateway services. Those are in the DEV lane's
-        # SCOPE -- a DEV deploy is responsible for them -- but they belong to
-        # the omninode-gateway compose project, which this command's `-p
-        # omnibase-infra` does not address. Naming one here is a `no such
-        # service` abort, so scope membership and compose argument are
-        # deliberately not the same list.
-        runtime_services = without_gateway_services(
-            services_for_scope(Scope.RUNTIME, lane=EnumRuntimeLane.DEV)
-        )
+        runtime_services = services_for_scope(Scope.RUNTIME, lane=EnumRuntimeLane.DEV)
 
         assert "--no-deps" in compose_cmd, (
             "Runtime scope compose up must include --no-deps to prevent "
@@ -375,10 +364,8 @@ class TestCoreAndFullScopeComposeUp:
             and "omnidash_analytics" in cmd
             for cmd in captured_cmds
         )
-        # OMN-18134: the gateway services are in DEV scope but are deployed by
-        # their own compose project, never named in this one's argv.
-        dev_runtime_services = without_gateway_services(
-            services_for_scope(Scope.RUNTIME, lane=EnumRuntimeLane.DEV)
+        dev_runtime_services = services_for_scope(
+            Scope.RUNTIME, lane=EnumRuntimeLane.DEV
         )
         tail = captured_cmds[-len(dev_runtime_services) :]
         assert [c[-1] for c in tail] == dev_runtime_services

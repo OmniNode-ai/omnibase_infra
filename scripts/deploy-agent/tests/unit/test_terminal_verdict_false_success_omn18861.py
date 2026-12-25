@@ -193,20 +193,16 @@ class TestADeployThatRestartedNothingIsNotASuccess:
         )
         assert completed.status == "success"
 
-    def test_a_gateway_only_deploy_is_not_false_redded(self) -> None:
+    def test_a_deploy_marking_neither_leg_is_not_false_redded(self) -> None:
         """The shape a per-scope phase requirement would have broken.
 
-        A command naming only gateway services returns from ``rebuild_scope``
-        before ``Phase.CORE`` or ``Phase.RUNTIME`` is ever marked, so both are
-        SKIPPED on a wholly successful deploy. It restarted something, so it
-        reads success -- which is why the premise is "restarted nothing" and
-        not "every leg of the scope ran".
+        A deploy that restarted something while ``Phase.CORE`` and
+        ``Phase.RUNTIME`` stay SKIPPED reads success, which is why the premise
+        is "restarted nothing" and not "every leg of the scope ran".
         """
-        gateway_shape = dict(_LIVE_445BDFA9_PHASES)
-        gateway_shape[Phase.VERIFICATION] = PhaseStatus.SUCCESS
-        completed = _completed(
-            gateway_shape, [], services_restarted=["onex-gateway-forwarder"]
-        )
+        phases = dict(_LIVE_445BDFA9_PHASES)
+        phases[Phase.VERIFICATION] = PhaseStatus.SUCCESS
+        completed = _completed(phases, [], services_restarted=["omninode-runtime"])
         assert completed.phase_results[Phase.CORE] == PhaseStatus.SKIPPED
         assert completed.phase_results[Phase.RUNTIME] == PhaseStatus.SKIPPED
         assert completed.status == "success"
