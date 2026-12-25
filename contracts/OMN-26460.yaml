@@ -125,3 +125,10 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_kafka_group_peer_standby_omn26460.py -q --no-cov
         cwd: .
+  - id: dod-omn26460-profile-lane-declared
+    description: Every node-exclusion profile names a deployment file of this repository that declares its lane; a profile naming none, or naming a file that does not set such a lane, is reported. Fails at the merge base, where the dev profile names none.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_runtime_lane_profile_declared_omn26460.py -q --no-cov
+        cwd: .
