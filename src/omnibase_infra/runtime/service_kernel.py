@@ -4719,8 +4719,6 @@ async def bootstrap() -> int:
                                 _contract_attach_gate.record(results)
                             ),
                         )
-                    except asyncio.CancelledError:
-                        raise
                     except Exception:  # noqa: BLE001 — boundary: background reconciliation must never crash boot
                         logger.warning(
                             "Unattached-contract reconciliation loop raised, "
@@ -4943,8 +4941,6 @@ async def bootstrap() -> int:
                                     metrics=metrics,
                                     correlation_id=_cid,
                                 )
-                            except asyncio.CancelledError:
-                                raise
                             except Exception:  # noqa: BLE001
                                 logger.warning(
                                     "Wiring health snapshot emission failed",
