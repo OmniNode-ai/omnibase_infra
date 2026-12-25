@@ -954,7 +954,6 @@ class ModelRebuildRequested(_StrictFrozenModel):
     merge_at: datetime | None = None
     # OMN-27318: service -> sha256 image id it last ran; such a command starts exactly those.
     pinned_images: dict[str, str] = Field(default_factory=dict)
-    member: str = ""  # OMN-27397: a dev member host key; empty is the ordinary rebuild
 
     @model_validator(mode="after")
     def validate_requested_at_is_aware(self) -> ModelRebuildRequested:
@@ -1052,11 +1051,6 @@ class EnumRejectionReason(StrEnum):
     #: The instance's ``flags.freeze`` is in force and the command is not a
     #: promotion (``deploy_agent.lane_flags``).
     FROZEN = "frozen"
-    #: OMN-27442. A dev member command (``member`` set) for a host other than this
-    #: agent's own. A member runs on its own host, so this agent can never serve it;
-    #: refused before the load gate so it does not spend the recreate window and
-    #: hold every command behind it for an hour.
-    FOREIGN_MEMBER = "foreign_member"
     #: OMN-27442. The dev recreate window refused the command's target build because the
     #: runtime already came up unhealthy on it; time does not clear that, so it is terminal.
     IMAGE_UNHEALTHY = "image_unhealthy"

@@ -285,7 +285,6 @@ def _read_clocks() -> tuple[dict[str, datetime], datetime | None]:
         return {}, None
 
 
-MEMBER_NODE = "nodes.node_dev_member_redeploy_effect.runtime_dev_member_redeploy"
 STATE_DIR = Path(
     os.environ.get("DEPLOY_AGENT_STATE_DIR", "/data/omninode/deploy-agent/state/jobs")
 )
@@ -1777,9 +1776,6 @@ class DeployAgent:
 
     def _run_deploy(self, cmd: ModelRebuildRequested) -> None:
         """Execute every phase of one deploy. BLOCKING — see ``_execute_command``."""
-        if cmd.member:  # OMN-27397
-            load_dev_boot_guard(MEMBER_NODE).run_member_job(self, cmd, os.environ)
-            return
         self._state = "deploying"
         cid = cmd.correlation_id
         health_checks = []

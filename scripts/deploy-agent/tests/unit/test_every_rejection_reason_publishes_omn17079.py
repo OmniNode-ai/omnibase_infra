@@ -144,8 +144,6 @@ def _notice(
         EnumRejectionReason.NOT_A_MERGED_REF,
         # Lane flags: a frozen lane's refusal routes the same way.
         EnumRejectionReason.FROZEN,
-        # OMN-27442: a member command for another host routes the same way.
-        EnumRejectionReason.FOREIGN_MEMBER,
         # OMN-27442: a build the runtime already came up unhealthy on is a terminal refusal.
         EnumRejectionReason.IMAGE_UNHEALTHY,
     ],
@@ -328,7 +326,6 @@ def test_every_reason_the_consumer_resolves_reaches_the_hook() -> None:
         "DIVERGENT_REF",
         "NOT_A_MERGED_REF",
         "FROZEN",
-        "FOREIGN_MEMBER",
         "IMAGE_UNHEALTHY",
     }
     assert routed == expected, (

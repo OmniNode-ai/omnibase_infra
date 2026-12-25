@@ -15,15 +15,14 @@
 # overlay, so it hot-loads nothing; a node that needs an overlay root is never in a
 # member's selection (config/dev_member_hosts.yaml `excluded_nodes`).
 #
-# DELIVERED, NOT COPIED. The image is the dev runtime image the deploy agent
-# delivers to the host (DEV_PROJECTION_MEMBER_RUNTIME_IMAGE, set by the agent's
-# render), never a `docker save` copy; the broker and database credentials are
+# DELIVERED, NOT COPIED. The image is the dev runtime image named by
+# DEV_PROJECTION_MEMBER_RUNTIME_IMAGE, never a `docker save` copy; the broker and database credentials are
 # required interpolations the host's settings-store render supplies, never a file
 # copied from the h201 container. This file carries no secret value and no host
 # address.
 #
-# Bring-up is the deploy agent's render of this file with the host's row from
-# config/dev_member_hosts.yaml; a raw `docker compose up` is not the path.
+# No deploy agent command renders this file (OMN-28269); a raw `docker compose up` is
+# not the path either.
 #
 # CREDENTIALS FROM THE STORE (OMN-24239, operator rulings 2026-12-08: no host env
 # file; a host keeps only the store address and its machine identity). The three

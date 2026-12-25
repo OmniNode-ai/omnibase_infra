@@ -511,10 +511,10 @@ kinds:
       - {path: src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml, rule: R_SRC_SHAPE, lines: [46, 49, 52]}
       - {path: src/omnibase_infra/observability/runner_health/model_runner_fleet_pool.py, rule: R_SRC_SHAPE, lines: [16]}
   ports:
-    count_lines: 4023
-    count_files: 764
+    count_lines: 4017
+    count_files: 763
     by_home:
-      contract-shape: 3805
+      contract-shape: 3799
       overlay: 218
     files:
       - {path: .env.example, rule: R_PORT_OVERLAY, lines: [51, 66, 68, 74]}
@@ -1187,7 +1187,6 @@ kinds:
       - {path: src/omnibase_infra/nodes/node_delegation_chain_ledger_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [82]}
       - {path: src/omnibase_infra/nodes/node_delegation_dispatch_terminal_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [8, 11]}
       - {path: src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py, rule: R_PORT_SHAPE, lines: [431]}
-      - {path: src/omnibase_infra/nodes/node_dev_member_redeploy_effect/runtime_dev_member_redeploy.py, rule: R_PORT_SHAPE, lines: [240, 241, 245, 246, 248, 256]}
       - {path: src/omnibase_infra/nodes/node_dlq_replay_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [48]}
       - {path: src/omnibase_infra/nodes/node_dlq_replay_effect/engine_dlq_replay.py, rule: R_PORT_SHAPE, lines: [117, 125, 126, 127, 930]}
       - {path: src/omnibase_infra/nodes/node_ephemeral_runtime_plan_compute/contract.yaml, rule: R_PORT_SHAPE, lines: [10, 29]}

@@ -4,8 +4,7 @@
 
 The hook-event topic has one partition, so its consumer group has one working
 member. A member on h051 held it, and nothing could redeploy that member: no deploy
-agent runs on h051, and a member command for another host is refused as
-``foreign_member`` (OMN-27442). The member's container exited on 2026-12-13, the dev
+agent runs on h051. The member's container exited on 2026-12-13, the dev
 runtime's declared exclusion kept it from attaching the node, and the group sat empty
 with 270,000 events unread while the capture topic kept receiving (read 2026-12-14).
 The dev profile therefore attaches the node, boot priority names it, and no member row
