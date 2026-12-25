@@ -22,7 +22,7 @@ shim:
      ``rpk`` on PATH, a run with no broker container still exits 8 and never
      calls ``rpk``.
   4. Drift that IS published exits 30 (drift, delivered), through
-     ``docker exec -i <broker> sh -c ... rpk topic produce <drift topic>`` with
+     ``kubectl exec -i ... sh -c ... rpk topic produce <drift topic>`` with
      the SASL pair named by variable, never by value, on this host's argv.
   5. ``--dry-run`` still publishes nothing and exits 30.
 """
@@ -51,7 +51,7 @@ _REPO = Path(__file__).resolve().parents[3]
 _SCRIPT = _REPO / "scripts" / "lane-census-check.sh"
 
 _DRIFT_TOPIC = "onex.evt.infra.lane-census-drift.v1"
-_BROKER = "test-broker-container"
+_BROKER = "lab-bus/dev-bus-redpanda"
 # OMN-20934: the neutral fixture's required lane, read from its manifest.
 _LANE = NEUTRAL_LANE
 _LANE_OUTAGE_PS = (
@@ -93,13 +93,13 @@ def _run(
         '  "inspect --format "*) shift 3; for n in "$@"; do printf '
         '\'{"Names":"/%s","State":{"Health":null},'
         '"Config":{"Healthcheck":null},"RestartCount":0}\\n\' "$n"; done ;;\n'
-        f'  "exec -i "*) cat > "{produced}"; exit {produce_rc} ;;\n'
         "  *) : ;;\n"
         "esac\n"
         "exit 0"
     )
     _shim(bin_dir, "docker", docker_body, calllog)
     _shim(bin_dir, "rpk", "exit 0", calllog)
+    _shim(bin_dir, "kubectl", f'cat > "{produced}"; exit {produce_rc}', calllog)
     _shim(bin_dir, "hostname", f'echo "{NEUTRAL_HOSTNAME}"', calllog)
 
     env = dict(os.environ)
@@ -109,12 +109,12 @@ def _run(
     env["ONEX_WORKSPACE_CONFIG_ROOT"] = str(NEUTRAL_CONFIG_ROOT)
     env["LANE_CENSUS_REGISTRY"] = str(NEUTRAL_REGISTRY)
     env.pop("LANE_MANIFEST", None)
-    for name in ("KAFKA_BOOTSTRAP_SERVERS", "LANE_MEMORY_BROKER_CONTAINER"):
+    for name in ("KAFKA_BOOTSTRAP_SERVERS", "LANE_CENSUS_BROKER_DEPLOYMENT"):
         env.pop(name, None)
     if bootstrap is not None:
         env["KAFKA_BOOTSTRAP_SERVERS"] = bootstrap
     if broker_container is not None:
-        env["LANE_MEMORY_BROKER_CONTAINER"] = broker_container
+        env["LANE_CENSUS_BROKER_DEPLOYMENT"] = broker_container
 
     proc = subprocess.run(
         ["bash", str(_SCRIPT), *args],
@@ -161,7 +161,7 @@ def test_lane_census_empty_broker_variable_is_unset_not_indeterminate(
     )
     assert proc.returncode == 8, proc.stderr
     assert "produce" not in calls and not sent, calls
-    assert "LANE_MEMORY_BROKER_CONTAINER is unset" in proc.stderr
+    assert "LANE_CENSUS_BROKER_DEPLOYMENT is unset" in proc.stderr
     plan = json.loads(proc.stdout)
     assert plan["has_drift"] is True
     assert plan["findings"]
@@ -174,7 +174,7 @@ def test_lane_census_unpublishable_drift_fails_when_the_produce_fails(
         ["--lane", _LANE], tmp_path, broker_container=_BROKER, produce_rc=1
     )
     assert proc.returncode == 8, proc.stderr
-    assert f"exec -i {_BROKER}" in calls
+    assert "exec -i -n lab-bus deploy/dev-bus-redpanda" in calls
     assert "NOT published" in proc.stderr
 
 
@@ -192,17 +192,19 @@ def test_lane_census_unpublishable_drift_fails_despite_a_bootstrap_address(
     assert "rpk" not in calls, calls
 
 
-def test_lane_census_published_drift_exits_30_through_the_broker_container(
+def test_lane_census_published_drift_exits_30_through_the_broker_pod(
     tmp_path: Path,
 ) -> None:
     proc, calls, sent = _run(["--lane", _LANE], tmp_path, broker_container=_BROKER)
     assert proc.returncode == 30, proc.stderr
-    exec_lines = [c for c in calls.splitlines() if c.startswith("docker exec -i")]
+    exec_lines = [c for c in calls.splitlines() if c.startswith("kubectl exec -i")]
     assert len(exec_lines) == 1, calls
     line = exec_lines[0]
-    assert f"exec -i {_BROKER} sh -c" in line
+    assert "exec -i -n lab-bus deploy/dev-bus-redpanda -- sh -c" in line
+    assert "RPK_BROKERS=redpanda:9092" in line
+    assert "docker exec" not in calls, calls
     assert f'rpk topic produce "{_DRIFT_TOPIC}"' in line
-    # The SASL pair is named by variable and expanded inside the container.
+    # The SASL pair is named by variable and expanded inside the pod.
     assert "${DEV_KAFKA_SASL_USERNAME}" in line
     assert "${DEV_KAFKA_SASL_PASSWORD}" in line
     assert '"event_type"' in sent or '"findings"' in sent, sent

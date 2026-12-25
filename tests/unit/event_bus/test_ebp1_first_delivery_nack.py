@@ -132,8 +132,10 @@ class _Process:
         redeliver: bool = True,
         max_in_flight: int = 1,
         limit: int = 3,
+        declare: Callable[[EventBusKafka], Awaitable[None]] | None = None,
     ) -> None:
         self.partition, self.handler = partition, handler
+        self.declare = declare
         self.dlq_fails, self.redeliver = dlq_fails, redeliver
         self.max_in_flight = max_in_flight
         self.consumer = _Consumer(partition)
@@ -181,6 +183,8 @@ class _Process:
             self.bus.declare_failed_delivery(
                 topic=TOPIC, group_id=GROUP, redeliver=False
             )
+        if self.declare is not None:
+            await self.declare(self.bus)
         self.bus._subscribers[TOPIC] = [(GROUP, "sub", _callback)]
         self.bus._group_consumers[(TOPIC, GROUP)] = cast(
             "AIOKafkaConsumer", self.consumer

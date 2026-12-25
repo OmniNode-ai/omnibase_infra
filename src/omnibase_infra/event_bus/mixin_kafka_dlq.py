@@ -260,13 +260,12 @@ class MixinKafkaDlq:
         dlq_topic: str | None = None,
         failure_class: str | None = None,
         validation_detail: str | None = None,
+        reason_prefix: str = "",
     ) -> bool:
         """Publish failed message to dead letter queue with metrics and alerting.
 
-        This method publishes messages that failed processing to the configured
-        dead letter queue topic with comprehensive failure metadata for later
-        analysis and retry. If DLQ publishing fails, the error is logged but
-        does not crash the consumer.
+        Publishes to the configured dead letter queue topic with failure metadata
+        for later analysis and retry. A failed publish is logged, not raised.
 
         Features:
             - Structured logging with appropriate log levels (WARNING/ERROR)
@@ -288,6 +287,7 @@ class MixinKafkaDlq:
                 DLQ envelope's structured fields (see ``_publish_raw_to_dlq``).
             validation_detail: Optional real pydantic ``ValidationError``
                 detail (OMN-14492) for the ``publisher_malformed`` case.
+            reason_prefix: Contract text put before ``failure_reason``.
 
         Returns:
             ``True`` if the DLQ message was actually published (producer send
@@ -325,7 +325,7 @@ class MixinKafkaDlq:
         resolved_dlq_topic = self._resolve_dlq_topic(dlq_topic)
 
         # Sanitize error message to prevent credential leakage in DLQ
-        sanitized_failure_reason = sanitize_error_message(error)
+        sanitized_failure_reason = reason_prefix + sanitize_error_message(error)
 
         # Defensive decode for key and value to handle edge cases
         # This matches the pattern in _publish_raw_to_dlq for consistency

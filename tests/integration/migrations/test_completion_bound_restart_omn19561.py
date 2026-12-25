@@ -90,7 +90,8 @@ def test_restart_sweep_publishes_terminal_and_closes_persisted_row_without_dispa
             assert dict(row) == {
                 "state": "FAILED",
                 "in_flight": False,
-                "version": 5,
+                # The claim and the finalize (OMN-18296).
+                "version": 6,
                 "pending_emissions": None,
             }
             assert len(bus.published) == 1

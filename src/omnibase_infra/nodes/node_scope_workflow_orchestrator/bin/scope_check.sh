@@ -11,7 +11,7 @@
 set -euo pipefail
 
 PLAN_FILE="${1:?Usage: scope_check.sh <plan-file-path> [--output <path>] [--confirm]}"
-OUTPUT_PATH="${SCOPE_MANIFEST_PATH:-$HOME/.claude/scope-manifest.json}"
+OUTPUT_PATH="${SCOPE_MANIFEST_PATH:-}"
 CONFIRM="false"
 
 shift
@@ -30,7 +30,7 @@ PAYLOAD=$(cat <<EOF
 {
   "correlation_id": "${CORRELATION_ID}",
   "plan_file_path": "${PLAN_FILE}",
-  "output_path": "${OUTPUT_PATH}",
+  "output_path": "${OUTPUT_PATH:?set SCOPE_MANIFEST_PATH or pass --output <path>}",
   "auto_confirm": ${CONFIRM}
 }
 EOF

@@ -181,12 +181,12 @@ def _clone(tmp_path: Path) -> Path:
     return clone
 
 
-def test_installer_requires_a_broker_container(tmp_path: Path) -> None:
+def test_installer_requires_a_broker_deployment(tmp_path: Path) -> None:
     env, home = _installer_env(tmp_path)
     (home / ".config/systemd/user/onex-disk-gc.service").write_text("[Service]\n")
     result = _install(env)
     assert result.returncode == 2, result.stderr
-    assert "--broker-container" in result.stderr
+    assert "--broker-deployment" in result.stderr
 
 
 def test_installer_renders_the_dropin_with_broker_and_clone(tmp_path: Path) -> None:
@@ -195,15 +195,15 @@ def test_installer_renders_the_dropin_with_broker_and_clone(tmp_path: Path) -> N
     (units / "onex-disk-gc.service").write_text("[Service]\n")
     result = _install(
         env,
-        "--broker-container",
-        "omnibase-infra-redpanda",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(_clone(tmp_path)),
     )
     assert result.returncode == 0, result.stderr
     body = (units / "onex-disk-gc.service.d/20-lane-census.conf").read_text()
     assert _MARKER in body, "the drop-in was not read from the private config root"
-    assert "Environment=LANE_MEMORY_BROKER_CONTAINER=omnibase-infra-redpanda" in body
+    assert "Environment=LANE_CENSUS_BROKER_DEPLOYMENT=lab-bus/dev-bus-redpanda" in body
     assert (
         f"Environment=ONEX_WORKSPACE_CONFIG_ROOT={env['ONEX_WORKSPACE_CONFIG_ROOT']}"
         in body
@@ -225,8 +225,8 @@ def test_installer_refuses_standalone_beside_disk_gc(tmp_path: Path) -> None:
     result = _install(
         env,
         "--standalone",
-        "--broker-container",
-        "b",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(_clone(tmp_path)),
     )
@@ -241,8 +241,8 @@ def test_installer_standalone_on_a_host_without_disk_gc(tmp_path: Path) -> None:
     result = _install(
         env,
         "--standalone",
-        "--broker-container",
-        "omnibase-infra-dev-202-redpanda",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(_clone(tmp_path)),
     )
@@ -251,8 +251,7 @@ def test_installer_standalone_on_a_host_without_disk_gc(tmp_path: Path) -> None:
     assert _MARKER in service, "the unit was not read from the private config root"
     assert _MARKER in (units / "onex-lane-census.timer").read_text()
     assert (
-        "Environment=LANE_MEMORY_BROKER_CONTAINER=omnibase-infra-dev-202-redpanda"
-        in service
+        "Environment=LANE_CENSUS_BROKER_DEPLOYMENT=lab-bus/dev-bus-redpanda" in service
     )
     assert (
         f"ExecStart=/bin/bash {_clone(tmp_path)}/scripts/lane-census-check.sh"
@@ -278,7 +277,11 @@ def test_installer_refuses_without_a_config_root(tmp_path: Path) -> None:
     units = home / ".config/systemd/user"
     (units / "onex-disk-gc.service").write_text("[Service]\n")
     result = _install(
-        env, "--broker-container", "b", "--repo-root", str(_clone(tmp_path))
+        env,
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
+        "--repo-root",
+        str(_clone(tmp_path)),
     )
     assert result.returncode == 2, result.stderr
     assert "not configured" in result.stderr
@@ -294,8 +297,8 @@ def test_installer_refuses_when_the_root_holds_no_units(tmp_path: Path) -> None:
     result = _install(
         env,
         "--standalone",
-        "--broker-container",
-        "b",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(_clone(tmp_path)),
     )
@@ -312,7 +315,11 @@ def test_the_workspace_root_alone_is_not_a_config_root(tmp_path: Path) -> None:
     units = home / ".config/systemd/user"
     (units / "onex-disk-gc.service").write_text("[Service]\n")
     result = _install(
-        env, "--broker-container", "b", "--repo-root", str(_clone(tmp_path))
+        env,
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
+        "--repo-root",
+        str(_clone(tmp_path)),
     )
     assert result.returncode == 2, result.stderr
     assert "ONEX_WORKSPACE_CONFIG_ROOT" in result.stderr
@@ -344,8 +351,8 @@ def test_installer_requires_the_manifest_under_the_config_root(
     (units / "onex-disk-gc.service").write_text("[Service]\n")
     result = _install(
         env,
-        "--broker-container",
-        "omnibase-infra-redpanda",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(_clone(tmp_path)),
     )
@@ -376,8 +383,8 @@ def test_standalone_unit_records_the_revision_it_runs(tmp_path: Path) -> None:
     result = _install(
         env,
         "--standalone",
-        "--broker-container",
-        "census-test-broker",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(_clone(tmp_path)),
     )
@@ -394,8 +401,8 @@ def test_dropin_records_the_revision_it_runs(tmp_path: Path) -> None:
     (units / "onex-disk-gc.service").write_text("[Service]\n")
     result = _install(
         env,
-        "--broker-container",
-        "omnibase-infra-redpanda",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(_clone(tmp_path)),
     )
@@ -418,8 +425,8 @@ def test_installer_refuses_a_copy_with_no_revision_record(tmp_path: Path) -> Non
     result = _install(
         env,
         "--standalone",
-        "--broker-container",
-        "census-test-broker",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(copy),
     )
@@ -437,8 +444,8 @@ def test_standalone_unit_keeps_the_collector_beside_its_revision(
     result = _install(
         env,
         "--standalone",
-        "--broker-container",
-        "census-test-broker",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(_clone(tmp_path)),
     )
@@ -461,8 +468,8 @@ def test_standalone_unit_runs_one_source_whose_revision_is_recorded(
     result = _install(
         env,
         "--standalone",
-        "--broker-container",
-        "census-test-broker",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(_clone(tmp_path)),
     )
@@ -484,7 +491,11 @@ def _install_dropin(tmp_path: Path, clone: Path) -> tuple[dict[str, str], Path]:
     env, home = _installer_env(tmp_path)
     (home / ".config/systemd/user/onex-disk-gc.service").write_text("[Service]\n")
     result = _install(
-        env, "--broker-container", "omnibase-infra-redpanda", "--repo-root", str(clone)
+        env,
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
+        "--repo-root",
+        str(clone),
     )
     assert result.returncode == 0, result.stderr
     return env, home
@@ -502,8 +513,8 @@ def test_installer_refuses_a_linked_worktree(tmp_path: Path) -> None:
     _git(_clone(tmp_path), "worktree", "add", "-q", "-b", "lane", str(worktree))
     result = _install(
         env,
-        "--broker-container",
-        "omnibase-infra-redpanda",
+        "--broker-deployment",
+        "lab-bus/dev-bus-redpanda",
         "--repo-root",
         str(worktree),
     )
@@ -545,3 +556,11 @@ def test_verify_fails_on_an_install_with_no_revision_record(tmp_path: Path) -> N
     result = _install(env, "--verify")
     assert result.returncode == 1, result.stdout
     assert "LANE_CENSUS_REVISION" in result.stderr
+
+
+def test_installer_refuses_a_broker_that_is_a_container_name(tmp_path: Path) -> None:
+    env, home = _installer_env(tmp_path)
+    (home / ".config/systemd/user/onex-disk-gc.service").write_text("[Service]\n")
+    result = _install(env, "--broker-deployment", "omnibase-infra-redpanda")
+    assert result.returncode == 2, result.stderr
+    assert "namespace/deployment" in result.stderr

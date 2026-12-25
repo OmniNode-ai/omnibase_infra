@@ -21,8 +21,7 @@ Everything that identified dev-202 in the literal, and nothing else:
 * ``health_ports`` -- ``main`` and ``effects``, the host ports its overlay
   publishes the two runtime services on. The health targets keep the SERVICE
   names, as on the primary dev lane.
-* ``disabled_phases`` -- the primary-lane-only phases it never runs; disabling
-  ``gateway-deploy`` also disables the gateway project's services.
+* ``disabled_phases`` -- the primary-lane-only phases it never runs.
 * ``disabled_services`` -- the services its overlay disables by profile.
 * ``receipt_lane`` and ``proves`` -- the lab-pass receipt name it emits and the
   repositories whose merges that receipt may prove. The executor does not read

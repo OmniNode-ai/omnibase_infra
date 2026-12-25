@@ -47,7 +47,6 @@ def _build_dates(executor: DeployExecutor, scope: Scope) -> list[str]:
     with (
         patch("deploy_agent.executor._run", side_effect=_fake_run),
         patch.object(DeployExecutor, "_compose_up", return_value=None),
-        patch.object(DeployExecutor, "_deploy_gateway_lane", return_value=None),
     ):
         executor.rebuild_scope(
             scope,
