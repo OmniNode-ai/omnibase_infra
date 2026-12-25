@@ -574,7 +574,7 @@ def test_the_census_helper_callers_pass_an_empty_string_only_on_purpose() -> Non
         "test_lane_census_empty_broker_variable_is_unset_not_indeterminate"
     ]
     script = (REPO_ROOT / "scripts" / "lane-census-check.sh").read_text()
-    assert '-z "${LANE_MEMORY_BROKER_CONTAINER:-}"' in script
+    assert '-z "${LANE_CENSUS_BROKER_DEPLOYMENT:-}"' in script
 
 
 # OMN-25205 finding 3: what a FAIL receipt does to the job that emits it.

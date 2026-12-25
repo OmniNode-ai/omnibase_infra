@@ -1,0 +1,40 @@
+schema_version: "1.0.0"
+ticket_id: OMN-27649
+title: The lane census publishes through the Kubernetes broker, not the Docker dev broker container
+summary: >-
+  lane-census-check.sh produces its drift and memory events with kubectl exec into the broker deployment named by LANE_CENSUS_BROKER_DEPLOYMENT, and the installer writes that deployment into the unit. The Docker broker container route is removed.
+delivers: [AC21]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27649-census-broker
+    statement: The disk collector unit census reads the Kubernetes broker.
+    acceptance:
+      - id: AC21
+        statement: "AC21: the disk collector unit census reads the Kubernetes broker; falsifier: the unit still names the omnibase-infra-redpanda container."
+evidence_requirements:
+  - kind: tests
+    description: The census produces through kubectl exec into the broker deployment, and the installer renders a unit that names the deployment and refuses a container name.
+    command: uv run --frozen pytest tests/unit/scripts/test_lane_census_unpublishable_drift_omn20798.py tests/unit/scripts/test_lane_census_timer_dropin.py -q --no-cov -n 0
+dod_evidence:
+  - id: dod-omn27649-census-kubernetes-broker
+    description: "AC21: the produce goes through kubectl exec and never docker exec, and the rendered unit names the Kubernetes deployment. Fails at the merge base."
+    source: manual
+    binds_ac: [AC21]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_lane_census_unpublishable_drift_omn20798.py tests/unit/scripts/test_lane_census_timer_dropin.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn27649-hosted-deploy-probe
+    description: "Deploy scope: the census script at the checked-out revision produces through kubectl and names no broker container variable, read from GitHub so the hosted runner can run it. The installed unit on the lab host is read by hand after the install."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/lane-census-check.sh?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"kubectl exec -i\" >/dev/null'"
+        cwd: "."
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""

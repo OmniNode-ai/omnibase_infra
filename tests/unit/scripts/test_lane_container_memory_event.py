@@ -13,7 +13,7 @@ failing pass loud:
   that ran on this host's runners in the same window named by repo and run id;
 * ``record_key`` and ``alert_key`` identical when the same fixture is built twice;
 * an ``oom_kill`` rise, or a ``max`` rise in two consecutive passes, exits 31;
-* an unset broker container, or a produce that fails, exits 6;
+* an unset broker deployment, or a produce that fails, exits 6;
 * a pass over unchanged counters exits 0, so the alert clears.
 """
 
@@ -593,25 +593,28 @@ class _Pass:
         self.docker_calls = tmp_path / "docker-calls.log"
         shim = self.bin / "docker"
         shim.write_text(
-            "#!/usr/bin/env bash\n"
-            f'echo "$*" >> "{self.docker_calls}"\n'
-            'if [[ "$1" == exec ]]; then\n'
-            f'  cat >> "{self.produced}"\n'
-            '  exit "${STUB_PRODUCE_RC:-0}"\n'
-            "fi\n"
-            "exit 1\n"
+            f'#!/usr/bin/env bash\necho "$*" >> "{self.docker_calls}"\nexit 1\n'
         )
         shim.chmod(shim.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
         self.state = self.home / ".local/state/onex/lane-container-memory-state.json"
         self.journal = tmp_path / "journal.txt"
         self.journal.write_text("")
         fake.write_journalctl_stub(self.bin, self.journal)
+        self.kubectl_calls = tmp_path / "kubectl-calls.log"
+        kubectl = self.bin / "kubectl"
+        kubectl.write_text(
+            "#!/usr/bin/env bash\n"
+            f'echo "$*" >> "{self.kubectl_calls}"\n'
+            f'cat >> "{self.produced}"\n'
+            'exit "${STUB_PRODUCE_RC:-0}"\n'
+        )
+        kubectl.chmod(kubectl.stat().st_mode | stat.S_IEXEC)
 
     def run(
         self,
         host: Any,
         *,
-        broker: str | None = "omnibase-infra-dev-202-redpanda",
+        broker: str | None = "lab-bus/dev-bus-redpanda",
         produce_rc: int = 0,
         extra: list[str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
@@ -628,7 +631,7 @@ class _Pass:
         overlay = _registry_overlay(self.home.parent, env["LANE_CENSUS_HOST"])
         env["LANE_CENSUS_REGISTRY"] = str(overlay)
         if broker is not None:
-            env["LANE_MEMORY_BROKER_CONTAINER"] = broker
+            env["LANE_CENSUS_BROKER_DEPLOYMENT"] = broker
         return subprocess.run(
             ["/bin/bash", str(_CENSUS_SH), "--memory", *(extra or [])],
             capture_output=True,
@@ -672,8 +675,13 @@ def test_a_clean_pass_publishes_one_event_and_exits_0(
         "omninode-sim-202-runtime-effects",
     }, "runner containers are not lane containers"
     assert event["ci_runs"] == [], "the fixture job is outside the last two hours"
-    call = census.docker_calls.read_text()
-    assert "exec -i omnibase-infra-dev-202-redpanda sh -c" in call
+    call = census.kubectl_calls.read_text()
+    assert "exec -i -n lab-bus deploy/dev-bus-redpanda -- sh -c" in call
+    assert (
+        "exec" not in census.docker_calls.read_text()
+        if census.docker_calls.exists()
+        else True
+    )
     assert (
         'rpk topic produce "onex.evt.omnibase-infra.lane-container-memory.v1"' in call
     )
@@ -734,7 +742,7 @@ def test_an_undeclared_host_publishes_no_memory_event(
                     _registry_overlay(census.home.parent, "a-declared-box")
                 ),
                 "LANE_MEMORY_RUNNER_FLEET_CONFIG": str(_FIXTURES / "runner_fleet.yaml"),
-                "LANE_MEMORY_BROKER_CONTAINER": "omnibase-infra-dev-202-redpanda",
+                "LANE_CENSUS_BROKER_DEPLOYMENT": "lab-bus/dev-bus-redpanda",
                 **env_host,
             },
             cwd=_REPO,
@@ -773,7 +781,7 @@ def test_a_sustained_limit_hit_fails_and_a_restored_limit_clears(
         host.close()
 
 
-def test_an_unset_broker_container_exits_6_and_keeps_the_window(
+def test_an_unset_broker_deployment_exits_6_and_keeps_the_window(
     census: _Pass, tmp_path: Path
 ) -> None:
     host = _host(tmp_path, _CLEAN)
@@ -782,7 +790,7 @@ def test_an_unset_broker_container_exits_6_and_keeps_the_window(
     finally:
         host.close()
     assert result.returncode == 6, result.stderr
-    assert "LANE_MEMORY_BROKER_CONTAINER is unset" in result.stderr
+    assert "LANE_CENSUS_BROKER_DEPLOYMENT is unset" in result.stderr
     assert not census.state.exists(), "an unpublished window must not advance the state"
 
 

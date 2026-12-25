@@ -205,8 +205,8 @@ def _install(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
             "/bin/bash",
             str(_INSTALLER),
             "--standalone",
-            "--broker-container",
-            "b",
+            "--broker-deployment",
+            "lab-bus/dev-bus-redpanda",
             "--repo-root",
             str(_durable_clone(Path(env["HOME"]).parent)),
         ],
@@ -295,7 +295,7 @@ def _refresh(tmp_path: Path, *, roots: Path | None) -> subprocess.CompletedProce
         "LANE_CENSUS_REGISTRY",
         "ONEX_SKILL_OVERLAY_ROOTS",
         "OMNIBASE_INFRA_COMPOSE_PROJECT",
-        "LANE_MEMORY_BROKER_CONTAINER",
+        "LANE_CENSUS_BROKER_DEPLOYMENT",
     ):
         env.pop(name, None)
     if roots is not None:

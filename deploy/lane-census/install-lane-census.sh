@@ -19,12 +19,13 @@
 #     drop-in runs.
 #
 # THE MEMORY PASS (OMN-19959). Both modes run the census with --memory, which
-# publishes one lane container memory event per pass through the host's
-# dev-lane broker container. That container is named here with
-# --broker-container and written into the installed unit as
-# LANE_MEMORY_BROKER_CONTAINER. There is no default: .201's is
-# omnibase-infra-redpanda and .202's is omnibase-infra-dev-202-redpanda, and a
-# guessed name would publish nowhere while looking installed.
+# publishes one lane container memory event per pass through the lab's
+# Kubernetes broker. That deployment is named here with --broker-deployment, as
+# namespace/deployment, and written into the installed unit as
+# LANE_CENSUS_BROKER_DEPLOYMENT (OMN-27649). There is no default: a guessed name
+# would publish nowhere while looking installed. The unit's user needs a
+# kubeconfig that may exec into that pod; a KUBECONFIG set for this install is
+# written into the unit.
 #
 # THE UNITS (OMN-20933). The units are lab configuration, so they ship from the
 # operator's private config root, never from this repository (operator ruling
@@ -38,8 +39,8 @@
 # installer rewrites that path to the clone it is run from, or to --repo-root.
 #
 # Usage (user scope, no sudo):
-#   bash deploy/lane-census/install-lane-census.sh --broker-container omnibase-infra-redpanda
-#   bash deploy/lane-census/install-lane-census.sh --standalone --broker-container omnibase-infra-dev-202-redpanda
+#   bash deploy/lane-census/install-lane-census.sh --broker-deployment lab-bus/dev-bus-redpanda
+#   bash deploy/lane-census/install-lane-census.sh --standalone --broker-deployment lab-bus/dev-bus-redpanda
 #   bash deploy/lane-census/install-lane-census.sh ... --repo-root /data/omninode/omnibase_infra
 #   bash deploy/lane-census/install-lane-census.sh --uninstall
 #   bash deploy/lane-census/install-lane-census.sh --status   # print effective unit
@@ -66,16 +67,16 @@ SHIPPED_REPO_ROOT='%h/Code/omni_home/omnibase_infra'
 
 MODE=""
 STANDALONE=false
-BROKER_CONTAINER=""
+BROKER_DEPLOYMENT=""
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --uninstall|--verify|--status) MODE="$1"; shift ;;
     --standalone) STANDALONE=true; shift ;;
-    --broker-container)
-      [[ $# -ge 2 && -n "$2" ]] || { echo "ERROR: --broker-container requires a container name" >&2; exit 2; }
-      BROKER_CONTAINER="$2"; shift 2 ;;
+    --broker-deployment)
+      [[ $# -ge 2 && "$2" =~ ^[a-z0-9.-]+/[a-z0-9.-]+$ ]] || { echo "ERROR: --broker-deployment requires namespace/deployment" >&2; exit 2; }
+      BROKER_DEPLOYMENT="$2"; shift 2 ;;
     --repo-root)
       [[ $# -ge 2 && -n "$2" ]] || { echo "ERROR: --repo-root requires a path" >&2; exit 2; }
       REPO_ROOT="$2"; shift 2 ;;
@@ -128,8 +129,8 @@ if [[ "$MODE" == "--verify" ]]; then
       echo "STALE INSTALL: the effective $unit runs no --memory pass (OMN-19959)" >&2
       rc=1
     fi
-    if ! grep -q "LANE_MEMORY_BROKER_CONTAINER=." <<<"$effective"; then
-      echo "NO BROKER: the effective $unit names no LANE_MEMORY_BROKER_CONTAINER; every memory pass exits 6" >&2
+    if ! grep -q "LANE_CENSUS_BROKER_DEPLOYMENT=." <<<"$effective"; then
+      echo "NO BROKER: the effective $unit names no LANE_CENSUS_BROKER_DEPLOYMENT; every memory pass exits 6" >&2
       rc=1
     fi
     # OMN-26379: a rendered unit is not a running one. The ExecStart is fail-soft ('-'), so a
@@ -153,9 +154,9 @@ if [[ "$MODE" == "--status" ]]; then
   exit 0
 fi
 
-if [[ -z "$BROKER_CONTAINER" ]]; then
-  echo "ERROR: --broker-container <name> is required: the dev-lane broker container on this host" >&2
-  echo "  (.201: omnibase-infra-redpanda; .202: omnibase-infra-dev-202-redpanda)" >&2
+if [[ -z "$BROKER_DEPLOYMENT" ]]; then
+  echo "ERROR: --broker-deployment <namespace/deployment> is required: the Kubernetes broker this host publishes to" >&2
+  echo "  (the lab dev broker: lab-bus/dev-bus-redpanda)" >&2
   exit 2
 fi
 if [[ ! -f "${REPO_ROOT}/scripts/lane-census-check.sh" ]]; then
@@ -212,14 +213,14 @@ CENSUS_MANIFEST_REL="config/lab/lane-census/lane-manifest.yaml"
 CENSUS_REGISTRY="${LANE_CENSUS_REGISTRY:-}"
 [[ -f "$CENSUS_REGISTRY" ]] || { echo "ERROR: LANE_CENSUS_REGISTRY is '${CENSUS_REGISTRY:-unset}', not a file; set it to the absolute path of the lane census node's overlay.yaml (the node's \`registry path\` verb prints it) so the unit can read the host registry" >&2; exit 2; }
 
-# Render a shipped unit: the clone path, then the broker container, the
+# Render a shipped unit: the clone path, then the broker deployment, the
 # revision, the config root and the host registry as the last [Service] settings (every shipped unit ends inside its
 # [Service] section or carries [Install] after it, so the lines are inserted
 # before [Install] if any).
 render_unit() {
   local src="$1" dst="$2"
-  local env_line="Environment=LANE_MEMORY_BROKER_CONTAINER=${BROKER_CONTAINER}\nEnvironment=LANE_CENSUS_REVISION=${REVISION}"
-  local root_line="Environment=ONEX_WORKSPACE_CONFIG_ROOT=${ONEX_WORKSPACE_CONFIG_ROOT}\nEnvironment=LANE_CENSUS_REGISTRY=${CENSUS_REGISTRY}"
+  local env_line="Environment=LANE_CENSUS_BROKER_DEPLOYMENT=${BROKER_DEPLOYMENT}\nEnvironment=LANE_CENSUS_REVISION=${REVISION}"
+  local root_line="Environment=ONEX_WORKSPACE_CONFIG_ROOT=${ONEX_WORKSPACE_CONFIG_ROOT}\nEnvironment=LANE_CENSUS_REGISTRY=${CENSUS_REGISTRY}${KUBECONFIG:+\\nEnvironment=KUBECONFIG=${KUBECONFIG}}"
   sed "s#${SHIPPED_REPO_ROOT}#${REPO_ROOT}#g" "$src" | awk -v line="$env_line" -v root="$root_line" '
     /^\[Install\]/ && !done { print line; print root; print ""; done=1 }
     { print }
@@ -240,7 +241,7 @@ if [[ "$STANDALONE" == true ]]; then
   rm -f "$DROPIN_DST"
   systemctl --user daemon-reload
   systemctl --user enable --now onex-lane-census.timer
-  echo "Done. Unit: $STANDALONE_SERVICE_DST (clone ${REPO_ROOT}, broker ${BROKER_CONTAINER})"
+  echo "Done. Unit: $STANDALONE_SERVICE_DST (clone ${REPO_ROOT}, broker ${BROKER_DEPLOYMENT})"
   echo "Run now:  systemctl --user start onex-lane-census.service"
   echo "Logs:     journalctl --user -u onex-lane-census.service -f"
   exit 0
@@ -261,4 +262,4 @@ rm -f "$STANDALONE_SERVICE_DST" "$STANDALONE_TIMER_DST"
 systemctl --user daemon-reload
 
 echo "Done. lane-census reconcile registered on the shared onex-disk-gc timer."
-echo "  Drop-in: $DROPIN_DST (clone ${REPO_ROOT}, broker ${BROKER_CONTAINER})"
+echo "  Drop-in: $DROPIN_DST (clone ${REPO_ROOT}, broker ${BROKER_DEPLOYMENT})"
