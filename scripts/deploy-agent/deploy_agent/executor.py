@@ -169,6 +169,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/model_dev_boot_request.py",
         "models/model_dev_boot_result.py",
         "handlers/handler_dev_boot_guard.py",
+        "handlers/handler_recreate_stop_drain.py",
         "nodes/node_dev_member_redeploy_effect/runtime_dev_member_redeploy.py",
         "models/model_answering_degraded.py",
         "models/model_runtime_health_reading.py",
@@ -227,6 +228,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
 
 # The runtime cost estimator build module, which also rolls the stability writers.
 _RCB = "nodes.node_setup_local_provision_effect.runtime_cost_estimator_build"
+_STOP = "handler_recreate_stop_drain"  # OMN-27109: the drain a recreate waits for
 
 
 def _rcb() -> ModuleType:
@@ -2676,9 +2678,7 @@ def _compose_argv(lane: EnumRuntimeLane) -> list[str]:
 
 
 def _service_satisfied(state: str, exit_code: int | None) -> bool:
-    if state == "running":
-        return True
-    return state == "exited" and exit_code == 0
+    return state == "running" or (state == "exited" and exit_code == 0)
 
 
 def verify_containers_up(
@@ -5710,7 +5710,7 @@ class DeployExecutor:
                 # or image id moved, so no two runtimes are ever stopped together.
                 prefix = cmd[: -len(requested_services)]
                 steps = [prefix + [x] for x in requested_services] if rolling else [cmd]
-                result, roll_error = load_dev_boot_guard().run_compose_up_steps(
+                result, roll_error = load_dev_boot_guard(_STOP).run_compose_up_steps(
                     steps,
                     timeout,
                     rolling=rolling,

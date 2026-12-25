@@ -65,6 +65,20 @@ def _no_recreate_window_gate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_stored_drain_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test of the recreate never asks a running runtime for its drain bound (OMN-27109).
+
+    The read is a ``docker exec`` into the lane's runtime, which the fake command runners
+    here would count as a deploy command. ``tests/unit/deploy`` drives the real read.
+    """
+    monkeypatch.setattr(
+        executor_mod.load_dev_boot_guard("handler_recreate_stop_drain"),
+        "read_stored_drain_seconds",
+        lambda lane, *, execution: None,
+    )
+
+
+@pytest.fixture(autouse=True)
 def _no_lab_shadow_roll(monkeypatch: pytest.MonkeyPatch) -> None:
     """An agent built by an unrelated test never starts a shadow roll (OMN-27565).
 
