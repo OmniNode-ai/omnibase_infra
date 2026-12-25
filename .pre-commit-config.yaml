@@ -72,6 +72,15 @@ repos:
         files: ^(contracts/[^/]+\.yaml|tests/ci/test_contracts_strict_load_omn20945\.py|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
+      # OMN-26460: a node-exclusion profile whose lane no runtime declares is a
+      # list nothing reads. The same test runs in the CI test splits.
+      - id: runtime-lane-profile-declared
+        name: Each node-exclusion profile names a lane a runtime declares (OMN-26460)
+        entry: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_runtime_lane_profile_declared_omn26460.py -q --no-cov -n 0 -p no:randomly
+        language: system
+        files: ^(contracts/services/runtime_lane_node_exclusion\.contract\.yaml|docker/docker-compose\.[^/]+\.yml|src/omnibase_infra/models/runtime/model_runtime_lane_[^/]+\.py|tests/unit/runtime/auto_wiring/test_runtime_lane_profile_declared_omn26460\.py|\.pre-commit-config\.yaml)$
+        pass_filenames: false
+        stages: [pre-commit]
       # OMN-26418: a dod_evidence id over the core limit passed every commit hook
       # and failed contract-validation, repo-evidence and CI Split 1/15 on the
       # pushed head. The same test runs in the CI test splits (OMN-17427).
