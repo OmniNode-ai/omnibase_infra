@@ -7,7 +7,7 @@ node_type: EFFECT_GENERIC
 contract_version: {major: 1, minor: 0, patch: 0}
 node_version: {major: 1, minor: 0, patch: 0}
 description: >-
-  Applies a contract's pre-subscribe declarations to the bus for one topic, strictly before auto-wiring subscribes it: the declared consume concurrency bound, and the consumer-group handover that seeds a folded writer's group from its retired container's committed offsets. Invoked in-process by auto-wiring; it subscribes to no topic.
+  Applies a contract's pre-subscribe declarations to the bus for one topic, strictly before auto-wiring subscribes it: the consume concurrency bound (the settings store's entry for the contract in the overlay runtime_consume_concurrency, else the contract's declaration), and the consumer-group handover that seeds a folded writer's group from its retired container's committed offsets. Invoked in-process by auto-wiring; it subscribes to no topic.
 input_model:
   name: ModelContractSubscribePreflightRequest
   module: omnibase_infra.models.event_bus.model_contract_subscribe_preflight_request
@@ -29,7 +29,19 @@ handler_routing:
         name: ModelContractSubscribePreflightRequest
         module: omnibase_infra.models.event_bus.model_contract_subscribe_preflight_request
         description: The topic about to be subscribed.
+    - operation: contract_subscribe.consume_bound
+      handler:
+        name: HandlerConsumeBound
+        module: omnibase_infra.handlers.handler_consume_bound
+      description: Resolve a contract's consume bound, the settings store's entry first.
+      supported_operations: [contract_subscribe.consume_bound]
+      input_model:
+        name: ModelConsumeBoundRequest
+        module: omnibase_infra.models.event_bus.model_consume_bound_request
+        description: The contract whose bound is resolved.
 capabilities:
+  - name: contract_subscribe.consume_bound
+    description: Read a contract's consume bound from the settings store.
   - name: contract_subscribe.preflight
     description: Prepare a contract's consumer before its group joins.
 metadata:
@@ -37,4 +49,4 @@ metadata:
   author: OmniNode Team
   description: In-process effect called by auto-wiring before each subscribe; no bus subscription of its own.
   tags: [effect, event_bus, consumer_group, auto_wiring]
-  related_tickets: [OMN-21753, OMN-21288, OMN-18852]
+  related_tickets: [OMN-21753, OMN-21288, OMN-18852, OMN-25856]

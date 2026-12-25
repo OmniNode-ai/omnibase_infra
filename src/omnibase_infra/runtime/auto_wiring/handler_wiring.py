@@ -128,6 +128,7 @@ from omnibase_infra.handlers.boot_topic_provisioning import (
 from omnibase_infra.handlers.contract_dispatch_cost import attach_contract_dispatcher
 from omnibase_infra.handlers.dispatch_run_line import bind_handling_module
 from omnibase_infra.handlers.entry_method_offload import invoke_entry_method, yield_each
+from omnibase_infra.handlers.handler_consume_bound import HandlerConsumeBound
 from omnibase_infra.handlers.handler_projection_derived_write import (
     HandlerProjectionDerivedWrite,
 )
@@ -192,7 +193,6 @@ from omnibase_infra.runtime.auto_wiring.models import (
     ModelDiscoveredContract,
     ModelHandlerRef,
     ModelHandlerRoutingEntry,
-    load_consume_concurrency,
 )
 from omnibase_infra.runtime.auto_wiring.report import (
     EnumWiringOutcome,
@@ -11326,12 +11326,11 @@ async def _subscribe_contract_topics(
         node_identity, EnumConsumerGroupPurpose.CONSUME
     )
 
-    # OMN-18852 consume_concurrency and OMN-21753 consumer_group_handover: read
-    # both declarations and refuse a bus that cannot honour either, before any
-    # topic of this contract is subscribed. See the handler's module docstring.
+    # OMN-18852/21753/25856: the consume bound (settings store first) and the group
+    # handover; a bus that honours neither is refused before any subscribe.
     preflight = HandlerContractSubscribePreflight.from_contract(
         contract,
-        concurrency=load_consume_concurrency(contract.contract_path),
+        concurrency=await HandlerConsumeBound.bound_for(contract, os.environ),
         environ=os.environ,
         event_bus=event_bus,
         environment=environment,
