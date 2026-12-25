@@ -61,6 +61,7 @@ def test_caller_workflow_shape() -> None:
         "reopened",
         "edited",
         "ready_for_review",
+        "converted_to_draft",
     ], "caller must cover the declared PR activity types"
     assert data["permissions"] == {"contents": "read", "pull-requests": "read"}, (
         "caller permissions must be exactly contents: read and pull-requests: read"
@@ -82,8 +83,10 @@ def test_caller_workflow_shape() -> None:
     assert "verifier-version" not in job["with"], (
         "the caller installs its verifier from verifier-tag, never a version"
     )
-    for key in ("steps", "secrets", "if", "name", "permissions"):
+    for key in ("steps", "secrets", "name", "permissions"):
         assert key not in job, f"caller job must not declare {key}"
+    # The draft rule's condition is the only one it carries (OMN-26815).
+    assert job["if"] == "${{ !github.event.pull_request.draft }}"
     assert "secrets: inherit" not in text, "caller must not inherit secrets"
 
 

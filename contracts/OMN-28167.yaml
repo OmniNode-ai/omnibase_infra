@@ -1,0 +1,93 @@
+schema_version: 1.0.0
+ticket_id: OMN-28167
+title: The h202 runner pools install Python packages by hardlink from a cache no other runner can write
+summary: >-
+  On h202 uv copied every package out of a pool-wide cache on another mount, ext4 flushed each copied file when it closed, one environment took 10 to 26 minutes and installs that long ended exit 141. Each h202 runner now keeps its uv cache on its own work mount, so uv hardlinks, and the job-completed hook checks the cache against each wheel's RECORD before the next job reads it.
+delivers: [AC1, AC2, AC20]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28167-hardlink
+    statement: Every runner of the two h202 pools installs by hardlink from a uv cache on its own work mount.
+    acceptance:
+      - id: AC1
+        statement: "AC1: all 20 runners set UV_LINK_MODE=hardlink and a UV_CACHE_DIR inside their own work mount with no mount under it -- falsifier: uv run --frozen pytest tests/ci/test_h202_uv_cache_hardlink_omn28167.py -q -n 0 --no-cov fails on the merge base"
+  - id: req-omn28167-no-cross-job-change
+    statement: A job that writes into an installed file cannot change the package a later job installs.
+    acceptance:
+      - id: AC2
+        statement: "AC2: a cache entry with an edited, added or removed file is dropped by the job-completed hook and an unchanged entry is kept -- falsifier: the same test file, run on Linux"
+  - id: "req-omn28167-joined-agent-starts"
+    statement: "A cluster agent that joined before starts while the settings store does not answer."
+    acceptance:
+      - id: "AC20"
+        statement: "AC20: isolated: given the k3s agent directory of a node that holds its kubelet certificate, key and CA certificate, the host store reader starts the agent with a placeholder that holds no secret when the store does not answer, and starts nothing on a node that never joined -- falsifier: uv run pytest tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
+  - id: "req-omn28167-root-trim"
+    statement: "The units that TRIM the root disk of a write-heavy runner host are declared in the repository."
+    acceptance:
+      - id: "AC901"
+        statement: "AC901 (the ticket criterion AC-h202trim): the service trims only the root file system and the timer fires every six hours with no catch-up run -- falsifier: uv run pytest tests/ci/test_runner_root_trim_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: "tests"
+    description: "The root TRIM service and timer units."
+    command: "uv run --frozen pytest tests/ci/test_runner_root_trim_omn28167.py -q --no-cov -n 0"
+  - kind: "tests"
+    description: "The host store reader starts a joined node with the store down and no other node."
+    command: "uv run --frozen pytest tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py -q --no-cov -n 0"
+  - kind: tests
+    description: The pool declarations and the job-completed hook, run against a scratch runner home.
+    command: uv run --frozen pytest tests/ci/test_h202_uv_cache_hardlink_omn28167.py -q --no-cov -n 0
+dod_evidence:
+  - id: dod-omn28167-uv-hardlink
+    description: The h202 pools hardlink from a per-runner cache and the hook drops a changed entry. Fails at the merge base.
+    source: manual
+    binds_ac: [AC1, AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_h202_uv_cache_hardlink_omn28167.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn28167-hosted-deploy-probe
+    description: "Deploy scope: the pool Compose the runner drift pass installs declares hardlink installs, read from GitHub at the checked-out revision so the hosted runner can run it. The live runner is read by hand after the roll."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-h202-ci-mq-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"UV_LINK_MODE: hardlink\" >/dev/null'"
+        cwd: "."
+  - id: dod-omn28167-integration-proof-live-runner
+    description: A live merge-queue runner installs by hardlink from the cache on its own work mount. Read over ssh from the runner host named by RUNNER_HOST; red until that runner has the new Compose.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          ssh "$RUNNER_HOST" "docker exec h202-ci-mq-runner-1 printenv UV_LINK_MODE UV_CACHE_DIR" | tr '\n' ' ' | grep -q '^hardlink .*/_work/.uv-cache '
+  - id: "dod-omn28167-joined-agent-starts"
+    description: "AC20: The host store reader starts a joined node with the store down and no other node."
+    source: manual
+    binds_ac: [AC20]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-root-trim"
+    description: "AC901 (AC-h202trim): the root TRIM service and six-hourly timer as declared. Fails at the merge base."
+    source: manual
+    binds_ac: [AC901]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_runner_root_trim_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-integration-proof-root-trim-timer"
+    description: "The six-hourly TRIM timer is enabled on the live runner host. Read over ssh from the host named by RUNNER_HOST."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          ssh "$RUNNER_HOST" "systemctl is-enabled onex-root-trim.timer && systemctl show -p TimersCalendar onex-root-trim.timer" | tr '\n' ' ' | grep -q '^enabled .*05/6:00:00'
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""

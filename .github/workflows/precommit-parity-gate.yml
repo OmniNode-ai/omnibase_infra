@@ -39,6 +39,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   merge_group:
   workflow_dispatch:
@@ -52,6 +53,7 @@ concurrency:
 
 jobs:
   precommit-parity-gate:
+    if: ${{ !github.event.pull_request.draft }}
     name: Precommit Parity Gate
     # Public fork PRs stay on GitHub-hosted compute. Same-repository PRs, pushes,
     # and merge-queue runs use the trusted CI fleet like the rest of PR CI.

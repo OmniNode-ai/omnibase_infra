@@ -6,6 +6,9 @@ The omnimarket node_projection_work_ledger declares ``work_ledger_latest``
 in ``db_io.db_tables`` with ``access: write``. The wiring validator requires
 SELECT, INSERT and UPDATE for the runtime principal on every shipped topology
 instance, and the vendored 0012 migration grants the same set and never DELETE.
+
+AC2 also names the migration ledger, the migration class list and the rendered
+catalogs, so each of those is read here too.
 """
 
 from __future__ import annotations
@@ -27,6 +30,22 @@ _NODE_MIGRATION_DIR = (
     / "node_projection_work_ledger"
 )
 _INSTANCES = tuple(sorted(path.stem for path in _INSTANCE_DIR.glob("*.yaml")))
+_CATALOG_DIR = _ROOT / "docker" / "catalog" / "database-topology"
+_CATALOGS = tuple(sorted(path.stem for path in _CATALOG_DIR.glob("*.yaml")))
+_LEDGER = (
+    _ROOT
+    / "docker"
+    / "migrations"
+    / "forward"
+    / "_ledger"
+    / "application-migrations.tsv"
+)
+_CLASS_LIST = _ROOT / "config" / "migration_classes.yaml"
+_MIGRATIONS = (
+    "nodes/node_projection_work_ledger/0011_work_ledger_latest.sql",
+    "nodes/node_projection_work_ledger/"
+    "0012_grant_omninode_runtime_work_ledger_latest.sql",
+)
 _TABLE = "work_ledger_latest"
 _WRITE = {"INSERT", "SELECT", "UPDATE"}
 
@@ -59,6 +78,34 @@ def test_runtime_can_write_work_ledger_latest(instance: str) -> None:
         (_INSTANCE_DIR / f"{instance}.yaml").read_text(encoding="utf-8")
     )
     assert _runtime_table_privileges(document) == _WRITE
+
+
+@pytest.mark.unit
+def test_catalogs_are_found() -> None:
+    assert _CATALOGS
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("catalog", _CATALOGS)
+def test_rendered_catalog_grants_work_ledger_latest(catalog: str) -> None:
+    document = yaml.safe_load(
+        (_CATALOG_DIR / f"{catalog}.yaml").read_text(encoding="utf-8")
+    )
+    assert _runtime_table_privileges(document) == _WRITE
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("migration", _MIGRATIONS)
+def test_migration_ledger_names_the_file_once(migration: str) -> None:
+    rows = _LEDGER.read_text(encoding="utf-8").splitlines()
+    assert [row.split("\t", 1)[0] for row in rows].count(migration) == 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("migration", _MIGRATIONS)
+def test_migration_class_list_names_the_file(migration: str) -> None:
+    document = yaml.safe_load(_CLASS_LIST.read_text(encoding="utf-8"))
+    assert f"forward/{migration}" in document["migrations"]
 
 
 @pytest.mark.unit

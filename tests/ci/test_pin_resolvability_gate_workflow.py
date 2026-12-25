@@ -27,6 +27,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _WORKFLOWS = _REPO_ROOT / ".github" / "workflows"
 _GATE = _WORKFLOWS / "pin-resolvability-gate.yml"
@@ -51,7 +53,7 @@ def _steps() -> list[dict[str, Any]]:
     jobs = _load(_GATE)["jobs"]
     assert len(jobs) == 1, "one job, one context"
     (job,) = jobs.values()
-    assert "if" not in job, "a job-level if: leaves the context unminted"
+    assert job["if"] == DRAFT_IF, "a job-level if: leaves the context unminted"
     steps = job["steps"]
     assert isinstance(steps, list)
     return steps

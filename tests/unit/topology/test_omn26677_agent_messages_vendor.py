@@ -50,6 +50,9 @@ _EXPECTED_SHAS: dict[str, str] = {
     "0001_grant_tenant_projection_writer_agent_messages.sql": (
         "bc28a47d1eb7f5651334c6db9acf02e0d2a3ebb7372d269ed5e5b33d4e1a17b7"
     ),
+    "0002_agent_messages_one_row_per_message.sql": (
+        "2107d88097582a6a0d163e40d631fa704497da4e38c58265fc0642c660af80ca"
+    ),
 }
 _INSTANCES = tuple(sorted(p.stem for p in _INSTANCE_DIR.glob("*.yaml")))
 _CATALOGS = tuple(sorted(p.stem for p in _CATALOG_DIR.glob("*.yaml")))
@@ -105,7 +108,7 @@ def test_control_a_table_no_grant_names_reads_as_empty() -> None:
         assert _writer_privileges(document, "agent_messages_not_a_table") == set()
 
 
-def test_both_agent_message_migrations_are_vendored() -> None:
+def test_every_agent_message_migration_is_vendored() -> None:
     assert sorted(path.name for path in _VENDORED.glob("*.sql")) == sorted(
         _EXPECTED_SHAS
     )

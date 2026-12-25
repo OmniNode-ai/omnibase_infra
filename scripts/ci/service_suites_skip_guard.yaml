@@ -28,6 +28,8 @@ curated_test_paths:
   # OMN-18795: six suites that had no execution path at all.
   - "tests/integration/event_bus/test_dlq_integration.py"
   - "tests/integration/event_bus/test_in_flight_delivery_limit_redpanda_omn19260.py"
+  - "tests/integration/event_bus/test_omn23906_reply_read_from_handler_redpanda.py"
+  - "tests/integration/event_bus/test_two_runtimes_share_groups_redpanda_omn28296.py"
   - "tests/integration/nodes/test_node_reward_binder_effect.py"
   - "tests/integration/handlers/test_handler_graph_integration.py"
   - "tests/integration/correlation/test_correlation_propagation_heavy.py"

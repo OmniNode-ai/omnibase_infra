@@ -12,6 +12,7 @@ on:
       - "tests/scripts/test_lint_compose_dangling_deps.py"
       - ".github/workflows/compose-config-lint.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev, develop]
     paths:
       - "docker/docker-compose*.yml"
@@ -31,6 +32,7 @@ env:
 
 jobs:
   compose-config-lint:
+    if: ${{ !github.event.pull_request.draft }}
     name: compose-config-lint
     permissions:
       contents: read

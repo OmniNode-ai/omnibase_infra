@@ -29,7 +29,7 @@ sys.modules[_SPEC.name] = parity
 _SPEC.loader.exec_module(parity)
 
 HOOK = "check-canonical-inference"
-VALIDATOR = "validator_canonical_inference"
+VALIDATOR = "runtime_canonical_inference_check"
 
 READ_STEP = """\
 set -eu
@@ -43,7 +43,8 @@ echo "CORE_SPEC=${spec}" >> "$GITHUB_ENV"
 """
 GATE_STEP = (
     'uv run --with "$CORE_SPEC" python -m '
-    "omnibase_core.validation.validator_canonical_inference --all\n"
+    "omnibase_core.nodes.node_canonical_inference_check_compute."
+    "runtime_canonical_inference_check --all\n"
 )
 
 
@@ -69,7 +70,8 @@ def test_yaml_comment_naming_file_and_hook_is_not_a_read() -> None:
         '# reads .pre-commit-config.yaml where h["id"] == "check-canonical-inference"\n'
         "jobs:\n  gate:\n    steps:\n      - run: |\n"
         '          uv run --with "$CORE_SPEC" python -m '
-        "omnibase_core.validation.validator_canonical_inference\n"
+        "omnibase_core.nodes.node_canonical_inference_check_compute."
+        "runtime_canonical_inference_check\n"
     )
     assert not parity._reads_hook_rev(yaml.safe_load(text), HOOK, VALIDATOR)
 

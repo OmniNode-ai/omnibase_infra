@@ -76,10 +76,6 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC3
-    ac_bindings:
-      - label: AC3
-        criterion_hash: 25b891af7a173871b552b3e9458f162962b45c3c63a36549c6febd230ed88c94
-        proposed_by: lane=q-sprint-omn-21799
   - id: dod-omn21799-ac2-output-path-required-accepted
     description: >-
       AC2 binding accepted by a second lane. At the head both checks pass; with the merge-base source the script check fails, and with the node sources from before the required-output_path change the model and handler tests fail.

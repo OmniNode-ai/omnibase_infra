@@ -54,6 +54,9 @@ on:
     # protection counts as passing -- vector 2 of the required-check
     # skip-vector guard, i.e. a body-edit-shaped bypass of a red gate.
     #
+    # OMN-26815: a draft runs nothing but the CI Summary refusal, with or
+    # without the `ci:ready` label. `converted_to_draft` cancels what is queued.
+    #
     # OMN-16216: the three admission-signal types below are added on top of
     # GitHub's implicit default ([opened, synchronize, reopened]).
     # `ready_for_review` is load-bearing for the PRIMARY arm -- a draft->ready
@@ -75,7 +78,7 @@ on:
         reopened,
         labeled,
         unlabeled,
-        ready_for_review,
+        ready_for_review, converted_to_draft,
       ]
   merge_group:
   workflow_dispatch:
@@ -139,6 +142,7 @@ jobs:
   # OMN-18780: execute the existing audit inside this required umbrella run.
   # No preflight dependency: routing drift must remain observable on a red base.
   runner-routing-audit:
+    if: ${{ !github.event.pull_request.draft }}
     uses: ./.github/workflows/runner-routing-audit.yml
     permissions:
       contents: read
@@ -182,6 +186,7 @@ jobs:
   # run, which is the same silent-retirement shape the Event Chain Gate and
   # Subscribe Wiring Health entries already document there.
   route:
+    if: ${{ !github.event.pull_request.draft }}
     name: Runner Route (OMN-18031)
     uses: ./.github/workflows/runner-route-reusable.yml
     with:
@@ -198,6 +203,7 @@ jobs:
   # .evidence/), heavy jobs (test-parallel, migration-integration) skip, while
   # lint, validators, contract gates, and receipt-gate callers still run.
   zone-filter:
+    if: ${{ !github.event.pull_request.draft }}
     uses: OmniNode-ai/omnibase_core/.github/workflows/zone-filter.yml@13ceae69c246a33c9fc8fc4b33f83fb66b89edc6
     with:
       python-version: "3.12"
@@ -232,7 +238,8 @@ jobs:
   # ever to conclude `failure`/`cancelled`.
   docs-only-marker:
     needs: [zone-filter]
-    if: always() && needs.zone-filter.outputs.docs_only == 'true'
+    if: >-
+      ${{ !github.event.pull_request.draft && always() && needs.zone-filter.outputs.docs_only == 'true' }}
     name: Docs-Only Marker (OMN-16661)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -698,6 +705,7 @@ jobs:
   # `needs:` or `if:`. No baseline, allowlist or suppression exists for it.
   # ===========================================================================
   canonical-handler-shape-gate:
+    if: ${{ !github.event.pull_request.draft }}
     name: Canonical Handler-Shape Gate (OMN-20298)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -765,6 +773,7 @@ jobs:
             --receipts-dir scripts/ci/adequacy_receipts
 
   no-plugin-daemon-classes-gate:
+    if: ${{ !github.event.pull_request.draft }}
     name: No Plugin Daemon Classes Gate (OMN-20298)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -799,6 +808,7 @@ jobs:
           uv run pre-commit run no-plugin-daemon-classes "${scope_args[@]}"
 
   shape-gate-independence:
+    if: ${{ !github.event.pull_request.draft }}
     name: Shape-Gate Independence (OMN-20298)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -845,7 +855,8 @@ jobs:
     # DOCS_ONLY_SKIPPABLE_GATE_JOBS tier widens it to success|skipped ONLY while
     # the in-run `docs-only-marker` job is present+completed+success. A skip
     # without that marker still fails `CI Summary` closed.
-    if: always() && needs.zone-filter.outputs.docs_only != 'true'
+    if: >-
+      ${{ !github.event.pull_request.draft && always() && needs.zone-filter.outputs.docs_only != 'true' }}
     name: "Effect-Assertion Gate (RT-5)"
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -888,6 +899,7 @@ jobs:
 
   # ONEX validation - Infrastructure-specific validators
   onex-validation:
+    if: ${{ !github.event.pull_request.draft }}
     name: ONEX Validators
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1101,6 +1113,7 @@ jobs:
           uv run --frozen pytest tests/ci/test_lane_census_desired_state_omn19414.py -q
 
   infra-node-handler-ownership:
+    if: ${{ !github.event.pull_request.draft }}
     name: Infra Node Handler Ownership
     # OMNI_RUNNER_SELECTOR_V1 — only public-fork PRs use hosted compute.
     runs-on: ubuntu-latest
@@ -1116,6 +1129,7 @@ jobs:
   # Fingerprint drift detection -- CI twins for runtime assertions B2 and B3
   # Prevents stale fingerprint artifacts from being merged (OMN-2149)
   fingerprint-check:
+    if: ${{ !github.event.pull_request.draft }}
     name: Fingerprint Check
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1158,7 +1172,8 @@ jobs:
     # DOCS_ONLY_SKIPPABLE_GATE_JOBS tier widens it to success|skipped ONLY while
     # the in-run `docs-only-marker` job is present+completed+success. A skip
     # without that marker still fails `CI Summary` closed.
-    if: always() && needs.zone-filter.outputs.docs_only != 'true'
+    if: >-
+      ${{ !github.event.pull_request.draft && always() && needs.zone-filter.outputs.docs_only != 'true' }}
     name: Demo Loop Gate
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1186,6 +1201,7 @@ jobs:
   # Migration freeze enforcement - blocks new migrations when .migration_freeze exists
   # Part of DB-per-repo refactor (OMN-2055), tracking: OMN-2071
   migration-freeze:
+    if: ${{ !github.event.pull_request.draft }}
     name: Migration Freeze Check
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1227,7 +1243,7 @@ jobs:
   # when any step is red. tests/ci/test_topic_gates_fold_omn26822.py refuses a step
   # without the guard. Registered in scripts/ci/ci_summary_gate.py STRICT_GATE_JOBS.
   topic-gates:
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     name: Topic Gates
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1276,6 +1292,7 @@ jobs:
   # OMN-19677: the baseline can only shrink relative to the merge base;
   # registered as a strict CI Summary gate.
   topic-naming-baseline-oneway:
+    if: ${{ !github.event.pull_request.draft }}
     name: Topic Naming Baseline One-way (OMN-19677)
     # The reusable reads the checkout and nothing else (CodeQL actions/missing-workflow-permissions).
     permissions:
@@ -1298,7 +1315,7 @@ jobs:
   # without the registration, removing this job would silently restore the
   # unenforced state that produced the recurrence.
   exposed-identifier-gate:
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     name: Exposed Identifier Gate (OMN-17320)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1337,7 +1354,7 @@ jobs:
   # pre-existing validators check hex SHAPE (`[0-9a-f]{40}`) and conclude
   # "immutable, therefore safe". Immutable is not reachable.
   pin-reachability:
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     name: Pin Reachability (OMN-15538)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1409,6 +1426,7 @@ jobs:
   # tiny and the check is dependency-free stdlib Python, so there is no cost
   # to running it on every PR regardless of what changed.
   trivyignore-expiry-check:
+    if: ${{ !github.event.pull_request.draft }}
     name: Trivyignore Expiry Check (OMN-16229)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1447,6 +1465,7 @@ jobs:
   # scripts/ci/check_lockfile_cve.py's module docstring for the full
   # severity-classification + fix-availability + blocking-decision design.
   lockfile-cve-scan:
+    if: ${{ !github.event.pull_request.draft }}
     name: Lockfile CVE Scan (OMN-16228)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1573,7 +1592,7 @@ jobs:
   # and correctly fails closed, same STRICT_GATE_JOBS shape as
   # "Pin Reachability (OMN-15538)" and "Lockfile CVE Scan (OMN-16228)" above.
   lockfile-registry-allowlist:
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     name: Lockfile Registry Allowlist (OMN-16516)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1619,6 +1638,7 @@ jobs:
   # continue-on-error: a token mint or checkout that fails fails the job, since
   # a check that could not read a repository has proven nothing about it.
   lab-probe-windows:
+    if: ${{ !github.event.pull_request.draft }}
     name: Lab Probe Windows (OMN-19412)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1710,7 +1730,7 @@ jobs:
   # rule's historical report-rate measurement, which a brand-new context
   # cannot satisfy on day one.
   dep-provenance-lineage-gate:
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     name: Dep Provenance Lineage Gate (OMN-15604)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1778,7 +1798,7 @@ jobs:
   # Ensures static topic constants stay in sync with contract.yaml topic declarations.
   # Cross-repo scanning (OMN-5258): checks out sibling repos to resolve topic references.
   topic-drift-check:
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     name: Topic Drift Check
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1870,7 +1890,8 @@ jobs:
     # DOCS_ONLY_SKIPPABLE_GATE_JOBS tier widens it to success|skipped ONLY while
     # the in-run `docs-only-marker` job is present+completed+success. A skip
     # without that marker still fails `CI Summary` closed.
-    if: always() && needs.zone-filter.outputs.docs_only != 'true'
+    if: >-
+      ${{ !github.event.pull_request.draft && always() && needs.zone-filter.outputs.docs_only != 'true' }}
     name: Kafka Schema Handshake (OMN-3411)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -1973,6 +1994,7 @@ jobs:
   # Scans src/**/*.py for onex.(evt|cmd).* string literals outside canonical
   # topic definition files. Pre-existing violations are suppressed via baseline.
   arch-invariants:
+    if: ${{ !github.event.pull_request.draft }}
     name: Arch Invariants (OMN-3343)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -2019,6 +2041,7 @@ jobs:
         run: uv run --frozen pytest tests/ci/test_canary_checks_run_on_any_machine_omn26963.py -q --no-cov
 
   plugin-env-service-completeness:
+    if: ${{ !github.event.pull_request.draft }}
     name: "Plugin ENV->Service Completeness (OMN-4313)"
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -2045,6 +2068,7 @@ jobs:
           uv run pytest tests/ci/test_plugin_env_service_completeness.py -v
 
   compose-required-env-coverage:
+    if: ${{ !github.event.pull_request.draft }}
     name: "Compose Required-Env Coverage (OMN-5439)"
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -2098,6 +2122,7 @@ jobs:
   # green: this repo requires exactly one context, and the summary gate's
   # default-deny sweep catches a FAILING job but not an ABSENT one.
   ci-evidence-policy:
+    if: ${{ !github.event.pull_request.draft }}
     name: "CI Evidence Policy (OMN-18247)"
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -2185,6 +2210,7 @@ jobs:
 
   # Contract path pre-flight: verify all referenced module paths exist before expensive test splits (F8/OMN-6478)
   contract-path-preflight:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Contract Path Pre-Flight
     runs-on: ubuntu-latest
@@ -2226,6 +2252,7 @@ jobs:
           fi
 
   contract-sync-gate:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Contract Sync Gate (Wave C) [OMN-8915]
     runs-on: ubuntu-latest
@@ -2289,7 +2316,8 @@ jobs:
     # step below decides whether that push may skip tests at all. On every
     # other event the condition is the implicit success() it replaces: all
     # needs succeeded, none skipped.
-    if: ${{ !cancelled() && !failure() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || !contains(needs.*.result, 'skipped')) }}
+    if: >-
+      ${{ !github.event.pull_request.draft && (!cancelled() && !failure() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || !contains(needs.*.result, 'skipped'))) }}
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
     # OMN-19927: the provenance step reads this repository's Actions runs.
@@ -2441,7 +2469,8 @@ jobs:
     # implicit success() made explicit; the second admits a forced
     # `unvalidated_push` selection even when the docs-only tier skipped the
     # lint-class needs.
-    if: ((success() && needs.zone-filter.outputs.docs_only != 'true') || (!cancelled() && !failure() && needs.detect-changes.result == 'success' && needs.detect-changes.outputs.full_suite_reason == 'unvalidated_push')) && (github.event_name != 'pull_request' || github.base_ref != 'dev' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:ready'))
+    if: >-
+      ${{ !github.event.pull_request.draft && (((success() && needs.zone-filter.outputs.docs_only != 'true') || (!cancelled() && !failure() && needs.detect-changes.result == 'success' && needs.detect-changes.outputs.full_suite_reason == 'unvalidated_push')) && (github.event_name != 'pull_request' || github.base_ref != 'dev' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:ready'))) }}
     # OMN-22812: pinned by literal, not routed through OMNI_RUNNER_SELECTOR_V1. ubuntu-latest became Ubuntu 26.04 on
     # 2026-11-06, which has no PostgreSQL 16 binaries, so the ephemeral-PostgreSQL tests skip there and Skip Count
     # Ratchet (OMN-18776) reads the new skips as growth. OMNI_TRUSTED_CI_RUNS_ON_JSON is set to ["ubuntu-latest"] at
@@ -2754,6 +2783,7 @@ jobs:
   # stamping. OMN-20922: the former shared version matrix step could never find
   # its script, exited 0 on every run, and was removed.
   version-pin-check:
+    if: ${{ !github.event.pull_request.draft }}
     name: Version Pin Compliance
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -2792,6 +2822,7 @@ jobs:
   # Conditional: only runs if the `onex compliance` command is available.
   # ============================================================================
   compliance:
+    if: ${{ !github.event.pull_request.draft }}
     name: Contract Compliance
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -2842,6 +2873,7 @@ jobs:
   # OMN-19677: the baseline can only shrink relative to the merge base;
   # registered as a strict CI Summary gate.
   skip-count-baseline-oneway:
+    if: ${{ !github.event.pull_request.draft }}
     name: Skip Count Baseline One-way (OMN-19677)
     # The reusable reads the checkout and nothing else (CodeQL actions/missing-workflow-permissions).
     permissions:
@@ -2877,7 +2909,7 @@ jobs:
   skip-count-ratchet:
     name: "Skip Count Ratchet (OMN-18776)"
     needs: [test-parallel, tests-gate]
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -2982,7 +3014,7 @@ jobs:
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
     needs: [zone-filter, test-parallel, detect-changes]
-    if:  (always())
+    if:  ${{ !github.event.pull_request.draft && (always()) }}
     steps:
       # OMN-16216: `test-parallel` now legitimately skips for TWO different
       # reasons -- a docs-only diff (pre-existing exemption) or a draft PR
@@ -3029,6 +3061,7 @@ jobs:
   # ============================================================================
 
   migration-conflict-check:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Cross-Repo Migration Conflicts
     runs-on: ubuntu-latest
@@ -3087,7 +3120,8 @@ jobs:
     needs: [test-parallel, detect-changes]
     # Run on PRs and merge_group events whenever there were actual test runs.
     # Also run when docs-only so we detect ratchet-baseline staleness.
-    if:  (always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group'))
+    if:  >-
+      ${{ !github.event.pull_request.draft && (always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')) }}
     timeout-minutes: 15
 
     steps:
@@ -3350,6 +3384,7 @@ jobs:
   # compose files are in the path set because the phase derives from them.
   # ============================================================================
   laptop-profile-paths:
+    if: ${{ !github.event.pull_request.draft }}
     name: Laptop profile paths changed (OMN-19498)
     # OMNI_RUNNER_SELECTOR_V1 - trusted events default to ubuntu-latest; pull_request defaults to ubuntu-latest
     runs-on: ubuntu-latest
@@ -3433,6 +3468,7 @@ jobs:
   # No sibling checkout, no `uv sync`: the checker is stdlib-only on purpose,
   # because the surface it guards is the one that runs when the venv is broken.
   reconciler-movement-proof:
+    if: ${{ !github.event.pull_request.draft }}
     name: Reconcilers prove movement by readback (OMN-17307)
     # OMNI_RUNNER_SELECTOR_V1 - trusted events default to ubuntu-latest; pull_request defaults to ubuntu-latest
     runs-on: ubuntu-latest
@@ -3450,6 +3486,7 @@ jobs:
   # OMN-19677: the baseline can only shrink relative to the merge base;
   # registered as a strict CI Summary gate.
   validator-requirements-baseline-oneway:
+    if: ${{ !github.event.pull_request.draft }}
     name: Validator Requirements Baseline One-way (OMN-19677)
     # The reusable reads the checkout and nothing else (CodeQL actions/missing-workflow-permissions).
     permissions:
@@ -3460,6 +3497,7 @@ jobs:
       parser: yaml-list:gaps
 
   validate-validator-requirements:
+    if: ${{ !github.event.pull_request.draft }}
     name: Enforce validator-requirements.yaml (OMN-13291)
     # OMNI_RUNNER_SELECTOR_V1 — runners are resolved from centralized selector variables.
     runs-on: ubuntu-latest
@@ -3494,7 +3532,7 @@ jobs:
             fi
             sleep "$((attempt * 10))"
           done
-          uv run python -m omnibase_core.validation.validator_requirements_consumer \
+          uv run python -m omnibase_core.nodes.node_requirements_consumer_check_compute.runtime_requirements_consumer_check \
             --repo omnibase_infra \
             --repo-root .. \
             --spec ../architecture-handshakes/validator-requirements.yaml \
@@ -3506,6 +3544,7 @@ jobs:
   # this is a plain check with no exception list: every contract under src/
   # must pass. Registered STRICT in scripts/ci/ci_summary_gate.py.
   runtime-profiles-validator:
+    if: ${{ !github.event.pull_request.draft }}
     name: Runtime Profiles / validate
     # OMNI_RUNNER_SELECTOR_V1 - trusted events default to ubuntu-latest; pull_request defaults to ubuntu-latest
     runs-on: ubuntu-latest
@@ -3553,6 +3592,7 @@ jobs:
   # OMN-19677: the baseline can only shrink relative to the merge base;
   # registered as a strict CI Summary gate.
   noncanonical-class-allowlist-oneway:
+    if: ${{ !github.event.pull_request.draft }}
     name: Noncanonical Class Allowlist One-way (OMN-19677)
     # The reusable reads the checkout and nothing else (CodeQL actions/missing-workflow-permissions).
     permissions:
@@ -3563,6 +3603,7 @@ jobs:
       parser: yaml-list:allowlist
 
   no-noncanonical-lifecycle-classes:
+    if: ${{ !github.event.pull_request.draft }}
     name: no-noncanonical-lifecycle-classes
     # OMN-14350: non-canonical lifecycle-class ratchet — a STRICT CI Summary gate
     # (registered in scripts/ci/ci_summary_gate.py STRICT_GATE_JOBS). Unconditional
@@ -3613,6 +3654,7 @@ jobs:
   # A red job fails CI Summary through its default-deny sweep. DO NOT rename this job: the
   # display name is the check-run context a branch-protection change would name.
   stack-shape:
+    if: ${{ !github.event.pull_request.draft }}
     name: Stack Shape (OMN-21891)
     permissions:
       contents: read
@@ -3666,6 +3708,7 @@ jobs:
   # DO NOT rename this job — the display name is the first segment of the
   # STRICT_GATE_JOBS entry; a rename makes the gate permanently PENDING.
   deploy-agent-tests:
+    if: ${{ !github.event.pull_request.draft }}
     name: Deploy Agent Tests (OMN-15378)
     permissions:
       contents: read
@@ -3674,6 +3717,7 @@ jobs:
   # OMN-14975: run vendor sync inside this run so the required CI Summary
   # observes it. The exact caller/inner name is registered as a STRICT gate.
   node-migration-sync:
+    if: ${{ !github.event.pull_request.draft }}
     name: node-migration-sync
     permissions:
       contents: read
@@ -3699,6 +3743,7 @@ jobs:
   # DO NOT rename this job or the inner job -- the two display names are the two
   # segments of the STRICT_GATE_JOBS entry; a rename makes the gate permanently PENDING.
   legacy-rds-fixture-proof:
+    if: ${{ !github.event.pull_request.draft }}
     name: Sanitized Legacy RDS Fixture Proof
     permissions:
       contents: read
@@ -3757,6 +3802,7 @@ jobs:
   # branch instead of merely fetchable. The merge-hold wiring test below also
   # enforces that the workflow pin and `vocabulary_ref` remain identical.
   merge-hold-gate:
+    if: ${{ !github.event.pull_request.draft }}
     permissions:
       contents: read
       pull-requests: read
@@ -3788,7 +3834,8 @@ jobs:
     # DOCS_ONLY_SKIPPABLE_GATE_JOBS tier widens it to success|skipped ONLY while
     # the in-run `docs-only-marker` job is present+completed+success. A skip
     # without that marker still fails `CI Summary` closed.
-    if: always() && needs.zone-filter.outputs.docs_only != 'true'
+    if: >-
+      ${{ !github.event.pull_request.draft && always() && needs.zone-filter.outputs.docs_only != 'true' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -4186,6 +4233,7 @@ jobs:
   # OMN-20183: always prove the local delegation FSM seam, including merge groups.
   # CI Summary requires success via STRICT_GATE_JOBS in ci_summary_gate.py.
   delegation-seam-gate:
+    if: ${{ !github.event.pull_request.draft }}
     name: delegation-seam-gate
     # OMNI_RUNNER_SELECTOR_V1 — same selector as the other strict CI jobs.
     runs-on: ubuntu-latest
@@ -4221,6 +4269,7 @@ jobs:
   # Unconditional: no `if:`, no `needs:`. The positive-control step plants a
   # bad sample on every run and fails unless the ratchet refuses it.
   canonical-file-shape:
+    if: ${{ !github.event.pull_request.draft }}
     name: Canonical File Shape (OMN-20304)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -4299,6 +4348,7 @@ jobs:
   # needs/if. The test file holds the positive controls (a rise and a duplicate
   # registration are refused).
   wiring-report-ratchet:
+    if: ${{ !github.event.pull_request.draft }}
     name: Wiring Report Ratchet (OMN-26335)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -4333,7 +4383,8 @@ jobs:
   # through its default-deny sweep. A fork pull request holds no secrets and cannot read the private repository; its job is skipped.
   overlay-main-endpoints:
     name: Overlay Main Endpoints (OMN-26709)
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: >-
+      ${{ !github.event.pull_request.draft && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -4391,6 +4442,7 @@ jobs:
   # OMN-17427). Shrink-only baseline; same core pin as the pre-commit hook.
   # Unconditional: no needs/if. The positive control must refuse a new edge.
   node-boundary-imports:
+    if: ${{ !github.event.pull_request.draft }}
     name: Node Boundary Imports (OMN-20703)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -4466,6 +4518,7 @@ jobs:
   # Same core pin as the pre-commit hook. Unconditional: no needs/if. GitHub-hosted
   # by literal, so no variable can place the check that guards placement.
   public-runner-placement:
+    if: ${{ !github.event.pull_request.draft }}
     name: Public Runner Placement (OMN-19998)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -4559,6 +4612,7 @@ jobs:
   # drift. Each baseline is per file, shrink-only, target zero. Unconditional: no
   # needs/if; GitHub-hosted by literal. The CI Summary sweep fails when it fails.
   core-validators:
+    if: ${{ !github.event.pull_request.draft }}
     name: Core Validators (OMN-21538)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -4633,6 +4687,7 @@ jobs:
   # OMN-23246: the validator and policy are read from the same omnibase_core dev-merge
   # tag as the workflow file is called at; no hook rev is exempt from the 14-tag bound.
   dependency-pins:
+    if: ${{ !github.event.pull_request.draft }}
     uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261221092308-c0b38edbe005
     with:
       omnibase-core-ref: dev-20261221092308-c0b38edbe005
@@ -4698,6 +4753,16 @@ jobs:
     # self-hosted queueing so a slow-but-valid matrix is not failed prematurely.
     timeout-minutes: 100
     steps:
+      # OMN-26815: on a draft this is the one job that runs. Every other job of
+      # every pull_request workflow is skipped
+      # (tests/ci/test_draft_runs_nothing_omn26815.py).
+      - name: Refuse a draft
+        id: draft-refusal
+        if: github.event.pull_request.draft
+        run: |
+          echo "::error::This pull request is a draft. Mark it ready for review to run the tests."
+          exit 1
+
       - name: Checkout (gate script)
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Poll run jobs and compute fail-closed CI Summary verdict
@@ -4901,7 +4966,7 @@ jobs:
   ci-cascade-reason-graph:
     name: CI cascade reason-graph (report-only)
     needs: [ci-summary]
-    if: always()
+    if: ${{ !github.event.pull_request.draft && always() }}
     # advisory-ok: OMN-14909 report-only telemetry after the CI Summary verdict; defines no pass/fail policy
     continue-on-error: true
     runs-on: ubuntu-latest
@@ -4979,7 +5044,8 @@ jobs:
     # DOCS_ONLY_SKIPPABLE_GATE_JOBS tier widens it to success|skipped ONLY while
     # the in-run `docs-only-marker` job is present+completed+success. A skip
     # without that marker still fails `CI Summary` closed.
-    if: always() && needs.zone-filter.outputs.docs_only != 'true'
+    if: >-
+      ${{ !github.event.pull_request.draft && always() && needs.zone-filter.outputs.docs_only != 'true' }}
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -5111,6 +5177,7 @@ jobs:
   # closed. "CI Summary" is dev's ONLY required status check, so this gate
   # blocks merge the day it lands with no branch-protection edit.
   event-chain-gate:
+    if: ${{ !github.event.pull_request.draft }}
     name: Event Chain Gate
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -5169,6 +5236,7 @@ jobs:
   # end. OMN18012_REQUIRE_HARNESS=1 turns an unreachable docker daemon into a
   # hard failure rather than a skip.
   customer-path-boundary:
+    if: ${{ !github.event.pull_request.draft }}
     name: Customer Path Boundary (OMN-18012)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     # OMN-18205: this job executes docker, so its placement is governed by
@@ -5275,6 +5343,7 @@ jobs:
   #
   # RESIDUAL: the cloud leg speaks SCRAM here, not MSK IAM.
   bus-acl-boundary:
+    if: ${{ !github.event.pull_request.draft }}
     name: Bus ACL Boundary (OMN-19928)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     # Same placement chain as customer-path-boundary: this job executes docker,
@@ -5351,6 +5420,7 @@ jobs:
   # NOTE: OMN-16783's flow-expectation ratchet is a strictly stronger check and
   # supersedes this one when it lands. Do not build both from scratch.
   subscribe-wiring-health:
+    if: ${{ !github.event.pull_request.draft }}
     name: Subscribe Wiring Health
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
@@ -5385,6 +5455,7 @@ jobs:
   # Writer-migration coupling check -- ensures any PR touching writer_postgres.py
   # or handler_*_postgres.py includes a migration file or explicit bypass comment (OMN-3530)
   migration-required-check:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Writer-Migration Coupling Check
     runs-on: ubuntu-latest
@@ -5418,6 +5489,7 @@ jobs:
   # pre-existing, unwired validator would have caught it; it only failed
   # closed at a live bootstrap.sql deploy, weeks after merge.
   node-migration-declaration-check:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Node Migration Declaration Check
     runs-on: ubuntu-latest
@@ -5765,6 +5837,7 @@ jobs:
             tests/integration/migrations/test_102_tenant_projection_writer_role_omn15425.py \
             tests/integration/migrations/test_omn18992_projection_zero_rows.py \
             tests/integration/migrations/test_contract_persistence_handlers_sql_live.py \
+            tests/integration/migrations/test_contract_registry_chain_upserts_omn21031.py \
             tests/integration/migrations/test_c28_live_groups_reader_omn28024.py \
             -m ephemeral_pg \
             -v -rs --tb=short -p no:randomly
@@ -6357,12 +6430,16 @@ jobs:
           # in that directory NOT listed. It needs a booted ONEX runtime process,
           # which this job does not start -- see config/env_gated_test_skips.yaml
           # for where that one stands.
+          #
+          # OMN-28296: two runtime buses sharing consumer groups on the real broker.
           uv run pytest \
             tests/integration/event_bus/test_kafka_event_bus_integration.py \
             tests/integration/runtime/test_lane_entry_point_census_omn21923.py \
             tests/integration/handlers/test_handler_qdrant_integration.py \
             tests/integration/event_bus/test_dlq_integration.py \
             tests/integration/event_bus/test_in_flight_delivery_limit_redpanda_omn19260.py \
+            tests/integration/event_bus/test_omn23906_reply_read_from_handler_redpanda.py \
+            tests/integration/event_bus/test_two_runtimes_share_groups_redpanda_omn28296.py \
             tests/integration/nodes/test_node_reward_binder_effect.py \
             tests/integration/handlers/test_handler_graph_integration.py \
             tests/integration/correlation/test_correlation_propagation_heavy.py \
@@ -6411,6 +6488,7 @@ jobs:
           docker rm --force "${SVC_POSTGRES_CONTAINER}" >/dev/null 2>&1 || true
 
   ai-slop-check:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: AI-Slop Pattern Check (strict, PR diff)
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest

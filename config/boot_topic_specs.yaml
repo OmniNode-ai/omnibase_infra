@@ -62,5 +62,7 @@ lanes:
     # OMN-26963 adds the c28-consumer-flow and chain-canary check command and
     # -checked terminal topics (4 more specs).
     # OMN-27548 adds the gateway-route-request command topic (1 more spec).
-    repo_specs: 243
+    # OMN-28268 lowers it by 1: the consumer-restart command topic, which nothing
+    # read, is no longer provisioned.
+    repo_specs: 242
     repo_specs_measured_at: "67b238a971c9d518405199332f9007b034019575"

@@ -8,11 +8,14 @@ rung, which is byte-identical to a run the consumer lost. The queue depth the
 CLI observed was in the receipt, but the class said nothing: a caller had to
 open ``queue_depth`` to learn the command had never started.
 
-* a hard-timeout end with records ahead records ``queued_not_started`` and names
-  the depth -> :class:`TestQueuedNotStartedHardTimeout`
+* a hard-timeout end with records ahead, and evidence that no consumer claimed
+  the command, records ``queued_not_started`` and names the depth -> :class:`TestQueuedNotStartedHardTimeout`
 * the runtime's own cooperative timeout ends the same way ->
   :class:`TestQueuedNotStartedRuntimeTimeout`
 * the receipt of run 91fda261, scrubbed -> :class:`TestReceipt91fda261`
+* records ahead and uncommitted is not evidence of no claim; where no claim
+  evidence was read the receipt says ``unread`` ->
+  :class:`TestRecordsAheadIsNotClaimEvidence`
 * no records ahead, or an unobserved depth, stays a bare ``timeout`` ->
   :class:`TestAnythingElseStaysATimeout`
 """
@@ -28,8 +31,9 @@ import pytest
 
 from omnibase_core.enums.enum_skill_result_status import EnumSkillResultStatus
 from omnibase_core.models.dispatch.model_skill_result import ModelSkillResult
-from omnibase_infra.cli import cli_delegate
+from omnibase_infra.cli import cli_delegate, delegate_queue_depth
 from omnibase_infra.cli.cli_delegate import _write_local_run_files, run_delegate
+from omnibase_infra.cli.delegate_queue_depth import observe_delegate_queue_depth
 from omnibase_infra.cli.delegate_terminal_resolver import (
     DelegateTerminalUnresolvedError,
 )
@@ -40,6 +44,7 @@ from omnibase_infra.cli.model_delegate_run_addressing import (
 from omnibase_infra.cli.model_receipt_runtime_summary import (
     ModelReceiptRuntimeSummary,
 )
+from omnibase_infra.enums.enum_delegate_claim_state import EnumDelegateClaimState
 from omnibase_infra.enums.enum_delegate_incomplete_class import (
     EnumDelegateIncompleteClass,
 )
@@ -70,8 +75,13 @@ _CONTRACT = (
 _GROUP = "delegate-consumer-group"
 
 
-def _depth(records_ahead: int) -> ModelDelegateQueueDepth:
+def _depth(
+    records_ahead: int,
+    claim_state: EnumDelegateClaimState = EnumDelegateClaimState.NOT_CLAIMED,
+) -> ModelDelegateQueueDepth:
+    """A stub consumer's observation; by default it can state it claimed nothing."""
     return ModelDelegateQueueDepth(
+        claim_state=claim_state,
         records_ahead=records_ahead,
         backlog_records=records_ahead + 1,
         consumer_group=_GROUP,
@@ -241,41 +251,108 @@ class TestQueuedNotStartedRuntimeTimeout:
 class TestReceipt91fda261:
     """The recorded receipt of run 91fda261: 50 records ahead, a backlog of 51."""
 
+    def _recorded(self) -> dict[str, object]:
+        recorded: dict[str, object] = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+        return recorded
+
     def _recorded_depth(self) -> ModelDelegateQueueDepth:
-        recorded = json.loads(_FIXTURE.read_text(encoding="utf-8"))
-        return ModelDelegateQueueDepth.model_validate(recorded["queue_depth"])
+        return ModelDelegateQueueDepth.model_validate(self._recorded()["queue_depth"])
 
     def test_receipt_91fda261_fixture_is_the_recorded_backlog(self) -> None:
         depth = self._recorded_depth()
 
         assert depth.records_ahead == 50
         assert depth.backlog_records == 51
+        assert depth.claim_state is EnumDelegateClaimState.UNREAD
 
-    def test_receipt_91fda261_hard_timeout_is_queued_not_started(
+    def test_receipt_91fda261_hard_timeout_says_the_claim_state_is_unread(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        recorded = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+        recorded = self._recorded()
         _, run_dir = _send_that_hits_the_hard_timeout(
             monkeypatch, tmp_path, self._recorded_depth()
         )
 
         receipt = _read_receipt(run_dir)
         assert receipt["terminal_class"] == recorded["expected_terminal_class"]
-        assert receipt["queue_depth"] == recorded["queue_depth"]
+        queue_depth = receipt["queue_depth"]
+        assert isinstance(queue_depth, dict)
+        assert queue_depth["claim_state"] == "unread"
+        assert queue_depth["records_ahead"] == 50
+        assert queue_depth["backlog_records"] == 51
+        assert "claim state unread" in str(receipt["failure_reason"])
         assert receipt["attempts"] == []
         assert receipt["route_attributed"] is False
 
-    def test_receipt_91fda261_runtime_timeout_is_queued_not_started(
+    def test_receipt_91fda261_runtime_timeout_says_the_claim_state_is_unread(
         self, tmp_path: Path
     ) -> None:
         written = _write_runtime_timeout(
             _runtime_timeout_receipt(), tmp_path, self._recorded_depth()
         )
 
-        assert written["terminal_class"] == "queued_not_started"
+        assert written["terminal_class"] == "timeout"
         queue_depth = written["queue_depth"]
         assert isinstance(queue_depth, dict)
+        assert queue_depth["claim_state"] == "unread"
         assert queue_depth["records_ahead"] == 50
+
+    def test_receipt_91fda261_backlog_with_no_claim_is_queued_not_started(
+        self, tmp_path: Path
+    ) -> None:
+        depth = self._recorded_depth().model_copy(
+            update={"claim_state": EnumDelegateClaimState.NOT_CLAIMED}
+        )
+
+        written = _write_runtime_timeout(_runtime_timeout_receipt(), tmp_path, depth)
+
+        assert written["terminal_class"] == "queued_not_started"
+
+
+class TestRecordsAheadIsNotClaimEvidence:
+    """``queued_not_started`` needs evidence that no consumer claimed the command."""
+
+    @pytest.mark.parametrize(
+        "claim_state",
+        [EnumDelegateClaimState.UNREAD, EnumDelegateClaimState.CLAIMED],
+    )
+    def test_hard_timeout_without_a_no_claim_reading_is_a_timeout(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        claim_state: EnumDelegateClaimState,
+    ) -> None:
+        _, run_dir = _send_that_hits_the_hard_timeout(
+            monkeypatch, tmp_path, _depth(50, claim_state)
+        )
+
+        receipt = _read_receipt(run_dir)
+        assert receipt["terminal_class"] == "timeout"
+        reason = str(receipt["failure_reason"])
+        assert f"claim state {claim_state.value}" in reason
+        assert "50 record(s)" in reason
+        assert "still queued" not in reason
+
+    def test_the_broker_backlog_probe_reports_the_claim_state_unread(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def backlog(**_kwargs: object) -> int:
+            return 51
+
+        monkeypatch.setattr(
+            delegate_queue_depth, "consumer_group_topic_backlog", backlog
+        )
+
+        depth = observe_delegate_queue_depth(
+            bus="kafka",
+            broker="broker.example:19092",
+            command_topic="delegate-command-topic",
+            consumer_groups=(_GROUP,),
+        )
+
+        assert depth.records_ahead == 50
+        assert depth.claim_state is EnumDelegateClaimState.UNREAD
+        assert "claim state unread" in depth.describe()
 
 
 class TestAnythingElseStaysATimeout:

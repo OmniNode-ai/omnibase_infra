@@ -5,6 +5,7 @@ name: docs-validate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
 
@@ -16,5 +17,6 @@ concurrency:
 
 jobs:
   call:
+    if: ${{ !github.event.pull_request.draft }}
     # @main is intentional — validate-docs.yml header states "Callers use @main"
     uses: OmniNode-ai/omnibase_core/.github/workflows/validate-docs.yml@f43f97629182f463d233b564b19a2b27d4fc4888 # .github/sibling-pins.yaml

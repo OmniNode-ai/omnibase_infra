@@ -41,6 +41,7 @@ from scripts.ci.ci_summary_gate import (
     SKIPPABLE_GATE_JOBS,
     STRICT_GATE_JOBS,
 )
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = pytest.mark.unit
 
@@ -234,9 +235,12 @@ def test_moved_hook_has_a_gated_ci_job_that_runs_its_command(hook_id: str) -> No
         f"{home.workflow}:{home.job} ({name!r}) is not a CI Summary gate, so "
         f"moving {hook_id} out of the commit stage would leave it unenforced"
     )
-    assert job.get("if") in (None, "always()"), (
-        f"{home.workflow}:{home.job} can be skipped by {job.get('if')!r}"
-    )
+    assert job.get("if") in (
+        None,
+        "always()",
+        DRAFT_IF,
+        "${{ !github.event.pull_request.draft && always() }}",
+    ), f"{home.workflow}:{home.job} can be skipped by {job.get('if')!r}"
     assert job.get("continue-on-error") is not True
     text = _run_text(job)
     for needle in home.needles:

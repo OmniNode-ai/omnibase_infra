@@ -4,8 +4,8 @@ schema_version: 1.0.0
 ticket_id: OMN-28212
 title: Every declared runner pool has a git mirror, and a host can name extra repositories to mirror
 summary: >-
-  The fleet config declares, on each host row, the units that install the git mirror every pool of that host seeds from, and a test fails when a pool has none (AC1). The refresh script reads its repository list from a file beside it and adds the names in the host's OMNI_GIT_MIRROR_EXTRA_REPOS value (AC4). Installing on a host and reading a job's checkout there are later steps (AC3) that are not claimed.
-delivers: [AC1, AC4]
+  The fleet config declares, on each host row, the units that install the git mirror every pool of that host seeds from, and a test fails when a pool has none (AC1). The refresh script reads its repository list from a file beside it and adds the names in the host's OMNI_GIT_MIRROR_EXTRA_REPOS value (AC4). Installing on a host and reading a job's checkout there are later steps (AC3) that are not claimed. The job-start hook's mirror redirect changes only its own repository's address (AC7). The same hook refuses a public repository's job before any step (AC8).
+delivers: [AC1, AC4, AC7, AC8]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -22,6 +22,18 @@ requirements:
       - id: AC4
         statement: >-
           the runner git mirror refresh also mirrors the repositories a host names in its environment, so a repository is mirrored without its name in a public file -- falsifier: uv run pytest tests/scripts/test_git_mirror_host_repo_list.py -q, failing at the merge base
+  - id: req-mirror-redirect-exact-repository
+    statement: A mirror redirect changes only the address of the repository it was installed for.
+    acceptance:
+      - id: AC7
+        statement: >-
+          the job-start hook's mirror redirect changes only its own repository's address, so a repository whose name starts with it fetches and pushes at its own address -- falsifier: uv run pytest tests/scripts/test_runner_job_started_mirror_prefix_omn28212.py -q, failing at the merge base
+  - id: req-public-job-refused
+    statement: No job of a public repository runs where the copies of private repositories are within reach.
+    acceptance:
+      - id: AC8
+        statement: >-
+          the job-start hook refuses a job whose event payload says its repository is public, before the workspace reset and the mirror pre-seed, and a private repository's job runs as before -- falsifier: uv run pytest tests/scripts/test_runner_job_started_public_refusal_omn28212.py -q, failing at the merge base
 evidence_requirements:
   - kind: tests
     description: The mirror coverage test.
@@ -74,6 +86,26 @@ dod_evidence:
         check_value: >-
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/scripts/test_git_mirror_host_repo_list.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn28212-mirror-reaches-runners
+    description: >-
+      The deploy copies the refresh script and its list to the host, every declared refresh unit reads the host's own value, a running runner without the mirror address reads as drift, and a refresh leaves no loose refs. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1, AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_git_mirror_reaches_runners_omn28212.py tests/integration/scripts/test_git_mirror_refresh_packs_refs_omn28212.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28212-mirror-access
+    description: >-
+      Every mirror daemon unit denies every source address it does not name, so a private mirror added to a host is not readable by containers, pods or LAN peers outside the runner networks.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_git_mirror_access_omn28212.py -q -n 0 --no-cov
+        cwd: .
   - id: dod-omn28212-integration-proof-mirror-run
     description: >-
       On a lab pool host, at the commit under check, the shipped script mirrors the shipped list file and one repository named in the host environment value, from GitHub into a throwaway mirror root, and exits 0 only if every one of them was mirrored. No host install is made.
@@ -83,4 +115,24 @@ dod_evidence:
       - check_type: command
         check_value: >-
           onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane omn28212-mirror-list -- uv run --no-project env OMNI_GIT_MIRROR_ROOT=/tmp/omn28212-mirror-proof OMNI_GIT_MIRROR_EXTRA_REPOS=omnibase_spi bash docker/runners/git-mirror-refresh.sh
+        cwd: .
+  - id: dod-omn28212-mirror-rewrite-exact-repository
+    description: >-
+      The job git settings the runner hook writes to read a repository from the mirror change that repository's address only: a repository whose name starts with it, and every other name, keeps its own address for fetch and push. Real git resolves every registry repository and each character a name can continue with, and fetches and pushes beside a mirrored sibling. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC7]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_mirror_prefix_omn28212.py tests/scripts/test_runner_job_started_mirror_rewrite.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28212-public-job-refused
+    description: >-
+      The hook's refusal block (shared with the fork refusal), run in bash against the event payloads GitHub writes, refuses a public repository's job for push, pull request, merge group, schedule and dispatch and passes a private one; the whole hook leaves a public job's workspace untouched. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_public_refusal_omn28212.py -q -n 0 --no-cov
         cwd: .

@@ -1,0 +1,123 @@
+TLC2 Version 2026.09.25.163503 (rev: 8f4bc8b)
+Running breadth-first search Model-Checking with fp 32 and seed 516883855185669517 with 4 workers on 32 cores with 12633MB heap and 64MB offheap memory [pid: 111061] (Linux 7.0.0-31-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module BusFailedDelivery
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module BusFailedDelivery
+Starting... (2026-12-24 00:40:00)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-24 00:40:01.
+Error: Invariant UnsafeNotRepeated is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 0
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"idle", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<0, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {}
+
+State 2: <Dispatch(1) line 81, col 5 to line 89, col 52 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 0
+/\ refusals = 0
+/\ raises = 0
+/\ fails = <<0, 0>>
+/\ ph = <<"run", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<0, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {}
+
+State 3: <Fail(1) line 103, col 5 to line 112, col 53 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 0
+/\ refusals = 0
+/\ raises = 1
+/\ fails = <<1, 0>>
+/\ ph = <<"rew", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<0, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 4: <Rewind line 132, col 11 to line 138, col 61 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {}
+/\ comm = 0
+/\ stops = 0
+/\ refusals = 0
+/\ raises = 1
+/\ fails = <<1, 0>>
+/\ ph = <<"idle", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<0, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+State 5: <Dispatch(1) line 81, col 5 to line 89, col 52 of module BusFailedDelivery>
+/\ done = {}
+/\ proc = "up"
+/\ wrote = <<FALSE, FALSE>>
+/\ repeated = {1}
+/\ comm = 0
+/\ stops = 0
+/\ refusals = 0
+/\ raises = 1
+/\ fails = <<1, 0>>
+/\ ph = <<"run", "idle">>
+/\ cutNow = {}
+/\ kills = 0
+/\ marked = FALSE
+/\ stopCuts = <<0, 0>>
+/\ lost = {}
+/\ cuts = 0
+/\ dead = {}
+/\ ended = {1}
+
+223 states generated, 166 distinct states found, 70 states left on queue.
+The depth of the complete state graph search is 9.
+Finished in 00s at (2026-12-24 00:40:01)
+Trace exploration spec path: ./BusFailedDelivery_TTrace_1798090800.tla
+exit=12

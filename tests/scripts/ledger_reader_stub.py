@@ -29,10 +29,30 @@ if [ "${1:-}" = "-m" ] && [ "${2:-}" = "omnimarket.nodes.node_work_ledger_reader
     exit "$(cat "$STUB_DIR/exit")"
   fi
   echo "READER reader=stub query=$query status=ok" >&2
+  at=""
+  kind=""
+  term=""
+  prev=""
+  for arg in "$@"; do
+    case "$prev" in
+      --at) at="$arg" ;;
+      --kind) kind="$arg" ;;
+      --term) term="$arg" ;;
+    esac
+    prev="$arg"
+  done
   case "$query" in
-    rows) cat "$STUB_DIR/rows.txt" ;;
+    rows)
+      if [ -n "$term" ]; then grep -iF -- "$term" "$STUB_DIR/rows.txt" || true
+      else cat "$STUB_DIR/rows.txt"; fi ;;
+    row-at) grep -F -- "$at | $kind |" "$STUB_DIR/rows.txt" || true ;;
     open-claims) cat "$STUB_DIR/open.txt" ;;
   esac
+  exit 0
+fi
+if [ "${1:-}" = "-m" ] && [ "${2:-}" = "x" ]; then
+  echo "$*" >> "$STUB_DIR/append.log"
+  cat >> "$STUB_DIR/appended.txt"
   exit 0
 fi
 exec "$STUB_REAL_PYTHON" "$@"
@@ -82,6 +102,17 @@ class LedgerReaderStub:
         (self.directory / "open.txt").write_text(
             "".join(f"{line}\n" for line in [head, *opened]), encoding="utf-8"
         )
+
+    def set_rows(self, *rows: str) -> None:
+        """The rows the ``rows`` and ``row-at`` queries answer from."""
+        (self.directory / "rows.txt").write_text(
+            "".join(f"{r}\n" for r in rows), encoding="utf-8"
+        )
+
+    def appended(self) -> str:
+        """What the bus append command was handed."""
+        path = self.directory / "appended.txt"
+        return path.read_text(encoding="utf-8") if path.exists() else ""
 
     def refuse_with(self, code: int) -> None:
         """Every later read exits with ``code`` and prints no row."""

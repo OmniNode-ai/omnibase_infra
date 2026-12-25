@@ -192,7 +192,7 @@ def test_the_shape_check_fails_on_a_step_that_holds_more_than_a_node_call() -> N
 def test_the_gate_job_is_unchanged_in_what_it_reads() -> None:
     gate = job("hostile-review-gate")
     assert gate["needs"] == "hostile-review"
-    assert gate["if"] == "${{ !cancelled() }}"
+    assert gate["if"] == "${{ !github.event.pull_request.draft && !cancelled() }}"
     assert "needs.hostile-review.result" in str(gate["steps"][0]["run"])
     assert load_workflow()["jobs"]["hostile-review-thread-gate"]["needs"] == [
         "hostile-review"

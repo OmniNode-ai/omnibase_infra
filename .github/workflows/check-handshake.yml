@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev, develop]
   workflow_dispatch:
 
@@ -15,6 +16,7 @@ concurrency:
 
 jobs:
   check-handshake:
+    if: ${{ !github.event.pull_request.draft }}
     name: Check architecture handshake
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest

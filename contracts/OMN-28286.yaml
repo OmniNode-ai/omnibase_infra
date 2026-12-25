@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28286
+title: "A contract node runs its handler once for each message: the formal model"
+summary: "A TLA+ model of the second publish, the consume step, the mark and a stop between them, for two designs under four ways of reading."
+delivers: [AC6]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-consume-once-model
+    statement: A checked model says which order of steps runs a handler once for each message and which does not.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a formal model in formal/consume_once holds the second publish from the state row, the consume step, the mark and a stop at each point between them, and shows that a message runs its handler once when nothing fails, with one consumer of a group and with two; leaving out the mark, marking before the handler runs, and building the id without the message that caused it each break it -- falsifier: uv run pytest tests/formal/test_consume_once_model.py -q fails at the merge base, or one of the three broken variants passes the model"
+  - id: req-consume-once-failures
+    statement: The checked model says what happens to the started mark when a handler, a publish or the store fails.
+    acceptance:
+      - id: AC6
+        statement: "AC6: the once-only model also holds a handler that raises, a publish that fails after the handler ran, a bus that delivers a failed record again up to its limit and then sends it to the dead letters, as the bus does since omnibase_infra#6923, and a mark store that cannot be read or written; the design to build keeps in these cases every property it keeps without them, or the verdict names the property it loses and says what to build instead -- falsifier: `uv run pytest tests/formal/test_consume_once_model.py -q -k raises_and_redelivers` fails at the merge base, where the model says that a handler that raises is not modelled"
+evidence_requirements:
+  - kind: tests
+    description: The recorded model results pass at the pushed head.
+    command: uv run pytest tests/formal/test_consume_once_model.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28286-consume-once-model
+    description: "AC1: the model's results, bound to its digest, show design B running the handler once and each broken variant violating its property."
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: uv run pytest tests/formal/test_consume_once_model.py -q
+  - id: dod-omn28286-consume-once-failures
+    description: "AC6: the model's failure cases pass or violate the property each is named for, and design B keeps with failures what it keeps without them."
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC6]
+    checks:
+      - check_type: command
+        check_value: uv run pytest tests/formal/test_consume_once_model.py -q -k raises_and_redelivers

@@ -6,7 +6,7 @@ name: PR Title Check
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft]
 
 concurrency:
   # OMN-13949: cancel superseded PR runs to free saturated runners. merge_group
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   pr-title:
+    if: ${{ !github.event.pull_request.draft }}
     # OMN-21009: run the published title-check node while preserving the context.
     name: pr-title / check-title
     runs-on: ubuntu-latest

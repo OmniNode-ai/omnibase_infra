@@ -27,6 +27,7 @@ name: skill-node-mapping-sync
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   push:
     branches: [main]
@@ -42,6 +43,7 @@ permissions:
 
 jobs:
   skill-node-mapping-sync:
+    if: ${{ !github.event.pull_request.draft }}
     name: skill-node-mapping-sync
     runs-on: ubuntu-latest
     # OMN-14017: checkout/action download/setup retries can exceed 10 minutes
