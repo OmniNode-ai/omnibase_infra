@@ -28,12 +28,11 @@
 # to the DLQ on h202, 2026-12-05T20:26:37Z to 20:27:21Z).
 #
 # projection_claude_hook_events (OMN-27110) is not on a member: its topic has one partition,
-# and no deploy agent runs on h051 to recreate a member there (a member command for
-# another host is refused as foreign_member, OMN-27442), so a member that held the
-# partition could not be redeployed and the table went 3 days without a row. The dev
-# runtime owns it, with no second member in the group.
+# a member on h051 held it, nothing could redeploy that member and the table went 3 days
+# without a row. The dev runtime owns it, with no second member in the group.
 #
-# The first label of the host's hostname is the key the deploy agent compares.
+# NO REDEPLOY (OMN-28269). No deploy agent command rebuilds or recreates a member from this
+# table. The lab Kubernetes dev runtime's copies are rolled by the lab roll instead.
 members:
   - host: h051
     hostname: 0-h051-dev-member

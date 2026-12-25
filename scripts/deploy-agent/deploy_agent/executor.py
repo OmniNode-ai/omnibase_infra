@@ -177,7 +177,6 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/model_dev_boot_request.py",
         "models/model_dev_boot_result.py",
         "handlers/handler_dev_boot_guard.py",
-        "nodes/node_dev_member_redeploy_effect/runtime_dev_member_redeploy.py",
         "models/model_answering_degraded.py",
         "models/model_runtime_health_reading.py",
         "models/model_runtime_health_judgement.py",

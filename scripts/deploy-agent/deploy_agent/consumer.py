@@ -730,10 +730,7 @@ class DeployConsumer:
         # Step 6a0: Pre-gate fences, each refused with its own typed reason, offset
         # committed, nothing run. Merged ref (OMN-26637): a lane in ``merged_ref_lanes``
         # builds only a ref its tracking branch already contains, so a PR head is
-        # refused. Member host (OMN-27442): the recreate window is spent by the first
-        # command the load gate admits, so a member command for another host (taken at
-        # the 01:00Z window on 2026-12-14 and then refused ``foreign_member``) held every
-        # command behind it for an hour; it is refused here, before the gate asks.
+        # refused.
         if refusal := self._refusal(cmd):
             logger.warning("Rejecting %s: %s", cmd.correlation_id, refusal)
             self._commit_through(msg, replay_from=replay_from)
@@ -982,11 +979,8 @@ class DeployConsumer:
 
     # ── coalescing (OMN-18143) ───────────────────────────────────────────────
     def _refusal(self, cmd: ModelRebuildRequested) -> EnumRejectionReason | None:
-        # A member command for another host (OMN-27442, node_member_command_fence_compute),
-        # a ref its lane's branch lacks (OMN-26637), or one the deploy clone lacks even
+        # A ref its lane's branch lacks (OMN-26637), or one the deploy clone lacks even
         # after one fetch (OMN-26724, node_build_repository_ref_compute).
-        if _entry("member_command_fence")["MemberCommandFence"]()(cmd.member).foreign:
-            return EnumRejectionReason.FOREIGN_MEMBER
         resolver = self.ref_resolver
         if isinstance(resolver, GitRefResolver) and not (
             cmd.image_ref or cmd.image_digest

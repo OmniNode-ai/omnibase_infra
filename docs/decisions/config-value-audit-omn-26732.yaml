@@ -1187,7 +1187,6 @@ kinds:
       - {path: src/omnibase_infra/nodes/node_delegation_chain_ledger_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [82]}
       - {path: src/omnibase_infra/nodes/node_delegation_dispatch_terminal_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [8, 11]}
       - {path: src/omnibase_infra/nodes/node_deploy_job_reading_effect/runtime_deploy_job_reading.py, rule: R_PORT_SHAPE, lines: [431]}
-      - {path: src/omnibase_infra/nodes/node_dev_member_redeploy_effect/runtime_dev_member_redeploy.py, rule: R_PORT_SHAPE, lines: [240, 241, 245, 246, 248, 256]}
       - {path: src/omnibase_infra/nodes/node_dlq_replay_effect/contract.yaml, rule: R_PORT_SHAPE, lines: [48]}
       - {path: src/omnibase_infra/nodes/node_dlq_replay_effect/engine_dlq_replay.py, rule: R_PORT_SHAPE, lines: [117, 125, 126, 127, 930]}
       - {path: src/omnibase_infra/nodes/node_ephemeral_runtime_plan_compute/contract.yaml, rule: R_PORT_SHAPE, lines: [10, 29]}
