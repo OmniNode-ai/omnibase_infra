@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: "OMN-28293"
+title: "Vendor the nullable delegation gate flag migration"
+summary: >-
+  omnimarket stores an untested code answer with no pass flag, which needs node_projection_delegation migration 0074. The forward-migration runner reads only this repository's vendored tree, so the file is carried here byte for byte, declared with its digest and class. AC1, AC2 and AC3 are not proved by this repository's change.
+delivers: ["AC4"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn28293-vendored-migration"
+    statement: >-
+      The deployment tree carries the migration the undetermined row needs.
+    acceptance:
+      - id: "AC4"
+        statement: >-
+          AC4: omnibase_infra carries omnimarket's node_projection_delegation migration 0074 byte for byte, with its exact tenant ledger row and the forward-only class -- falsifier: uv run pytest tests/unit/migrations/test_omn28293_quality_gate_nullable_vendor.py -q in omnibase_infra fails at the merge base
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn28293-vendor-identity"
+    description: >-
+      0074 carries omnimarket's exact bytes, one tenant ledger row and the forward-only class.
+    source: "manual"
+    binds_ac: ["AC4"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/migrations/test_omn28293_quality_gate_nullable_vendor.py -q -n 0 --no-cov"
+        cwd: "."
