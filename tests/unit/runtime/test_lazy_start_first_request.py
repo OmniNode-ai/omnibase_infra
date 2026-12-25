@@ -281,6 +281,11 @@ class RecordingBus(EventBusKafka):
         self.consumers: dict[str, list[Callable[..., Awaitable[None]]]] = {}
         self.published: list[str] = []
 
+    def declare_failed_delivery(
+        self, *, topic: str, group_id: str, redeliver: bool, reason: str = ""
+    ) -> None:
+        """This double never redelivers, and has no consume loop to tell."""
+
     async def publish(
         self,
         topic: str,

@@ -92,6 +92,11 @@ class ModelDelegateIncompleteTerminal(BaseModel):
                 f"{depth} record(s) were ahead of it, uncommitted by "
                 f"{queue_depth.consumer_group} (observed backlog "
                 f"{queue_depth.backlog_records}); no consumer had claimed it"
+                + (
+                    f" ({queue_depth.claim_evidence})"
+                    if queue_depth.claim_evidence
+                    else ""
+                )
             ),
         )
 

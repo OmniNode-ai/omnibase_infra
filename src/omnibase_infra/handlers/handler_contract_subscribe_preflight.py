@@ -712,7 +712,9 @@ class HandlerContractSubscribePreflight:
                 model's defaults apply; the runtime wiring injects the policy
                 ``ONEX_RUNTIME_VERSION_HANDOVER`` declares.
             failed_delivery: Whether a failed record may be delivered again
-                (OMN-19260). Not given, it may.
+                (OMN-19260). Not given, it may. A refusal derived from the
+                contract's silence (OMN-28311) does not refuse a bus that cannot
+                be told; it is warned about once.
 
         Raises:
             ValueError: A declaration is malformed.
@@ -742,12 +744,20 @@ class HandlerContractSubscribePreflight:
         if not self._failed_delivery.redeliver and not isinstance(
             event_bus, ProtocolFailedDeliveryDeclarer
         ):
-            raise TypeError(
-                f"contract '{contract_name}' declares failed_delivery.redeliver: "
-                f"false, but the wired event bus ({type(event_bus).__name__}) "
-                "cannot be told not to redeliver, so a failed record would "
-                f"repeat its outside write: {self._failed_delivery.reason} "
-                "(OMN-19260)"
+            if not self._failed_delivery.derived:
+                raise TypeError(
+                    f"contract '{contract_name}' declares failed_delivery."
+                    "redeliver: false, but the wired event bus "
+                    f"({type(event_bus).__name__}) cannot be told not to "
+                    "redeliver, so a failed record would repeat its outside "
+                    f"write: {self._failed_delivery.reason} (OMN-19260)"
+                )
+            logger.warning(
+                "contract '%s': the wired event bus (%s) cannot be told not to "
+                "redeliver; %s (OMN-28311)",
+                contract_name,
+                type(event_bus).__name__,
+                self._failed_delivery.reason,
             )
         self._handover = handover
         if self._handover is not None and not supports_offset_handover(event_bus):
@@ -838,7 +848,10 @@ class HandlerContractSubscribePreflight:
             self._event_bus, ProtocolFailedDeliveryDeclarer
         ):
             self._event_bus.declare_failed_delivery(
-                topic=topic, group_id=self._consumer_group, redeliver=False
+                topic=topic,
+                group_id=self._consumer_group,
+                redeliver=False,
+                reason=self._failed_delivery.reason,
             )
             logger.info(
                 "Auto-wired failed delivery: topic=%s consumer_group=%s node=%s "

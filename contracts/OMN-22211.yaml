@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 schema_version: "1.0.0"
 ticket_id: OMN-22211
-delivers: [AC1, AC2, AC3]
+delivers: [AC4]
 title: "A delegate send that ends while its command is still queued records a typed queued-not-started terminal"
 summary: >
-  A delegation whose command sat behind a backlog on the delegate-skill consumer ended with terminal_class timeout, no attempt and no rung, which a caller could not tell from a lost command. When the wait ends (the CLI hard timeout or the runtime's own timeout) and the observed queue depth shows records ahead of the command, the receipt records terminal_class queued_not_started, naming the depth, only when there is also evidence that no consumer claimed the command. Records ahead and uncommitted is not that evidence: the class stays timeout and queue_depth.claim_state says claimed or unread. The broker backlog probe reads no claim, so it reports unread.
+  A delegation whose command sat behind a backlog on the delegate-skill consumer ended with terminal_class timeout, no attempt and no rung, which a caller could not tell from a lost command. When the wait ends (the CLI hard timeout or the runtime's own timeout) and the observed queue depth shows records ahead of the command, the receipt records terminal_class queued_not_started, naming the depth, only when there is also evidence that no consumer claimed the command. Records ahead and uncommitted is not that evidence: the class stays timeout and queue_depth.claim_state says claimed or unread. The broker backlog probe reads no claim; when records are ahead the CLI reads the bus for a record of the send on the topics the delegate-skill contract declares, says claimed when it finds one, not_claimed when a complete read finds none, and unread when the read fails.
 
 is_seam_ticket: false
 interface_change: false
@@ -20,6 +20,8 @@ requirements:
         statement: "AC2: a regression test built from the recorded receipt of run 91fda261 (records_ahead 50, backlog_records 51, scrubbed) fails on the current code and passes on the fix -- falsifier: uv run pytest tests/unit/cli/test_delegate_backlog_receipt.py -q -k receipt_91fda261"
       - id: AC3
         statement: 'AC3: the receipt says queued_not_started only when there is evidence no consumer claimed the command, records ahead and uncommitted is not that evidence, and where no claim evidence is read the receipt says the claim state is unread -- falsifier: uv run pytest tests/unit/cli/test_delegate_backlog_receipt.py -q -k "NotClaimEvidence or receipt_91fda261"'
+      - id: AC4
+        statement: "AC4: a receipt names queued_not_started from real claim evidence -- falsifier: uv run pytest tests/unit/cli/test_delegate_backlog_receipt.py -q -k claim_evidence_read fails at the merge base"
 evidence_requirements:
   - kind: tests
     description: "The backlog receipt tests and the neighbouring delegate receipt tests pass"
@@ -54,6 +56,30 @@ dod_evidence:
         check_value: "uv run pytest tests/unit/cli/test_delegate_backlog_receipt.py -q --no-cov -k 'NotClaimEvidence or receipt_91fda261' -p no:randomly"
       - check_type: test_passes
         check_value: "uv run pytest tests/integration/cli/test_delegate_queued_not_started_cli_omn22211.py -q --no-cov -k unread -p no:randomly"
+  - id: dod-omn22211-ac4-claim-evidence-read
+    binds_ac: [AC4]
+    description: With records ahead, the observer reads the claim topics the delegate-skill contract declares; a complete read with no record of the send yields queued_not_started, a record yields a claimed timeout, and a failed read yields an unread timeout that names why. The tests fail on the code before the change, which reads no claim.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: "uv run pytest tests/unit/cli/test_delegate_backlog_receipt.py -q --no-cov -k claim_evidence_read -p no:randomly"
+  - id: dod-omn22211-integration-proof-cli-on-dev
+    description: 'The changed delegate CLI runs one send on the dev lane and exits 0. It does not exercise the claim read, which runs only when a wait ends with records ahead and needs READ on the claim topics; that live reading is still open. Only the local Done gate runs it and it binds no acceptance criterion.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          uv run onex delegate "Write two plain sentences that explain what a message queue is and why a caller might wait on it." --task-type document --bus kafka --lane dev --locus deployed-lane --json --state-root .onex_state/omn22211-proof | tail -n 1 | python3 -c 'import json,sys; assert json.load(sys.stdin)["exit_code"] == 0'
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn22211-deploy-claim-read-on-dev
+    description: 'Post-merge deploy probe: dev carries the claim read the CLI runs. It reads dev, which holds the file only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/delegate_claim_read.py?ref=dev" --jq .content | base64 -d | grep -qF 'def read_delegate_claim'
+        cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn22211-deploy-claim-state-on-dev
     description: 'Post-merge deploy probe: the claim-state enum the runtime image builds from dev carries not_claimed. It reads dev, which holds the enum only after this change merges, so a pull request runner cannot pass it; only the local Done gate runs it and it binds no acceptance criterion.'
     source: manual

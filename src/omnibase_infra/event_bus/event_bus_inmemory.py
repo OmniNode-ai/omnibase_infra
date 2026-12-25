@@ -138,7 +138,7 @@ class EventBusInmemory(_CoreEventBusInmemory):
         self._consume_concurrency[(topic, group_id)] = max_in_flight_records
 
     def declare_failed_delivery(
-        self, *, topic: str, group_id: str, redeliver: bool
+        self, *, topic: str, group_id: str, redeliver: bool, reason: str = ""
     ) -> None:
         """Accept either declaration: this bus never redelivers (OMN-19260)."""
         logger.debug("%s %s redeliver=%s has no effect", topic, group_id, redeliver)

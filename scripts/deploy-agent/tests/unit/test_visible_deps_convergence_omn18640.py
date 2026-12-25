@@ -382,7 +382,6 @@ class TestTheArgvIsRecorded:
             patch.object(
                 DeployExecutor, "_build_dev_lane_only_services", return_value=None
             ),
-            patch.object(DeployExecutor, "_deploy_gateway_lane", return_value=None),
             patch.object(
                 DeployExecutor, "_ensure_runtime_migrations_ready", return_value=None
             ),

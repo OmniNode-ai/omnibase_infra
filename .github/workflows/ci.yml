@@ -3532,7 +3532,7 @@ jobs:
             fi
             sleep "$((attempt * 10))"
           done
-          uv run python -m omnibase_core.validation.validator_requirements_consumer \
+          uv run python -m omnibase_core.nodes.node_requirements_consumer_check_compute.runtime_requirements_consumer_check \
             --repo omnibase_infra \
             --repo-root .. \
             --spec ../architecture-handshakes/validator-requirements.yaml \
@@ -4688,9 +4688,9 @@ jobs:
   # tag as the workflow file is called at; no hook rev is exempt from the 14-tag bound.
   dependency-pins:
     if: ${{ !github.event.pull_request.draft }}
-    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261221092308-c0b38edbe005
+    uses: OmniNode-ai/omnibase_core/.github/workflows/dependency-pins.yml@dev-20261225082526-7225d4e68f40
     with:
-      omnibase-core-ref: dev-20261221092308-c0b38edbe005
+      omnibase-core-ref: dev-20261225082526-7225d4e68f40
     permissions:
       contents: read
 
@@ -6430,6 +6430,8 @@ jobs:
           # in that directory NOT listed. It needs a booted ONEX runtime process,
           # which this job does not start -- see config/env_gated_test_skips.yaml
           # for where that one stands.
+          #
+          # OMN-28296: two runtime buses sharing consumer groups on the real broker.
           uv run pytest \
             tests/integration/event_bus/test_kafka_event_bus_integration.py \
             tests/integration/runtime/test_lane_entry_point_census_omn21923.py \
@@ -6437,6 +6439,7 @@ jobs:
             tests/integration/event_bus/test_dlq_integration.py \
             tests/integration/event_bus/test_in_flight_delivery_limit_redpanda_omn19260.py \
             tests/integration/event_bus/test_omn23906_reply_read_from_handler_redpanda.py \
+            tests/integration/event_bus/test_two_runtimes_share_groups_redpanda_omn28296.py \
             tests/integration/nodes/test_node_reward_binder_effect.py \
             tests/integration/handlers/test_handler_graph_integration.py \
             tests/integration/correlation/test_correlation_propagation_heavy.py \

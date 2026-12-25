@@ -13,7 +13,6 @@ from unittest.mock import patch
 import pytest
 from deploy_agent.compose_budget import _read_compose_services
 from deploy_agent.events import (
-    DEV_LANE_GATEWAY_SERVICES,
     EnumRuntimeLane,
     Phase,
     PhaseStatus,
@@ -82,11 +81,7 @@ def test_primary_dev_disables_the_tenant_carrier_only(
         },
     )
     config = lane_config_for(EnumRuntimeLane.DEV)
-    # The gateway project's services are off too: the shipped table declares
-    # gateway-deploy off for dev-201 (OMN-21629).
-    assert config.disabled_services == frozenset(
-        {"tenant-projection-writer", *DEV_LANE_GATEWAY_SERVICES}
-    )
+    assert config.disabled_services == frozenset({"tenant-projection-writer"})
     assert config.compose_files[-1].endswith("docker-compose.dev-tenant-fold.yml")
     assert "tenant-projection" in lane_folded_profiles(EnumRuntimeLane.DEV)
     monkeypatch.setattr(
@@ -103,7 +98,6 @@ def test_committed_policy_disables_every_folded_writer() -> None:
         folded = lane_folded_profiles(EnumRuntimeLane.DEV)
         config = lane_config_for(EnumRuntimeLane.DEV)
     assert set(RUNTIME_WRITERS) <= folded
-    # The gateway project's services are off too (OMN-21629), as the sibling test reads.
     assert config.disabled_services == frozenset(
         {
             "tenant-projection-writer",
@@ -123,7 +117,6 @@ def test_committed_policy_disables_every_folded_writer() -> None:
             *REMOVED_ONEX_API,
             # OMN-21288 (T17): the projection API is served by main as a mounted node.
             "projection-api",
-            *DEV_LANE_GATEWAY_SERVICES,
         }
     )
     # The delegation writer is folded too (plan task T10, OMN-22664).

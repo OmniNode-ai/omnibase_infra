@@ -131,7 +131,7 @@ class EnumBuildOutcome(StrEnum):
         """Read the outcome token out of an agent error string, or ``None``.
 
         ``None`` means THIS ERROR IS NOT A BUILD OUTCOME -- a lane lock
-        contention, a gateway refusal, a preflight failure. It is never a
+        contention, a preflight failure. It is never a
         default standing in for an outcome that could not be read.
         """
         if not text:

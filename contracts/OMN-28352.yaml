@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28352
+title: The omnibase_infra canonical inference step and validator requirements steps check again
+summary: >-
+  The canonical inference step and both validator requirements steps ran a core module path that has no entry block, so they checked nothing and exited 0. They now run the runtime modules of the two check nodes, and the pin parity row names the new module. The lab reading of the merged commands (AC2) is not claimed here.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28352-infra-steps-run
+    statement: The three workflow steps run their checker.
+    acceptance:
+      - id: AC1
+        statement: >-
+          the omnibase_infra canonical inference step and both validator requirements steps run their checker -- falsifier: `uv run pytest tests/ci/test_ci_checks_run.py -q -k infra_steps_run` fails at the merge base
+evidence_requirements:
+  - kind: tests
+    description: Each of the three steps names an installed module that has an entry block.
+    command: uv run --frozen pytest tests/ci/test_ci_checks_run.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28352-infra-steps-run
+    description: >-
+      The three workflow steps each resolve to an installed module with an entry block, and three are judged. The test fails against the merge base workflows.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ci_checks_run.py -q -n 0 --no-cov -k infra_steps_run
+        cwd: .

@@ -28,7 +28,7 @@ node_version:
 node_type: "EFFECT_GENERIC"
 # Description
 description: >
-  Effect node that consumes consumer health events from onex.evt.omnibase-infra.consumer-health.v1 and applies graduated triage response. First occurrence triggers Slack WARNING, second triggers Slack REPEATED, third in 30 minutes triggers restart command (gated by ENABLE_CONSUMER_AUTO_RESTART), restart failure triggers Linear ticket. Uses consumer_health_triage and consumer_restart_state PostgreSQL tables.
+  Effect node that consumes consumer health events from onex.evt.omnibase-infra.consumer-health.v1 and applies graduated triage response. First occurrence triggers Slack WARNING, second triggers Slack REPEATED, third and later triggers a Linear ticket (Slack REPEATED with no ticket handler). It restarts nothing and sends no restart command. Uses the consumer_health_triage PostgreSQL table.
 
 # Event bus subscription
 event_bus:
@@ -38,8 +38,6 @@ event_bus:
     patch: 0
   subscribe_topics:
     - "onex.evt.omnibase-infra.consumer-health.v1"
-  publish_topics:
-    - "onex.cmd.omnibase-infra.consumer-restart.v1"
 # I/O models
 input_model:
   name: "ModelConsumerHealthEvent"
@@ -57,7 +55,7 @@ handler_routing:
       handler:
         name: "HandlerConsumerHealthTriage"
         module: "omnibase_infra.nodes.node_consumer_health_triage_effect.handlers.handler_consumer_health_triage"
-      description: "Graduated triage: Slack warning -> repeated -> restart -> Linear"
+      description: "Graduated triage: Slack warning -> repeated -> Linear"
       output_fields:
         - fingerprint
         - action
@@ -111,12 +109,8 @@ io_operations:
 dependencies:
   - name: "db_pool"
     type: "service"
-    description: "asyncpg pool for consumer_health_triage and consumer_restart_state tables"
+    description: "asyncpg pool for the consumer_health_triage table"
     required: true
-  - name: "producer"
-    type: "service"
-    description: "AIOKafkaProducer for restart commands"
-    required: false
   - name: "slack_handler"
     type: "service"
     description: "Slack webhook handler for notifications"
@@ -131,13 +125,9 @@ feature_flags:
     env_var: "ENABLE_CONSUMER_HEALTH_TRIAGE"
     default: "false"
     description: "Master gate for consumer health triage"
-  - name: "ENABLE_CONSUMER_AUTO_RESTART"
-    env_var: "ENABLE_CONSUMER_AUTO_RESTART"
-    default: "false"
-    description: "Gate for automated restart commands"
 # Metadata
 metadata:
-  description: "Triages consumer health events with graduated response: Slack WARNING on first, Slack REPEATED on second, restart command on third within 30 minutes, Linear ticket on restart failure"
+  description: "Triages consumer health events with graduated response: Slack WARNING on first, Slack REPEATED on second, Linear ticket on the third and later"
   author: "OmniNode Team"
   license: "MIT"
   created: "2026-03-19"

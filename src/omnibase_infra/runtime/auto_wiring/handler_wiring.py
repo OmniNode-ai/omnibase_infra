@@ -141,9 +141,12 @@ from omnibase_infra.handlers.projection_database_ownership import (
 )
 from omnibase_infra.handlers.projection_failure_classification import is_content_failure
 from omnibase_infra.handlers.projection_noop_classification import (
+    DELTAS_DROPPED_TOTAL_KEY,
     ROWS_REFUSED_KEY,
+    _extract_deltas_dropped_total,
     is_windowless_consumer_flow_heartbeat,
     read_attested_noop_reason,
+    record_zero_row_cause,
 )
 from omnibase_infra.handlers.topic_migration_dependencies import (
     TOPIC_MIGRATION_EXECUTOR_DEPS,
@@ -4204,43 +4207,6 @@ def _bind_handler_owned_projection_database(
 EVENTS_NOT_APPLICABLE_KEY: Final[str] = "events_not_applicable"
 
 
-#: OMN-18910. The optional field a projection writer uses to report its
-#: CUMULATIVE count of deltas it discarded since process start. A gauge, not a
-#: per-call delta, because the graded fact is whether it RISES across windows:
-#: one discard is legitimate idempotence and a high flat count is a measured
-#: steady state, so a per-call increment could not tell those from loss.
-#:
-#: Optional on exactly the terms ``ROWS_REFUSED_KEY`` is, and for the same
-#: reason: a writer that omits it behaves precisely as it does today, which is
-#: what makes this consumer-first across the repository boundary. The producer
-#: half is an ``omnimarket`` change and is NOT in this ticket.
-#:
-#: This is NOT the projection-api's snapshot-cache drop counter. That gauge
-#: lives in a different container, is unreachable from this process, and is
-#: already graded where it belongs -- the serving cache reads itself stale on a
-#: drop streak, landed under OMN-18905 / omnimarket#2728. Do not add a second
-#: reading of it here.
-DELTAS_DROPPED_TOTAL_KEY: Final[str] = "deltas_dropped_total"
-
-
-def _extract_deltas_dropped_total(result: object) -> int | None:
-    """The writer's cumulative discarded-delta gauge, or ``None`` if unreported.
-
-    OMN-18910. ``None`` and ``0`` are different facts and must stay that way:
-    zero is a writer saying "I have discarded nothing", while ``None`` is a
-    writer that does not report at all, and recording the second as the first
-    would publish a measured clean series over a projection nobody is
-    measuring.
-    """
-    if isinstance(result, dict) and DELTAS_DROPPED_TOTAL_KEY in result:
-        try:
-            total = int(result[DELTAS_DROPPED_TOTAL_KEY])
-        except (TypeError, ValueError):
-            return None
-        return total if total >= 0 else None
-    return None
-
-
 def _extract_count(result: object, key: str) -> int:
     """A non-negative integer a handler reported under ``key``, else 0."""
     value = result.get(key, 0) if isinstance(result, dict) else 0
@@ -4274,6 +4240,7 @@ def _record_projection_apply(
     rows_refused: int,
     deltas_dropped_total: int | None = None,
     not_applicable: int = 0,
+    result: object = None,
 ) -> None:
     """Record one projection dispatch on the process apply accumulator.
 
@@ -4304,6 +4271,14 @@ def _record_projection_apply(
             consumed=0 if not_applicable else 1,
             upserted=max(rows_upserted, 0),
             refused_by_guard=max(rows_refused, 0),
+        )
+        record_zero_row_cause(
+            projection,
+            topic,
+            result,
+            rows_upserted=rows_upserted,
+            rows_refused=rows_refused,
+            not_applicable=not_applicable,
         )
         if deltas_dropped_total is not None:
             counters.record_drop_total(projection, topic, deltas_dropped_total)
@@ -5163,6 +5138,7 @@ def _make_projection_dispatch_callback(
                 rows_refused=_extract_rows_refused(result),
                 deltas_dropped_total=_extract_deltas_dropped_total(result),
                 not_applicable=_extract_count(result, EVENTS_NOT_APPLICABLE_KEY),
+                result=result,
             )
             if projected:
                 logger.debug(
