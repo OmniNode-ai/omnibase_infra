@@ -44,5 +44,5 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          docker exec -e ONEX_RUNTIME_NODE_SELECTION=node_projection_work_events omninode-runtime python -c 'import sys; from omnibase_infra.runtime.protocol_domain_plugin import RegistryDomainPlugin as R; a = R().discover_from_entry_points().accepted; sys.exit(0 if "registration" in a and "delegation" not in a else 1)'
+          docker exec -e ONEX_RUNTIME_NODE_SELECTION=node_projection_work_events omninode-runtime python -c 'from omnibase_infra.runtime.protocol_domain_plugin import RegistryDomainPlugin as R; print("ACCEPTED", ",".join(R().discover_from_entry_points().accepted))' | grep '^ACCEPTED' | grep registration | grep -qv delegation
         cwd: .
