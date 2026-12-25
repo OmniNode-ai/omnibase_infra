@@ -1,0 +1,49 @@
+schema_version: "1.0.0"
+ticket_id: OMN-28296
+title: A runtime started beside the one it replaces is a ready standby
+summary: >-
+  A required topic this process holds no partition of counts as served when another live member of the same consumer group holds it, so a replacement runtime reads ready, does not re-subscribe and does not end itself. A real loss stays a loss.
+delivers: [AC4]
+is_seam_ticket: false
+interface_change: true
+interfaces_touched: [public_api]
+requirements:
+  - id: req-omn28296-standby
+    statement: A runtime whose peer holds its readiness topics is ready; a real loss is not.
+    acceptance:
+      - id: AC4
+        statement: "AC4: a runtime that has joined its consumer groups reads ready, and neither re-subscribes nor ends itself, while another live member of the same group holds the partitions of its readiness topics; with no live holder, a probe that is not answered or an ended consume loop it reads not ready and the declared restart still happens -- falsifier: `uv run pytest tests/integration/event_bus/test_two_runtimes_share_groups_redpanda_omn28296.py -q` in omnibase_infra, two runtime buses against a real broker, fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: A peer holder makes the standby ready; no holder, a failed probe or an ended loop keeps the declared restart.
+    command: uv run --frozen pytest tests/unit/event_bus/test_standby_readiness_omn28296.py -q --no-cov -n 0
+dod_evidence:
+  - id: dod-omn28296-standby
+    description: "Peer holder, empty group, only this member, fenced-off member, no holder, failed probe and ended consume loop, without a broker. Fails at the merge base."
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus/test_standby_readiness_omn28296.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn28296-two-runtimes
+    description: "Two runtime buses against a real Redpanda broker. The hosted dod-verify job has no broker, so it runs in the service-integration-suites job and on a lab host; scoped to the local Done gate with no criterion bound."
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/event_bus/test_two_runtimes_share_groups_redpanda_omn28296.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn28296-hosted-deploy-probe
+    description: "Deploy scope: the runtime bus GitHub serves at the checked-out revision holds the peer-served readiness reading. The lab roll is read by hand after the change is taken."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/event_bus_recovering.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"_served_readiness\" >/dev/null'"
+        cwd: "."
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
