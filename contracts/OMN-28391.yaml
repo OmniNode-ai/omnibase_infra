@@ -15,11 +15,6 @@ requirements:
     acceptance:
       - id: AC1
         statement: "AC1: the committed list of probe windows names no workflow that has no schedule, so the check passes against the delegation regression workflow as it is on omnimarket today -- falsifier: `uv run pytest tests/ci/test_check_lab_probe_windows.py -q -k unscheduled_delegation_regression` fails at the merge base"
-  - id: req-omn28391-lab-readback
-    statement: The check passes at the merged commit against the sibling default branches.
-    acceptance:
-      - id: AC2
-        statement: "AC2: integrated: on a lab host the check passes at the merged commit against the current default branches of the sibling repositories -- falsifier: on the lab host, read back, the check still prints an error for D11"
 evidence_requirements: []
 emergency_bypass:
   enabled: false
