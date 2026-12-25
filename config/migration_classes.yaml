@@ -486,6 +486,7 @@ migrations:
   forward/nodes/node_projection_savings/101_delegation_savings_unpriced_single_pass.sql: forward-only # Read the savings unpriced count in one pass
   forward/nodes/node_projection_savings/102_delegation_savings_unpriced_matches_refresh.sql: forward-only # Count unpriced runs by the shared metering refresh's rule
   forward/nodes/node_projection_savings/103_delegation_savings_free_runs_zero.sql: forward-only # Price free and local runs at $0 in the savings view
+  forward/nodes/node_projection_savings/104_delegation_savings_free_model_zero.sql: forward-only # Price a stored zero on a :free model id at $0 in the savings view
   forward/nodes/node_projection_savings/099_savings_series_tenant_bucket.sql: forward-only # Replace tenant/day series view and append tenant key
   forward/nodes/node_projection_session_content/0001_create_session_content.sql: expand-only
   forward/nodes/node_projection_session_content/0002_add_session_barrier_stamps.sql: expand-only
