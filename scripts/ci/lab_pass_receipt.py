@@ -2197,7 +2197,7 @@ def check_lane_sync(
                     "LANE_CENSUS_PYTHON": sys.executable,
                     "LANE_CENSUS_LOG_FILE": str(Path(scratch) / "census.log"),
                     "KAFKA_BOOTSTRAP_SERVERS": "",
-                    "LANE_MEMORY_BROKER_CONTAINER": "",
+                    "LANE_CENSUS_BROKER_DEPLOYMENT": "",
                 },
             )
         if result.returncode not in (0, 8, 30):
