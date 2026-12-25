@@ -35,3 +35,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/cli/test_delegate_caller_slots_and_detach.py -q -n 0 --no-cov
         cwd: .
+  - id: dod-omn20288-cli-deploy-published-source-readback
+    description: >-
+      Deploy probe. The delegate CLI and the run-control module GitHub serves at the checked-out commit carry the slot taken around the publish and the --read-run option. A tree without them exits nonzero, so it fails at the merge base. It reads published source and does not assert a live rollout.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: |-
+          curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/cli/cli_delegate.py" | grep -c 'caller_slot(state_root,' >/dev/null && curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/handlers/store_delegate_run_control.py" | grep -c '"--read-run",' >/dev/null
+        cwd: ${OMNI_HOME}/omnibase_infra
