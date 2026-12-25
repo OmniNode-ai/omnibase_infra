@@ -264,6 +264,22 @@ from omnibase_infra.handlers.handler_delegate_human_output import (
 from omnibase_infra.handlers.handler_workspace_runtime_config_materializer import (
     HandlerWorkspaceRuntimeConfigMaterializer,
 )
+from omnibase_infra.handlers.store_delegate_run_control import (
+    DelegateCallerInterruptedError,
+    DelegateTimeoutExceededError,
+    caller_slot,
+    detach_options,
+    detach_or_read,
+    detached_identity,
+    keeping_caller_stderr,
+    read_caller_bound,
+)
+from omnibase_infra.handlers.store_delegate_run_control import (
+    caller_interrupt_guard as _caller_interrupt_guard,
+)
+from omnibase_infra.handlers.store_delegate_run_control import (
+    hard_timeout as _hard_timeout,
+)
 from omnibase_infra.models.delegation.delegate_flag_checks import (
     validate_backend_pin as _validate_backend_pin,
 )
@@ -2547,115 +2563,12 @@ def _terminal_wait_seconds(
     return execution_seconds + execution_budget.terminal_delivery_margin_seconds
 
 
-class DelegateTimeoutExceededError(BaseException):
-    """The CLI-level hard timeout backstop fired (OMN-14397).
-
-    ``RuntimeLocal`` enforces its own timeout cooperatively via
-    ``asyncio.wait_for`` (``omnibase_core.runtime.runtime_local``), which only
-    preempts at an ``await`` point. A response-listener stuck in a
-    synchronous, non-cooperative blocking call (e.g. a raw blocking socket
-    read on the Kafka path) never yields control back to the event loop, so
-    that timeout silently never fires and the CLI process hangs past its own
-    declared ``--timeout``, requiring a manual ``kill`` (observed on
-    ``.201``). This exception signals the ``SIGALRM``-based backstop below,
-    which fires unconditionally after the grace window regardless of what the
-    process is doing — including inside a blocking syscall.
-
-    Deliberately subclasses :class:`BaseException`, not :class:`Exception`
-    (round-2 fix, OMN-14397). ``run_receipt_mode`` wraps the exact call that
-    hangs in a broad ``except Exception as exc:`` (``receipt_mode.py`` — logs
-    and continues rather than re-raising, by design, for genuine runtime
-    failures); an ``Exception``-based timeout signal fired mid-call would be
-    silently swallowed there, and the CLI's ``except
-    DelegateTimeoutExceededError`` in :func:`run_delegate` would never see
-    it — the exact same reason :class:`KeyboardInterrupt` and
-    :class:`SystemExit` are direct ``BaseException`` subclasses rather than
-    ``Exception`` subclasses. A signal-driven abort must not be catchable by
-    ordinary application error handling anywhere on the call path, including
-    inside ``RuntimeLocal`` (``omnibase_core.runtime.runtime_local``, which
-    has its own ``except Exception`` blocks around the hang) and inside
-    ``run_receipt_mode``'s own follow-on artifact/telemetry I/O
-    (``receipt_mode.py`` lines ~600-732, which run after the guarded call and
-    would otherwise have zero timeout coverage once the one-shot
-    ``signal.alarm`` had already fired and been swallowed once).
-    """
-
-
 # Grace window added on top of the caller's declared --timeout before the
 # hard SIGALRM backstop fires. Gives RuntimeLocal's own cooperative
 # asyncio.wait_for timeout the first chance to exit cleanly with a proper
 # TIMEOUT receipt; the backstop only fires when that path itself failed to
 # preempt — the exact defect this guards against.
 _HARD_TIMEOUT_GRACE_SECONDS = 10
-
-
-@contextmanager
-def _hard_timeout(seconds: int) -> Iterator[None]:
-    """Enforce a hard wall-clock timeout via ``SIGALRM`` (POSIX only).
-
-    Unlike ``asyncio.wait_for``, ``SIGALRM`` interrupts blocking syscalls, so
-    it aborts a hung delegation call even when the hang is inside
-    non-cooperative blocking I/O (OMN-14397). No-ops on platforms without
-    ``SIGALRM`` (e.g. Windows) — timeout enforcement there is best-effort via
-    ``RuntimeLocal``'s internal ``asyncio.wait_for`` only.
-    """
-    if not hasattr(signal, "SIGALRM"):
-        yield
-        return
-
-    def _on_alarm(signum: int, frame: object) -> None:
-        raise DelegateTimeoutExceededError(
-            f"onex delegate: exceeded hard timeout of {seconds}s "
-            "(declared --timeout plus grace window) — aborting hung call."
-        )
-
-    previous_handler = signal.signal(signal.SIGALRM, _on_alarm)
-    signal.alarm(seconds)
-    try:
-        yield
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous_handler)
-
-
-class DelegateCallerInterruptedError(BaseException):
-    """The caller ended this process with a signal it lets a process answer (OMN-17427).
-
-    A caller's own timeout is the common way a delegation ends with no terminal:
-    ``landing_text.py`` gives the command 300 s and kills it. ``SIGTERM`` and
-    ``SIGHUP`` (and ``SIGINT`` from a terminal) can be answered, so this
-    process writes its receipt before it exits; ``SIGKILL`` cannot, which is why
-    the provisional receipt is filed before the wait as well.
-
-    A :class:`BaseException` for the same reason as
-    :class:`DelegateTimeoutExceededError`: ``run_receipt_mode`` and the runtime
-    wrap the blocking call in broad ``except Exception`` blocks that would
-    otherwise swallow the signal.
-    """
-
-    def __init__(self, signum: int) -> None:
-        self.signum = signum
-        super().__init__(f"onex delegate: ended by {signal.Signals(signum).name}")
-
-
-@contextmanager
-def _caller_interrupt_guard() -> Iterator[None]:
-    """Turn the signals a caller ends a command with into one typed exception."""
-    caught = tuple(
-        getattr(signal, name)
-        for name in ("SIGTERM", "SIGHUP", "SIGINT")
-        if hasattr(signal, name)
-    )
-
-    def _on_signal(signum: int, frame: object) -> None:
-        raise DelegateCallerInterruptedError(signum)
-
-    previous = {signum: signal.signal(signum, _on_signal) for signum in caught}
-    try:
-        yield
-    finally:
-        for signum, handler in previous.items():
-            signal.signal(signum, handler if handler is not None else signal.SIG_DFL)
 
 
 def _timeout_receipt(
@@ -2781,6 +2694,14 @@ def resolve_prompt_source(prompt: str | None, prompt_file: str | None) -> str:
 #: command body runs under the same ids the funnel would write a receipt for.
 _RUN_ID_META_KEY = "omnibase_infra.delegate.run_id"
 _CORRELATION_ID_META_KEY = "omnibase_infra.delegate.correlation_id"
+_ARGUMENTS_META_KEY = "omnibase_infra.delegate.arguments"
+#: How a ``--detach`` run starts this command again, before its arguments.
+_DETACHED_COMMAND = (
+    sys.executable,
+    "-P",
+    "-c",
+    "from omnibase_infra.cli.cli_delegate import delegate_command; delegate_command()",
+)
 
 _RESULT_ONLY_FLAG = "--result-only"
 _DIAGNOSTICS_LOG_NAME = "diagnostics.log"
@@ -2973,11 +2894,13 @@ class DelegateCommand(click.Command):
         return (state_root / "runs" / str(run_id) / "receipt.json").exists()
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        ctx.meta[_RUN_ID_META_KEY] = uuid.uuid4()
-        ctx.meta[_CORRELATION_ID_META_KEY] = uuid.uuid4()
+        ctx.meta[_RUN_ID_META_KEY], ctx.meta[_CORRELATION_ID_META_KEY] = (
+            detached_identity() or (uuid.uuid4(), uuid.uuid4())
+        )
         # Click's parser consumes the list it is given, so the raw arguments
         # (where ``--state-root`` may still be) are kept before it runs.
         given = list(args)
+        ctx.meta[_ARGUMENTS_META_KEY] = given
         try:
             return super().parse_args(ctx, args)
         except click.ClickException as exc:
@@ -3018,6 +2941,10 @@ class DelegateCommand(click.Command):
 
     def invoke(self, ctx: click.Context) -> object:
         params = ctx.params
+        if params.get("detach") or params.get("read_run") is not None:
+            # OMN-20288: neither is a run of its own, so neither files a receipt
+            # or holds output back; the detached command does both.
+            return click.Command.invoke(self, ctx)
         if params.get("result_only"):
             return self._invoke_captured(ctx, for_person=False)
         if (
@@ -3076,6 +3003,7 @@ class DelegateCommand(click.Command):
         )
         try:
             with (
+                keeping_caller_stderr(),
                 spinner,
                 capture_diagnostics(
                     log_path, descriptors=(2,) if json_form else (1, 2)
@@ -3704,6 +3632,7 @@ def _print_help_all(ctx: click.Context, _param: click.Parameter, value: bool) ->
     ),
 )
 @traffic_options
+@detach_options
 def delegate_command(
     prompt: str | None,
     prompt_file: str | None,
@@ -3742,10 +3671,15 @@ def delegate_command(
     traffic_class: str | None = None,
     source_surface: str | None = None,
     probe_ladder: Path | None = None,
+    detach: bool = False,
+    read_run: uuid.UUID | None = None,
+    wait_seconds: float | None = None,
 ) -> None:
     """Send one task to your models and print the answer.
 
     Set up models with onex models add <provider>, or /config in the onex TUI.
+    When your shell stops commands sooner than a run may take,
+    use --detach and read the answer with --read-run.
 
     \b
     Examples:
@@ -3762,12 +3696,28 @@ def delegate_command(
     # OMN-19006: the command class minted this run's identity when argument
     # parsing began, and files the receipt for any refusal under it, so the
     # body runs under the same ids rather than minting a second pair.
-    run_id, correlation_id = _invocation_identity(click.get_current_context())
-    prompt = resolve_prompt_source(prompt, prompt_file)
+    context = click.get_current_context()
+    run_id, correlation_id = _invocation_identity(context)
     try:
         resolved_state_root = resolve_state_root(state_root)
     except ProtocolConfigurationError as exc:
         raise click.UsageError(exc.message) from exc
+    detached_exit = detach_or_read(
+        arguments=context.meta[_ARGUMENTS_META_KEY],
+        command=_DETACHED_COMMAND,
+        state_root=resolved_state_root,
+        run_id=run_id,
+        correlation_id=correlation_id,
+        detach=detach,
+        read_run=read_run,
+        wait_seconds=wait_seconds,
+        prompt=prompt,
+        prompt_file=prompt_file,
+        json_output=force_json,
+    )
+    if detached_exit is not None:
+        sys.exit(detached_exit)
+    prompt = resolve_prompt_source(prompt, prompt_file)
     try:
         ticket_id, ticket_resolution = resolve_delegate_ticket(ticket, cwd=Path.cwd())
         caller = resolve_delegate_caller(
@@ -4387,139 +4337,150 @@ def run_delegate(
                 ),
                 execution_budget=execution_budget,
             )
-            if locus_decision.locus is EnumDelegateLocus.DEPLOYED_LANE:
-                click.echo(
-                    f"dispatching: run {run_id} correlation {correlation_id} to "
-                    f"{locus_decision.command_topic} via {locus_decision.broker}; "
-                    f"awaiting the lane's terminal for up to {terminal_wait_seconds} s",
-                    err=True,
-                )
-            # OMN-17427: a caller that ends this process with SIGKILL (its own
-            # timeout, 300 s on the landing lanes) can be answered by nothing
-            # here, so the receipt that names the run is on disk BEFORE the
-            # wait. The terminal receipt replaces it atomically; what is left
-            # behind by a kill says plainly that no terminal was recorded.
-            _file_in_flight_receipt(
-                run_id=str(run_id),
-                correlation_id=str(correlation_id),
-                declared_timeout=terminal_wait_seconds,
-                locus_decision=locus_decision,
-                state_root=state_root,
-                prompt=prompt,
-                task_type=resolved_task_type,
-                task_type_resolution=resolution,
-                addressing=addressing,
-                phase_durations=phase_stopwatch.durations(),
-            )
-            observe_queue = functools.partial(
-                observe_delegate_queue_depth,
-                bus=bus,
-                broker=locus_decision.broker,
-                command_topic=locus_decision.command_topic,
-                consumer_groups=locus_decision.lane_consumer_groups,
-                correlation_id=correlation_id,
-                contract_path=contract_path,
-                sent_after=datetime.now(UTC),
+            # OMN-20288: on a shared bus a caller lane has a bounded number of
+            # runs published and unanswered on this host. The wait is before the
+            # publish, and the run's own time limit starts after it.
+            bound = (
+                read_caller_bound()
+                if locus_decision.locus is EnumDelegateLocus.DEPLOYED_LANE
+                else None
             )
             with (
                 _caller_interrupt_guard(),
-                _hard_timeout(terminal_wait_seconds + _HARD_TIMEOUT_GRACE_SECONDS),
+                caller_slot(state_root, caller.lane if caller else None, bound),
             ):
-                exit_code = run_receipt_mode(
-                    node_name=DELEGATE_NODE_NAME,
-                    contract_path=contract_path,
-                    input_path=payload_path,
-                    state_root=state_root,
-                    backend_overrides=backend_overrides,
-                    timeout=terminal_wait_seconds,
-                    verbose=verbose,
-                    emit_socket=emit_socket or default_emit_socket_path(),
-                    # OMN-17304: a dispatched run hosts NOTHING. Without this the
-                    # CLI subscribes the entry handler to the command topic it is
-                    # publishing to and executes a backlog command out of its own
-                    # venv, while the lane executes the real one — two runs, and
-                    # the receipt was the wrong one's.
-                    host_handlers=locus_decision.locus is EnumDelegateLocus.IN_PROCESS,
-                    # OMN-17427: the run id this CLI names to the caller and
-                    # files the provisional receipt under is the run id the
-                    # terminal receipt lands in, not a second one.
-                    run_id=run_id,
+                dispatch_started = time.monotonic()
+                if locus_decision.locus is EnumDelegateLocus.DEPLOYED_LANE:
+                    click.echo(
+                        f"dispatching: run {run_id} correlation {correlation_id} to "
+                        f"{locus_decision.command_topic} via {locus_decision.broker}; "
+                        f"awaiting the lane's terminal for up to {terminal_wait_seconds} s",
+                        err=True,
+                    )
+                # OMN-17427: a caller that ends this process with SIGKILL (its own
+                # timeout, 300 s on the landing lanes) can be answered by nothing
+                # here, so the receipt that names the run is on disk BEFORE the
+                # wait. The terminal receipt replaces it atomically; what is left
+                # behind by a kill says plainly that no terminal was recorded.
+                _file_in_flight_receipt(
+                    run_id=str(run_id),
+                    correlation_id=str(correlation_id),
+                    declared_timeout=terminal_wait_seconds,
                     locus_decision=locus_decision,
-                    # OMN-19452: the runtime reports its bus phases here.
-                    phase_stopwatch=phase_stopwatch,
-                    # OMN-20124: the default output is for a person. --json keeps
-                    # the one-receipt-JSON-line contract for programs.
-                    receipt_renderer=functools.partial(
-                        _render_receipt_for_person,
-                        state_root=state_root,
-                        json_output=json_output,
-                        result_only=result_only,
-                    ),
-                    # OMN-17295 / OMN-14872: the receipt layer cannot select by an
-                    # identity it was never told. Handing it the id this CLI just
-                    # minted is what lets it refuse another run's terminal
-                    # envelope instead of printing it as ours.
-                    expected_correlation_id=correlation_id,
-                    # OMN-18956: ask only for the evidence THIS request
-                    # demanded. Bound here because this is the only place the
-                    # request and the receipt are both in scope.
-                    receipt_validator=functools.partial(
-                        _delegate_receipt_evidence_error,
-                        require_budget_evidence=receipt_evidence_demanded[0],
-                        require_contract_evidence=receipt_evidence_demanded[1],
-                        # OMN-19124: the pin refusal is armed on the SAME
-                        # validator as the evidence refusals, from the same
-                        # request value the payload was built from, so the
-                        # two cannot disagree about what was asked for.
-                        requested_backend_id=backend_id,
-                        requested_model=model,
-                        # OMN-19131: what a pre-publish failure needs to name
-                        # the refused field, the model and the capture log.
-                        contract_path=contract_path,
-                        payload_path=payload_path,
-                        state_root=state_root,
-                    ),
-                    receipt_callback=lambda receipt: _write_local_run_files(
-                        receipt=receipt,
-                        state_root=state_root,
-                        artifacts_to_stdout=not json_output,
-                        prompt=prompt,
-                        task_type=resolved_task_type,
-                        task_type_resolution=resolution,
-                        addressing=addressing,
-                        drift_guard=drift_guard_check,
-                        config_overrides=overrides,
-                        # OMN-18956 residual: this is the SECOND site that
-                        # arms the same refusal, and the first fix moved only
-                        # the validator. The writer runs inside the receipt
-                        # CALLBACK, so with literals here a run still exited
-                        # non-zero after the validator had accepted it --
-                        # which is why proving the leaf was not proof of the
-                        # entry. Both now read one derivation.
-                        require_budget_evidence=receipt_evidence_demanded[0],
-                        require_contract_evidence=receipt_evidence_demanded[1],
-                        # OMN-19124: the writer RECORDS the pin; the
-                        # validator above REFUSES on it. Both read the one
-                        # request value, so the receipt can never say the
-                        # pin held while the exit code says it did not.
-                        requested_backend_id=backend_id,
-                        requested_model=model,
-                        # OMN-18925: the two facts a transport refusal needs
-                        # that addressing does not carry separately. Taken
-                        # from the decision that was PROVEN viable, so a
-                        # refusal names the broker the run actually addressed
-                        # rather than the flag as typed.
-                        broker=locus_decision.broker,
-                        command_topic=locus_decision.command_topic,
-                        contract_path=contract_path,
-                        payload_path=payload_path,
-                        # OMN-19452: read when the callback runs, after the
-                        # runtime has finished, so every phase it reached is
-                        # closed.
-                        phase_durations=phase_stopwatch.durations(),
-                        queue_depth_observer=observe_queue,
-                    ),
+                    state_root=state_root,
+                    prompt=prompt,
+                    task_type=resolved_task_type,
+                    task_type_resolution=resolution,
+                    addressing=addressing,
+                    phase_durations=phase_stopwatch.durations(),
                 )
+                observe_queue = functools.partial(
+                    observe_delegate_queue_depth,
+                    bus=bus,
+                    broker=locus_decision.broker,
+                    command_topic=locus_decision.command_topic,
+                    consumer_groups=locus_decision.lane_consumer_groups,
+                    correlation_id=correlation_id,
+                    contract_path=contract_path,
+                    sent_after=datetime.now(UTC),
+                )
+                with _hard_timeout(terminal_wait_seconds + _HARD_TIMEOUT_GRACE_SECONDS):
+                    exit_code = run_receipt_mode(
+                        node_name=DELEGATE_NODE_NAME,
+                        contract_path=contract_path,
+                        input_path=payload_path,
+                        state_root=state_root,
+                        backend_overrides=backend_overrides,
+                        timeout=terminal_wait_seconds,
+                        verbose=verbose,
+                        emit_socket=emit_socket or default_emit_socket_path(),
+                        # OMN-17304: a dispatched run hosts NOTHING. Without this the
+                        # CLI subscribes the entry handler to the command topic it is
+                        # publishing to and executes a backlog command out of its own
+                        # venv, while the lane executes the real one — two runs, and
+                        # the receipt was the wrong one's.
+                        host_handlers=locus_decision.locus
+                        is EnumDelegateLocus.IN_PROCESS,
+                        # OMN-17427: the run id this CLI names to the caller and
+                        # files the provisional receipt under is the run id the
+                        # terminal receipt lands in, not a second one.
+                        run_id=run_id,
+                        locus_decision=locus_decision,
+                        # OMN-19452: the runtime reports its bus phases here.
+                        phase_stopwatch=phase_stopwatch,
+                        # OMN-20124: the default output is for a person. --json keeps
+                        # the one-receipt-JSON-line contract for programs.
+                        receipt_renderer=functools.partial(
+                            _render_receipt_for_person,
+                            state_root=state_root,
+                            json_output=json_output,
+                            result_only=result_only,
+                        ),
+                        # OMN-17295 / OMN-14872: the receipt layer cannot select by an
+                        # identity it was never told. Handing it the id this CLI just
+                        # minted is what lets it refuse another run's terminal
+                        # envelope instead of printing it as ours.
+                        expected_correlation_id=correlation_id,
+                        # OMN-18956: ask only for the evidence THIS request
+                        # demanded. Bound here because this is the only place the
+                        # request and the receipt are both in scope.
+                        receipt_validator=functools.partial(
+                            _delegate_receipt_evidence_error,
+                            require_budget_evidence=receipt_evidence_demanded[0],
+                            require_contract_evidence=receipt_evidence_demanded[1],
+                            # OMN-19124: the pin refusal is armed on the SAME
+                            # validator as the evidence refusals, from the same
+                            # request value the payload was built from, so the
+                            # two cannot disagree about what was asked for.
+                            requested_backend_id=backend_id,
+                            requested_model=model,
+                            # OMN-19131: what a pre-publish failure needs to name
+                            # the refused field, the model and the capture log.
+                            contract_path=contract_path,
+                            payload_path=payload_path,
+                            state_root=state_root,
+                        ),
+                        receipt_callback=lambda receipt: _write_local_run_files(
+                            receipt=receipt,
+                            state_root=state_root,
+                            artifacts_to_stdout=not json_output,
+                            prompt=prompt,
+                            task_type=resolved_task_type,
+                            task_type_resolution=resolution,
+                            addressing=addressing,
+                            drift_guard=drift_guard_check,
+                            config_overrides=overrides,
+                            # OMN-18956 residual: this is the SECOND site that
+                            # arms the same refusal, and the first fix moved only
+                            # the validator. The writer runs inside the receipt
+                            # CALLBACK, so with literals here a run still exited
+                            # non-zero after the validator had accepted it --
+                            # which is why proving the leaf was not proof of the
+                            # entry. Both now read one derivation.
+                            require_budget_evidence=receipt_evidence_demanded[0],
+                            require_contract_evidence=receipt_evidence_demanded[1],
+                            # OMN-19124: the writer RECORDS the pin; the
+                            # validator above REFUSES on it. Both read the one
+                            # request value, so the receipt can never say the
+                            # pin held while the exit code says it did not.
+                            requested_backend_id=backend_id,
+                            requested_model=model,
+                            # OMN-18925: the two facts a transport refusal needs
+                            # that addressing does not carry separately. Taken
+                            # from the decision that was PROVEN viable, so a
+                            # refusal names the broker the run actually addressed
+                            # rather than the flag as typed.
+                            broker=locus_decision.broker,
+                            command_topic=locus_decision.command_topic,
+                            contract_path=contract_path,
+                            payload_path=payload_path,
+                            # OMN-19452: read when the callback runs, after the
+                            # runtime has finished, so every phase it reached is
+                            # closed.
+                            phase_durations=phase_stopwatch.durations(),
+                            queue_depth_observer=observe_queue,
+                        ),
+                    )
             # OMN-17427: a run that returned normally but whose writer did not
             # replace the in-flight receipt (a writer that raised, a renderer
             # that stopped it) must not leave "pending" behind a finished

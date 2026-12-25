@@ -40,7 +40,6 @@ from deploy_agent.events import (
     EnumRuntimeLane,
     Scope,
     services_for_scope,
-    without_gateway_services,
 )
 from deploy_agent.executor import DeployExecutor, load_dev_boot_guard
 
@@ -177,9 +176,6 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
         "_build_dev_lane_only_services",
         lambda self, *a, **kw: {},
     )
-    monkeypatch.setattr(
-        DeployExecutor, "_deploy_gateway_lane", lambda self, *a, **kw: None
-    )
     return seen
 
 
@@ -267,7 +263,7 @@ class TestAC1AgainstTheRealDevCompose:
         )
         declared = frozenset(_read_compose_services(files))
         wanted = executor_mod._without_disabled_services(
-            without_gateway_services(services_for_scope(scope, lane=lane)), lane
+            services_for_scope(scope, lane=lane), lane
         )
         if lane is EnumRuntimeLane.DEV and scope is not Scope.CORE:
             wanted = [*wanted, *DEV_LANE_BUILD_SERVICES]
@@ -320,9 +316,6 @@ class TestAC2PinBehindDev:
         monkeypatch.setattr(DeployExecutor, "_compose_up", lambda self, *a, **kw: None)
         monkeypatch.setattr(
             DeployExecutor, "_build_dev_lane_only_services", lambda self, *a, **kw: {}
-        )
-        monkeypatch.setattr(
-            DeployExecutor, "_deploy_gateway_lane", lambda self, *a, **kw: None
         )
 
         _rebuild(DeployExecutor(), ["omninode-runtime"], world)

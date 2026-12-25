@@ -508,6 +508,17 @@ jobs:
           fi
           echo "Dependency refresh: ${dep_refresh_status} (${dep_refresh_moved} third-party packages moved; ${dep_refresh_detail})"
 
+          # uv.lock bytes feed the runner image identity, so a version bump or a
+          # refresh leaves the image lock stale unless it is regenerated in the
+          # same commit, as release.yml's post-release bump does (OMN-18595).
+          # >>> runner-image-relock
+          if [[ " ${staged[*]} " == *" uv.lock "* && -e scripts/ci/runner_image_identity.py ]]; then
+            env -u GH_TOKEN -u GITHUB_TOKEN PYTHONPATH=scripts/ci python3 scripts/ci/runner_image_identity.py --mode generate
+            mapfile -t relocked < <(git diff --name-only -- docker)
+            staged+=("${relocked[@]}")
+          fi
+          # <<< runner-image-relock
+
           git config user.name "onexbot-occ-writer[bot]"
           git config user.email "307849072+onexbot-occ-writer[bot]@users.noreply.github.com"
           if [ "${#staged[@]}" -gt 0 ]; then

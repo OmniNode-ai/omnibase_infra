@@ -67,14 +67,9 @@ def test_lock_spans_every_build_and_ends_before_compose_up(
         assert not lock.exists()
         calls.append("up")
 
-    def gateway(self: DeployExecutor, *a: Any, **kw: Any) -> None:
-        assert not lock.exists()
-        calls.append("gateway")
-
     monkeypatch.setattr(DeployExecutor, "_compose_build", compose_build)
     monkeypatch.setattr(DeployExecutor, "_build_dev_lane_only_services", dev_build)
     monkeypatch.setattr(DeployExecutor, "_compose_up", compose_up)
-    monkeypatch.setattr(DeployExecutor, "_deploy_gateway_lane", gateway)
     DeployExecutor().rebuild_scope(
         scope,
         [],
@@ -85,9 +80,9 @@ def test_lock_spans_every_build_and_ends_before_compose_up(
         lane=EnumRuntimeLane.DEV,
     )
     expected = {
-        Scope.FULL: ["core", "runtime", "dev-only", "up", "up", "gateway"],
-        Scope.RUNTIME: ["runtime", "dev-only", "up", "gateway"],
-        Scope.CORE: ["core", "up", "gateway"],
+        Scope.FULL: ["core", "runtime", "dev-only", "up", "up"],
+        Scope.RUNTIME: ["runtime", "dev-only", "up"],
+        Scope.CORE: ["core", "up"],
     }
     assert calls == expected[scope]
     assert not lock.exists()
@@ -118,14 +113,9 @@ def test_lock_held_on_build_context_tree_when_omni_home_differs(
         assert all(not lock.exists() for lock in locks)
         calls.append("up")
 
-    def gateway(self: DeployExecutor, *a: Any, **kw: Any) -> None:
-        assert all(not lock.exists() for lock in locks)
-        calls.append("gateway")
-
     monkeypatch.setattr(DeployExecutor, "_compose_build", compose_build)
     monkeypatch.setattr(DeployExecutor, "_build_dev_lane_only_services", dev_build)
     monkeypatch.setattr(DeployExecutor, "_compose_up", compose_up)
-    monkeypatch.setattr(DeployExecutor, "_deploy_gateway_lane", gateway)
     DeployExecutor().rebuild_scope(
         scope,
         [],
@@ -136,8 +126,8 @@ def test_lock_held_on_build_context_tree_when_omni_home_differs(
         lane=EnumRuntimeLane.DEV,
     )
     expected = {
-        Scope.FULL: ["core", "runtime", "dev-only", "up", "up", "gateway"],
-        Scope.RUNTIME: ["runtime", "dev-only", "up", "gateway"],
+        Scope.FULL: ["core", "runtime", "dev-only", "up", "up"],
+        Scope.RUNTIME: ["runtime", "dev-only", "up"],
     }
     assert calls == expected[scope]
     assert all(not lock.exists() for lock in locks)
@@ -178,7 +168,6 @@ def test_build_exception_releases_lock_without_recreating(
     monkeypatch.setattr(DeployExecutor, "_compose_build", build)
     monkeypatch.setattr(DeployExecutor, "_build_dev_lane_only_services", build)
     monkeypatch.setattr(DeployExecutor, "_compose_up", unexpected)
-    monkeypatch.setattr(DeployExecutor, "_deploy_gateway_lane", unexpected)
     with pytest.raises(RuntimeError, match="broken build"):
         DeployExecutor().rebuild_scope(
             scope, [], _noop_phase_update, git_sha=_SHA, lane=EnumRuntimeLane.DEV

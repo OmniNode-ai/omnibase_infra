@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from deploy_agent.events import DEV_LANE_GATEWAY_SERVICES, EnumRuntimeLane
+from deploy_agent.events import EnumRuntimeLane
 from deploy_agent.executor import (
     _LANE_CONFIGS,
     COMPOSE_FILE,
@@ -112,7 +112,6 @@ class TestInstanceCompositionIsData:
         )
         assert cfg.main_runtime_container == "omninode-dev-999-runtime"
         assert cfg.disabled_phases == frozenset({EnumInstancePhase.LAB_OVERLAY})
-        # gateway-deploy is NOT disabled here, so its services are not either.
         assert cfg.disabled_services == frozenset({"onex-api"})
         # The default declares no ``lane:`` block; its phases are the table's
         # ``flags:`` (OMN-21629), applied over the historical composition.
@@ -150,7 +149,6 @@ class TestInstanceCompositionIsData:
                     "cloud-migration",
                     "keycloak",
                     "infisical",
-                    *DEV_LANE_GATEWAY_SERVICES,
                 }
             ),
         )

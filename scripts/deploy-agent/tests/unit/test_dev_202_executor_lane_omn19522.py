@@ -38,7 +38,6 @@ from deploy_agent import executor as executor_mod
 from deploy_agent.agent import DeployAgent
 from deploy_agent.compose_budget import _ComposeLoader
 from deploy_agent.events import (
-    DEV_LANE_GATEWAY_SERVICES,
     DEV_LANE_ONLY_MIGRATION_SERVICES,
     EnumRuntimeLane,
     ModelRebuildRequested,
@@ -54,7 +53,6 @@ from deploy_agent.executor import (
     DeployExecutor,
     DevLaneMigrationPreflightError,
     EnumInstancePhase,
-    GatewayDeployScriptUnavailableError,
     _requested_services_for_up,
     active_dev_instance,
     lane_config_for,
@@ -419,25 +417,6 @@ class TestDev202PhasesOff:
         )
         assert _FakeApplier.calls == []
 
-    @pytest.mark.gateway_lane
-    @pytest.mark.usefixtures("gateway_phase_available")
-    def test_dev_202_phases_off_gateway_deploy_is_a_no_op(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """On dev-201 a missing gateway script raises; on dev-202 nothing is
-        even looked up, because there is no gateway lane on .202."""
-        monkeypatch.setattr(
-            executor_mod, "deploy_gateway_script", lambda: "/nonexistent/deploy.sh"
-        )
-        select_dev_instance("dev-202")
-        DeployExecutor()._deploy_gateway_lane(
-            _noop,
-            lane=EnumRuntimeLane.DEV,
-            build_source="release",
-            targets=list(DEV_LANE_GATEWAY_SERVICES),
-            git_ref=SHA,
-        )
-
     def test_dev_202_phases_off_seed_is_skipped_by_the_executor_too(self) -> None:
         select_dev_instance("dev-202")
         statuses: list[tuple[Phase, PhaseStatus]] = []
@@ -482,7 +461,7 @@ class TestDev202PhasesOff:
         # more; the table still lists them so no argv on this instance names one.
         assert disabled_by_overlay >= {"keycloak", "infisical"}
         assert cfg.disabled_services == frozenset(
-            disabled_by_overlay | set(DEV_LANE_GATEWAY_SERVICES) | _DEV_202_DISABLED
+            disabled_by_overlay | _DEV_202_DISABLED
         )
 
     def test_dev_202_phases_off_restarted_services_exclude_disabled(
@@ -526,15 +505,10 @@ class TestDev201Unchanged:
         assert cfg.postgres_container == "omnibase-infra-postgres"
         assert cfg.runtime_health_targets == RUNTIME_HEALTH_TARGETS
         assert cfg.main_runtime_container == "omninode-runtime"
-        # OMN-21629: the one change to the default lane, declared as data in the
-        # routing table (flags: disabled_phases). See
-        # test_dev_201_gateway_off_omn21629.py.
-        assert cfg.disabled_phases == frozenset({EnumInstancePhase.GATEWAY_DEPLOY})
-        assert cfg.disabled_services == frozenset(DEV_LANE_GATEWAY_SERVICES)
+        assert cfg.disabled_phases == frozenset()
+        assert cfg.disabled_services == frozenset()
         for phase in EnumInstancePhase:
-            assert lane_runs_phase(EnumRuntimeLane.DEV, phase) is (
-                phase is not EnumInstancePhase.GATEWAY_DEPLOY
-            )
+            assert lane_runs_phase(EnumRuntimeLane.DEV, phase)
 
     def test_dev_201_unchanged_compose_argv(self) -> None:
         select_dev_instance("dev-201")
@@ -553,31 +527,8 @@ class TestDev201Unchanged:
         named = {tok for cmd in migrations for tok in cmd}
         assert set(DEV_LANE_ONLY_MIGRATION_SERVICES) <= named
 
-    @pytest.mark.gateway_lane
-    @pytest.mark.usefixtures("gateway_phase_available")
-    def test_dev_201_unchanged_gateway_deploy_runs_where_the_flag_is_absent(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The gateway phase is not removed, it is a flag (OMN-21629).
-
-        The ``gateway_phase_available`` fixture puts the composition of an
-        instance without ``flags: disabled_phases`` in dev-201's slot.
-        """
-        monkeypatch.setattr(
-            executor_mod, "deploy_gateway_script", lambda: "/nonexistent/deploy.sh"
-        )
-        select_dev_instance("dev-201")
-        with pytest.raises(GatewayDeployScriptUnavailableError):
-            DeployExecutor()._deploy_gateway_lane(
-                _noop,
-                lane=EnumRuntimeLane.DEV,
-                build_source="release",
-                targets=list(DEV_LANE_GATEWAY_SERVICES),
-                git_ref=SHA,
-            )
-
     @pytest.mark.usefixtures("_fake_applier")
-    def test_dev_201_unchanged_job_runs_every_phase_but_the_gateway(
+    def test_dev_201_unchanged_job_runs_every_phase(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _, fake, _, _ = _run_dev_job(tmp_path, monkeypatch, instance="dev-201")
