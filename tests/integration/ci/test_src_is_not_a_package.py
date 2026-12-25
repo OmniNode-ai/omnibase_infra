@@ -14,21 +14,21 @@ import pytest
 
 import omnibase_infra
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 BASELINE = ROOT / ".onex_ratchets" / "canonical_file_shape_baseline.txt"
 
 
-@pytest.mark.unit
+@pytest.mark.integration
 def test_src_holds_no_package_marker() -> None:
     assert not (ROOT / "src" / "__init__.py").exists()
 
 
-@pytest.mark.unit
+@pytest.mark.integration
 def test_the_baseline_no_longer_lists_it() -> None:
     assert "src/__init__.py" not in BASELINE.read_text().splitlines()
 
 
-@pytest.mark.unit
+@pytest.mark.integration
 def test_the_package_is_imported_by_its_own_name() -> None:
     assert omnibase_infra.__name__ == "omnibase_infra"
     assert (ROOT / "src" / "omnibase_infra" / "__init__.py").is_file()
