@@ -3,6 +3,7 @@ ticket_id: OMN-24153
 title: PyPI cache memory limit 4 GiB
 summary: >-
   Child of OMN-19998. The PyPI pull-through cache container on the main lab host (omninode-pypi-cache) is declared with a 2g memory limit. Read-only measurement on 2026-11-13: its cgroup peaked at 2049 MB against the 2048 MB limit, its swap peaked at 2048 MB equal to its swap cap, it hit its limit 18210 times in 21 hours, and 51.8 GB of its pages were read back from swap in that time; in a nine-minute dev runtime update window it accounted for 862 of 1707 MB of cgroup swap-in. The declaration now gives it 4g. No installer applies this standalone stack: the running container keeps its old limit until it is recreated from the merged file.
+delivers: [AC4, AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -19,6 +20,13 @@ requirements:
     acceptance:
       - id: AC3
         statement: "AC3: integrated: in the running runtime on the main lab host the cache's limit-hit counter stops rising for one hour after the restart -- falsifier: the max line of the cache container's memory events keeps increasing"
+  - id: req-omn24153-store-restart
+    statement: A test job does not fail because the lab package store is restarting.
+    acceptance:
+      - id: AC4
+        statement: "AC4: a test job that starts while the lab package store is restarting waits for it or uses the second store and does not fail on a refused connection -- falsifier: the job-start hook test with the first address refusing picks the second, and fails at the merge base"
+      - id: AC6
+        statement: "AC6: the job-start hook picks the second package store when the first address refuses the connection -- falsifier: uv run pytest tests/ci/test_runner_job_start_package_store_omn24153.py -q fails at the merge base"
 evidence_requirements:
   - kind: tests
     description: The compose memory-limit test passes at the pushed head and fails when the compose file is taken from the base commit.
@@ -57,6 +65,17 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/infra/test_pypi_cache_memory_limit.py -q --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn24153-ac4
+    description: >-
+      The job-start hook's package-cache section runs against real sockets: a refusing first address picks the second, a first store that comes back within the wait is used, and two refusing stores leave the job on PyPI. The first two fail against the hook at the merge base.
+    source: manual
+    binds_ac:
+      - AC4
+      - AC6
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_runner_job_start_package_store_omn24153.py -q --no-cov -p no:cacheprovider
         cwd: .
   - id: dod-omn24153-integration-proof
     description: >-

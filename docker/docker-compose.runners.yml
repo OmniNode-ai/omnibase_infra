@@ -235,6 +235,9 @@ x-runner-base: &runner-base
     # cache under ~/.cache so the one volume holds it too.
     UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
     npm_config_cache: ${RUNNER_USER_HOME:-/home/runner}/.cache/npm
+    # OMN-24153 -- second package store for the job-start hook, used when the first refuses. Supplied by
+    # the runner host's docker/.env; empty means wait for the first store only.
+    OMNI_PYPI_CACHE_SECOND_INDEX: ${OMNI_PYPI_CACHE_SECOND_INDEX:-}
     # OMN-14027 C1 — PyPI pull-through cache wiring (INERT until rollout).
     # DO NOT uncomment here. This block is shovel-ready but deliberately inert:
     # activating it fleet-wide is a soak-gated rollout action, and pointing the
