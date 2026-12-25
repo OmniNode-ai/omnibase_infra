@@ -20,9 +20,8 @@ requirements:
         statement: "AC2: the deploy agent's post-failure converge reports behind, not up_to_date, when the running revision is an ancestor of the dev head -- falsifier: a test with running 95d8b3694 and head 2427bf912 asserts behind"
   - id: req-omn27233-readiness-not-liveness
     statement: A dependency that is not ready inside its declared window fails the job but never recreates a living runtime.
-    acceptance:
-      - id: AC3
-        statement: "AC3: after the fix is deployed, the next dev deploy of origin/dev commits without the work ledger timeout and the runtime runs the dev head -- falsifier: the next deploy job record shows the ledger timeout again, or the running image revision is behind origin/dev an hour after the fix"
+    rationale: >-
+      The ticket's live-deploy criterion for this requirement is read after the next dev deploy, so no check on this pull request can prove it. It is not declared here and stays unclaimed on the ticket.
   - id: req-omn27233-red-checks-green
     statement: The checks that were red on the pull request are green at the handed-off head, each fixed at its cause.
     acceptance:
@@ -78,7 +77,7 @@ dod_evidence:
         cwd: .
   - id: dod-omn27233-proof-waits-never-recreates
     description: >-
-      The post-roll ledger proof polls the declared runtime readiness probe and a Stable group of the work ledger query answerer on the query request topic (not the Dead kernel group onex-runtime-main) within the declared timeout before it counts an attempt, and a failed proof leaves the serving runtime running instead of recreating it. It binds no criterion: AC3 is read after the deploy and stays unclaimed. The test fails on the base commit, which declares no post_roll_readiness.
+      The post-roll ledger proof polls the declared runtime readiness probe and a Stable group of the work ledger query answerer on the query request topic (not the Dead kernel group onex-runtime-main) within the declared timeout before it counts an attempt, and a failed proof leaves the serving runtime running instead of recreating it. It binds no criterion: the live-deploy criterion is read after the deploy and stays unclaimed on the ticket. The test fails on the base commit, which declares no post_roll_readiness.
     source: manual
     binds_ac: []
     checks:
