@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20288
+title: onex delegate bounds one caller lane's runs in flight and can detach a run
+summary: >-
+  On a shared bus a caller lane has at most the stored number of runs published and unanswered under one state root; the others wait before the publish and say so on stderr. --detach prints the run id and exits, and --read-run replays the finished run. The stored number's reader is omnimarket's and is not in this change: an install without it has no bound. AC1 and AC2 are not claimed here.
+delivers: [AC3]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20288-caller-bound-and-detach
+    statement: A caller lane's runs in flight are bounded and a run can outlive its caller.
+    acceptance:
+      - id: AC3
+        statement: >-
+          onex delegate on a shared bus never has more runs of one caller lane sent and unanswered on one host than the stored number, the others wait before they are published and say so on stderr, and `--detach` returns the run id at once while `--read-run <run id>` prints the finished receipt later -- falsifier: `uv run pytest tests/unit/cli/test_delegate_caller_slots_and_detach.py -q` fails at the merge base and passes on the change
+evidence_requirements:
+  - kind: tests
+    description: The bound, the freed slot, the detached run and the read of it.
+    command: uv run --frozen pytest tests/unit/cli/test_delegate_caller_slots_and_detach.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20288-caller-bound-and-detach
+    description: >-
+      Three callers against a bound of two on a stub bus, a killed holder, a detached run whose caller's process group is killed, and a read before and after the end. The test module does not import at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_caller_slots_and_detach.py -q -n 0 --no-cov
+        cwd: .
