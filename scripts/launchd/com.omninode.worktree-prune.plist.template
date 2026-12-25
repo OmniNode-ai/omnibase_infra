@@ -55,6 +55,8 @@
         <string>@ONEX_SKILL_OVERLAY_ROOTS@</string>
         <key>ONEX_WORKSPACE_CONFIG_ROOT</key>
         <string>@ONEX_WORKSPACE_CONFIG_ROOT@</string>
+        <key>ONEX_LEDGER_READER_COMMAND</key>
+        <string>@ONEX_LEDGER_READER_COMMAND@</string>
         <key>ONEX_LEDGER_BUS_APPEND_COMMAND</key>
         <string>@ONEX_LEDGER_BUS_APPEND_COMMAND@</string>
         <key>ONEX_LEDGER_HOST_NAME</key>

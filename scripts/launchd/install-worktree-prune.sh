@@ -40,7 +40,7 @@ fi
 # The brew interpreter, by literal resolved path. launchd runs with a
 # restricted PATH and no login shell, so neither 'python3' nor a
 # $(brew --prefix) expansion resolves inside the agent (Operating Rule 11).
-: "${ONEX_SKILL_OVERLAY_ROOTS:?}" "${ONEX_WORKSPACE_CONFIG_ROOT:?}" "${ONEX_LEDGER_BUS_APPEND_COMMAND:?}" "${ONEX_LEDGER_HOST_NAME:?}"
+: "${ONEX_SKILL_OVERLAY_ROOTS:?}" "${ONEX_WORKSPACE_CONFIG_ROOT:?}" "${ONEX_LEDGER_BUS_APPEND_COMMAND:?}" "${ONEX_LEDGER_HOST_NAME:?}" "${ONEX_LEDGER_READER_COMMAND:?}"
 UV_BIN="$(command -v uv)"
 INFRA_ROOT="$(cd "${HERE}/../.." && pwd)"
 
@@ -52,7 +52,7 @@ sed -e "s|@OMNI_HOME@|${OMNI_HOME}|g" \
     -e "s|@HOME@|${HOME}|g" \
     -e "s|@ONEX_SKILL_OVERLAY_ROOTS@|${ONEX_SKILL_OVERLAY_ROOTS}|g" \
     -e "s|@ONEX_WORKSPACE_CONFIG_ROOT@|${ONEX_WORKSPACE_CONFIG_ROOT}|g" \
-    -e "s|@ONEX_LEDGER_BUS_APPEND_COMMAND@|${ONEX_LEDGER_BUS_APPEND_COMMAND}|g" \
+    -e "s|@ONEX_LEDGER_BUS_APPEND_COMMAND@|${ONEX_LEDGER_BUS_APPEND_COMMAND}|g" -e "s|@ONEX_LEDGER_READER_COMMAND@|${ONEX_LEDGER_READER_COMMAND}|g" \
     -e "s|@ONEX_LEDGER_HOST_NAME@|${ONEX_LEDGER_HOST_NAME}|g" \
     "${TEMPLATE}" > "${TARGET}"
 

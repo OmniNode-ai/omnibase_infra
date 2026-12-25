@@ -39,8 +39,9 @@ guard's narrow, per-ref door for exactly the refs it has cleared.
 ## Where the rows come from (OMN-28262)
 
 Both ledger reads ask the work-ledger reader node, which answers from the
-database. No ledger file is opened or named, and a reader that does not answer
-is a refusal, never a pass.
+database, through the command ``ONEX_LEDGER_READER_COMMAND`` declares. No ledger
+file is opened or named, and no declared command, or a reader that does not
+answer, is a refusal, never a pass.
 
 ## Why the merged-pull-request path exists (OMN-18825)
 

@@ -13,7 +13,8 @@ place.
 
 CONSENT AND TIPS (OMN-28262). ``read_consent_row`` answers the one OPERATOR-CONSENT row stamped at a
 cited instant, and ``ledger_holds`` whether a row of the last 30 days holds a text. Both ask the
-reader command of the environment; no reader command, or no answer, is a refusal.
+command ``ONEX_LEDGER_READER_COMMAND`` declares; no declared command, or no answer, is a refusal.
+The reader node is named by the host's configuration, never by this package.
 
 WRITE. ``append_row_over_bus`` runs the bus append command (omnimarket's ``work-ledger append``)
 with the row on stdin and ``--lane``, ``--host``, ``--request-id`` and ``--rows-file -`` on its
@@ -30,7 +31,7 @@ from collections.abc import Mapping
 
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
 
-READER_MODULE = "omnimarket.nodes.node_work_ledger_reader_effect"
+READER_COMMAND_ENV = "ONEX_LEDGER_READER_COMMAND"
 _ROW_STAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 # The widest window a rows read takes (the reader node's own bound).
 _WIDEST_WINDOW_HOURS = 30 * 24
@@ -77,17 +78,11 @@ def call_reader(
 
 
 def reader_command_from(environ: Mapping[str, str]) -> str:
-    """``ONEX_LEDGER_READER_COMMAND``, else the reader node on the bus append's interpreter."""
-    declared = environ.get("ONEX_LEDGER_READER_COMMAND", "").strip()
+    """The declared reader command, or a refusal."""
+    declared = environ.get(READER_COMMAND_ENV, "").strip()
     if declared:
         return declared
-    append = environ.get("ONEX_LEDGER_BUS_APPEND_COMMAND", "").strip()
-    if append:
-        return f"{shlex.quote(shlex.split(append)[0])} -m {READER_MODULE}"
-    raise LedgerReadRefusedError(
-        "no ledger reader command: set ONEX_LEDGER_READER_COMMAND or "
-        "ONEX_LEDGER_BUS_APPEND_COMMAND"
-    )
+    raise LedgerReadRefusedError(f"no ledger reader command: set {READER_COMMAND_ENV}")
 
 
 def read_consent_row(environ: Mapping[str, str], reader: str, stamp: str) -> str:
