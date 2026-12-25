@@ -253,3 +253,21 @@ async def test_shutdown_drain_reads_settings_when_the_bus_starts() -> None:
 
     assert read.await_count == 1
     assert bus.config.consumer_shutdown_drain_seconds == 42.0
+
+
+class _UnansweringStore(_Store):
+    """A declared store whose client raises its own error type."""
+
+    async def read_current(self, overlay_id: str) -> Mapping[str, object] | None:
+        raise _StoreClientError("no answer")
+
+
+class _StoreClientError(Exception):
+    """Stands for a client error that is no OSError, RuntimeError or ValueError."""
+
+
+@pytest.mark.asyncio
+async def test_shutdown_drain_reads_settings_keeps_config_when_no_store_answers() -> (
+    None
+):
+    assert await ModelShutdownDrainSetting.read(store=_UnansweringStore(None)) is None

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import logging
 import os
@@ -55,17 +56,34 @@ class ModelShutdownDrainSetting(BaseModel):
                     environ,
                     bootstrap_overlay=False,
                 )
-            record = None if store is None else await store.read_current(_OVERLAY_ID)
         except ModuleNotFoundError:
             return None
         except (OSError, RuntimeError, ValueError) as exc:
-            logger.warning(
-                "shutdown_drain_setting_unread overlay=%s error=%s -- the configured "
-                "bound stays in force (OMN-27109)",
-                _OVERLAY_ID,
-                type(exc).__name__,
-            )
+            cls._log_unread(exc)
+            return None
+        if store is None:
+            return None
+        # A store client raises its own error types, so the read's outcome is
+        # taken as a value: a store that does not answer never stops the boot.
+        outcomes: list[object] = await asyncio.gather(
+            store.read_current(_OVERLAY_ID), return_exceptions=True
+        )
+        record = outcomes[0]
+        if isinstance(record, BaseException):
+            cls._log_unread(record)
             return None
         if record is None:
             return None
-        return cls.model_validate(record.get("document"))
+        return cls.model_validate(
+            record.get("document") if isinstance(record, Mapping) else None
+        )
+
+    @staticmethod
+    def _log_unread(error: BaseException) -> None:
+        """Name the failure by type only; its message may carry an address."""
+        logger.warning(
+            "shutdown_drain_setting_unread overlay=%s error=%s -- the configured "
+            "bound stays in force (OMN-27109)",
+            _OVERLAY_ID,
+            type(error).__name__,
+        )

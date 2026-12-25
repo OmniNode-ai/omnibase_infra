@@ -25,10 +25,6 @@ dod_evidence:
     description: The stop waits past the config bound for the stored one, holds a new command uncommitted, takes the later hop of the run in flight, and ends a run at the bound with its shutdown record.
     source: manual
     binds_ac: [AC3]
-    ac_bindings:
-      - label: AC3
-        criterion_hash: sha256:eb7d9592427ae1756d5e14e7ce1e446d11d10a9ed7b4912b3ae8ed90a1bbfdea
-        proposed_by: lane=q-dgdrain-1939
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/event_bus -q -k shutdown_drain_reads_settings

@@ -5319,10 +5319,9 @@ async def bootstrap() -> int:
                 )
             runtime_health_monitor = None
 
-        # OMN-27109: the runs in flight finish before anything stops, for up to
-        # the bus's stored bound, which is on top of the runtime's stop grace.
-        if drain_for_stop := getattr(event_bus, "drain_for_stop", None):
-            await drain_for_stop()
+        # OMN-27109: runs in flight finish first, up to the bus's stored bound.
+        if isinstance(event_bus, EventBusKafka):
+            await event_bus.drain_for_stop()
 
         # Stop runtime FIRST so introspection tasks flush their final events
         # while the event bus is still active. Moving this before consumer
@@ -5443,10 +5442,8 @@ async def bootstrap() -> int:
         # Stop baselines batch compute loop and close its pool
         if baselines_task is not None:
             baselines_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await baselines_task
-            except asyncio.CancelledError:
-                pass
             logger.debug(
                 "Baselines batch compute loop stopped (correlation_id=%s)",
                 correlation_id,
@@ -5462,10 +5459,8 @@ async def bootstrap() -> int:
         # Stop savings correlation loop and close its pool
         if savings_correlation_task is not None:
             savings_correlation_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await savings_correlation_task
-            except asyncio.CancelledError:
-                pass
             logger.debug(
                 "Savings correlation loop stopped (correlation_id=%s)",
                 correlation_id,
