@@ -22,6 +22,12 @@ pytestmark = pytest.mark.integration
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
+@pytest.fixture(autouse=True)
+def _readiness_gate_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests drive the proof's subprocess; the readiness wait has its own tests (OMN-27233)."""
+    monkeypatch.setattr(guard, "_await_proof_readiness", lambda *_: None)
+
+
 def _checkout(tmp_path: Path, script_body: str) -> types.SimpleNamespace:
     contract = tmp_path / guard.WORK_LEDGER_CONTRACT
     contract.parent.mkdir(parents=True)
