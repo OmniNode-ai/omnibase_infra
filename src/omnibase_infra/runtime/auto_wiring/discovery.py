@@ -55,6 +55,7 @@ from omnibase_infra.runtime.auto_wiring.models import (
     ModelHandlerRef,
     ModelHandlerRouting,
     ModelHandlerRoutingEntry,
+    ModelLifecycleHooks,
 )
 from omnibase_infra.runtime.util_contract_content_hash import (
     contract_content_hash,
@@ -646,6 +647,13 @@ def _parse_contract(
         else None
     )
 
+    # OMN-17446: the kernel reads this to run a node's declared start hook. An
+    # invalid block fails this contract's discovery rather than dropping the hook.
+    hooks_raw = raw.get("lifecycle_hooks")
+    lifecycle_hooks = (
+        ModelLifecycleHooks.model_validate(hooks_raw) if hooks_raw is not None else None
+    )
+
     return ModelDiscoveredContract(
         name=raw.get("name", entry_point_name),
         node_type=raw.get("node_type", "UNKNOWN"),
@@ -677,6 +685,7 @@ def _parse_contract(
         event_bus=event_bus,
         handler_routing=handler_routing,
         db_io=db_io,
+        lifecycle_hooks=lifecycle_hooks,
     )
 
 

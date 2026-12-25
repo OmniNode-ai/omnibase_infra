@@ -23,6 +23,9 @@ from omnibase_infra.runtime.auto_wiring.models.model_event_bus_wiring import (
 from omnibase_infra.runtime.auto_wiring.models.model_handler_routing import (
     ModelHandlerRouting,
 )
+from omnibase_infra.runtime.auto_wiring.models.model_lifecycle_hooks import (
+    ModelLifecycleHooks,
+)
 
 
 class ModelDiscoveredContract(BaseModel):
@@ -121,6 +124,13 @@ class ModelDiscoveredContract(BaseModel):
         description=(
             "Typed database ownership declarations. Table locations are validated "
             "at discovery and never re-read as raw YAML during handler wiring."
+        ),
+    )
+    lifecycle_hooks: ModelLifecycleHooks | None = Field(
+        default=None,
+        description=(
+            "Declared lifecycle hooks (OMN-17446). The kernel runs them before "
+            "consumers start."
         ),
     )
 
