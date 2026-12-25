@@ -27,5 +27,5 @@ dod_evidence:
     execution_scope: hosted_and_local
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/unit/migrations -q -k criterion_readings
+        check_value: uv run pytest tests/unit/migrations/test_criterion_readings_omn28328.py -q
         cwd: .
