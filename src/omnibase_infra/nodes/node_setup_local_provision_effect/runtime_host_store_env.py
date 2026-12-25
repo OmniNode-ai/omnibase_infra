@@ -14,8 +14,8 @@ the process environment, so no file holds it). ``NAME=KEY`` reads the store key
 ``KEY`` into ``NAME``; a bare ``NAME`` reads the key of the same name. With
 ``--only-unset`` a name the environment already sets is left alone.
 
-``... NAME[=KEY] ... -- COMMAND [ARG ...]`` prints nothing and instead runs
-``COMMAND`` and exits with its exit, its environment the reader's own plus the values read, so a
+``... NAME[=KEY] ... -- COMMAND [ARG ...]`` prints nothing and instead replaces the reader
+with ``COMMAND``, its environment the reader's own plus the values read, so a
 systemd unit or a bring-up line starts its process from the store with no shell
 ``eval`` and no file. The command never starts when any name cannot be read.
 
@@ -26,6 +26,13 @@ certificate, its key and the cluster's CA certificate, every requested name is s
 placeholder in the shape of a k3s join token: the public CA hash and no secret. k3s refuses an
 empty token but signs a joined node in by its certificate. A node that never joined has no
 certificate, and its command does not start.
+
+With ``--k3s-reserved-memory KEY`` the cluster agent's kubelet keeps back the memory the
+machine needs for work outside the cluster (OMN-28287). ``KEY`` is the host's own record in
+the folder, a quantity with a unit such as ``<n>Gi``, and no amount is written anywhere
+else. When it is read, ``--kubelet-arg=system-reserved=memory=<value>`` is appended to the
+command. Without a record, or when the record cannot be read or used, the command starts
+unchanged. Either way one ``HOST_STORE_ENV_RESERVATION`` line says which.
 
 The identity file is the host's bootstrap file. Exactly five names are read from it,
 by reading and never by sourcing: ``INFISICAL_ADDR``, ``INFISICAL_PROJECT_ID``,
@@ -50,8 +57,9 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import shlex
-import subprocess
+import signal
 import sys
 import urllib.parse
 from collections.abc import Mapping, Sequence
@@ -61,6 +69,8 @@ __all__ = [
     "FALLBACKS_NAME",
     "IDENTITY_NAMES",
     "HostStoreError",
+    "StoreStatusError",
+    "reservation_argument",
     "split_command",
     "main",
     "parse_identity",
@@ -81,10 +91,25 @@ _K3S_NODE_FILES = ("client-kubelet.crt", "client-kubelet.key")
 _K3S_CA_FILE = "server-ca.crt"
 _EXIT_FAILED = 1
 _EXIT_USAGE = 64
+_RESERVATION = "HOST_STORE_ENV_RESERVATION"
+#: A memory quantity as the kubelet reads it. The unit is required: a bare number is bytes.
+_QUANTITY = re.compile(r"([1-9][0-9]*)(Ki|Mi|Gi|Ti|K|M|G|T)")
+_UNIT_BYTES = {
+    **{f"{unit}i": 1024**power for power, unit in enumerate("KMGT", start=1)},
+    **{unit: 1000**power for power, unit in enumerate("KMGT", start=1)},
+}
 
 
 class HostStoreError(RuntimeError):
     """The store could not answer for a name. The message carries names only."""
+
+
+class StoreStatusError(OSError):
+    """The store answered with a non-2xx HTTP ``status``."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"store answered HTTP {status}")
+        self.status = status
 
 
 def parse_identity(text: str) -> dict[str, str]:
@@ -147,7 +172,7 @@ def _call(
     finally:
         conn.close()
     if not 200 <= response.status < 300:
-        raise OSError(f"store answered HTTP {response.status}")
+        raise StoreStatusError(response.status)
     answer: dict[str, object] = json.loads(payload)
     return answer
 
@@ -175,13 +200,8 @@ def _addresses(identity: Mapping[str, str]) -> list[str]:
     return addrs
 
 
-def read_host_store(
-    identity: Mapping[str, str],
-    requests: Mapping[str, str],
-    folder: str,
-    timeout: float,
-) -> dict[str, str]:
-    """``{NAME: value}`` for every request, read from ``folder``; raises naming what failed."""
+def _sign_in(identity: Mapping[str, str], timeout: float) -> tuple[str, str]:
+    """``(address, access token)`` from the first store address that signs in."""
     addrs = _addresses(identity)
     login = json.dumps(
         {
@@ -216,6 +236,17 @@ def read_host_store(
                 f"store sign-in failed: {failures[0].rsplit('(', 1)[1].rstrip(')')}"
             ) from None
         raise HostStoreError(f"store sign-in failed at {', '.join(failures)}")
+    return addr, token
+
+
+def read_host_store(
+    identity: Mapping[str, str],
+    requests: Mapping[str, str],
+    folder: str,
+    timeout: float,
+) -> dict[str, str]:
+    """``{NAME: value}`` for every request, read from ``folder``; raises naming what failed."""
+    addr, token = _sign_in(identity, timeout)
     query = urllib.parse.urlencode(
         {
             "workspaceId": identity["INFISICAL_PROJECT_ID"],
@@ -255,6 +286,56 @@ def k3s_node_placeholder(agent_dir: Path) -> str | None:
     return f"K10{hashlib.sha256(public_ca).hexdigest()}::node:node-certificate"
 
 
+def _host_memory_bytes() -> int:
+    """The memory of this machine, as the kernel reports it."""
+    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+
+
+def reservation_argument(
+    identity_file: Path, key: str, folder: str, timeout: float
+) -> tuple[str | None, str]:
+    """The kubelet argument for the record ``key`` of ``folder``, and the one line about it.
+
+    The argument is ``None`` when there is no record or it cannot be read or used. Never
+    raises: a reservation is no reason for an agent to stay down.
+    """
+    named = f"{_RESERVATION} key={key}"
+    try:
+        identity = parse_identity(identity_file.read_text(encoding="utf-8"))
+        addr, token = _sign_in(identity, timeout)
+        query = urllib.parse.urlencode(
+            {
+                "workspaceId": identity["INFISICAL_PROJECT_ID"],
+                "environment": identity["INFISICAL_ENVIRONMENT_SLUG"],
+                "secretPath": folder,
+            }
+        )
+        read = f"{addr}/api/v3/secrets/raw/{urllib.parse.quote(key)}?{query}"
+        bearer = {"Authorization": f"Bearer {token}"}
+        try:
+            answer = _call("GET", read, bearer, None, timeout)
+        except StoreStatusError as exc:
+            if exc.status != 404:
+                raise
+            return None, f"{_RESERVATION} no record key={key}: nothing is reserved"
+        secret = answer.get("secret")
+        value = secret.get("secretValue") if isinstance(secret, dict) else None
+        quantity = _QUANTITY.fullmatch(value) if isinstance(value, str) else None
+        if quantity is None:
+            return None, f"{named} not applied: not a memory quantity such as <n>Gi"
+        if int(quantity[1]) * _UNIT_BYTES[quantity[2]] >= _host_memory_bytes():
+            return None, f"{named} not applied: not below the memory of this host"
+    except (StoreStatusError, HostStoreError) as exc:
+        return None, f"{named} not applied: {exc}"
+    except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
+        # Unreachable, timed out, cut off or malformed: the agent starts as it did.
+        return None, f"{named} not applied: {type(exc).__name__}"
+    return (
+        f"--kubelet-arg=system-reserved=memory={quantity[0]}",
+        f"{named} applied to the kubelet",
+    )
+
+
 def split_command(argv: Sequence[str]) -> tuple[list[str], list[str] | None]:
     """The reader's own arguments and, after the first ``--``, the command to start."""
     items = list(argv)
@@ -264,13 +345,24 @@ def split_command(argv: Sequence[str]) -> tuple[list[str], list[str] | None]:
     return items[:at], items[at + 1 :]
 
 
-def _exec(command: Sequence[str], environ: Mapping[str, str]) -> int:
-    """Run ``command`` (the caller's own argv after ``--``, no shell) and return its exit.
+#: The call that hands this process to the command: the PATH search of ``environ``, no
+#: shell, so the command's words reach it as the caller wrote them (OMN-28299).
+_replace_process = os.execvpe
 
-    A stop signal reaches the command too: systemd and docker signal the whole process
-    group, and the reader holds no state to clean up.
+
+def _exec(command: Sequence[str], environ: Mapping[str, str]) -> int:
+    """Replace this process with ``command`` (the caller's own argv after ``--``, no shell).
+
+    The command keeps the reader's process id, so the unit's or the container's main
+    process is the command itself: a signal reaches it with nothing in between, and a
+    unit that signals its main process alone stops it and leaves its children
+    (OMN-28299). The interpreter ignores two signals that the command must not inherit.
+    Returns only by raising ``OSError``, when the command cannot start.
     """
-    return subprocess.run(list(command), env=dict(environ), check=False).returncode
+    sys.stdout.flush()
+    for ignored in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(ignored, signal.SIG_DFL)
+    _replace_process(command[0], list(command), dict(environ))
 
 
 def shell_exports(values: Mapping[str, str]) -> str:
@@ -288,6 +380,7 @@ def main(
     parser.add_argument("--timeout-seconds", type=float, required=True)
     parser.add_argument("--only-unset", action="store_true")
     parser.add_argument("--k3s-agent-dir", type=Path)
+    parser.add_argument("--k3s-reserved-memory", metavar="KEY")
     own, command = split_command(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(own)
     env = os.environ if environ is None else environ
@@ -302,6 +395,7 @@ def main(
     kept = sorted(n for n in requests if args.only_unset and env.get(n))
     wanted = {n: k for n, k in requests.items() if n not in kept}
     values: dict[str, str] = {}
+    answered = True
     try:
         if wanted:
             identity = parse_identity(args.identity_file.read_text(encoding="utf-8"))
@@ -319,6 +413,7 @@ def main(
         if placeholder is None:
             return _EXIT_FAILED
         values = dict.fromkeys(wanted, placeholder)
+        answered = False
         sys.stderr.write("HOST_STORE_ENV_NODE_CERTIFICATE starting a joined node\n")
     else:
         sys.stderr.write(
@@ -326,12 +421,26 @@ def main(
             f"kept={','.join(kept) or '-'}\n"
         )
     if command is not None:
+        # Taken before the stored amount is appended: a failure names the program only.
+        program = command[0]
+        key = args.k3s_reserved_memory
+        if key:
+            if answered:
+                argument, line = reservation_argument(
+                    args.identity_file, key, args.folder, args.timeout_seconds
+                )
+            else:
+                argument = None
+                line = f"{_RESERVATION} key={key} not applied: store not read"
+            sys.stderr.write(f"{line}\n")
+            if argument:
+                command = [*command, argument]
         sys.stderr.flush()
         try:
             return _exec(command, {**env, **values})
         except OSError as exc:
             sys.stderr.write(
-                f"HOST_STORE_ENV_FAILED {command[0]} did not start: {type(exc).__name__}\n"
+                f"HOST_STORE_ENV_FAILED {program} did not start: {type(exc).__name__}\n"
             )
             return _EXIT_FAILED
     sys.stdout.write(shell_exports(values))
