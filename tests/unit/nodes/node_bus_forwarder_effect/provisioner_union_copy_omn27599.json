@@ -1,0 +1,24 @@
+{
+  "_purpose": "Copy of the cloud provisioner union FORWARDER_MIRROR_TOPIC_UNION, read only when the real file is not named. It does not show that the cloud provisions a topic.",
+  "topics": [
+    "onex.cmd.github.webhook-delivery.v1",
+    "onex.cmd.omnibase-infra.delegation-inference-request.v1",
+    "onex.cmd.omnibase-infra.delegation-request.v1",
+    "onex.evt.omnibase-infra.delegation-completed.v1",
+    "onex.evt.omnibase-infra.delegation-failed.v1",
+    "onex.evt.omnibase-infra.gateway-heartbeat.v1",
+    "onex.evt.omnibase-infra.inference-response-failed.v1",
+    "onex.evt.omnibase-infra.inference-response.v1",
+    "onex.evt.omnibase-infra.llm-call-completed.v1",
+    "onex.evt.omniclaude.prompt-submitted.v1",
+    "onex.evt.omniclaude.session-ended.v1",
+    "onex.evt.omniclaude.session-started.v1",
+    "onex.evt.omniclaude.skill-completed.v1",
+    "onex.evt.omniclaude.skill-started.v1",
+    "onex.evt.omniclaude.tool-executed.v1",
+    "onex.evt.omniintelligence.llm-call-completed.v1",
+    "onex.evt.omnimarket.delegate-skill-completed.v1",
+    "onex.evt.omnimarket.delegate-skill-failed.v1",
+    "onex.evt.omnimarket.tool-output-captured.v1"
+  ]
+}

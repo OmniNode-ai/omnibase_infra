@@ -75,7 +75,7 @@ dod_evidence:
         cwd: .
     binds_ac: [AC6]
   - id: dod-omn27599-mirror-sync-integration-proof
-    description: Run the mirror comparison at the pushed revision on a lab worker. It compares with the copy in the test and binds no criterion.
+    description: Run the mirror comparison at the pushed revision on a lab worker. It compares with the copy beside the test and binds no criterion.
     source: manual
     execution_scope: local_done_gate
     checks:

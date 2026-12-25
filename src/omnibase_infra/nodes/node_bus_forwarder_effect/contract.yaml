@@ -60,7 +60,7 @@ config:
     # test_provisioning_sync_omn17201.py compares this set with
     # FORWARDER_MIRROR_TOPIC_UNION: with the real provisioner file (at the
     # sha in .github/sibling-pins.yaml) in the `Lab Probe Windows` CI job, and
-    # with a copy kept in the test elsewhere. Widening this set REQUIRES the
+    # with a copy kept beside the test elsewhere. Widening this set REQUIRES the
     # provisioning half, merged and reached by that pin, plus a
     # tenant_topics_backfill run for tenants that already exist.
     mirror_topics:

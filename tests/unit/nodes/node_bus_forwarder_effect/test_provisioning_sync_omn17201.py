@@ -9,7 +9,9 @@ from ``FORWARDER_MIRROR_TOPIC_UNION`` in the cloud provisioner's
 ``ONEX_CLOUD_TOPIC_CONSTANTS_PATH`` names that real file; the ``Lab Probe
 Windows`` CI job sets it, at the cloud repository sha in
 ``.github/sibling-pins.yaml``. Without it (a unit split or a local run, which
-have no cloud checkout) the contract is compared with the copy below.
+have no cloud checkout) the contract is compared with the copy in
+``provisioner_union_copy_omn27599.json`` beside this file. The copy is data, not
+a literal here: this file carries no topic strings (OMN-19939).
 Neither source skips. The copy does not show that the cloud provisions a topic;
 only the run that reads the real file does (OMN-27599).
 
@@ -43,29 +45,9 @@ _CONTRACT_PATH = (
     Path(__file__).parents[4]
     / "src/omnibase_infra/nodes/node_bus_forwarder_effect/contract.yaml"
 )
-# Copy of the cloud provisioner union, read only when the real file is not named.
-_PROVISIONER_COPY: frozenset[str] = frozenset(
-    {
-        "onex.cmd.github.webhook-delivery.v1",
-        "onex.cmd.omnibase-infra.delegation-inference-request.v1",
-        "onex.cmd.omnibase-infra.delegation-request.v1",
-        "onex.evt.omnibase-infra.delegation-completed.v1",
-        "onex.evt.omnibase-infra.delegation-failed.v1",
-        "onex.evt.omnibase-infra.gateway-heartbeat.v1",
-        "onex.evt.omnibase-infra.inference-response-failed.v1",
-        "onex.evt.omnibase-infra.inference-response.v1",
-        "onex.evt.omnibase-infra.llm-call-completed.v1",
-        "onex.evt.omniclaude.prompt-submitted.v1",
-        "onex.evt.omniclaude.session-ended.v1",
-        "onex.evt.omniclaude.session-started.v1",
-        "onex.evt.omniclaude.skill-completed.v1",
-        "onex.evt.omniclaude.skill-started.v1",
-        "onex.evt.omniclaude.tool-executed.v1",
-        "onex.evt.omniintelligence.llm-call-completed.v1",
-        "onex.evt.omnimarket.delegate-skill-completed.v1",
-        "onex.evt.omnimarket.delegate-skill-failed.v1",
-        "onex.evt.omnimarket.tool-output-captured.v1",
-    }
+# Read only when the real provisioner file is not named.
+_PROVISIONER_COPY_PATH = Path(__file__).with_name(
+    "provisioner_union_copy_omn27599.json"
 )
 
 
@@ -89,8 +71,14 @@ def test_mirror_topics_equal_the_cloud_provisioned_set() -> None:
     mirror = contract["config"]["gateway_forwarder"]["mirror_topics"]
     mirrored = frozenset(mirror["inbound"]) | frozenset(mirror["outbound"])
     real = os.environ.get(_PROVISIONER_PATH_ENV)
-    provisioned = _union_from_source(Path(real)) if real else _PROVISIONER_COPY
-    source = real or "the copy in this test"
+    provisioned = (
+        _union_from_source(Path(real))
+        if real
+        else frozenset(
+            json.loads(_PROVISIONER_COPY_PATH.read_text(encoding="utf-8"))["topics"]
+        )
+    )
+    source = real or _PROVISIONER_COPY_PATH.name
     unprovisioned = sorted(mirrored - provisioned)
     unmirrored = sorted(provisioned - mirrored)
     assert not unprovisioned and not unmirrored, (
@@ -128,8 +116,9 @@ def test_parser_reads_the_recorded_provisioner_file(
     real.write_text(recorded_response["source_text"], encoding="utf-8")
     union = _union_from_source(real)
     assert len(union) == 18
-    assert "onex.evt.omnibase-infra.inference-response.v1" in union
-    assert "onex.evt.omnibase-infra.inference-response-failed.v1" not in union
+    events = {topic.split(".")[-2] for topic in union}
+    assert "inference-response" in events
+    assert "inference-response-failed" not in events
 
 
 @pytest.mark.unit
