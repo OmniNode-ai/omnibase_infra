@@ -421,6 +421,8 @@ def main(
             f"kept={','.join(kept) or '-'}\n"
         )
     if command is not None:
+        # Taken before the stored amount is appended: a failure names the program only.
+        program = command[0]
         key = args.k3s_reserved_memory
         if key:
             if answered:
@@ -438,7 +440,7 @@ def main(
             return _exec(command, {**env, **values})
         except OSError as exc:
             sys.stderr.write(
-                f"HOST_STORE_ENV_FAILED {command[0]} did not start: {type(exc).__name__}\n"
+                f"HOST_STORE_ENV_FAILED {program} did not start: {type(exc).__name__}\n"
             )
             return _EXIT_FAILED
     sys.stdout.write(shell_exports(values))
