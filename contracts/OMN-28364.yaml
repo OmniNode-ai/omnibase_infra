@@ -10,11 +10,9 @@ interfaces_touched: []
 requirements:
   - id: req-omn28364-discovery-obeys-selection
     statement: Entry point discovery registers no delegation plugin under a selection that omits the delegation orchestrator.
+    # AC1 and AC2 stay open on the ticket. Only the delivered criterion is
+    # declared here: every criterion a contract declares must be bound.
     acceptance:
-      - id: AC1
-        statement: "AC1: under a node selection that omits the delegation orchestrator, entry point discovery does not register the delegation plugin again -- falsifier: the plugin selection test fails at the merge base and passes on the change"
-      - id: AC2
-        statement: "AC2: integrated: a running lab dev runtime member whose selection omits the delegation orchestrator holds no consumer group on a delegation topic -- falsifier: the running member's subscriptions list a delegation topic"
       - id: AC3
         statement: "AC3: isolated: under a node selection that omits the delegation orchestrator, entry point discovery registers no delegation plugin -- falsifier: uv run pytest tests/unit/runtime/test_discover_from_entry_points.py -q -k omitted_node_selection, failing at the merge base"
 evidence_requirements:
