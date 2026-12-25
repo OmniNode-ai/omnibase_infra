@@ -198,16 +198,16 @@ async def test_the_attached_consumer_runs_under_the_stored_bound(
 
 
 @pytest.mark.asyncio
-async def test_an_unreadable_store_leaves_the_contract_unattached_by_name(
-    tmp_path: Path, records: Path
+async def test_an_unreadable_store_still_attaches_the_consumer(
+    tmp_path: Path, records: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # No records file: the store is declared and cannot be read.
-    bus = EventBusInmemory(environment="test", group="omn25856-attach-refused")
+    # No records file: the store is declared and cannot be read (AC18).
+    bus = EventBusInmemory(environment="test", group="omn25856-attach-unread")
     await bus.start()
 
     result = await _boot(tmp_path, bus)
 
-    assert result.status.value == "failed"
-    assert result.detail == "ConsumeConcurrencyStoreError"
+    assert result.status.value == "attached"
+    assert "ConsumeConcurrencyStoreError" in caplog.text
     assert bus.consume_concurrency == {}
     await bus.close()

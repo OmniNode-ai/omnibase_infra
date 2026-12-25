@@ -11350,10 +11350,8 @@ async def _subscribe_contract_topics(
         node_identity, EnumConsumerGroupPurpose.CONSUME
     )
 
-    # OMN-18852 consume_concurrency and OMN-21753 consumer_group_handover: read
-    # both declarations and refuse a bus that cannot honour either, before any
-    # topic of this contract is subscribed. See the handler's module docstring.
-    # OMN-25856: a bound in the settings store wins over the contract's.
+    # OMN-18852/21753/25856: the consume bound (settings store first) and the group
+    # handover; a bus that honours neither is refused before any subscribe.
     preflight = HandlerContractSubscribePreflight.from_contract(
         contract,
         concurrency=await HandlerConsumeBound.bound_for(contract, os.environ),

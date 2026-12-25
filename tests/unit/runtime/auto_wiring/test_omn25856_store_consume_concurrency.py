@@ -4,7 +4,8 @@
 
 The record is the overlay ``runtime_consume_concurrency``. With no record a node
 keeps the bound it had (its contract's, else one at a time). A declared store that
-gives no usable answer is a named error, never the bound it had before.
+gives no usable answer is a named error in the log, and the node keeps its bound
+(AC18, in place of AC17's last clause).
 """
 
 from __future__ import annotations
@@ -22,7 +23,6 @@ from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.handlers import handler_consume_bound
 from omnibase_infra.handlers.handler_consume_bound import (
     CONSUME_CONCURRENCY_OVERLAY_ID,
-    ConsumeConcurrencyStoreError,
     HandlerConsumeBound,
 )
 from omnibase_infra.models.event_bus.model_consume_bound_request import (
@@ -202,39 +202,37 @@ async def test_concurrent_attaches_share_one_read_and_a_later_one_reads_again(
 
 @pytest.mark.asyncio
 async def test_an_unanswering_store_is_named_and_carries_no_backend_text(
-    tmp_path: Path, backend: _Backend
+    tmp_path: Path, backend: _Backend, caplog: pytest.LogCaptureFixture
 ) -> None:
     backend.store.failure = ConnectionError("could not log in with fixture-credential")
 
-    with pytest.raises(ConsumeConcurrencyStoreError, match="did not answer") as raised:
-        await _bound(_contract_file(tmp_path, DECLARATION))
+    assert await _bound(_contract_file(tmp_path, DECLARATION)) == 3
 
-    assert "ConnectionError" in str(raised.value)
-    assert CREDENTIAL_VALUE not in str(raised.value)
-    assert raised.value.__cause__ is None
-    assert raised.value.__context__ is None
+    assert "ConsumeConcurrencyStoreError" in caplog.text
+    assert "ConnectionError" in caplog.text
+    assert CREDENTIAL_VALUE not in caplog.text
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["store_absent", "event_bus_kafka"])
 async def test_a_kind_no_store_backend_registers_is_named(
-    tmp_path: Path, backend: _Backend, kind: str
+    tmp_path: Path, backend: _Backend, caplog: pytest.LogCaptureFixture, kind: str
 ) -> None:
     environ = {**ENVIRON, "ONEX_SETTINGS_STORE_KIND": kind}
 
-    with pytest.raises(ConsumeConcurrencyStoreError, match=kind):
-        await _bound(_contract_file(tmp_path), environ)
+    assert await _bound(_contract_file(tmp_path), environ) == 1
+    assert kind in caplog.text
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("missing", ["ONEX_SETTINGS_STORE_ADDRESS", CREDENTIAL_INPUT])
 async def test_a_missing_store_input_is_named(
-    tmp_path: Path, backend: _Backend, missing: str
+    tmp_path: Path, backend: _Backend, caplog: pytest.LogCaptureFixture, missing: str
 ) -> None:
     environ = {name: value for name, value in ENVIRON.items() if name != missing}
 
-    with pytest.raises(ConsumeConcurrencyStoreError, match=missing):
-        await _bound(_contract_file(tmp_path), environ)
+    assert await _bound(_contract_file(tmp_path), environ) == 1
+    assert missing in caplog.text
     assert backend.builds == []
 
 
@@ -251,13 +249,16 @@ async def test_a_missing_store_input_is_named(
         {"document": {NODE: {"max_in_flight_records": 2, "extra": 1}}},
     ],
 )
-async def test_an_unusable_record_is_refused(
-    tmp_path: Path, backend: _Backend, record: Mapping[str, Any]
+async def test_an_unusable_record_keeps_the_contract_bound(
+    tmp_path: Path,
+    backend: _Backend,
+    caplog: pytest.LogCaptureFixture,
+    record: Mapping[str, Any],
 ) -> None:
     backend.store.record = record
 
-    with pytest.raises(ConsumeConcurrencyStoreError):
-        await _bound(_contract_file(tmp_path, DECLARATION))
+    assert await _bound(_contract_file(tmp_path, DECLARATION)) == 3
+    assert "ConsumeConcurrencyStoreError" in caplog.text
 
 
 class _RecordingBus(EventBusInmemory):
@@ -340,14 +341,14 @@ async def test_wiring_declares_the_stored_bound_before_it_subscribes(
 
 
 @pytest.mark.asyncio
-async def test_wiring_does_not_subscribe_on_an_unanswering_store(
+async def test_wiring_still_subscribes_on_an_unanswering_store(
     tmp_path: Path, backend: _Backend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _declare_store(monkeypatch)
     backend.store.failure = ConnectionError("unreachable")
     bus = _RecordingBus()
 
-    with pytest.raises(ConsumeConcurrencyStoreError):
-        await _wire(tmp_path, bus)
+    await _wire(tmp_path, bus)
 
-    assert bus.calls == []
+    # One record at a time is the bus's own behaviour: nothing to declare.
+    assert bus.calls == [("subscribe", SUBSCRIBE_TOPIC, None)]

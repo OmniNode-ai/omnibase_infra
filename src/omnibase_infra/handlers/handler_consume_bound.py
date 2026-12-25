@@ -7,10 +7,14 @@ request. The record is the overlay ``runtime_consume_concurrency``, one entry pe
 contract name in the shape of the contract key
 (``{"max_in_flight_records": <bound>}``). With no store declared, no record, or no
 entry for the contract, the bound is what it was before: the contract's
-``consume_concurrency`` declaration, else one record at a time. A declared store
-that cannot be built or read, and a record that cannot be validated, raise
-``ConsumeConcurrencyStoreError``: the contract attaches no consumer on a guessed
-bound.
+``consume_concurrency`` declaration, else one record at a time.
+
+The store never costs a contract its consumer (AC18). A store that cannot be
+built, refuses the read or does not answer, and an entry that does not validate,
+leave the last number this process read, else the contract's, and write one
+``ConsumeConcurrencyStoreError`` log line. A silent store is waited for once, for
+the runtime's declared database query wait; until it answers again, later attaches
+read it without waiting.
 
 The store is the one the ``ONEX_SETTINGS_STORE_*`` inputs name, and its kinds are
 the ``store_*`` plugins registered under ``onex.backends`` by the distribution
@@ -21,6 +25,7 @@ bootstrap file is not read here.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Mapping
 from importlib.metadata import entry_points
 from typing import cast
@@ -34,6 +39,7 @@ from omnibase_infra.errors import ProtocolConfigurationError
 from omnibase_infra.models.event_bus.model_consume_bound_request import (
     ModelConsumeBoundRequest,
 )
+from omnibase_infra.models.operational_timeouts import TIMEOUTS
 from omnibase_infra.runtime.auto_wiring.models.model_consume_concurrency import (
     ModelConsumeConcurrency,
     load_consume_concurrency,
@@ -50,6 +56,8 @@ __all__ = [
     "read_stored_consume_concurrency",
 ]
 
+logger = logging.getLogger(__name__)
+
 CONSUME_CONCURRENCY_OVERLAY_ID = "runtime_consume_concurrency"
 _STORE_KIND_INPUT = "ONEX_SETTINGS_STORE_KIND"
 _STORE_BACKENDS_GROUP = "onex.backends"
@@ -58,25 +66,91 @@ _STORE_KIND_PREFIX = "store_"
 _StoreKey = tuple[tuple[str, str], ...]
 _StoreRecord = Mapping[str, JsonType] | None
 _StoreBuilder = Callable[[Mapping[str, str], Mapping[str, str]], ProtocolOverlayStore]
+_StoreOpener = Callable[[], ProtocolOverlayStore]
+
+
+class _StoreState:
+    """What this process last learned from one store."""
+
+    def __init__(self) -> None:
+        self.bounds: dict[str, ModelConsumeConcurrency] = {}
+        self.reported: set[str] = set()
+        self.silent = False
+        self.read: asyncio.Task[_StoreRecord] | None = None
+
+    def report(self, message: str) -> None:
+        """Write the named error an alarm reads, once until the store is sound."""
+        if message not in self.reported:
+            self.reported.add(message)
+            logger.error("%s: %s", ConsumeConcurrencyStoreError.__name__, message)
+
+    def absorb(self, read: asyncio.Task[_StoreRecord]) -> None:
+        """Take one finished read into the last numbers read."""
+        if self.read is read:
+            self.read = None
+        if read.cancelled():
+            return
+        self.silent = False
+        failure = read.exception()
+        if failure is not None:
+            self.report(
+                f"{CONSUME_CONCURRENCY_OVERLAY_ID}: the settings store did not "
+                f"answer ({type(failure).__name__})"
+            )
+            return
+        record = read.result()
+        document = {} if record is None else record.get("document")
+        if not isinstance(document, dict):
+            self.report(
+                f"{CONSUME_CONCURRENCY_OVERLAY_ID}: the settings store's record "
+                "holds no document"
+            )
+            return
+        bounds: dict[str, ModelConsumeConcurrency] = {}
+        sound = True
+        for name, entry in document.items():
+            bound = _entry_bound(entry)
+            if bound is None:
+                sound = False
+                self.report(
+                    f"{CONSUME_CONCURRENCY_OVERLAY_ID}: the entry for {name} is "
+                    "not a valid max_in_flight_records bound"
+                )
+                bound = self.bounds.get(name)
+            if bound is not None:
+                bounds[name] = bound
+        self.bounds = bounds
+        if sound:
+            self.reported.clear()
+
 
 # Per event loop: a store may hold a connection pool, which belongs to the loop
-# that opened it. Contracts attach concurrently and share the read in flight, so
-# one burst opens one pool and waits for an unanswering store once. A finished
-# read is not kept, so a later attach sees the current record.
+# that opened it. Contracts attach concurrently and share the read in flight.
 _STORES: WeakKeyDictionary[
     asyncio.AbstractEventLoop, dict[_StoreKey, ProtocolOverlayStore]
 ] = WeakKeyDictionary()
-_STORE_READS: WeakKeyDictionary[
-    asyncio.AbstractEventLoop, dict[_StoreKey, asyncio.Task[_StoreRecord]]
-] = WeakKeyDictionary()
+_STATES: WeakKeyDictionary[asyncio.AbstractEventLoop, dict[_StoreKey, _StoreState]] = (
+    WeakKeyDictionary()
+)
+
+
+def _entry_bound(entry: JsonType) -> ModelConsumeConcurrency | None:
+    """One entry's bound, or None when the entry does not validate."""
+    # An entry without the field would validate to the model's default of one.
+    if not isinstance(entry, dict) or "max_in_flight_records" not in entry:
+        return None
+    try:
+        return ModelConsumeConcurrency.model_validate(entry)
+    except ValidationError:
+        return None
 
 
 class ConsumeConcurrencyStoreError(ProtocolConfigurationError):
     """The declared settings store gave no usable answer for a consume bound.
 
-    The message names the bootstrap input, the overlay or the contract. It never
-    carries the value of an input, nor the text of the backend's own exception
-    (OMN-25856).
+    Never raised out of the read: its name heads the error log line. The message
+    names the bootstrap input, the overlay or the contract. It never carries the
+    value of an input, nor the text of the backend's own exception (OMN-25856).
     """
 
 
@@ -92,8 +166,8 @@ def _store_input(environ: Mapping[str, str], name: str) -> str:
 
 def _declared_store(
     environ: Mapping[str, str], loop: asyncio.AbstractEventLoop
-) -> tuple[_StoreKey, ProtocolOverlayStore]:
-    """The store the inputs name, and the key this loop holds it under."""
+) -> tuple[_StoreKey, _StoreOpener]:
+    """How to open the store the inputs name, and the key this loop holds it under."""
     kind = _store_input(environ, _STORE_KIND_INPUT)
     points = (
         tuple(entry_points(group=_STORE_BACKENDS_GROUP, name=kind))
@@ -122,77 +196,64 @@ def _declared_store(
         *secrets.items(),
     )
     stores = _STORES.setdefault(loop, {})
-    store = stores.get(key)
-    if store is None:
-        try:
+
+    def _open() -> ProtocolOverlayStore:
+        store = stores.get(key)
+        if store is None:
             store = stores[key] = build(inputs, secrets)
-        except (KeyError, TypeError, ValueError, OSError, RuntimeError) as exc:
-            raise ConsumeConcurrencyStoreError(
-                f"the settings store of kind {kind} could not be built "
-                f"({type(exc).__name__})"
-            ) from None
-    return key, store
+        return store
+
+    return key, _open
+
+
+async def _read_record(open_store: _StoreOpener) -> _StoreRecord:
+    """Build the store if need be and read the record, as one task.
+
+    A refused login is each backend's own exception type, at the build or at the
+    read, so both fail the task and ``_StoreState.absorb`` names the failure.
+    """
+    return await open_store().read_current(CONSUME_CONCURRENCY_OVERLAY_ID)
 
 
 async def read_stored_consume_concurrency(
     contract_name: str, environ: Mapping[str, str]
 ) -> ModelConsumeConcurrency | None:
-    """The settings store's bound for one contract, or None when it sets none.
+    """The settings store's bound for one contract, or None when it gives none.
 
     Args:
         contract_name: The contract's name, the key of its entry in the record.
         environ: The process's bootstrap inputs, which name the settings store.
 
     Returns:
-        None when no store is declared, it holds no record, or the record names
-        no such contract; else the stored bound.
-
-    Raises:
-        ConsumeConcurrencyStoreError: A store is declared and gave no usable
-            answer.
+        The bound last read for the contract. None when no store is declared, or
+        none was ever read for it, or the newest record sets none.
     """
     if not environ.get(_STORE_KIND_INPUT, "").strip():
         return None
     loop = asyncio.get_running_loop()
-    key, store = _declared_store(environ, loop)
-    reads = _STORE_READS.setdefault(loop, {})
-    read = reads.get(key)
-    if read is None:
-        read = loop.create_task(store.read_current(CONSUME_CONCURRENCY_OVERLAY_ID))
-        reads[key] = read
-        read.add_done_callback(lambda _: reads.pop(key, None))
-    # ``wait`` leaves the shared read running if this caller is cancelled, and each
-    # backend raises its own types, so the failure is read off the task.
-    await asyncio.wait({read})
-    failure = read.exception()
-    if failure is not None:
-        raise ConsumeConcurrencyStoreError(
-            f"{CONSUME_CONCURRENCY_OVERLAY_ID}: the settings store did not answer "
-            f"({type(failure).__name__})"
-        )
-    record = read.result()
-    if record is None:
-        return None
-    document = record.get("document")
-    if not isinstance(document, dict):
-        raise ConsumeConcurrencyStoreError(
-            f"{CONSUME_CONCURRENCY_OVERLAY_ID}: the settings store's record holds "
-            "no document"
-        )
-    if contract_name not in document:
-        return None
-    entry = document[contract_name]
-    refusal = (
-        f"{CONSUME_CONCURRENCY_OVERLAY_ID}: the entry for {contract_name} is not a "
-        "valid max_in_flight_records bound"
-    )
-    # An entry without the field would validate to the model's default of one.
-    if not isinstance(entry, dict) or "max_in_flight_records" not in entry:
-        raise ConsumeConcurrencyStoreError(refusal)
+    states = _STATES.setdefault(loop, {})
     try:
-        return ModelConsumeConcurrency.model_validate(entry)
-    except ValidationError:
-        raise ConsumeConcurrencyStoreError(refusal) from None
+        key, open_store = _declared_store(environ, loop)
+    except ConsumeConcurrencyStoreError as exc:
+        states.setdefault((), _StoreState()).report(str(exc))
+        return None
+    state = states.setdefault(key, _StoreState())
+    read = state.read
+    if read is None:
+        read = state.read = loop.create_task(_read_record(open_store))
+        read.add_done_callback(state.absorb)
+    if not state.silent:
+        # ``wait`` leaves the shared read running if this caller is cancelled.
+        done, _ = await asyncio.wait({read}, timeout=TIMEOUTS.database_query_seconds)
+        if not done:
+            state.silent = True
+            state.report(
+                f"{CONSUME_CONCURRENCY_OVERLAY_ID}: the settings store did not "
+                "answer (TimeoutError)"
+            )
+            state.read = None
+            read.cancel()
+    return state.bounds.get(contract_name)
 
 
 class HandlerConsumeBound:
@@ -218,8 +279,6 @@ class HandlerConsumeBound:
         """The bound for one contract.
 
         Raises:
-            ConsumeConcurrencyStoreError: A store is declared and gave no usable
-                answer.
             ValueError: The contract's own declaration is malformed.
         """
         declared = load_consume_concurrency(request.contract_path)

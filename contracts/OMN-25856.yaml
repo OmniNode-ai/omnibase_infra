@@ -6,7 +6,7 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers: [AC17]
+delivers: [AC18]
 requirements:
   - id: req-omn25856-publisher-malformed-not-replayed
     statement: A dead letter classified publisher_malformed is never published back to its original topic; it is counted as quarantined and kept on the quarantine topic with its reason, and a transient failure is still replayed.
@@ -44,11 +44,11 @@ requirements:
     acceptance:
       - id: AC25856009
         statement: "AC25856009: installed_omnimarket_commit returns the source work tree HEAD for a real uv sync editable install of a throwaway git project and None for a file URL outside a git tree -- falsifier: uv run --frozen pytest tests/unit/cli/test_omnimarket_drift_guard.py -k editable fails at origin/dev and passes on the PR branch"
-  - id: req-omn25856-store-consume-concurrency
-    statement: The runtime takes a node's consume_concurrency from the settings store overlay runtime_consume_concurrency; with no record the bound is unchanged and an unanswering declared store is a named error.
+  - id: req-omn25856-store-consume-concurrency-safe
+    statement: A settings store that gives no number for a node's runs at once never costs the node its consumer.
     acceptance:
-      - id: AC17
-        statement: "AC17: the runtime takes a node's consume_concurrency from the settings store overlay runtime_consume_concurrency (entry keyed by contract name); with no record the node keeps its contract bound, else one at a time, and a declared store that gives no usable answer is the named error ConsumeConcurrencyStoreError with no consumer attached -- falsifier: in omnibase_infra, uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_store_consume_concurrency.py fails at origin/dev and passes on the PR branch"
+      - id: AC18
+        statement: "AC18: in place of the last clause of AC17: when the settings store holds no entry for a node's number of runs at once, refuses the login or does not answer, the runtime attaches every consumer it attached before, with the last number it read or else the number of the contract, and a refused or silent store writes one named error; shown for node_delegate_skill_orchestrator and node_llm_delegation_call_effect -- falsifier: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_store_consume_concurrency_safe.py -q"
 evidence_requirements:
   - kind: tests
     description: The publisher-malformed refusal, the handler's quarantine count and the transient-failure control.
@@ -211,13 +211,22 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/cli/test_omnimarket_drift_guard_editable_install_omn25856.py -q --no-cov -n 0 -p no:randomly
         cwd: .
-  - id: dod-omn25856-store-consume-concurrency
-    description: The wired consumer declares the stored bound before it subscribes, keeps its contract bound with no record, and attaches no consumer on an unanswering or unusable store.
+  - id: dod-omn25856-store-consume-concurrency-safe
+    description: For the two delegation nodes, a refused, silent or unusable store and an invalid entry leave the consumer attached with the last number read or the contract's, with one named error; a silent store is waited for once.
     source: manual
-    binds_ac: [AC17]
+    binds_ac: [AC18]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_store_consume_concurrency.py -q --no-cov -n 0 -p no:randomly
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_store_consume_concurrency_safe.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-deploy-store-read-never-raises
+    description: 'Deploy scope: the consume-bound reader at the checked-out commit logs the named error and does not raise it out of the read.'
+    source: manual
+    binds_ac: [AC18]
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'git show "HEAD:src/omnibase_infra/handlers/handler_consume_bound.py" | grep -F "ConsumeConcurrencyStoreError.__name__" >/dev/null'
         cwd: .
   - id: dod-omn25856-integration-proof-store-concurrency
     description: "On a lab host, at the pushed sha, the runtime's boot attach path runs with a store backend found by entry point, through the lab work unit."
