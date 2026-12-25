@@ -24,9 +24,6 @@ from omnibase_infra.models.health.model_consumer_health_event import (
     ModelConsumerHealthEvent,
     _compute_fingerprint,
 )
-from omnibase_infra.models.health.model_consumer_restart_command import (
-    ModelConsumerRestartCommand,
-)
 
 
 @pytest.mark.unit
@@ -172,33 +169,3 @@ class TestModelConsumerHealthEvent:
         )
         # Same consumer_identity + event_type + topic = same fingerprint
         assert e1.fingerprint == e2.fingerprint
-
-
-@pytest.mark.unit
-class TestModelConsumerRestartCommand:
-    """Tests for ModelConsumerRestartCommand."""
-
-    def test_create(self) -> None:
-        cmd = ModelConsumerRestartCommand(
-            consumer_identity="consumer-1",
-            consumer_group="group-1",
-            topic="test-topic",
-            reason="3rd heartbeat failure in 30 minutes",
-            fingerprint="abc123",
-        )
-        assert cmd.consumer_identity == "consumer-1"
-        assert cmd.intent_type == "consumer_health.restart"
-        assert isinstance(cmd.command_id, UUID)
-
-    def test_serialization_roundtrip(self) -> None:
-        cmd = ModelConsumerRestartCommand(
-            consumer_identity="c",
-            consumer_group="g",
-            topic="t",
-            reason="test",
-            fingerprint="fp",
-        )
-        data = cmd.model_dump(mode="json")
-        restored = ModelConsumerRestartCommand.model_validate(data)
-        assert restored.consumer_identity == cmd.consumer_identity
-        assert restored.intent_type == "consumer_health.restart"

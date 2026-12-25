@@ -159,8 +159,6 @@ HOOK_CONTEXT_INJECTED: Final[str] = "HOOK_CONTEXT_INJECTED"
 CONSUMER_HEALTH: Final[str] = "CONSUMER_HEALTH"
 """Consumer health events from ConsumerHealthEmitter."""
 
-CONSUMER_RESTART_CMD: Final[str] = "CONSUMER_RESTART_CMD"
-"""Consumer restart commands issued by triage node."""
 
 RUNTIME_HEALTH_CHECK: Final[str] = "RUNTIME_HEALTH_CHECK"
 """Runtime health check events from ServiceRuntimeHealthMonitor."""
@@ -310,7 +308,6 @@ __all__: list[str] = [
     "BUILD_LOOP_VERIFY_COMPLETED",
     "CIRCUIT_BREAKER_STATE",
     "CONSUMER_HEALTH",
-    "CONSUMER_RESTART_CMD",
     "DELEGATION_AGENT_TASK_LIFECYCLE",
     "DELEGATION_BASELINE_COMPARISON",
     "DELEGATION_COMPLETED",
