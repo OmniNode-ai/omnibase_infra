@@ -2,6 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-23163
 title: A probe or experiment can mark its delegation as not a user's run with a traffic class and a source surface on the command line
 summary: onex delegate had a --source flag and no way to state a traffic class or a source surface, while the core provenance model refuses synthetic provenance without a source surface. The flags --traffic-class and --source-surface are now stamped on the request's typed provenance field, and synthetic traffic with no source surface is refused before anything is dispatched.
+delivers: [AC1, AC2]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -51,3 +52,29 @@ dod_evidence:
         check_value: >-
           gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/models/delegation/delegate_request_payload.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | python3 -c 'import sys; src = sys.stdin.read(); assert "def build_delegate_provenance" in src; assert "provenance" in src'
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn23163-refused-ahead-of-preflight
+    description: Synthetic traffic with no source surface is a usage error even on a host whose preflight would fail, so the refusal does not depend on the host.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_cli_delegate_traffic_class_omn23163.py -q --no-cov -k ahead_of_host_preflight
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn23163-deploy-parse-refusal
+    description: Hosted-runner probe that reads the committed delegate command at the checked-out commit and requires the command module to check the traffic flags at argument validation.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: command
+        check_value: >-
+          git show "$(git rev-parse HEAD):src/omnibase_infra/cli/cli_delegate.py" | python3 -c 'import sys; assert "load_flag_checked_probe_ladder(" in sys.stdin.read()'
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn23163-integration-proof
+    description: On a lab host, at the pushed sha, the delegate command refusal cases run through the lab work unit.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-23163 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/cli/test_cli_delegate_traffic_class_omn23163.py -q --no-cov

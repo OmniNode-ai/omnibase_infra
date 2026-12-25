@@ -59,6 +59,7 @@ from scripts.ci.ci_summary_gate import (
     SweepExclusion,
     evaluate,
 )
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = pytest.mark.unit
 
@@ -163,7 +164,7 @@ class TestTheGateCanBlockAMerge:
         workflow = _workflow(GATE_WORKFLOW)
         job = workflow["jobs"][GATE_CONTEXT]
         assert "needs" not in job
-        assert "if" not in job
+        assert job["if"] == DRAFT_IF
 
         raw_on = workflow.get(True, workflow.get("on"))
         assert isinstance(raw_on, dict)

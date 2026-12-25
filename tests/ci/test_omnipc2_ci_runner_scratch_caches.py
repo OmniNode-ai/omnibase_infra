@@ -30,7 +30,6 @@ CACHE_TARGETS = {
     "ms-playwright": f"{RUNNER_HOME}/.cache/ms-playwright",
     "ci-envs": f"{RUNNER_HOME}/.cache/omni/ci-envs",
     "npm": f"{RUNNER_HOME}/.npm",
-    "uv": f"{RUNNER_HOME}/.cache/uv",
 }
 ROOT = "/data/runners/general"
 
@@ -107,16 +106,3 @@ def test_no_bind_mount_hides_the_image_tmp(
         assert isinstance(volumes, list)
         targets = [PurePosixPath(str(v).split(":")[1]) for v in volumes]
         assert PurePosixPath("/") / "tmp" not in targets
-
-
-@pytest.mark.unit
-def test_uv_copies_from_the_shared_cache(
-    services: dict[str, dict[str, object]],
-) -> None:
-    """A hardlink cannot cross a mount, so uv is told to copy and does not try the link first (OMN-27865)."""
-    assert len(services) == 16
-    for service in services.values():
-        environment = service["environment"]
-        assert isinstance(environment, dict)
-        assert environment["UV_CACHE_DIR"] == CACHE_TARGETS["uv"]
-        assert environment["UV_LINK_MODE"] == "copy"

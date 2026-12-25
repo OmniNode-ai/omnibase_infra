@@ -176,9 +176,6 @@ from omnibase_infra.cli.delegate_pre_publish_failure import (
     pre_publish_failure_error,
     pre_publish_failure_from_receipt,
 )
-from omnibase_infra.cli.delegate_queue_depth import (
-    observe_delegate_queue_depth,
-)
 from omnibase_infra.cli.delegate_terminal_resolver import (
     DelegateTerminalUnresolvedError,
     is_reply_timeout,
@@ -247,6 +244,9 @@ from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.event_bus.models.config.model_kafka_connect_retry_policy import (
     ModelKafkaConnectRetryPolicy,
 )
+from omnibase_infra.handlers.delegate_claim_read import (
+    observe_delegate_queue_depth,
+)
 from omnibase_infra.handlers.delegate_spinner import DelegateSpinner
 from omnibase_infra.handlers.handler_delegate_human_output import (
     ENVELOPE_META_KEY,
@@ -276,7 +276,7 @@ from omnibase_infra.models.delegation.delegate_refusal_state_root import (
 )
 from omnibase_infra.models.delegation.delegate_request_payload import (
     DELEGATE_TICKET_METADATA_KEY,
-    load_probe_ladder,
+    load_flag_checked_probe_ladder,
 )
 from omnibase_infra.models.delegation.delegate_request_payload import (
     build_delegate_request_payload as _request_payload,
@@ -3787,8 +3787,8 @@ def delegate_command(
         named_test_metadata = (
             resolved_named_tests.as_metadata() if resolved_named_tests else None
         )
-        probe_ladder_rungs = load_probe_ladder(
-            probe_ladder, traffic_class=traffic_class
+        probe_ladder_rungs = load_flag_checked_probe_ladder(
+            probe_ladder, traffic_class=traffic_class, source_surface=source_surface
         )
         acceptance_criteria = tuple(criteria)
         declared_contract = _load_response_contract(response_contract)
@@ -4411,6 +4411,16 @@ def run_delegate(
                 addressing=addressing,
                 phase_durations=phase_stopwatch.durations(),
             )
+            observe_queue = functools.partial(
+                observe_delegate_queue_depth,
+                bus=bus,
+                broker=locus_decision.broker,
+                command_topic=locus_decision.command_topic,
+                consumer_groups=locus_decision.lane_consumer_groups,
+                correlation_id=correlation_id,
+                contract_path=contract_path,
+                sent_after=datetime.now(UTC),
+            )
             with (
                 _caller_interrupt_guard(),
                 _hard_timeout(terminal_wait_seconds + _HARD_TIMEOUT_GRACE_SECONDS),
@@ -4507,13 +4517,7 @@ def run_delegate(
                         # runtime has finished, so every phase it reached is
                         # closed.
                         phase_durations=phase_stopwatch.durations(),
-                        queue_depth_observer=functools.partial(
-                            observe_delegate_queue_depth,
-                            bus=bus,
-                            broker=locus_decision.broker,
-                            command_topic=locus_decision.command_topic,
-                            consumer_groups=locus_decision.lane_consumer_groups,
-                        ),
+                        queue_depth_observer=observe_queue,
                     ),
                 )
             # OMN-17427: a run that returned normally but whose writer did not
@@ -4541,19 +4545,7 @@ def run_delegate(
             # a run still in progress -- the whole of the 2026-08-26 "no result
             # at all" report. Nothing here invents a terminal: the receipt says
             # FAILED, and says what was awaited and for how long.
-            # OMN-18852: a bare timeout does not tell the caller whether
-            # the run was slow or merely behind, and on the .201 dev lane on
-            # 2026-09-19 it was ALWAYS the second -- queue wait grew 3s ->
-            # 445s across nine delegations while a control run's own
-            # inference took 1.559s. The depth is OBSERVED from the broker
-            # here, never supplied or assumed, and an unresolvable one says
-            # so rather than printing a zero that would read as an idle queue.
-            queue_depth = observe_delegate_queue_depth(
-                bus=bus,
-                broker=locus_decision.broker,
-                command_topic=locus_decision.command_topic,
-                consumer_groups=locus_decision.lane_consumer_groups,
-            )
+            queue_depth = observe_queue()
             click.echo(f"{exc} Queue: {queue_depth.describe()}.", err=True)
             timeout_terminal = ModelDelegateIncompleteTerminal.from_hard_timeout(
                 error=str(exc), queue_depth=queue_depth

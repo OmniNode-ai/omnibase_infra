@@ -31,7 +31,8 @@ no evidence and the hook falls through to its pre-existing precedence
 OMN-20063 closes the third network surface: the GitHub-hosted remote-verify
 leg (OMN-16688) reads the real Actions API for HEAD's sha. On a queue-landed
 dev push, a green merge_group full-suite run on that exact sha already exists,
-so the hook passes instead of refusing. ``gh_offline_env`` (an empty gh config directory and empty
+so the hook passes instead of refusing. ``gh_offline_env`` (a ``gh`` that only
+refuses, first on PATH, plus an empty gh config directory and empty
 authentication tokens) keeps that leg offline. This can only remove evidence,
 preserving the same strict direction as the lab isolation.
 """
@@ -39,11 +40,23 @@ preserving the same strict direction as the lab isolation.
 from __future__ import annotations
 
 import atexit
+import os
 import shutil
 import tempfile
+from pathlib import Path
 
 _GH_CONFIG_DIR = tempfile.mkdtemp(prefix="prepush-gh-isolation-")
 atexit.register(shutil.rmtree, _GH_CONFIG_DIR, ignore_errors=True)
+
+#: Says why ``gh`` failed, so a harness can tell the isolation from a logged-out gh.
+GH_HIDDEN_MESSAGE = "gh is hidden by the pre-push lab isolation (OMN-20063)"
+
+_GH_HIDING_BIN = Path(_GH_CONFIG_DIR) / "bin"
+_GH_HIDING_BIN.mkdir()
+(_GH_HIDING_BIN / "gh").write_text(
+    f"#!/bin/sh\necho '{GH_HIDDEN_MESSAGE}' >&2\nexit 4\n", encoding="utf-8"
+)
+(_GH_HIDING_BIN / "gh").chmod(0o755)
 
 #: Deliberately names no real row label. See the module docstring.
 #:
@@ -68,8 +81,9 @@ def network_free_lab_env() -> dict[str, str]:
 
 #: gh reads its credentials from these variables or from ``GH_CONFIG_DIR``.
 #: Empty values are "unset" to gh, and an empty config directory holds no
-#: hosts.yml, so gh refuses with exit 4 before any request. Kept apart from
-#: ``network_free_lab_env`` on purpose: that fragment is pinned to the
+#: hosts.yml. The credentials are emptied as well as the binary hidden, so a
+#: call that reaches gh by absolute path still refuses before any request. Kept
+#: apart from ``network_free_lab_env`` on purpose: that fragment is pinned to the
 #: placement-map class the override-grant carve-out admits
 #: (``test_the_lab_isolation_seam_is_in_the_class_the_carve_out_admits``).
 GH_AUTH_ENV_NAMES = (
@@ -80,8 +94,9 @@ GH_AUTH_ENV_NAMES = (
 )
 
 
-def gh_offline_env() -> dict[str, str]:
-    """Env fragment that makes the GitHub-hosted remote-verify leg offline (OMN-20063)."""
+def gh_offline_env(path: str) -> dict[str, str]:
+    """Env fragment that hides ``gh`` from the hook run whose PATH is ``path``."""
     fragment = dict.fromkeys(GH_AUTH_ENV_NAMES, "")
     fragment["GH_CONFIG_DIR"] = _GH_CONFIG_DIR
+    fragment["PATH"] = f"{_GH_HIDING_BIN}{os.pathsep}{path}"
     return fragment

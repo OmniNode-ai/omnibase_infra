@@ -2140,10 +2140,11 @@ def draft_ready_check_runs(
             retained.append(row)
             continue
         name = str(row.get("name") or "")
-        # A draft row that already passed or skipped needs no successor: ready
-        # runs never re-trigger every workflow, and the row stays judged as is.
+        # A draft row that already passed needs no successor. A skip the draft
+        # left is no verdict (OMN-26815): every pull request workflow runs again
+        # on ready, so the skipped row is dropped and the context waits for it.
         if not carries_failure_conclusion(_state_from_check_run(name, row)):
-            retained.append(row)
+            retained += [row] * (row.get("conclusion") != "skipped")
             continue
         # GitHub leaves expressions unexpanded in a cancelled matrix caller.
         pattern = ".+?".join(

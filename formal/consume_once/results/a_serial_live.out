@@ -1,0 +1,30 @@
+Picked up JAVA_TOOL_OPTIONS: -Xmx2g
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 112 and seed 7872409331621965473 with 4 workers on 4 cores with 1820MB heap and 64MB offheap memory [pid: 306483] (Linux 6.8.0-155-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /data/lab-run/runs/.tmp/tmp.wp0kBFVZWw/ConsumeOnce.tla
+Parsing file /tmp/tlc-5999570848034581652/Naturals.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-5999570848034581652/Sequences.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-5999570848034581652/FiniteSets.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module ConsumeOnce
+Linting of module ConsumeOnce
+Starting... (2026-12-24 23:26:51)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-24 23:26:53.
+Checking temporal properties for the current state space with 1466 total distinct states at (2026-12-24 23:26:56)
+Finished checking temporal properties in 01s at 2026-12-24 23:26:57
+Progress(21) at 2026-12-24 23:26:57: 3,893 states generated (3,893 s/min), 1,549 distinct states found (1,549 ds/min), 82 states left on queue.
+Progress(28) at 2026-12-24 23:26:58: 4,380 states generated, 1,726 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 1726 total distinct states at (2026-12-24 23:26:58)
+Finished checking temporal properties in 00s at 2026-12-24 23:26:58
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 2.5E-13
+4380 states generated, 1726 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 28.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 2).
+Finished in 11s at (2026-12-24 23:26:58)

@@ -97,13 +97,16 @@ databases:
               - compaction_current_context
               - compaction_receipts
               - consumer_flow_windows
+              - criterion_readings
               - delegate_skill_command_claims
               - delegation_budget_readings
               - delegation_lab_job_outbox
               - delegation_lab_jobs
               - demo_readiness_latest
+              - dod_verify_criterion_verdicts
               - dod_verify_runs
               - done_items
+              - exemplar_registry
               - floor_integration_pass
               - floor_integration_rows
               - gate_store_reservations
@@ -599,5 +602,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: ec9994136bbe8059337604ea0d7ffc5f6ba9953e481872bafd0e96db3141b68f
+  sha256: e09f66eba8c77f39f49f8c8206a40fc5fda6b51ff226b591ebb64f471768a80b
 topology_instance: onex-prod
