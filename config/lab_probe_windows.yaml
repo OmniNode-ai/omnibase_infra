@@ -40,7 +40,7 @@
 #   How long before a window a mutation must end, and how long after, is the
 #   dispatcher's and runtime-train's policy, not this file's.
 #
-# PROVIDER-RUNG (the eleventh entry) is not in the plan's section 4 E table.
+# PROVIDER-RUNG is not in the plan's section 4 E table.
 # The checker found it: it is scheduled and its job names the dev lane, so it is
 # a probe of that lane like C11 and C12.
 schema_version: 1
@@ -127,14 +127,7 @@ probes:
     reads: >-
       the published packages and customer guides, installed into a fresh container on the trusted CI fleet; no lab lane
     max_duration_minutes: 30
-  - id: D11
-    name: delegation regression
-    repo: omnimarket
-    workflow: .github/workflows/delegation-regression-nightly.yml
-    cron: ['30 7 * * *']
-    lane: dev
-    lane_source: run_name
-    max_duration_minutes: 75
+  # D11 (delegation regression) is not listed: omnimarket#8503 (OMN-22949) removed its schedule, as a public repository runs no scheduled job on lab runners.
   - id: release-train
     name: release train
     repo: omnibase_infra
