@@ -12,6 +12,12 @@ requirements:
     acceptance:
       - id: "AC7"
         statement: "AC7: the savings view, model routing and the headline count free and local runs as one population; this is the infra delivery half -- falsifier: uv run pytest tests/unit/migrations/test_omn27474_savings_free_runs_zero_vendored.py -q fails on omnibase_infra dev and passes on the fix branch"
+  - id: "req-omn27474-infra-vendor-104"
+    statement: |-
+      Migration 104 is deployed byte-identical to its omnimarket source with one checksum-bound tenant ledger row and the forward-only class.
+    acceptance:
+      - id: "AC38"
+        statement: "AC38: a run on a model id ending :free with a stored cost of exactly 0 and tokens recorded is priced at $0 in the shared savings view on any route; this is the infra delivery half -- falsifier: uv run pytest tests/unit/migrations/test_omn27474_savings_free_model_zero_vendored.py -q fails on a missing file, changed bytes, a missing or wrong ledger row, or a missing forward-only class"
 evidence_requirements:
   - kind: "tests"
     description: "Infra deployment half only: the vendored 103 bytes, tenant ledger checksum and forward-only class."
@@ -28,4 +34,12 @@ dod_evidence:
     checks:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/unit/migrations/test_omn27474_savings_free_runs_zero_vendored.py -q"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: "dod-omn27474-ac38-infra-vendor-104"
+    description: "Infra half only. Pins 104's source bytes (omnimarket commit 768da8a08045c40789c1dab6901c95577eb996dd), its exact tenant ledger checksum and forward-only class; at the merge base the file is absent, so it fails there. It does not prove the view's counts, which the omnimarket real Postgres test covers."
+    source: "manual"
+    binds_ac: ["AC38"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/migrations/test_omn27474_savings_free_model_zero_vendored.py -q"
         cwd: "${OMNI_HOME}/omnibase_infra"
