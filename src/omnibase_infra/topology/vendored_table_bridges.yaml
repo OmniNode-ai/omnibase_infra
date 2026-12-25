@@ -71,3 +71,13 @@
   prefix: ""
   opts: {access: read_write, role: exemplar_registry}
   tables: [exemplar_registry]
+# OMN-28328: infra vendors criterion_readings (node_projection_criterion_reading
+# 0000) ahead of the omnimarket node. The node's writer declares access write, so
+# the runtime refuses it without SELECT, INSERT and UPDATE. Retired when the
+# omnimarket pin carries node_projection_criterion_reading.
+- ticket: OMN-28328
+  node: node_projection_criterion_reading
+  create: 0000_create_criterion_readings.sql
+  prefix: ""
+  opts: {access: write, role: criterion_reading}
+  tables: [criterion_readings]

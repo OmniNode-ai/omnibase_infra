@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28328
+title: The forward-migration runner carries the table of second-worker criterion readings
+summary: "A second worker's lab reading of a requirement is stored in omninode_internal.criterion_readings. The runner reads only this repository's vendored tree, so the migration is declared here and granted to the runtime account in every topology profile. AC3 and AC4 are delivered in omnimarket and this file proves neither of them."
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28328-reading-table
+    statement: Every lab reading of a requirement keeps its own row.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the table `omninode_internal.criterion_readings` keeps every reading as its own row, refuses a hash that is not 64 hex characters and an unknown verdict, and gives the runtime role no right to delete a row -- falsifier: `uv run pytest tests/unit/migrations -q -k criterion_readings` in omnibase_infra fails at the merge base and passes on the change"
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28328-criterion-readings-table
+    description: "AC1: the table keeps each reading, refuses a bad hash and verdict, is declared with its digest and grants the runtime no DELETE."
+    source: manual
+    binds_ac: [AC1]
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/migrations -q -k criterion_readings
+        cwd: .

@@ -104,6 +104,7 @@ databases:
               - compaction_current_context
               - compaction_receipts
               - consumer_flow_windows
+              - criterion_readings
               - delegate_skill_command_claims
               - delegation_budget_readings
               - delegation_lab_job_outbox
