@@ -1,15 +1,13 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""OMN-27802: the shipped forwarder contract and the deploy agent name one credential.
+"""OMN-27802: the shipped forwarder contract names the attach credential.
 
 The attach token is minted from the machine credential the contract's
-``credential_ref`` names, so the deploy agent must require that same reference
-before it starts the forwarder.
+``credential_ref`` names.
 """
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -46,13 +44,3 @@ def _find(node: object) -> object:
 
 def test_contract_declares_machine_credential_ref() -> None:
     assert _https_ingest()["credential_ref"] == "gateway.cloud.https.machine_credential"
-
-
-def test_deploy_agent_requires_the_contract_credential_ref() -> None:
-    match = re.search(
-        r'^GATEWAY_HTTPS_REQUIRED_REF = "([^"]+)"$',
-        _EXECUTOR.read_text(encoding="utf-8"),
-        re.MULTILINE,
-    )
-    assert match is not None
-    assert match.group(1) == _https_ingest()["credential_ref"]

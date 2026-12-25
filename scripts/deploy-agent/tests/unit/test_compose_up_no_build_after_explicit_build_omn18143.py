@@ -110,7 +110,6 @@ class TestAFullRebuildBringsTheRuntimeUpWithoutBuilding:
             patch.object(executor, "_compose_build"),
             patch.object(executor, "_build_dev_lane_only_services"),
             patch.object(executor, "_preflight_runtime_boot"),
-            patch.object(executor, "_deploy_gateway_lane"),
             patch.object(executor, "_compose_up") as compose_up,
             patch.object(
                 executor_mod, "_reconcile_lock_roots", return_value=[str(tmp_path)]
@@ -146,7 +145,6 @@ class TestASingleScopeRebuildBringsServicesUpWithoutBuilding:
             patch.object(executor, "_compose_build") as compose_build,
             patch.object(executor, "_build_dev_lane_only_services", return_value={}),
             patch.object(executor, "_preflight_runtime_boot"),
-            patch.object(executor, "_deploy_gateway_lane"),
             patch.object(executor, "_compose_up") as compose_up,
             patch.object(
                 executor_mod, "_reconcile_lock_roots", return_value=[str(tmp_path)]

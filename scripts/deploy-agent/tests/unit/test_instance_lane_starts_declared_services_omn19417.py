@@ -38,7 +38,6 @@ import yaml
 from deploy_agent.build_budget import _load_compose_documents
 from deploy_agent.compose_budget import _merge_service_maps
 from deploy_agent.events import (
-    DEV_LANE_GATEWAY_SERVICES,
     EnumRuntimeLane,
     Scope,
     services_for_scope,
@@ -103,7 +102,7 @@ def _deps_leg(
 def _runtime_leg(disabled: frozenset[str]) -> set[str]:
     """``--profile runtime up -d --no-deps`` over the DEV lane's explicit list."""
     listed = set(services_for_scope(Scope.RUNTIME, lane=EnumRuntimeLane.DEV))
-    return listed - set(DEV_LANE_GATEWAY_SERVICES) - disabled
+    return listed - disabled
 
 
 def _declared_running(compose_project: str) -> set[str]:

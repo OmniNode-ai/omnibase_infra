@@ -496,10 +496,8 @@ def build_router_from_env(deploy_source_dir: str) -> DeployRouter:
 # (dev-201) declares no ``lane:`` block (its composition is the executor's
 # historical one), so a ``lane:`` block's ``disabled_phases`` cannot reach it;
 # this flag does, and is read for every instance. A lane block's list and this
-# one are unioned. Declaring ``gateway-deploy`` here stops the gateway forwarder
-# phase and subtracts the gateway services from the lane's scope, so the boot
-# guard judges only the lab runtime and never a cloud edge. An instance that
-# omits the flag keeps every phase. The names are the executor's
+# one are unioned. An instance that omits the flag keeps every phase. The names
+# are the executor's
 # ``EnumInstancePhase`` values; the ``PhaseName`` literal below rejects an
 # unknown one when the table is parsed (this module cannot import the executor's
 # enum, so a test keeps the literal equal to it).
@@ -512,7 +510,7 @@ LANE_FLAGS_KEY: Final = "flags"
 
 #: The phase names a table may turn off: the executor's ``EnumInstancePhase``
 #: values, checked equal to it by a test (this module cannot import the executor).
-PhaseName = Literal["gateway-deploy", "lab-overlay", "onex-api-pin", "infisical-seed"]
+PhaseName = Literal["lab-overlay", "onex-api-pin", "infisical-seed"]
 
 #: ``requested_by`` prefix of a deliberate promotion, the one way onto a frozen lane.
 PROMOTION_REQUESTER_PREFIX: Final = "promotion/"

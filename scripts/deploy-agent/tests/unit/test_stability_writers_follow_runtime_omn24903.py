@@ -154,7 +154,7 @@ def deploy(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(execution, "_hold_build_context", held)
     state.container = container
     executor = state.executor = DeployExecutor()
-    for name in ("_compose_build", "_preflight_runtime_boot", "_deploy_gateway_lane"):
+    for name in ("_compose_build", "_preflight_runtime_boot"):
         setattr(executor, name, create_autospec(getattr(executor, name)))
     # The real ``_compose_up``: the roll runs inside it, after the two migration
     # helpers, which record their calls here. Only docker and its container reads
@@ -324,7 +324,6 @@ def test_a_writer_recreate_exiting_1_fails_the_roll_before_the_runtime_up(
         _rebuild(deploy, scope)
     assert len(_ups(deploy)) == 1, "positive control: the writers' up ran and failed"
     _assert_only_the_deps_leg_ran(deploy, scope)
-    deploy.executor._deploy_gateway_lane.assert_not_called()
 
 
 def _assert_only_the_deps_leg_ran(deploy: SimpleNamespace, scope: Scope) -> None:
@@ -1096,7 +1095,6 @@ def test_a_runtime_up_that_skips_the_handed_over_roll_fails_the_deploy(
     with pytest.raises(RuntimeError, match="did not run; the writers were not rolled"):
         _rebuild(deploy, scope)
     assert "up:writers" not in deploy.events
-    deploy.executor._deploy_gateway_lane.assert_not_called()
 
 
 def test_the_roll_handed_to_the_real_runtime_up_runs_and_the_deploy_passes(

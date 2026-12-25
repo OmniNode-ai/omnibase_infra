@@ -242,7 +242,6 @@ scripts/deploy-agent/deploy_agent/compose_budget.py
 scripts/deploy-agent/deploy_agent/consumer.py
 scripts/deploy-agent/deploy_agent/events.py
 scripts/deploy-agent/deploy_agent/executor.py
-scripts/deploy-agent/deploy_agent/gateway_budget.py
 scripts/deploy-agent/deploy_agent/health.py
 scripts/deploy-agent/deploy_agent/host_conditions.py
 scripts/deploy-agent/deploy_agent/host_slot.py
