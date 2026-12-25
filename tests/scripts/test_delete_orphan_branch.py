@@ -34,9 +34,14 @@ import pytest
 from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
 )
+from tests.scripts.ledger_reader_stub import LedgerReaderStub
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOOL = REPO_ROOT / "scripts" / "delete_orphan_branch.py"
+
+CONSENT_STAMP = "2026-09-16T14:34:06Z"
+NOTE_STAMP = "2026-09-16T14:00:00Z"
+NOTE_ROW = f"{NOTE_STAMP} | NOTE | lane=fixture | not a consent row"
 
 CONSENT_ROW = (
     "2026-09-16T14:34:06Z | OPERATOR-CONSENT | lane=fixture | approved_by=operator "
@@ -216,14 +221,10 @@ def world(tmp_path: Path) -> dict[str, object]:
     assert _git("branch", "merged", "HEAD~1", cwd=clone, env=env).returncode == 0
     assert _git("branch", "orphan", "origin/orphan", cwd=clone, env=env).returncode == 0
 
-    ledger = registry / "docs" / "tracking" / "LEDGER.md"
-    ledger.parent.mkdir(parents=True, exist_ok=True)
-    ledger.write_text(
-        "2026-09-16T14:00:00Z | NOTE | lane=fixture | not a consent row\n"
-        + CONSENT_ROW
-        + "\n",
-        encoding="utf-8",
-    )
+    # No ledger file exists anywhere: the rows come from the reader alone.
+    stub = LedgerReaderStub(tmp_path / "reader")
+    stub.set_rows(NOTE_ROW, CONSENT_ROW)
+    env.update(stub.env())
 
     bin_dir = tmp_path / "bin"
     _gh_shim(bin_dir)
@@ -236,7 +237,7 @@ def world(tmp_path: Path) -> dict[str, object]:
         "clone": clone,
         "env": env,
         "bin": bin_dir,
-        "ledger": ledger,
+        "stub": stub,
         "orphan_tip": orphan_tip,
         "dev_tip": dev_tip,
     }
@@ -292,7 +293,7 @@ def _run_tool(world: dict[str, object], *args: str) -> subprocess.CompletedProce
             "--repo",
             str(world["clone"]),
             "--consent",
-            "docs/tracking/LEDGER.md:2",
+            CONSENT_STAMP,
             "--json",
             *args,
         ],
@@ -301,6 +302,12 @@ def _run_tool(world: dict[str, object], *args: str) -> subprocess.CompletedProce
         text=True,
         check=False,
     )
+
+
+def _stub(world: dict[str, object]) -> LedgerReaderStub:
+    stub = world["stub"]
+    assert isinstance(stub, LedgerReaderStub)
+    return stub
 
 
 def _report(result: subprocess.CompletedProcess[str]) -> dict[str, object]:
@@ -419,14 +426,13 @@ def test_an_unmerged_branch_whose_tip_is_not_recorded_is_refused(
 def test_an_unmerged_branch_whose_tip_is_recorded_in_the_ledger_is_deleted(
     world: dict[str, object],
 ) -> None:
-    """Recording the tip in the cited ledger is what makes an unmerged deletion
-    survivable: the pointer goes, the oid stays resolvable in the same artifact
-    that carries the authorisation."""
-    ledger: Path = world["ledger"]  # type: ignore[assignment]
-    ledger.write_text(
-        ledger.read_text(encoding="utf-8")
-        + f"2026-09-16T16:43:26Z | TERMINAL | lane=fixture | tip {world['orphan_tip']}\n",
-        encoding="utf-8",
+    """A recorded tip is what makes an unmerged deletion survivable: the pointer
+    goes, the oid stays in a ledger row the reader answers."""
+    stub = _stub(world)
+    stub.set_rows(
+        NOTE_ROW,
+        CONSENT_ROW,
+        f"2026-09-16T16:43:26Z | TERMINAL | lane=fixture | tip {world['orphan_tip']}",
     )
 
     report = _report(_run_tool(world, "--branch", "orphan", "--execute"))
@@ -674,7 +680,7 @@ def test_the_merged_path_still_requires_a_resolving_consent_citation(
             "--repo",
             str(world["clone"]),
             "--consent",
-            "docs/tracking/LEDGER.md:1",
+            NOTE_STAMP,
             "--branch",
             "orphan",
             "--execute",
@@ -711,11 +717,10 @@ def test_the_merged_path_is_dry_by_default(world: dict[str, object]) -> None:
 @pytest.mark.parametrize(
     ("citation", "why"),
     [
-        ("docs/tracking/LEDGER.md:1", "line 1 is a NOTE row, not a consent row"),
-        ("docs/tracking/LEDGER.md:99", "past the end of the file"),
-        ("docs/tracking/NOPE.md:2", "the cited file does not exist"),
-        ("docs/tracking/LEDGER.md", "no line number"),
-        ("docs/tracking/LEDGER.md:0", "line numbers are one-based"),
+        (NOTE_STAMP, "the row at that stamp is a NOTE, not a consent row"),
+        ("2026-01-01T00:00:00Z", "no row carries that stamp"),
+        ("docs/tracking/LEDGER.md:2", "a path and line is not a row stamp"),
+        ("yesterday", "not a stamp at all"),
     ],
 )
 def test_an_invalid_consent_citation_refuses_the_whole_run(
@@ -766,3 +771,50 @@ def test_branches_file_and_flags_combine(world: dict[str, object]) -> None:
 
     assert report["deleted"] == 1
     assert not _branch_exists(world, "merged")
+
+
+# ---------------------------------------------------------------------------
+# OMN-28262: no ledger file, the rows come from the work-ledger reader
+# ---------------------------------------------------------------------------
+
+
+def test_file_absent_the_consent_and_the_tip_rows_come_from_the_reader(
+    world: dict[str, object],
+) -> None:
+    assert not list(Path(str(world["registry"])).rglob("*LEDGER*"))
+    stub = _stub(world)
+
+    result = _run_tool(world, "--branch", "orphan")
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+
+    assert report["consent_row"] == CONSENT_ROW[:240]
+    assert report["branches"][0]["reason"] == "unmerged_and_tip_not_recorded"
+    calls = stub.calls()
+    assert any(f"--query row-at --at {CONSENT_STAMP}" in c for c in calls), calls
+    assert any(f"--term {world['orphan_tip']}" in c for c in calls), calls
+
+
+def test_file_absent_a_reader_that_does_not_answer_deletes_nothing(
+    world: dict[str, object],
+) -> None:
+    stub = _stub(world)
+    stub.refuse_with(69)
+
+    result = _run_tool(world, "--branch", "merged", "--execute")
+
+    assert result.returncode == 3, result.stdout
+    assert "ledger reader exit 69" in result.stderr
+    assert _branch_exists(world, "merged")
+
+
+def test_file_absent_the_tool_takes_no_ledger_path() -> None:
+    result = subprocess.run(
+        [sys.executable, str(TOOL), "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert "--ledger" not in result.stdout
+    assert "<path>:<line>" not in result.stdout

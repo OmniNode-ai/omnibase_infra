@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -42,6 +43,11 @@ from worktree_prune_timer import (
     load_timer_config,
     removal_budget_seconds,
 )
+
+from tests.scripts.ledger_reader_stub import LedgerReaderStub
+
+CONSENT_STAMP = "2026-09-19T12:55:31Z"
+NOTE_STAMP = "2026-09-19T12:00:00Z"
 
 CONSENT_ROW = (
     "2026-09-19T12:55:31Z | OPERATOR-CONSENT | lane=fixture | "
@@ -181,21 +187,17 @@ def test_an_empty_refusal_list_produces_no_batches() -> None:
 
 @pytest.fixture
 def world(tmp_path: Path) -> dict[str, object]:
-    ledger = tmp_path / "LEDGER.md"
-    ledger.write_text(
-        "2026-09-19T12:00:00Z | NOTE | lane=fixture | not a consent row\n"
-        + CONSENT_ROW
-        + "\n",
-        encoding="utf-8",
-    )
+    # No ledger file exists: the consent row comes from the reader alone.
+    stub = LedgerReaderStub(tmp_path / "reader")
+    stub.set_rows(f"{NOTE_STAMP} | NOTE | lane=fixture | not consent", CONSENT_ROW)
     config = tmp_path / "worktree_prune_timer.yaml"
     config.write_text(
         "enabled: true\n"
-        f'consent_citation: "{ledger}:2"\n'
+        f'consent_citation: "{CONSENT_STAMP}"\n'
         "delegate_refusal_review: true\n",
         encoding="utf-8",
     )
-    return {"tmp": tmp_path, "ledger": ledger, "config": config}
+    return {"tmp": tmp_path, "stub": stub, "config": config}
 
 
 def test_control_a_well_formed_config_loads(world: dict[str, object]) -> None:
@@ -204,7 +206,7 @@ def test_control_a_well_formed_config_loads(world: dict[str, object]) -> None:
 
     assert isinstance(config, ModelTimerConfig)
     assert config.enabled is True
-    assert config.consent_citation.endswith(":2")
+    assert config.consent_citation == CONSENT_STAMP
 
 
 def test_an_absent_config_refuses_rather_than_defaulting_to_enabled(
@@ -283,69 +285,136 @@ def _shims(bin_dir: Path, *, delegate_exit: int = 0, delegate_out: str = "") -> 
     return calls
 
 
-def _run_timer(
-    world: dict[str, object], *args: str
-) -> subprocess.CompletedProcess[str]:
+def _stub(world: dict[str, object]) -> LedgerReaderStub:
+    stub = world["stub"]
+    assert isinstance(stub, LedgerReaderStub)
+    return stub
+
+
+def _timer_env(world: dict[str, object]) -> dict[str, str]:
     tmp = Path(str(world["tmp"]))
+    stub = _stub(world)
     env = dict(os.environ)
+    env.update(stub.env())
+    env["ONEX_LEDGER_HOST_NAME"] = "fixture-host"
     env["OMNI_HOME"] = str(tmp)
     env["PATH"] = f"{tmp / 'bin'}{os.pathsep}{env['PATH']}"
+    return env
+
+
+def _run_timer(
+    world: dict[str, object], *args: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    tmp = Path(str(world["tmp"]))
     return subprocess.run(
         [
             sys.executable,
             str(TOOL),
             "--config",
             str(world["config"]),
-            "--ledger",
-            str(world["ledger"]),
             "--state-dir",
             str(tmp / "state"),
             "--json",
             *args,
         ],
-        env=env,
+        env=env or _timer_env(world),
         capture_output=True,
         text=True,
         check=False,
     )
 
 
-def test_an_unreadable_ledger_refuses_before_anything_is_removed(
+def _calls_text(calls: Path) -> str:
+    return calls.read_text(encoding="utf-8") if calls.exists() else ""
+
+
+def test_file_absent_a_reader_that_does_not_answer_refuses_and_removes_nothing(
     world: dict[str, object],
 ) -> None:
-    """Rule: the run refuses if the ledger is unreadable. The ledger is both
-    the authorisation and the only durable record of what was destroyed, so a
-    run that cannot write one must not destroy anything."""
     calls = _shims(Path(str(world["tmp"])) / "bin")
-    missing = Path(str(world["tmp"])) / "gone" / "LEDGER.md"
+    stub = _stub(world)
+    stub.refuse_with(69)
 
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(TOOL),
-            "--config",
-            str(world["config"]),
-            "--ledger",
-            str(missing),
-            "--state-dir",
-            str(Path(str(world["tmp"])) / "state"),
-            "--execute",
-        ],
-        env={
-            **os.environ,
-            "OMNI_HOME": str(world["tmp"]),
-            "PATH": f"{Path(str(world['tmp'])) / 'bin'}{os.pathsep}{os.environ['PATH']}",
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_timer(world, "--execute")
 
     assert result.returncode == 3, result.stdout
-    assert "REFUSED" in result.stderr
-    assert "worktree remove" not in (
-        calls.read_text(encoding="utf-8") if calls.exists() else ""
+    assert "ledger reader exit 69" in result.stderr
+    assert "worktree remove" not in _calls_text(calls)
+    assert not (Path(str(world["tmp"])) / "state").exists()
+    assert stub.appended() == ""
+
+
+def test_file_absent_the_consent_row_comes_from_the_reader(
+    world: dict[str, object],
+) -> None:
+    _shims(Path(str(world["tmp"])) / "bin")
+    stub = _stub(world)
+
+    result = _run_timer(world)
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["consent_row"] == CONSENT_ROW[:240]
+    assert any(f"--query row-at --at {CONSENT_STAMP}" in c for c in stub.calls())
+    assert not list(Path(str(world["tmp"])).rglob("*LEDGER*"))
+
+
+def test_file_absent_the_classifier_is_handed_no_ledger_path(
+    world: dict[str, object],
+) -> None:
+    tmp = Path(str(world["tmp"]))
+    calls = _shims(tmp / "bin")
+    uv = tmp / "bin" / "uv"
+    uv.write_text(f'#!/usr/bin/env bash\necho "uv $*" >> "{calls}"\n', encoding="utf-8")
+    uv.chmod(0o755)
+    classifier = tmp / "omniclaude" / "scripts" / "worktree_auto_prune.py"
+    classifier.parent.mkdir(parents=True)
+    classifier.write_text("", encoding="utf-8")
+
+    result = _run_timer(world)
+
+    assert result.returncode == 0, result.stderr
+    assert "worktree_auto_prune.py" in _calls_text(calls)
+    assert "--ledger" not in _calls_text(calls)
+
+
+def test_an_executed_run_puts_one_row_through_the_bus_append(
+    world: dict[str, object],
+) -> None:
+    _shims(Path(str(world["tmp"])) / "bin")
+    stub = _stub(world)
+
+    result = _run_timer(world, "--execute")
+
+    assert result.returncode == 0, result.stderr
+    assert len(stub.appended().splitlines()) == 1
+    assert "| STATUS | lane=worktree-prune-timer |" in stub.appended()
+    assert f"consent={CONSENT_STAMP}" in stub.appended()
+
+
+def test_an_executed_run_with_nowhere_to_record_refuses(
+    world: dict[str, object],
+) -> None:
+    calls = _shims(Path(str(world["tmp"])) / "bin")
+    env = _timer_env(world)
+    env.pop("ONEX_LEDGER_BUS_APPEND_COMMAND")
+
+    result = _run_timer(world, "--execute", env=env)
+
+    assert result.returncode == 3, result.stdout
+    assert "durable record" in result.stderr
+    assert "worktree remove" not in _calls_text(calls)
+
+
+def test_the_installed_agent_takes_no_ledger_path_and_renders_every_token() -> None:
+    launchd = REPO_ROOT / "scripts" / "launchd"
+    template = (launchd / "com.omninode.worktree-prune.plist.template").read_text(
+        encoding="utf-8"
     )
+    installer = (launchd / "install-worktree-prune.sh").read_text(encoding="utf-8")
+
+    assert "--ledger" not in template
+    for token in set(re.findall(r"@[A-Z_]+@", template)):
+        assert f"s|{token}|" in installer, token
 
 
 def test_a_disabled_config_refuses_and_removes_nothing(
@@ -368,13 +437,11 @@ def test_a_disabled_config_refuses_and_removes_nothing(
 
 
 def test_a_citation_to_a_non_consent_row_refuses(world: dict[str, object]) -> None:
-    """Line 1 of the fixture ledger is deliberately a NOTE row."""
+    """The fixture's other row is deliberately a NOTE row."""
     _shims(Path(str(world["tmp"])) / "bin")
     path = Path(str(world["config"]))
     path.write_text(
-        path.read_text(encoding="utf-8").replace(
-            f'"{world["ledger"]}:2"', f'"{world["ledger"]}:1"'
-        ),
+        path.read_text(encoding="utf-8").replace(CONSENT_STAMP, NOTE_STAMP),
         encoding="utf-8",
     )
 
@@ -396,16 +463,15 @@ def test_control_an_authorised_dry_run_reaches_the_report(
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["executed"] is False
-    assert report["consent_citation"].endswith(":2")
+    assert report["consent_citation"] == CONSENT_STAMP
 
 
 def test_a_dry_run_writes_no_ledger_row(world: dict[str, object]) -> None:
     _shims(Path(str(world["tmp"])) / "bin")
-    before = Path(str(world["ledger"])).read_text(encoding="utf-8")
+    stub = _stub(world)
 
-    _run_timer(world)
-
-    assert Path(str(world["ledger"])).read_text(encoding="utf-8") == before
+    assert _run_timer(world).returncode == 0
+    assert stub.appended() == ""
 
 
 # ---------------------------------------------------------------------------
@@ -714,28 +780,16 @@ INSTALLER = REPO_ROOT / "scripts" / "launchd" / "install-worktree-prune.sh"
 TIMER_CONFIG = REPO_ROOT / "config" / "worktree_prune_timer.yaml"
 
 
-def test_the_agent_names_the_literal_brew_interpreter_not_a_path_lookup() -> None:
-    """launchd runs with a restricted PATH and no login shell, so `python3`
-    and a brew-prefix expansion both fail inside an agent (Operating Rule 11).
-    The installer resolves the literal path; the template must not smuggle in
-    a lookup."""
+def test_the_agent_names_a_literal_uv_not_a_path_lookup() -> None:
+    """launchd runs with a restricted PATH and no login shell, so the installer
+    resolves the literal path (Operating Rule 11). The runner imports the infra
+    package, so it runs under ``uv run`` on the infra project (OMN-28262)."""
     installer = INSTALLER.read_text(encoding="utf-8")
-    code = "\n".join(
-        line for line in installer.splitlines() if not line.lstrip().startswith("#")
-    )
-
-    assert "/opt/homebrew/bin/python3.13" in code
-    assert "/usr/local/bin/python3.13" in code, "the Intel path too"
-    # The comments explain why a brew-prefix expansion cannot be used here, so
-    # the prohibition is asserted against the CODE, not against the prose.
-    assert "brew --prefix" not in code, "launchd cannot expand it"
-
     template = PLIST.read_text(encoding="utf-8")
-    body = "\n".join(
-        line for line in template.splitlines() if not line.strip().startswith("<!--")
-    )
-    assert "@BREW_PYTHON@" in body, "the interpreter is substituted, not guessed"
-    assert "<string>python3</string>" not in body
+
+    assert 'UV_BIN="$(command -v uv)"' in installer
+    assert "<string>@UV_BIN@</string>" in template
+    assert "<string>@INFRA_ROOT@</string>" in template
 
 
 def test_the_template_carries_no_machine_absolute_path() -> None:
@@ -776,69 +830,25 @@ def test_the_shipped_config_resolves_and_is_revocable() -> None:
     config = load_timer_config(TIMER_CONFIG)
 
     assert config.enabled is True
-    assert config.consent_citation.startswith("docs/tracking/ROLLING_WORK_LEDGER.md:")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", config.consent_citation)
     assert "enabled" in TIMER_CONFIG.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("explicit_root", [False, True])
-def test_ledger_note_runs_the_canonical_packaged_appender(
-    tmp_path: Path,
+def test_ledger_note_preserves_append_refusal_evidence(
     monkeypatch: pytest.MonkeyPatch,
-    explicit_root: bool,
 ) -> None:
     import worktree_prune_timer as timer
 
-    monkeypatch.delenv("OMNIBASE_INTERNAL_HOME", raising=False)
-    calls: list[list[str]] = []
+    def refuse(row: str) -> None:
+        raise RuntimeError("append-command-exit-65: row refused")
 
-    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        calls.append(args)
-        return subprocess.CompletedProcess(args, 0, "", "")
-
-    monkeypatch.setattr(timer, "_run", run)
-    home = tmp_path / "registry"
-    internal = home.parent / "omnibase_internal"
-    if explicit_root:
-        internal = tmp_path / "explicit-internal"
-        monkeypatch.setenv("OMNIBASE_INTERNAL_HOME", str(internal))
-    ledger = home / "docs" / "tracking" / "ROLLING_WORK_LEDGER.md"
+    monkeypatch.setattr(timer, "bus_row_appender", lambda environ, lane: refuse)
     report = timer.ModelRunReport(
-        started_at="t", executed=True, consent_citation="proof:2"
+        started_at="t", executed=True, consent_citation="proof"
     )
     report.worktrees_removed = 2
-    row = timer.append_ledger_note(ledger, report, home)
-    assert calls == [
-        [
-            "env",
-            "-u",
-            "PYTHONPATH",
-            "uv",
-            "run",
-            "--project",
-            str(internal),
-            "onex-ledger",
-            str(ledger),
-            "--append",
-            row,
-        ]
-    ]
+    row = timer.append_ledger_note(report)
+
     assert "lane=worktree-prune-timer" in row
-    assert "consent=proof:2" in row and "worktrees_removed=2" in row
-    assert report.notes == []
-
-
-def test_ledger_note_preserves_append_refusal_evidence(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import worktree_prune_timer as timer
-
-    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(args, 65, "", "row refused")
-
-    monkeypatch.setattr(timer, "_run", run)
-    report = timer.ModelRunReport(
-        started_at="t", executed=True, consent_citation="proof:2"
-    )
-    timer.append_ledger_note(tmp_path / "LEDGER.md", report, tmp_path / "registry")
-    assert report.notes == ["ledger append failed (exit 65): row refused"]
+    assert "consent=proof" in row and "worktrees_removed=2" in row
+    assert report.notes == ["ledger append failed: append-command-exit-65: row refused"]
