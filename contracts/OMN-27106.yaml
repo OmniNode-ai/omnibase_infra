@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-27106
+title: "Outside work outside EFFECT nodes is judged over the whole of src against a list that only shrinks"
+summary: >-
+  The omnibase_infra part of the ticket. A step of the Core Validators job runs omnibase_core's no-IO checker over every module under src, adds the lines only the node-purity validator sees on compute and reducer nodes, and compares the result with a committed list that only shrinks. The ticket's criteria that name all three repositories are not listed here: this change holds only the omnibase_infra part of AC4 and AC5, and they stay open on the ticket.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+evidence_requirements:
+  - kind: tests
+    description: The ratchet cases and the check of the real tree pass at the pushed head.
+    command: uv run pytest tests/ci/test_node_purity_ratchet_omn27106.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27106-infra-whole-tree-ratchet
+    description: >-
+      The omnibase_infra part of AC4 and AC5: an impure handler in an unchanged file or in a new compute node is refused against the committed list, and the Core Validators job runs the check over src. The test file does not exist at the merge base.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_node_purity_ratchet_omn27106.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
