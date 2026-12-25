@@ -143,6 +143,19 @@ def _observe(
     return probe.observe_live(customer.args()), customer
 
 
+def test_helpers_never_walk_the_host_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
+) -> None:
+    # OMN-28398: fails on every machine, with or without a checkout on it.
+    def walk(*_: Any, **__: Any) -> Any:
+        raise AssertionError("the helper walked the host disk")
+
+    monkeypatch.setattr("os.walk", walk)
+    obs, _ = _observe(tmp_path, monkeypatch, [_receipt("success", [None])])
+
+    assert obs["source_trees"] == []
+
+
 def test_a_throttled_keyed_run_is_repeated_and_the_success_is_graded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
 ) -> None:
