@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28364
+title: Entry point discovery does not register the delegation plugin the kernel skipped
+summary: "Under a node selection that omits the delegation orchestrator the kernel skipped the delegation plugin and entry point discovery registered it again. Discovery now takes the entry points the selection declines and never loads them. AC2 reads a running lab dev member and is not delivered or proven by this file."
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28364-discovery-skip
+    statement: A member that omits the delegation orchestrator registers no delegation plugin by either path.
+    acceptance:
+      - id: AC1
+        statement: "AC1: under a node selection that omits the delegation orchestrator, entry point discovery does not register the delegation plugin again -- falsifier: the plugin selection test fails at the merge base and passes on the change"
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28364-boot-discovery-skip
+    description: "AC1: the real bootstrap over a fake delegation entry point registers no delegation plugin under a selection that omits the orchestrator, and registers it once when the selection names it."
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_projection_member_subscribes_no_delegation_omn27111.py -q -n 0 --no-cov
+        cwd: .
+    ac_bindings:
+      - label: AC1
+        criterion_hash: 6093c79d72c34cefd0fd70e5f45deb1cd1214dd0b05e569da7c0844a6ae8b887
+        proposed_by: lane=q-skipplugin28364-0453
+  - id: dod-omn28364-deploy-boot-in-container
+    description: "AC1: the same boot test run in a clean container against the source as shipped."
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/unit/runtime/test_projection_member_subscribes_no_delegation_omn27111.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .

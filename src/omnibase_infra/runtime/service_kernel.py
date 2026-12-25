@@ -2959,12 +2959,6 @@ async def bootstrap() -> int:
                         "PluginDelegation registered (correlation_id=%s)",
                         correlation_id,
                     )
-                else:
-                    logger.debug(
-                        "omnimarket not installed, delegation plugin not available "
-                        "(correlation_id=%s)",
-                        correlation_id,
-                    )
             except Exception:  # noqa: BLE001 — boundary: logs warning and degrades
                 logger.warning(
                     "PluginDelegation failed to initialize, continuing without it "
@@ -2974,7 +2968,7 @@ async def bootstrap() -> int:
                 )
         else:
             logger.info(
-                "PluginDelegation skipped by active runtime package filter "
+                "PluginDelegation skipped by package filter or node selection "
                 "(correlation_id=%s)",
                 correlation_id,
             )
@@ -3065,6 +3059,7 @@ async def bootstrap() -> int:
             security_config = ModelSecurityConfig()
             discovery_report = plugin_registry.discover_from_entry_points(
                 security_config=security_config,
+                declined=node_selection.declined_plugin_entry_points(),
             )
             if discovery_report.has_errors:
                 logger.warning(

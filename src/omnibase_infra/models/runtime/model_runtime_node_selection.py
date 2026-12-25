@@ -135,6 +135,16 @@ class ModelRuntimeNodeSelection(BaseModel):
             DELEGATION_ORCHESTRATOR_CONTRACT
         )
 
+    def declined_plugin_entry_points(self) -> frozenset[str]:
+        """Return the plugin entry points discovery must not load (OMN-28364).
+
+        Entry-point discovery runs after the kernel's explicit registration, so
+        without this it registers the delegation plugin the kernel just skipped.
+        """
+        if self.admits_delegation_plugin():
+            return frozenset()
+        return frozenset({"delegation"})
+
     def stale_declared_errors(
         self, discovered_names: Collection[str]
     ) -> tuple[ModelDiscoveryError, ...]:

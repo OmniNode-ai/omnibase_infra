@@ -548,6 +548,7 @@ class RegistryDomainPlugin:
         *,
         group: str = DOMAIN_PLUGIN_ENTRY_POINT_GROUP,
         strict: bool = False,
+        declined: frozenset[str] = frozenset(),
     ) -> ModelPluginDiscoveryReport:
         """Discover and register plugins from PEP 621 entry points.
 
@@ -576,6 +577,7 @@ class RegistryDomainPlugin:
                 instantiation error instead of recording it in the report.
                 When ``False`` (default), errors are logged and recorded
                 but processing continues.
+            declined: Entry-point names never loaded (OMN-28364).
 
         Returns:
             A ``ModelPluginDiscoveryReport`` containing all discovery
@@ -594,19 +596,6 @@ class RegistryDomainPlugin:
             >>> report = registry.discover_from_entry_points()
             >>> for plugin_id in report.accepted:
             ...     print(f"Registered: {plugin_id}")
-
-            >>> # With third-party plugins enabled
-            >>> config = ModelSecurityConfig(
-            ...     allow_third_party_plugins=True,
-            ...     allowed_plugin_namespaces=(
-            ...         "omnibase_core.",
-            ...         "omnibase_infra.",
-            ...         "mycompany.plugins.",
-            ...     ),
-            ... )
-            >>> report = registry.discover_from_entry_points(
-            ...     security_config=config,
-            ... )
         """
         if security_config is None:
             security_config = ModelSecurityConfig()
@@ -627,9 +616,11 @@ class RegistryDomainPlugin:
             module_path = self._parse_module_path(ep.value)
             dist = getattr(ep, "dist", None)
             dist_name = getattr(dist, "name", "")
-            if dist_name and not is_runtime_package_active(dist_name, active_packages):
+            if ep.name in declined or (
+                dist_name and not is_runtime_package_active(dist_name, active_packages)
+            ):
                 logger.debug(
-                    "Skipping inactive runtime plugin entry point '%s' from package '%s'",
+                    "Skipping declined or inactive plugin entry point '%s' from '%s'",
                     ep.name,
                     dist_name,
                 )
