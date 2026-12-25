@@ -22,6 +22,7 @@ from omnibase_infra.event_bus.topic_constants import (
     get_dlq_topic_for_original,
     is_dlq_topic,
 )
+from omnibase_infra.handlers.kafka_group_peer import pull_consumer_served_by_peer
 from omnibase_infra.idempotency import ProtocolIdempotencyStore
 from omnibase_infra.nodes.node_bus_forwarder_effect.models import (
     ModelGatewayEgressHealth,
@@ -807,6 +808,8 @@ class NodeGatewayDelivery:
                 source = self._direction_sources[direction]
                 elapsed = now - self._last_progress_monotonic.get(direction, now)
                 membership_lost = self._probe_membership_lost(source)
+                if membership_lost:
+                    membership_lost = not await pull_consumer_served_by_peer(source)
                 self._membership_lost_streak[direction] = (
                     self._membership_lost_streak.get(direction, 0) + 1
                     if membership_lost
