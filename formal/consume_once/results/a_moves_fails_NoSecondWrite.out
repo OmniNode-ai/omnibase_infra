@@ -1,24 +1,26 @@
-TLC2 Version 2026.11.03.180953 (rev: 309e489)
-Running breadth-first search Model-Checking with fp 92 and seed 7282417865602905786 with 4 workers on 4 cores with 2731MB heap and 64MB offheap memory [pid: 1] (Linux 6.8.0-155-generic amd64, Eclipse Adoptium 17.0.21.1 64bit, MSBDiskFPSet, DiskStateQueue).
-Parsing file /w/ConsumeOnce.tla
-Parsing file /tmp/tlc-12235810383445225417/Naturals.tla (jar:file:/tlc/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file /tmp/tlc-12235810383445225417/Sequences.tla (jar:file:/tlc/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
-Parsing file /tmp/tlc-12235810383445225417/FiniteSets.tla (jar:file:/tlc/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Picked up JAVA_TOOL_OPTIONS: -Xmx2g
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 42 and seed 8251639070702110291 with 4 workers on 4 cores with 1820MB heap and 64MB offheap memory [pid: 204014] (Linux 6.8.0-155-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /data/lab-run/runs/.tmp/tmp.c2m5iVXZEv/ConsumeOnce.tla
+Parsing file /tmp/tlc-14357858425383687509/Naturals.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-14357858425383687509/Sequences.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-14357858425383687509/FiniteSets.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module ConsumeOnce
 Linting of module ConsumeOnce
-Starting... (2026-12-24 20:23:11)
+Starting... (2026-12-24 23:24:55)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-24 20:23:11.
-Progress(15) at 2026-12-24 20:23:14: 18,403 states generated (18,403 s/min), 7,154 distinct states found (7,154 ds/min), 2,734 states left on queue.
+Finished computing initial states: 1 distinct state generated at 2026-12-24 23:24:57.
+Progress(12) at 2026-12-24 23:25:00: 3,519 states generated (3,519 s/min), 1,569 distinct states found (1,569 ds/min), 659 states left on queue.
 Error: Invariant NoSecondWrite is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
 /\ nxt = [conv |-> <<0>>, act |-> <<0>>]
 /\ runs = [conv |-> <<0, 0>>, act |-> <<0, 0>>]
 /\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<>>>>, cmd |-> <<<<>>>>]
 /\ copySkip = FALSE
@@ -44,18 +46,22 @@ State 1: <Initial predicate>
 /\ rpc = <<"idle", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 0
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<FALSE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 2: <Save(1) line 127, col 3 to line 131, col 69 of module ConsumeOnce>
+State 2: <Save(1) line 194, col 3 to line 199, col 31 of module ConsumeOnce>
 /\ nxt = [conv |-> <<0>>, act |-> <<0>>]
 /\ runs = [conv |-> <<0, 0>>, act |-> <<0, 0>>]
 /\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<>>>>, cmd |-> <<<<>>>>]
 /\ copySkip = FALSE
@@ -81,18 +87,22 @@ State 2: <Save(1) line 127, col 3 to line 131, col 69 of module ConsumeOnce>
 /\ rpc = <<"saved", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 0
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<FALSE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 3: <Early(1) line 147, col 3 to line 152, col 62 of module ConsumeOnce>
+State 3: <Early(1) line 217, col 3 to line 223, col 42 of module ConsumeOnce>
 /\ nxt = [conv |-> <<0>>, act |-> <<0>>]
 /\ runs = [conv |-> <<0, 0>>, act |-> <<0, 0>>]
 /\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<>>>>]
 /\ copySkip = FALSE
@@ -118,18 +128,22 @@ State 3: <Early(1) line 147, col 3 to line 152, col 62 of module ConsumeOnce>
 /\ rpc = <<"saved", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 4: <Take(<<"conv", 1, 1>>,1) line 175, col 3 to line 183, col 69 of module ConsumeOnce>
+State 4: <Take(<<"conv", 1, 1>>,1) line 252, col 3 to line 262, col 31 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<0>>]
 /\ runs = [conv |-> <<0, 0>>, act |-> <<0, 0>>]
 /\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<>>>>]
 /\ copySkip = FALSE
@@ -155,18 +169,22 @@ State 4: <Take(<<"conv", 1, 1>>,1) line 175, col 3 to line 183, col 69 of module
 /\ rpc = <<"saved", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 5: <Check(<<"conv", 1, 1>>) line 197, col 3 to line 209, col 59 of module ConsumeOnce>
+State 5: <Check(<<"conv", 1, 1>>) line 298, col 3 to line 306, col 74 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<0>>]
 /\ runs = [conv |-> <<0, 0>>, act |-> <<0, 0>>]
 /\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<>>>>]
 /\ copySkip = FALSE
@@ -192,18 +210,22 @@ State 5: <Check(<<"conv", 1, 1>>) line 197, col 3 to line 209, col 59 of module 
 /\ rpc = <<"saved", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 6: <Run(<<"conv", 1, 1>>) line 217, col 3 to line 222, col 63 of module ConsumeOnce>
+State 6: <Run(<<"conv", 1, 1>>) line 324, col 3 to line 331, col 76 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<0>>]
 /\ runs = [conv |-> <<1, 0>>, act |-> <<0, 0>>]
 /\ handled = [conv |-> {}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<>>>>]
 /\ copySkip = FALSE
@@ -229,18 +251,22 @@ State 6: <Run(<<"conv", 1, 1>>) line 217, col 3 to line 222, col 63 of module Co
 /\ rpc = <<"saved", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 7: <Publish(<<"conv", 1, 1>>) line 234, col 3 to line 241, col 60 of module ConsumeOnce>
+State 7: <Publish(<<"conv", 1, 1>>) line 343, col 3 to line 353, col 73 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<0>>]
 /\ runs = [conv |-> <<1, 0>>, act |-> <<0, 0>>]
 /\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
 /\ copySkip = FALSE
@@ -266,18 +292,22 @@ State 7: <Publish(<<"conv", 1, 1>>) line 234, col 3 to line 241, col 60 of modul
 /\ rpc = <<"saved", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 8: <Take(<<"act", 1, 1>>,1) line 175, col 3 to line 183, col 69 of module ConsumeOnce>
+State 8: <Take(<<"act", 1, 1>>,1) line 252, col 3 to line 262, col 31 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<1>>]
 /\ runs = [conv |-> <<1, 0>>, act |-> <<0, 0>>]
 /\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
 /\ copySkip = FALSE
@@ -303,18 +333,22 @@ State 8: <Take(<<"act", 1, 1>>,1) line 175, col 3 to line 183, col 69 of module 
 /\ rpc = <<"saved", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 9: <Check(<<"act", 1, 1>>) line 197, col 3 to line 209, col 59 of module ConsumeOnce>
+State 9: <Check(<<"act", 1, 1>>) line 298, col 3 to line 306, col 74 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<1>>]
 /\ runs = [conv |-> <<1, 0>>, act |-> <<0, 0>>]
 /\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
 /\ copySkip = FALSE
@@ -340,18 +374,22 @@ State 9: <Check(<<"act", 1, 1>>) line 197, col 3 to line 209, col 59 of module C
 /\ rpc = <<"saved", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 10: <Run(<<"act", 1, 1>>) line 217, col 3 to line 222, col 63 of module ConsumeOnce>
+State 10: <Run(<<"act", 1, 1>>) line 324, col 3 to line 331, col 76 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<1>>]
 /\ runs = [conv |-> <<1, 0>>, act |-> <<1, 0>>]
 /\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
 /\ copySkip = FALSE
@@ -377,18 +415,22 @@ State 10: <Run(<<"act", 1, 1>>) line 217, col 3 to line 222, col 63 of module Co
 /\ rpc = <<"saved", "idle">>
 /\ kills = 0
 /\ ep = [conv |-> <<0>>, act |-> <<0>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 11: <Die("act",1) line 291, col 3 to line 302, col 47 of module ConsumeOnce>
+State 11: <Die("act",1) line 446, col 3 to line 460, col 65 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<0>>]
 /\ runs = [conv |-> <<1, 0>>, act |-> <<1, 0>>]
 /\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
 /\ copySkip = FALSE
@@ -414,18 +456,22 @@ State 11: <Die("act",1) line 291, col 3 to line 302, col 47 of module ConsumeOnc
 /\ rpc = <<"saved", "idle">>
 /\ kills = 1
 /\ ep = [conv |-> <<0>>, act |-> <<1>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 12: <Take(<<"act", 1, 1>>,1) line 175, col 3 to line 183, col 69 of module ConsumeOnce>
+State 12: <Take(<<"act", 1, 1>>,1) line 252, col 3 to line 262, col 31 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<1>>]
 /\ runs = [conv |-> <<1, 0>>, act |-> <<1, 0>>]
 /\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
 /\ copySkip = FALSE
@@ -451,18 +497,22 @@ State 12: <Take(<<"act", 1, 1>>,1) line 175, col 3 to line 183, col 69 of module
 /\ rpc = <<"saved", "idle">>
 /\ kills = 1
 /\ ep = [conv |-> <<0>>, act |-> <<1>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 13: <Check(<<"act", 1, 1>>) line 197, col 3 to line 209, col 59 of module ConsumeOnce>
+State 13: <Check(<<"act", 1, 1>>) line 298, col 3 to line 306, col 74 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<1>>]
 /\ runs = [conv |-> <<1, 0>>, act |-> <<1, 0>>]
 /\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
 /\ copySkip = FALSE
@@ -488,18 +538,22 @@ State 13: <Check(<<"act", 1, 1>>) line 197, col 3 to line 209, col 59 of module 
 /\ rpc = <<"saved", "idle">>
 /\ kills = 1
 /\ ep = [conv |-> <<0>>, act |-> <<1>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-State 14: <Run(<<"act", 1, 1>>) line 217, col 3 to line 222, col 63 of module ConsumeOnce>
+State 14: <Run(<<"act", 1, 1>>) line 324, col 3 to line 331, col 76 of module ConsumeOnce>
 /\ nxt = [conv |-> <<1>>, act |-> <<1>>]
 /\ runs = [conv |-> <<1, 0>>, act |-> <<2, 0>>]
 /\ handled = [conv |-> {1}, act |-> {}]
+/\ raised = [conv |-> {}, act |-> {}]
 /\ moves = 0
 /\ log = [state |-> <<<<[s |-> 1, id |-> 1]>>>>, cmd |-> <<<<[s |-> 1, id |-> 1]>>>>]
 /\ copySkip = FALSE
@@ -525,14 +579,17 @@ State 14: <Run(<<"act", 1, 1>>) line 217, col 3 to line 222, col 63 of module Co
 /\ rpc = <<"saved", "idle">>
 /\ kills = 1
 /\ ep = [conv |-> <<0>>, act |-> <<1>>]
+/\ fc = [raise |-> 0, pub |-> 0, read |-> 0, write |-> 0]
 /\ settled = [conv |-> <<{}>>, act |-> <<{}>>]
 /\ early = 1
 /\ late = FALSE
 /\ com = [conv |-> <<0>>, act |-> <<0>>]
 /\ dead = [conv |-> {}, act |-> {}]
 /\ closed = <<TRUE, FALSE>>
+/\ tries = [conv |-> <<<<0, 0, 0, 0, 0, 0>>>>, act |-> <<<<0, 0, 0, 0, 0, 0>>>>]
+/\ seen = [conv |-> {}, act |-> {}]
 /\ owner = [conv |-> <<1>>, act |-> <<1>>]
 
-21324 states generated, 8009 distinct states found, 2992 states left on queue.
+17026 states generated, 6602 distinct states found, 2505 states left on queue.
 The depth of the complete state graph search is 15.
-Finished in 05s at (2026-12-24 20:23:16)
+Finished in 15s at (2026-12-24 23:25:02)

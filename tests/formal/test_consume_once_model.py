@@ -5,7 +5,8 @@
 The configurations of the two designs under each way of reading pass the
 properties they keep, each expected violation and each mutant fails the one
 property it is named for, the witness is reached, and the verdict is recorded,
-against the content digest of the spec and cfg files.
+against the content digest of the spec and cfg files. The cfgs with a failing
+handler, publish or store (AC6) are the ``raises_and_redelivers`` cases.
 
 Where ``TLA2TOOLS_JAR`` names tla2tools.jar and ``java`` is on PATH, each config
 is run through TLC here and the assertions read that run. Everywhere else they
@@ -68,6 +69,58 @@ EXPECTED_VIOLATIONS = {
     **{f"{name}_fails_{prop}": prop for name, bad in FAILS.items() for prop in bad},
     **MUTANTS,
     "wit_copy_skipped": "NoCopySkipped",
+}
+
+#: Cfgs with failures switched on (AC6) that pass every property they list.
+FAILURE_PASSING = (
+    "f_serial",
+    "f_concurrent",
+    "f_concurrent_live",
+    "f_moves",
+    "f_partitions",
+    "f_partitions_live",
+    "f_acting_only",
+    "f_two_steps",
+    "f_safe_raises",
+    "f_unsafe_raises_after",
+    "f_unsafe_raises_before",
+    "f_publish_fails",
+    "f_copy_between_tries",
+    "f_boundary_ack",
+    "f_store_hold",
+    "f_store_down_hold",
+    "f_store_fail",
+    "f_finish_unwritten_commit",
+    "f_finish_unwritten_fail",
+)
+
+#: Cfg with failures on -> the property it must violate: what a rule costs, what
+#: a wrong rule loses, and the broken variants.
+FAILURE_VIOLATIONS = {
+    "f_safe_raises_fails_NoRaisedHandled": "NoRaisedHandled",
+    "f_safe_raises_fails_NoDeadLetter": "NoDeadLetter",
+    "f_unsafe_raises_after_fails_NoDeadAfterWrite": "NoDeadAfterWrite",
+    "f_unsafe_raises_before_fails_NoDeadUnwritten": "NoDeadUnwritten",
+    "f_publish_fails_fails_NoDeadAfterWrite": "NoDeadAfterWrite",
+    "f_copy_between_tries_fails_NoCopySkippedThenDead": "NoCopySkippedThenDead",
+    "f_copy_between_tries_fails_NoLoss": "NoLoss",
+    "f_boundary_drop_fails_NoDrop": "NoDrop",
+    "f_store_down_hold_fails_AllSettled": "AllSettled",
+    "f_store_fail_fails_NoDeadUnwritten": "NoDeadUnwritten",
+    "f_store_open_fails_NoSecondWrite": "NoSecondWrite",
+    "f_finish_unwritten_fail_fails_NoDeadHandled": "NoDeadHandled",
+    "mut_clear_on_raise": "NoSecondWrite",
+    "mut_no_recheck": "NoSecondWrite",
+    "mut_limit_no_dead_letter": "NoDrop",
+    "mut_store_error_is_unseen": "NoSecondWrite",
+}
+
+#: Way of reading -> the cfg that checks AllSettled there with failures on.
+FAILURE_LIVENESS = {
+    "serial": "f_serial",
+    "concurrent": "f_concurrent_live",
+    "moves": "f_moves",
+    "partitions": "f_partitions_live",
 }
 
 
@@ -158,7 +211,12 @@ def test_each_expected_violation_names_its_property(name: str, prop: str) -> Non
 @pytest.mark.unit
 def test_every_cfg_has_a_recorded_result() -> None:
     cfgs = {p.stem for p in MODEL_DIR.glob("*.cfg")}
-    assert cfgs == set(PASSING) | set(EXPECTED_VIOLATIONS)
+    assert cfgs == (
+        set(PASSING)
+        | set(EXPECTED_VIOLATIONS)
+        | set(FAILURE_PASSING)
+        | set(FAILURE_VIOLATIONS)
+    )
     for name in cfgs:
         assert (RESULTS / f"{name}.out").is_file()
 
@@ -178,6 +236,53 @@ def test_verdict_recorded() -> None:
     verdict = RESULTS / "design_review_verdict.txt"
     assert verdict.is_file()
     assert "OMN-28286" in verdict.read_text()
+
+
+@pytest.mark.unit
+@pytest.mark.timeout(660)
+@pytest.mark.parametrize("name", FAILURE_PASSING)
+def test_raises_and_redelivers_configs_hold(name: str) -> None:
+    out = _output(name)
+    assert "Model checking completed. No error has been found." in out
+    assert "0 states left on queue." in out
+
+
+@pytest.mark.unit
+@pytest.mark.timeout(660)
+@pytest.mark.parametrize(("name", "prop"), sorted(FAILURE_VIOLATIONS.items()))
+def test_raises_and_redelivers_violation_names_its_property(
+    name: str, prop: str
+) -> None:
+    out = _output(name)
+    if prop == "AllSettled":
+        assert "Temporal property AllSettled was violated." in out
+    else:
+        assert f"Error: Invariant {prop} is violated." in out
+    assert "No error has been found" not in out
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("way", WAYS)
+def test_raises_and_redelivers_keeps_what_b_keeps_without_failures(way: str) -> None:
+    """Design B is checked for every property it keeps without failures."""
+    kept = set(SAFETY) - set(FAILS[f"b_{way}"])
+    assert kept <= set(_cfg_invariants(f"f_{way}"))
+    live = (MODEL_DIR / f"{FAILURE_LIVENESS[way]}.cfg").read_text()
+    assert "PROPERTIES\n    AllSettled" in live
+    cfg = (MODEL_DIR / f"f_{way}.cfg").read_text()
+    for switched_on in ('RAISEAT = {"before", "after"}', "MAXPUB = 1", "MAXREAD = 1"):
+        assert switched_on in cfg
+
+
+@pytest.mark.unit
+def test_raises_and_redelivers_is_modelled() -> None:
+    """The spec no longer lists a raising handler among what it leaves out."""
+    text = (MODEL_DIR / SPEC).read_text()
+    left_out = re.search(r"Not modelled:(.*?)EXTENDS", text, re.DOTALL)
+    assert left_out is not None
+    assert "handler that raises" not in left_out.group(1)
+    for constant in ("BOUNDARY", "ONSTORE", "ONMARK", "RAISERS", "LIMIT"):
+        assert re.search(rf"^\s+.*\b{constant}\b", text, re.M) is not None
 
 
 def _regenerate() -> int:
