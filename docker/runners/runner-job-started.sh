@@ -1177,7 +1177,8 @@ _C1_PYPI_RUNNERS="${OMNI_PYPI_CACHE_RUNNERS:-ALL}"
 _C1_PYPI_PROBE_TIMEOUT="${OMNI_PYPI_CACHE_PROBE_TIMEOUT:-5}"
 # OMN-24153: the store is one replica and restarts; jobs that named only its address ended on connection
 # refused. Wait for it (inside the hook budget), then name the second store. This repository is public, so
-# the second store's address has no default here: the runner environment supplies it.
+# the second store's address has no default here: the runner environment supplies it. A name that does not
+# resolve (curl exit 6, as on a runner outside the lab network) is not a restart, so it is not waited for.
 _C1_PYPI_SECOND_INDEX="${OMNI_PYPI_CACHE_SECOND_INDEX:-}"
 _C1_PYPI_WAIT="${OMNI_PYPI_CACHE_WAIT:-30}"
 _C1_PYPI_POLL="${OMNI_PYPI_CACHE_POLL:-2}"
@@ -1220,13 +1221,13 @@ wire_pypi_cache() {
 
     # Liveness probe. HEAD, not GET: a GET of the index root is a 41MB body and
     # would cost more than it saves, 72x per job.
-    local index="${_C1_PYPI_INDEX}" deadline=$(( SECONDS + $(_c2_budget_timeout "${_C1_PYPI_WAIT}" || echo 0) ))
-    until curl -fsS -I --max-time "${_C1_PYPI_PROBE_TIMEOUT}" -o /dev/null "${index}" 2>/dev/null; do
+    local rc=0 index="${_C1_PYPI_INDEX}" deadline=$(( SECONDS + $(_c2_budget_timeout "${_C1_PYPI_WAIT}" || echo 0) ))
+    until curl -fsS -I --max-time "${_C1_PYPI_PROBE_TIMEOUT}" -o /dev/null "${index}" 2>/dev/null; do rc=$?
         if [[ "${index}" != "${_C1_PYPI_INDEX}" ]]; then
             _c1_audit "${ctx} DEGRADE cache-probe-failed index=${_C1_PYPI_INDEX} second=${index} -- job runs on direct pypi.org egress (fail-open)"
             return 0
         fi
-        if (( SECONDS < deadline )); then sleep "${_C1_PYPI_POLL}"; else index="${_C1_PYPI_SECOND_INDEX}"; fi
+        if (( rc != 6 && SECONDS < deadline )); then sleep "${_C1_PYPI_POLL}"; else index="${_C1_PYPI_SECOND_INDEX}"; fi
     done
 
     _C1_PYPI_INDEX="${index}"

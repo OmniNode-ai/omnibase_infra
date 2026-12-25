@@ -14,6 +14,7 @@ import os
 import socket
 import subprocess
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -131,6 +132,18 @@ def test_no_second_address_leaves_the_job_on_pypi(tmp_path: Path) -> None:
     wired = _wire(tmp_path, _url(_free_port()), None, wait=1)
 
     assert wired == ""
+
+
+def test_unresolvable_first_store_is_not_waited_for(tmp_path: Path) -> None:
+    second = _free_port()
+    started = time.monotonic()
+    with _store(second):
+        wired = _wire(
+            tmp_path, "http://store.invalid/root/pypi/+simple/", _url(second), wait=30
+        )
+
+    assert f"UV_INDEX={_url(second)}\n" in wired
+    assert time.monotonic() - started < 20
 
 
 @pytest.mark.live_contact(
