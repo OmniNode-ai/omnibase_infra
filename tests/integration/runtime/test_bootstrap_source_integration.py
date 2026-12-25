@@ -52,6 +52,13 @@ from omnibase_infra.testing import is_ci_environment
 #   - GITHUB_ACTIONS: GitHub Actions specific (true/1/yes)
 IS_CI = is_ci_environment()
 
+
+# The db handler is discovered only when a database URL is set (OMN-18975).
+@pytest.fixture(autouse=True)
+def _database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OMNIBASE_INFRA_DB_URL", "postgresql://user@127.0.0.1:1/none")
+
+
 # =============================================================================
 # Test Classes
 # =============================================================================

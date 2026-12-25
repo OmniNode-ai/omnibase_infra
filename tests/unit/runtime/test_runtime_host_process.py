@@ -44,6 +44,13 @@ from omnibase_infra.event_bus.models import ModelEventHeaders, ModelEventMessage
 from tests.helpers import DeterministicClock, DeterministicIdGenerator
 from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
 
+
+# The db handler is discovered only when a database URL is set (OMN-18975).
+@pytest.fixture
+def database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OMNIBASE_INFRA_DB_URL", "postgresql://user@127.0.0.1:1/none")
+
+
 # =============================================================================
 # TDD Skip Helper - Check if RuntimeHostProcess is implemented
 # =============================================================================
@@ -689,6 +696,7 @@ class TestRuntimeHostProcessLifecycle:
         finally:
             await process.stop()
 
+    @pytest.mark.usefixtures("database_url")
     @pytest.mark.asyncio
     async def test_start_registers_bootstrap_handlers(self) -> None:
         """Test that start() registers bootstrap handlers.
@@ -1786,6 +1794,7 @@ class TestRuntimeHostProcessIntegration:
             finally:
                 await process.stop()
 
+    @pytest.mark.usefixtures("database_url")
     @pytest.mark.asyncio
     async def test_multiple_handlers_registered(self) -> None:
         """Test that multiple handlers can be registered and used."""
