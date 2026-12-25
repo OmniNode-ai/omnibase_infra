@@ -244,6 +244,7 @@ from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.event_bus.models.config.model_kafka_connect_retry_policy import (
     ModelKafkaConnectRetryPolicy,
 )
+from omnibase_infra.handlers import store_delegate_run_control
 from omnibase_infra.handlers.delegate_claim_read import (
     observe_delegate_queue_depth,
 )
@@ -269,8 +270,6 @@ from omnibase_infra.handlers.store_delegate_run_control import (
     DelegateTimeoutExceededError,
     caller_slot,
     detach_options,
-    detach_or_read,
-    detached_identity,
     keeping_caller_stderr,
     read_caller_bound,
 )
@@ -2694,7 +2693,6 @@ def resolve_prompt_source(prompt: str | None, prompt_file: str | None) -> str:
 #: command body runs under the same ids the funnel would write a receipt for.
 _RUN_ID_META_KEY = "omnibase_infra.delegate.run_id"
 _CORRELATION_ID_META_KEY = "omnibase_infra.delegate.correlation_id"
-_ARGUMENTS_META_KEY = "omnibase_infra.delegate.arguments"
 #: How a ``--detach`` run starts this command again, before its arguments.
 _DETACHED_COMMAND = (
     sys.executable,
@@ -2895,12 +2893,11 @@ class DelegateCommand(click.Command):
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         ctx.meta[_RUN_ID_META_KEY], ctx.meta[_CORRELATION_ID_META_KEY] = (
-            detached_identity() or (uuid.uuid4(), uuid.uuid4())
+            store_delegate_run_control.begin_command(ctx, args)
         )
         # Click's parser consumes the list it is given, so the raw arguments
         # (where ``--state-root`` may still be) are kept before it runs.
         given = list(args)
-        ctx.meta[_ARGUMENTS_META_KEY] = given
         try:
             return super().parse_args(ctx, args)
         except click.ClickException as exc:
@@ -2941,9 +2938,9 @@ class DelegateCommand(click.Command):
 
     def invoke(self, ctx: click.Context) -> object:
         params = ctx.params
-        if params.get("detach") or params.get("read_run") is not None:
-            # OMN-20288: neither is a run of its own, so neither files a receipt
-            # or holds output back; the detached command does both.
+        if store_delegate_run_control.is_no_run_of_its_own(ctx):
+            # OMN-20288: none is a run of its own, so none files a receipt or
+            # holds output back; the detached command does both.
             return click.Command.invoke(self, ctx)
         if params.get("result_only"):
             return self._invoke_captured(ctx, for_person=False)
@@ -3679,7 +3676,8 @@ def delegate_command(
 
     Set up models with onex models add <provider>, or /config in the onex TUI.
     When your shell stops commands sooner than a run may take,
-    use --detach and read the answer with --read-run.
+    use --detach and read the answer with --read-run. A run that a
+    program starts goes on when that program's shell stops it.
 
     \b
     Examples:
@@ -3702,18 +3700,8 @@ def delegate_command(
         resolved_state_root = resolve_state_root(state_root)
     except ProtocolConfigurationError as exc:
         raise click.UsageError(exc.message) from exc
-    detached_exit = detach_or_read(
-        arguments=context.meta[_ARGUMENTS_META_KEY],
-        command=_DETACHED_COMMAND,
-        state_root=resolved_state_root,
-        run_id=run_id,
-        correlation_id=correlation_id,
-        detach=detach,
-        read_run=read_run,
-        wait_seconds=wait_seconds,
-        prompt=prompt,
-        prompt_file=prompt_file,
-        json_output=force_json,
+    detached_exit = store_delegate_run_control.detach_or_read(
+        context, _DETACHED_COMMAND, resolved_state_root, run_id, correlation_id
     )
     if detached_exit is not None:
         sys.exit(detached_exit)
