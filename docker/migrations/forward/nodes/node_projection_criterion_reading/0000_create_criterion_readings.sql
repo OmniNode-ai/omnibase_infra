@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS omninode_internal.criterion_readings (
     -- after the merge cannot have written the change.
     reader_started_at TIMESTAMPTZ NOT NULL,
     projected_at      TIMESTAMPTZ NOT NULL,
+    -- The id of the contract's check that the reading judged. Empty for a
+    -- reading of a running system.
+    bound_check       TEXT        NOT NULL DEFAULT '',
     PRIMARY KEY (ticket_id, criterion_label, correlation_id),
     CONSTRAINT criterion_readings_hash_is_sha256
         CHECK (criterion_hash ~ '^[0-9a-f]{64}$'),
@@ -51,8 +54,8 @@ CREATE TABLE IF NOT EXISTS omninode_internal.criterion_readings (
 
 -- CREATE TABLE IF NOT EXISTS no-ops against an existing table of another shape,
 -- so each declared column is also added on its own (the OMN-15376 class). NOT
--- NULL is left to the CREATE: PostgreSQL refuses a NOT NULL column with no
--- default on a table that already has rows.
+-- NULL without a default is left to the CREATE: PostgreSQL refuses a NOT NULL
+-- column with no default on a table that already has rows.
 ALTER TABLE omninode_internal.criterion_readings
     ADD COLUMN IF NOT EXISTS ticket_id         TEXT;
 ALTER TABLE omninode_internal.criterion_readings
@@ -83,6 +86,8 @@ ALTER TABLE omninode_internal.criterion_readings
     ADD COLUMN IF NOT EXISTS reader_started_at TIMESTAMPTZ;
 ALTER TABLE omninode_internal.criterion_readings
     ADD COLUMN IF NOT EXISTS projected_at      TIMESTAMPTZ;
+ALTER TABLE omninode_internal.criterion_readings
+    ADD COLUMN IF NOT EXISTS bound_check       TEXT NOT NULL DEFAULT '';
 
 -- "The newest reading of a requirement" is the read the table exists for.
 CREATE INDEX IF NOT EXISTS idx_criterion_readings_ticket_label_time

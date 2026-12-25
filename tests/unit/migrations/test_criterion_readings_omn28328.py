@@ -82,6 +82,16 @@ def test_criterion_readings_keeps_every_reading_as_its_own_row() -> None:
     assert "PRIMARY KEY (ticket_id, criterion_label, correlation_id)" in _statements()
 
 
+def test_criterion_readings_holds_the_bound_check_in_both_places() -> None:
+    column = r"bound_check\s+TEXT\s+NOT\s+NULL\s+DEFAULT\s+''"
+    assert re.search(rf"CREATE\s+TABLE\b[^;]*\b{column}\s*,", _statements())
+    assert re.search(
+        rf"ALTER\s+TABLE\s+omninode_internal\.{TABLE}\s+"
+        rf"ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+{column}\s*;",
+        _statements(),
+    )
+
+
 def test_criterion_readings_refuses_a_hash_that_is_not_64_hex() -> None:
     assert re.search(
         r"CONSTRAINT \w+\s+CHECK \(criterion_hash ~ '\^\[0-9a-f\]\{64\}\$'\)",
