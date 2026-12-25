@@ -39,6 +39,12 @@
 #     per runner: that disk was past its 85 percent mark and 90 percent busy on 2026-12-22 while the fast volume had 338 GB
 #     free. OMN-20210 had moved them off the fast volume on 2026-10 when job IO in the containers' writable layers kept it
 #     95 percent busy; here they are bind mounts, the checkouts go when a job ends, and one cache copy replaces 16.
+#     OMN-28167: runners 1 to 8 keep `work` and `tmp` on the second disk, under /scratch/runners/general/. GitHub gives them
+#     nearly every job (327 of the 346 GB this pool wrote from boot to 2026-12-25T19:00Z), and either disk alone stalls under the
+#     whole load: after a TRIM the fast volume takes 85 to 95 MB/s, and within half an hour only 37 to 42. The caches stay.
+#     The second disk is kept from filling by three limits: a job's checkout goes when the job ends, the host retention row in the
+#     lab settings store holds each runner's `work` at 4 GB and `tmp` at 1 GB between jobs (it names these same folders), and
+#     the disk watermark of the host pages at 85 percent of either disk.
 #     The volumes of the host, and what each may hold, are declared in config/runner_fleet.yaml, and the installer refuses a
 #     path on any other. TMPDIR is a path of its own, not /tmp, because the image bakes trees under /tmp that a mount hides.
 #     The installer's preparation effect creates the folders. Everything under them is disposable.
@@ -163,8 +169,8 @@ services:
       - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/general/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/general/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/general/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/general/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-1:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-2:
     !!merge <<: *runner-base
@@ -187,8 +193,8 @@ services:
       - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/general/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/general/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/general/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/general/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-2:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-3:
     !!merge <<: *runner-base
@@ -211,8 +217,8 @@ services:
       - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/general/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/general/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/general/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/general/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-3:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-4:
     !!merge <<: *runner-base
@@ -235,8 +241,8 @@ services:
       - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/general/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/general/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/general/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/general/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-4:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-5:
     !!merge <<: *runner-base
@@ -259,8 +265,8 @@ services:
       - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/general/5/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/general/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/general/5/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/general/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-5:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-6:
     !!merge <<: *runner-base
@@ -283,8 +289,8 @@ services:
       - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/general/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/general/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/general/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/general/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-6:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-7:
     !!merge <<: *runner-base
@@ -307,8 +313,8 @@ services:
       - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/general/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/general/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/general/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/general/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-7:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-8:
     !!merge <<: *runner-base
@@ -331,8 +337,8 @@ services:
       - /data/runners/general/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/general/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/general/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/general/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/general/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/general/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/general/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - creds-8:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   omnipc2-ci-runner-9:
     !!merge <<: *runner-base
