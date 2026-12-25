@@ -29,6 +29,7 @@ Related:
 from __future__ import annotations
 
 from importlib.metadata import entry_points
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -267,6 +268,76 @@ class TestDiscoverFromEntryPointsIntegration:
         )
 
         assert report.group == DOMAIN_PLUGIN_ENTRY_POINT_GROUP
+
+
+# =============================================================================
+# Test: node selection gates an installed delegation entry_point (OMN-28364)
+# =============================================================================
+
+_PROBE_PACKAGE = "omn28364_delegation_probe"
+
+_PROBE_PLUGIN = """\
+class PluginDelegation:
+    plugin_id = "delegation"
+    display_name = "Delegation"
+
+    def should_activate(self, config): return True
+    async def initialize(self, config): return None
+    async def wire_handlers(self, config): return None
+    async def wire_dispatchers(self, config): return None
+    async def start_consumers(self, config): return None
+    async def shutdown(self, config): return None
+"""
+
+
+@pytest.mark.parametrize(
+    ("selected_node", "delegation_admitted"),
+    [
+        ("node_registration_orchestrator", False),
+        ("node_delegation_orchestrator", True),
+    ],
+)
+def test_installed_delegation_entry_point_obeys_node_selection(
+    selected_node: str,
+    delegation_admitted: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real package metadata is read; only the admitted plugin is registered."""
+    package = tmp_path / _PROBE_PACKAGE
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "plugin.py").write_text(_PROBE_PLUGIN)
+    dist_info = tmp_path / f"{_PROBE_PACKAGE}-1.0.0.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: {_PROBE_PACKAGE}\nVersion: 1.0.0\n"
+    )
+    (dist_info / "entry_points.txt").write_text(
+        f"[{DOMAIN_PLUGIN_ENTRY_POINT_GROUP}]\n"
+        f"delegation = {_PROBE_PACKAGE}.plugin:PluginDelegation\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    for name in ("ONEX_RUNTIME_NODE_EXCLUSION", "ONEX_RUNTIME_LANE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ONEX_RUNTIME_NODE_SELECTION", selected_node)
+    # The delegation gate also requires the omnimarket package to be active.
+    monkeypatch.setenv(
+        "ONEX_ACTIVE_RUNTIME_PACKAGES",
+        f"omnibase_infra,omnimarket,{_PROBE_PACKAGE}",
+    )
+
+    registry = RegistryDomainPlugin()
+    report = registry.discover_from_entry_points(
+        security_config=ModelSecurityConfig(
+            allow_third_party_plugins=True,
+            allowed_plugin_namespaces=("omnibase_infra.", f"{_PROBE_PACKAGE}."),
+        ),
+    )
+
+    assert "registration" in report.accepted
+    assert ("delegation" in report.accepted) is delegation_admitted
+    assert (registry.get("delegation") is not None) is delegation_admitted
 
 
 __all__: list[str] = [
