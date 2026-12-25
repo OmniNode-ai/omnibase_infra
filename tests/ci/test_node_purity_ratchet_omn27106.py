@@ -327,6 +327,8 @@ def test_ci_job_verifies_origin_dev_and_runs_this_file() -> None:
     assert "git rev-parse --verify -q origin/dev" in lines
     assert any(f"pytest {SELF}" in line for line in lines)
     assert "|| true" not in " ".join(lines)
+    (setup,) = (s for s in steps if "setup-python-uv" in s.get("uses", ""))
+    assert setup["with"]["cache-enabled"] == "false"
 
 
 if __name__ == "__main__":

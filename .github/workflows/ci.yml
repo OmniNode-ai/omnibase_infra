@@ -4683,6 +4683,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           uv-version: ${{ env.UV_VERSION }}
           cache-version: ${{ env.CACHE_VERSION }}
+          cache-enabled: "false"
       # OMN-27106: the whole of src, against a list that only shrinks. The growth
       # comparison is skipped without a word when origin/dev is absent, so the
       # step fails first when it does not resolve.
