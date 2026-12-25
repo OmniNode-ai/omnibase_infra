@@ -1,0 +1,9 @@
+{
+  "entry_point_name": "baseline_capture",
+  "package_name": "unknown",
+  "reason": "discovery_error",
+  "error": "the runtime lane's declared node exclusion names 'baseline_capture', which no discovered contract is; nothing to leave unattached for it (OMN-26324).",
+  "renamed_to": "baseline_probe_capture",
+  "recorded_by": "discover_contracts() then filter_manifest_for_runtime_profile(manifest, 'main') under the dev lane environment at omnibase_infra 286aed687bab with omnimarket 8ce3cd30f1bc installed (1647 contracts discovered, 1 failed, main and effects)",
+  "renamed_by": "omnimarket commit 1b4b296163 (pull request 7663)"
+}

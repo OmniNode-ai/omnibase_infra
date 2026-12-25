@@ -17,6 +17,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -184,7 +186,7 @@ def test_ci_run_step_derives_the_base_before_judging() -> None:
 def test_ci_job_is_unconditional_and_hosted() -> None:
     job = _workflow_jobs()[CORE_JOB]
     assert "needs" not in job
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
     assert job["runs-on"] == "ubuntu-latest"
     assert job["name"] == "Core Validators (OMN-21538)"
 

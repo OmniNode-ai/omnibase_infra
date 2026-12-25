@@ -24,6 +24,7 @@ from omnibase_infra.models.model_ci_live_contact_request import (
 from omnibase_infra.models.model_ci_live_contact_result import (
     ModelCILiveContactResult,
 )
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 
 @pytest.fixture
@@ -538,7 +539,7 @@ def test_ci_and_hook_use_the_bus_node_and_required_context() -> None:
     assert not {"paths", "paths-ignore"} & triggers["pull_request"].keys()
     job = workflow["jobs"]["admission"]
     assert job["name"] in EXPECTED_EXTERNAL_CONTEXTS
-    assert "if" not in job and "continue-on-error" not in job
+    assert job["if"] == DRAFT_IF and "continue-on-error" not in job
     steps = job["steps"]
     assert any(
         "omnibase_core.cli.cli_commands node node_ci_live_contact_effect"

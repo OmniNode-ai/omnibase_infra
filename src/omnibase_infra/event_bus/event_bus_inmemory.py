@@ -123,11 +123,7 @@ class EventBusInmemory(_CoreEventBusInmemory):
         self._transactional = InmemoryTransactionalEpochs()
 
     def declare_consume_concurrency(
-        self,
-        *,
-        topic: str,
-        group_id: str,
-        max_in_flight_records: int,
+        self, *, topic: str, group_id: str, max_in_flight_records: int
     ) -> None:
         """Record a subscription's declared upper bound before subscribing.
 
@@ -137,10 +133,15 @@ class EventBusInmemory(_CoreEventBusInmemory):
         """
         if max_in_flight_records < 1:
             raise ValueError(
-                f"max_in_flight_records must be >= 1, got {max_in_flight_records} "
-                f"for topic={topic} group={group_id}"
+                f"max_in_flight_records must be >= 1 for {topic=} {group_id=}"
             )
         self._consume_concurrency[(topic, group_id)] = max_in_flight_records
+
+    def declare_failed_delivery(
+        self, *, topic: str, group_id: str, redeliver: bool
+    ) -> None:
+        """Accept either declaration: this bus never redelivers (OMN-19260)."""
+        logger.debug("%s %s redeliver=%s has no effect", topic, group_id, redeliver)
 
     @property
     def consume_concurrency(self) -> dict[tuple[str, str], int]:

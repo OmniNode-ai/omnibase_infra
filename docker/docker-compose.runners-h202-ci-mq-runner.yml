@@ -120,10 +120,12 @@ x-runner-base: &runner-base
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
     UV_HTTP_TIMEOUT: ${UV_HTTP_TIMEOUT:?UV_HTTP_TIMEOUT must be set (settings store /shared/env, read by the installer)}
-    # OMN-28173: one uv cache per pool, as the other hosts' pools have it since OMN-27865 (the reasons are in their files): a copy in each
-    # runner's work folder was 8 to 25 GiB of the same wheels per runner. A hardlink cannot cross a mount, so uv copies.
-    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-    UV_LINK_MODE: copy
+    # OMN-28167: the uv cache is this runner's own, inside its work mount, so uv hardlinks. A cache shared by the pool was another
+    # mount: uv copied, ext4 flushed each copied file at close, one environment took 10 to 26 minutes on this host's volume and jobs
+    # ended exit 141 (measured 2026-12-23). The job-completed hook checks this cache against each wheel's RECORD and drops it
+    # when the volume is filling.
+    UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
+    UV_LINK_MODE: hardlink
     ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
     TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
   volumes:
@@ -173,7 +175,6 @@ services:
       - /data/runners/merge-queue/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/merge-queue/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/merge-queue/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/merge-queue/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /data/runners/merge-queue/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /data/runners/merge-queue/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - h202-ci-mq-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
@@ -199,7 +200,6 @@ services:
       - /data/runners/merge-queue/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/merge-queue/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/merge-queue/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/merge-queue/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /data/runners/merge-queue/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /data/runners/merge-queue/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - h202-ci-mq-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
@@ -225,7 +225,6 @@ services:
       - /data/runners/merge-queue/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/merge-queue/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/merge-queue/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/merge-queue/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /data/runners/merge-queue/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /data/runners/merge-queue/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - h202-ci-mq-runner-3-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
@@ -251,7 +250,6 @@ services:
       - /data/runners/merge-queue/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/merge-queue/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/merge-queue/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/merge-queue/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
       - /data/runners/merge-queue/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /data/runners/merge-queue/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - h202-ci-mq-runner-4-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
@@ -276,9 +274,78 @@ configs:
       work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
       case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
       [ -d "$${work}" ] || exit 0
-      if find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store -exec rm -rf -- {} + 2>/dev/null; then
+      # OMN-28167: this runner's uv cache is on the work mount, so uv hardlinks and an installed file IS the cache file. Check the
+      # cache against each wheel's RECORD before the next job reads it, and drop it when the volume is filling.
+      cache="$${work}/.uv-cache"
+      if [ -d "$${cache}" ]; then
+        used="$$(df --output=pcent -- "$${cache}" | tail -n 1 | tr -dc '0-9')"
+        py=/usr/local/bin/python3
+        [ -x "$${py}" ] || py=python3
+        if [ "$${used:-100}" -ge "$${RUNNER_UV_CACHE_DROP_PERCENT:-80}" ]; then
+          echo "[runner-job-completed] volume $${used}% used, removing this runner's uv cache"
+          rm -rf -- "$${cache}" || sudo -n /bin/rm -rf -- "$${cache}"
+        elif ! "$${py}" -I - "$${cache}" <<'PY'
+      import base64, csv, glob, hashlib, os, shutil, sys
+
+      cache = sys.argv[1]
+      marker = os.path.join(cache, ".verified")
+      since = os.stat(marker).st_mtime_ns if os.path.exists(marker) else 0
+      open(marker, "w").close()  # before the scan, so a change made during it is seen next time
+
+
+      def digest(path, name):
+          with open(path, "rb") as handle:
+              raw = hashlib.file_digest(handle, name).digest()
+          return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+      def changed(entry):
+          files = {}
+          for root, dirs, names in os.walk(entry):
+              for name in names + [d for d in dirs if os.path.islink(os.path.join(root, d))]:
+                  path = os.path.join(root, name)
+                  files[os.path.relpath(path, entry)] = os.lstat(path)
+          fresh = {rel for rel, st in files.items() if st.st_mtime_ns >= since}
+          records = glob.glob(os.path.join(glob.escape(entry), "*.dist-info", "RECORD"))
+          if not records:
+              return bool(fresh)  # not an unpacked wheel: any write drops it
+          listed = {}
+          for record in records:
+              with open(record, newline="", encoding="utf-8", errors="surrogateescape") as handle:
+                  for row in csv.reader(handle):
+                      if len(row) == 3 and row[1]:
+                          listed[os.path.normpath(row[0])] = (row[1], row[2])
+          if set(listed) - set(files):
+              return True
+          for rel, st in files.items():
+              if rel.endswith(("dist-info/RECORD", "dist-info/RECORD.jws", "dist-info/RECORD.p7s")):
+                  continue
+              if rel not in listed:
+                  if rel in fresh:
+                      return True
+                  continue
+              hashed, size = listed[rel]
+              if size and int(size) != st.st_size:
+                  return True
+              name, _, value = hashed.partition("=")
+              if rel in fresh and digest(os.path.join(entry, rel), name) != value:
+                  return True
+          return False
+
+
+      for entry in glob.glob(os.path.join(glob.escape(cache), "archive-v0", "*")):
+          if os.path.isdir(entry) and changed(entry):
+              print(f"[runner-job-completed] dropped changed cache entry {os.path.basename(entry)}")
+              shutil.rmtree(entry)
+      PY
+        then
+          echo "[runner-job-completed] the uv cache could not be checked, removing it" >&2
+          rm -rf -- "$${cache}" || sudo -n /bin/rm -rf -- "$${cache}"
+        fi
+      fi
+      if find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store ! -name .uv-cache -exec rm -rf -- {} + 2>/dev/null; then
         echo "[runner-job-completed] cleaned $${work}"
-      elif find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store -exec sudo -n /bin/rm -rf -- {} + 2>/dev/null; then
+      elif find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store ! -name .uv-cache -exec sudo -n /bin/rm -rf -- {} + 2>/dev/null; then
         echo "[runner-job-completed] cleaned $${work} (scoped sudo)"
       else
         echo "[runner-job-completed] could not remove everything under $${work}" >&2

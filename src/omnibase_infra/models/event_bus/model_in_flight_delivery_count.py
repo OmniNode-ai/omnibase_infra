@@ -7,6 +7,11 @@ reads the same record again, for ever. The count is kept in the metadata of the
 committed offset, which the broker holds across processes: the record's own
 offset is committed, so nothing is skipped, with ``<prefix><count>`` beside it.
 Any later commit with empty metadata, as a completed record makes, clears it.
+
+A clean stop that cancels the dispatch is counted the same way, or a record that
+always outlasts the drain would come back after every redeploy, for ever. Its
+count carries its own prefix while no process has died under the record, because
+such a record is safe to replay and one that ends its process is not.
 """
 
 from __future__ import annotations
@@ -18,6 +23,8 @@ from types import TracebackType
 from typing import TYPE_CHECKING
 
 from aiokafka.structs import OffsetAndMetadata, TopicPartition
+
+from omnibase_infra.enums.enum_dlq_failure_class import EnumDlqFailureClass
 
 if TYPE_CHECKING:
     from aiokafka import AIOKafkaConsumer
@@ -31,6 +38,7 @@ __all__ = ["ModelInFlightDeliveryCount"]
 logger = logging.getLogger(__name__)
 
 _METADATA_PREFIX = "onex-in-flight:"
+_STOPPED_PREFIX = "onex-stopped:"
 
 
 class ModelInFlightDeliveryCount:
@@ -41,7 +49,8 @@ class ModelInFlightDeliveryCount:
 
     Used as an async context manager around the dispatch. On leaving it, a
     started mark is kept in order behind the caller's own commit when
-    ``advanced`` is set, and is otherwise taken back: the process survived.
+    ``advanced`` is set, counted when ``cut`` is set, and is otherwise taken
+    back: the process survived.
     """
 
     def __init__(
@@ -57,8 +66,10 @@ class ModelInFlightDeliveryCount:
         self._offset = offset
         self._marked = marked
         self._mark: asyncio.Task[None] | None = None
+        self._prefix = _STOPPED_PREFIX
         self.count: int | None = None
         self.advanced = False
+        self.cut = False
 
     async def read(self, first_in_batch: bool) -> None:
         """Load the count stored against this record's offset.
@@ -82,11 +93,11 @@ class ModelInFlightDeliveryCount:
                 if stored is not None and stored.offset == self._offset
                 else ""
             )
-            self.count = (
-                int(text.removeprefix(_METADATA_PREFIX))
-                if text.startswith(_METADATA_PREFIX)
-                else 0
-            )
+            for prefix in (_METADATA_PREFIX, _STOPPED_PREFIX):
+                if text.startswith(prefix):
+                    self._prefix, self.count = prefix, int(text.removeprefix(prefix))
+                    return
+            self.count = 0
         except Exception:
             logger.exception(
                 "in_flight_count_unreadable topic=%s partition=%s offset=%s -- "
@@ -101,12 +112,32 @@ class ModelInFlightDeliveryCount:
         if self.count is None or self.count < limit:
             return ""
         reason = (
-            f"the consumer process ended {self.count} times while dispatching "
+            f"the consumer process ended or stopped {self.count} times while dispatching "
             f"{self._partition.topic} partition {self._partition.partition} "
             f"offset {self._offset} (limit {limit})"
         )
         logger.error("in_flight_delivery_exhausted %s (OMN-19260)", reason)
         return reason
+
+    def moved_to(
+        self, consumer: AIOKafkaConsumer, offset: int
+    ) -> ModelInFlightDeliveryCount:
+        """This partition's count at ``offset``: its own there, zero elsewhere."""
+        moved = ModelInFlightDeliveryCount(
+            consumer, self._partition.topic, self._partition.partition, offset, set()
+        )
+        if offset == self._offset:
+            moved.count, moved._prefix = self.count, self._prefix
+        else:
+            moved.count = 0
+        return moved
+
+    @property
+    def failure_class(self) -> EnumDlqFailureClass:
+        """The dead letter class of an exhausted record."""
+        if self._prefix == _STOPPED_PREFIX:
+            return EnumDlqFailureClass.FAILED_DELIVERY_EXHAUSTED
+        return EnumDlqFailureClass.IN_FLIGHT_DELIVERY_EXHAUSTED
 
     def on_slow(
         self, withhold: ModelSerialBatchWithhold, stopping: Callable[[], bool]
@@ -115,7 +146,9 @@ class ModelInFlightDeliveryCount:
         withhold.engage()
         if stopping() or self.count is None or self._mark is not None:
             return
-        self._mark = asyncio.ensure_future(self._commit_count(self.count + 1))
+        self._mark = asyncio.ensure_future(
+            self._commit_count(self.count + 1, _METADATA_PREFIX)
+        )
         self._marked.add(self)
 
     async def restore(self) -> None:
@@ -123,7 +156,15 @@ class ModelInFlightDeliveryCount:
         if self._mark is None or self.count is None:
             return
         await self._mark
-        await self._commit_count(self.count)
+        await self._commit_count(self.count, self._prefix)
+
+    async def count_cut(self) -> None:
+        """Commit that a clean stop ended this delivery before it finished."""
+        if self.count is None:
+            return
+        if self._mark is not None:
+            await self._mark
+        await self._commit_count(self.count + 1, self._prefix)
 
     async def __aenter__(self) -> ModelInFlightDeliveryCount:
         return self
@@ -138,6 +179,9 @@ class ModelInFlightDeliveryCount:
         if exc_type is None and self.advanced:
             if self._mark is not None:
                 await self._mark
+            return
+        if exc_type is None and self.cut:
+            await self.count_cut()
             return
         await self.restore()
 
@@ -163,8 +207,8 @@ class ModelInFlightDeliveryCount:
                 self._offset,
             )
 
-    async def _commit_count(self, count: int) -> None:
-        metadata = f"{_METADATA_PREFIX}{count}" if count else ""
+    async def _commit_count(self, count: int, prefix: str) -> None:
+        metadata = f"{prefix}{count}" if count else ""
         try:
             await self._consumer.commit(
                 {self._partition: OffsetAndMetadata(self._offset, metadata)}

@@ -24,6 +24,7 @@ name: Contract Validation
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev, develop]
   merge_group:
   workflow_dispatch:
@@ -40,6 +41,7 @@ concurrency:
 
 jobs:
   contract-validation:
+    if: ${{ !github.event.pull_request.draft }}
     name: contract-validation
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest

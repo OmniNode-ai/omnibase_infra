@@ -31,7 +31,12 @@ def test_release_writer_replays_the_recorded_hygiene_failure(
         encoding="utf-8",
     )
     vocabulary = tmp_path / "vocabulary.yaml"
-    vocabulary.write_text(json.dumps({"private_repo_names": [alias]}), encoding="utf-8")
+    vocabulary.write_text(
+        json.dumps(
+            {"private_repo_names": [alias], "host_nicknames": ["examplebox[0-9]+"]}
+        ),
+        encoding="utf-8",
+    )
     request = tmp_path / "request.json"
     request.write_text(
         json.dumps(

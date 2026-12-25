@@ -20,6 +20,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -60,11 +62,11 @@ def test_direct_model_call_ci_backstop_runs_on_every_pull_request() -> None:
     triggers = workflow.get("on", workflow.get(True))
     assert "pull_request" in triggers
     job = workflow["jobs"]["direct-model-call"]
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
 
 
 def test_node_boundary_ci_backstop_runs_unconditionally() -> None:
     workflow = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
     job = workflow["jobs"]["node-boundary-imports"]
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
     assert "needs" not in job

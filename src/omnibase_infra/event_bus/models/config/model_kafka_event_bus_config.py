@@ -613,10 +613,7 @@ class ModelKafkaEventBusConfig(BaseModel):
             "to finish, with the producer still open, before it cancels them. "
             "A handler that finishes inside this window publishes its terminal "
             "and has its record committed; one that does not is cancelled. "
-            "Sized to fit, together with consumer_shutdown_cancel_grace_seconds, "
-            "inside what is left of the runtime's 30s shutdown grace once the "
-            "handler pools have stopped, and far inside the 90s container "
-            "stop_grace_period of every runtime service."
+            "The settings store record runtime_shutdown_drain replaces it at boot."
         ),
         ge=0.0,
         le=300.0,

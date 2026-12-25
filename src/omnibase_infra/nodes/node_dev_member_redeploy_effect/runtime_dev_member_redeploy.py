@@ -9,8 +9,8 @@ This action rebuilds the member's image from the dev build the agent stages and
 recreates the member from it, then reads the running image back.
 
 Dev only. A command for any lane but dev is refused with
-``MemberRedeployRefusedError`` before any build. Stdlib and PyYAML only, because the
-standalone deploy agent loads it from its own checkout.
+``MemberRedeployRefusedError`` before any build. Stdlib and PyYAML, and the member key model loaded by
+path, because the standalone deploy agent loads it from its own checkout.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def redeploy_member(
             EnumMemberRedeployRefusal.NOT_DEV_LANE,
             f"lane {lane!r}; a member is redeployed on the dev lane only",
         )
-    kind, _, host = cmd.member.rpartition(":")
+    kind, host = member_key(cmd.member)
     kind = kind or KIND_PROJECTION
     if kind not in (KIND_PROJECTION, KIND_DELEGATION):
         raise MemberRedeployRefusedError(
@@ -293,6 +293,24 @@ class DevMemberRedeployEntry:
         )
 
         return ModelDevMemberRedeployResult(**self._redeploy(request))
+
+
+def member_key(member: str) -> tuple[str, str]:
+    """``(kind, host)`` as ``ModelMemberKey`` reads it, loaded from this checkout: the
+    deploy agent's installed package may not carry the model."""
+    import importlib.util
+    import sys
+
+    name = "omnibase_infra.models.model_member_key"
+    module = sys.modules.get(name)
+    if module is None:
+        path = Path(__file__).parents[2] / "models" / "model_member_key.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec is not None and spec.loader is not None
+        module = sys.modules[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    key = module.ModelMemberKey.parse(member)
+    return key.kind, key.host
 
 
 def _store_env(row: MemberRow, agent_env: Mapping[str, str]) -> dict[str, str]:

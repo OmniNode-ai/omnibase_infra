@@ -1,0 +1,25 @@
+Picked up JAVA_TOOL_OPTIONS: -Xmx2g
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 76 and seed 1306987102979380376 with 4 workers on 4 cores with 1820MB heap and 64MB offheap memory [pid: 178502] (Linux 6.8.0-155-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /data/lab-run/runs/.tmp/tmp.H6198xoUCx/ConsumeOnce.tla
+Parsing file /tmp/tlc-10538039001594999067/Naturals.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-10538039001594999067/Sequences.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-10538039001594999067/FiniteSets.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module ConsumeOnce
+Linting of module ConsumeOnce
+Starting... (2026-12-24 23:24:21)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-24 23:24:23.
+Progress(16) at 2026-12-24 23:24:26: 5,191 states generated (5,191 s/min), 2,122 distinct states found (2,122 ds/min), 731 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 5.3E-10
+  based on the actual fingerprints:  val = 2.8E-10
+216829 states generated, 63304 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 44.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 2).
+Finished in 37s at (2026-12-24 23:24:53)
