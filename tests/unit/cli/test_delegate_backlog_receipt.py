@@ -55,7 +55,8 @@ from omnibase_infra.enums.enum_delegate_incomplete_class import (
     EnumDelegateIncompleteClass,
 )
 from omnibase_infra.enums.enum_delegate_locus import EnumDelegateLocus
-from omnibase_infra.nodes.node_chain_canary_effect import delegate_claim_read
+from omnibase_infra.event_bus import kafka_transport
+from omnibase_infra.handlers import delegate_claim_read
 from omnibase_infra.runtime_identity import collect_runtime_identity
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
@@ -444,10 +445,13 @@ class _FakeBroker:
         self._positions: dict[TopicPartition, int] = {}
 
     def __call__(self, *topics: str, **_kwargs: object) -> _FakeBroker:
-        # As aiokafka: only topics named at construction get partitions.
         self.constructed += 1
         self.subscribed = topics
         return self
+
+    def subscribe(self, topics: tuple[str, ...]) -> None:
+        # As aiokafka: only subscribed topics get partitions at start.
+        self.subscribed = topics
 
     async def start(self) -> None:
         if self.start_error is not None:
@@ -513,12 +517,8 @@ def _send_with_claim_read(
         return backlog
 
     monkeypatch.setattr(delegate_queue_depth, "consumer_group_topic_backlog", _backlog)
-    monkeypatch.setattr(delegate_claim_read, "AIOKafkaConsumer", broker)
-    monkeypatch.setattr(
-        delegate_claim_read,
-        "build_aiokafka_auth_kwargs_for",
-        lambda _broker: {},
-    )
+    monkeypatch.setattr(kafka_transport, "AIOKafkaConsumer", broker)
+    monkeypatch.setattr(kafka_transport, "build_aiokafka_auth_kwargs", lambda _cfg: {})
     contract_path = tmp_path / "delegate-contract.yaml"
     contract_path.write_text(contract, encoding="utf-8")
     observer = functools.partial(

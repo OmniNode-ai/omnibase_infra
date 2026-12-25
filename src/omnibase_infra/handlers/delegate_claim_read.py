@@ -20,7 +20,9 @@ The three answers:
 The canary's ``_scan_topics_for_correlation`` reads a record-count window and
 reports a miss when it stops early, so it cannot say ``not_claimed``.
 
-No consumer group is joined and no offset is committed.
+No consumer group is joined and no offset is committed. The consumer is built by
+``event_bus.kafka_transport.create_offset_consumer``; this module builds no raw
+Kafka client.
 """
 
 from __future__ import annotations
@@ -28,11 +30,9 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
 import yaml
-from aiokafka import AIOKafkaConsumer
 from aiokafka.errors import KafkaError, TopicAuthorizationFailedError
 from aiokafka.structs import TopicPartition
 
@@ -44,7 +44,11 @@ from omnibase_infra.cli.delegate_queue_depth import (
 )
 from omnibase_infra.cli.model_delegate_queue_depth import ModelDelegateQueueDepth
 from omnibase_infra.enums.enum_delegate_claim_state import EnumDelegateClaimState
-from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs_for
+from omnibase_infra.event_bus.kafka_transport import create_offset_consumer
+from omnibase_infra.event_bus.lane_client_transport_binding import (
+    resolve_lane_client_transport,
+)
+from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.models.delegation.model_delegate_claim_read_request import (
     ModelDelegateClaimReadRequest,
 )
@@ -61,16 +65,22 @@ __all__ = ["observe_delegate_queue_depth", "read_delegate_claim"]
 _CLOCK_SKEW = timedelta(seconds=60)
 
 
+def _mapping(value: object) -> dict[object, object]:
+    return value if isinstance(value, dict) else {}
+
+
 def _claim_topics(contract_path: Path) -> tuple[str, ...]:
     """The topics a claiming consumer publishes on, as its contract declares them.
 
     The downstream delegation command is required: it is the first thing a claim
     publishes, so a contract without it gives no way to say ``not_claimed``.
     """
-    contract: Any = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
-    dispatch = contract["delegation_runtime_dispatch"]["topics"]
-    runtime = contract.get("runtime_dispatch") or {}
-    terminals = runtime.get("terminal_events") or {}
+    contract = _mapping(yaml.safe_load(contract_path.read_text(encoding="utf-8")))
+    dispatch = _mapping(
+        _mapping(contract.get("delegation_runtime_dispatch")).get("topics")
+    )
+    runtime = _mapping(contract.get("runtime_dispatch"))
+    terminals = _mapping(runtime.get("terminal_events"))
     declared = (
         dispatch["command"],
         dispatch.get("harness_command"),
@@ -147,21 +157,26 @@ async def read_delegate_claim(
         )
 
 
+def _client_config(broker: str) -> ModelKafkaEventBusConfig:
+    """The client config for the send's broker, honouring a bound lane transport."""
+    update: dict[str, object] = {"bootstrap_servers": broker}
+    lane = resolve_lane_client_transport(broker)
+    if lane is not None:
+        update.update(lane.as_client_config_overrides())
+    return ModelKafkaEventBusConfig.default().model_copy(update=update)
+
+
 async def _read(
     request: ModelDelegateClaimReadRequest,
 ) -> ModelDelegateClaimReadResult:
     topics = _claim_topics(request.contract_path)
     physical = {apply_topic_namespace(topic): topic for topic in topics}
-    # The topics go to the CONSTRUCTOR: that is what makes aiokafka fetch their
-    # metadata and assign their partitions. A consumer that assigns by hand
-    # reads cached metadata and sees no partitions for a topic that exists.
-    consumer = AIOKafkaConsumer(
-        *physical,
-        bootstrap_servers=request.broker,
-        group_id=None,
-        enable_auto_commit=False,
-        **build_aiokafka_auth_kwargs_for(request.broker),
-    )
+    # SUBSCRIBE before start: that is what makes aiokafka fetch their metadata
+    # and assign their partitions, with no group joined. A consumer that assigns
+    # by hand reads cached metadata and sees no partitions for a topic that
+    # exists.
+    consumer = create_offset_consumer(_client_config(request.broker))
+    consumer.subscribe(tuple(physical))
     try:
         await consumer.start()
         partitions = {tp: physical[tp.topic] for tp in consumer.assignment()}

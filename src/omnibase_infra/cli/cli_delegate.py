@@ -244,6 +244,9 @@ from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.event_bus.models.config.model_kafka_connect_retry_policy import (
     ModelKafkaConnectRetryPolicy,
 )
+from omnibase_infra.handlers.delegate_claim_read import (
+    observe_delegate_queue_depth,
+)
 from omnibase_infra.handlers.delegate_spinner import DelegateSpinner
 from omnibase_infra.handlers.handler_delegate_human_output import (
     ENVELOPE_META_KEY,
@@ -299,9 +302,6 @@ from omnibase_infra.models.delegation.model_delegate_refusal import (
 )
 from omnibase_infra.models.delegation.model_delegate_session_model import (
     ModelDelegateSessionModel,
-)
-from omnibase_infra.nodes.node_chain_canary_effect.delegate_claim_read import (
-    observe_delegate_queue_depth,
 )
 from omnibase_infra.runtime_identity import collect_runtime_identity
 from omnibase_infra.topics.platform_topic_suffixes import SUFFIX_DELEGATION_REQUEST
