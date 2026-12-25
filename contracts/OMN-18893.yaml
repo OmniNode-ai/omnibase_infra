@@ -4,7 +4,7 @@ title: changed_path_live names what a runtime logs and waives a node that runs i
 summary: The lab pool's derived changed_path_live term carries the contract name beside the directory name, so a node whose contract name differs from its directory (the name its consumer group and node= field log) can be seen live, and a changed node whose contract declares no topics and no runtime profile is listed as not applicable and passes the check with that evidence, while a runtime node still needs its live line.
 is_seam_ticket: false
 delivers:
-  - AC3
+  - AC4
 interface_change: false
 interfaces_touched: []
 requirements:
@@ -23,6 +23,11 @@ requirements:
     acceptance:
       - id: AC3
         statement: 'AC3: an unreachable judge (timeout or OSError) leaves changed_path_live absent, an exception in run_proof exits 2 with first line LAB PROOF INCONCLUSIVE naming its type, and a FAIL readback first line ends with the failed check names and the judge evidence -- falsifier: uv run pytest tests/unit/scripts/test_prepr_pool_declared_judge_omn23642.py -q'
+  - id: req-omn18893-pressure-bar
+    statement: The pool driver takes the caller's CPU and IO pressure bars and judges a host by them, so a proof host is admitted by the same measure as the other work on it.
+    acceptance:
+      - id: AC4
+        statement: 'AC4: with both pressure bars given, a host over one runnable task per core and under both bars takes a proof, a host with a stalled disk is refused by name at any load, an unread pressure leaves the load bar to decide, and one bar without the other is refused -- falsifier: uv run pytest tests/unit/scripts/test_prepr_pool_pressure_bar_omn18893.py -q'
 evidence_requirements:
   - kind: tests
     description: The host derivation and pool judge tests, with the OMN-19566 pool tests they extend.
@@ -62,3 +67,12 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC3
+  - id: dod-omn18893-pressure-bar
+    description: The driver judges a host by the pressure bars its caller passes, on status, pick and run, and by the load bar when a pressure is unread or no bar is given.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/scripts/test_prepr_pool_pressure_bar_omn18893.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC4

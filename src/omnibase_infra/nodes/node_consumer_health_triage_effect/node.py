@@ -6,8 +6,7 @@ Consumes onex.evt.omnibase-infra.consumer-health.v1 events and applies a
 graduated triage response:
     1st occurrence  -> Slack WARNING
     2nd occurrence  -> Slack REPEATED
-    3rd in 30 min   -> Restart command (gated by ENABLE_CONSUMER_AUTO_RESTART)
-    Restart failure -> Linear ticket
+    3rd and later   -> Linear ticket, or Slack REPEATED with no ticket handler
 
 Gated by ENABLE_CONSUMER_HEALTH_TRIAGE (default off).
 
@@ -15,9 +14,8 @@ Architecture:
     onex.evt.omnibase-infra.consumer-health.v1 (Kafka)
         -> NodeConsumerHealthTriageEffect (this declarative shell)
         -> HandlerConsumerHealthTriage
-        -> PostgreSQL consumer_health_triage + consumer_restart_state tables
+        -> PostgreSQL consumer_health_triage table
         -> Slack webhook + Linear API (escalation)
-        -> onex.cmd.omnibase-infra.consumer-restart.v1 (restart commands)
 
 Related Tickets:
     - OMN-5520: Create NodeConsumerHealthTriageEffect

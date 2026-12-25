@@ -38,6 +38,7 @@ from omnibase_infra.enums import EnumConsumerGroupPurpose
 from omnibase_infra.enums.enum_infra_transport_type import EnumInfraTransportType
 from omnibase_infra.errors import InfraConnectionError, ModelInfraErrorContext
 from omnibase_infra.handlers import lazy_start_projection_deferral as deferral
+from omnibase_infra.handlers import projection_noop_classification as noop
 from omnibase_infra.handlers.kafka_idle_topic_watches import idle_watched_topics
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.health.model_consumer_sync_status import (
@@ -60,7 +61,6 @@ from omnibase_infra.protocols.protocol_dispatch_deadline_source import (
     ProtocolDispatchDeadlineSource,
 )
 from omnibase_infra.runtime.health.projection_apply_flow import (
-    describe_projection_apply_divergence,
     describe_projection_delta_dropped,
     evaluate_projection_apply_flow,
     projection_apply_divergence_status,
@@ -1163,7 +1163,7 @@ class ServiceRuntimeHealthMonitor:
             ModelRuntimeHealthDimension(
                 name="projection_apply_divergence",
                 status=projection_apply_divergence_status(apply_flow),
-                detail=describe_projection_apply_divergence(apply_flow),
+                detail=noop.describe_named_divergence(apply_flow),
             )
         )
         dimensions.append(

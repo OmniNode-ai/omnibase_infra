@@ -54,6 +54,12 @@ class EnumDlqFailureClass(str, Enum):
         IN_FLIGHT_DELIVERY_EXHAUSTED: The consumer process ended while the
             record was being dispatched, as many times as the declared limit
             (OMN-19260).
+        FAILED_DELIVERY_EXHAUSTED: The handler raised, or was cancelled by a
+            clean stop, on every delivery up to the declared limit (OMN-19260).
+            Never replayed: a replay would start the count again.
+        REDELIVERY_DECLINED: The handler raised or was cancelled once, and the
+            node's contract does not allow a second run (OMN-19260,
+            OMN-28311). Check outside before replaying it.
     """
 
     PUBLISHER_MALFORMED = "publisher_malformed"
@@ -94,6 +100,12 @@ class EnumDlqFailureClass(str, Enum):
 
     IN_FLIGHT_DELIVERY_EXHAUSTED = "in_flight_delivery_exhausted"
     """The reader's process ended under this record up to the declared limit."""
+
+    FAILED_DELIVERY_EXHAUSTED = "failed_delivery_exhausted"
+    """Every delivery up to the declared limit raised or was cancelled."""
+
+    REDELIVERY_DECLINED = "redelivery_declined"
+    """One delivery failed and the contract declines a second (OMN-19260)."""
 
     def __str__(self) -> str:
         """Return the string value for serialization."""

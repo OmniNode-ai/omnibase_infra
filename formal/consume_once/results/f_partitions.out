@@ -1,0 +1,27 @@
+Picked up JAVA_TOOL_OPTIONS: -Xmx2g
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 95 and seed 3064332194594446778 with 4 workers on 4 cores with 1820MB heap and 64MB offheap memory [pid: 758101] (Linux 6.8.0-155-generic amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /data/lab-run/runs/.tmp/tmp.tfBl57RZEL/ConsumeOnce.tla
+Parsing file /tmp/tlc-11856851933208512270/Naturals.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-11856851933208512270/Sequences.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-11856851933208512270/FiniteSets.tla (jar:file:/opt/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module ConsumeOnce
+Linting of module ConsumeOnce
+Starting... (2026-12-24 23:36:36)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-24 23:36:38.
+Progress(14) at 2026-12-24 23:36:41: 11,589 states generated (11,589 s/min), 5,141 distinct states found (5,141 ds/min), 2,205 states left on queue.
+Progress(26) at 2026-12-24 23:37:41: 1,242,068 states generated (1,230,479 s/min), 380,318 distinct states found (375,177 ds/min), 59,511 states left on queue.
+Progress(31) at 2026-12-24 23:38:41: 2,269,722 states generated (1,027,654 s/min), 662,980 distinct states found (282,662 ds/min), 54,544 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 8.9E-8
+  based on the actual fingerprints:  val = 2.1E-8
+2847371 states generated, 808727 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 43.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 3).
+Finished in 02min 36s at (2026-12-24 23:39:09)

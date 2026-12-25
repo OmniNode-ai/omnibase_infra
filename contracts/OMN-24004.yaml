@@ -2,6 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-24004
 title: The ledger query command accepts the open-rulings question the node answers
 summary: 'The dev work-ledger query client declares the questions it accepts in its packaged contract, and that list left out open-rulings, which the omnimarket node answers from its state table as a point query. onex ledger query refused the question with "Unsupported work-ledger query", so the read of open operator decisions was unreadable on the deployed path. The client contract now names open-rulings in queries and in point_queries, so the command accepts it and the client checks the answer for status ok, a watermark and a page size, as it does for holds, inbox and open-claims. No code changes: the declaration is the whole fix. The live reading from the deployed command against the dev bus is AC4.'
+delivers: [AC1, AC2, AC3]
 is_seam_ticket: true
 interface_change: false
 interfaces_touched: []
@@ -46,4 +47,70 @@ dod_evidence:
       - check_type: command
         check_value: |-
           bash -o pipefail -c 'git show HEAD:src/omnibase_infra/contracts/work_ledger_query_client.contract.yaml | grep -F "point_queries: [open-claims, holds, inbox, open-rulings]" >/dev/null'
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24004-ac1
+    description: >-
+      AC1: The client accepts open-rulings and returns the node's point answer. The behaviour merged earlier in omnibase_infra#5916.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_work_ledger_query_open_rulings.py -k accepts_open_rulings -q -n 0 --no-cov -p no:randomly
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC1]
+  - id: dod-omn24004-ac2
+    description: >-
+      AC2: Every state-table question is a declared point question, judged for status, watermark and page size. The behaviour merged earlier in omnibase_infra#5916.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_work_ledger_query_open_rulings.py -k point_queries -q -n 0 --no-cov -p no:randomly
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC2]
+  - id: dod-omn24004-ac3
+    description: >-
+      AC3: The command's query option takes open-rulings with a ticket. The behaviour merged earlier in omnibase_infra#5916.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_work_ledger_query_open_rulings.py -k cli -q -n 0 --no-cov -p no:randomly
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC3]
+  - id: dod-omn24004-ac1-accepted
+    description: 'AC1 binding accepted by a second lane.'
+    source: manual
+    ac_bindings:
+      - label: AC1
+        criterion_hash: 8b2697074177a9ff194e40528390c051f5629908596b52fdcbab1f1a88cb798f
+        proposed_by: lane=q-sprint-omn-24004
+        accepted_by: landing-L70053
+        accepted_at: "2026-12-24T12:28:31Z"
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_work_ledger_query_open_rulings.py -k accepts_open_rulings -q -n 0 --no-cov -p no:randomly
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24004-ac2-accepted
+    description: 'AC2 binding accepted by a second lane.'
+    source: manual
+    ac_bindings:
+      - label: AC2
+        criterion_hash: db669553caf7d1fdcbcd6708a28c5b0b810d2ea2681588d7d5f87aa36fdfd4e8
+        proposed_by: lane=q-sprint-omn-24004
+        accepted_by: landing-L70053
+        accepted_at: "2026-12-24T12:28:31Z"
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_work_ledger_query_open_rulings.py -k point_queries -q -n 0 --no-cov -p no:randomly
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24004-ac3-accepted
+    description: 'AC3 binding accepted by a second lane.'
+    source: manual
+    ac_bindings:
+      - label: AC3
+        criterion_hash: f8368d240c43ae8974e71843b6b42da54ecfb38e7849b45872bce89040eb3513
+        proposed_by: lane=q-sprint-omn-24004
+        accepted_by: landing-L70053
+        accepted_at: "2026-12-24T12:28:31Z"
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_handler_work_ledger_query_open_rulings.py -k cli -q -n 0 --no-cov -p no:randomly
         cwd: ${OMNI_HOME}/omnibase_infra

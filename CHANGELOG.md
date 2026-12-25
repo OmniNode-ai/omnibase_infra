@@ -1,3 +1,34 @@
+## v0.38.111 (2026-12-25)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.111 by the scheduled release train.
+- 22 release-relevant commit(s) merged since v0.38.110.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.110
+- fix: run a failed record again only when its contract says it is safe (#6948)
+- fix: the consumer health triage sends no restart command that nothing reads (#6919)
+- fix: a runtime beside the one it replaces reads ready as a standby (#6957)
+- chore: vendor the criterion readings table migration (#6955)
+- feat: the host store reader reserves a cluster agent's memory from its record (#6956)
+- fix: a stop waits for runs in flight up to the stored drain bound (#6952)
+- fix: read prune and branch-delete ledger rows from the work-ledger reader (#6949)
+- fix: name the source record in the projection dead-letter envelope (#6951)
+- fix: the host store reader replaces itself with the command it starts (#6947)
+- chore: vendor the exemplar registry table migrations (#6946)
+- : keep the runner's own uv cache under a declared size limit (#6942)
+- fix: vendor the usage writer's grants apart from the fenced 0001 (#6934)
+- fix: judge a proof host by the caller's pressure bars, not one task per core (#6935)
+- fix: a delivery cut by a pod stop is delivered again instead of lost (#6923)
+- : Require claim evidence for queued_not_started (#6937)
+- fix: the host store reader starts a joined cluster agent when the store is down (#6936)
+- chore: vendor the per-criterion verdict table migration (#6933)
+- fix: refuse synthetic traffic with no source surface before host preflight (#6931)
+- fix: stop the gateway canary probe creating a consumer group on every run (#6930)
+- chore: vendor the one-row-per-agent-message migration (#6922)
+- fix: the member command key is read in one place (#6920)
+- fix: release notes omit lab host names from public release subjects (#6921)
+
 ## v0.38.110 (2026-12-23)
 
 ### Release

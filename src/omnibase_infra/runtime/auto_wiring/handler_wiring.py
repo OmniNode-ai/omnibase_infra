@@ -140,9 +140,12 @@ from omnibase_infra.handlers.projection_database_ownership import (
 )
 from omnibase_infra.handlers.projection_failure_classification import is_content_failure
 from omnibase_infra.handlers.projection_noop_classification import (
+    DELTAS_DROPPED_TOTAL_KEY,
     ROWS_REFUSED_KEY,
+    _extract_deltas_dropped_total,
     is_windowless_consumer_flow_heartbeat,
     read_attested_noop_reason,
+    record_zero_row_cause,
 )
 from omnibase_infra.handlers.topic_migration_dependencies import (
     TOPIC_MIGRATION_EXECUTOR_DEPS,
@@ -4204,43 +4207,6 @@ def _bind_handler_owned_projection_database(
 EVENTS_NOT_APPLICABLE_KEY: Final[str] = "events_not_applicable"
 
 
-#: OMN-18910. The optional field a projection writer uses to report its
-#: CUMULATIVE count of deltas it discarded since process start. A gauge, not a
-#: per-call delta, because the graded fact is whether it RISES across windows:
-#: one discard is legitimate idempotence and a high flat count is a measured
-#: steady state, so a per-call increment could not tell those from loss.
-#:
-#: Optional on exactly the terms ``ROWS_REFUSED_KEY`` is, and for the same
-#: reason: a writer that omits it behaves precisely as it does today, which is
-#: what makes this consumer-first across the repository boundary. The producer
-#: half is an ``omnimarket`` change and is NOT in this ticket.
-#:
-#: This is NOT the projection-api's snapshot-cache drop counter. That gauge
-#: lives in a different container, is unreachable from this process, and is
-#: already graded where it belongs -- the serving cache reads itself stale on a
-#: drop streak, landed under OMN-18905 / omnimarket#2728. Do not add a second
-#: reading of it here.
-DELTAS_DROPPED_TOTAL_KEY: Final[str] = "deltas_dropped_total"
-
-
-def _extract_deltas_dropped_total(result: object) -> int | None:
-    """The writer's cumulative discarded-delta gauge, or ``None`` if unreported.
-
-    OMN-18910. ``None`` and ``0`` are different facts and must stay that way:
-    zero is a writer saying "I have discarded nothing", while ``None`` is a
-    writer that does not report at all, and recording the second as the first
-    would publish a measured clean series over a projection nobody is
-    measuring.
-    """
-    if isinstance(result, dict) and DELTAS_DROPPED_TOTAL_KEY in result:
-        try:
-            total = int(result[DELTAS_DROPPED_TOTAL_KEY])
-        except (TypeError, ValueError):
-            return None
-        return total if total >= 0 else None
-    return None
-
-
 def _extract_count(result: object, key: str) -> int:
     """A non-negative integer a handler reported under ``key``, else 0."""
     value = result.get(key, 0) if isinstance(result, dict) else 0
@@ -4274,6 +4240,7 @@ def _record_projection_apply(
     rows_refused: int,
     deltas_dropped_total: int | None = None,
     not_applicable: int = 0,
+    result: object = None,
 ) -> None:
     """Record one projection dispatch on the process apply accumulator.
 
@@ -4304,6 +4271,14 @@ def _record_projection_apply(
             consumed=0 if not_applicable else 1,
             upserted=max(rows_upserted, 0),
             refused_by_guard=max(rows_refused, 0),
+        )
+        record_zero_row_cause(
+            projection,
+            topic,
+            result,
+            rows_upserted=rows_upserted,
+            rows_refused=rows_refused,
+            not_applicable=not_applicable,
         )
         if deltas_dropped_total is not None:
             counters.record_drop_total(projection, topic, deltas_dropped_total)
@@ -4367,6 +4342,7 @@ async def _route_projection_error_to_dlq(
     envelope: object,
     handler_name: str,
     failure_reason: str,
+    delivery: ModelMessageDeliveryContext | None = None,
 ) -> bool:
     """Publish a malformed/erroring projection event to a DLQ/quarantine sink.
 
@@ -4396,8 +4372,6 @@ async def _route_projection_error_to_dlq(
     the platform-wide quarantine sink (``build_dlq_topic("quarantine")``) so
     every drop reaches a declared, durable topic even when the contract has no
     DLQ topic of its own.
-
-    Generic for ALL projection handlers, not delegation-only.
 
     OMN-17862: returns ``True`` ONLY when the quarantine envelope's publication
     was **confirmed**, and ``False`` on every other outcome — no publishable
@@ -4441,10 +4415,7 @@ async def _route_projection_error_to_dlq(
         record_active_error,
     )
 
-    # OMN-16777: the handler DID raise and the message IS being dropped from the
-    # main path, whether or not the DLQ publish below succeeds. Count both facts
-    # here, at the top, so a subsequent publish failure cannot also erase the
-    # record that something failed.
+    # Counted first (OMN-16777), so a failed publish cannot erase the failure.
     record_active_error()
 
     used_quarantine_fallback = not dlq_topics
@@ -4460,7 +4431,8 @@ async def _route_projection_error_to_dlq(
         )
     else:
         dlq_topic = dlq_topics[0]
-    if event_bus is None or not hasattr(event_bus, "publish"):
+    publish = getattr(event_bus, "publish", None)
+    if not callable(publish):
         logger.error(
             "Projection handler %s would route malformed/erroring event to DLQ %s "
             "but no publishable event bus is bound: %s",
@@ -4481,10 +4453,7 @@ async def _route_projection_error_to_dlq(
         original_message = model_dump(mode="json")
     else:
         original_message = {"raw": str(payload)}
-    # OMN-18385: third of the three envelope-building sites (the other two are
-    # in MixinKafkaDlq). A projection payload reaches here as a decoded
-    # structure, so redact it structurally before it is serialised onto the
-    # durable dead-letter topic, and record the field names that were removed.
+    # OMN-18385: redact the decoded payload before it reaches the durable topic.
     from omnibase_infra.utils.util_dlq_credential_redaction import (
         redact_credential_fields,
     )
@@ -4502,17 +4471,11 @@ async def _route_projection_error_to_dlq(
     }
     if redacted_fields:
         dlq_envelope["redacted_fields"] = list(redacted_fields)
+    if delivery is not None:  # OMN-22811: a redrive re-reads the record here.
+        dlq_envelope["source_topic"] = delivery.topic
+        dlq_envelope["source_partition"] = delivery.partition
+        dlq_envelope["source_offset"] = delivery.offset
     raw = json.dumps(dlq_envelope, default=str).encode("utf-8")
-    publish = getattr(event_bus, "publish", None)
-    if not callable(publish):
-        logger.error(
-            "Projection handler %s would route malformed/erroring event to DLQ %s "
-            "but the bound event bus publish attribute is not callable: %s",
-            handler_name,
-            dlq_topic,
-            failure_reason,
-        )
-        return False
     try:
         receipt = await publish(dlq_topic, None, raw)
     except Exception as exc:  # noqa: BLE001 — reported to the caller as False, which withholds the offset
@@ -5175,6 +5138,7 @@ def _make_projection_dispatch_callback(
                 rows_refused=_extract_rows_refused(result),
                 deltas_dropped_total=_extract_deltas_dropped_total(result),
                 not_applicable=_extract_count(result, EVENTS_NOT_APPLICABLE_KEY),
+                result=result,
             )
             if projected:
                 logger.debug(
@@ -5295,6 +5259,7 @@ def _make_projection_dispatch_callback(
                     envelope,
                     handler_name,
                     f"{type(exc).__name__}: {_sanitize_exc(exc)}",
+                    delivery,
                 )
                 if not quarantined:
                     # BIND AN EXCEPTION, NEVER THE BOOLEAN. `write_path_failure

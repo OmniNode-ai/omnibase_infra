@@ -119,6 +119,7 @@ from omnibase_infra.models.prepr_pool import (
     AUTO_POSITIVE_CONTROL,
     ModelPreprPoolMember,
     ModelPreprPoolPlacement,
+    ModelPreprPoolPressureBars,
     ModelPreprPoolProbe,
 )
 
@@ -216,6 +217,8 @@ class PoolConfig:
     # table was read, not what it says, so two reads of one table compare equal
     lane_overlay_dir: Path | None = field(default=None, compare=False)
     port_offsets: tuple[int, ...] = (0,)  # OMN-19998: the blocks a slot may move to
+    # OMN-18893: the caller's pressure bars; none given leaves the load bar to decide
+    bars: ModelPreprPoolPressureBars = field(default_factory=ModelPreprPoolPressureBars)
 
     def host(self, name: str) -> PoolHost:
         for h in self.hosts:
@@ -605,10 +608,6 @@ class HostState:
     detail: str = ""
     probe: ModelPreprPoolProbe = field(default_factory=ModelPreprPoolProbe)
 
-    @property
-    def load_ratio(self) -> float:
-        return self.probe.load_ratio
-
 
 def _probe_command(host: PoolHost) -> str:
     return ModelPreprPoolProbe.command(host.ports, host.compose_project, host.lease_dir)
@@ -653,15 +652,11 @@ def assess(
             me,
         )
         s.host = placed(s.host, judged.port_offset, judged.positive_control)
-        load = f"load {s.probe.load1:.1f} on {s.probe.cores} cores"
         if judged.reasons:
             s.verdict, s.detail = "BUSY", "; ".join(judged.reasons)
-        elif s.load_ratio > cfg.max_load_ratio:
-            s.verdict = "OVERLOADED"
-            s.detail = f"{load} (ratio {s.load_ratio:.2f} > {cfg.max_load_ratio})"
         else:
-            s.verdict, s.detail = "FREE", load
-            if s.host.port_offset:
+            s.verdict, s.detail = s.probe.load_verdict(cfg.max_load_ratio, cfg.bars)
+            if s.verdict == "FREE" and s.host.port_offset:
                 s.detail += f"; ports moved by {s.host.port_offset}"
     return list(states)
 
@@ -701,10 +696,10 @@ def pick(states: Sequence[HostState]) -> HostState | None:
     isolated member is busy, offline or overloaded.
     """
     free = [s for s in states if s.verdict == "FREE"]
-    return (
-        min(free, key=lambda s: (s.host.kind == "prepr-slot", s.load_ratio))
-        if free
-        else None
+    return min(
+        free,
+        key=lambda s: (s.host.kind == "prepr-slot", s.probe.load_ratio),
+        default=None,
     )
 
 
@@ -2771,6 +2766,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME=TARGET",
         help="also take this lab host, read off the bus, as an isolated member",
     )
+    ModelPreprPoolPressureBars.add_arguments(parser)
     sub = parser.add_subparsers(dest="cmd", required=True)
     st = sub.add_parser("status", help="probe every pool host, read only")
     st.add_argument("--json", action="store_true")
@@ -2899,7 +2895,10 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
     args = build_parser().parse_args(argv)
 
     try:
-        cfg = with_bus_hosts(load_pool_config(args.config), args.bus_host)
+        cfg = dataclasses.replace(
+            with_bus_hosts(load_pool_config(args.config), args.bus_host),
+            bars=ModelPreprPoolPressureBars.from_args(args),
+        )
     except (OSError, ValueError, KeyError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return _refuse_verify(args, f"config error: {exc}")
@@ -2924,10 +2923,8 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
                             "compose_project": s.host.compose_project,
                             "verdict": s.verdict,
                             "detail": s.detail,
-                            "cores": s.probe.cores,
-                            "load1": s.probe.load1,
                             "port_offset": s.host.port_offset,
-                            "running_projects": s.probe.other_projects,
+                            **s.probe.reading(),
                         }
                         for s in states
                     ],

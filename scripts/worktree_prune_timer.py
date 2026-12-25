@@ -39,7 +39,7 @@ subprocess and adds only the four things it does not do.
    and a forced removal is still taken only once the branch's pull request is
    MERGED, because the pull request is what says the content survives.
 
-3. **A ledger row.** One NOTE row per run carrying the counts and the
+3. **A ledger row.** One STATUS row per run carrying the counts and the
    refusals by reason, so a run that nobody watched is still visible.
 
 4. **A refusal review by a LOCAL model.** Operator ruling 2026-09-19 ~13:36Z,
@@ -54,8 +54,12 @@ subprocess and adds only the four things it does not do.
 The standing consent citation is read from a config file the operator can
 revoke — never hardcoded, because a source-literal citation cannot be revoked
 by editing a config. An absent config, a disabled flag, a citation that does
-not resolve to an OPERATOR-CONSENT row, and an unreadable ledger each refuse
-the whole run before anything is removed.
+not resolve to an OPERATOR-CONSENT row, and a work-ledger reader that does not
+answer each refuse the whole run before anything is removed.
+
+The consent row is read through the work-ledger reader node, which answers from
+the database, and the run's row goes to the bus append command. No ledger file
+is opened or named (OMN-28262).
 
 ## Honest limit
 
@@ -78,8 +82,22 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-CONSENT_MARKER = "| OPERATOR-CONSENT |"
-CITATION_RE = re.compile(r"^(?P<path>.+):(?P<line>[1-9][0-9]*)$")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from delete_orphan_branch import (
+    RefusedError,
+    head_contains_tip,
+    merged_pull_requests,
+    repo_slug,
+)
+
+from omnibase_infra.handlers.handler_ledger_rows import bus_row_appender
+from omnibase_infra.handlers.ledger_bus_calls import (
+    LedgerReadRefusedError,
+    read_consent_row,
+)
+
+# A name the reader overlay already lists in moved_readers for the prune.
+CONSENT_READER = "worktree-auto-prune"
 
 # Measured 2026-09-19 on the local heavy-reasoning backend: a 5,497-character
 # prompt hit the 240s handler budget and was cancelled with a typed timeout; a
@@ -95,10 +113,6 @@ BUDGET_CEILING_SECONDS = 3_600
 
 # git status --porcelain: an unstaged deletion, and nothing else, is debris.
 UNSTAGED_DELETION_RE = re.compile(r"^ D .+$")
-
-
-class RefusedError(Exception):
-    """A precondition this runner cannot establish. Always fails closed."""
 
 
 @dataclass(frozen=True)
@@ -280,32 +294,6 @@ def load_timer_config(path: Path) -> ModelTimerConfig:
     )
 
 
-def resolve_consent(citation: str, omni_home: Path) -> str:
-    """Return the cited row, or raise. A relative path resolves against OMNI_HOME."""
-    match = CITATION_RE.match(citation)
-    if match is None:
-        raise RefusedError(
-            f"consent citation {citation!r} is not of the form <path>:<line>"
-        )
-    raw = Path(match.group("path"))
-    path = raw if raw.is_absolute() else omni_home / raw
-    if not path.is_file():
-        raise RefusedError(f"consent citation path does not exist: {path}")
-    lines = path.read_text(encoding="utf-8").splitlines()
-    number = int(match.group("line"))
-    if number > len(lines):
-        raise RefusedError(
-            f"consent citation line {number} is past the end of {path} "
-            f"({len(lines)} lines)"
-        )
-    row = lines[number - 1]
-    if CONSENT_MARKER not in row:
-        raise RefusedError(
-            f"{path}:{number} is not an OPERATOR-CONSENT row; it reads: {row[:120]!r}"
-        )
-    return row
-
-
 # ---------------------------------------------------------------------------
 # I/O
 # ---------------------------------------------------------------------------
@@ -407,13 +395,6 @@ def _branch_pr_is_merged(canonical: Path, branch: str) -> bool:
     (OMN-18825): a MERGED pull request whose head ref IS this branch and whose
     head oid CONTAINS the local tip.
     """
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from delete_orphan_branch import (
-        head_contains_tip,
-        merged_pull_requests,
-        repo_slug,
-    )
-
     slug = repo_slug(canonical)
     if slug is None:
         return False
@@ -564,8 +545,8 @@ def force_remove_debris(
     return False
 
 
-def append_ledger_note(ledger: Path, report: ModelRunReport, omni_home: Path) -> str:
-    """Append ONE STATUS row through the mutex wrapper, never by hand."""
+def append_ledger_note(report: ModelRunReport) -> str:
+    """Append ONE STATUS row through the bus append command, never by hand."""
     reasons = (
         ", ".join(f"{k}={v}" for k, v in sorted(report.refusals.items())) or "none"
     )
@@ -586,33 +567,10 @@ def append_ledger_note(ledger: Path, report: ModelRunReport, omni_home: Path) ->
         f"via onex delegate, {len(report.delegate_proposals)} proposal line(s) "
         f"recorded and NONE acted on | est ~0 lane-hours; displaces nothing"
     )
-    result = _run(
-        [
-            "env",
-            "-u",
-            "PYTHONPATH",
-            "uv",
-            "run",
-            "--project",
-            str(
-                Path(
-                    os.environ.get(
-                        "OMNIBASE_INTERNAL_HOME",
-                        str(omni_home.parent / "omnibase_internal"),
-                    )
-                )
-            ),
-            "onex-ledger",
-            str(ledger),
-            "--append",
-            row,
-        ]
-    )
-    if result.returncode != 0:
-        report.notes.append(
-            f"ledger append failed (exit {result.returncode}): "
-            f"{(result.stderr or result.stdout).strip()[:400]}"
-        )
+    try:
+        bus_row_appender(os.environ, "worktree-prune-timer")(row)
+    except RuntimeError as exc:
+        report.notes.append(f"ledger append failed: {exc}")
     return row
 
 
@@ -621,7 +579,6 @@ def main(argv: list[str] | None = None) -> int:
         description="Unattended worktree prune, run by launchd (OMN-18832).",
     )
     parser.add_argument("--config", required=True, help="Path to the timer config.")
-    parser.add_argument("--ledger", required=True, help="Path to the rolling ledger.")
     parser.add_argument(
         "--state-dir", required=True, help="Where run reports and logs are written."
     )
@@ -638,7 +595,6 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: OMNI_HOME is not set", file=sys.stderr)
         return 2
     omni_home = Path(omni_home_raw)
-    ledger = Path(args.ledger)
 
     report = ModelRunReport(
         started_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -647,13 +603,16 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        # The ledger is BOTH the authorisation and the only durable record of
-        # what was destroyed. A run that could not write one must not destroy
-        # anything, so this is checked before the config, not after.
-        if not ledger.is_file():
+        # The run's row is the only durable record of what was destroyed, so a
+        # run that has nowhere to write one must not destroy anything.
+        if args.execute and not all(
+            os.environ.get(name, "").strip()
+            for name in ("ONEX_LEDGER_BUS_APPEND_COMMAND", "ONEX_LEDGER_HOST_NAME")
+        ):
             raise RefusedError(
-                f"ledger is not readable: {ledger}. The run would have no "
-                "durable record of what it destroyed."
+                "ONEX_LEDGER_BUS_APPEND_COMMAND and ONEX_LEDGER_HOST_NAME must "
+                "both be set: the run would have no durable record of what it "
+                "destroyed."
             )
         config = load_timer_config(Path(args.config))
         if not config.enabled:
@@ -661,9 +620,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"timer is disabled in {args.config} (enabled: false). This is "
                 "the operator's revoke and it is honoured before any other check."
             )
-        consent_row = resolve_consent(config.consent_citation, omni_home)
+        consent_row = read_consent_row(
+            os.environ, CONSENT_READER, config.consent_citation
+        )
         report.consent_citation = config.consent_citation
-    except RefusedError as exc:
+    except (RefusedError, LedgerReadRefusedError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 3
 
@@ -682,8 +643,6 @@ def main(argv: list[str] | None = None) -> int:
             str(omni_home / "omniclaude"),
             "python",
             str(classifier),
-            "--ledger",
-            str(ledger),
             "--report-md",
             str(state_dir / f"{stamp}-prune.md"),
             "--report-json",
@@ -778,7 +737,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Phase 4 — one ledger row, only for a run that actually acted.
     if args.execute:
-        append_ledger_note(ledger, report, omni_home)
+        append_ledger_note(report)
 
     if args.json:
         print(json.dumps({**vars(report), "consent_row": consent_row[:240]}, indent=2))
