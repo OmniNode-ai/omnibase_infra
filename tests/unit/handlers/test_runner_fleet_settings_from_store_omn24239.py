@@ -243,7 +243,10 @@ def test_the_monitor_exports_every_name_from_its_store_key(
     tmp_path: Path, store: Store
 ) -> None:
     store.keys.update(
-        SLACK_BOT_TOKEN="t", SLACK_CHANNEL_ID="c", LOCAL_LLM_SHARED_SECRET="s"
+        SLACK_BOT_TOKEN="t",
+        SLACK_CHANNEL_ID="c",
+        LOCAL_LLM_SHARED_SECRET="s",
+        LLM_ENDPOINT_CIDR_ALLOWLIST="range",
     )
     host = Host(tmp_path, store.server.server_port)
 
@@ -260,7 +263,10 @@ def test_a_monitor_read_that_fails_blanks_the_required_tree_path_and_names_the_n
 ) -> None:
     """Compose refuses an empty ``:?`` name, so no command of the tick can recreate a runner without its identity."""
     store.keys.update(
-        SLACK_BOT_TOKEN="t", SLACK_CHANNEL_ID="c", LOCAL_LLM_SHARED_SECRET="s"
+        SLACK_BOT_TOKEN="t",
+        SLACK_CHANNEL_ID="c",
+        LOCAL_LLM_SHARED_SECRET="s",
+        LLM_ENDPOINT_CIDR_ALLOWLIST="range",
     )
     del store.keys["H201_ENV_INFISICAL_CLIENT_SECRET"]
     host = Host(tmp_path, store.server.server_port)
@@ -393,7 +399,10 @@ def test_the_monitor_on_the_primary_host_reads_under_the_fleet_configs_name(
     tmp_path: Path, store: Store
 ) -> None:
     store.keys.update(
-        SLACK_BOT_TOKEN="t", SLACK_CHANNEL_ID="c", LOCAL_LLM_SHARED_SECRET="s"
+        SLACK_BOT_TOKEN="t",
+        SLACK_CHANNEL_ID="c",
+        LOCAL_LLM_SHARED_SECRET="s",
+        LLM_ENDPOINT_CIDR_ALLOWLIST="range",
     )
     host = _primary_without_a_declared_name(
         tmp_path, store.server.server_port, machine=PRIMARY_MACHINE
@@ -407,3 +416,26 @@ def test_the_monitor_on_the_primary_host_reads_under_the_fleet_configs_name(
     seen = host.seen()
     for name in NAMES:
         assert seen[name] == f"value-of-{name}"
+
+
+def test_the_monitor_exports_every_name_the_main_fleet_file_requires(
+    tmp_path: Path, store: Store
+) -> None:
+    """The seam: Compose refuses an unset ``:?`` name, so the monitor must read each one with no env file."""
+    required = set(
+        re.findall(r"(?<!\$)\$\{([A-Z_][A-Z0-9_]*):\?", MAIN_COMPOSE.read_text("utf-8"))
+    )
+    assert required
+    store.keys.update(
+        SLACK_BOT_TOKEN="t",
+        SLACK_CHANNEL_ID="c",
+        LOCAL_LLM_SHARED_SECRET="s",
+        LLM_ENDPOINT_CIDR_ALLOWLIST="range",
+    )
+    host = Host(tmp_path, store.server.server_port)
+
+    done = host.run(f"set -euo pipefail\n{_monitor_reads()}\ndocker compose config")
+
+    assert done.returncode == 0, done.stderr
+    seen = host.seen()
+    assert {name for name in required if not seen.get(name)} == set()
