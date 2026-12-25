@@ -229,9 +229,6 @@ from omnibase_infra.models.event_bus.model_kafka_ungrouped_reader import (
 from omnibase_infra.models.event_bus.model_kafka_ungrouped_reader import (
     ModelKafkaUngroupedReader as KafkaUngroupedReader,
 )
-from omnibase_infra.models.event_bus.model_live_dispatch_settler import (
-    ModelLiveDispatchSettler,
-)
 from omnibase_infra.models.event_bus.model_orphan_group_departure import (
     ModelOrphanGroupDeparture,
 )
@@ -244,6 +241,7 @@ from omnibase_infra.models.event_bus.model_resumed_delivery_counts import (
 from omnibase_infra.models.event_bus.model_serial_batch_withhold import (
     ModelSerialBatchWithhold,
 )
+from omnibase_infra.models.event_bus.model_shutdown_drain import ModelShutdownDrain
 from omnibase_infra.models.event_bus.model_subscription_handle import (
     ModelSubscriptionHandle,
 )
@@ -554,6 +552,7 @@ class EventBusKafka(
         # OMN-21229: each maps to the subscription whose callback it runs, so a
         # handle can drain exactly its own in-flight callback.
         self._live_dispatches: dict[asyncio.Future[None], str] = {}
+        self._shutdown_drain = ModelShutdownDrain()
         # OMN-21229: subscriptions whose handle has paused; a consumer whose
         # every subscription is paused stops fetching and releases its batch.
         self._paused_subscriptions: set[str] = set()
@@ -879,6 +878,9 @@ class EventBusKafka(
 
         correlation_id = uuid4()
 
+        # OMN-27109: the settings store's drain bound, before any record is taken.
+        self._config = await self._shutdown_drain.load(self._config)
+
         async with self._lock:
             if self._started:
                 return
@@ -922,6 +924,7 @@ class EventBusKafka(
 
                 self._started = True
                 self._shutdown = False
+                self._shutdown_drain.reset()
                 self._closing = False
 
                 # Initialize consumer health emitter if feature flag is on (OMN-5518)
@@ -1068,36 +1071,9 @@ class EventBusKafka(
         stops the producer. Safe to call multiple times. Uses proper
         synchronization to prevent races during shutdown.
         """
-        # Signal shutdown and snapshot consumer tasks in a single lock
-        # acquisition to prevent another coroutine from modifying
-        # _consumer_tasks between the flag set and the snapshot.
-        async with self._lock:
-            if self._shutdown:
-                # Already shutting down or shutdown
-                return
-            # OMN-20117: stop taking records FIRST, and only that. The consume
-            # loops stop dispatching on ``_shutdown``; publishing stays open
-            # until the dispatches already running have settled, because a
-            # handler that finishes during shutdown still owes its caller a
-            # terminal. Refusing publishes here, as this method used to, sent
-            # six delegate-skill terminals to the DLQ on one dev-lane restart.
-            self._shutdown = True
-
-        # OMN-19260: a stop is not a death, even if it ends in a kill. A dispatch
-        # it has to cancel is counted as a stop, when the drain is over.
-        for delivery in list(self._marked_deliveries):
-            await delivery.restore()
-
-        # OMN-21229: pause every subscription, drain what is running, then
-        # stop. The consume loops leave on ``_shutdown`` by themselves; only a
-        # loop that has not left after the grace is cancelled.
-        for sub_topic, sub_group in list(self._group_consumers):
-            self._paused_subscriptions.update(
-                sid
-                for gid, sid, _ in self._subscribers.get(sub_topic, [])
-                if gid == sub_group
-            )
-        await self._settle_live_dispatches()
+        # OMN-20117: publishing stays open until the running dispatches settle.
+        if not await self._shutdown_drain.claim_close(self):
+            return
 
         # OMN-17427: stop the watchdog before the consume tasks, or it would
         # read the tasks cancelled below as dead and restart them.
@@ -1197,15 +1173,9 @@ class EventBusKafka(
             extra={"environment": self._environment},
         )
 
-    async def _settle_live_dispatches(self) -> None:
-        """Let running dispatches finish, then cancel the rest (OMN-20117).
-
-        See ``ModelLiveDispatchSettler``. Runs with the producer open.
-        """
-        await ModelLiveDispatchSettler(
-            drain_seconds=self._config.consumer_shutdown_drain_seconds,
-            grace_seconds=self._config.consumer_shutdown_cancel_grace_seconds,
-        ).settle(self._live_dispatches, self._record_tasks)
+    async def drain_for_stop(self) -> None:
+        """Wait for the runs in flight, then cut the rest (OMN-27109)."""
+        await self._shutdown_drain.drain(self)
 
     async def publish(
         self,
@@ -1928,14 +1898,12 @@ class EventBusKafka(
         self._consume_concurrency[(topic, group_id)] = max_in_flight_records
 
     def declare_failed_delivery(
-        self, *, topic: str, group_id: str, redeliver: bool
+        self, *, topic: str, group_id: str, redeliver: bool, reason: str = ""
     ) -> None:
-        """Say whether a failed record of this subscription may be repeated.
-
-        Implements ``ProtocolFailedDeliveryDeclarer`` (OMN-19260). ``group_id``
-        is the resolved group, as for ``declare_consume_concurrency``.
-        """
-        self._failed_deliveries.declare(topic, group_id, redeliver=redeliver)
+        """Declare repeat safety (``ProtocolFailedDeliveryDeclarer``, resolved group)."""
+        self._failed_deliveries.declare(
+            topic, group_id, redeliver=redeliver, reason=reason
+        )
 
     async def subscribe(
         self,
@@ -3089,6 +3057,7 @@ class EventBusKafka(
         dispatch = asyncio.ensure_future(callback(event_message))
         self._live_dispatches[dispatch] = subscription_id
         dispatch.add_done_callback(lambda f: self._live_dispatches.pop(f, None))
+        self._shutdown_drain.track(dispatch, event_message)
         try:
             if on_slow_dispatch is None:
                 done, _ = await asyncio.wait({dispatch}, timeout=deadline)
@@ -4503,6 +4472,7 @@ class EventBusKafka(
         for index, (partition, partition_records) in enumerate(partitions):
             for position, msg in enumerate(partition_records):
                 coordinate = _record_coordinate(msg)
+                self._shutdown_drain.hold_new_work(self, topic, group_id, msg)
                 if self._shutdown or self._group_paused(topic, group_id):
                     logger.debug(
                         f"Consumer loop shutdown signal received for topic {topic}",
@@ -4883,6 +4853,7 @@ class EventBusKafka(
                     ):
                         break
                     for position, msg in enumerate(records):
+                        self._shutdown_drain.hold_new_work(self, topic, group_id, msg)
                         if self._shutdown or self._group_paused(topic, group_id):
                             logger.debug(
                                 f"Consumer loop shutdown signal received for topic {topic}",

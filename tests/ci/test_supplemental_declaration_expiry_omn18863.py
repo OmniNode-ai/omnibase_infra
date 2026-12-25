@@ -108,6 +108,7 @@ _PINNED_CONTRACTS = _pinned_contracts_root(_PROOF_DEPENDENCIES)
 _INTERIM_ENTRIES: dict[str, str] = {
     "compaction_activations": "omnimarket OMN-21115 (node_context_install_confirm_trigger_effect)",
     "compaction_current_context": "omnimarket OMN-21090 (node_projection_compaction_current_context)",
+    "criterion_readings": "omnimarket OMN-28328 (node_projection_criterion_reading)",
     "demo_readiness_latest": "omnimarket OMN-19861 (node_projection_demo_readiness)",
     "dod_verify_criterion_verdicts": "omnimarket OMN-28271 (node_projection_dod_verdict)",
     "exemplar_registry": "omnimarket OMN-21128 (node_projection_exemplar_registry)",

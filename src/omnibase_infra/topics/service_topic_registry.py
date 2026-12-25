@@ -146,9 +146,6 @@ class ServiceTopicRegistry:
             ),
             # Consumer health
             topic_keys.CONSUMER_HEALTH: topic_suffixes.SUFFIX_CONSUMER_HEALTH,
-            topic_keys.CONSUMER_RESTART_CMD: (
-                topic_suffixes.SUFFIX_CONSUMER_RESTART_CMD
-            ),
             # Runtime health check
             topic_keys.RUNTIME_HEALTH_CHECK: (
                 topic_suffixes.SUFFIX_RUNTIME_HEALTH_CHECK

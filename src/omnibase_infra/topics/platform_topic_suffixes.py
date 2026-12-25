@@ -702,16 +702,6 @@ Producer: ServiceRuntimeHealthMonitor
 Consumer: runtime health projections and operator diagnostics
 """
 
-SUFFIX_CONSUMER_RESTART_CMD: str = "onex.cmd.omnibase-infra.consumer-restart.v1"
-"""Topic suffix for consumer restart commands.
-
-Published by NodeConsumerHealthTriageEffect when graduated response
-escalates to automated restart.
-
-Producer: NodeConsumerHealthTriageEffect
-Consumer: MixinConsumerHealth (standalone consumers)
-"""
-
 # =============================================================================
 # OMNIBASE_INFRA LLM REQUEST COMMAND TOPIC SUFFIXES (Plan D WS1)
 # =============================================================================
@@ -1043,14 +1033,6 @@ ALL_OMNIBASE_INFRA_TOPIC_SPECS: tuple[ModelTopicSpec, ...] = (
         },  # 7 days
     ),
     # Consumer restart commands (1 partition — low-throughput commands, OMN-5515)
-    ModelTopicSpec(
-        suffix=SUFFIX_CONSUMER_RESTART_CMD,
-        partitions=1,
-        kafka_config={
-            "retention.ms": "86400000",
-            "cleanup.policy": "delete",
-        },  # 1 day — commands are short-lived
-    ),
     # Runtime error events (3 partitions — event-driven, OMN-5517)
     ModelTopicSpec(
         suffix=SUFFIX_RUNTIME_ERROR,

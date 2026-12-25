@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: MIT
 """A contract's answer to "may a failed delivery be repeated?" (OMN-19260).
 
-The bus delivers a record again when its handler raised, or was cancelled
-because the process was stopping. That is right for a handler whose second run
-changes nothing outside. A node whose second run would send a second comment,
-start a second job or merge twice declares it, as a TOP-LEVEL key in its
-``contract.yaml``::
+The bus can deliver a record again when its handler raised, or was cancelled
+because the process was stopping. That is right only for a handler whose second
+run changes nothing outside, and the contract has to say so (OMN-28311). Without
+a ``failed_delivery`` block the answer is derived from
+``descriptor.idempotent``: only ``true`` allows another delivery, for every kind
+of node, because a second run of an orchestrator sends its commands again. A
+block, a TOP-LEVEL key in ``contract.yaml``, decides either way::
 
     failed_delivery:
       redeliver: false
@@ -15,11 +17,12 @@ start a second job or merge twice declares it, as a TOP-LEVEL key in its
 Such a record is dead-lettered on its first failure and is not delivered again.
 The declaration does not cover a process that dies: no code runs then, so the
 broker delivers the uncommitted record again. Only the node itself can make that
-safe, and a node that has should drop the declaration.
+safe, and a node that has can say ``descriptor.idempotent: true``.
 
 The key is read here, by a loader beside its consumer, for the reason
-``model_consume_concurrency`` gives. An absent key means redeliver. A malformed
-one is refused, because a declaration read as absent would repeat the write.
+``model_consume_concurrency`` gives. A malformed block, or an ``idempotent``
+that is not a boolean, is refused, because a statement read as absent or as true
+could repeat a write.
 """
 
 from __future__ import annotations
@@ -50,7 +53,12 @@ class ModelFailedDeliveryPolicy(BaseModel):
     )
     reason: str = Field(
         default="",
-        description="What a second run would repeat outside. Required for false.",
+        description="Why a second run is refused. Required for false.",
+    )
+    derived: bool = Field(
+        default=False,
+        strict=True,
+        description="True: no block said it; read from descriptor.idempotent.",
     )
 
     @model_validator(mode="after")
@@ -64,13 +72,15 @@ class ModelFailedDeliveryPolicy(BaseModel):
 
 
 def load_failed_delivery_policy(contract_path: Path) -> ModelFailedDeliveryPolicy:
-    """Read ``failed_delivery`` from a node contract; absent means redeliver.
+    """Read a node contract's answer; a second run needs the contract's word.
 
-    A path that is not on disk gives the default, as ``load_consume_concurrency``
-    does for the same synthetic contracts.
+    A path that is not on disk gives the default (deliver again), as
+    ``load_consume_concurrency`` does for the same synthetic contracts: nothing
+    was read from them.
 
     Raises:
-        ValueError: The file is not a mapping, or the declaration is malformed.
+        ValueError: The file is not a mapping, the block is malformed, or
+            ``descriptor.idempotent`` is not a boolean.
     """
     if not contract_path.exists():
         return ModelFailedDeliveryPolicy()
@@ -80,6 +90,32 @@ def load_failed_delivery_policy(contract_path: Path) -> ModelFailedDeliveryPolic
     raw = read_contract_yaml(contract_path)
     if not isinstance(raw, dict):
         raise ValueError(f"{contract_path} must contain a mapping")
-    if FAILED_DELIVERY_KEY not in raw:
-        return ModelFailedDeliveryPolicy()
-    return ModelFailedDeliveryPolicy.model_validate(raw[FAILED_DELIVERY_KEY])
+    if FAILED_DELIVERY_KEY in raw:
+        block = raw[FAILED_DELIVERY_KEY]
+        if isinstance(block, dict) and "derived" in block:
+            raise ValueError(
+                f"{contract_path}: {FAILED_DELIVERY_KEY} must not set 'derived'"
+            )
+        return ModelFailedDeliveryPolicy.model_validate(block)
+
+    descriptor = raw.get("descriptor")
+    if not isinstance(descriptor, dict) or "idempotent" not in descriptor:
+        statement = "does not say descriptor.idempotent: true"
+    else:
+        idempotent = descriptor["idempotent"]
+        if not isinstance(idempotent, bool):
+            raise ValueError(
+                f"{contract_path}: descriptor.idempotent must be a boolean, "
+                f"got {type(idempotent).__name__}"
+            )
+        if idempotent:
+            return ModelFailedDeliveryPolicy(derived=True)
+        statement = "says descriptor.idempotent: false"
+    return ModelFailedDeliveryPolicy(
+        redeliver=False,
+        derived=True,
+        reason=(
+            f"the contract has no {FAILED_DELIVERY_KEY} block and {statement}, "
+            "so a second run is not known to be safe"
+        ),
+    )

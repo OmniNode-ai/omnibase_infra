@@ -491,6 +491,12 @@
               "kind": "KEYWORD_ONLY",
               "annotation": "bool",
               "default": null
+            },
+            {
+              "name": "reason",
+              "kind": "KEYWORD_ONLY",
+              "annotation": "str",
+              "default": "''"
             }
           ],
           "return_annotation": "None"

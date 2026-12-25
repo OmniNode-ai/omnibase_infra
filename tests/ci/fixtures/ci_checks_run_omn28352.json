@@ -1,0 +1,38 @@
+{
+  "_provenance": {
+    "source": "The two repaired commands run on a clean copy of the omnibase_infra tracked files (base c5b28e27d49e plus this change), with core dev-20261221092308-c0b38edbe005 for canonical inference and core 74e0b0f127670fd0d675b83ee9f4d3e1268cc630 for requirements. Planted samples: a source file that shells out to a model CLI, and a required pre-commit hook id renamed.",
+    "captured_utc": "2026-12-25T04:10:15Z"
+  },
+  "response": {
+    "omnibase_core.nodes.node_canonical_inference_check_compute.runtime_canonical_inference_check": {
+      "clean": {
+        "exit_code": 0,
+        "result_lines": [
+          "CANONICAL-INFERENCE GATE PASSED: 0 new violations (1 grandfathered)."
+        ]
+      },
+      "planted": {
+        "exit_code": 1,
+        "result_lines": [
+          "CANONICAL-INFERENCE GATE FAILED: 1 NEW violation(s) \u2014 inference must go through the contract-driven routing authority (bus / inference-effect / Bifrost); model + provider resolve from the routing contract, never a shelled model CLI or env var.",
+          "  [model-cli-shellout] omnibase_infra/src/omnibase_infra/planted_bad_sample.py:5"
+        ]
+      }
+    },
+    "omnibase_core.nodes.node_requirements_consumer_check_compute.runtime_requirements_consumer_check": {
+      "clean": {
+        "exit_code": 0,
+        "result_lines": [
+          "validator-requirements: baseline-clean (omnibase_infra \u2014 19 accepted gap(s))"
+        ]
+      },
+      "planted": {
+        "exit_code": 2,
+        "result_lines": [
+          "New validator-requirement gaps not in baseline:",
+          "  + [MISSING_PRE_COMMIT] omnibase_infra :: aislop-patterns"
+        ]
+      }
+    }
+  }
+}

@@ -13,6 +13,9 @@ state a stub consumer states.
 from __future__ import annotations
 
 import json
+import socket
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -22,6 +25,10 @@ from omnibase_infra.cli import cli_delegate
 from omnibase_infra.cli.cli_delegate import delegate_command
 from omnibase_infra.cli.model_delegate_queue_depth import ModelDelegateQueueDepth
 from omnibase_infra.enums.enum_delegate_claim_state import EnumDelegateClaimState
+from omnibase_infra.handlers.delegate_claim_read import read_delegate_claim
+from omnibase_infra.models.delegation.model_delegate_claim_read_request import (
+    ModelDelegateClaimReadRequest,
+)
 from tests.helpers.cli_registry_stand_in import (
     use_stand_in_registry,
     wiring_authority,
@@ -129,3 +136,30 @@ def test_empty_backlog_stays_a_bare_timeout(
     receipt = _run(tmp_path, monkeypatch, 0)
 
     assert receipt["terminal_class"] == "timeout"
+
+
+@pytest.mark.integration
+async def test_claim_read_against_a_closed_port_says_unread(tmp_path: Path) -> None:
+    """The real client and factory, with no broker listening: never not_claimed."""
+    contract_path = tmp_path / "contract.yaml"
+    contract_path.write_text(
+        "delegation_runtime_dispatch:\n"
+        "  topics:\n"
+        "    command: onex.cmd.proof.delegation-request.v1\n",
+        encoding="utf-8",
+    )
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+
+    claim = await read_delegate_claim(
+        ModelDelegateClaimReadRequest(
+            contract_path=contract_path,
+            correlation_id=uuid.uuid4(),
+            broker=f"127.0.0.1:{port}",
+            sent_after=datetime.now(UTC),
+        )
+    )
+
+    assert claim.claim_state is EnumDelegateClaimState.UNREAD
+    assert "KafkaConnectionError" in claim.evidence

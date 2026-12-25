@@ -33,7 +33,11 @@ from omnibase_infra.event_bus.models import (
     ModelPublishReceipt,
 )
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
+from omnibase_infra.handlers.kafka_group_peer import GroupPeerStandbyCheck
 from omnibase_infra.models import ModelNodeIdentity
+from omnibase_infra.models.event_bus.model_event_bus_standby_readiness import (
+    ModelEventBusStandbyReadiness,
+)
 from omnibase_infra.models.event_bus.model_subscription_handle import (
     ModelSubscriptionHandle,
 )
@@ -79,6 +83,10 @@ class EventBusRecovering(EventBusKafka):
     protocol and binds lifecycle callbacks on its infra adapter. Kafka recovery
     therefore does not import or construct the local adapter.
     Standalone EventBusKafka clients keep their existing startup policy.
+
+    A required topic this process holds no partition of counts as served when
+    another live member of the same group holds it (OMN-28296): a runtime that
+    replaces another is a standby until the old one stops.
     """
 
     def __init__(
@@ -98,6 +106,7 @@ class EventBusRecovering(EventBusKafka):
         super().__init__(config=config)
         self._clock = clock
         self._exit_process = exit_process
+        self._standby_check = GroupPeerStandbyCheck(config)
         # OMN-27397: assignment supervisor state for the current episode.
         self._assignment_supervisor_task: asyncio.Task[None] | None = None
         self._unassigned_since: float | None = None
@@ -183,16 +192,17 @@ class EventBusRecovering(EventBusKafka):
                 logger.exception("Runtime event bus assignment check failed")
 
     async def _check_assignments(self) -> None:
-        """Re-subscribe when a started bus holds no assignment past the window.
+        """Re-subscribe when a started bus is not served past the window.
 
         The dev runtime lost every subscription on 2026-12-13 with the broker
         healthy, and stayed not ready until a container restart. A started bus
         whose required topics have no partition assignment or no live consume
         task for the declared window re-subscribes every retained
         subscription; after the declared number of tries the process exits
-        non-zero so the container restart policy heals it.
+        non-zero so the container restart policy heals it. A topic a peer of
+        the group holds is served, not unassigned (OMN-28296).
         """
-        readiness = await super().get_readiness_status()
+        readiness = await self._served_readiness()
         unassigned = (
             readiness.consumers_started
             and bool(readiness.required_topics)
@@ -754,7 +764,66 @@ class EventBusRecovering(EventBusKafka):
                 required_topics_ready=False,
                 last_error="runtime event bus degraded: in-memory fallback; recovering Kafka",
             )
-        return await super().get_readiness_status()
+        return await self._served_readiness()
+
+    async def _served_readiness(self) -> ModelEventBusReadiness:
+        """The one readiness reading: held here, or held by a peer of the group.
+
+        Read by ``/ready`` and by the assignment supervisor. The coordinator is
+        asked only for a required topic that has a live consume loop and no
+        partition here, outside the bus lock, for all such topics at once.
+        """
+        base = await super().get_readiness_status()
+        readiness = ModelEventBusStandbyReadiness.model_validate(
+            base, from_attributes=True
+        )
+        if not readiness.consumers_started or readiness.required_topics_ready:
+            return readiness
+        lacking = [
+            topic
+            for topic in readiness.required_topics
+            if not readiness.assignments.get(topic)
+            and readiness.consume_tasks_alive.get(topic, False)
+        ]
+        asks: dict[str, list[tuple[str, str, str]]] = {}
+        for topic in lacking:
+            physical = self.resolve_bus_binding(topic).physical_topic
+            asks[topic] = [
+                (
+                    physical,
+                    str(getattr(consumer, "_group_id", "")),
+                    str(
+                        getattr(
+                            getattr(consumer, "_coordinator", None), "member_id", ""
+                        )
+                    ),
+                )
+                for (sub_topic, _), consumer in list(self._group_consumers.items())
+                if sub_topic == topic
+            ]
+        held = await self._standby_check.held_by_peer(
+            [ask for group in asks.values() for ask in group]
+        )
+        served = tuple(
+            topic for topic, group in asks.items() if group and held.issuperset(group)
+        )
+        if not served:
+            return readiness
+        ready = all(
+            topic in served
+            or (
+                bool(readiness.assignments.get(topic))
+                and readiness.consume_tasks_alive.get(topic, False)
+            )
+            for topic in readiness.required_topics
+        )
+        return readiness.model_copy(
+            update={
+                "is_ready": ready,
+                "required_topics_ready": ready,
+                "peer_served_topics": served,
+            }
+        )
 
     async def start_consuming(self) -> None:
         """Subscriptions attach eagerly; keep the protocol's lifetime wait alive."""
@@ -781,6 +850,7 @@ class EventBusRecovering(EventBusKafka):
                 await task
             except asyncio.CancelledError:
                 pass
+        await self._standby_check.close()
         async with self._transport_lock:
             self._transport_generation += 1
             await self._close_kafka_transport()

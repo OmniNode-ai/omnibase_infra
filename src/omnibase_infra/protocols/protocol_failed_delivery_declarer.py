@@ -19,7 +19,10 @@ class ProtocolFailedDeliveryDeclarer(Protocol):
     """A bus that records whether a failed record may be delivered again."""
 
     def declare_failed_delivery(
-        self, *, topic: str, group_id: str, redeliver: bool
+        self, *, topic: str, group_id: str, redeliver: bool, reason: str = ""
     ) -> None:
-        """Declare one ``(topic, group_id)``; call before its ``subscribe``."""
+        """Declare one ``(topic, group_id)``; call before its ``subscribe``.
+
+        ``reason`` says why a second run is refused; the dead letter shows it.
+        """
         ...
