@@ -35,3 +35,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/backends/test_chain_groups_cut_names.py -q -n 0 --no-cov
         cwd: .
+  - id: dod-omn20646-deploy-matcher-at-head
+    description: >-
+      Deploy-scope readback: the pushed head carries the matcher the delegate command imports. It reads the source at the head, not a running host; the lab reading of the check against the dev bus is in the pull request body. It binds no acceptance criterion.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/consumer_group_cut_names.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"def cut_name_candidates\" >/dev/null'"
+        cwd: .
