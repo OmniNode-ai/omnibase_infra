@@ -6454,9 +6454,11 @@ jobs:
           #
           # OMN-28296: two runtime buses sharing consumer groups on the real broker.
           # OMN-19998: three broker proofs that ran only in the nightly suite and
-          # stayed red there unread.
+          # stayed red there unread. OMN-23907: where a group starts, on every way
+          # it is given a partition.
           uv run pytest \
             tests/integration/event_bus/test_consumer_group_version_bump_redpanda_omn19998.py \
+            tests/integration/event_bus/test_join_position_rebalance_redpanda_omn23907.py \
             tests/integration/event_bus/test_subscription_lifecycle_real_broker_omn21229.py \
             tests/integration/runtime/test_llm_inference_contract_runtime_bus.py \
             tests/integration/event_bus/test_kafka_event_bus_integration.py \

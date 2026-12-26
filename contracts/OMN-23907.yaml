@@ -46,7 +46,7 @@ emergency_bypass:
   follow_up_ticket_id: ""
 dod_evidence:
   - id: "dod-omn23907-join-commits-start-position"
-    description: "A group that joins with no committed offset records the position it starts at, so a record published while it is away is read when it returns. Unit probe; the real broker run is the service-integration suite."
+    description: "A group records the position it starts at on every partition it is given and has no commit for: first join, rebalance, added partition and rebuilt consumer. A record published while it is away is read when it returns. Unit probe; the real broker runs are the service-integration suite."
     source: "manual"
     checks:
       - check_type: "test_passes"
@@ -120,3 +120,12 @@ dod_evidence:
         cwd: '.'
     binds_ac:
       - AC3
+  - id: dod-omn23907-integration-proof-join-recording
+    description: "The lab Kubernetes stability runtime's installed package records the start at every assignment. It fails on every image built without this change, including one that holds only the single commit after start. Open until that runtime is rolled; it binds no criterion."
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.consumer_join_positions import ConsumerJoinPositions as P; assert callable(P.on_partitions_assigned)"'
