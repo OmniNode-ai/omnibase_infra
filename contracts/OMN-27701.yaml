@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-27701
+title: 'Lab rings K11: the host system report reads the Kubernetes runtimes'
+summary: The host system report reads the dev and stability pods, runtime health, stability projection API and dev broker from the lab cluster instead of the retired Docker lab copies. The judge lane and the host-wide container sweep still use Docker.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC8
+requirements:
+  - id: req-omn27701-report-reads-kubernetes
+    statement: The host system report reads the Kubernetes dev and stability runtimes.
+    acceptance:
+      - id: AC8
+        statement: 'AC8: the host system report reads the Kubernetes runtimes; falsifier: the report still calls docker on a lab stability container or reads port 13002.'
+evidence_requirements:
+  - kind: tests
+    description: Drives the report script against stubbed docker, curl and k3s and reads the calls it made.
+    command: uv run --frozen pytest tests/unit/scripts/test_omninode_system_slack_report.py -q -k k8s
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27701-report-reads-kubernetes
+    description: The report makes no docker call on a stability-copy container, curls no lane port, and reads pods, health and the dev broker through k3s.
+    source: manual
+    binds_ac:
+      - AC8
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_omninode_system_slack_report.py -q -k k8s
+        cwd: ${OMNI_HOME}/omnibase_infra
+    ac_bindings:
+      - label: AC8
+        criterion_hash: sha256:632a62fabd1a282b3e64abace0e696f87b7f6d640fee37601418b4ca6cedbc0a
+        proposed_by: lane=q-c16k8s-slack

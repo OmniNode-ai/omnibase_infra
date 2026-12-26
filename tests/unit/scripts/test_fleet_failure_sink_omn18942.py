@@ -95,6 +95,20 @@ exit 0
 """,
     )
     _write(bin_dir / "docker", "#!/usr/bin/env bash\nexit 0\n")
+    # The dev and stability lanes are read from Kubernetes (OMN-27701).
+    _write(
+        bin_dir / "k3s",
+        """#!/usr/bin/env bash
+if [[ " $* " == *" exec "* ]]; then
+  printf '200\\n{"status":"healthy","healthy":true,"is_running":true}\\n'
+  exit 0
+fi
+pod() {
+  printf '{"metadata":{"name":"%s-a-b","ownerReferences":[{"kind":"ReplicaSet","name":"%s-a1"}]},"spec":{"containers":[{"name":"c","ports":[{"containerPort":%s}]}]},"status":{"phase":"Running","containerStatuses":[{"name":"c","ready":true,"state":{}}]}}' "$1" "$1" "$2"
+}
+printf '{"items":[%s,%s]}\\n' "$(pod omninode-runtime 8085)" "$(pod omnimarket-projection-api 3002)"
+""",
+    )
     _write(
         bin_dir / "df",
         '#!/usr/bin/env bash\necho "Filesystem 1G-blocks Used Avail Use% Mounted"\n'

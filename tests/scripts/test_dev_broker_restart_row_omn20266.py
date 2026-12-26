@@ -103,7 +103,7 @@ def test_check_is_called_on_its_own_line_inside_collect() -> None:
 @pytest.mark.unit
 def test_defaults_match_the_dev_broker_and_confirmation_window() -> None:
     source = _function_source()
-    assert "${OMNINODE_ALERT_DEV_BROKER_CONTAINER:-omnibase-infra-redpanda}" in source
+    assert "${OMNINODE_ALERT_DEV_BROKER_CONTAINER:-dev-bus-redpanda}" in source
     assert "${OMNINODE_ALERT_DEV_BROKER_RESTART_HOLD_SECONDS:-3600}" in source
     assert "${OMNINODE_ALERT_DEV_BROKER_MEMORY_FLOOR_MB:-12288}" in source
 
@@ -117,7 +117,7 @@ def test_measured_incident_stays_critical_across_confirmation_ticks(
     assert set(rows) == {"dev-broker-restart", "dev-broker-memory"}
     status, detail = rows["dev-broker-restart"]
     assert status == "CRITICAL"
-    for expected in ("omnibase-infra-redpanda", "RestartCount=12", STARTED_AT, "3600s"):
+    for expected in ("dev-bus-redpanda", "RestartCount=12", STARTED_AT, "3600s"):
         assert expected in detail
     status, detail = rows["dev-broker-memory"]
     assert status == "WARNING"
@@ -125,8 +125,7 @@ def test_measured_incident_stays_critical_across_confirmation_ticks(
         "6G",
         "6144 MB",
         "12288 MB",
-        "docker/docker-compose.infra.yml",
-        "--memory ${DEV_REDPANDA_MEMORY:-12G}",
+        "raise --memory in the dev-bus-redpanda Deployment",
     ):
         assert expected in detail
 
@@ -192,7 +191,7 @@ def test_empty_inspect_is_one_critical_row(tmp_path: Path, payload: str) -> None
     assert list(rows) == ["dev-broker-restart"]
     status, detail = rows["dev-broker-restart"]
     assert status == "CRITICAL"
-    assert "could not inspect omnibase-infra-redpanda;" in detail
+    assert "could not inspect dev-bus-redpanda;" in detail
 
 
 @pytest.mark.unit
@@ -207,7 +206,7 @@ def test_failed_inspect_discards_even_partial_output(tmp_path: Path) -> None:
     assert list(rows) == ["dev-broker-restart"]
     assert rows["dev-broker-restart"] == (
         "CRITICAL",
-        "could not inspect omnibase-infra-redpanda; dev broker state unknown",
+        "could not inspect dev-bus-redpanda; dev broker state unknown",
     )
 
 

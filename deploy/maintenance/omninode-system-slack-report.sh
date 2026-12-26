@@ -127,6 +127,11 @@
 #   healthy fleet gets the channel muted, after which the blind spot is back
 #   with extra steps.
 #
+# OMN-27701: DEV AND STABILITY ARE ON KUBERNETES
+#   Their pods, runtime /health, the stability projection API and the dev broker
+#   are read from the lab cluster. Docker reads remain for the judge lane and for
+#   the host's own containers.
+#
 # PROD IS READ-ONLY
 #   Every runtime lane this script probes is probed with a plain GET against
 #   /health and nothing else. This script never mutates any lane.
@@ -197,6 +202,13 @@ PROBE_TIMEOUT_SECONDS=${OMNINODE_ALERT_PROBE_TIMEOUT_SECONDS:-15}
 CONFIRM_TICKS=${OMNINODE_ALERT_CONFIRM_TICKS:-2}
 CLEAR_TICKS=${OMNINODE_ALERT_CLEAR_TICKS:-8}
 RENOTIFY_SECONDS=${OMNINODE_ALERT_RENOTIFY_SECONDS:-21600}
+# The dev and stability runtimes are read from Kubernetes (OMN-27701): the
+# Docker lab copies are retired. Read verbs plus an in-pod HTTP GET only; this
+# runs as root on the control-plane node, where k3s holds the kubeconfig.
+read -r -a KUBECTL <<<"${OMNINODE_ALERT_KUBECTL:-k3s kubectl}"
+# Containers of the retired Docker stability copy. The host-wide container
+# sweep skips them; onex-lab-stability is read from the cluster instead.
+RETIRED_LAB_COPY_RE='^(omninode|omnibase-infra|omnimarket)-stability-test-'
 MODE=digest
 
 if [[ "${1:-}" == "--mode" ]]; then
@@ -333,9 +345,14 @@ policy_env_value() {
 # and OMN-15525, so a dead judge runtime paged nobody (OMN-15556). Probing it
 # is a plain GET /health, which is a read.
 RUNTIME_LANE_SPECS=(
-  "dev|DEV_RUNTIME_MAIN_PORT"
-  "stability-test|STABILITY_TEST_RUNTIME_MAIN_PORT"
   "judge|JUDGE_RUNTIME_MAIN_PORT"
+)
+
+# label|namespace -- lanes whose runtime runs on Kubernetes (OMN-27701). Their
+# ports come from the pod spec, not from runtime-policy.env.
+RUNTIME_LANE_KUBERNETES=(
+  "dev|onex-dev"
+  "stability-test|onex-lab-stability"
 )
 
 # label|policy-key -- lanes deliberately NOT probed. Same pure-data shape and
@@ -430,15 +447,21 @@ classify_disk() {
 
 check_http() {
   local label="$1" url="$2" expect_regex="${3:-}"
-  local tmp code status body body_excerpt
+  local tmp code body
   tmp=$(mktemp)
   code=$(curl -sS --max-time "$PROBE_TIMEOUT_SECONDS" -o "$tmp" -w '%{http_code}' "$url" 2>/dev/null || true)
+  body=$(tr '\n' ' ' <"$tmp")
+  rm -f "$tmp"
+  score_http "$label" "$code" "$body" "$expect_regex"
+}
+
+score_http() {
+  local label="$1" code="$2" body="$3" expect_regex="${4:-}"
+  local status body_excerpt
   # Match against the WHOLE body; truncate only the excerpt that gets reported.
   # See BODY_EXCERPT_BYTES — matching an excerpt makes the verdict depend on
   # where the payload happens to be cut.
-  body=$(tr '\n' ' ' <"$tmp")
   body_excerpt=$(printf '%s' "$body" | head -c "$BODY_EXCERPT_BYTES")
-  rm -f "$tmp"
   status="OK"
   if [[ ! "$code" =~ ^2 ]]; then
     status="CRITICAL"
@@ -552,25 +575,17 @@ lane_within_start_period() {
   printf '%s/%s' "$age_s" "$grace_s"
 }
 
-# Probe one lane's MAIN runtime health endpoint. Read-only GET on every lane,
-# prod included.
-check_runtime_lane() {
-  local lane="$1" port="$2"
-  local label="runtime-${lane}-${port}"
-  local tmp code body body_excerpt status detail verdict
-  tmp=$(mktemp)
-  code=$(curl -sS -X GET --max-time "$PROBE_TIMEOUT_SECONDS" -o "$tmp" -w '%{http_code}' "http://${PROBE_HOST}:${port}/health" 2>/dev/null || true)
-  # The verdict is computed from the FULL body; only the reported excerpt is
-  # truncated. Truncating BEFORE the verdict was OMN-15525: a real .201 runtime
-  # /health body is ~2.6 KB, so the 180-byte excerpt handed to jq was always
-  # invalid JSON ("Unfinished string at EOF"), every lane resolved to
-  # "unresolvable", and fail-closed turned that into CRITICAL on a fully healthy
-  # fleet. Fail-closed is right; feeding it a mutilated input is not.
-  body=$(tr '\n' ' ' <"$tmp")
+# Grade one runtime /health answer: status|label|code|detail, without the
+# booting downgrade, which needs to know where the runtime runs.
+#
+# The verdict is computed from the FULL body; only the reported excerpt is
+# truncated. Truncating BEFORE the verdict was OMN-15525: a real .201 runtime
+# /health body is ~2.6 KB, so the 180-byte excerpt handed to jq was always
+# invalid JSON, and fail-closed turned that into CRITICAL on a healthy fleet.
+grade_runtime() {
+  local label="$1" code="${2:-000}" body="$3"
+  local body_excerpt status detail verdict reasons
   body_excerpt=$(printf '%s' "$body" | head -c "$BODY_EXCERPT_BYTES")
-  rm -f "$tmp"
-  code="${code:-000}"
-
   if [[ ! "$code" =~ ^2 ]]; then
     # Covers 5xx AND connection-refused/timeout (code 000). Never skipped.
     status="CRITICAL"
@@ -583,42 +598,160 @@ check_runtime_lane() {
       *)            status="CRITICAL"; detail="HTTP 200 but health status could not be resolved from body (fail-closed): $body_excerpt" ;;
     esac
   fi
-
   # A NOT-healthy lane records WHY, from the full body (OMN-18435).
   if [[ "$status" != "OK" ]]; then
-    local reasons
     reasons=$(runtime_unhealthy_reasons "$body")
     detail="reasons=[${reasons:-unresolved}] ${detail}"
   fi
+  printf '%s|%s|%s|%s\n' "$status" "$label" "$code" "$detail"
+}
 
-  # A lane inside its container's OWN declared start_period is BOOTING, not
-  # down, and is scored as its own status so it neither pages nor reads green
-  # (OMN-18435).
-  #
-  # WHY THIS IS NOT A BLANKET GRACE. The delivery chain recreates the dev lane
-  # dozens of times a day and the runtime image declares start_period=1800s, so
-  # Docker itself never calls the lane unhealthy during a boot -- only this
-  # reporter did. Measured over 242 ticks (2026-09-14T00:00Z-09-16T11:45Z):
-  # 20 CRITICAL ticks, EVERY one a single isolated tick with the next tick back
-  # at 200, RestartCount 0 throughout, and eleven of the fourteen 503s carrying
-  # `is_running=false` -- a runtime serving HTTP whose kernel had not started.
-  #
-  # The bound is the container's own declared budget and nothing else. Past that
-  # budget, with no container on the port, or with a container that cannot be
-  # aged, this stays CRITICAL. That is the whole of the fail-closed rule this
-  # file's header insists on: a monitor that cannot tell is not allowed to say
-  # green, and a lane that is down for longer than it promised to take booting
-  # is not booting.
+# Probe a Docker lane's MAIN runtime health endpoint. Read-only GET.
+#
+# A lane inside its container's OWN declared start_period is BOOTING, not down,
+# and is scored STARTING so it neither pages nor reads green (OMN-18435). The
+# bound is that declared budget and nothing else: past it, with no container on
+# the port, or with a container that cannot be aged, this stays CRITICAL.
+check_runtime_lane() {
+  local lane="$1" port="$2"
+  local tmp code body row status label rest container within
+  tmp=$(mktemp)
+  code=$(curl -sS -X GET --max-time "$PROBE_TIMEOUT_SECONDS" -o "$tmp" -w '%{http_code}' "http://${PROBE_HOST}:${port}/health" 2>/dev/null || true)
+  body=$(tr '\n' ' ' <"$tmp")
+  rm -f "$tmp"
+  row=$(grade_runtime "runtime-${lane}-${port}" "$code" "$body")
+  IFS='|' read -r status label rest <<<"$row"
   if [[ "$status" == "CRITICAL" ]]; then
-    local container within
     container=$(lane_runtime_container "$port")
     within=$(lane_within_start_period "$container")
     if [[ -n "$within" ]]; then
-      status="STARTING"
-      detail="inside ${container} declared start_period (age ${within%/*}s of ${within#*/}s): ${detail}"
+      row="STARTING|${label}|${rest%%|*}|inside ${container} declared start_period (age ${within%/*}s of ${within#*/}s): ${rest#*|}"
     fi
   fi
-  printf '%s|%s|%s|%s\n' "$status" "$label" "$code" "$detail"
+  printf '%s\n' "$row"
+}
+
+# GET /health from inside the workload's own pod. The stability projection API
+# has no outside Service and its namespace refuses other pods' addresses, so
+# the loopback of the pod is the one path that reads every workload alike.
+# Prints the status code (000 when there is no answer), then the body.
+K8S_HEALTH_PROBE='import sys,urllib.request,urllib.error
+try:
+    r=urllib.request.urlopen("http://127.0.0.1:%s/health"%sys.argv[1],timeout=float(sys.argv[2]));c,b=r.status,r.read()
+except urllib.error.HTTPError as e:
+    c,b=e.code,e.read()
+except Exception as e:
+    c,b="000",str(e).encode()
+print(c);print(b.decode(errors="replace"))'
+
+# $1 namespace, $2 deployment, $3 pods JSON of that namespace.
+k8s_http_get() {
+  local ns="$1" deploy="$2" pods="$3" port out
+  port=$(jq -r --arg d "$deploy" '[.items[] | select(any(.metadata.ownerReferences[]?; .name | test("^" + $d + "-[a-z0-9]+$"))) | .spec.containers[0].ports[0].containerPort] | first // empty' <<<"$pods" 2>/dev/null) || port=""
+  if [[ -z "$port" ]]; then
+    printf '000\nno pod of deployment %s in namespace %s\n' "$deploy" "$ns"
+    return 0
+  fi
+  out=$(timeout "$(( PROBE_TIMEOUT_SECONDS + 15 ))" "${KUBECTL[@]}" -n "$ns" exec "deploy/$deploy" -- python3 -c "$K8S_HEALTH_PROBE" "$port" "$PROBE_TIMEOUT_SECONDS" 2>/dev/null) || out=""
+  [[ -n "$out" ]] || out=$'000\nkubectl exec gave no answer'
+  printf '%s\n' "$out"
+}
+
+# `<age>/<grace>` while the one running runtime pod is inside its own declared
+# startup budget (startupProbe), empty otherwise. Same rule as
+# lane_within_start_period: what cannot be aged is not excused.
+k8s_within_start_budget() {
+  local pods="$1"
+  jq -r --argjson now "$(date -u +%s)" --argjson grace "$STARTING_GRACE_SECONDS" '
+    [.items[]
+      | select(any(.metadata.ownerReferences[]?; .name | test("^omninode-runtime-[a-z0-9]+$")))
+      | select(.status.phase == "Running")] as $p
+    | if ($p | length) != 1 then empty else
+        $p[0] as $pod
+        | ($pod.spec.containers[0].startupProbe // null) as $s
+        | (if $s == null then $grace
+           else ($s.initialDelaySeconds // 0) + ($s.failureThreshold // 3) * ($s.periodSeconds // 10) end) as $budget
+        | (try ($pod.status.containerStatuses[0].state.running.startedAt | fromdateiso8601) catch null) as $started
+        | if $started == null or ($now - $started) > $budget then empty
+          else "\($now - $started)/\($budget)" end
+      end' <<<"$pods" 2>/dev/null || true
+}
+
+# Workload states of one lane's namespace: the container assertions the Docker
+# sweep made for this lane, read from its pods.
+k8s_pod_row() {
+  local lane="$1" pods="$2" out
+  out=$(jq -r --argjson now "$(date -u +%s)" --argjson grace "$STARTING_GRACE_SECONDS" \
+    --argjson floor "$CREATED_FLOOR_SECONDS" '
+    def age($t): (try ($now - ($t | fromdateiso8601)) catch null);
+    def names($l): if ($l | length) == 0 then "none" else ($l | unique | join(",")) end;
+    def cron: [.metadata.ownerReferences[]? | select(.kind == "Job") | .name | sub("-[0-9]+$"; "")] | first;
+    [.items[] | select(.status.phase == "Succeeded") | {j: cron, t: .metadata.creationTimestamp}] as $ok
+    | [.items[] | . as $pod
+      | if .status.phase == "Succeeded" or .metadata.deletionTimestamp != null then empty
+        # A failed scheduled run that a later run of the same job has succeeded
+        # past is history, not a standing fault.
+        elif .status.phase == "Failed" and ($pod | cron) != null
+          and any($ok[]; .j == ($pod | cron) and .t > $pod.metadata.creationTimestamp) then empty
+        elif .status.phase == "Failed" then {c: "failed", n: .metadata.name}
+        elif .status.phase == "Unknown" then {c: "unhealthy", n: .metadata.name}
+        elif .status.phase == "Pending"
+          and (age(.metadata.creationTimestamp) // $floor) < $floor then empty
+        elif ((.status.containerStatuses // []) | length) == 0 then {c: "pending", n: .metadata.name}
+        else .status.containerStatuses[] | . as $cs
+          | ($pod.spec.containers[] | select(.name == $cs.name)) as $spec
+          | ($spec.startupProbe // null) as $s
+          | (if $s == null then $grace
+             else ($s.initialDelaySeconds // 0) + ($s.failureThreshold // 3) * ($s.periodSeconds // 10) end) as $budget
+          | if .state.waiting.reason? == "CrashLoopBackOff" then {c: "restarting", n: $pod.metadata.name}
+            elif .ready then empty
+            elif $pod.status.phase == "Pending" then {c: "pending", n: $pod.metadata.name}
+            else age(.state.running.startedAt? // $pod.status.startTime) as $a
+              | if $a != null and $a <= $budget then empty
+                else {c: "unhealthy", n: $pod.metadata.name} end
+            end
+        end] as $f
+    | (.items | length) as $total
+    | (if $total == 0 or any($f[]; .c != "pending") then "CRITICAL"
+       elif ($f | length) > 0 then "WARNING" else "OK" end)
+      + "|pods=\($total)"
+      + " unhealthy=" + names([$f[] | select(.c == "unhealthy") | .n])
+      + " restarting=" + names([$f[] | select(.c == "restarting") | .n])
+      + " failed=" + names([$f[] | select(.c == "failed") | .n])
+      + " pending=" + names([$f[] | select(.c == "pending") | .n])' <<<"$pods" 2>/dev/null) || out=""
+  [[ -n "$out" ]] || out="CRITICAL|pod query=FAILED"
+  printf 'k8s|%s|pods-%s|%s\n' "${out%%|*}" "$lane" "${out#*|}"
+}
+
+# Every Kubernetes read of one lane: pod states, runtime health, and (for the
+# stability tier) the projection API health.
+check_k8s_lane() {
+  local lane="$1" ns="$2"
+  local pods answer row status label rest within
+  pods=$(timeout 60 "${KUBECTL[@]}" -n "$ns" get pods -o json 2>/dev/null) || pods=""
+  k8s_pod_row "$lane" "$pods"
+  answer=$(k8s_http_get "$ns" omninode-runtime "$pods")
+  row=$(grade_runtime "runtime-${lane}-k8s" "${answer%%$'\n'*}" "$(tail -n +2 <<<"$answer" | tr '\n' ' ')")
+  IFS='|' read -r status label rest <<<"$row"
+  if [[ "$status" == "CRITICAL" ]]; then
+    within=$(k8s_within_start_budget "$pods")
+    if [[ -n "$within" ]]; then
+      row="STARTING|${label}|${rest%%|*}|inside the pod's declared startup budget (age ${within%/*}s of ${within#*/}s): ${rest#*|}"
+    fi
+  fi
+  printf '%s\n' "$row"
+  if [[ "$lane" == stability-test ]]; then
+    answer=$(k8s_http_get "$ns" omnimarket-projection-api "$pods")
+    score_http "projection-api-${lane}-k8s" "${answer%%$'\n'*}" "$(tail -n +2 <<<"$answer" | tr '\n' ' ')" 'ok|healthy'
+  fi
+}
+
+# `docker ps` without the retired stability copy's containers.
+host_docker_ps() {
+  local out
+  out=$(docker ps "$@") || return $?
+  [[ -n "$out" ]] || return 0
+  grep -Ev "$RETIRED_LAB_COPY_RE" <<<"$out" || true
 }
 
 # ISO-8601 -> epoch seconds. GNU `date -d` on the deploy host; BSD `date -j -f`
@@ -647,7 +780,7 @@ epoch_from_iso() {
 starting_past_start_period() {
   local names name started start_period_ns grace_s started_epoch now_epoch age_s
   now_epoch=$(date -u +%s)
-  names=$(docker ps --filter 'health=starting' --format '{{.Names}}' 2>/dev/null || echo "__DOCKER_QUERY_FAILED__")
+  names=$(host_docker_ps --filter 'health=starting' --format '{{.Names}}' 2>/dev/null || echo "__DOCKER_QUERY_FAILED__")
   if [[ "$names" == "__DOCKER_QUERY_FAILED__" ]]; then
     printf '%s' "__DOCKER_QUERY_FAILED__"
     return 0
@@ -740,7 +873,7 @@ classify_created_containers() {
   local now_epoch created_epoch age_s fresh=0 unowned=0
   local pending_names="" retained_names=""
   now_epoch=$(date -u +%s)
-  names=$(docker ps -a --filter status=created --format '{{.Names}}' 2>/dev/null \
+  names=$(host_docker_ps -a --filter status=created --format '{{.Names}}' 2>/dev/null \
     || echo "__DOCKER_QUERY_FAILED__")
   if [[ "$names" == "__DOCKER_QUERY_FAILED__" ]]; then
     printf '%s' "__DOCKER_QUERY_FAILED__"
@@ -805,7 +938,7 @@ created_class_field() {
 # expected to finish and must not alarm.
 exited_nonzero() {
   local raw
-  raw=$(docker ps -a --format '{{.Names}}\t{{.Status}}' 2>/dev/null || echo "__DOCKER_QUERY_FAILED__")
+  raw=$(host_docker_ps -a --format '{{.Names}}\t{{.Status}}' 2>/dev/null || echo "__DOCKER_QUERY_FAILED__")
   if [[ "$raw" == "__DOCKER_QUERY_FAILED__" ]]; then
     printf '%s' "__DOCKER_QUERY_FAILED__"
     return 0
@@ -1184,10 +1317,19 @@ check_postgres_backup_freshness() {
 # a one-tick row would never page. A recreate gets a new container with
 # RestartCount=0, so a deploy does not alarm. RestartCount counts only
 # restart-policy restarts after the process exited on its own.
-# Also inspect the running --memory argument: an operator-env override can
-# silently put it below the compose default, as the 6G crash incident did.
+# Also inspect the running --memory argument: an override can silently put it
+# below what the broker needs, as the 6G crash incident did.
+# The dev broker is the dev-bus-redpanda pod (OMN-27701).
+dev_broker_k8s_line() {
+  local ns="${OMNINODE_ALERT_DEV_BROKER_NAMESPACE:-lab-bus}"
+  local app="${OMNINODE_ALERT_DEV_BROKER_CONTAINER:-dev-bus-redpanda}"
+  timeout 60 "${KUBECTL[@]}" -n "$ns" get pods -l "app.kubernetes.io/name=$app" -o json 2>/dev/null \
+    | jq -r '.items | sort_by(.metadata.creationTimestamp) | last | select(. != null)
+        | .status.containerStatuses[0] as $c | .spec.containers[0] as $s
+        | "\($c.restartCount)|\($c.state.running.startedAt // "")|\($c.state | keys[0])|\((($s.command // []) + ($s.args // [])) | tojson)"'
+}
 check_dev_broker() {
-  local container="${OMNINODE_ALERT_DEV_BROKER_CONTAINER:-omnibase-infra-redpanda}"
+  local container="${OMNINODE_ALERT_DEV_BROKER_CONTAINER:-dev-bus-redpanda}"
   local hold="${OMNINODE_ALERT_DEV_BROKER_RESTART_HOLD_SECONDS:-3600}"
   local floor_mb="${OMNINODE_ALERT_DEV_BROKER_MEMORY_FLOOR_MB:-12288}"
   # Declared seams let tests drive the real parsing and thresholds with a
@@ -1201,7 +1343,7 @@ check_dev_broker() {
   if [[ -n "$inspect_cmd" ]]; then
     body=$($inspect_cmd 2>/dev/null) || body=""
   else
-    body=$(docker inspect --format '{{.RestartCount}}|{{.State.StartedAt}}|{{.State.Status}}|{{json .Config.Cmd}}' "$container" 2>/dev/null) || body=""
+    body=$(dev_broker_k8s_line) || body=""
   fi
   if [[ -z "${body//[[:space:]]/}" ]]; then
     printf 'broker|CRITICAL|dev-broker-restart|could not inspect %s; dev broker state unknown\n' "$container"
@@ -1258,7 +1400,7 @@ check_dev_broker() {
     memory_mb=$((memory_mb * 1024))
   fi
   if (( memory_mb < floor_mb )); then
-    printf 'broker|WARNING|dev-broker-memory|%s running --memory %s (%s MB) below floor %s MB; docker/docker-compose.infra.yml declares --memory ${DEV_REDPANDA_MEMORY:-12G}\n' \
+    printf 'broker|WARNING|dev-broker-memory|%s running --memory %s (%s MB) below floor %s MB; raise --memory in the dev-bus-redpanda Deployment\n' \
       "$container" "$memory_value" "$memory_mb" "$floor_mb"
   else
     printf 'broker|OK|dev-broker-memory|%s running --memory %s (%s MB); floor %s MB\n' \
@@ -1459,11 +1601,11 @@ collect() {
   root_status=$(classify_disk / "$root_pct" "$root_avail" "$ROOT_WARN_PCT" "$ROOT_CRIT_PCT" "$ROOT_WARN_FREE_GB" "$ROOT_CRIT_FREE_GB")
   data_status=$(classify_disk /data "$data_pct" "$data_avail" "$DATA_WARN_PCT" "$DATA_CRIT_PCT" "$DATA_WARN_FREE_GB" "$DATA_CRIT_FREE_GB")
 
-  running=$(docker ps --format '{{.Names}}' | wc -l | tr -d ' ')
-  unhealthy=$(docker ps -a --format '{{.Names}}\t{{.Status}}' | grep -Eci 'unhealthy' || true)
-  restarting=$(docker ps -a --format '{{.Names}}\t{{.Status}}' | grep -Eci 'Restarting' || true)
-  dead=$(docker ps -a --format '{{.Names}}\t{{.Status}}' | grep -Eci 'Dead' || true)
-  created=$(docker ps -a --format '{{.Names}}\t{{.Status}}' | grep -Eci 'Created' || true)
+  running=$(host_docker_ps --format '{{.Names}}' | wc -l | tr -d ' ')
+  unhealthy=$(host_docker_ps -a --format '{{.Names}}\t{{.Status}}' | grep -Eci 'unhealthy' || true)
+  restarting=$(host_docker_ps -a --format '{{.Names}}\t{{.Status}}' | grep -Eci 'Restarting' || true)
+  dead=$(host_docker_ps -a --format '{{.Names}}\t{{.Status}}' | grep -Eci 'Dead' || true)
+  created=$(host_docker_ps -a --format '{{.Names}}\t{{.Status}}' | grep -Eci 'Created' || true)
   dangling=$(docker volume ls -qf dangling=true | wc -l | tr -d ' ')
   anonymous_dangling=$(docker volume ls -qf dangling=true | grep -Ec '^[0-9a-f]{64}$' || true)
   named_dangling=$(docker volume ls -qf dangling=true | grep -Evc '^[0-9a-f]{64}$' || true)
@@ -1521,7 +1663,10 @@ collect() {
       fi
       check_runtime_lane "$lane" "$port"
     done
-    check_http projection-api-13002 "http://${PROBE_HOST}:13002/health" 'ok|healthy'
+    for spec in "${RUNTIME_LANE_KUBERNETES[@]}"; do
+      IFS='|' read -r lane key <<<"$spec"
+      check_k8s_lane "$lane" "$key"
+    done
     # OMN-16789 follow-up: `deploy-agent-8099` is REMOVED, not disabled.
     #
     # It probed a service that does not exist on this host. Verified on `.201`
@@ -1722,7 +1867,7 @@ recovered_keys=$(awk -F'\t' '$1=="RECOVERED" { print $2 }' <<<"$decisions")
 format_digest() {
   local title="$1"
   local lines endpoint_lines ci_lines tree_lines fleet_lines backup_lines census_lines broker_lines issue_lines
-  lines=$(awk -F'|' '$1=="disk" {printf "- `%s`: %s, %s, %s (%s)\n", $3, $4, $5, $6, $2} $1=="docker" {printf "- Docker `%s`: %s (%s)\n", $3, $4, $2}' <<<"$snapshot")
+  lines=$(awk -F'|' '$1=="disk" {printf "- `%s`: %s, %s, %s (%s)\n", $3, $4, $5, $6, $2} $1=="docker" {printf "- Docker `%s`: %s (%s)\n", $3, $4, $2} $1=="k8s" {printf "- Kubernetes `%s`: %s (%s)\n", $3, $4, $2}' <<<"$snapshot")
   # STARTING is rendered here with the rest (OMN-18435). A booting lane that
   # vanished from this section would be the BLIND direction of monitor failure,
   # which this file's header calls exactly as fatal as crying wolf.
@@ -1761,7 +1906,7 @@ format_digest() {
   [[ -n "$broker_lines" ]] || broker_lines="- No dev broker rows this tick"
   # `next` keeps the three row shapes mutually exclusive so a `ci` row cannot
   # also be rendered by the generic column-2 branch below it.
-  issue_lines=$(awk -F'|' '($1=="ci" || $1=="runner-tree" || $1=="fleet" || $1=="backup" || $1=="census" || $1=="broker") && ($2=="WARNING" || $2=="CRITICAL") {printf "- %s `%s`: %s\n", $2, $3, $4; next} $2=="WARNING" || $2=="CRITICAL" {printf "- %s `%s`: %s %s %s\n", $2, $3, $4, $5, $6; next} $1=="WARNING" || $1=="CRITICAL" {printf "- %s `%s`: HTTP %s %s\n", $1, $2, $3, $4}' <<<"$snapshot")
+  issue_lines=$(awk -F'|' '($1=="ci" || $1=="runner-tree" || $1=="fleet" || $1=="backup" || $1=="census" || $1=="broker" || $1=="k8s") && ($2=="WARNING" || $2=="CRITICAL") {printf "- %s `%s`: %s\n", $2, $3, $4; next} $2=="WARNING" || $2=="CRITICAL" {printf "- %s `%s`: %s %s %s\n", $2, $3, $4, $5, $6; next} $1=="WARNING" || $1=="CRITICAL" {printf "- %s `%s`: HTTP %s %s\n", $1, $2, $3, $4}' <<<"$snapshot")
   if [[ -z "$issue_lines" ]]; then
     issue_lines="- No active warning/critical checks"
   fi
@@ -1770,7 +1915,7 @@ $title
 Host: $host
 Issues: *$critical_count critical*, *$warning_count warning*
 
-*Disk / Docker*
+*Disk / Docker / Kubernetes*
 $lines
 *Runtime endpoints*
 $endpoint_lines

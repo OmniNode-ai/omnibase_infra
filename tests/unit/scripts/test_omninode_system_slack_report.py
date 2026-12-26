@@ -195,6 +195,71 @@ def _write(path: Path, body: str, *, executable: bool = False) -> None:
         path.chmod(0o755)
 
 
+K8S_NAMESPACES = {"dev": "onex-dev", "stability-test": "onex-lab-stability"}
+
+
+def _pod(
+    deploy: str,
+    *,
+    port: int = 8085,
+    ready: bool = True,
+    started_at: str = "2026-07-30T16:05:00Z",
+    budget_seconds: int = 600,
+    waiting: str | None = None,
+    phase: str = "Running",
+    name: str | None = None,
+    job: str | None = None,
+    created_at: str = "2026-07-30T16:05:00Z",
+) -> dict[str, Any]:
+    """A pod in the shape `kubectl get pods -o json` returns."""
+    owner = (
+        {"kind": "Job", "name": job}
+        if job
+        else {"kind": "ReplicaSet", "name": f"{deploy}-66c96b948"}
+    )
+    state: dict[str, Any] = (
+        {"waiting": {"reason": waiting}}
+        if waiting
+        else {"running": {"startedAt": started_at}}
+    )
+    return {
+        "metadata": {
+            "name": name or f"{deploy}-66c96b948-abcde",
+            "creationTimestamp": created_at,
+            "ownerReferences": [owner],
+        },
+        "spec": {
+            "containers": [
+                {
+                    "name": deploy,
+                    "ports": [{"containerPort": port}],
+                    "startupProbe": {
+                        "failureThreshold": budget_seconds // 10,
+                        "periodSeconds": 10,
+                    },
+                }
+            ]
+        },
+        "status": {
+            "phase": phase,
+            "startTime": started_at,
+            "containerStatuses": [{"name": deploy, "ready": ready, "state": state}],
+        },
+    }
+
+
+def _row_label(lane: str, port: str) -> str:
+    """The endpoint row of a lane: Kubernetes lanes carry no policy port."""
+    return f"runtime-{lane}-{'k8s' if lane in K8S_NAMESPACES else port}"
+
+
+def _healthy_pods() -> list[dict[str, Any]]:
+    return [
+        _pod("omninode-runtime"),
+        _pod("omnimarket-projection-api", port=3002),
+    ]
+
+
 def _make_stub_bin(
     tmp_path: Path,
     *,
@@ -205,10 +270,52 @@ def _make_stub_bin(
     bin_dir = tmp_path / "stubbin"
     bin_dir.mkdir()
     spec = tmp_path / "spec.json"
+    pods = docker_state.get("k8s_pods", {})
     spec.write_text(
         json.dumps(
-            {"http": {str(k): v for k, v in http.items()}, "docker": docker_state}
+            {
+                "http": {str(k): v for k, v in http.items()},
+                "docker": docker_state,
+                "pods": {
+                    ns: pods.get(ns, _healthy_pods()) for ns in K8S_NAMESPACES.values()
+                },
+                # What an in-pod GET answers, by `namespace/deployment`, as a
+                # key into "http". "13002" is only the stub's key for the
+                # stability projection API; the report reads no such port.
+                "k8s_http": {
+                    "onex-dev/omninode-runtime": _policy_port("DEV_RUNTIME_MAIN_PORT"),
+                    "onex-lab-stability/omninode-runtime": _policy_port(
+                        "STABILITY_TEST_RUNTIME_MAIN_PORT"
+                    ),
+                    "onex-lab-stability/omnimarket-projection-api": "13002",
+                },
+            }
         )
+    )
+    log = tmp_path / "calls.log"
+
+    # k3s: `k3s kubectl -n <ns> get pods ... -o json` and the in-pod GET.
+    _write(
+        bin_dir / "k3s",
+        f"""#!/usr/bin/env bash
+echo "k3s $1 $2 $3 $4 $5 $6" >>{log}
+python3 - {spec} "$@" <<'PY'
+import json,sys
+spec=json.load(open(sys.argv[1]))
+a=sys.argv[2:]
+ns=a[a.index("-n")+1]
+if "get" in a:
+    print(json.dumps({{"items": spec["pods"].get(ns, [])}}))
+else:
+    deploy=a[a.index("exec")+1].split("/",1)[1]
+    e=spec["http"].get(spec["k8s_http"].get(ns+"/"+deploy, ""))
+    if e is None:
+        print("000"); print("connection refused")
+    else:
+        print(e[0]); print(e[1])
+PY
+""",
+        executable=True,
     )
 
     # curl: honours -o <file> and -w '%{http_code}'. A port absent from the spec
@@ -226,6 +333,7 @@ for ((i=0; i<${{#args[@]}}; i++)); do
     http://*|https://*) url="${{args[$i]}}" ;;
   esac
 done
+echo "curl $url" >>{log}
 port=$(sed -E 's|.*:([0-9]+)/.*|\\1|' <<<"$url")
 read -r code body < <(python3 - "$SPEC" "$port" <<'PY'
 import json,sys
@@ -251,6 +359,7 @@ exit 0
         bin_dir / "docker",
         f"""#!/usr/bin/env bash
 SPEC={spec}
+echo "docker $*" >>{log}
 python3 - "$SPEC" "$@" <<'PY'
 import json,sys
 spec=json.load(open(sys.argv[1]))["docker"]
@@ -530,6 +639,16 @@ def _outage_http(lane_ports: dict[str, str]) -> dict[str, tuple[int, str]]:
 
 def _outage_docker() -> dict[str, Any]:
     return {
+        "k8s_pods": {
+            "onex-dev": [
+                _pod(
+                    "omninode-runtime",
+                    ready=False,
+                    started_at="2026-07-30T16:19:00Z",
+                    budget_seconds=120,
+                )
+            ]
+        },
         "containers": [
             {
                 "name": "omninode-runtime",
@@ -625,11 +744,8 @@ def test_fixed_reports_red_and_names_the_dev_runtime_on_the_same_state(
     )
     report = _run(FIXED_SCRIPT, tmp_path, bin_dir)
 
-    assert f"runtime-dev-{lane_ports['dev']}`: HTTP 503 (CRITICAL)" in report
-    assert (
-        f"runtime-stability-test-{lane_ports['stability-test']}`: HTTP 200 (OK)"
-        in report
-    )
+    assert "runtime-dev-k8s`: HTTP 503 (CRITICAL)" in report
+    assert "runtime-stability-test-k8s`: HTTP 200 (OK)" in report
     # OMN-18320: the fixed reporter no longer probes the retired prod lane at
     # all -- not green, not CRITICAL, absent. The as-deployed test above is
     # what still proves the historical artifact probed it; this is the
@@ -661,7 +777,7 @@ def test_every_lane_main_runtime_port_is_in_the_probe_set(
 
     endpoints = report.split("*Runtime endpoints*", 1)[1].split("*Active issues*", 1)[0]
     for lane, port in lane_ports.items():
-        assert f"runtime-{lane}-{port}" in endpoints, (
+        assert _row_label(lane, port) in endpoints, (
             f"lane {lane} (:{port}) is not probed -- a lane's MAIN runtime health "
             f"endpoint was dropped from the alert (OMN-15509 AC2/AC7)"
         )
@@ -699,7 +815,23 @@ def test_reporter_lane_specs_and_policy_lanes_are_in_two_way_parity() -> None:
         f"partition the policy's lanes, not overlap"
     )
 
-    declared = {**script_lanes, **unprobed_lanes}
+    body = FIXED_SCRIPT.read_text()
+    k8s_match = re.search(
+        r"^RUNTIME_LANE_KUBERNETES=\((.*?)^\)", body, re.MULTILINE | re.DOTALL
+    )
+    assert k8s_match, "RUNTIME_LANE_KUBERNETES table not found"
+    k8s_lanes = dict(
+        row.split("|") for row in re.findall(r'"([^"]+)"', k8s_match.group(1))
+    )
+    assert k8s_lanes == K8S_NAMESPACES
+    assert not set(k8s_lanes) & (set(script_lanes) | set(unprobed_lanes))
+
+    # A lane read from Kubernetes still declares its compose port in the policy.
+    declared = {
+        **script_lanes,
+        **unprobed_lanes,
+        **{lane: LANE_PORT_KEYS[lane] for lane in k8s_lanes},
+    }
     undeclared = sorted(set(LANE_PORT_KEYS) - set(declared))
     assert not undeclared, (
         f"lane(s) {undeclared} declare a *_RUNTIME_MAIN_PORT in "
@@ -729,7 +861,7 @@ def test_reporter_lane_specs_and_policy_lanes_are_in_two_way_parity() -> None:
         f"are platform-owned and must be probed; only a lane nobody promised to "
         f"keep up (a collaborator sandbox) belongs in that table."
     )
-    missing_required = sorted(MUST_BE_PROBED_LANES - set(script_lanes))
+    missing_required = sorted(MUST_BE_PROBED_LANES - set(script_lanes) - set(k8s_lanes))
     assert not missing_required, (
         f"lane(s) {missing_required} are missing from RUNTIME_LANE_SPECS entirely"
     )
@@ -739,6 +871,8 @@ def test_lane_specs_are_sourced_from_the_rendered_runtime_policy() -> None:
     """The map is config-driven; hardcoding a port per call site regresses AC2."""
     body = FIXED_SCRIPT.read_text()
     for lane, key in LANE_PORT_KEYS.items():
+        if lane in K8S_NAMESPACES:
+            continue
         assert f"{lane}|{key}" in body, f"lane {lane} not declared against {key}"
     assert "policy_env_value" in body
 
@@ -862,7 +996,7 @@ def test_http_200_with_unhealthy_body_is_critical(
         tmp_path, http=http, docker_state={"containers": [], "dangling": []}
     )
     report = _run(FIXED_SCRIPT, tmp_path, bin_dir)
-    assert f"runtime-dev-{lane_ports['dev']}`: HTTP 200 (CRITICAL)" in report
+    assert "runtime-dev-k8s`: HTTP 200 (CRITICAL)" in report
 
 
 def test_http_200_with_unresolvable_body_fails_closed(
@@ -880,7 +1014,7 @@ def test_http_200_with_unresolvable_body_fails_closed(
         tmp_path, http=http, docker_state={"containers": [], "dangling": []}
     )
     report = _run(FIXED_SCRIPT, tmp_path, bin_dir)
-    assert f"runtime-dev-{lane_ports['dev']}`: HTTP 200 (CRITICAL)" in report
+    assert "runtime-dev-k8s`: HTTP 200 (CRITICAL)" in report
 
 
 # --------------------------------------------------------------------------
@@ -903,7 +1037,7 @@ def test_unreachable_runtime_endpoint_is_critical_not_skipped(
         tmp_path, http=http, docker_state={"containers": [], "dangling": []}
     )
     report = _run(FIXED_SCRIPT, tmp_path, bin_dir)
-    assert f"runtime-dev-{lane_ports['dev']}`: HTTP 000 (CRITICAL)" in report
+    assert "runtime-dev-k8s`: HTTP 000 (CRITICAL)" in report
 
 
 # --------------------------------------------------------------------------
@@ -1109,9 +1243,9 @@ def test_aged_compose_held_container_is_a_warning_naming_its_project(
     docker_state = {
         "containers": [
             _created(
-                "omnibase-infra-stability-test-runtime-worker-1",
+                "omnibase-infra-autoheal-1",
                 age_s=7200,
-                labels={"com.docker.compose.project": "omnibase-infra-stability-test"},
+                labels={"com.docker.compose.project": "omnibase-infra"},
             )
         ],
         "dangling": [],
@@ -1120,7 +1254,7 @@ def test_aged_compose_held_container_is_a_warning_naming_its_project(
         tmp_path, http=_all_green_http(lane_ports), docker_state=docker_state
     )
     report = _run(FIXED_SCRIPT, tmp_path, bin_dir)
-    assert "created_pending=omnibase-infra-stability-test:1" in report, report
+    assert "created_pending=omnibase-infra:1" in report, report
     assert "Issues: *0 critical*" in report, report
     assert re.search(r"- WARNING `container_issues`:", report), report
 
@@ -1582,7 +1716,7 @@ def test_positive_control_platform_lanes_still_probed_after_prod_retirement(
     report = _run(FIXED_SCRIPT, tmp_path, bin_dir)
 
     for lane, port in lane_ports.items():
-        assert f"runtime-{lane}-{port}`: HTTP 200 (OK)" in report, (
+        assert f"{_row_label(lane, port)}`: HTTP 200 (OK)" in report, (
             f"positive control failed: lane {lane} (:{port}) did not render as "
             f"a healthy probed endpoint:\n{report}"
         )
@@ -1615,7 +1749,7 @@ def test_healthy_lane_with_a_realistic_body_is_not_critical(
     report = _run(FIXED_SCRIPT, tmp_path, bin_dir)
 
     for lane, port in lane_ports.items():
-        assert f"runtime-{lane}-{port}`: HTTP 200 (OK)" in report, (
+        assert f"{_row_label(lane, port)}`: HTTP 200 (OK)" in report, (
             f"lane {lane} went non-OK on a healthy 200 whose body merely exceeds "
             f"the display excerpt -- the body is being parsed after truncation "
             f"(OMN-15525):\n{report}"
@@ -1725,6 +1859,8 @@ def test_missing_runtime_policy_file_is_critical_not_a_hardcoded_port(
     )
 
     for lane in PROBED_LANE_PORT_KEYS:
+        if lane in K8S_NAMESPACES:
+            continue
         assert f"runtime-{lane}-unresolved" in report, (
             f"lane {lane} did not report an unresolvable port with the policy "
             f"file absent -- it fell back to a hardcoded port (OMN-15525):\n{report}"
@@ -1741,7 +1877,7 @@ def test_renamed_policy_key_is_critical(
 ) -> None:
     """A policy file that exists but no longer carries the key must alarm."""
     partial = tmp_path / "partial-policy.env"
-    # Generated from the derived lane map (OMN-15556): dev's key is renamed out
+    # Generated from the derived lane map (OMN-15556): judge's key is renamed out
     # from under the reporter, every other DECLARED lane still resolves.
     # Hardcoding three lines here meant a newly-declared lane was silently
     # absent from the partial policy, so it read as unresolved for the wrong
@@ -1753,7 +1889,7 @@ def test_renamed_policy_key_is_critical(
     partial.write_text(
         "".join(
             f"{key}_RENAMED={lane_ports[lane]}\n"
-            if lane == "dev"
+            if lane == "judge"
             else f"{key}={lane_ports[lane]}\n"
             for lane, key in PROBED_LANE_PORT_KEYS.items()
         )
@@ -1770,13 +1906,10 @@ def test_renamed_policy_key_is_critical(
         extra_env={"OMNINODE_RUNTIME_POLICY_ENV": str(partial)},
     )
 
-    assert "runtime-dev-unresolved" in report, report
-    assert f"runtime-dev-{lane_ports['dev']}" not in report, report
-    # The lanes whose keys still resolve are unaffected.
-    assert (
-        f"runtime-stability-test-{lane_ports['stability-test']}`: HTTP 200 (OK)"
-        in report
-    ), report
+    assert "runtime-judge-unresolved" in report, report
+    assert f"runtime-judge-{lane_ports['judge']}" not in report, report
+    # The Kubernetes lanes read no policy port and are unaffected.
+    assert "runtime-stability-test-k8s`: HTTP 200 (OK)" in report, report
     assert re.search(r"Issues: \*[1-9]\d* critical\*", report), report
 
 
@@ -2099,13 +2232,13 @@ def test_alert_mode_pages_when_a_runtime_lane_is_down(
         f"lane was 503 (OMN-15525/OMN-16789).\nlog:\n{log_text}"
     )
     joined = "\n".join(posts)
-    assert f"runtime-dev-{lane_ports['dev']}" in joined, (
+    assert "runtime-dev-k8s" in joined, (
         f"alert fired but never named the dead dev lane:\n{joined}"
     )
     assert re.search(r"Issues: \*[1-9]\d* critical\*", joined), joined
 
     state = _alert_state(tmp_path)
-    assert f"runtime-dev-{lane_ports['dev']}" in state, (
+    assert "runtime-dev-k8s" in state, (
         f"alert run did not record the failing lane in per-key state:\n{state}"
     )
 
@@ -2197,7 +2330,7 @@ def test_flapping_key_does_not_repost_the_alert(
     # And it must not have gone mute: the key really was critical, so the one
     # alert it is allowed must name it.
     assert total_posts, "flapping critical key produced no alert at all"
-    assert f"runtime-stability-test-{stab_port}" in "\n".join(total_posts)
+    assert "runtime-stability-test-k8s" in "\n".join(total_posts)
 
 
 def test_standing_critical_is_renotified_on_the_long_interval(
@@ -2272,7 +2405,7 @@ def test_recovery_names_the_key_and_does_not_repost_the_digest(
     assert recovery, "key cleared but no recovery was ever posted"
     text = "\n".join(recovery)
     assert "alert resolved" in text.lower(), f"not a recovery message:\n{text}"
-    assert f"runtime-dev-{dev_port}" in text, (
+    assert "runtime-dev-k8s" in text, (
         f"recovery did not name the key that recovered:\n{text}"
     )
     assert "*Runtime endpoints*" not in text, (
@@ -2371,39 +2504,21 @@ def _lane_docker(
     publish_port: bool = True,
     started_at: str | None = None,
 ) -> dict[str, Any]:
-    """Docker state whose dev-lane runtime publishes the dev lane's main port.
+    """A dev lane whose runtime pod has not become ready.
 
-    Mirrors `.201`: `docker ps --format '{{.Names}}\t{{.Ports}}'` there renders
-    `omninode-runtime  0.0.0.0:8085->8085/tcp, [::]:8085->8085/tcp`, which is the
-    only fact tying a probed port to a container. Nothing here hardcodes the
-    container NAME into the script under test -- the port is the join key, and
-    it is the same port the probe itself already resolved from policy.
+    ``publish_port=False`` leaves the namespace with no runtime pod at all.
     """
-    ports = (
-        f"0.0.0.0:{dev_port}->8085/tcp, [::]:{dev_port}->8085/tcp"
-        if publish_port
-        else ""
-    )
-    return {
-        "containers": [
-            {
-                "name": "omninode-runtime",
-                "status": "Up 1 minute (health: starting)",
-                "started_at": (
-                    started_at if started_at is not None else _iso_ago(age_seconds)
-                ),
-                "start_period_ns": start_period_seconds * 10**9,
-                "ports": ports,
-            },
-            {
-                "name": "omnibase-infra-postgres",
-                "status": "Up 40 minutes (healthy)",
-                "started_at": _iso_ago(2400),
-                "ports": "0.0.0.0:5432->5432/tcp",
-            },
-        ],
-        "dangling": [],
-    }
+    pods = [_pod("omnimarket-projection-api", port=3002)]
+    if publish_port:
+        pods.append(
+            _pod(
+                "omninode-runtime",
+                ready=False,
+                started_at=started_at or _iso_ago(age_seconds).split(".")[0] + "Z",
+                budget_seconds=start_period_seconds,
+            )
+        )
+    return {"containers": [], "dangling": [], "k8s_pods": {"onex-dev": pods}}
 
 
 def _dev_endpoint_status(report: str, dev_port: str) -> str:
@@ -2418,7 +2533,7 @@ def _dev_endpoint_status(report: str, dev_port: str) -> str:
         return ""
     body = section[1].split("*CI required contexts*", 1)[0]
     match = re.search(
-        rf"^- `runtime-dev-{re.escape(dev_port)}`: HTTP \S+ \((\w+)\)$",
+        r"^- `runtime-dev-k8s`: HTTP \S+ \((\w+)\)$",
         body,
         re.MULTILINE,
     )
@@ -2452,7 +2567,7 @@ def test_runtime_lane_inside_its_start_period_is_not_critical(
     # A booting lane must not become an ACTIVE ISSUE, and the header count must
     # agree -- the OMN-15525 failure was a header that disagreed with the rows.
     issues = report.split("*Active issues*", 1)[1]
-    assert f"runtime-dev-{dev_port}" not in issues, (
+    assert "runtime-dev-k8s" not in issues, (
         f"a booting lane was listed under *Active issues*:\n{report}"
     )
 
@@ -2469,10 +2584,10 @@ def test_runtime_lane_inside_its_start_period_does_not_page(
     )
     _log, posts = _run_alert(FIXED_SCRIPT, tmp_path, bin_dir)
 
-    assert f"runtime-dev-{dev_port}" not in _alert_state(tmp_path), (
+    assert "runtime-dev-k8s" not in _alert_state(tmp_path), (
         f"a booting lane entered the alert state machine:\n{_alert_state(tmp_path)}"
     )
-    assert not any(f"runtime-dev-{dev_port}" in text for text in posts), (
+    assert not any("runtime-dev-k8s" in text for text in posts), (
         f"a booting lane paged Slack:\n{posts}"
     )
 
@@ -2832,3 +2947,142 @@ def test_missing_reader_token_file_is_a_warning(
     )
     assert "WARNING `read-identity`" in report, report
     assert "missing, unreadable or empty" in report, report
+
+
+# --------------------------------------------------------------------------
+# OMN-27701 AC8 -- the dev and stability runtimes are read from Kubernetes.
+# --------------------------------------------------------------------------
+
+
+def _k8s_report(
+    tmp_path: Path,
+    lane_ports: dict[str, str],
+    *,
+    pods: dict[str, list[dict[str, Any]]] | None = None,
+    containers: list[dict[str, Any]] | None = None,
+    http: dict[str, tuple[int, str]] | None = None,
+) -> str:
+    bin_dir = _make_stub_bin(
+        tmp_path,
+        http=http or _all_green_http(lane_ports),
+        docker_state={
+            "containers": containers or [],
+            "dangling": [],
+            "k8s_pods": pods or {},
+        },
+    )
+    return _run(FIXED_SCRIPT, tmp_path, bin_dir)
+
+
+def test_k8s_lanes_make_no_docker_call_on_a_stability_copy(
+    tmp_path: Path, lane_ports: dict[str, str]
+) -> None:
+    """AC8 falsifier: docker on a lab stability container, or port 13002."""
+    stale = [
+        {
+            "name": name,
+            "status": status,
+            "started_at": "2026-07-30T16:05:00Z",
+            "created_at": "2026-07-30T16:05:00Z",
+        }
+        for name, status in (
+            ("omninode-stability-test-runtime", "Up 9 days (health: starting)"),
+            ("omnibase-infra-stability-test-redpanda", "Exited (1) 2 days ago"),
+            ("omnimarket-stability-test-projection-api", "Created"),
+        )
+    ]
+    report = _k8s_report(tmp_path, lane_ports, containers=stale)
+    calls = (tmp_path / "calls.log").read_text().splitlines()
+
+    assert not [c for c in calls if c.startswith("docker") and "stability" in c]
+    assert not any(c["name"] in report for c in stale), report
+    assert "Issues: *0 critical*, *0 warning*" in report, report
+    for port in ("13002", lane_ports["dev"], lane_ports["stability-test"]):
+        assert not [c for c in calls if c.startswith("curl") and f":{port}/" in c]
+    for ns in K8S_NAMESPACES.values():
+        assert f"k3s kubectl -n {ns} get pods -o" in calls
+        assert f"k3s kubectl -n {ns} exec deploy/omninode-runtime --" in calls
+    for row in (
+        "runtime-dev-k8s",
+        "runtime-stability-test-k8s",
+        "projection-api-stability-test-k8s",
+    ):
+        assert f"- `{row}`: HTTP 200 (OK)" in report, report
+
+
+@pytest.mark.parametrize(
+    ("pod", "expected"),
+    [
+        (_pod("w", ready=False, waiting="CrashLoopBackOff"), "restarting=w-"),
+        (_pod("w", ready=False), "unhealthy=w-"),
+        (_pod("w", phase="Failed", job="migrate-1", name="migrate"), "failed=migrate"),
+    ],
+)
+def test_k8s_pod_fault_is_critical(
+    tmp_path: Path, lane_ports: dict[str, str], pod: dict[str, Any], expected: str
+) -> None:
+    report = _k8s_report(
+        tmp_path, lane_ports, pods={"onex-lab-stability": [*_healthy_pods(), pod]}
+    )
+    assert "CRITICAL `pods-stability-test`" in report, report
+    assert expected in report, report
+
+
+def test_k8s_failed_run_a_later_run_succeeded_past_is_not_a_fault(
+    tmp_path: Path, lane_ports: dict[str, str]
+) -> None:
+    old = _pod("w", phase="Failed", job="reaper-1", name="reaper-old")
+    new = _pod(
+        "w",
+        phase="Succeeded",
+        job="reaper-2",
+        name="reaper-new",
+        created_at="2026-07-31T16:05:00Z",
+    )
+    report = _k8s_report(
+        tmp_path, lane_ports, pods={"onex-dev": [*_healthy_pods(), old, new]}
+    )
+    assert "Issues: *0 critical*, *0 warning*" in report, report
+
+
+def test_k8s_empty_namespace_and_dead_projection_api_are_critical(
+    tmp_path: Path, lane_ports: dict[str, str]
+) -> None:
+    http = _all_green_http(lane_ports)
+    http["13002"] = (503, "down")
+    report = _k8s_report(tmp_path, lane_ports, pods={"onex-dev": []}, http=http)
+    assert "CRITICAL `pods-dev`" in report, report
+    assert "CRITICAL `runtime-dev-k8s`" in report, report
+    assert "CRITICAL `projection-api-stability-test-k8s`" in report, report
+
+
+def test_k8s_dev_broker_is_read_from_its_pod(
+    tmp_path: Path, lane_ports: dict[str, str]
+) -> None:
+    broker = _pod("redpanda")
+    broker["spec"]["containers"][0]["args"] = ["--memory 6G"]
+    broker["status"]["containerStatuses"][0]["restartCount"] = 0
+    bin_dir = _make_stub_bin(
+        tmp_path,
+        http=_all_green_http(lane_ports),
+        docker_state={
+            "containers": [],
+            "dangling": [],
+            "k8s_pods": {"onex-dev": _healthy_pods()},
+        },
+    )
+    spec = tmp_path / "spec.json"
+    loaded = json.loads(spec.read_text())
+    loaded["pods"]["lab-bus"] = [broker]
+    spec.write_text(json.dumps(loaded))
+    report = _run(
+        FIXED_SCRIPT,
+        tmp_path,
+        bin_dir,
+        extra_env={"OMNINODE_ALERT_DEV_BROKER_CHECK_ENABLED": "1"},
+    )
+    assert "restart_count=0" in report, report
+    assert "running --memory 6G (6144 MB) below floor" in report, report
+    calls = (tmp_path / "calls.log").read_text()
+    assert "k3s kubectl -n lab-bus get pods -l" in calls
+    assert "docker inspect" not in calls
