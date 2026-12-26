@@ -121,6 +121,23 @@ class ModelDbConnectionLimit(BaseModel):
         )
 
     @classmethod
+    async def open_pool(cls, service: str, dsn: str) -> asyncpg.Pool:
+        """A pool on ``dsn`` bounded by the stored limit of ``service``.
+
+        Raises:
+            ProtocolConfigurationError: As :meth:`read`; no pool is opened.
+        """
+        import asyncpg
+
+        limit = await cls.read(service)
+        floor = int(_declaration()[2][service]["min_connections"])
+        return await asyncpg.create_pool(
+            dsn=dsn,
+            min_size=min(floor, limit.max_connections),
+            max_size=limit.max_connections,
+        )
+
+    @classmethod
     async def contract_dependency(
         cls, config: ModelPostgresPoolConfig | None
     ) -> ModelPostgresPoolConfig:

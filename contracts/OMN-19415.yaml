@@ -4,14 +4,14 @@ schema_version: 1.0.0
 ticket_id: OMN-19415
 title: "The main runtime's database pools take their connection limit from the settings store"
 summary: >-
-  The db_handler, state_io and contract_dependency pools read their limit from the settings store and refuse by key name when none is stored. A model refuses a sum over rollout copies that does not fit the server limit. Other services that open the shared database are not covered and no caller runs the sum check, so this change binds no acceptance criterion.
+  The db_handler, state_io, contract_dependency, baselines_compute, savings_correlation, dlq_plugin and the context audit, skill lifecycle and infra routing consumer pools read their limit from the settings store and refuse by key name when none is stored. A model refuses a sum over rollout copies that does not fit the server limit. Other pools that open the shared database are not covered and no caller runs the sum check, so this change binds no acceptance criterion.
 delivers: []
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
   - id: req-omn19415-main-runtime-limits
-    statement: The main runtime pools take a stored limit and refuse without one.
+    statement: The covered pools take a stored limit and refuse without one.
     acceptance: []
 evidence_requirements:
   - kind: tests
@@ -24,7 +24,7 @@ emergency_bypass:
 dod_evidence:
   - id: dod-omn19415-main-runtime-limits
     description: >-
-      The three main runtime keys are declared, the db handler pool takes the stored value, refuses by key name with none, and the budget model refuses naming the sum and the server limit. The test file is absent at the merge base.
+      The covered pool keys are declared, the db handler pool takes the stored value, refuses by key name with none, and the budget model refuses naming the sum and the server limit. The test file is absent at the merge base.
     source: manual
     execution_scope: hosted_and_local
     checks:

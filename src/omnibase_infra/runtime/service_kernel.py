@@ -164,7 +164,7 @@ from omnibase_infra.handlers.handler_workspace_config_root_resolve import (
     ENV_WORKSPACE_CONFIG_ROOT,
     HandlerWorkspaceConfigRootResolve,
 )
-from omnibase_infra.models import ModelNodeIdentity
+from omnibase_infra.models import ModelDbConnectionLimit, ModelNodeIdentity
 from omnibase_infra.models.health.model_llm_endpoint_health_config import (
     ModelLlmEndpointHealthConfig,
 )
@@ -2407,8 +2407,6 @@ async def bootstrap() -> int:
         # (baselines_task and _baselines_pool pre-declared before try block)
         if use_kafka:
             try:
-                import asyncpg as _asyncpg
-
                 from omnibase_core.models.events.model_event_envelope import (
                     ModelEventEnvelope,
                 )
@@ -2418,8 +2416,8 @@ async def bootstrap() -> int:
                     _baselines_interval = float(
                         os.environ.get("BASELINES_COMPUTE_INTERVAL", "300")
                     )
-                    _baselines_pool = await _asyncpg.create_pool(
-                        _baselines_dsn, min_size=1, max_size=2
+                    _baselines_pool = await ModelDbConnectionLimit.open_pool(
+                        "baselines_compute", _baselines_dsn
                     )
 
                     from omnibase_infra.topics import topic_keys as _bl_topic_keys
@@ -2526,8 +2524,6 @@ async def bootstrap() -> int:
         # before try block)
         if use_kafka:
             try:
-                import asyncpg as _savings_asyncpg
-
                 from omnibase_core.models.events.model_event_envelope import (
                     ModelEventEnvelope,
                 )
@@ -2590,8 +2586,8 @@ async def bootstrap() -> int:
                     _savings_interval = float(
                         os.environ.get("SAVINGS_CORRELATION_INTERVAL", "60")
                     )
-                    _savings_correlation_pool = await _savings_asyncpg.create_pool(
-                        _savings_dsn, min_size=1, max_size=2
+                    _savings_correlation_pool = await ModelDbConnectionLimit.open_pool(
+                        "savings_correlation", _savings_dsn
                     )
 
                     async def _savings_publish(

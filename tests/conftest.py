@@ -1373,7 +1373,12 @@ class _SuiteConnectionLimitStore:
     """The connection limits a settings store would hold for the suite (OMN-19415)."""
 
     async def read_current(self, overlay_id: str) -> dict[str, object]:
-        services = ("db_handler", "state_io", "contract_dependency")
+        from importlib.resources import files
+
+        import yaml
+
+        contract = files("omnibase_infra") / "contracts/database_connection_limits.yaml"
+        services = yaml.safe_load(contract.read_text(encoding="utf-8"))["services"]
         return {"document": {name: {"max_connections": 5} for name in services}}
 
 

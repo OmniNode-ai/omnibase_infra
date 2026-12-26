@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from importlib.resources import files
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -28,6 +29,15 @@ pytestmark = pytest.mark.unit
 _OVERLAY = "runtime_database_connection_limits"
 # The real opener, taken before the suite fixture replaces it.
 _OPEN_STORE = limits._open_store
+# Each pool opened through ``open_pool`` and the module that opens it.
+_OPENED = {
+    "baselines_compute": "runtime/service_kernel.py",
+    "savings_correlation": "runtime/service_kernel.py",
+    "dlq_plugin": "dlq/plugin_dlq.py",
+    "context_audit_consumer": "services/observability/context_audit/consumer.py",
+    "skill_lifecycle_consumer": "services/observability/skill_lifecycle/consumer.py",
+    "infra_routing_decisions_consumer": "services/observability/infra_routing_decisions/consumer.py",
+}
 
 
 class _Store:
@@ -43,13 +53,44 @@ def _stored(monkeypatch: pytest.MonkeyPatch, document: object) -> None:
     monkeypatch.setattr(limits, "_open_store", lambda *_: _Store(document))
 
 
-def test_main_runtime_pools_declare_their_key() -> None:
+def test_covered_pools_declare_their_key() -> None:
     contract = files("omnibase_infra") / "contracts/database_connection_limits.yaml"
     declared = yaml.safe_load(contract.read_text(encoding="utf-8"))
     assert {n: s["key"] for n, s in declared["services"].items()} == {
         name: f"{_OVERLAY}.{name}.max_connections"
-        for name in ("db_handler", "state_io", "contract_dependency")
+        for name in ("db_handler", "state_io", "contract_dependency", *_OPENED)
     }
+
+
+@pytest.mark.parametrize(("service", "module"), sorted(_OPENED.items()))
+def test_covered_pool_opens_through_the_stored_limit(service: str, module: str) -> None:
+    source = (files("omnibase_infra") / module).read_text(encoding="utf-8")
+    assert re.search(rf'open_pool\(\s*"{service}"', source)
+    assert not re.search(r"\bm(?:in|ax)_size=\d", source.replace(">>>", ""))
+
+
+@pytest.mark.asyncio
+async def test_open_pool_takes_the_stored_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, {"context_audit_consumer": {"max_connections": 1}})
+    with patch("asyncpg.create_pool", new_callable=AsyncMock) as create:
+        await ModelDbConnectionLimit.open_pool("context_audit_consumer", "dsn")
+    assert create.call_args.kwargs == {"dsn": "dsn", "min_size": 1, "max_size": 1}
+
+
+@pytest.mark.asyncio
+async def test_open_pool_refuses_by_key_name_and_opens_no_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, {})
+    with patch("asyncpg.create_pool", new_callable=AsyncMock) as create:
+        with pytest.raises(
+            ProtocolConfigurationError,
+            match=rf"{_OVERLAY}\.dlq_plugin\.max_connections",
+        ):
+            await ModelDbConnectionLimit.open_pool("dlq_plugin", "dsn")
+    create.assert_not_called()
 
 
 @pytest.mark.asyncio
