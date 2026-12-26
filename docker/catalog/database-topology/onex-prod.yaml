@@ -146,6 +146,7 @@ databases:
               - pr_state
               - prod_promotion_gate_decisions
               - projection_watermarks
+              - required_contexts
               - runner_fleet_liveness
               - runtime_error_fingerprints
               - savings_correlation_finalizations
@@ -603,5 +604,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: 5b7c4b47f1c78518d88d5378342d666ae8cfb209b05ceacdaf38154260be3dee
+  sha256: f5418b35cbce20de3592f372c576cae876c034ff8a4269a87640db775b0bc367
 topology_instance: onex-prod

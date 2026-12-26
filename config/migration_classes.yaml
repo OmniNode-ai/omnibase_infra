@@ -418,6 +418,7 @@ migrations:
   forward/nodes/node_projection_registration/0008_grant_role_omnidash_projection_watermarks.sql: expand-only
   forward/nodes/node_projection_registration/0009_grant_dashboard_reader_projection_watermarks_omn27246.sql: forward-only # DO block with EXECUTE: the grantee is resolved, never named
   forward/nodes/node_projection_required_contexts/0001_required_contexts.sql: forward-only # UNIQUE INDEX on an existing table
+  forward/nodes/node_projection_required_contexts/0002_grant_omninode_runtime_required_contexts.sql: expand-only # GRANT SELECT, INSERT, UPDATE and sequence USAGE to omninode_runtime on required_contexts
   forward/nodes/node_projection_routing_decision/0021_create_agent_routing_decisions.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT AGENT_ROUTING_DECISIONS_PKEY
   forward/nodes/node_projection_routing_decision/0022_agent_routing_decisions_tenant_id_and_rls.sql: forward-only # ALTER TABLE ENABLE ROW LEVEL; ALTER TABLE FORCE ROW LEVEL; DROP
   forward/nodes/node_projection_routing_decision/0023_grant_tenant_projection_writer_agent_routing_decisions.sql: expand-only

@@ -5,16 +5,19 @@
 The required-contexts projection writes
 ``omninode_internal.required_contexts`` and the runner reads only this
 repository's vendored tree, so the node's create migration is held here byte for
-byte and declared with its digest and class. The grant and the topology entry
-are not part of this: omnimarket adds them in a later step.
+byte and declared with its digest and class. The schema's default privileges
+reach the runtime role as soon as the table exists, so the same change grants
+it explicitly (with the cursor sequence) and lists it in the topology.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.unit
 
@@ -40,3 +43,30 @@ def test_required_contexts_migration_is_vendored() -> None:
     ]
     classes = (REPO / "config" / "migration_classes.yaml").read_text()
     assert f"  forward/{NAME}: forward-only" in classes
+
+
+def test_required_contexts_runtime_grant_has_the_sequence_and_no_delete() -> None:
+    body = (
+        FORWARD / "nodes" / NODE / "0002_grant_omninode_runtime_required_contexts.sql"
+    ).read_text()
+    grants = re.findall(r"^GRANT\b[^;]*;", body, flags=re.MULTILINE)
+    assert any("required_contexts_projection_cursor_seq" in g for g in grants)
+    for grant in grants:
+        assert not re.search(r"\b(DELETE|TRUNCATE|ALL)\b", grant)
+
+
+INSTANCES = sorted((REPO / "src/omnibase_infra/topology/instances").glob("*.yaml"))
+
+
+@pytest.mark.parametrize("path", INSTANCES, ids=lambda path: path.stem)
+def test_required_contexts_is_listed_for_the_runtime(path: Path) -> None:
+    document = yaml.safe_load(path.read_text())
+    principals = document["databases"]["application"]["principals"]
+    privileges = {
+        privilege
+        for grant in principals["omninode_runtime"]["grants"]
+        if grant.get("schema") == "omninode_internal"
+        and "required_contexts" in grant.get("objects", ())
+        for privilege in grant["privileges"]
+    }
+    assert privileges == {"SELECT", "INSERT", "UPDATE"}
