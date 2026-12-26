@@ -120,7 +120,11 @@ def test_the_next_run_closes_the_receipt_of_a_killed_client(tmp_path: Path) -> N
     command = [sys.executable, "-c", _CHILD, str(tmp_path)]
     with log.open("wb") as output:
         child = subprocess.Popen(
-            command, cwd=_REPO_ROOT, stdout=output, stderr=subprocess.STDOUT
+            command,
+            cwd=_REPO_ROOT,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
         try:
             deadline = time.monotonic() + 60
