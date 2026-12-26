@@ -46,7 +46,7 @@ class TestHandlerDbInitialization:
         """Test handler initializes in uninitialized state."""
         assert handler._initialized is False
         assert handler._pool is None
-        assert handler._pool_size == 5
+        assert handler._pool_size == 0
         assert handler._timeout == 30.0
 
     def test_handler_type_returns_infra_handler(self, handler: HandlerDb) -> None:
@@ -844,7 +844,7 @@ class TestHandlerDbDescribe:
 
         assert description.handler_type == "infra_handler"
         assert description.handler_category == "effect"
-        assert description.pool_size == 5
+        assert description.pool_size == 0
         assert description.timeout_seconds == 30.0
         assert description.version == "0.1.0-mvp"
         assert description.initialized is False

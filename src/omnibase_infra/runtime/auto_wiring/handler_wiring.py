@@ -164,6 +164,7 @@ from omnibase_infra.models.dispatch.model_injected_request import ModelInjectedR
 from omnibase_infra.models.model_contract_hotload_lane_overlay import (
     lane_defers_topics_to_first_request,
 )
+from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
 from omnibase_infra.models.model_deployment_database import ModelDeploymentDatabase
 from omnibase_infra.models.model_reconciliation_detail import ModelReconciliationDetail
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
@@ -237,7 +238,6 @@ from omnibase_infra.runtime.projection_tenant_authority import (
 from omnibase_infra.runtime.protocols.protocol_contract_scoped_dispatch_engine import (
     ProtocolContractScopedDispatchEngine,
 )
-from omnibase_infra.runtime.providers.provider_postgres_pool import ProviderPostgresPool
 from omnibase_infra.runtime.state_io.model_completion_bound import (
     ModelCompletionBound,
 )
@@ -5709,13 +5709,12 @@ def _make_stateful_dispatch_callback(
     codec_cls = _import_handler_class(str(codec_ref["module"]), str(codec_ref["name"]))
     codec = codec_cls()
 
-    pool_config = ModelPostgresPoolConfig.from_dsn(db_url, min_size=1, max_size=5)
-    pool_provider = ProviderPostgresPool(pool_config)
+    pool_config = ModelPostgresPoolConfig.from_dsn(db_url)
     adapter = StateStoreAdapter(
         db_url,
         table=table,
         key_column=state_key,
-        pool_factory=pool_provider.create,
+        pool_factory=ModelDbConnectionLimit.state_io_factory(pool_config),
     )
     from uuid import UUID, uuid5
 

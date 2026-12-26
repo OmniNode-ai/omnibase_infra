@@ -35,6 +35,7 @@ from omnibase_infra.errors import (
     ModelInfraErrorContext,
     ProtocolConfigurationError,
 )
+from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
 from omnibase_infra.runtime.models.model_http_client_config import (
     ModelHttpClientConfig,
 )
@@ -362,12 +363,10 @@ class DependencyMaterializer:
             ProtocolConfigurationError: If the resource type has no registered provider.
         """
         if resource_type == EnumInfraResourceType.POSTGRES_POOL:
-            pg_config = (
-                self._config.postgres
-                if self._config is not None
-                else ModelPostgresPoolConfig.from_env()
+            pg_config = self._config.postgres if self._config is not None else None
+            provider = ProviderPostgresPool(
+                await ModelDbConnectionLimit.contract_dependency(pg_config)
             )
-            provider = ProviderPostgresPool(pg_config)
             resource = await provider.create()
             self._close_funcs[resource_type] = ProviderPostgresPool.close
             return resource

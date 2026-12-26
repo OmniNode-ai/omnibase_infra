@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+#
+# OMN-19415: which settings store key holds the connection limit of each pool that
+# opens the shared database. This file holds key names, never a limit;
+# min_connections is the idle floor a pool opens with.
+# Covered so far: the main runtime's three pools.
+overlay_id: runtime_database_connection_limits
+field: max_connections
+services:
+  db_handler:
+    key: runtime_database_connection_limits.db_handler.max_connections
+  state_io:
+    key: runtime_database_connection_limits.state_io.max_connections
+    min_connections: 1
+  contract_dependency:
+    key: runtime_database_connection_limits.contract_dependency.max_connections

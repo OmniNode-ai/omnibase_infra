@@ -1367,3 +1367,23 @@ async def event_bus() -> AsyncGenerator[object, None]:
     await bus.start()
     yield bus
     await bus.close()
+
+
+class _SuiteConnectionLimitStore:
+    """The connection limits a settings store would hold for the suite (OMN-19415)."""
+
+    async def read_current(self, overlay_id: str) -> dict[str, object]:
+        services = ("db_handler", "state_io", "contract_dependency")
+        return {"document": {name: {"max_connections": 5} for name in services}}
+
+
+@pytest.fixture(autouse=True)
+def _connection_limit_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give pools a stored limit; a test of the refusal replaces this store."""
+    from omnibase_infra.models import model_db_connection_limit
+
+    monkeypatch.setattr(
+        model_db_connection_limit,
+        "_open_store",
+        lambda environ, overlay_id: _SuiteConnectionLimitStore(),
+    )
