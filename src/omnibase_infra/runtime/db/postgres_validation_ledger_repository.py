@@ -95,7 +95,7 @@ SELECT
     created_at
 FROM validation_event_ledger
 WHERE run_id = $1
-ORDER BY kafka_topic, kafka_partition, kafka_offset
+ORDER BY kafka_topic, kafka_partition, kafka_offset, created_at, id
 LIMIT $2
 OFFSET $3
 """
@@ -428,7 +428,7 @@ class PostgresValidationLedgerRepository:
             select_sql = (
                 _SQL_SELECT_BASE
                 + where_sql
-                + " ORDER BY kafka_topic, kafka_partition, kafka_offset"
+                + " ORDER BY kafka_topic, kafka_partition, kafka_offset, created_at, id"
                 + f" LIMIT ${param_index} OFFSET ${param_index + 1}"
             )
 

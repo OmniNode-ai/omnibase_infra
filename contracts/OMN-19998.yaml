@@ -169,6 +169,11 @@ requirements:
     acceptance:
       - id: AC1999890
         statement: 'AC1999890: a new record at a broker position that another record holds is a counted handler error, a repeat of the same record is not, the released writer still writes beside the new key, and no writer names an offset in a conflict target -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_ledger_refused_record_is_counted_omn19998.py tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py tests/unit/validation/test_no_position_only_conflict_target_omn19998.py'
+  - id: req-omn19998-ledger-position-key-dropped
+    statement: Once every writer of a database names no conflict target, a record whose broker position repeats one the ledger already holds, with different bytes, must be stored; a redelivery of the same record must stay a no-op.
+    acceptance:
+      - id: AC1999891
+        statement: 'AC1999891: two records at one broker position are both stored in event_ledger and a repeat of either is a duplicate -- falsifier: uv run pytest tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -2258,3 +2263,12 @@ dod_evidence:
         check_value: "bash -c 'kubectl -n \"${ONEX_NAMESPACE:?}\" exec deploy/omninode-runtime -- grep -rq held_by_another /app/src /usr/local/lib --include=handler_ledger_append.py'"
     binds_ac:
       - AC1999890
+  - id: dod-omn19998-ledger-position-key-dropped
+    description: "two records at one broker position are both stored, and a repeat of either is a duplicate"
+    source: manual
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+    binds_ac:
+      - AC1999891
