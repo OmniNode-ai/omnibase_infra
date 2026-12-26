@@ -1,0 +1,67 @@
+schema_version: 1.0.0
+ticket_id: OMN-28425
+title: An event record lost to a reused broker offset is counted as an error, and both ledgers get a key on position and content
+summary: >-
+  Both ledgers identified a record by its broker position alone, so a broker that lost its log had its new records dropped as duplicates with no error. The loss is now a counted handler error, and a second unique key on position and record bytes stands beside the first, so runtimes built before and after the change both write. Dropping the first key is a separate later change.
+is_seam_ticket: false
+delivers: [AC1, AC2, AC3]
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28425-ledger-record-key
+    statement: A record the ledger cannot store is counted as an error and never reported as a duplicate, and a runtime built before the change goes on writing.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: a new record at a broker position that another record holds is counted as one handler error by the ledger consumer, and a repeat of the same record is not -- falsifier: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_ledger_refused_record_is_counted_omn19998.py'
+      - id: AC2
+        statement: 'AC2: against a real PostgreSQL the append of such a record is an error, a repeat is a duplicate, and the insert statement of the released writer still writes beside the new key -- falsifier: uv run --frozen pytest tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py'
+      - id: AC3
+        statement: 'AC3: no statement under src names a broker offset as its conflict target -- falsifier: uv run --frozen pytest tests/unit/validation/test_no_position_only_conflict_target_omn19998.py'
+      - id: AC4
+        statement: 'AC4: integrated: the runtime running on the lab asks who holds a broker position it could not write to, which every image built without this change lacks -- falsifier: kubectl -n "$ONEX_NAMESPACE" exec deploy/omninode-runtime -- grep -rq held_by_another /app/src /usr/local/lib --include=handler_ledger_append.py'
+evidence_requirements:
+  - kind: tests
+    description: The counted error, the append against a real PostgreSQL and the conflict-target guard.
+    command: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_ledger_refused_record_is_counted_omn19998.py tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py tests/unit/validation/test_no_position_only_conflict_target_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28425-refused-record-counted
+    description: A refused record is one handler error and a repeat is none. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_ledger_refused_record_is_counted_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28425-append-against-postgres
+    description: The append and the released writer against a real PostgreSQL. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28425-no-offset-conflict-target
+    description: No statement names an offset as its conflict target. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/validation/test_no_position_only_conflict_target_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28425-deployed-writer
+    description: The running runtime asks who holds a position it could not write to. It fails on every image built without this change, and it is the evidence for AC4 after a deploy.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -c 'kubectl -n "${ONEX_NAMESPACE:?}" exec deploy/omninode-runtime -- grep -rq held_by_another /app/src /usr/local/lib --include=handler_ledger_append.py'
+        cwd: .

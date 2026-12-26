@@ -254,7 +254,7 @@ class TestHandlerValidationLedgerAppendDuplicateDetection:
     @pytest.mark.asyncio
     @pytest.mark.unit
     async def test_a_position_held_by_another_event_is_an_error(self) -> None:
-        """The insert writes nothing and the position holds other bytes (OMN-19998)."""
+        """The insert writes nothing and the position holds other bytes (OMN-28425)."""
         handler, db_handler = make_handler_with_mock_db()
         db_handler.execute = AsyncMock(
             side_effect=[

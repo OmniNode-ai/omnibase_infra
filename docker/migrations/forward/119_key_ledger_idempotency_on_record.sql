@@ -1,7 +1,7 @@
 -- =============================================================================
 -- MIGRATION 119: A second unique key on both ledgers, position AND record bytes
 -- =============================================================================
--- Ticket: OMN-19998 (the end-to-end delegation check reads no chain)
+-- Ticket: OMN-28425
 --
 -- (topic, partition, offset) is unique only within one life of a broker's log.
 -- A broker that loses its log issues offsets from zero again. The ledger keeps

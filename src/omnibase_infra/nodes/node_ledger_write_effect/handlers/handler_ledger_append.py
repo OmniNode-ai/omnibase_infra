@@ -21,7 +21,7 @@ Idempotency:
     log issues the same offsets again. While the position key of migration 044
     is still in force such a record cannot be stored, so append() raises instead
     of reporting a duplicate; the runtime counts that as a handler error of this
-    consumer, and the consumer-flow alert reads the count (OMN-19998).
+    consumer, and the consumer-flow alert reads the count (OMN-28425).
 
 Design Decision - Composition with HandlerDb:
     This handler delegates SQL execution to HandlerDb rather than using asyncpg

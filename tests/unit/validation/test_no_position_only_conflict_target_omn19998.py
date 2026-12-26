@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""No writer may treat a broker position alone as a record's identity (OMN-19998).
+"""No writer may treat a broker position alone as a record's identity (OMN-28425).
 
 An offset repeats when a broker loses its log. A writer that names the offset in
 an ``ON CONFLICT`` target discards the new record without an error.

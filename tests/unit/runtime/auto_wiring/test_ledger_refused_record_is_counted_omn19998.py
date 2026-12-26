@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""A record the ledger could not store is counted where the alarm reads (OMN-19998).
+"""A record the ledger could not store is counted where the alarm reads (OMN-28425).
 
 The consumer-flow alert fires on a window with no output and a handler error. A
 new record at a broker position that another record holds was reported as a

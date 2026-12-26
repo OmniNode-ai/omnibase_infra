@@ -128,7 +128,7 @@ migrations:
   forward/117_add_registration_runtime_entity_id.sql: expand-only
   forward/118_create_work_state_panel_state.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
   forward/119_key_ledger_idempotency_on_record.sql: forward-only # UNIQUE INDEX on two existing tables
-  forward/120_drop_ledger_position_key.sql: contract # OMN-19998: the destructive half of 119; drops the position-only unique keys
+  forward/120_drop_ledger_position_key.sql: contract # OMN-28425: the destructive half of 119; drops the position-only unique keys
   forward/nodes/node_canary_score_reducer/0001_create_capability_scores.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_PKEY; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_MODEL
   forward/nodes/node_canary_score_reducer/0002_capability_scores_tenant_id_and_rls.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_PKEY; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_MODEL
   forward/nodes/node_canary_score_reducer/0003_capability_scores_tenant_id_to_uuid.sql: forward-only # DROP; ALTER TABLE ALTER COLUMN
