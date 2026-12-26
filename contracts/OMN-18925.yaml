@@ -7,6 +7,14 @@ delivers: [AC21]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn18925-stale-receipt:
+      - label: AC21
+        criterion_hash: ec27f3003bc914d76127ce50252d7a8b2b30f18459ab8c33bb2fdd2dc3847c08
+        proposed_by: lane=q-staleflight18925-0840
+        accepted_by: lane=bringin-1730
+        accepted_at: "2026-12-26T18:46:24Z"
 requirements:
   - id: req-omn18925-signal-process-facts
     statement: An interrupted delegate run can be traced from its receipt.
