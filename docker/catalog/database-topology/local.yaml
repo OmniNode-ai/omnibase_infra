@@ -494,7 +494,9 @@ databases:
               - code_eval_trial_state
               - delegation_workflow_state
               - floor_fill_state
+              - function_generation_workflow_state
               - infra_routing_decisions
+              - lab_fill_workflow_state
               - pr_landing_workflow_state
               - session_phase_state
               - work_state_panel_state
@@ -603,5 +605,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: 5a02fc9b8f6a16ebb5d63cf0b7b505623ba7a84a6d0d87c93cb88e3d0f6bbd48
+  sha256: 90c4361f2b5d485b120f1b89b0f86c00a8a7b37ecbc013d4219f7d2e8ffaab96
 topology_instance: local
