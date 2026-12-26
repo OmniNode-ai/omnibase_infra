@@ -45,6 +45,8 @@ patch.setattr(
 )
 
 def _wait(**_kwargs):
+    if sys.argv[2:]:  # a later run on the same state root does not wait
+        return 1
     (root / "waiting").touch()
     time.sleep(60)
     return 1
@@ -110,3 +112,38 @@ def test_sigterm_from_another_process_records_parent_group_and_unit(
     # The child leads its own session, so its group is its own id, not ours.
     assert receipt["process_group_id"] == child.pid
     assert receipt.get("unit") == _expected_unit()
+
+
+def test_the_next_run_closes_the_receipt_of_a_killed_client(tmp_path: Path) -> None:
+    """AC21: SIGKILL runs no code, so the next run on the state root closes it."""
+    log = tmp_path / "child.log"
+    command = [sys.executable, "-c", _CHILD, str(tmp_path)]
+    with log.open("wb") as output:
+        child = subprocess.Popen(
+            command, cwd=_REPO_ROOT, stdout=output, stderr=subprocess.STDOUT
+        )
+        try:
+            deadline = time.monotonic() + 60
+            while not (tmp_path / "waiting").exists():
+                assert child.poll() is None, log.read_text(errors="replace")
+                assert time.monotonic() < deadline, log.read_text(errors="replace")
+                time.sleep(0.05)
+        finally:
+            child.kill()
+            child.wait()
+        (run_dir,) = (tmp_path / "state" / "runs").iterdir()
+        receipt = run_dir / "receipt.json"
+        assert json.loads(receipt.read_text())["terminal_class"] == "in_flight"
+        subprocess.run(
+            [*command, "next"],
+            cwd=_REPO_ROOT,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            timeout=60,
+            check=False,
+        )
+
+    closed = json.loads(receipt.read_text(encoding="utf-8"))
+    assert closed["terminal_class"] == "client_ended", log.read_text(errors="replace")
+    assert closed["failure_reason"].startswith("client ended before recording")
+    assert isinstance(closed["seconds_since_dispatch"], int)
