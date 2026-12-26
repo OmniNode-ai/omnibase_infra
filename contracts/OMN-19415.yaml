@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-19415
+title: "The main runtime's database pools take their connection limit from the settings store"
+summary: >-
+  The db_handler, state_io, contract_dependency, baselines_compute, savings_correlation, dlq_plugin and the context audit, skill lifecycle and infra routing consumer pools read their limit from the settings store and refuse by key name when none is stored. A model refuses a sum over rollout copies that does not fit the server limit. This change delivers AC6, the covered pools only. Other pools that open the shared database are not covered and no caller runs the sum check, so AC5 stays open.
+delivers: ["AC6"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn19415-main-runtime-limits
+    statement: The covered pools take a stored limit and refuse without one.
+    acceptance: [AC6]
+evidence_requirements:
+  - kind: tests
+    description: The connection limit tests pass at the pushed head.
+    command: uv run --frozen pytest tests/unit/infra/test_service_connection_limits_omn19415.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn19415-main-runtime-limits
+    binds_ac: [AC6]
+    description: >-
+      The covered pool keys are declared, the db handler pool takes the stored value, refuses by key name with none, and the budget model refuses naming the sum and the server limit. The test file is absent at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_service_connection_limits_omn19415.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn19415-deploy-import
+    description: >-
+      The deployed runtime holds the connection limit model. The import fails on a runtime built without this change. It binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit'"

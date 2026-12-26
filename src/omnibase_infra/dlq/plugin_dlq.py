@@ -131,13 +131,12 @@ class PluginDlq:
         config: ModelDomainPluginConfig,
     ) -> ModelDomainPluginResult:
         """Create asyncpg pool and initialize ServiceDlqTracking."""
-        import asyncpg
-
         from omnibase_infra.dlq.models import ModelDlqTrackingConfig
         from omnibase_infra.dlq.service_dlq_tracking import ServiceDlqTracking
+        from omnibase_infra.models import ModelDbConnectionLimit
         from omnibase_infra.runtime.models import ModelDomainPluginResult
 
-        self._pool = await asyncpg.create_pool(dsn=self._dsn, min_size=1, max_size=3)
+        self._pool = await ModelDbConnectionLimit.open_pool("dlq_plugin", self._dsn)
 
         dlq_config = ModelDlqTrackingConfig(dsn=self._dsn)
         self._dlq_tracking = ServiceDlqTracking(dlq_config)

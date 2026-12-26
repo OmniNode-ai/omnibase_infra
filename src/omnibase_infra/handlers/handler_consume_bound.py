@@ -154,21 +154,28 @@ class ConsumeConcurrencyStoreError(ProtocolConfigurationError):
     """
 
 
-def _store_input(environ: Mapping[str, str], name: str) -> str:
+def _store_input(
+    environ: Mapping[str, str],
+    name: str,
+    overlay_id: str = CONSUME_CONCURRENCY_OVERLAY_ID,
+) -> str:
     value = environ.get(name, "").strip()
     if not value:
         raise ConsumeConcurrencyStoreError(
-            f"{CONSUME_CONCURRENCY_OVERLAY_ID}: the settings store input {name} "
-            "is missing, so no in-flight bound can be read"
+            f"{overlay_id}: the settings store input {name} is missing, so the "
+            "record cannot be read"
         )
     return value
 
 
-def _declared_store(
-    environ: Mapping[str, str], loop: asyncio.AbstractEventLoop
+def open_declared_settings_store(
+    environ: Mapping[str, str],
+    loop: asyncio.AbstractEventLoop,
+    *,
+    overlay_id: str = CONSUME_CONCURRENCY_OVERLAY_ID,
 ) -> tuple[_StoreKey, _StoreOpener]:
     """How to open the store the inputs name, and the key this loop holds it under."""
-    kind = _store_input(environ, _STORE_KIND_INPUT)
+    kind = _store_input(environ, _STORE_KIND_INPUT, overlay_id)
     points = (
         tuple(entry_points(group=_STORE_BACKENDS_GROUP, name=kind))
         if kind.startswith(_STORE_KIND_PREFIX)
@@ -188,8 +195,8 @@ def _declared_store(
         raise ConsumeConcurrencyStoreError(
             f"the settings store backend {kind} did not load ({type(exc).__name__})"
         ) from None
-    inputs = {name: _store_input(environ, name) for name in input_names}
-    secrets = {name: _store_input(environ, name) for name in secret_names}
+    inputs = {n: _store_input(environ, n, overlay_id) for n in input_names}
+    secrets = {n: _store_input(environ, n, overlay_id) for n in secret_names}
     key: _StoreKey = (
         (_STORE_KIND_INPUT, kind),
         *inputs.items(),
@@ -233,7 +240,7 @@ async def read_stored_consume_concurrency(
     loop = asyncio.get_running_loop()
     states = _STATES.setdefault(loop, {})
     try:
-        key, open_store = _declared_store(environ, loop)
+        key, open_store = open_declared_settings_store(environ, loop)
     except ConsumeConcurrencyStoreError as exc:
         states.setdefault((), ConsumeBoundStoreState()).report(str(exc))
         return None

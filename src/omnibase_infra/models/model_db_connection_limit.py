@@ -1,0 +1,168 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+"""A database pool's connection limit, as the settings store holds it (OMN-19415).
+
+``contracts/database_connection_limits.yaml`` names the key each pool reads. A pool
+has no limit from code or a manifest: with no store declared, no answer or no
+stored value, the read refuses and names the key.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import Awaitable, Callable, Mapping
+from importlib.resources import files
+from typing import TYPE_CHECKING
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+from omnibase_infra.enums import EnumInfraTransportType
+from omnibase_infra.errors import ModelInfraErrorContext, ProtocolConfigurationError
+from omnibase_infra.models.operational_timeouts import TIMEOUTS
+from omnibase_spi.protocols.storage import ProtocolOverlayStore
+
+if TYPE_CHECKING:
+    import asyncpg
+
+    from omnibase_infra.runtime.models.model_postgres_pool_config import (
+        ModelPostgresPoolConfig,
+    )
+
+__all__ = ["ModelDbConnectionLimit"]
+
+
+def _declaration() -> tuple[str, str, Mapping[str, Mapping[str, str | int]]]:
+    """The overlay id, the value's field and each service's key."""
+    contract = files("omnibase_infra") / "contracts/database_connection_limits.yaml"
+    declared = yaml.safe_load(contract.read_text(encoding="utf-8"))
+    return declared["overlay_id"], declared["field"], declared["services"]
+
+
+def _refusal(message: str) -> ProtocolConfigurationError:
+    context = ModelInfraErrorContext.with_correlation(
+        transport_type=EnumInfraTransportType.DATABASE,
+        operation="read_db_connection_limit",
+    )
+    return ProtocolConfigurationError(message, context=context)
+
+
+def _open_store(environ: Mapping[str, str], overlay_id: str) -> ProtocolOverlayStore:
+    """Open the settings store the process inputs name."""
+    # Loaded at call time: that module imports auto-wiring, which imports this one.
+    from omnibase_infra.handlers.handler_consume_bound import (
+        open_declared_settings_store,
+    )
+
+    _, opener = open_declared_settings_store(
+        environ, asyncio.get_running_loop(), overlay_id=overlay_id
+    )
+    return opener()
+
+
+async def _read(environ: Mapping[str, str], overlay_id: str) -> object:
+    return await _open_store(environ, overlay_id).read_current(overlay_id)
+
+
+class ModelDbConnectionLimit(BaseModel):
+    """One declared service's stored connection limit."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
+
+    service: str = Field(..., min_length=1)
+    max_connections: int = Field(..., ge=1)
+
+    @classmethod
+    async def read(
+        cls, service: str, environ: Mapping[str, str] | None = None
+    ) -> ModelDbConnectionLimit:
+        """The stored limit of one service.
+
+        Raises:
+            ProtocolConfigurationError: The service declares no key, or the store
+                holds no usable value under it. The message names the key.
+        """
+        overlay_id, field, services = _declaration()
+        if service not in services:
+            raise _refusal(f"{service} declares no connection limit key")
+        key = str(services[service]["key"])
+        environ = os.environ if environ is None else environ
+        # A store client raises its own error types, so the outcome is taken as a
+        # value; the type name alone is reported, never the backend's text.
+        record: object = (
+            await asyncio.gather(
+                asyncio.wait_for(
+                    _read(environ, overlay_id),
+                    timeout=TIMEOUTS.database_query_seconds,
+                ),
+                return_exceptions=True,
+            )
+        )[0]
+        if isinstance(record, BaseException):
+            raise _refusal(
+                f"no connection limit: the settings store could not be read for "
+                f"{key} ({type(record).__name__})"
+            )
+        document = record.get("document") if isinstance(record, Mapping) else None
+        entry = document.get(service) if isinstance(document, Mapping) else None
+        value = entry.get(field) if isinstance(entry, Mapping) else None
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise _refusal(f"no connection limit is stored under {key}")
+        return cls(service=service, max_connections=value)
+
+    def apply(self, config: ModelPostgresPoolConfig) -> ModelPostgresPoolConfig:
+        """The pool config bounded by this limit."""
+        return config.model_copy(
+            update={
+                "max_size": self.max_connections,
+                "min_size": min(config.min_size, self.max_connections),
+            }
+        )
+
+    @classmethod
+    async def open_pool(cls, service: str, dsn: str) -> asyncpg.Pool:
+        """A pool on ``dsn`` bounded by the stored limit of ``service``.
+
+        Raises:
+            ProtocolConfigurationError: As :meth:`read`; no pool is opened.
+        """
+        import asyncpg
+
+        limit = await cls.read(service)
+        floor = int(_declaration()[2][service]["min_connections"])
+        return await asyncpg.create_pool(
+            dsn=dsn,
+            min_size=min(floor, limit.max_connections),
+            max_size=limit.max_connections,
+        )
+
+    @classmethod
+    async def contract_dependency(
+        cls, config: ModelPostgresPoolConfig | None
+    ) -> ModelPostgresPoolConfig:
+        """The contract dependency pool's config, from the environment if none."""
+        from omnibase_infra.runtime.models.model_postgres_pool_config import (
+            ModelPostgresPoolConfig,
+        )
+
+        if config is None:
+            config = ModelPostgresPoolConfig.from_env()
+        return (await cls.read("contract_dependency")).apply(config)
+
+    @classmethod
+    def state_io_factory(
+        cls, config: ModelPostgresPoolConfig
+    ) -> Callable[[], Awaitable[asyncpg.Pool]]:
+        """A pool factory that reads the state_io limit when the pool opens."""
+        from omnibase_infra.runtime.providers.provider_postgres_pool import (
+            ProviderPostgresPool,
+        )
+
+        async def _create() -> asyncpg.Pool:
+            limit = await cls.read("state_io")
+            floor = _declaration()[2]["state_io"]["min_connections"]
+            floored = config.model_copy(update={"min_size": int(floor)})
+            return await ProviderPostgresPool(limit.apply(floored)).create()
+
+        return _create
