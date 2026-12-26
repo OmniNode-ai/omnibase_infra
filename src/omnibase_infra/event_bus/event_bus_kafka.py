@@ -4146,7 +4146,11 @@ class EventBusKafka(
             # OMN-21229: pause is per subscription. The group's consumer keeps
             # fetching while any sibling is live, so a paused subscription is
             # skipped here instead of being handed the record.
-            if subscription_id in self._paused_subscriptions:
+            if self._shutdown or subscription_id in self._paused_subscriptions:
+                if self._shutdown or self._group_paused(topic, group_id):
+                    if offset_may_advance:
+                        return True  # a callback still to run: unfinished
+                    break  # an earlier one was cut: rewind, so it is counted
                 continue
             dispatch_offset_safe = await self._dispatch_to_subscriber(
                 callback,
@@ -4474,13 +4478,6 @@ class EventBusKafka(
                 coordinate = _record_coordinate(msg)
                 self._shutdown_drain.hold_new_work(self, topic, group_id, msg)
                 if self._shutdown or self._group_paused(topic, group_id):
-                    logger.debug(
-                        f"Consumer loop shutdown signal received for topic {topic}",
-                        extra={
-                            "topic": topic,
-                            "correlation_id": str(correlation_id),
-                        },
-                    )
                     # OMN-20117: the rest of this batch was fetched but never
                     # processed. Under auto-commit the fetch position is past
                     # all of it, and the consumer commits that position when
@@ -4764,8 +4761,9 @@ class EventBusKafka(
                             "in_flight",
                             rewind_sink=rewind_requests,
                         )
+                held = False
                 if settled is None:
-                    await self._process_consumed_record(
+                    held = await self._process_consumed_record(
                         msg,
                         topic,
                         group_id,
@@ -4773,6 +4771,8 @@ class EventBusKafka(
                         consumer,
                         rewind_sink=rewind_requests,
                     )
+                if held and (self._shutdown or self._group_paused(topic, group_id)):
+                    return  # unfinished: the ledger stays pinned at it
                 if coordinate is not None:
                     # Settled: returned, quarantined, or asked for a rewind
                     # (the rewind floor caps the commit below it). Only now
@@ -4855,13 +4855,6 @@ class EventBusKafka(
                     for position, msg in enumerate(records):
                         self._shutdown_drain.hold_new_work(self, topic, group_id, msg)
                         if self._shutdown or self._group_paused(topic, group_id):
-                            logger.debug(
-                                f"Consumer loop shutdown signal received for topic {topic}",
-                                extra={
-                                    "topic": topic,
-                                    "correlation_id": str(correlation_id),
-                                },
-                            )
                             break
                         if rewind_requests or task_errors:
                             # A rewind is pending: every later record in this
