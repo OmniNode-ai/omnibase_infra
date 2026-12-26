@@ -15,7 +15,7 @@ import importlib
 import logging
 import math
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import TYPE_CHECKING, Final
 
@@ -92,11 +92,24 @@ class HandlerRecreateStopDrain:
         (logged). A deploy never fails on this read, because a runtime that
         cannot answer is often the one the deploy is replacing.
         """
-        container = execution._health_target_container(lane, "omninode-runtime")
+        return self.read_container_drain_seconds(
+            execution._health_target_container(lane, "omninode-runtime"),
+            run=execution._run,
+            timeout=execution.CONTAINER_VERIFY_TIMEOUT_SECONDS,
+        )
+
+    def read_container_drain_seconds(
+        self,
+        container: str,
+        *,
+        run: Callable[..., subprocess.CompletedProcess[str]],
+        timeout: int,
+    ) -> float | None:
+        """Return the stored drain bound one running runtime container reads."""
         try:
-            result = execution._run(
+            result = run(
                 ["docker", "exec", container, "python", "-c", STORED_DRAIN_READ_SCRIPT],
-                timeout=execution.CONTAINER_VERIFY_TIMEOUT_SECONDS,
+                timeout=timeout,
             )
             lines = result.stdout.splitlines() if result.returncode == 0 else []
             values = [
@@ -126,6 +139,7 @@ class HandlerRecreateStopDrain:
         *,
         lane: str,
         execution: ModuleType,
+        compose_files: Sequence[str] = (),
     ) -> int:
         """Return how long this ``up`` gives the containers it replaces to stop.
 
@@ -135,7 +149,7 @@ class HandlerRecreateStopDrain:
         """
         budget = importlib.import_module("deploy_agent.compose_budget")
         declared = execution._read_compose_services(
-            execution.lane_config_for(lane).compose_files
+            tuple(compose_files) or execution.lane_config_for(lane).compose_files
         )
         named = [word for word in step if word in declared] or list(declared)
         longest = _COMPOSE_DEFAULT_STOP_GRACE_SECONDS
@@ -144,6 +158,52 @@ class HandlerRecreateStopDrain:
             if grace is not None:
                 longest = max(longest, budget.parse_compose_duration(grace))
         return math.ceil(drain_seconds) + longest
+
+    def stop_seconds(
+        self, step: list[str], *, lane: str, execution: ModuleType
+    ) -> int | None:
+        """Return the stop timeout a dev replacement of ``step`` needs, if any.
+
+        ``None`` for every other lane and when no stored bound can be read: the
+        declared ``stop_grace_period`` then stays in force.
+        """
+        if lane != execution.EnumRuntimeLane.DEV:
+            return None
+        drain = self.read_stored_drain_seconds(lane, execution=execution)
+        if drain is None:
+            return None
+        return self.drain_stop_timeout(step, drain, lane=lane, execution=execution)
+
+    def with_stop_timeout(self, argv: list[str], stop: int) -> list[str]:
+        """Return the compose ``up`` argv with ``--timeout`` after ``-d``."""
+        at = argv.index("-d") + 1
+        logger.info("compose up stop timeout %ds for the stored drain bound", stop)
+        return [*argv[:at], "--timeout", str(stop), *argv[at:]]
+
+    def run_recreate(
+        self,
+        argv: list[str],
+        *,
+        timeout: int,
+        lane: str,
+        services: Sequence[str],
+        execution: ModuleType,
+        removed: list[str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        """Run ``run_compose_recreate`` with the drain on top of the stop grace."""
+        stop = self.stop_seconds(argv, lane=lane, execution=execution)
+        if stop is not None:
+            argv = self.with_stop_timeout(argv, stop)
+            timeout += stop
+        result: subprocess.CompletedProcess[str] = execution.run_compose_recreate(
+            argv,
+            timeout=timeout,
+            lane=lane,
+            services=services,
+            env=execution._compose_env(),
+            removed=removed,
+        )
+        return result
 
     def run_compose_up_steps(
         self,
@@ -216,6 +276,26 @@ def read_stored_drain_seconds(lane: str, *, execution: ModuleType) -> float | No
     """Module seam the standalone deploy agent calls."""
     return HandlerRecreateStopDrain().read_stored_drain_seconds(
         lane, execution=execution
+    )
+
+
+def run_recreate(
+    argv: list[str],
+    *,
+    timeout: int,
+    lane: str,
+    services: Sequence[str],
+    execution: ModuleType,
+    removed: list[str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Module seam the standalone deploy agent calls."""
+    return HandlerRecreateStopDrain().run_recreate(
+        argv,
+        timeout=timeout,
+        lane=lane,
+        services=services,
+        execution=execution,
+        removed=removed,
     )
 
 

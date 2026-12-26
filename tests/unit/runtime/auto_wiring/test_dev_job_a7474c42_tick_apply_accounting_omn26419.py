@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -60,7 +61,9 @@ class EvalResultsProjectionWriter:
 
 
 @pytest.fixture(autouse=True)
-def _fresh_counters() -> None:
+def _fresh_counters() -> Iterator[None]:
+    reset_projection_apply_counters_for_test()
+    yield
     reset_projection_apply_counters_for_test()
 
 

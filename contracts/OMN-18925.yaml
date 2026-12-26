@@ -1,0 +1,46 @@
+schema_version: "1.0.0"
+ticket_id: OMN-18925
+title: A delegate run ended by a signal records which process it was running under
+summary: >-
+  The receipt of an interrupted delegate run named only the signal. It now also holds the parent process id, the process group and the unit of the process, read as the signal arrives. The sender's own process id is not recorded. The other criteria of this epic are not bound here.
+delivers: [AC16]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn18925-signal-process-facts
+    statement: An interrupted delegate run can be traced from its receipt.
+    acceptance:
+      - id: AC16
+        statement: >-
+          AC16: a delegate run ended by a signal records in its receipt the signal, its parent process id and its process group and unit, so the sender can be traced -- falsifier: a unit test that signals a run fails when the receipt lacks them
+evidence_requirements:
+  - kind: tests
+    description: Signals a run and reads the signal and process facts in its receipt.
+    command: >-
+      uv run --frozen pytest tests/unit/cli/test_delegate_incomplete_receipt_omn17427.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn18925-signal-process-facts
+    description: Red at the merge base (the receipt has no parent_pid), green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC16]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_incomplete_receipt_omn17427.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-signal-facts-deployed
+    description: >-
+      The lab dev runtime's installed package reads the parent process id for an interrupted run. It fails on every image built without this change.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.store_delegate_run_control import DelegateCallerInterruptedError as E; assert \"parent_pid\" in E(15).process_facts"'
+        cwd: .

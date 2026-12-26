@@ -337,7 +337,8 @@ def test_short_gates_can_disable_uv_cache_cleanup() -> None:
     action = _load_yaml(SETUP_PYTHON_UV_ACTION)
     assert action["inputs"]["cache-enabled"]["default"] == "true"
     assert action["inputs"]["shared-env-enabled"]["default"] == "auto"
-    assert action["inputs"]["shared-env-root"]["default"] == RUNNER_SHARED_ENV_ROOT
+    # Empty: ensure_ci_env.sh holds the one default, pinned below.
+    assert action["inputs"]["shared-env-root"]["default"] == ""
     assert (
         action["inputs"]["shared-env-install-args"]["default"]
         == "--frozen --all-extras --all-groups --no-install-project"
@@ -1213,6 +1214,35 @@ def _run_ephemeral_toolchain_step(
             key, _, value = line.partition("=")
             outputs[key] = value
     return completed.returncode, completed.stdout + completed.stderr, outputs
+
+
+def test_empty_shared_env_root_resolves_under_the_runner_home(tmp_path: Path) -> None:
+    """OMN-14193: the action's default is empty, so the step resolves it from HOME."""
+    step = next(
+        step
+        for step in _setup_python_uv_steps()
+        if step.get("name") == EPHEMERAL_TOOLCHAIN_STEP_NAME
+    )
+    bash_bin = shutil.which("bash")
+    assert bash_bin is not None
+    github_output = tmp_path / "github_output"
+    github_output.touch()
+    completed = subprocess.run(
+        [bash_bin, "-c", step["run"]],
+        env={
+            "PATH": str(_sandbox_bin(tmp_path, with_uv=False)),
+            "GITHUB_OUTPUT": str(github_output),
+            "SHARED_ENV_ROOT": "",
+            "HOME": str(tmp_path / "home"),
+            "RUNNER_ENVIRONMENT": "github-hosted",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert (tmp_path / "home" / ".cache" / "omni" / "ci-envs").is_dir()
 
 
 def test_shared_env_mode_provisions_python_and_uv_on_ephemeral_runners() -> None:

@@ -189,6 +189,7 @@ from omnibase_infra.event_bus.models.config.model_kafka_connect_retry_policy imp
 )
 from omnibase_infra.event_bus.topic_constants import is_dlq_topic
 from omnibase_infra.event_bus.topic_violation_alerter import TopicViolationAlerter
+from omnibase_infra.handlers.consumer_join_positions import start_joined
 from omnibase_infra.handlers.handler_consumer_coordinator_rejoin.handler import (
     HandlerConsumerCoordinatorRejoin,
 )
@@ -2689,9 +2690,7 @@ class EventBusKafka(
                 # as subscribe() returns. Resolve every assigned position
                 # before exposing the consumer, within the startup budget.
                 async with asyncio.timeout_at(metadata_retry_deadline):
-                    await consumer.start()
-                    for partition in consumer.assignment():
-                        await consumer.position(partition)
+                    await start_joined(self, consumer, topic, effective_group_id)
                 break  # success — exit retry loop
 
             except asyncio.CancelledError:
@@ -3781,7 +3780,8 @@ class EventBusKafka(
         # A consumer whose start failed is never published; close it so retries
         # every LOST_CONSUMER_RETRY_SECONDS do not leak clients (OMN-19513).
         try:
-            await asyncio.wait_for(consumer.start(), timeout=self._timeout_seconds)
+            async with asyncio.timeout(self._timeout_seconds):
+                await start_joined(self, consumer, topic, effective_group_id)
         except BaseException:
             try:
                 await consumer.stop()
