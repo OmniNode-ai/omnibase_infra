@@ -5,11 +5,17 @@ ticket_id: OMN-28338
 title: "The fingerprint table gets the column its writer keeps applied places in"
 summary: >-
   omnibase_infra vendors one column file of omnimarket byte for byte: applied_places on runtime_error_fingerprints. omnimarket's writer uses the column so that a record read again adds nothing. The writer, its tests and the reading on a lab host stay with omnimarket's change, which needs a release that carries this file. No acceptance criterion of the ticket is delivered by this file alone.
-delivers: []
+delivers: [AC5]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-requirements: []
+requirements:
+  - id: req-omn28338-applied-places-vendored
+    statement: The column file is vendored with its ledger row and class.
+    acceptance:
+      - id: AC5
+        statement: >-
+          omnibase_infra holds the migration file of this change byte for byte as omnimarket has it, with a row in the application migration ledger whose checksum matches and with the class forward-only, so that omnimarket's change can follow the omnibase_infra release that carries it -- falsifier: `uv run pytest tests/ci/test_omn28338_applied_places_vendor.py -q -k applied_places` in omnibase_infra fails at the merge base
 evidence_requirements:
   - kind: tests
     description: The vendor test and the node migration safety tests pass at the pushed head.
@@ -24,7 +30,7 @@ dod_evidence:
       The file is the omnimarket source by git blob id, has one ledger row with its sha256 and scope, and is declared forward-only. All cases fail at the merge base, where the file is absent.
     source: manual
     execution_scope: hosted_and_local
-    binds_ac: []
+    binds_ac: [AC5]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_omn28338_applied_places_vendor.py -q -n 0 --no-cov -k applied_places
