@@ -107,6 +107,7 @@ _PINNED_CONTRACTS = _pinned_contracts_root(_PROOF_DEPENDENCIES)
 # will tell you when to take it out.
 _INTERIM_ENTRIES: dict[str, str] = {
     "compaction_activations": "omnimarket OMN-21115 (node_context_install_confirm_trigger_effect)",
+    "claude_review_budget_authority": "omnimarket OMN-27099 (node_claude_review_budget_admission_effect)",
     "compaction_current_context": "omnimarket OMN-21090 (node_projection_compaction_current_context)",
     "criterion_readings": "omnimarket OMN-28328 (node_projection_criterion_reading)",
     "demo_readiness_latest": "omnimarket OMN-19861 (node_projection_demo_readiness)",

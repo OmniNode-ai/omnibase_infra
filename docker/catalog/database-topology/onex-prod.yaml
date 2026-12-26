@@ -93,6 +93,7 @@ databases:
               - ci_attempt_outcome
               - claude_agent_spans
               - claude_hook_events
+              - claude_review_budget_authority
               - compaction_activations
               - compaction_current_context
               - compaction_receipts
@@ -602,5 +603,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: e09f66eba8c77f39f49f8c8206a40fc5fda6b51ff226b591ebb64f471768a80b
+  sha256: 5b7c4b47f1c78518d88d5378342d666ae8cfb209b05ceacdaf38154260be3dee
 topology_instance: onex-prod

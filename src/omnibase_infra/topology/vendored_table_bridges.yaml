@@ -46,6 +46,15 @@
   prefix: ""
   opts: {}
   tables: [ticket_hand_edit_written, ticket_hand_edit_cursor, ticket_hand_edit_open_findings]
+# OMN-27099: infra vendors claude_review_budget_authority (node_claude_review_budget_admission_effect
+# 0000-0001) ahead of omnimarket#9100; 0001 grants omninode_runtime SELECT, INSERT, UPDATE and no
+# DELETE. The node opens its own connection, so its contract declares no db_io binding.
+- ticket: OMN-27099 # omnimarket#9100
+  node: node_claude_review_budget_admission_effect
+  create: 0000_create_claude_review_budget_authority.sql
+  prefix: ""
+  opts: {}
+  tables: [claude_review_budget_authority]
 # OMN-26677: infra vendors the agent message page's view agent_message_board (node_projection_agent_message
 # 0000, created beside agent_messages); a read-only declaration for the same node until the omnimarket pin carries it.
 - ticket: OMN-26677 # omnimarket#7815
