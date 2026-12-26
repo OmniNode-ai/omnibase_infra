@@ -18,4 +18,7 @@ def test_runtime_image_installs_session_health_probe_tools() -> None:
 
     assert "# git is required by gh and session health repo probes." in dockerfile
     assert "\n    git \\\n" in dockerfile
+    # OMN-25856: the verifier's GitHub shim applies --jq filters with this binary.
+    runtime_stage = dockerfile.split(" AS runtime\n", 1)[1]
+    assert "\n    jq \\\n" in runtime_stage
     assert "COPY --from=uv-bin /uv /uvx /usr/local/bin/" in dockerfile

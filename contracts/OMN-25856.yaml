@@ -6,7 +6,7 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers: [AC18]
+delivers: [AC20]
 requirements:
   - id: req-omn25856-publisher-malformed-not-replayed
     statement: A dead letter classified publisher_malformed is never published back to its original topic; it is counted as quarantined and kept on the quarantine topic with its reason, and a transient failure is still replayed.
@@ -49,6 +49,11 @@ requirements:
     acceptance:
       - id: AC18
         statement: "AC18: in place of the last clause of AC17: when the settings store holds no entry for a node's number of runs at once, refuses the login or does not answer, the runtime attaches every consumer it attached before, with the last number it read or else the number of the contract, and a refused or silent store writes one named error; shown for node_delegate_skill_orchestrator and node_llm_delegation_call_effect -- falsifier: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn25856_store_consume_concurrency_safe.py -q"
+  - id: req-omn25856-runtime-image-jq
+    statement: The runtime image carries jq, so the verifier's GitHub checks can apply their filters.
+    acceptance:
+      - id: AC20
+        statement: "AC20: isolated: the runtime image installs jq with its other runtime tools, so the verifier's GitHub checks can apply their filters -- falsifier: uv run pytest tests/unit/docker/test_runtime_session_health_tools.py -q fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
     description: The publisher-malformed refusal, the handler's quarantine count and the transient-failure control.
@@ -235,3 +240,20 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-25856 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/integration/runtime/test_omn25856_store_consume_concurrency_attach.py -q --no-cov
+  - id: dod-omn25856-runtime-image-jq
+    description: The runtime stage of Dockerfile.runtime lists jq in its apt install; the case fails at the merge base.
+    source: manual
+    binds_ac: [AC20]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_runtime_session_health_tools.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-deploy-runtime-image-jq
+    description: 'Deploy scope: the runtime image definition at the checked-out commit installs jq.'
+    source: manual
+    binds_ac: [AC20]
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'git show "HEAD:docker/Dockerfile.runtime" | grep -E "^    jq \\\\$" >/dev/null'
+        cwd: .
