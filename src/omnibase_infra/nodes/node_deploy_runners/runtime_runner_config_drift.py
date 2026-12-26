@@ -136,7 +136,6 @@ async def _run_pass(
                 fleet_config=fleet_config,
                 drift_report=False,
                 limit=1,
-                skip_build=True,
             )
         )
 
