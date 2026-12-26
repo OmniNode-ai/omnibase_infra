@@ -42,3 +42,16 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/test_runtime_host_injected_handlers.py -q --no-cov -n 0 -p no:randomly -k builds_no_handler
         cwd: .
+  - id: dod-omn28534-ac6-criterion-pin
+    description: The live AC6 criterion is accepted here by hash. The criterion is bound by dod-omn28534-injected-handlers; this item carries the pin and no binding.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_runtime_host_injected_handlers.py -q --no-cov -n 0 -p no:randomly -k builds_no_handler
+        cwd: .
+    ac_bindings:
+      - label: AC6
+        criterion_hash: 1f09f530b3e1a37fb1a7cd2d435b62a2d1a45ca5c44105b8dc4fd63339f3614e
+        proposed_by: lane=q-rsd-hotloada-1500
+        accepted_by: lane=accept7028-1630
+        accepted_at: "2026-12-26T17:28:23Z"
