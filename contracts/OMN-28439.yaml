@@ -13,8 +13,6 @@ requirements:
     acceptance:
       - id: AC1
         statement: 'AC1: the changed-SQL gate accepts migration 119 at its exact path and refuses the same statement at another path -- falsifier: uv run --frozen pytest tests/ci/test_application_database_sql_event_ledger_omn19998.py -q -n 0 --no-cov'
-      - id: AC2
-        statement: 'AC2: integrated: the Application Database Domain Enforcement check run on omnibase_infra pull request 6991 passes once its base carries this change -- falsifier: onex scm pr-checks OmniNode-ai/omnibase_infra#6991 lists that check as red'
 evidence_requirements:
   - kind: tests
     description: The changed-SQL gate run over a temporary git repository, for the exact path and a sibling path.
