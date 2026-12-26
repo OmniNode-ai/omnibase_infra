@@ -79,6 +79,14 @@ MEASURED_ABSENT_2026_09_17: tuple[str, ...] = (
     "20260913_gateway_workflows_terminal_rule_evaluations",
 )
 
+#: The names the lab dev database's migrations_log held on 2026-12-25 that were absent
+#: here: the runner exited 3 on them on a copy of that database (OMN-28271).
+MEASURED_ABSENT_2026_12_25: tuple[str, ...] = (
+    "20261213_tenant_inference_credential_writer",
+    "20261215_gateway_workflows_terminal_token_split",
+    "20261217_gateway_workflows_submit_operation",
+)
+
 #: A name that was ALREADY declared before this change. The positive control: it
 #: must resolve in the same run the measured-absent names are checked in, so a
 #: test that flags every name is distinguishable from one that checks membership.
@@ -115,7 +123,8 @@ def test_every_name_measured_absent_on_the_lab_is_now_declared() -> None:
         f"the positive control {ALREADY_DECLARED_CONTROL!r} is not declared, so this "
         "run cannot distinguish a membership check from a check of nothing"
     )
-    missing = [name for name in MEASURED_ABSENT_2026_09_17 if name not in declared]
+    measured = MEASURED_ABSENT_2026_09_17 + MEASURED_ABSENT_2026_12_25
+    missing = [name for name in measured if name not in declared]
     assert not missing, (
         "these names were measured in the dev lane's migrations_log and are still "
         f"absent from {ALIAS_TSV.name}, so the forward-migration one-shot still "

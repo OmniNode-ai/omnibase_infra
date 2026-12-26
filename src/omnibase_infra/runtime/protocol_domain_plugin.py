@@ -142,6 +142,9 @@ import logging
 from importlib.metadata import entry_points
 from typing import Protocol, runtime_checkable
 
+from omnibase_infra.models.runtime.model_runtime_node_selection import (
+    ModelRuntimeNodeSelection,
+)
 from omnibase_infra.runtime.constants_security import (
     DOMAIN_PLUGIN_ENTRY_POINT_GROUP,
 )
@@ -160,10 +163,6 @@ from omnibase_infra.runtime.models.model_plugin_discovery_report import (
 )
 from omnibase_infra.runtime.models.model_security_config import ModelSecurityConfig
 from omnibase_infra.utils.util_error_sanitization import sanitize_error_message
-from omnibase_infra.utils.util_runtime_packages import (
-    get_active_runtime_packages,
-    is_runtime_package_active,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -612,7 +611,7 @@ class RegistryDomainPlugin:
             security_config = ModelSecurityConfig()
 
         allowed_namespaces = security_config.get_effective_plugin_namespaces()
-        active_packages = get_active_runtime_packages()
+        node_selection = ModelRuntimeNodeSelection.from_env()
 
         # Retrieve entry points for the group
         eps = entry_points(group=group)
@@ -627,9 +626,9 @@ class RegistryDomainPlugin:
             module_path = self._parse_module_path(ep.value)
             dist = getattr(ep, "dist", None)
             dist_name = getattr(dist, "name", "")
-            if dist_name and not is_runtime_package_active(dist_name, active_packages):
-                logger.debug(
-                    "Skipping inactive runtime plugin entry point '%s' from package '%s'",
+            if not node_selection.admits_plugin_entry_point(ep.name, dist_name):
+                logger.info(
+                    "Plugin entry point '%s' of '%s' not admitted by packages or nodes",
                     ep.name,
                     dist_name,
                 )

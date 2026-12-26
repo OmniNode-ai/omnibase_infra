@@ -5,7 +5,7 @@
 Failure modes this delivery check catches:
 - a migration is absent from the infrastructure forward tree;
 - a vendored SQL file differs by even one byte from its source,
-  omnimarket#8856 at af9212578ff3436dd6c59cd37e6704e45ad62998;
+  omnimarket#8856 at 25436513c70e1e5b2d41d25bb792037fedf01f9b;
 - its tenant ledger row is missing, duplicated, or has a wrong field;
 - its forward-only migration classification is missing or changed.
 
@@ -30,17 +30,17 @@ FORWARD = ROOT / "docker/migrations/forward"
     [
         (
             "node_projection_delegation",
-            "0074_delegation_views_exclude_experiment.sql",
+            "0075_delegation_views_exclude_experiment.sql",
             "c966c0bf9242ebd45281fa9013c436be40f295db6aae3f0eda395f41d42c49cf",
         ),
         (
             "node_projection_savings",
-            "104_savings_views_exclude_experiment.sql",
-            "cf3ad455b37f1ff654c40102505f1da5a38379decd1355ebd2e6dffa3ee68364",
+            "105_savings_views_exclude_experiment.sql",
+            "6649a227a4e08db4beb7455b423c19f9f88812168243d18cdcf2de4a96156c82",
         ),
         (
             "node_projection_savings",
-            "105_savings_overview_excludes_experiment.sql",
+            "106_savings_overview_excludes_experiment.sql",
             "e41c66689b69e2b352771eb376258a7cc34663a0b33a068041127e6d6f5e29b9",
         ),
     ],
@@ -74,3 +74,14 @@ def test_view_migration_is_byte_identical_ledgered_and_forward_only(
 
     walk(classes)
     assert flat.get(f"forward/{relative}") == "forward-only"
+
+
+def test_the_savings_view_keeps_the_free_model_rule_of_the_view_it_replaces() -> None:
+    # The experiment view applies after 104_delegation_savings_free_model_zero and
+    # replaces the same view, so a definition taken from 103 would drop its rule.
+    savings = FORWARD / "nodes/node_projection_savings"
+    earlier = (savings / "104_delegation_savings_free_model_zero.sql").read_text()
+    later = (savings / "105_savings_views_exclude_experiment.sql").read_text()
+    rule = "LIKE '%:free'"
+    assert earlier.count(rule) == 2
+    assert later.count(rule) == 2

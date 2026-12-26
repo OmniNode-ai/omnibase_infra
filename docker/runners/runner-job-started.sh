@@ -1175,6 +1175,13 @@ _C1_PYPI_INDEX="${OMNI_PYPI_CACHE_INDEX:-http://omninode-pc.tail75df5e.ts.net:31
 _C1_PYPI_FALLBACK="${OMNI_PYPI_CACHE_FALLBACK:-https://pypi.org/simple/}"
 _C1_PYPI_RUNNERS="${OMNI_PYPI_CACHE_RUNNERS:-ALL}"
 _C1_PYPI_PROBE_TIMEOUT="${OMNI_PYPI_CACHE_PROBE_TIMEOUT:-5}"
+# OMN-24153: the store is one replica and restarts; jobs that named only its address ended on connection
+# refused. Wait for it (inside the hook budget), then name the second store. This repository is public, so
+# the second store's address has no default here: the runner environment supplies it. A name that does not
+# resolve (curl exit 6, as on a runner outside the lab network) is not a restart, so it is not waited for.
+_C1_PYPI_SECOND_INDEX="${OMNI_PYPI_CACHE_SECOND_INDEX:-}"
+_C1_PYPI_WAIT="${OMNI_PYPI_CACHE_WAIT:-30}"
+_C1_PYPI_POLL="${OMNI_PYPI_CACHE_POLL:-2}"
 _C1_PYPI_AUDIT="${OMNI_PYPI_CACHE_AUDIT:-/tmp/omni-c1-pypi-cache.log}"
 
 _c1_audit() {
@@ -1182,26 +1189,18 @@ _c1_audit() {
     # (readable per-runner with `docker exec ... cat`, which is how this rollout
     # is verified runner-by-runner without downloading 72 job logs).
     echo "[c1-pypi] $*"
-    printf '%s %s\n' "$(date -u +%FT%TZ 2>/dev/null || echo unknown)" "$*" \
-        >>"${_C1_PYPI_AUDIT}" 2>/dev/null || true
+    printf '%s %s\n' "$(date -u +%FT%TZ 2>/dev/null || echo unknown)" "$*" >>"${_C1_PYPI_AUDIT}" 2>/dev/null || true
 }
 
 wire_pypi_cache() {
     # Written as `if`, not `[[ ... ]] && return 0`: this script runs under
     # `set -e` and a false AND-list would kill the hook -- i.e. fail every job.
-    if [[ "${OMNI_PYPI_CACHE_DISABLE:-0}" == "1" ]]; then
-        return 0
-    fi
+    if [[ "${OMNI_PYPI_CACHE_DISABLE:-0}" == "1" ]]; then return 0; fi
 
     local runner="${RUNNER_NAME:-unknown}"
     local ctx="runner=${runner} run=${GITHUB_RUN_ID:-?} job=${GITHUB_JOB:-?}"
 
-    if [[ "${_C1_PYPI_RUNNERS}" != "ALL" ]]; then
-        case " ${_C1_PYPI_RUNNERS} " in
-            *" ${runner} "*) ;;
-            *) return 0 ;;
-        esac
-    fi
+    if [[ "${_C1_PYPI_RUNNERS}" != "ALL" && " ${_C1_PYPI_RUNNERS} " != *" ${runner} "* ]]; then return 0; fi
 
     # The runner-2/4/5 canary already carries the index in CONTAINER env, which
     # outranks nothing here but means there is nothing to add. Report, don't
@@ -1222,11 +1221,16 @@ wire_pypi_cache() {
 
     # Liveness probe. HEAD, not GET: a GET of the index root is a 41MB body and
     # would cost more than it saves, 72x per job.
-    if ! curl -fsS -I --max-time "${_C1_PYPI_PROBE_TIMEOUT}" -o /dev/null "${_C1_PYPI_INDEX}" 2>/dev/null; then
-        _c1_audit "${ctx} DEGRADE cache-probe-failed index=${_C1_PYPI_INDEX} -- job runs on direct pypi.org egress (fail-open)"
-        return 0
-    fi
+    local rc=0 index="${_C1_PYPI_INDEX}" deadline=$(( SECONDS + $(_c2_budget_timeout "${_C1_PYPI_WAIT}" || echo 0) ))
+    until curl -fsS -I --max-time "${_C1_PYPI_PROBE_TIMEOUT}" -o /dev/null "${index}" 2>/dev/null; do rc=$?
+        if [[ "${index}" != "${_C1_PYPI_INDEX}" ]]; then
+            _c1_audit "${ctx} DEGRADE cache-probe-failed index=${_C1_PYPI_INDEX} second=${index} -- job runs on direct pypi.org egress (fail-open)"
+            return 0
+        fi
+        if (( rc != 6 && SECONDS < deadline )); then sleep "${_C1_PYPI_POLL}"; else index="${_C1_PYPI_SECOND_INDEX}"; fi
+    done
 
+    _C1_PYPI_INDEX="${index}"
     {
         echo "UV_INDEX=${_C1_PYPI_INDEX}"
         echo "UV_INDEX_STRATEGY=unsafe-best-match"

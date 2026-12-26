@@ -38,6 +38,9 @@ BUMP_SCRIPT = REPO_ROOT / "scripts" / "ci" / "post_release_dev_bump.py"
 
 JOB_ID = "post-release-dev-bump"
 LOCK_FILE = "docker/runners/runner-image.lock.json"
+EPHEMERAL_COMPOSE_FILE = (
+    "docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml"
+)
 
 
 def _load_release_workflow() -> dict[str, Any]:
@@ -131,6 +134,14 @@ def test_bump_commit_stages_the_regenerated_runner_image_lock() -> None:
     add_lines = [line for line in body.splitlines() if "git add" in line]
     assert add_lines, "the bump job must stage its changes"
     assert any("docker/runners/runner-image.lock.json" in line for line in add_lines)
+
+
+def test_bump_commit_stages_the_image_tag_the_regenerate_rewrites() -> None:
+    # `--mode generate` rewrites the ephemeral pool's compose image tag too
+    # (OMN-13912). Left unstaged, the bump PR ships a new identity digest with
+    # the old tag and test_runner_ephemeral_h051_pool_omn19998.py goes red.
+    add_line = next(line for line in _job_text().splitlines() if "git add" in line)
+    assert EPHEMERAL_COMPOSE_FILE in add_line.split()
 
 
 @pytest.mark.live_contact("tests/ci/fixtures/omn19998_bump_pr_stale_runner_lock.json")

@@ -583,7 +583,8 @@ jobs:
             uv lock
             # uv.lock bytes feed the runner image identity, so the re-lock
             # leaves docker/runners/runner-image.lock.json stale unless it is
-            # regenerated in the same commit (OMN-19998).
+            # regenerated in the same commit (OMN-19998). The same run rewrites
+            # the ephemeral pool's image tag, which is staged below.
             PYTHONPATH=scripts/ci python3 scripts/ci/runner_image_identity.py --mode generate
           fi
 
@@ -608,7 +609,7 @@ jobs:
           git config user.name "onexbot-occ-writer[bot]"
           git config user.email "onexbot-occ-writer[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
-          git add pyproject.toml uv.lock docker/runners/runner-image.lock.json
+          git add pyproject.toml uv.lock docker/runners/runner-image.lock.json docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml
           git commit -m "chore(OMN-13912): post-release dev version bump to ${TARGET}
 
           Disarms the OMN-13412 release-identity gate that publishing

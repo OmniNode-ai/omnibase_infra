@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20288
+title: onex delegate bounds one caller lane's runs in flight and can detach a run
+summary: >-
+  On a shared bus a caller lane has at most the stored number of runs published and unanswered under one state root; the others wait before the publish and say so on stderr. --detach prints the run id and exits, and --read-run replays the finished run. The stored number's reader is omnimarket's and is not in this change: an install without it has no bound. A run that a program starts without --detach is a detached one too, so the shell that stops the program ends the wait and not the run. AC1 and AC2 are not claimed here.
+delivers: [AC3, AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20288-caller-bound-and-detach
+    statement: A caller lane's runs in flight are bounded and a run can outlive its caller.
+    acceptance:
+      - id: AC3
+        statement: >-
+          onex delegate on a shared bus never has more runs of one caller lane sent and unanswered on one host than the stored number, the others wait before they are published and say so on stderr, and `--detach` returns the run id at once while `--read-run <run id>` prints the finished receipt later -- falsifier: `uv run pytest tests/unit/cli/test_delegate_caller_slots_and_detach.py -q` fails at the merge base and passes on the change
+      - id: AC4
+        statement: >-
+          a delegate run that a program started finishes and can be read with `onex delegate --read-run <run id>` although the program's shell stopped or killed the command and every process under it, and a command under a `timeout` it can read hands the run over, with the run id and that command on stderr and exit 75, before the timeout ends it -- falsifier: `uv run pytest tests/integration/cli/test_delegate_outlives_caller_limit_omn20288.py -q` in omnibase_infra fails at the merge base and passes on the change
+evidence_requirements:
+  - kind: tests
+    description: The bound, the freed slot, the detached run and the read of it.
+    command: uv run --frozen pytest tests/unit/cli/test_delegate_caller_slots_and_detach.py -q -n 0 --no-cov
+  - kind: tests
+    description: The run whose caller is cut off after five seconds, and the limit it reads.
+    command: uv run --frozen pytest tests/integration/cli/test_delegate_outlives_caller_limit_omn20288.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20288-caller-bound-and-detach
+    description: >-
+      Three callers against a bound of two on a stub bus, a killed holder, a detached run whose caller's process group is killed, and a read before and after the end. The test module does not import at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_caller_slots_and_detach.py -q -n 0 --no-cov
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/cli/test_delegate_detach_read_run_omn20288.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn20288-run-outlives-caller-limit
+    description: >-
+      Real processes. A caller cut off after five seconds by a signal, by a kill of its process tree and by an enclosing timeout command each leaves a run of eight seconds that finishes and is read back by its run id. All three fail at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/cli/test_delegate_outlives_caller_limit_omn20288.py -q -n 0 --no-cov
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_caller_limit_omn20288.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn20288-cli-deploy-published-source-readback
+    description: >-
+      Deploy probe. The delegate CLI and the run-control module GitHub serves at the checked-out commit carry the slot taken around the publish and the --read-run option. A tree without them exits nonzero, so it fails at the merge base. It reads published source and does not assert a live rollout.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: |-
+          curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/cli/cli_delegate.py" | grep -c 'caller_slot(state_root,' >/dev/null && curl --fail --silent --show-error --location --max-time 15 "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/handlers/store_delegate_run_control.py" | grep -c '"--read-run",' >/dev/null
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn20288-integration-proof-detach-on-dev
+    description: >-
+      One detached send on the dev lane, read back by its run id, ends with exit 0. It does not exercise the bound, whose stored-number reader is not installed. Only the local Done gate runs it and it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          uv run onex delegate "Write two plain sentences that explain what a message queue is." --task-type document --bus kafka --lane dev --locus deployed-lane --state-root .onex_state/omn20288-proof --detach | tail -n 1 | xargs -I RUN uv run onex delegate --read-run RUN --wait 400 --state-root .onex_state/omn20288-proof
+        cwd: ${OMNI_HOME}/omnibase_infra

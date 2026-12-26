@@ -403,7 +403,6 @@ def test_restarted_services_report_only_ungated_consumers(
     for method in (
         "_compose_build",
         "_build_dev_lane_only_services",
-        "_deploy_gateway_lane",
     ):
         monkeypatch.setattr(executor, method, Mock())
 

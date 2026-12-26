@@ -2972,12 +2972,6 @@ async def bootstrap() -> int:
                     correlation_id,
                     exc_info=True,
                 )
-        else:
-            logger.info(
-                "PluginDelegation skipped by active runtime package filter "
-                "(correlation_id=%s)",
-                correlation_id,
-            )
 
         # Try to register PluginLlm (OMN-6600: LLM domain plugin).
         try:
@@ -4718,8 +4712,6 @@ async def bootstrap() -> int:
                             # that regresses flips it back.
                             on_attempt=lambda _subscribed, results: _seen(results),
                         )
-                    except asyncio.CancelledError:
-                        raise
                     except Exception:  # noqa: BLE001 — boundary: background reconciliation must never crash boot
                         logger.warning(
                             "Unattached-contract reconciliation loop raised, "
@@ -4942,8 +4934,6 @@ async def bootstrap() -> int:
                                     metrics=metrics,
                                     correlation_id=_cid,
                                 )
-                            except asyncio.CancelledError:
-                                raise
                             except Exception:  # noqa: BLE001
                                 logger.warning(
                                     "Wiring health snapshot emission failed",

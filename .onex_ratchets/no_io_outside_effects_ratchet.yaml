@@ -1,0 +1,591 @@
+# Shrink-only baseline for the check-no-io-outside-effects hook (OMN-21501).
+# One entry per tolerated finding: file path, rule id and the normalized offending
+# source text (never a line number). Entries are counted: two identical findings in
+# one file need two identical entries.
+#
+# RULE: entries only leave. A finding not listed here fails. An entry whose finding
+# is gone fails until it is removed. --write-baseline creates this file when absent
+# and afterwards only shrinks it; it refuses, with a nonzero exit, any write that
+# would add an entry.
+schema_version: 1
+hook: check-no-io-outside-effects
+entries:
+  - path: src/omnibase_infra/models/handlers/model_handler_source_config.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/models/handlers/model_secret_cache.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/models/handlers/model_secret_cache.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/models/handlers/model_secret_cache.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/scanner_imperative_orchestrator_ratchet.py
+    rule: file_read
+    text: baseline_path.read_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/scanner_imperative_orchestrator_ratchet.py
+    rule: filesystem_write
+    text: baseline_path.parent.mkdir(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/scanner_imperative_orchestrator_ratchet.py
+    rule: filesystem_write
+    text: baseline_path.write_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/scanner_orchestration_monolith_ratchet.py
+    rule: file_read
+    text: baseline_path.read_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/scanner_orchestration_monolith_ratchet.py
+    rule: filesystem_write
+    text: baseline_path.parent.mkdir(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/scanner_orchestration_monolith_ratchet.py
+    rule: filesystem_write
+    text: baseline_path.write_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/scanner_orchestrator_reducer_state_invariant.py
+    rule: file_read
+    text: contract_path.read_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/scanner_orchestrator_reducer_state_invariant.py
+    rule: file_read
+    text: path.read_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/validator_contract_declared_orchestrator_workflow.py
+    rule: file_read
+    text: contract_path.read_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/validator_contract_declared_orchestrator_workflow.py
+    rule: file_read
+    text: py.read_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/validator_no_direct_dispatch.py
+    rule: file_read
+    text: path.read_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/validator_no_handler_publishing.py
+    rule: file_read
+    text: path.read_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/validator_no_orchestrator_fsm.py
+    rule: file_read
+    text: path.read_text(...)
+  - path: src/omnibase_infra/nodes/node_architecture_validator/validators/validator_orchestration_monolith.py
+    rule: file_read
+    text: contract_path.read_text(...)
+  - path: src/omnibase_infra/nodes/node_artifact_reconciliation_orchestrator/handlers/handler_plan_to_pr_comment.py
+    rule: env_read
+    text: os.environ.get(...)
+  - path: src/omnibase_infra/nodes/node_artifact_reconciliation_orchestrator/handlers/handler_plan_to_pr_comment.py
+    rule: import_network
+    text: import of httpx
+  - path: src/omnibase_infra/nodes/node_auth_gate_compute/models/model_auth_gate_request.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_auth_gate_compute/models/model_contract_work_authorization.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_baseline_comparison_compute/handlers/handler_baseline_comparison.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_broker_disk_watermark_compute/handlers/handler_broker_disk_watermark.py
+    rule: subprocess_execution
+    text: import of subprocess
+  - path: src/omnibase_infra/nodes/node_broker_disk_watermark_compute/handlers/handler_broker_disk_watermark.py
+    rule: subprocess_execution
+    text: subprocess.run(...)
+  - path: src/omnibase_infra/nodes/node_broker_disk_watermark_compute/handlers/handler_broker_disk_watermark.py
+    rule: subprocess_execution
+    text: subprocess.run(...)
+  - path: src/omnibase_infra/nodes/node_build_loop_projection_compute/handlers/handler_build_loop_projection.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_checkpoint_validate_compute/handlers/handler_checkpoint_validate.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_ci_runner_route_compute/handlers/handler_ci_runner_route.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_coding_agent_orchestrator/contract_topics.py
+    rule: env_read
+    text: os.environ.get(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_contract_registry_reducer/reducer.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_decision_store_query_compute/handlers/handler_query_decisions.py
+    rule: import_database
+    text: import of asyncpg
+  - path: src/omnibase_infra/nodes/node_gateway_link_health_projection_compute/handlers/handler_gateway_link_health_projection.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_invariant_evaluate_compute/evaluator_invariant.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_invariant_evaluate_compute/evaluator_invariant.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_invariant_evaluate_compute/evaluator_invariant.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_invariant_evaluate_compute/evaluator_invariant.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_invariant_evaluate_compute/evaluator_invariant.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_invariant_evaluate_compute/evaluator_invariant.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_kafka_replay_compute/handlers/handler_replay.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_kafka_replay_compute/handlers/handler_replay.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_kafka_replay_compute/handlers/handler_replay.py
+    rule: direct_bus
+    text: AIOKafkaConsumer(...)
+  - path: src/omnibase_infra/nodes/node_kafka_replay_compute/handlers/handler_replay.py
+    rule: node_purity_net-client
+    text: 'Forbidden import: from aiokafka'
+  - path: src/omnibase_infra/nodes/node_migration_append_only_check_compute/runtime_migration_append_only_check.py
+    rule: file_read
+    text: read_text(...)
+  - path: src/omnibase_infra/nodes/node_migration_append_only_check_compute/runtime_migration_append_only_check.py
+    rule: file_read
+    text: target.read_text(...)
+  - path: src/omnibase_infra/nodes/node_migration_append_only_check_compute/runtime_migration_append_only_check.py
+    rule: git_invocation
+    text: subprocess.run(...)
+  - path: src/omnibase_infra/nodes/node_migration_append_only_check_compute/runtime_migration_append_only_check.py
+    rule: git_invocation
+    text: subprocess.run(...)
+  - path: src/omnibase_infra/nodes/node_migration_append_only_check_compute/runtime_migration_append_only_check.py
+    rule: git_invocation
+    text: subprocess.run(...)
+  - path: src/omnibase_infra/nodes/node_migration_append_only_check_compute/runtime_migration_append_only_check.py
+    rule: git_invocation
+    text: subprocess.run(...)
+  - path: src/omnibase_infra/nodes/node_migration_append_only_check_compute/runtime_migration_append_only_check.py
+    rule: git_invocation
+    text: subprocess.run(...)
+  - path: src/omnibase_infra/nodes/node_migration_append_only_check_compute/runtime_migration_append_only_check.py
+    rule: subprocess_execution
+    text: import of subprocess
+  - path: src/omnibase_infra/nodes/node_migration_freeze_check_compute/runtime_migration_freeze_check.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_migration_freeze_check_compute/runtime_migration_freeze_check.py
+    rule: file_read
+    text: freeze.read_text(...)
+  - path: src/omnibase_infra/nodes/node_migration_freeze_check_compute/runtime_migration_freeze_check.py
+    rule: subprocess_execution
+    text: import of subprocess
+  - path: src/omnibase_infra/nodes/node_migration_freeze_check_compute/runtime_migration_freeze_check.py
+    rule: subprocess_execution
+    text: subprocess.run(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: clock
+    text: time.time(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: direct_bus
+    text: AIOKafkaProducer(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: file_read
+    text: _CONTRACT_PATH.read_text(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: file_read
+    text: schema_file.read_text(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: import_database
+    text: import of asyncpg
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: import_database
+    text: import of asyncpg
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/plugin.py
+    rule: import_database
+    text: import of asyncpg.exceptions
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/timeout_coordinator.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/timeout_coordinator.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/timeout_coordinator.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/timeout_coordinator.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/timeout_coordinator.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/timeout_coordinator.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_orchestrator/timeout_coordinator.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_registration_reducer/registration_reducer.py
+    rule: env_read
+    text: os.getenv(...)
+  - path: src/omnibase_infra/nodes/node_routing_score_reducer/handlers/handler_update_scores.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_routing_score_reducer/models/model_capability_score.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_routing_score_reducer/models/model_routing_outcome.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_rrh_validate_compute/handlers/handler_rrh_validate.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_rrh_validate_compute/handlers/handler_rrh_validate.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_rsd_score_compute/handlers/handler_rsd_score_calculate.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_rsd_score_compute/handlers/handler_rsd_score_calculate.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_rsd_score_compute/handlers/handler_rsd_score_calculate.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_runner_fleet_health_compute/handlers/handler_runner_fleet_health_evaluate.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_runtime_manifest_reducer/handlers/handler_postgres_runtime_manifest_insert.py
+    rule: import_database
+    text: import of asyncpg
+  - path: src/omnibase_infra/nodes/node_sibling_sha_pin_ratchet_compute/runtime_sibling_sha_pin_ratchet.py
+    rule: git_invocation
+    text: subprocess.run(...)
+  - path: src/omnibase_infra/nodes/node_sibling_sha_pin_ratchet_compute/runtime_sibling_sha_pin_ratchet.py
+    rule: subprocess_execution
+    text: import of subprocess
+  - path: src/omnibase_infra/nodes/node_update_plan_reducer/handlers/handler_create_plan.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/nodes/node_validation_ledger_projection_compute/handlers/handler_validation_ledger_projection.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/observability/handlers/handler_metrics_prometheus.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/observability/handlers/handler_metrics_prometheus.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/observability/handlers/handler_metrics_prometheus.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/observability/handlers/handler_metrics_prometheus.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/observability/handlers/handler_metrics_prometheus.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/observability/handlers/handler_metrics_prometheus.py
+    rule: import_network
+    text: import of aiohttp
+  - path: src/omnibase_infra/runtime/handler_contract_source.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/runtime/handler_contract_source.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/runtime/handler_plugin_loader.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/runtime/handler_plugin_loader.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/runtime/handler_plugin_loader.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/runtime/handler_plugin_loader.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/runtime/handler_plugin_loader.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/runtime/handler_plugin_loader.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/runtime/handler_plugin_loader.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/runtime/handler_plugin_loader.py
+    rule: clock
+    text: time.perf_counter(...)
+  - path: src/omnibase_infra/runtime/handler_pool.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/runtime/handler_pool.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_artifact.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_artifact.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_artifact.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_artifact.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_artifact.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_artifact.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_artifact.py
+    rule: file_read
+    text: full_path.read_text(...)
+  - path: src/omnibase_infra/validation/checks/handler_check_executor.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/validation/checks/handler_check_executor.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_check_executor.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_measurement.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_measurement.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_measurement.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_measurement.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_risk.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_risk.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_risk.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_risk.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_risk.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_risk.py
+    rule: clock
+    text: time.monotonic(...)
+  - path: src/omnibase_infra/validation/checks/handler_risk.py
+    rule: file_read
+    text: full_path.read_text(...)
+  - path: src/omnibase_infra/validators/handler_any_signature.py
+    rule: file_read
+    text: path.read_text(...)
+  - path: src/omnibase_infra/validators/handler_dispatch_entrypoint.py
+    rule: file_read
+    text: baseline_path.read_text(...)
+  - path: src/omnibase_infra/validators/handler_dispatch_entrypoint.py
+    rule: file_read
+    text: contract_path.read_text(...)
+  - path: src/omnibase_infra/validators/handler_event_type_source.py
+    rule: file_read
+    text: path.read_text(...)
+  - path: src/omnibase_infra/validators/handler_routing_schema.py
+    rule: file_read
+    text: path.read_text(...)
+  - path: src/omnibase_infra/verification/batch.py
+    rule: clock
+    text: time.monotonic_ns(...)
+  - path: src/omnibase_infra/verification/batch.py
+    rule: clock
+    text: time.monotonic_ns(...)
+  - path: src/omnibase_infra/verification/batch.py
+    rule: env_read
+    text: os.environ[...]
+  - path: src/omnibase_infra/verification/cli.py
+    rule: filesystem_write
+    text: output_path.parent.mkdir(...)
+  - path: src/omnibase_infra/verification/cli.py
+    rule: filesystem_write
+    text: output_path.write_text(...)
+  - path: src/omnibase_infra/verification/cli.py
+    rule: import_database
+    text: import of psycopg2
+  - path: src/omnibase_infra/verification/contract_parser.py
+    rule: file_read
+    text: open(...)
+  - path: src/omnibase_infra/verification/cross_contract.py
+    rule: clock
+    text: time.monotonic_ns(...)
+  - path: src/omnibase_infra/verification/cross_contract.py
+    rule: clock
+    text: time.monotonic_ns(...)
+  - path: src/omnibase_infra/verification/event_emission.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/verification/event_emission.py
+    rule: file_read
+    text: open(...)
+  - path: src/omnibase_infra/verification/models/model_contract_verification_report.py
+    rule: clock
+    text: datetime.now(...)
+  - path: src/omnibase_infra/verification/models/model_contract_verification_report.py
+    rule: env_read
+    text: os.environ[...]
+  - path: src/omnibase_infra/verification/orchestrator.py
+    rule: clock
+    text: time.monotonic_ns(...)
+  - path: src/omnibase_infra/verification/orchestrator.py
+    rule: clock
+    text: time.monotonic_ns(...)
+  - path: src/omnibase_infra/verification/orchestrator.py
+    rule: env_read
+    text: os.environ[...]
+  - path: src/omnibase_infra/verification/probes/migration_schema_contract.py
+    rule: file_read
+    text: sql_file.read_text(...)
+  - path: src/omnibase_infra/verification/probes/util_rpk_env.py
+    rule: file_read
+    text: open(...)
+  - path: src/omnibase_infra/verification/verify_registration.py
+    rule: clock
+    text: time.monotonic_ns(...)
+  - path: src/omnibase_infra/verification/verify_registration.py
+    rule: clock
+    text: time.monotonic_ns(...)
+  - path: src/omnibase_infra/verification/verify_registration.py
+    rule: file_read
+    text: path.read_text(...)

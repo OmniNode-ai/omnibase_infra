@@ -135,6 +135,18 @@ class ModelRuntimeNodeSelection(BaseModel):
             DELEGATION_ORCHESTRATOR_CONTRACT
         )
 
+    def admits_plugin_entry_point(self, name: str, dist_name: str) -> bool:
+        """Return whether discovery loads a domain plugin entry point (OMN-28364).
+
+        A plugin of an inactive runtime package is not loaded. The ``delegation``
+        entry point obeys the same gate as the kernel's own registration
+        (:meth:`admits_delegation_plugin`), or discovery would register the plugin
+        the kernel had just refused.
+        """
+        if dist_name and not is_runtime_package_active(dist_name):
+            return False
+        return name != "delegation" or self.admits_delegation_plugin()
+
     def stale_declared_errors(
         self, discovered_names: Collection[str]
     ) -> tuple[ModelDiscoveryError, ...]:

@@ -43,6 +43,13 @@ from omnibase_infra.runtime.handler_bootstrap_source import (
 )
 from omnibase_infra.runtime.protocol_contract_source import ProtocolContractSource
 
+
+# The db handler is discovered only when a database URL is set (OMN-18975).
+@pytest.fixture(autouse=True)
+def _database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OMNIBASE_INFRA_DB_URL", "postgresql://user@127.0.0.1:1/none")
+
+
 # =============================================================================
 # Constants for Test Validation
 # =============================================================================

@@ -136,7 +136,24 @@ def _observe(
 ) -> tuple[dict[str, Any], _Customer]:
     customer = _Customer(tmp_path, receipts)
     monkeypatch.setattr(probe, "_run_step", customer.run_step)
+    # observe_live also walks the machine's HOME and /tmp for source checkouts.
+    # On a host holding many checkouts that walk took minutes per test and hit
+    # the per-test timeout, so no test here reads the host's disk.
+    monkeypatch.setattr(probe, "find_source_trees", lambda _roots: [])
     return probe.observe_live(customer.args()), customer
+
+
+def test_helpers_never_walk_the_host_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
+) -> None:
+    # OMN-28398: fails on every machine, with or without a checkout on it.
+    def walk(*_: Any, **__: Any) -> Any:
+        raise AssertionError("the helper walked the host disk")
+
+    monkeypatch.setattr("os.walk", walk)
+    obs, _ = _observe(tmp_path, monkeypatch, [_receipt("success", [None])])
+
+    assert obs["source_trees"] == []
 
 
 def test_a_throttled_keyed_run_is_repeated_and_the_success_is_graded(
@@ -149,6 +166,8 @@ def test_a_throttled_keyed_run_is_repeated_and_the_success_is_graded(
     assert customer.keyed_calls == 2
     assert sleeps == [probe.KEYED_THROTTLE_BACKOFF_S[0]]
     assert obs["keyed_throttled_runs"] == 1
+    # Fails on any machine with a checkout under a scanned root if the walk runs.
+    assert obs["source_trees"] == []
     assert list(obs["steps"]) == [
         "init",
         "keyless",

@@ -47,9 +47,7 @@ from deploy_agent.compose_budget import (
 from deploy_agent.events import (
     DEV_LANE_BUILD_SERVICES,
     DEV_LANE_CLOUD_DB_SERVICES,
-    DEV_LANE_GATEWAY_SERVICES,
     DEV_LANE_ONLY_MIGRATION_SERVICES,
-    GATEWAY_COMPOSE_PROJECT,
     BuildSource,
     EnumLaneMirrorOutcome,
     EnumOneShotRerunReason,
@@ -69,13 +67,7 @@ from deploy_agent.events import (
     Phase,
     PhaseStatus,
     Scope,
-    gateway_services_in,
     services_for_scope,
-    without_gateway_services,
-)
-from deploy_agent.gateway_budget import (
-    ModelGatewayDeployBudget,
-    derive_gateway_deploy_budget,
 )
 from deploy_agent.host_conditions import probe_host_conditions
 from deploy_agent.instance_lanes import (
@@ -177,6 +169,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
         "models/model_dev_boot_request.py",
         "models/model_dev_boot_result.py",
         "handlers/handler_dev_boot_guard.py",
+        "handlers/handler_recreate_stop_drain.py",
         "nodes/node_dev_member_redeploy_effect/runtime_dev_member_redeploy.py",
         "models/model_answering_degraded.py",
         "models/model_runtime_health_reading.py",
@@ -235,6 +228,7 @@ def load_dev_boot_guard(effect: str = "handler_dev_boot_guard") -> ModuleType:
 
 # The runtime cost estimator build module, which also rolls the stability writers.
 _RCB = "nodes.node_setup_local_provision_effect.runtime_cost_estimator_build"
+_STOP = "handler_recreate_stop_drain"  # OMN-27109: the drain a recreate waits for
 
 
 def _rcb() -> ModuleType:
@@ -688,16 +682,6 @@ _BUILD_PROVENANCE_BY_SOURCE: dict[BuildSource, tuple[str, str]] = {
 _PROMOTION_GUARD_PATH = Path(REPO_DIR) / "scripts" / "check_prod_promotion_lineage.py"
 
 
-def _load_optional_tracking_remote_ref_from_env() -> str | None:
-    """Return the declared remote tracking ref, or none when it is undeclared."""
-    try:
-        return load_tracking_remote_ref_from_env()
-    except RuntimeError as exc:
-        if "DEPLOY_AGENT_TRACKING_REF is required" in str(exc):
-            return None
-        raise
-
-
 def _load_promotion_guard() -> ModuleType:
     """Load the prod promotion-lineage guard module from scripts/ by path.
 
@@ -796,12 +780,10 @@ class ProdStabilityDigestMissingError(RuntimeError):
 class EnumInstancePhase(StrEnum):
     """The deploy phases an instance's ``disabled_phases`` can turn off (OMN-19522).
 
-    The ``omninode-gateway`` compose project and its systemd forwarder, the k3s
-    lab overlay (and its failing-path repair build), the cloud image the
+    The k3s lab overlay (and its failing-path repair build), the cloud image the
     onex-api pin delivers, and the Infisical container the seed writes to.
     """
 
-    GATEWAY_DEPLOY = "gateway-deploy"
     LAB_OVERLAY = "lab-overlay"
     ONEX_API_PIN = "onex-api-pin"
     INFISICAL_SEED = "infisical-seed"
@@ -824,8 +806,7 @@ class ModelLaneConfig(BaseModel):
     * ``disabled_phases`` -- the phases this lane never runs (``lane:`` block
       and ``flags:``).
     * ``disabled_services`` -- services the lane's overlay disables by profile
-      (never compose arguments: naming one would start it) and, with the gateway
-      phase off, the gateway project's.
+      (never compose arguments: naming one would start it).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -933,12 +914,7 @@ def lane_with_phases_off(
 ) -> ModelLaneConfig:
     """``config`` with the phases ``names`` spell off (OMN-21629)."""
     phases = config.disabled_phases | {EnumInstancePhase(p) for p in names}
-    services = config.disabled_services
-    if EnumInstancePhase.GATEWAY_DEPLOY in phases:
-        services |= frozenset(DEV_LANE_GATEWAY_SERVICES)
-    return config.model_copy(
-        update={"disabled_phases": phases, "disabled_services": services}
-    )
+    return config.model_copy(update={"disabled_phases": phases})
 
 
 def dev_instance_lane_config(
@@ -1238,16 +1214,11 @@ def _requested_services_for_up(
 
     OMN-18108: ``lane`` also adds the dev-lane-only services on a DEV runtime deploy;
     ``None`` is the lane-agnostic base list, so prod/stability are unchanged.
-
-    OMN-18134: gateway services are subtracted on BOTH branches. They are in the DEV
-    lane's scope but belong to the ``omninode-gateway`` compose project, in no lane's
-    ``compose_files``; passing one to ``docker compose -p omnibase-infra up`` aborts
-    on `no such service`. A no-op on every non-DEV lane.
     """
     if not services and scope != Scope.RUNTIME:
         return []
     named = services or services_for_scope(scope, lane=lane)
-    return _without_disabled_services(without_gateway_services(named), lane)
+    return _without_disabled_services(named, lane)
 
 
 def _coerce_build_source(value: BuildSource | str, *, layer: str) -> BuildSource:
@@ -2707,9 +2678,7 @@ def _compose_argv(lane: EnumRuntimeLane) -> list[str]:
 
 
 def _service_satisfied(state: str, exit_code: int | None) -> bool:
-    if state == "running":
-        return True
-    return state == "exited" and exit_code == 0
+    return state == "running" or (state == "exited" and exit_code == 0)
 
 
 def verify_containers_up(
@@ -2963,83 +2932,6 @@ def preflight_required_compose_env_script() -> str:
     return f"{REPO_DIR}/scripts/preflight_required_compose_env.py"
 
 
-# =============================================================================
-# Gateway lane (OMN-18134)
-# =============================================================================
-
-# The gateway lane is a SEPARATE compose project with its own host state:
-# a root-owned config directory, an env file carrying an image DIGEST pin, a
-# rollback record, and a systemd unit. ``scripts/deploy-gateway.sh`` (OMN-15521)
-# already owns all of that, and this agent CALLS it rather than reimplementing
-# it. Stated here because "why not just add it to the compose scope" is the
-# first question a reader will have:
-#
-#   * A gateway deploy is build -> resolve digest -> retain the previous image
-#     as a durable rollback tag -> sync two root-owned host files -> rewrite
-#     ``GATEWAY_IMAGE=`` in the env file -> write ``registry.json`` -> reload
-#     the systemd unit -> verify the running container carries the new digest.
-#     Six of those eight steps have no analogue anywhere in ``_compose_build`` /
-#     ``_compose_up``. Reimplementing them here is a second copy that drifts,
-#     and the half that drifts silently is the rollback record.
-#   * The script resolves its own repo root from ``$0``. Invoking the copy
-#     inside this agent's deploy-source clone -- the clone the GIT phase has
-#     just reset onto the requested ref -- is what binds the gateway image to
-#     the deployed sha. Nothing is passed and nothing can disagree.
-#   * It sources the gateway env file itself, so the two operator-supplied maps
-#     stay host files referenced by path and their CONTENTS never enter any
-#     process environment.
-#
-# What this agent adds is scope, sequencing, a fail-closed precondition, and an
-# environment strip -- not compose handling.
-
-
-def deploy_gateway_script() -> str:
-    """Path to the sanctioned gateway deploy script in the deploy source.
-
-    A named seam, like ``preflight_required_compose_env_script`` above, so a
-    test can point it at a checkout that has the script or at one that does not
-    without reaching into ``REPO_DIR``.
-    """
-    return f"{REPO_DIR}/scripts/deploy-gateway.sh"
-
-
-def gateway_env_file() -> str:
-    """Path to the gateway lane's host env file.
-
-    Honours ``GATEWAY_ENV_FILE`` -- the SAME override the script itself reads --
-    so the agent and the script can never resolve two different files.
-    """
-    return os.environ.get("GATEWAY_ENV_FILE", "/etc/omninode/gateway/gateway.env")
-
-
-# The operator-supplied maps the forwarder mounts. Both are deliberately NOT in
-# git and NOT environment values: ``GATEWAY_BROKER_REF_MAP_FILE`` (OMN-15743)
-# maps contract ``cloud_broker_ref`` names to resolved bootstrap servers, and
-# ``GATEWAY_LANE_CREDENTIAL_MAP_FILE`` (OMN-18120) carries the SCRAM principal
-# the forwarder authenticates to the dev-lane broker as.
-#
-# The compose file declares both with ``:?`` rather than ``:-``, so a forwarder
-# that starts without one does not start at all. Asserting them HERE, before the
-# build, turns that into a refusal that names the missing variable instead of a
-# compose interpolation error partway through a deploy.
-GATEWAY_REQUIRED_MAP_VARS: frozenset[str] = frozenset(
-    {
-        "GATEWAY_BROKER_REF_MAP_FILE",
-        "GATEWAY_LANE_CREDENTIAL_MAP_FILE",
-    }
-)
-
-GATEWAY_HTTPS_SOURCE_PATH_VAR = "GATEWAY_INFISICAL_SOURCE_PATH"
-GATEWAY_HTTPS_SECRET_DIR_VAR = "GATEWAY_INFISICAL_SECRET_DIR"
-GATEWAY_HTTPS_REQUIRED_REF = "gateway.cloud.https.machine_credential"
-GATEWAY_INFISICAL_BOOTSTRAP_ENV_VARS: tuple[str, ...] = (
-    "INFISICAL_ADDR",
-    "INFISICAL_CLIENT_ID",
-    "INFISICAL_CLIENT_SECRET",
-    "INFISICAL_PROJECT_ID",
-)
-
-
 # Host execution boundary read by the dev boot guard (execution=this module).
 _read_private_text = Path.read_text
 
@@ -3065,145 +2957,6 @@ def _atomic_write_private_json(path: Path, document: dict[str, object]) -> None:
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
-
-
-def materialize_gateway_https_resolver_artifacts(
-    gateway_env: Mapping[str, str],
-    *,
-    process_env: Mapping[str, str] | None = None,
-    stage_parent: Path | None = None,
-) -> Path | None:
-    """Materialize strict gateway store artifacts only when source-path is declared.
-
-    The empty declaration is the normal direct-MSK state. HTTPS cannot become
-    active until an operator provides the authoritative Infisical source path;
-    this function never invents one from a logical name.
-    """
-    source_path = gateway_env.get(GATEWAY_HTTPS_SOURCE_PATH_VAR, "").strip()
-    if not source_path:
-        return None
-    secret_dir = Path(
-        gateway_env.get(
-            GATEWAY_HTTPS_SECRET_DIR_VAR, "/etc/omninode/gateway/secrets"
-        ).strip()
-    )
-    if not secret_dir.is_absolute():
-        raise GatewayLaneConfigError(
-            f"{GATEWAY_HTTPS_SECRET_DIR_VAR} must be an absolute path"
-        )
-    environment = os.environ if process_env is None else process_env
-    missing = [
-        name
-        for name in GATEWAY_INFISICAL_BOOTSTRAP_ENV_VARS
-        if not environment.get(name, "").strip()
-    ]
-    if missing:
-        raise GatewayLaneConfigError(
-            "gateway HTTPS bootstrap is incomplete; missing names: "
-            + ", ".join(sorted(missing))
-        )
-    stage_dir = Path(
-        tempfile.mkdtemp(
-            prefix="gateway-infisical-",
-            dir=None if stage_parent is None else str(stage_parent),
-        )
-    )
-    stage_dir.chmod(0o700)
-    bootstrap_path = stage_dir / "infisical-bootstrap.json"
-    resolver_path = stage_dir / "secret-resolver.json"
-    bootstrap: dict[str, object] = {
-        "host": environment["INFISICAL_ADDR"].strip(),
-        "client_id": environment["INFISICAL_CLIENT_ID"].strip(),
-        "client_secret": environment["INFISICAL_CLIENT_SECRET"].strip(),
-        "project_id": environment["INFISICAL_PROJECT_ID"].strip(),
-        "environment_slug": "dev",
-    }
-    resolver: dict[str, object] = {
-        "enable_convention_fallback": False,
-        "required_secrets": [GATEWAY_HTTPS_REQUIRED_REF],
-        "mappings": [
-            {
-                "logical_name": GATEWAY_HTTPS_REQUIRED_REF,
-                "source": {
-                    "source_type": "infisical",
-                    "source_path": source_path,
-                },
-            }
-        ],
-    }
-    try:
-        _atomic_write_private_json(bootstrap_path, bootstrap)
-        _atomic_write_private_json(resolver_path, resolver)
-    except BaseException:
-        shutil.rmtree(stage_dir, ignore_errors=True)
-        raise
-    return stage_dir
-
-
-# The only ``GATEWAY_``-prefixed variables allowed to reach the script from this
-# agent's own environment. They select WHERE the lane's files live; they are not
-# lane config. Everything else with that prefix is stripped, because the gateway
-# env file is the single source for gateway configuration and an ambient value
-# that merely looks plausible is exactly the silent disagreement AC1's "never
-# from env" exists to remove.
-GATEWAY_ENV_PASSTHROUGH_VARS: frozenset[str] = frozenset(
-    {
-        "GATEWAY_ENV_FILE",
-        "GATEWAY_HOST_DIR",
-        "GATEWAY_REGISTRY_DIR",
-    }
-)
-
-# OMN-18200: the gateway deploy ceiling is DERIVED from the gateway's own
-# compose/Dockerfile/systemd-unit model, the same way OMN-18057/OMN-18072
-# derive the runtime family's -- never a floor plus a flat constant again. See
-# ``deploy_agent.gateway_budget`` for the full derivation and the incident it
-# replaces (the one live rebuild since #3524 merged was killed at exactly the
-# old flat 900s, ~780s of it spent on a cold build that left the recreate half
-# nothing).
-GATEWAY_COMPOSE_FILE = f"{REPO_DIR}/docker/docker-compose.gateway.yml"
-# A label only: neither gateway service declares a compose ``profiles:`` key,
-# so ``derive_image_build_budget`` selects both regardless of this value (see
-# ``build_budget._buildable_services``) -- named for a readable ``describe()``.
-GATEWAY_BUILD_PROFILE = "gateway"
-
-# The build half reuses the runtime family's own per-step/per-image rates and
-# floor unchanged (OMN-18072): the gateway builds ONE BuildKit solve over the
-# SAME ``docker/Dockerfile.runtime``, so the identical model applies.
-#
-# The recreate half's margin covers everything in ``deploy-gateway.sh``
-# AFTER the build that is not the ``ExecReload --wait-timeout`` itself:
-# resolve+retain the previous digest, sync + diff two host files, rewrite
-# ``gateway.env``'s digest line, write ``registry.json``, and
-# ``verify_deployment``'s one ``docker inspect`` + two ``docker exec`` calls.
-# None of these loop; sized the same as ``CONTAINER_VERIFY_TIMEOUT_SECONDS``
-# above, the other "generous window for local settle" constant in this file.
-GATEWAY_RECREATE_MARGIN_SECONDS = CONTAINER_VERIFY_TIMEOUT_SECONDS
-# Never derive a recreate ceiling at or below what the unit's OWN
-# ``--wait-timeout`` (120s today) already enforces, even if the unit is edited
-# to declare something smaller -- the same "floor guards a small model reading"
-# contract OMN-18057/OMN-18072 hold.
-GATEWAY_RECREATE_FLOOR_SECONDS = 180
-
-
-def gateway_deploy_budget() -> ModelGatewayDeployBudget:
-    """Derive the ``scripts/deploy-gateway.sh --execute`` ceiling (OMN-18200).
-
-    Reads the SAME compose file, Dockerfiles, and systemd unit the deploy is
-    about to invoke, so a change to any of them moves the ceiling with it
-    instead of silently re-opening this failure one number later.
-    """
-    return derive_gateway_deploy_budget(
-        (GATEWAY_COMPOSE_FILE,),
-        GATEWAY_BUILD_PROFILE,
-        f"{REPO_DIR}/docker/gateway/onex-gateway-forwarder.service",
-        per_step_seconds=RUNTIME_IMAGE_BUILD_PER_STEP_SECONDS,
-        per_image_seconds=RUNTIME_IMAGE_BUILD_PER_IMAGE_SECONDS,
-        build_floor_seconds=RUNTIME_IMAGE_BUILD_FLOOR_SECONDS,
-        reload_margin_seconds=GATEWAY_RECREATE_MARGIN_SECONDS,
-        reload_floor_seconds=GATEWAY_RECREATE_FLOOR_SECONDS,
-        host=probe_host_conditions(),
-    )
 
 
 class VerificationFailedError(RuntimeError):
@@ -3236,31 +2989,6 @@ class VerificationFailedError(RuntimeError):
         super().__init__(f"post-deploy verification failed: {rendered}")
 
 
-class GatewayDeployScriptUnavailableError(RuntimeError):
-    """Raised when the sanctioned gateway deploy script could not be executed.
-
-    OMN-18134. The deploy-source clone is reset onto the requested ref, so a ref
-    predating ``scripts/deploy-gateway.sh`` leaves nothing to call. That is a
-    different fact from "the gateway deploy ran and failed", and the OMN-18123
-    lesson is that collapsing those two into one class costs hours: every
-    dev-lane rebuild in a two-and-a-half-hour window on 2026-09-10 was reported
-    under a name that described a problem which did not exist.
-
-    Refuses the deploy. No soft-fail, no "continue if the script is missing" --
-    a runtime family advanced without its gateway is the OMN-18108 defect again.
-    """
-
-
-class GatewayLaneConfigError(RuntimeError):
-    """Raised when the gateway lane's host configuration cannot be proven good.
-
-    OMN-18134. Covers a missing env file, an undeclared required map variable,
-    and a declared map path that is not a readable file. Each refusal names the
-    variable, because the compose interpolation error these pre-empt names only
-    the service.
-    """
-
-
 class DevLaneMigrationPreflightError(RuntimeError):
     """The dev lane's own migration one-shots did not prove they did their job.
 
@@ -3268,7 +2996,7 @@ class DevLaneMigrationPreflightError(RuntimeError):
     this is the one deploy failure a freshly built cloud-migrate image can
     actually fix, so it is the one that triggers the repair build. Every other
     failure leaves the lab overlay alone -- rebuilding an image unrelated to a
-    gateway refusal or an out-of-memory build would spend minutes under the
+    lane-lock refusal or an out-of-memory build would spend minutes under the
     single-flight lock for nothing.
 
     Matching on the message text would work today and rot the first time somebody
@@ -4435,8 +4163,6 @@ class DeployExecutor:
         seed_script = f"{REPO_DIR}/scripts/seed-infisical.py"
         venv_python = f"{REPO_DIR}/.venv/bin/python"
 
-        import shutil
-
         # Resolve Python: prefer venv, fall back to uv, then system python3
         python_bin = (
             venv_python
@@ -4556,35 +4282,13 @@ class DeployExecutor:
             )
             return target_services
 
-        # OMN-18134: split the request into the part the omnibase-infra compose
-        # project can act on and the part the gateway project owns. A command
-        # naming ONLY gateway services leaves the infra half empty, and an empty
-        # service list means "the whole scope" everywhere below -- so it is
-        # branched explicitly rather than allowed to widen into a full runtime
-        # rebuild nobody asked for.
-        gateway_targets = gateway_services_in(
-            services if services else services_for_scope(scope, lane=lane)
-        )
-        if services and not without_gateway_services(services):
-            self._deploy_gateway_lane(
-                on_phase_update,
-                lane=lane,
-                build_source=build_source,
-                targets=gateway_targets,
-                git_ref=git_ref,
-            )
-            return services
-
         # OMN-24903: a stability roll with no sha is refused before any build.
         roll = _rcb().writer_roll(sys.modules[__name__], lane, scope, git_sha)
 
         # OMN-23368: before any build, refuse a service the lane's compose lacks.
         self.pin_staleness_report = load_dev_boot_guard(_PIN_GUARD).guard_before_build(
             _without_disabled_services(
-                without_gateway_services(
-                    services or services_for_scope(scope, lane=lane)
-                ),
-                lane,
+                services or services_for_scope(scope, lane=lane), lane
             ),
             lane_config_for(lane).compose_files,
             env=os.environ,
@@ -4648,13 +4352,6 @@ class DeployExecutor:
                 compose_may_build=False,
                 extra_env=estimator_env,
             )
-            self._deploy_gateway_lane(
-                on_phase_update,
-                lane=lane,
-                build_source=build_source,
-                targets=gateway_targets,
-                git_ref=git_ref,
-            )
             return self._without_failed_cloud_consumers(
                 _without_disabled_services(
                     services_for_scope(Scope.FULL, lane=lane), lane
@@ -4695,16 +4392,6 @@ class DeployExecutor:
             lane=lane,
             compose_may_build=False,
             extra_env=estimator_env,
-        )
-        # After the infra family, never before it: the forwarder mirrors off
-        # this lane's broker, so deploying it against a lane that is still
-        # recreating is a self-inflicted delivery gap.
-        self._deploy_gateway_lane(
-            on_phase_update,
-            lane=lane,
-            build_source=build_source,
-            targets=gateway_targets,
-            git_ref=git_ref,
         )
         return self._without_failed_cloud_consumers(
             _without_disabled_services(
@@ -4795,199 +4482,6 @@ class DeployExecutor:
         if self.cloud_migration_failure:
             return [s for s in services if s not in DEV_LANE_CLOUD_DB_SERVICES]
         return services
-
-    def _gateway_child_env(
-        self, build_source: BuildSource | str, *, git_ref: str
-    ) -> dict[str, str]:
-        """Return the environment the gateway deploy script runs under.
-
-        Every ``GATEWAY_``-prefixed variable except the three location overrides
-        is REMOVED. The script sources the gateway env file itself with
-        ``set -a``, so this cannot deprive it of anything it needs -- what it
-        removes is the possibility that a value the agent happens to be carrying
-        (from its own operator env file, or inherited from a peer lane) is the
-        one a map path resolves to. That is AC1's "never from env", enforced
-        rather than assumed.
-
-        THE COMMAND'S PIN TRAVELS WITH IT (OMN-18134). ``deploy-gateway.sh``
-        calls ``stage_workspace_if_needed`` -> ``stage_workspace.sh``, whose
-        OMN-17291 guard refuses to stage the AMBIENT host tree when
-        ``DEPLOY_REF`` is unset. ``_stage_workspace`` exports the pin for the
-        runtime family's own staging; this env did not, so the pin was dropped
-        between the consumer and the gateway step -- the identical shape
-        OMN-16442 fixed one step earlier in this same file. Measured live on
-        job ``a1b8137b-8ff7-49c2-a95d-cf22b530ef69`` (2026-09-12T15:59:15Z):
-        ``GATEWAY_DEPLOY_FAILED: ... exited 5 ... ERROR: DEPLOY_REF unset``.
-
-        The blast radius was not the gateway: this exception also skips the
-        settle that delivers the onex-api pin, and this guard is still the only
-        thing between an unpinned build and a silently stale lane here.
-
-        The guard STAYS. This passes the pin the accepted command already
-        carries; it does not weaken, skip or opt out of the assertion. An empty
-        ``git_ref`` exports NOTHING rather than a plausible default, so the
-        script still refuses in its own words -- substituting one here would be
-        the ambient build OMN-17291 exists to refuse, laundered through this
-        agent.
-        """
-        env = _compose_env()
-        for key in [
-            k
-            for k in env
-            if k.startswith("GATEWAY_") and k not in GATEWAY_ENV_PASSTHROUGH_VARS
-        ]:
-            del env[key]
-        # The script's own build-arg resolution reads these; they are not
-        # gateway config and must match the runtime family's build exactly, or
-        # the gateway image drifts from the lane it forwards for.
-        env["BUILD_SOURCE"] = _coerce_build_source(build_source, layer="gateway").value
-        if git_ref:
-            env["DEPLOY_REF"] = git_ref
-            # OMN-17135: the CI publisher pins a bare omnibase_infra SHA, which
-            # names no commit in any sibling, so a DEPLOY_REF alone just moves
-            # the refusal one line down to "cannot resolve ref". The runtime
-            # staging already hands each sibling the declared tracking head to
-            # resolve for itself; the gateway stages the same siblings through
-            # the same script and needs the same validated fallback.
-            sibling_fallback_ref = _load_optional_tracking_remote_ref_from_env()
-            if sibling_fallback_ref:
-                env["DEPLOY_SIBLING_FALLBACK_REF"] = sibling_fallback_ref
-        return env
-
-    def _assert_gateway_lane_config(self) -> str:
-        """Prove the gateway lane's host configuration before any build effect.
-
-        Returns the env file path. Raises ``GatewayLaneConfigError`` naming the
-        offending variable when a required map is undeclared or its declared
-        path is not a readable file. Reads only PATHS -- the contents of these
-        files are never opened, logged, or carried anywhere by this agent.
-        """
-        env_file = gateway_env_file()
-        if not Path(env_file).is_file():
-            raise GatewayLaneConfigError(
-                f"GATEWAY_LANE_CONFIG_MISSING: {env_file} is not a file. It "
-                "supplies the AWS/TPM/UID variables and the two operator map "
-                "paths the gateway compose file requires with `:?`."
-            )
-        declared = _load_dotenv_file(Path(env_file))
-        for name in sorted(GATEWAY_REQUIRED_MAP_VARS):
-            value = declared.get(name, "").strip()
-            if not value:
-                raise GatewayLaneConfigError(
-                    f"GATEWAY_LANE_CONFIG_MISSING: {name} is not declared in "
-                    f"{env_file}. It is operator-supplied and has no default; "
-                    "the forwarder cannot start without it."
-                )
-            if not Path(value).is_file():
-                raise GatewayLaneConfigError(
-                    f"GATEWAY_LANE_CONFIG_MISSING: {name} is declared in "
-                    f"{env_file} but its path is not a readable file. The "
-                    "deploy is refused before the build rather than after the "
-                    "reload."
-                )
-        return env_file
-
-    def _deploy_gateway_lane(
-        self,
-        on_phase_update: PhaseCallback,
-        *,
-        lane: EnumRuntimeLane,
-        build_source: BuildSource | str,
-        targets: list[str],
-        git_ref: str,
-    ) -> None:
-        """Deploy the gateway compose project via its sanctioned script.
-
-        No-op on any lane whose scope does not carry a gateway service, which
-        today is every lane but DEV. The guard is written against the resolved
-        target list rather than against ``lane != DEV`` so that adding the
-        gateway to another lane's scope is a one-line change in ``events.py``
-        and not a second place to remember.
-        """
-        if lane != EnumRuntimeLane.DEV or not targets:
-            return
-        if not lane_runs_phase(lane, EnumInstancePhase.GATEWAY_DEPLOY):
-            # OMN-19522: there is no gateway lane on this instance's host.
-            logger.info(
-                "_deploy_gateway_lane: instance %s has no gateway lane; %s not "
-                "deployed",
-                active_dev_instance(),
-                ", ".join(targets),
-            )
-            return
-
-        script = deploy_gateway_script()
-        if not Path(script).is_file():
-            raise GatewayDeployScriptUnavailableError(
-                f"GATEWAY_DEPLOY_SCRIPT_UNAVAILABLE: {script} is not a file. "
-                "The deploy-source clone is on a ref that predates it, so the "
-                "gateway cannot be deployed from this ref. Advancing the "
-                "runtime family without it would leave the forwarder on a "
-                "stale image with nothing reporting it."
-            )
-        env_file = self._assert_gateway_lane_config()
-        artifact_stage = materialize_gateway_https_resolver_artifacts(
-            _load_dotenv_file(Path(env_file))
-        )
-
-        # OMN-18200: derived from the gateway's own build+reload model, never
-        # a bare constant. The old floor-plus-300 killed the only live rebuild
-        # since #3524 merged at exactly 900s, ~780s of it spent on a cold
-        # build that left the recreate half nothing.
-        budget = gateway_deploy_budget()
-        timeout = budget.timeout_seconds
-        logger.info("Gateway deploy ceiling %s", budget.describe())
-
-        on_phase_update(Phase.RUNTIME, PhaseStatus.IN_PROGRESS)
-        logger.info(
-            "_deploy_gateway_lane: deploying %s via %s (env file %s, targets: %s)",
-            GATEWAY_COMPOSE_PROJECT,
-            script,
-            env_file,
-            ", ".join(targets),
-        )
-        cmd = ["bash", script, "--execute"]
-        if artifact_stage is not None:
-            cmd.extend(["--https-resolver-stage", str(artifact_stage)])
-        try:
-            try:
-                result = _run(
-                    cmd,
-                    timeout=timeout,
-                    cwd=REPO_DIR,
-                    env=self._gateway_child_env(build_source, git_ref=git_ref),
-                )
-            except subprocess.TimeoutExpired as exc:
-                raise load_dev_boot_guard().DevCompanionLaneFailedError(
-                    f"GATEWAY_DEPLOY_TIMED_OUT: {' '.join(cmd)} exceeded its "
-                    f"{timeout}s ceiling and was killed. Ceiling derivation: "
-                    f"{budget.describe()}."
-                ) from exc
-        finally:
-            if artifact_stage is not None:
-                shutil.rmtree(artifact_stage, ignore_errors=True)
-            # deploy-gateway.sh stages the workspace into REPO_DIR again (OMN-20637).
-            _restore_build_byproducts(REPO_DIR)
-        if result.returncode != 0:
-            raise load_dev_boot_guard().DevCompanionLaneFailedError(
-                f"GATEWAY_DEPLOY_FAILED: {' '.join(cmd)} exited "
-                f"{result.returncode}. stderr: {result.stderr[-2000:]}"
-            )
-        logger.info("_deploy_gateway_lane: %s deployed", GATEWAY_COMPOSE_PROJECT)
-        # Close the phase this step reopened, or the job record contradicts
-        # itself (OMN-18200). This step runs AFTER _compose_up has already
-        # marked Phase.RUNTIME SUCCESS; reopening it as IN_PROGRESS and leaving
-        # it there means JobStore.complete -- which calls
-        # reconcile_terminal_phase_results unconditionally, on success as well
-        # as on failure -- rewrites it to FAILED. Every successful DEV rebuild
-        # between 2026-09-12T23:41Z and 2026-09-14T03:22Z recorded
-        # "runtime: failed" beside "status: success" for exactly this reason:
-        # 14 job records, no runtime-phase error anywhere in the journal, and a
-        # terminal event on the bus asserting a failure that did not happen.
-        #
-        # A failure here raises above instead, and IS the phase that failed, so
-        # the reconciler's own rule settles it correctly.
-        on_phase_update(Phase.RUNTIME, PhaseStatus.SUCCESS)
 
     def _build_dev_lane_only_services(
         self,
@@ -6216,7 +5710,7 @@ class DeployExecutor:
                 # or image id moved, so no two runtimes are ever stopped together.
                 prefix = cmd[: -len(requested_services)]
                 steps = [prefix + [x] for x in requested_services] if rolling else [cmd]
-                result, roll_error = load_dev_boot_guard().run_compose_up_steps(
+                result, roll_error = load_dev_boot_guard(_STOP).run_compose_up_steps(
                     steps,
                     timeout,
                     rolling=rolling,

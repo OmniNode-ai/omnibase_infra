@@ -128,6 +128,7 @@ from omnibase_infra.handlers.boot_topic_provisioning import (
 from omnibase_infra.handlers.contract_dispatch_cost import attach_contract_dispatcher
 from omnibase_infra.handlers.dispatch_run_line import bind_handling_module
 from omnibase_infra.handlers.entry_method_offload import invoke_entry_method, yield_each
+from omnibase_infra.handlers.handler_consume_bound import HandlerConsumeBound
 from omnibase_infra.handlers.handler_projection_derived_write import (
     HandlerProjectionDerivedWrite,
 )
@@ -149,6 +150,7 @@ from omnibase_infra.handlers.projection_noop_classification import (
 )
 from omnibase_infra.handlers.topic_migration_dependencies import (
     TOPIC_MIGRATION_EXECUTOR_DEPS,
+    build_drain_proof_dependencies,
     required_handler_init_params,
     warm_topic_migration_scan,
 )
@@ -192,7 +194,6 @@ from omnibase_infra.runtime.auto_wiring.models import (
     ModelDiscoveredContract,
     ModelHandlerRef,
     ModelHandlerRoutingEntry,
-    load_consume_concurrency,
 )
 from omnibase_infra.runtime.auto_wiring.report import (
     EnumWiringOutcome,
@@ -6009,7 +6010,10 @@ def _make_stateful_dispatch_callback(
             cid,
             tenant_id=tenant_id,
             state=state,
-            in_flight=False,
+            # OMN-18296: a published leg still awaiting its answer stays
+            # in_flight, or the bound sweep never selects it after a restart.
+            in_flight=completion_bound is not None
+            and _extract_state_io_metadata(payload_json).in_flight,
             payload_json=payload_json,
             expected_version=expected_version,
             pending_emissions=None,
@@ -6018,28 +6022,11 @@ def _make_stateful_dispatch_callback(
     async def _recover_outbox_batches(skip_cid: str | None = None) -> None:
         """Boot/redeploy re-publish of any in-flight row carrying a live batch.
 
-        The adapter surfaces the recoverable rows (it has no bus); THIS wrapper
-        publishes them (it does) with the same row-derived deterministic ids and
-        CAS-finalizes — spec §4.1 D2 layering. Runs BEFORE recover_stale_rows so
-        a recoverable row is re-emitted, not blind-FAILed (spec §4.2 R1).
-
-        ``skip_cid`` is the correlation of the dispatch that TRIGGERED this boot
-        sweep: that row is owned by the triggering leg's own in_flight-lock /
-        resume path (which keys the resume on envelope_id), so the boot sweep
-        must not race it — otherwise a redelivery of the crashed input would
-        find its batch already recovered and needlessly re-run + fold the handler.
-
-        OMN-14600 (Fable-gate correction): each row is recovered in its OWN
-        try/except. Before this, one row that fails to recover (e.g. a stale
-        pre-fix legacy-shaped entry the running code cannot resolve a topic
-        for) raised out of the whole sweep — ``_ensure_stale_rows_recovered``
-        never reached its ``_recovery_last_run_monotonic`` update, so the
-        interval gate stayed permanently due and EVERY subsequent dispatch
-        re-entered this same failing sweep and re-raised, silently dropping
-        every triggering leg's own input. A row that fails here is logged and
-        skipped; the sweep still completes, the timer still advances, and the
-        failing row gets another attempt on the next interval (or self-heals
-        via ``_legacy_delegation_envelope_unwrap`` if that was the cause).
+        Publishes each recoverable row with its row-derived ids and
+        CAS-finalizes it, before the give-up sweep can fail it (OMN-14403).
+        ``skip_cid`` is the triggering dispatch's own row, which its resume path
+        owns. Each row is recovered in its own ``try`` so one bad row cannot
+        abort the sweep or hold the interval gate open (OMN-14600).
         """
         if event_bus is None or not hasattr(adapter, "select_recoverable_batches"):
             return
@@ -6074,27 +6061,9 @@ def _make_stateful_dispatch_callback(
     async def _terminalise_abandoned_rows() -> int:
         """Emit a REAL terminal event for every row past the contract's bound.
 
-        This is the half ``recover_stale_rows`` could never do (OMN-14107, named
-        as a limitation in its own docstring since OMN-14208): it flipped the row
-        to ``FAILED`` and told nobody. Downstream, the ONLY way a gateway
-        workflow leaves ``published`` is a terminal event consumed off the bus,
-        so a row-only give-up left the customer's delegation non-terminal
-        forever while the runtime's own state of record said FAILED. Two
-        different answers to the same question, one of them invisible.
-
-        Sequencing mirrors ``_recover_outbox_batches``: build, publish, THEN
-        CAS-finalize. A crash between publish and finalize re-publishes on the
-        next sweep, and the deterministic row-derived envelope id (``uuid5`` over
-        the correlation, as everywhere else on this path) collapses the duplicate
-        at the consume-path dedupe. A crash before publish leaves the row exactly
-        as it was and the next sweep tries again. What must never happen is the
-        reverse order: a finalized row whose terminal was never published is
-        indistinguishable from a workflow that completed, and is unrecoverable
-        because the predicate that finds it no longer matches.
-
-        Per-row isolation for the same reason ``_recover_outbox_batches`` has it
-        (OMN-14600): one row the running code cannot build a terminal for must
-        not abort the sweep for every other row.
+        OMN-18296: build, claim, publish, THEN CAS-finalize, so no row is
+        finalized without its terminal. One row's failure does not abort the
+        sweep (OMN-14600).
         """
         if completion_bound is None or event_bus is None:
             return 0
@@ -6152,13 +6121,29 @@ def _make_stateful_dispatch_callback(
                 "tenant_id": str(row["tenant_id"]),
             }
             try:
+                # The handler reads the payload, so a late answer must find it
+                # terminal. Claimed first: one sweeper publishes.
+                version = int(cast("int", row["version"]))
+                closed = json.dumps(
+                    json.loads(str(row["payload_json"]))
+                    | {"state": _TERMINAL_FSM_STATE_FAILED, "in_flight": False}
+                )
+                if not await adapter.cas_update(
+                    row_cid,
+                    tenant_id=str(row["tenant_id"]),
+                    state=str(row["state"]),
+                    in_flight=True,
+                    payload_json=closed,
+                    expected_version=version,
+                ):
+                    continue
                 await _publish_outbox_batch([entry])
                 await _finalize_outbox_row(
                     row_cid,
                     str(row["tenant_id"]),
                     _TERMINAL_FSM_STATE_FAILED,
-                    str(row["payload_json"]),
-                    int(cast("int", row["version"])),
+                    closed,
+                    version + 1,
                 )
             except Exception as exc:  # noqa: BLE001 — per-row isolation, see docstring
                 logger.error(
@@ -6196,9 +6181,23 @@ def _make_stateful_dispatch_callback(
             else _BOUND_SWEEP_MIN_INTERVAL_SECONDS,
         )
         while True:
-            await asyncio.sleep(interval)
             try:
+                # Sweep first: a restart may already be past a row's deadline.
                 await _terminalise_abandoned_rows()
+                # Sooner than the cadence when a row's deadline is sooner.
+                delay = interval
+                if completion_bound is not None and hasattr(
+                    adapter, "select_abandoned_rows"
+                ):
+                    for row in await adapter.select_abandoned_rows(0):
+                        updated_at = row.get("updated_at")
+                        if isinstance(updated_at, datetime):
+                            age = datetime.now(UTC) - updated_at
+                            left = completion_bound.max_wall_seconds + 0.5
+                            left -= age.total_seconds()
+                            if left > 0:
+                                delay = min(delay, left)
+                await asyncio.sleep(delay)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — a sweep failure must not kill the sweeper
@@ -6207,19 +6206,11 @@ def _make_stateful_dispatch_callback(
                     "stays alive and retries on the next interval.",
                     _sanitize_exc(exc),
                 )
+                await asyncio.sleep(interval)
 
     def _ensure_bound_sweeper_started() -> None:
-        """Start the bound sweeper once: at wiring when a loop runs, else on dispatch.
-
-        ``wire_from_manifest`` is a coroutine, so a boot-time wiring pass has a
-        running loop and the sweeper starts there (OMN-19561): a restarted
-        process owes ``on_runtime_restart`` to rows it never saw dispatched, and
-        waiting for a first dispatch keeps that promise only if traffic returns.
-        A caller that builds this callback with no loop running cannot attach a
-        task, so the first dispatch stays the fallback, the same deterministic
-        async point ``_ensure_stale_rows_recovered`` uses. Either way what
-        starts is a task that then runs on its own and never needs another
-        dispatch.
+        """Start the bound sweeper once: at wiring when a loop runs (OMN-19561),
+        else on the first dispatch. It then runs on its own.
         """
         nonlocal _bound_sweeper_task
         if completion_bound is None:
@@ -8831,25 +8822,18 @@ def _build_topic_migration_executor_dependencies(
 
     from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs_from_env
     from omnibase_infra.event_bus.service_topic_manager import TopicProvisioner
-    from omnibase_infra.migration.adapter_kafka_admin_lag import AdapterKafkaAdminLag
-    from omnibase_infra.migration.service_consumer_lag_observer import (
-        ServiceConsumerLagObserver,
-    )
-    from omnibase_infra.migration.service_drain_proof_gate import ServiceDrainProofGate
 
     bootstrap_servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]  # ONEX_EXCLUDE: env
     auth_kwargs = build_aiokafka_auth_kwargs_from_env()
     admin = AIOKafkaAdminClient(bootstrap_servers=bootstrap_servers, **auth_kwargs)
     consumer = AIOKafkaConsumer(bootstrap_servers=bootstrap_servers, **auth_kwargs)
-    lag_admin = AdapterKafkaAdminLag(admin, consumer)
-    observer = ServiceConsumerLagObserver(lag_admin)
     return {
         "provisioner": provisioner
         or TopicProvisioner(
             bootstrap_servers=bootstrap_servers,
             contracts_root=_contracts_root_for_runtime_dependencies(),
         ),
-        "drain_proof_gate": ServiceDrainProofGate(observer),
+        **build_drain_proof_dependencies(admin, consumer),
     }
 
 
@@ -8968,6 +8952,10 @@ def _materialize_known_handler_dependencies(
     handler_dependencies = dict(merged.get(handler_name, {}))
     for name in required_params:
         handler_dependencies.setdefault(name, available[name])
+    if "start_lag_clients" in available:
+        handler_dependencies.setdefault(
+            "start_lag_clients", available["start_lag_clients"]
+        )
     if "dispatch_port" in constructor_params and "dispatch_port" in available:
         handler_dependencies.setdefault("dispatch_port", available["dispatch_port"])
     if "db_dsn" in constructor_params:
@@ -11326,12 +11314,11 @@ async def _subscribe_contract_topics(
         node_identity, EnumConsumerGroupPurpose.CONSUME
     )
 
-    # OMN-18852 consume_concurrency and OMN-21753 consumer_group_handover: read
-    # both declarations and refuse a bus that cannot honour either, before any
-    # topic of this contract is subscribed. See the handler's module docstring.
+    # OMN-18852/21753/25856: the consume bound (settings store first) and the group
+    # handover; a bus that honours neither is refused before any subscribe.
     preflight = HandlerContractSubscribePreflight.from_contract(
         contract,
-        concurrency=load_consume_concurrency(contract.contract_path),
+        concurrency=await HandlerConsumeBound.bound_for(contract, os.environ),
         environ=os.environ,
         event_bus=event_bus,
         environment=environment,

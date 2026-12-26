@@ -32,6 +32,9 @@ CACHE_TARGETS = {
     "npm": f"{RUNNER_HOME}/.npm",
 }
 ROOT = "/data/runners/general"
+# OMN-28167: the eight runners that get nearly every job work on the host's second disk, so neither disk carries the whole pool.
+SECOND_DISK_ROOT = "/scratch/runners/general"
+SECOND_DISK_RUNNERS = range(1, 9)
 
 
 @pytest.fixture(scope="module")
@@ -84,13 +87,13 @@ JOB_DIR_TARGETS = {
 def test_each_runner_keeps_its_own_job_workspace_and_tmpdir(
     services: dict[str, dict[str, object]], n: int
 ) -> None:
-    """Job checkouts, venvs and temp files are bind mounts, one folder per runner, off the slow disk."""
+    """Job checkouts, venvs and temp files are bind mounts, one folder per runner, on the disk the runner is given."""
+    root = SECOND_DISK_ROOT if n in SECOND_DISK_RUNNERS else ROOT
     volumes = services[f"omnipc2-ci-runner-{n}"]["volumes"]
     assert isinstance(volumes, list)
     for name, target in JOB_DIR_TARGETS.items():
-        expected = f"{ROOT}/{n}/{name}:{target}"
-        assert not any(str(v).startswith("/scratch/") for v in volumes)
-        assert expected in volumes, expected
+        expected = f"{root}/{n}/{name}:{target}"
+        assert [v for v in volumes if str(v).endswith(f":{target}")] == [expected]
     environment = services[f"omnipc2-ci-runner-{n}"]["environment"]
     assert isinstance(environment, dict)
     assert environment["TMPDIR"] == JOB_DIR_TARGETS["tmp"]

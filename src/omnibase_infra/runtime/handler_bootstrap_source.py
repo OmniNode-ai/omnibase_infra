@@ -66,6 +66,9 @@ from omnibase_infra.models.handlers import (
     ModelContractDiscoveryResult,
     ModelHandlerDescriptor,
 )
+from omnibase_infra.models.handlers.model_handler_activation import (
+    ModelHandlerActivation,
+)
 from omnibase_infra.runtime.handler_contract_config_loader import (
     extract_handler_config,
     load_handler_contract_config,
@@ -336,14 +339,6 @@ class HandlerBootstrapSource(
 
         descriptors: list[ModelHandlerDescriptor] = []
 
-        logger.debug(
-            "Starting bootstrap handler discovery",
-            extra={
-                "source_type": SOURCE_TYPE_BOOTSTRAP,
-                "expected_handler_count": len(_BOOTSTRAP_HANDLER_DEFINITIONS),
-            },
-        )
-
         # Create descriptors from hardcoded definitions
         # Uses ModelBootstrapHandlerDescriptor to enforce handler_class requirement
         for handler_def in _BOOTSTRAP_HANDLER_DEFINITIONS:
@@ -357,6 +352,9 @@ class HandlerBootstrapSource(
                     handler_def["handler_id"],
                 )
                 handler_type = handler_def["handler_id"].split(".")[-1]
+                # Not discovered, so never instantiated or failed (OMN-18975)
+                if ModelHandlerActivation.from_contract(contract).skips(handler_type):
+                    continue
                 # The bootstrap definition supplies the handler class.
                 contract_config = extract_handler_config(
                     contract, handler_type, require_basic_fields=False

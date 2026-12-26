@@ -128,7 +128,18 @@ handler_routing:
       event_model:
         name: ModelDevBuildHealthRequest
         module: omnibase_infra.models.model_dev_build_health_request
+    # OMN-27109: called in process by the deploy agent around each dev recreate, with the
+    # agent's own module as its execution port; no bus message carries it.
+    - operation: dev_roll.recreate_stop_drain
+      handler:
+        name: HandlerRecreateStopDrain
+        module: omnibase_infra.handlers.handler_recreate_stop_drain
+      event_model:
+        name: ModelRecreateStopDrainRequest
+        module: omnibase_infra.models.model_recreate_stop_drain_request
 capabilities:
+  - name: dev_roll.recreate_stop_drain
+    description: Give a dev recreate the stored shutdown drain bound on top of each service's declared stop grace, so compose does not kill a runtime that is draining.
   - name: dev_roll.build_health
     description: Publish, once per start of the dev runtime container after its health settles, the seconds from start to first passing health check against the declared limit, whether the running image revision went back to an older build than the previous one (read from git), and where the 24 hour no-rollback clock starts.
   - name: dev_roll.audit

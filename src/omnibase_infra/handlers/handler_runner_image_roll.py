@@ -763,8 +763,8 @@ class HandlerRunnerImageRoll:
 
         The entrypoint restores ``.runner`` and ``.credentials`` from ``<creds volume>/<sha256 of labels:org>`` and needs
         no registration token when that entry exists. Read-only on the host: the key comes from the rendered Compose
-        service, the volume from the existing container's creds mount, and the entry is tested through the container's
-        own image. Anything but a positive read refuses, naming ``--token-file``.
+        service, the volume from the existing container's creds mount, and the entry is tested inside the runner while
+        it runs, else through the container's own image. Anything but a positive read refuses, naming ``--token-file``.
         """
         exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
         missing: list[str] = []
@@ -777,13 +777,17 @@ class HandlerRunnerImageRoll:
                 f"identity=$({self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
                 f"jq -r --arg n {shlex.quote(service)} '.services[$n].environment | .RUNNER_LABELS + \":\" + .GITHUB_ORG_URL')\n"
                 'key=$(printf %s "$identity" | sha256sum | cut -d" " -f1)\n'
-                f'volume=$(docker inspect --type container --format \'{{{{range .Mounts}}}}{{{{if eq .Type "volume"}}}}'
+                f'mount=$(docker inspect --type container --format \'{{{{range .Mounts}}}}{{{{if eq .Type "volume"}}}}'
                 f"{{{{.Name}}}} {{{{.Destination}}}}{{{{println}}}}{{{{end}}}}{{{{end}}}}' {shlex.quote(name)} | "
-                "awk '$2 ~ /\\/\\.runner-creds$/ {print $1}')\n"
+                "awk '$2 ~ /\\/\\.runner-creds$/ {print $1, $2}')\n"
                 f"image=$(docker inspect --type container --format '{{{{.Image}}}}' {shlex.quote(name)})\n"
-                'test -n "$volume"\ntest -n "$key"\n'
-                'docker run --rm --entrypoint test -v "$volume":/data:ro "$image" -d "/data/$key"\n'
+                f"state=$(docker inspect --type container --format '{{{{.State.Status}}}}' {shlex.quote(name)})\n"
+                'test -n "$mount"\ntest -n "$key"\n'
+                # OMN-28167: a new container waits for the system disk, more than 180 s on a host where it was stalled.
+                f'if [ "$state" = running ]; then docker exec {shlex.quote(name)} test -d "${{mount#* }}/$key"\n'
+                'else docker run --rm --entrypoint test -v "${mount%% *}":/data:ro "$image" -d "/data/$key"; fi\n'
                 "echo cached",
+                timeout=_STAGE_LIMIT_SECONDS,
             )
             if rc or output.strip() != "cached":
                 missing.append(name)

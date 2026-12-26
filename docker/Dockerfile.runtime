@@ -713,8 +713,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # global packages, so the runtime image needs Node.js. The base image ships no
 # Node (plan §1 #8), so install Node LTS from NodeSource, then the two CLIs at
 # the EXACT versions proven headless-authenticatable in a Linux .201 container
-# in Phase 0 (OMN-13246): codex-cli 0.141.0; claude was later moved to 2.1.251, the
-# release that fixes CVE-2026-88968 (OMN-23884).
+# in Phase 0 (OMN-13246): codex-cli 0.141.0. claude may not be pinned below the
+# version in config/claude_code_minimum_version.yaml (OMN-28145); that minimum in
+# turn never drops below 2.1.251, the release that fixes CVE-2026-88968 (OMN-23884).
 #
 # Pin discipline: npm global CLI installs are pinned to an exact `@version`
 # (opposite to the PyPI --no-deps range pins) so the runtime image is fully
@@ -762,10 +763,10 @@ RUN set -eu; \
     case "${TARGETARCH}" in \
       amd64) \
         CODEX_PLATFORM_SPEC="@openai/codex-linux-x64@npm:@openai/codex@0.141.0-linux-x64"; \
-        CLAUDE_PLATFORM_SPEC="@anthropic-ai/claude-code-linux-x64@2.1.251" ;; \
+        CLAUDE_PLATFORM_SPEC="@anthropic-ai/claude-code-linux-x64@2.1.354" ;; \
       arm64) \
         CODEX_PLATFORM_SPEC="@openai/codex-linux-arm64@npm:@openai/codex@0.141.0-linux-arm64"; \
-        CLAUDE_PLATFORM_SPEC="@anthropic-ai/claude-code-linux-arm64@2.1.251" ;; \
+        CLAUDE_PLATFORM_SPEC="@anthropic-ai/claude-code-linux-arm64@2.1.354" ;; \
       *) echo "Unsupported TARGETARCH='${TARGETARCH}' for coding-agent CLIs (expected amd64 or arm64)" >&2; exit 64 ;; \
     esac; \
     npm config set fetch-retries 5; \
@@ -776,7 +777,7 @@ RUN set -eu; \
         npm install -g \
             @openai/codex@0.141.0 \
             "${CODEX_PLATFORM_SPEC}" \
-            @anthropic-ai/claude-code@2.1.251 \
+            @anthropic-ai/claude-code@2.1.354 \
             "${CLAUDE_PLATFORM_SPEC}" && break; \
         status="$?"; \
         echo "npm install attempt ${attempt}/3 failed with exit ${status}" >&2; \

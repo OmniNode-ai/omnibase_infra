@@ -377,6 +377,10 @@ jobs:
       - name: Runner disk admission self-pause regression (OMN-19070)
         run: uv run --frozen pytest tests/scripts/test_runner_job_started_disk_admission.py -q
 
+      # OMN-24153: same test as the store-wait pre-commit hook.
+      - name: Runner job-start hook waits for the package store (OMN-24153)
+        run: uv run --frozen pytest tests/ci/test_runner_job_start_package_store_omn24153.py -q --no-cov
+
       # OMN-18713: same focused suite as contract-discovery-reconciliation in pre-commit.
       - name: Contract discovery reconciliation (OMN-18713)
         run: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_discovery.py -q --timeout=60
@@ -1685,7 +1689,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: OmniNode-ai/omnimarket
-          ref: 67896ba85dfc29746579b5510d7db597a8ece48e # .github/sibling-pins.yaml
+          ref: d94371ecb61100e5677525571d31e193ae6a479e # .github/sibling-pins.yaml
           path: .probe-roots/omnimarket
           persist-credentials: false
           sparse-checkout: |
@@ -4655,9 +4659,11 @@ jobs:
           rm zz_planted_sqlite3.py zz_planted_local_path.py zz_planted_topic.py \
             zz_planted_model_config.py
       # check-no-raw-sqlite3, check-local-paths-compute, check-hardcoded-topic-compute
-      # and check-no-io-outside-effects have no baseline, and the two baselines omit
-      # the files that findings F44 to F47 name, so each hook judges the files this
-      # change touches, the same set the pre-commit hooks see.
+      # and the check-no-io-outside-effects hook have no baseline, and the two
+      # baselines omit the files that findings F44 to F47 name, so each hook judges
+      # the files this change touches, the same set the pre-commit hooks see. The
+      # last step of this job also judges outside work over the whole of src
+      # against a committed shrink-only list (OMN-27106).
       - name: Run the core validators over the files this change touches
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -4675,6 +4681,21 @@ jobs:
             check-no-io-outside-effects handler-di-gate; do
             uvx pre-commit@4.5.1 run "$hook" --from-ref "$from_ref" --to-ref HEAD
           done
+      - name: Setup Python and uv
+        uses: ./.github/actions/setup-python-uv
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          uv-version: ${{ env.UV_VERSION }}
+          cache-version: ${{ env.CACHE_VERSION }}
+          cache-enabled: "false"
+      # OMN-27106: the whole of src, against a list that only shrinks. The growth
+      # comparison is skipped without a word when origin/dev is absent, so the
+      # step fails first when it does not resolve.
+      - name: Judge outside work over the whole source tree (OMN-27106)
+        run: |
+          set -euo pipefail
+          git rev-parse --verify -q origin/dev
+          uv run pytest tests/ci/test_node_purity_ratchet_omn27106.py -q
 
   # OMN-22360 (operator ruling 2026-11-03T14:21:07Z): first-party dependency pins
   # follow omnibase_core's declared layer order, form no cycle, stay inside the pin
@@ -6439,6 +6460,7 @@ jobs:
             tests/integration/event_bus/test_dlq_integration.py \
             tests/integration/event_bus/test_in_flight_delivery_limit_redpanda_omn19260.py \
             tests/integration/event_bus/test_omn23906_reply_read_from_handler_redpanda.py \
+            tests/integration/event_bus/test_omn18296_restart_mid_delegation.py \
             tests/integration/event_bus/test_two_runtimes_share_groups_redpanda_omn28296.py \
             tests/integration/nodes/test_node_reward_binder_effect.py \
             tests/integration/handlers/test_handler_graph_integration.py \

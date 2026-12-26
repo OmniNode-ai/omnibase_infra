@@ -28,3 +28,19 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/topology/test_omn28271_criterion_verdicts_vendor.py -q
         cwd: .
+  - id: dod-omn28271-migrate-image-runner
+    description: "AC1: the migrate image at this head carries the forward runner, so the table reaches a database whose applied set is in the runner's ledgers."
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/docker/test_migrate_image_carries_runner_omn28271.py -q
+        cwd: .
+  - id: dod-omn28271-migrate-image-hosted-probe
+    description: "Deploy scope: the image recipe GitHub serves at the checked-out revision carries the forward runner. The lab update is read by hand after the change is taken."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/Dockerfile.migrate?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"/migrations/run-forward-migrations.sh\" >/dev/null'"
+        cwd: .

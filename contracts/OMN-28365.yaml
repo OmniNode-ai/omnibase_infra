@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28365
+title: "Outside work outside EFFECT nodes is judged over the whole of src against a list that only shrinks"
+summary: >-
+  A step of the Core Validators job runs omnibase_core's check for outside work over every module under src, adds the lines that only the node-purity validator sees on compute and reducer nodes, and compares the result with a committed list that only shrinks. The lab reading of the merged step (AC2) is not claimed here.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28365-whole-tree-purity
+    statement: The Core Validators job judges the whole source tree for outside work outside EFFECT nodes.
+    acceptance:
+      - id: AC1
+        statement: >-
+          the Core Validators job of omnibase_infra judges every module under `src` for outside work outside EFFECT nodes against a committed list of known breaks; it refuses an impure handler in an unchanged file, a new impure compute node, a list entry that the main line does not hold and an entry that no longer applies -- falsifier: `uv run pytest tests/ci/test_node_purity_ratchet_omn27106.py -q` in omnibase_infra fails at the merge base
+evidence_requirements:
+  - kind: tests
+    description: The ratchet cases and the check of the real tree pass at the pushed head.
+    command: uv run --frozen pytest tests/ci/test_node_purity_ratchet_omn27106.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28365-whole-tree-ratchet
+    description: >-
+      An impure handler in an unchanged file, a new impure compute node, an entry origin/dev lacks and a mended line whose entry stayed are each refused, the real tree is within the list, and the last step of the Core Validators job runs this file after it has proved that origin/dev resolves. The test file does not exist at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_node_purity_ratchet_omn27106.py -q -n 0 --no-cov
+        cwd: .

@@ -73,7 +73,9 @@ operation_bindings:
         expression: "${payload.parameters}"
         required: false
 activation:
-  optional: false
+  optional: true
+  required_env:
+    - OMNIBASE_INFRA_DB_URL
 metadata:
   handler_type: "infra_handler"
   handler_category: "effect"
