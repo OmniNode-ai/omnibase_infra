@@ -517,7 +517,6 @@ profiles:
       - node_linear_comments_decision_compute
       - node_linear_comments_sweep_orchestrator
       - node_llm_delegation_call_effect
-      - node_llm_delegation_projection
       - node_local_dashboard_serve_effect
       - node_local_environment_observe_effect
       - node_machine_grant_role_compute
