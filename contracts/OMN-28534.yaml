@@ -6,7 +6,6 @@ title: A changed contract sent over the bus replaces the loaded one in a runtime
 summary: The runtime host builds no handler itself (AC6), and a sent contract that routes subscribed topics loads through the start-up wiring, with or without a database (AC5). Replacing a loaded contract and the load answer stay open.
 delivers:
   - AC5
-  - AC6
 is_seam_ticket: false
 interface_change: true
 interfaces_touched: []
@@ -55,6 +54,16 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/runtime/test_contract_hotload_replace_one_copy.py -q --no-cov -n 0 -p no:randomly -k no_database_needed
+        cwd: .
+  - id: dod-omn28534-sent-contract-startup-parity
+    description: Each contract of this repository that start-up wires with stand-ins is wired by the sent path with the same dispatchers and topics.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_contract_hotload_startup_parity.py -q --no-cov -n 0 -p no:randomly -k no_database_needed
         cwd: .
   - id: dod-omn28534-injected-handlers
     description: The runtime host file builds none of the three, and a start that lacks one it needs is refused.

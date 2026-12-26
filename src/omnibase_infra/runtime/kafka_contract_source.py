@@ -91,13 +91,13 @@ from omnibase_core.models.events import (
     ModelContractRegisteredEvent,
 )
 from omnibase_infra.enums import EnumHandlerErrorType, EnumHandlerSourceType
+from omnibase_infra.handlers.contract_result_appliers import StartupWiringInputs
 from omnibase_infra.handlers.contract_sent_wiring import (
+    activate_sent_contract,
     build_handler_routing,
     build_materialization_contract,
     is_node_contract,
     node_contract_descriptor,
-    refusal_reason,
-    wire_releasing_on_failure,
 )
 from omnibase_infra.models.errors import ModelHandlerValidationError
 from omnibase_infra.models.handlers import (
@@ -817,6 +817,7 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
         "_materialization_lock",
         "_materialized_contracts",
         "_parser",
+        "_pending_contracts",
     )
 
     def __init__(
@@ -844,6 +845,7 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
         # handler namespace allowlist check before dynamic imports as defense
         # in depth.
         self._materialized_contracts: set[tuple[str, str]] = set()
+        self._pending_contracts: set[tuple[str, str]] = set()
         self._materialization_lock = threading.Lock()
 
         logger.info(
@@ -1152,46 +1154,6 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
     def _fingerprint_handler_path(handler_path: str) -> str:
         return "sha256:" + hashlib.sha256(handler_path.encode("utf-8")).hexdigest()
 
-    def _reserve_materialization_key(
-        self, node_name: str, canon_hash: str
-    ) -> ModelDynamicMaterializationResult | tuple[str, str]:
-        with self._materialization_lock:
-            key = (node_name, canon_hash)
-            if key in self._materialized_contracts:
-                return ModelDynamicMaterializationResult(
-                    contract_name=node_name,
-                    contract_hash=canon_hash,
-                    status=EnumMaterializationStatus.ALREADY_MATERIALIZED,
-                )
-
-            existing_hashes = [
-                existing_hash
-                for existing_node, existing_hash in self._materialized_contracts
-                if existing_node == node_name
-            ]
-            if existing_hashes:
-                logger.warning(
-                    "Version conflict: node already materialized with different contract_hash",
-                    extra={
-                        "node_name": node_name,
-                        "existing_hash": existing_hashes[0],
-                        "incoming_hash": canon_hash,
-                    },
-                )
-                return ModelDynamicMaterializationResult(
-                    contract_name=node_name,
-                    contract_hash=canon_hash,
-                    status=EnumMaterializationStatus.REJECTED,
-                    reason=EnumMaterializationRejection.VERSION_CONFLICT,
-                )
-
-            self._materialized_contracts.add(key)
-            return key
-
-    def _release_materialization_key(self, key: tuple[str, str]) -> None:
-        with self._materialization_lock:
-            self._materialized_contracts.discard(key)
-
     @staticmethod
     def _handler_namespace_prefixes(environment: str | None) -> tuple[str, ...]:
         if environment == "test":
@@ -1248,11 +1210,12 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
         environment: str | None = None,
         container: object | None = None,
         topology: ModelDeploymentTopology | None = None,
+        startup_inputs: StartupWiringInputs | None = None,
     ) -> ModelDynamicMaterializationResult:
         """Materialize a cached contract descriptor into the live dispatch engine.
 
         Takes a previously cached descriptor (from on_contract_registered) and
-        wires it into the dispatch engine using _wire_single_contract. This makes
+        wires it into the dispatch engine as start-up does. This makes
         the handler live without a container restart.
 
         Idempotent: same (node_name, contract_hash) pair wires exactly once per
@@ -1271,6 +1234,8 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
             container: Optional DI container for handler resolution.
             topology: Checked-in deployment topology. Required when the
                 dynamically registered contract declares ``db_io``.
+            startup_inputs: The appliers and constructor dependencies start-up
+                wired with.
 
         Returns:
             ModelDynamicMaterializationResult with enum status and topology data.
@@ -1319,86 +1284,24 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
             )
 
         canon_hash = self._canonical_contract_hash(descriptor)
-        reservation = self._reserve_materialization_key(node_name, canon_hash)
-        if isinstance(reservation, ModelDynamicMaterializationResult):
-            return reservation
-        key = reservation
-
         from omnibase_infra.runtime.auto_wiring.handler_wiring import (
             _wire_single_contract,
         )
-        from omnibase_infra.runtime.auto_wiring.report import EnumWiringOutcome
 
-        try:
-            from omnibase_spi.protocols.runtime import ProtocolDispatchEngine
-
-            result = await wire_releasing_on_failure(
-                node_name,
-                dispatch_engine,
-                partial(
-                    _wire_single_contract,
-                    contract=contract,
-                    dispatch_engine=cast("ProtocolDispatchEngine", dispatch_engine),
-                    event_bus=event_bus,
-                    environment=effective_env,
-                    container=container,
-                    topology=topology,
-                    dynamic_materialization_authorized=True,
-                ),
-            )
-
-            if result.outcome == EnumWiringOutcome.WIRED:
-                # Key was already reserved before wiring; no second add needed.
-                logger.info(
-                    "Contract materialized into live dispatch engine",
-                    extra={
-                        "node_name": node_name,
-                        "handler_id": descriptor.handler_id,
-                        "dispatchers": result.dispatchers_registered,
-                        "topics": result.topics_subscribed,
-                    },
-                )
-                return ModelDynamicMaterializationResult(
-                    contract_name=node_name,
-                    contract_hash=canon_hash,
-                    subscribed_topics=result.topics_subscribed,
-                    registered_handlers=result.dispatchers_registered,
-                    materialization_correlation_id=uuid4(),
-                    status=EnumMaterializationStatus.MATERIALIZED,
-                )
-
-            # Wiring skipped — release the reservation so a future retry can attempt.
-            self._release_materialization_key(key)
-            logger.warning(
-                "Contract materialization skipped",
-                extra={
-                    "node_name": node_name,
-                    "outcome": result.outcome.value,
-                    "reason": result.reason,
-                },
-            )
-            return ModelDynamicMaterializationResult(
-                contract_name=node_name,
-                contract_hash=canon_hash,
-                status=EnumMaterializationStatus.REJECTED,
-                reason=refusal_reason(contract),
-            )
-
-        except Exception as exc:  # noqa: BLE001 — wiring boundary; log and return REJECTED
-            # Release the reservation so a future retry can attempt.
-            self._release_materialization_key(key)
-            logger.warning(
-                "Contract materialization failed",
-                extra={
-                    "node_name": node_name,
-                    "error": sanitize_error_message(exc),
-                    "error_type": type(exc).__name__,
-                },
-            )
-            return ModelDynamicMaterializationResult(
-                contract_name=node_name,
-                status=EnumMaterializationStatus.REJECTED,
-            )
+        return await activate_sent_contract(
+            contract=contract,
+            canon_hash=canon_hash,
+            lock=self._materialization_lock,
+            reserved=self._materialized_contracts,
+            pending=self._pending_contracts,
+            dispatch_engine=dispatch_engine,
+            event_bus=event_bus,
+            environment=effective_env,
+            container=container,
+            topology=topology,
+            startup_inputs=startup_inputs,
+            wire_contract=_wire_single_contract,
+        )
 
     def clear_cache(self) -> int:
         """Clear all cached descriptors.

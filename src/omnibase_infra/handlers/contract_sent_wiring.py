@@ -17,13 +17,16 @@ import logging
 import os
 import re
 import tempfile
+import threading
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, get_args
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from omnibase_core.models.primitives.model_semver import ModelSemVer
+from omnibase_infra.handlers.contract_result_appliers import StartupWiringInputs
 from omnibase_infra.models.handlers import LiteralHandlerKind, ModelHandlerDescriptor
 from omnibase_infra.models.runtime.model_runtime_node_selection import (
     ENV_RUNTIME_NODE_SELECTION,
@@ -34,7 +37,11 @@ from omnibase_infra.runtime.enums.enum_materialization_rejection import (
 from omnibase_infra.runtime.enums.enum_materialization_status import (
     EnumMaterializationStatus,
 )
+from omnibase_infra.runtime.models.model_dynamic_materialization import (
+    ModelDynamicMaterializationResult,
+)
 from omnibase_infra.runtime.runtime_profile import resolve_runtime_profile_name
+from omnibase_infra.utils.util_error_sanitization import sanitize_error_message
 
 if TYPE_CHECKING:
     from omnibase_core.models.core.model_deployment_topology import (
@@ -55,6 +62,7 @@ if TYPE_CHECKING:
     )
     from omnibase_infra.runtime.auto_wiring.report import ModelContractWiringResult
     from omnibase_infra.runtime.kafka_contract_source import KafkaContractSource
+    from omnibase_spi.protocols.runtime import ProtocolDispatchEngine
 
 logger = logging.getLogger(__name__)
 
@@ -269,7 +277,7 @@ def refusal_reason(
         return None
     if contract.event_bus is None or not contract.event_bus.subscribe_topics:
         return EnumMaterializationRejection.NO_SUBSCRIPTIONS
-    return None
+    return EnumMaterializationRejection.WIRING_FAILED
 
 
 class _WireLedger:
@@ -277,7 +285,7 @@ class _WireLedger:
 
     def __init__(self) -> None:
         self.tasks: list[asyncio.Task[object]] = []
-        self.subscriptions: list[object] = []
+        self.subscriptions: list[tuple[str, object]] = []
 
 
 _ledger: ContextVar[_WireLedger | None] = ContextVar(
@@ -324,7 +332,7 @@ async def subscribe_contract_topic(
             auto_offset_reset=auto_offset_reset,
         )
     if ledger is not None:
-        ledger.subscriptions.append(subscription)
+        ledger.subscriptions.append((topic, subscription))
 
 
 async def _release(
@@ -333,18 +341,48 @@ async def _release(
     ledger: _WireLedger,
     dispatchers_before: frozenset[str],
     routes_before: frozenset[str],
+    unstopped: list[str],
 ) -> None:
-    """Remove every subscription, route and dispatcher this wire added."""
-    from omnibase_infra.runtime.message_dispatch_engine import MessageDispatchEngine
+    """Remove every subscription, route and dispatcher this wire added.
 
-    # One failed subscribe leaves its siblings running; let them finish first.
-    pending = [task for task in ledger.tasks if task is not asyncio.current_task()]
-    if pending:
-        await asyncio.wait(pending)
-    for subscription in ledger.subscriptions:
-        stop = getattr(subscription, "stop", subscription)
-        if callable(stop):
-            await stop()
+    Every step is tried: a subscription that will not stop is named in
+    ``unstopped`` and the rest is still removed.
+    """
+    try:
+        # One failed subscribe leaves its siblings running; let them finish first.
+        pending = [t for t in ledger.tasks if t is not asyncio.current_task()]
+        if pending:
+            await asyncio.wait(pending)
+        stops = [
+            (topic, cast("Callable[[], Awaitable[None]]", stop))
+            for topic, subscription in ledger.subscriptions
+            if callable(stop := getattr(subscription, "stop", subscription))
+        ]
+        outcomes = await asyncio.gather(
+            *(stop() for _, stop in stops), return_exceptions=True
+        )
+        for (topic, _), outcome in zip(stops, outcomes, strict=True):
+            if isinstance(outcome, Exception):
+                unstopped.append(topic)
+                logger.error(
+                    "Subscription of sent contract %s not stopped: topic=%s %s",
+                    contract_name,
+                    topic,
+                    sanitize_error_message(outcome),
+                )
+    finally:
+        _remove_registrations(
+            contract_name, dispatch_engine, dispatchers_before, routes_before
+        )
+
+
+def _remove_registrations(
+    contract_name: str,
+    dispatch_engine: object,
+    dispatchers_before: frozenset[str],
+    routes_before: frozenset[str],
+) -> None:
+    from omnibase_infra.runtime.message_dispatch_engine import MessageDispatchEngine
 
     if not isinstance(dispatch_engine, MessageDispatchEngine):
         return
@@ -369,6 +407,7 @@ async def wire_releasing_on_failure(
     contract_name: str,
     dispatch_engine: object,
     wire: Callable[[], Awaitable[ModelContractWiringResult]],
+    unstopped: list[str],
 ) -> ModelContractWiringResult:
     """Run one first wire; unless it ends wired, take back what it added."""
     from omnibase_infra.runtime.auto_wiring.report import EnumWiringOutcome
@@ -376,14 +415,14 @@ async def wire_releasing_on_failure(
     dispatchers_before = frozenset(getattr(dispatch_engine, "_dispatchers", ()))
     routes_before = frozenset(getattr(dispatch_engine, "_routes", ()))
     ledger = _WireLedger()
-    token = _ledger.set(ledger)
+    reset = _ledger.set(ledger)
     wired = False
     try:
         result = await wire()
         wired = result.outcome == EnumWiringOutcome.WIRED
         return result
     finally:
-        _ledger.reset(token)
+        _ledger.reset(reset)
         if not wired:
             await _release(
                 contract_name,
@@ -391,7 +430,155 @@ async def wire_releasing_on_failure(
                 ledger,
                 dispatchers_before,
                 routes_before,
+                unstopped,
             )
+
+
+def reserve_materialization(
+    lock: threading.Lock,
+    reserved: set[tuple[str, str]],
+    pending: set[tuple[str, str]],
+    node_name: str,
+    canon_hash: str,
+) -> ModelDynamicMaterializationResult | tuple[str, str]:
+    """Reserve one (node, hash) pair as pending, or say what already holds it."""
+    key = (node_name, canon_hash)
+    with lock:
+        if key in reserved:
+            return ModelDynamicMaterializationResult(
+                contract_name=node_name,
+                contract_hash=canon_hash,
+                status=EnumMaterializationStatus.PENDING
+                if key in pending
+                else EnumMaterializationStatus.ALREADY_MATERIALIZED,
+            )
+        held = [existing for name, existing in reserved if name == node_name]
+        if not held:
+            reserved.add(key)
+            pending.add(key)
+            return key
+    logger.warning(
+        "Version conflict: node already materialized with different contract_hash",
+        extra={
+            "node_name": node_name,
+            "existing_hash": held[0],
+            "incoming_hash": canon_hash,
+        },
+    )
+    return ModelDynamicMaterializationResult(
+        contract_name=node_name,
+        contract_hash=canon_hash,
+        status=EnumMaterializationStatus.REJECTED,
+        reason=EnumMaterializationRejection.VERSION_CONFLICT,
+    )
+
+
+async def activate_sent_contract(
+    *,
+    contract: ModelDiscoveredContract,
+    canon_hash: str,
+    lock: threading.Lock,
+    reserved: set[tuple[str, str]],
+    pending: set[tuple[str, str]],
+    dispatch_engine: object,
+    event_bus: object | None,
+    environment: str,
+    container: object | None,
+    topology: ModelDeploymentTopology | None,
+    startup_inputs: StartupWiringInputs | None,
+    wire_contract: Callable[..., Awaitable[ModelContractWiringResult]],
+) -> ModelDynamicMaterializationResult:
+    """Wire one sent contract once, with what start-up wired with.
+
+    The pair is pending until the wire ends. Anything but a wired end, a
+    cancellation included, releases it.
+    """
+    from omnibase_infra.runtime.auto_wiring.report import EnumWiringOutcome
+
+    name = contract.name
+    refused = partial(
+        ModelDynamicMaterializationResult,
+        contract_name=name,
+        contract_hash=canon_hash,
+        status=EnumMaterializationStatus.REJECTED,
+    )
+    subscribes = contract.event_bus is not None and contract.event_bus.subscribe_topics
+    if event_bus is None and subscribes:
+        return refused(
+            reason=EnumMaterializationRejection.NO_EVENT_BUS,
+            detail="the contract subscribes topics and this runtime has no event bus",
+        )
+    reservation = reserve_materialization(lock, reserved, pending, name, canon_hash)
+    if isinstance(reservation, ModelDynamicMaterializationResult):
+        return reservation
+    ready = False
+    unstopped: list[str] = []
+
+    async def _wire() -> ModelContractWiringResult:
+        inputs = startup_inputs or StartupWiringInputs()
+        appliers = await inputs.appliers_for(contract)
+        return await wire_releasing_on_failure(
+            name,
+            dispatch_engine,
+            partial(
+                wire_contract,
+                contract=contract,
+                dispatch_engine=cast("ProtocolDispatchEngine", dispatch_engine),
+                event_bus=event_bus,
+                environment=environment,
+                container=container,
+                topology=topology,
+                result_appliers_by_contract=appliers,
+                materialized_explicit_dependencies=inputs.explicit_dependencies,
+                dynamic_materialization_authorized=True,
+            ),
+            unstopped,
+        )
+
+    try:
+        # The wiring boundary: a raised wire is an answer, a cancellation is not.
+        (result,) = await asyncio.gather(_wire(), return_exceptions=True)
+        reason: EnumMaterializationRejection | None
+        if isinstance(result, BaseException):
+            if not isinstance(result, Exception):
+                raise result
+            reason = EnumMaterializationRejection.WIRING_FAILED
+            detail = f"{type(result).__name__}: {sanitize_error_message(result)}"
+        elif result.outcome == EnumWiringOutcome.WIRED:
+            ready = True
+            logger.info(
+                "Contract materialized into live dispatch engine",
+                extra={
+                    "node_name": name,
+                    "dispatchers": result.dispatchers_registered,
+                    "topics": result.topics_subscribed,
+                },
+            )
+            return ModelDynamicMaterializationResult(
+                contract_name=name,
+                contract_hash=canon_hash,
+                subscribed_topics=result.topics_subscribed,
+                registered_handlers=result.dispatchers_registered,
+                materialization_correlation_id=uuid4(),
+                status=EnumMaterializationStatus.MATERIALIZED,
+            )
+        else:
+            reason = refusal_reason(contract)
+            detail = result.reason
+    finally:
+        with lock:
+            pending.discard(reservation)
+            if not ready:
+                reserved.discard(reservation)
+    if unstopped:
+        detail += f"; subscriptions not stopped: {', '.join(unstopped)}"
+    logger.warning(
+        "Contract materialization refused: node=%s detail=%s",
+        name,
+        detail,
+        extra={"node_name": name, "detail": detail},
+    )
+    return refused(reason=reason, detail=detail)
 
 
 async def materialize_through_startup_wiring(
@@ -403,6 +590,7 @@ async def materialize_through_startup_wiring(
     event_bus: object | None,
     container: object | None,
     topology: ModelDeploymentTopology | None,
+    startup_inputs: StartupWiringInputs | None,
     correlation_id: UUID,
 ) -> bool:
     """Hand one cached contract to the source's start-up wiring.
@@ -445,6 +633,7 @@ async def materialize_through_startup_wiring(
         environment=source.environment,
         container=container,
         topology=topology,
+        startup_inputs=startup_inputs,
     )
     accepted = materialization.status in {
         EnumMaterializationStatus.MATERIALIZED,
@@ -453,9 +642,11 @@ async def materialize_through_startup_wiring(
     if not accepted:
         reason = materialization.reason
         logger.warning(
-            "Sent contract materialization rejected: node=%s reason=%s",
+            "Sent contract materialization rejected: node=%s status=%s reason=%s %s",
             node_name,
+            materialization.status.value,
             reason.value if reason is not None else None,
+            materialization.detail,
             extra={
                 "node_name": node_name,
                 "status": materialization.status.value,

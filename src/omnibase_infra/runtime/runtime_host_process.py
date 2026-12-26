@@ -106,6 +106,7 @@ from omnibase_infra.gateway import (
     load_private_key_from_pem,
     load_public_key_from_pem,
 )
+from omnibase_infra.handlers.contract_result_appliers import StartupWiringInputs
 from omnibase_infra.handlers.contract_sent_wiring import (
     materialize_through_startup_wiring,
     takes_startup_wiring,
@@ -885,6 +886,7 @@ class RuntimeHostProcess:
         plugin_loader_factory: Callable[..., ProtocolHandlerPluginLoader] | None = None,
         handler_pool_factory: Callable[..., HandlerPool] | None = None,
         introspection_startup: HandlerRuntimeIntrospectionStartup | None = None,
+        sent_wiring_inputs: StartupWiringInputs | None = None,
     ) -> None:
         """Initialize the runtime host process.
 
@@ -1028,6 +1030,7 @@ class RuntimeHostProcess:
         self._plugin_loader_factory = plugin_loader_factory
         self._handler_pool_factory = handler_pool_factory
         self._introspection_startup = introspection_startup
+        self._sent_wiring_inputs = sent_wiring_inputs
 
         # Store container reference for dependency resolution
         self._container: ModelONEXContainer | None = container
@@ -3608,11 +3611,7 @@ class RuntimeHostProcess:
             [outside lock] publish CAPABILITY_CHANGE (best-effort) ->
             release in-flight reservation.
 
-        Failure at any step before registration means the handler never enters
-        ``_handlers`` and no CAPABILITY_CHANGE announcement is made.
-
-        This method is best-effort: all exceptions are caught and logged at
-        WARNING level. The runtime is never crashed by live materialization.
+        Best-effort: a failure leaves ``_handlers`` alone and is logged as a warning.
 
         Args:
             node_name: Unique identifier for the handler being materialized.
@@ -3620,8 +3619,7 @@ class RuntimeHostProcess:
             correlation_id: Correlation ID for distributed tracing.
 
         Returns:
-            True if the handler was successfully materialized (or was already
-            registered), False on any failure.
+            True if materialized or already registered, False on any failure.
 
         .. versionadded:: 0.9.0
             Added as part of OMN-1989 live contract materialization.
@@ -3639,6 +3637,7 @@ class RuntimeHostProcess:
                     event_bus=getattr(self, "_event_bus", None),
                     container=getattr(self, "_container", None),
                     topology=getattr(self, "_deployment_topology", None),
+                    startup_inputs=getattr(self, "_sent_wiring_inputs", None),
                     correlation_id=correlation_id,
                 )
 
