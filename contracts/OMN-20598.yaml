@@ -39,13 +39,13 @@ emergency_bypass:
 dod_evidence:
   - id: dod-omn20598-combined-git-config-count
     description: >-
-      The whole hook, run with a real local mirror, writes the mirror rewrite and both low-speed settings under exactly one GIT_CONFIG_COUNT line. Fails with the merged fix removed, and fails when a second count line is written. It loads no conftest, because today's root conftest imports a module that did not exist when the fix merged, so the merged-fix control could not otherwise run.
+      The whole hook, run with a real local mirror, writes the mirror rewrite and both low-speed settings under exactly one GIT_CONFIG_COUNT line. Fails with the merged fix removed, and fails when a second count line is written. It loads only the conftest files under tests/scripts. The root conftest imports a module that did not exist when the fix merged, so the merged-fix control cannot load it; the tests/scripts conftest supplies the private-repository event without which the hook refuses a public repository's job.
     source: manual
     execution_scope: hosted_and_local
     binds_ac: [AC1]
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_git_stall_bound.py -q -n 0 --no-cov --noconftest
+        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_git_stall_bound.py -q -n 0 --no-cov --confcutdir=tests/scripts
         cwd: .
   - id: dod-omn20598-criterion-falsifier
     description: Both files named by the AC1 falsifier, at the head. It binds no criterion.
