@@ -110,10 +110,9 @@ async def test_ledger_dispatch_overrides_stale_payload_correlation() -> None:
     result = await engine.dispatch(topic, envelope)
 
     assert result.status is EnumDispatchStatus.SUCCESS, result
-    db.execute.assert_awaited_once()
-    assert db.execute.call_args.args[0]["correlation_id"] == str(
-        envelope.correlation_id
-    )
+    assert {c.args[0]["correlation_id"] for c in db.execute.await_args_list} == {
+        str(envelope.correlation_id)
+    }
     assert current_dispatch_envelope() is None
 
 

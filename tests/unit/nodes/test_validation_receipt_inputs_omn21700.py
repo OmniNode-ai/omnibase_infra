@@ -182,13 +182,10 @@ def replay_ledger(case: ModelReplayInput) -> None:
                 assert output.result.success is True
                 assert output.result.duplicate is (case.database == "duplicate")
                 assert output.result.kafka_offset == request.kafka_offset
-                assert (
-                    db.execute.call_args.args[0]["payload"]["parameters"][8] == b"Hello"
-                )
+                insert = db.execute.call_args_list[0].args[0]
+                assert insert["payload"]["parameters"][8] == b"Hello"
                 if case.route == "handle":
-                    assert db.execute.call_args.args[0]["correlation_id"] == str(
-                        output.correlation_id
-                    )
+                    assert insert["correlation_id"] == str(output.correlation_id)
                     if case.bound:
                         assert output.input_envelope_id == envelope.envelope_id
                         assert output.correlation_id == envelope.correlation_id
