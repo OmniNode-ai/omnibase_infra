@@ -56,11 +56,13 @@ config:
     # crash-loops on UnknownTopicOrPartitionError. That is exactly what
     # happened to the cloud hook-ledger writer on 2026-09-05 after the
     # OMN-16204/OMN-16979 widenings below landed without the matching
-    # provisioning change. The two surfaces are now pinned to each other from
-    # both sides: tests/unit/nodes/node_bus_forwarder_effect/
-    # test_provisioning_sync_omn17201.py here, FORWARDER_MIRROR_TOPIC_UNION
-    # there. Widening this set REQUIRES the omninode_infra half in the same
-    # change, plus a tenant_topics_backfill run for tenants that already exist.
+    # provisioning change. tests/unit/nodes/node_bus_forwarder_effect/
+    # test_provisioning_sync_omn17201.py compares this set with
+    # FORWARDER_MIRROR_TOPIC_UNION: with the real provisioner file (at the
+    # sha in .github/sibling-pins.yaml) in the `Lab Probe Windows` CI job, and
+    # with a copy kept beside the test elsewhere. Widening this set REQUIRES the
+    # provisioning half, merged and reached by that pin, plus a
+    # tenant_topics_backfill run for tenants that already exist.
     mirror_topics:
       inbound:
         - "onex.cmd.omnibase-infra.delegation-inference-request.v1"

@@ -1683,6 +1683,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/workflows
+            docker/onex-api/topic_constants.py
           sparse-checkout-cone-mode: false
 
       - name: Checkout omnimarket workflows at dev
@@ -1713,6 +1714,17 @@ jobs:
             --root omnibase_infra=. \
             --root omninode_infra=.probe-roots/omninode_infra \
             --root omnimarket=.probe-roots/omnimarket
+
+      # OMN-27599: the unit splits have no cloud checkout and compare the
+      # forwarder contract with a copy. This step compares it with the real
+      # provisioner list at the pinned sha, using the sparse checkout above. A
+      # missing file fails the step at the `ls`.
+      - name: Forwarder mirror_topics equal the cloud provisioned topic set (OMN-27599)
+        run: |
+          set -euo pipefail
+          provisioner="$(ls .probe-roots/*/docker/onex-api/topic_constants.py)"
+          ONEX_CLOUD_TOPIC_CONSTANTS_PATH="$provisioner" uv run pytest -q -n 0 --no-cov \
+            tests/unit/nodes/node_bus_forwarder_effect/test_provisioning_sync_omn17201.py
 
   # Dep-provenance content-lineage gate (OMN-15604) -- a [tool.uv.sources]
   # git-pinned rev must build the SAME src/ tree as the released tag its
