@@ -5,8 +5,8 @@
   "node_id": "omnibase_infra.nodes.node_validation_ledger_write_effect",
   "parity": {
     "selected_input_hashes": [
-      "sha256:2bce240781768869cee296747c1e6829f20bfdda285ea63c09afd20f90c3ee12",
       "sha256:c0a7466dccfd7e1780509a1086775c83116f5ae09aa75268eb2cc1624910cf3c",
+      "sha256:2bce240781768869cee296747c1e6829f20bfdda285ea63c09afd20f90c3ee12",
       "sha256:c07139d60b357a1deeba1b8de4a2817d6b0ffd6598884ab6a59c064632b6e9c7",
       "sha256:6e30e9972a602bebe18868bd18558facf4ba73ea057ee31fb9a3752926a81158",
       "sha256:39bfefc8138c0dbc3dac395e238fb5456ecf4e57d3e446e2212e98c22bce6062",
