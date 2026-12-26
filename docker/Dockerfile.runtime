@@ -1114,8 +1114,8 @@ RUN --mount=type=bind,from=node_inventory,target=/node_inventory \
 # after a stamp check (HandlerPrebuiltManifest, node_boot_catalog_effect) and falls
 # back to announce-and-discover, logging the stamp field that differed, when the
 # stamp no longer matches. The file is built under the lane filter the build args
-# name; a boot under another ONEX_ACTIVE_RUNTIME_PACKAGES, cloud-mirroring switch or
-# runtime profile reads that as a stamp difference and takes the fallback.
+# name; a boot under another ONEX_ACTIVE_RUNTIME_PACKAGES or cloud-mirroring switch
+# reads that as a stamp difference and takes the fallback. Every runtime profile uses it.
 #
 # OMN-26405: with no build argument the set is empty, and the runtime compose gives
 # the container ONEX_ACTIVE_RUNTIME_PACKAGES from docker/runtime-policy.env, so the

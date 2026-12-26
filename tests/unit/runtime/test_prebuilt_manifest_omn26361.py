@@ -10,7 +10,9 @@ claim is read against a counter that is shown to move on the fallback path.
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
+import re
 import textwrap
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -35,6 +37,11 @@ from omnibase_infra.models.node_announce.model_node_announcement_topic import (
 )
 from omnibase_infra.models.node_announce.model_package_announce_request import (
     ModelPackageAnnounceRequest,
+    announcer_identity,
+    workload_announcer_id,
+)
+from omnibase_infra.models.node_announce.model_package_announce_result import (
+    ModelPackageAnnounceResult,
 )
 from omnibase_infra.models.node_announce.model_prebuilt_node_manifest import (
     ModelPrebuiltNodeManifest,
@@ -356,6 +363,55 @@ async def test_prebuilt_manifest_equals_runtime_manifest(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("workload", ["effects", "workers", "tenant-projection"])
+async def test_one_prebuilt_manifest_serves_every_workload(
+    prebuilt_file: Path,
+    entry_points: list[MagicMock],
+    yaml_loads: _YamlLoads,
+    workload: str,
+) -> None:
+    """The build runs as main; every other role loads what it would have built itself."""
+    with installed(entry_points):
+        loaded = await run_boot_catalog(
+            workload=workload, announce=announcer.run_boot_step0, path=prebuilt_file
+        )
+        assert yaml_loads.count == 0
+        own = build_prebuilt_manifest(
+            prebuilt_file.with_name("own.json"), workload=workload
+        )
+
+    def told(result: ModelPackageAnnounceResult) -> dict[str, Any]:
+        """All of it but the instants, which are the build's own."""
+        text = result.model_dump_json()
+        return json.loads(re.sub(r'"announced_at":"[^"]+"', '"announced_at":""', text))
+
+    assert loaded.manifest == own.manifest
+    assert told(loaded.announced) == told(own.announced)
+    mine = workload_announcer_id(workload)
+    assert {a.announcer_id for a in loaded.announced.announcements} == {mine}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_another_workload_still_falls_back_on_a_changed_contract(
+    prebuilt_file: Path,
+    entry_points: list[MagicMock],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    current = _edit_contract(entry_points, tmp_path)
+    with installed(current), caplog.at_level(logging.WARNING):
+        boot = await run_boot_catalog(
+            workload="effects", announce=announcer.run_boot_step0, path=prebuilt_file
+        )
+
+    assert boot.manifest is None
+    assert any("contract_hash:" in r.getMessage() for r in caplog.records)
+    assert not any("workload:" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_hotloaded_package_merges_into_prebuilt_catalog(
     prebuilt_file: Path, entry_points: list[MagicMock], tmp_path: Path
 ) -> None:
@@ -374,7 +430,7 @@ async def test_hotloaded_package_merges_into_prebuilt_catalog(
         inventory = announcer.read_package_inventory(None)
     request = ModelPackageAnnounceRequest(
         topic=ModelNodeAnnouncementTopic.suffix_for("main"),
-        announcer_id=announcer.announcer_identity("test.hot"),
+        announcer_id=announcer_identity("test.hot"),
         generation=1,
         announced_at=datetime.now(UTC),
     )
