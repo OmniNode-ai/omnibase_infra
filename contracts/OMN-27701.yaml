@@ -41,5 +41,5 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c 'from omnibase_infra.handlers.topic_migration_dependencies import required_handler_init_params as r; from omnibase_infra.handlers.handler_c28_consumer_flow import HandlerC28ConsumerFlow as H; assert "container" in r(H)'
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.topic_migration_dependencies import required_handler_init_params as r; from omnibase_infra.handlers.handler_c28_consumer_flow import HandlerC28ConsumerFlow as H; assert \"container\" in r(H)"'
         cwd: .
