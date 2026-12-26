@@ -20,7 +20,7 @@
 DO $$
 BEGIN
     IF (
-        SELECT count(*) FROM pg_index
+        SELECT count(*) FROM pg_catalog.pg_index
         WHERE indisvalid AND indexrelid IN (
             to_regclass('public.uk_event_ledger_kafka_record'),
             to_regclass('public.uk_validation_ledger_kafka_record')
