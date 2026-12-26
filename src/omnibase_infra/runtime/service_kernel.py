@@ -193,6 +193,8 @@ from omnibase_infra.observability.runtime_log_event_bridge import RuntimeLogEven
 from omnibase_infra.observability.wiring_health.wiring_health_checker import (
     WiringHealthChecker,
 )
+from omnibase_infra.runtime.handler_plugin_loader import HandlerPluginLoader
+from omnibase_infra.runtime.handler_pool import HandlerPool
 from omnibase_infra.runtime.handler_registry import RegistryProtocolBinding
 from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     CONTRACT_ATTACH_PROBE_NAME,
@@ -1728,18 +1730,6 @@ async def bootstrap() -> int:
         10. Run runtime until shutdown signal received
         11. Perform graceful shutdown with configurable timeout
         12. Clean up resources in finally block to prevent resource leaks
-
-    Error Handling:
-        - Configuration errors: Logged with full context and correlation_id
-        - Runtime errors: Caught and logged with detailed error information
-        - Unexpected errors: Logged with exception details for debugging
-        - All errors include correlation_id for distributed tracing
-
-    Shutdown Behavior:
-        - Health server stopped first (fast, non-blocking operation)
-        - Runtime stopped with configurable grace period (default: 30s)
-        - Timeout enforcement prevents indefinite shutdown hangs
-        - Finally block ensures cleanup even on unexpected errors
 
     Returns:
         Exit code (0 for success, non-zero for errors).
@@ -4337,6 +4327,10 @@ async def bootstrap() -> int:
             # Why: Runtime wiring validates and narrows this payload shape before use.
             introspection_service=introspection_service,  # type: ignore[arg-type]
             heartbeat_required=True,
+            # OMN-28534: the kernel is the composition root for these three.
+            plugin_loader_factory=HandlerPluginLoader,
+            handler_pool_factory=HandlerPool,
+            introspection_startup=_Startup(),
             # OMN-6334: Pass contract-driven runtime config so RuntimeHostProcess
             # uses contract values instead of DEFAULT_* constants.
             runtime_node_graph_config=node_graph_config,

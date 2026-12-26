@@ -29,6 +29,7 @@ from omnibase_infra.runtime.models.model_dynamic_materialization import (
     ModelDynamicMaterializationResult,
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
+from tests.helpers.runtime_helpers import injected_host_parts
 
 pytestmark = pytest.mark.unit
 
@@ -103,6 +104,7 @@ def _make_runtime(**overrides: object) -> RuntimeHostProcess:
     runtime._handler_registry = MagicMock(spec=RegistryProtocolBinding)
 
     runtime._introspection_config = ModelRuntimeIntrospectionConfig()
+    runtime._introspection_startup = injected_host_parts()["introspection_startup"]
 
     for key, value in overrides.items():
         setattr(runtime, key, value)

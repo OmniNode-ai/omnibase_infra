@@ -31,7 +31,11 @@ from omnibase_infra.enums import EnumIntrospectionReason
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.models.runtime import ModelRuntimeIntrospectionConfig
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -94,6 +98,7 @@ class TestStartupIntrospectionWithJitter:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=mock_introspection_service,
@@ -142,6 +147,7 @@ class TestStartupIntrospectionWithJitter:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=mock_introspection_service,
@@ -186,6 +192,7 @@ class TestStartupIntrospectionWithJitter:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=mock_introspection_service,
@@ -223,6 +230,7 @@ class TestStartupIntrospectionWithJitter:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=None,  # Not provided
@@ -264,6 +272,7 @@ class TestStartupIntrospectionWithJitter:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=mock_introspection_service,
@@ -313,6 +322,7 @@ class TestThrottleOnRapidRestart:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=mock_introspection_service,
@@ -366,6 +376,7 @@ class TestThrottleOnRapidRestart:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=mock_introspection_service,
@@ -441,6 +452,7 @@ class TestThrottleOnRapidRestart:
                 )
 
                 process = RuntimeHostProcess(
+                    **injected_host_parts(),
                     event_bus=EventBusInmemory(),
                     config=make_runtime_config(
                         service_name=f"test-service-{i}",
@@ -555,6 +567,7 @@ class TestShutdownHeartbeatCleanup:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=mock_introspection_service,
@@ -592,6 +605,7 @@ class TestShutdownHeartbeatCleanup:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=mock_introspection_service,

@@ -19,7 +19,11 @@ from omnibase_infra.idempotency import (
 )
 from omnibase_infra.protocols import ProtocolEventBusLike
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 
 # The db handler is discovered only when a database URL is set (OMN-18975).
@@ -87,7 +91,9 @@ class TestIdempotencyGuardDisabled:
     ) -> None:
         """Idempotency guard is not configured when no config provided."""
         process = RuntimeHostProcess(
-            event_bus=mock_event_bus, config=make_runtime_config()
+            **injected_host_parts(),
+            event_bus=mock_event_bus,
+            config=make_runtime_config(),
         )
 
         assert process._idempotency_store is None
@@ -110,7 +116,9 @@ class TestIdempotencyGuardDisabled:
             "_populate_handlers_from_registry",
             new_callable=AsyncMock,
         ):
-            process = RuntimeHostProcess(event_bus=mock_event_bus, config=config)
+            process = RuntimeHostProcess(
+                **injected_host_parts(), event_bus=mock_event_bus, config=config
+            )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"mock": mock_handler})
             await process.start()
@@ -139,7 +147,9 @@ class TestIdempotencyGuardEnabled:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"mock": mock_handler})
@@ -166,7 +176,9 @@ class TestIdempotencyGuardEnabled:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"mock": mock_handler})
@@ -203,7 +215,9 @@ class TestDuplicateMessageDetection:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"db": mock_handler})
@@ -245,7 +259,9 @@ class TestDuplicateMessageDetection:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"db": mock_handler})
@@ -289,7 +305,9 @@ class TestDuplicateMessageDetection:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"db": mock_handler})
@@ -354,7 +372,9 @@ class TestDomainIsolation:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(
@@ -400,7 +420,9 @@ class TestDomainIsolation:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"mock": mock_handler})
@@ -442,7 +464,9 @@ class TestSkipOperations:
             "_populate_handlers_from_registry",
             new_callable=AsyncMock,
         ):
-            process = RuntimeHostProcess(event_bus=mock_event_bus, config=config)
+            process = RuntimeHostProcess(
+                **injected_host_parts(), event_bus=mock_event_bus, config=config
+            )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"db": mock_handler})
             await process.start()
@@ -483,7 +507,9 @@ class TestMessageIdExtraction:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"mock": mock_handler})
@@ -516,7 +542,9 @@ class TestMessageIdExtraction:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"mock": mock_handler})
@@ -549,7 +577,9 @@ class TestMessageIdExtraction:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"mock": mock_handler})
@@ -578,7 +608,9 @@ class TestMessageIdExtraction:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"mock": mock_handler})
@@ -619,7 +651,9 @@ class TestFailOpenBehavior:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"db": mock_handler})
@@ -666,7 +700,9 @@ class TestReplaySafeBehavior:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"db": mock_handler})
@@ -718,7 +754,9 @@ class TestReplaySafeBehavior:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"db": mock_handler})
@@ -759,7 +797,9 @@ class TestDuplicateResponse:
             new_callable=AsyncMock,
         ):
             process = RuntimeHostProcess(
-                event_bus=mock_event_bus, config=idempotency_config
+                **injected_host_parts(),
+                event_bus=mock_event_bus,
+                config=idempotency_config,
             )
             # Seed handlers to bypass fail-fast validation
             seed_mock_handlers(process, handlers={"mock": mock_handler})

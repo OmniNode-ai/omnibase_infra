@@ -43,6 +43,7 @@ from omnibase_infra.runtime.handler_registry import (
     get_handler_registry,
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
+from tests.helpers.runtime_helpers import injected_host_parts
 
 # =============================================================================
 # Constants for Handler Contract Templates
@@ -248,6 +249,7 @@ class TestRuntimeHostProcessWithContractPaths:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -281,6 +283,7 @@ class TestRuntimeHostProcessWithContractPaths:
         event_bus = EventBusInmemory()
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -312,6 +315,7 @@ class TestRuntimeHostProcessWithContractPaths:
 
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -340,6 +344,7 @@ class TestRuntimeHostProcessWithContractPaths:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -376,6 +381,7 @@ class TestRuntimeHostProcessFallback:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -407,6 +413,7 @@ class TestRuntimeHostProcessFallback:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -452,6 +459,7 @@ class TestRuntimeHostProcessGracefulDegradation:
 
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -520,6 +528,7 @@ class TestRuntimeHostProcessGracefulDegradation:
 
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -554,6 +563,7 @@ class TestRuntimeHostProcessGracefulDegradation:
 
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -603,6 +613,7 @@ class TestRuntimeHostProcessLifecycle:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -647,6 +658,7 @@ class TestRuntimeHostProcessLifecycle:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -664,6 +676,7 @@ class TestRuntimeHostProcessLifecycle:
         # This simulates a full restart scenario
         fresh_event_bus = EventBusInmemory()
         process2 = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=fresh_event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -690,6 +703,7 @@ class TestRuntimeHostProcessLifecycle:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -727,6 +741,7 @@ class TestRuntimeHostProcessLifecycle:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,
@@ -770,6 +785,7 @@ class TestRuntimeHostProcessDiscoveryLogging:
 
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=TEST_RUNTIME_CONFIG,

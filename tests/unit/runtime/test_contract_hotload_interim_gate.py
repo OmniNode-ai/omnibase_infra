@@ -38,6 +38,7 @@ from omnibase_infra.models.model_contract_hotload_config import (
 from omnibase_infra.runtime.models.model_runtime_config import ModelRuntimeConfig
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.topics import SUFFIX_NODE_REGISTRATION
+from tests.helpers.runtime_helpers import injected_host_parts
 
 pytestmark = pytest.mark.unit
 
@@ -115,6 +116,7 @@ class _CountingHost(RuntimeHostProcess):
 
 def _host(config: dict[str, object], bus: _RecordingBus | None = None) -> _CountingHost:
     host = _CountingHost(
+        **injected_host_parts(),
         event_bus=bus or _RecordingBus(),
         config={"service_name": "hotload_gate", "node_name": "gate", **config},
     )

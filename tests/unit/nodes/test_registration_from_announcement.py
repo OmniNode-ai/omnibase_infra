@@ -65,7 +65,11 @@ from omnibase_infra.projectors.projection_reader_registration import (
 from omnibase_infra.protocols.protocol_event_bus_like import ProtocolEventBusLike
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.topics import SUFFIX_NODE_INTROSPECTION
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 TEST_NOW = datetime(2025, 1, 15, 12, 0, 0, tzinfo=UTC)
 ANNOUNCER = UUID("00000000-0000-4000-8000-000000000001")
@@ -237,6 +241,7 @@ def make_process(
     event_bus: EventBusInmemory | None = None,
 ) -> RuntimeHostProcess:
     process = RuntimeHostProcess(
+        **injected_host_parts(),
         event_bus=event_bus or EventBusInmemory(),
         config=make_runtime_config(),
         introspection_service=service,
