@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from omnibase_core.models.contracts.subcontracts.model_hook_activation import (
         ModelHookActivation,
     )
+from omnibase_infra.contracts.contract_yaml import read_contract_yaml
 from omnibase_infra.enums import EnumInfraTransportType
 from omnibase_infra.errors import ModelInfraErrorContext, ProtocolConfigurationError
 from omnibase_infra.models.bindings import ModelOperationBindingsSubcontract
@@ -88,8 +89,7 @@ def _contract_declares_subcontract(contract_path: Path, section_name: str) -> bo
     existing error path.
     """
     try:
-        with contract_path.open("r", encoding="utf-8") as f:
-            contract = yaml.safe_load(f)
+        contract = read_contract_yaml(contract_path)
     except (OSError, yaml.YAMLError):
         return True
 

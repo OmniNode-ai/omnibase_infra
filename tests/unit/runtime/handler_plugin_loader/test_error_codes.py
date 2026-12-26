@@ -151,10 +151,14 @@ class TestFileOperationErrorCodes:
         loader = HandlerPluginLoader()
 
         # Mock open to raise OSError (not during stat, but during open)
-        def mock_open(self, *args, **kwargs):
-            raise OSError("Read error")
+        real_open = open
 
-        with patch.object(Path, "open", mock_open):
+        def mock_open(file, *args, **kwargs):
+            if Path(file) == contract_file:
+                raise OSError("Read error")
+            return real_open(file, *args, **kwargs)
+
+        with patch("builtins.open", mock_open):
             with pytest.raises(ProtocolConfigurationError) as exc_info:
                 loader.load_from_contract(contract_file)
 

@@ -79,7 +79,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from importlib.metadata import version as get_package_version
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 import yaml
@@ -114,6 +114,7 @@ from omnibase_core.protocols.event_bus import ProtocolEventBusPublisher
 from omnibase_core.protocols.event_bus.protocol_event_bus_subscriber import (
     ProtocolEventBusSubscriber,
 )
+from omnibase_infra.contracts.contract_yaml import read_contract_yaml
 from omnibase_infra.enums import (
     EnumCircuitState,
     EnumConsumerGroupPurpose,
@@ -691,7 +692,7 @@ def _dlq_replay_subscribe_topics() -> tuple[str, ...]:
 
     contract_path = Path(str(_dlq_replay_pkg.__file__)).parent / "contract.yaml"
     try:
-        contract = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
+        contract: Any = read_contract_yaml(contract_path)
         topics = tuple(contract["event_bus"]["subscribe_topics"])
     except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError) as exc:
         raise ProtocolConfigurationError(
@@ -957,9 +958,7 @@ def _build_runtime_handler_dependencies(
             Path(str(_gateway_attach_pkg.__file__)).parent / "contract.yaml"
         )
         try:
-            raw_contract = yaml.safe_load(
-                gateway_contract_path.read_text(encoding="utf-8")
-            )
+            raw_contract: Any = read_contract_yaml(gateway_contract_path)
             gateway_config = ModelGatewayAttachConfig.model_validate(
                 raw_contract["config"]["gateway_attach"]
             )

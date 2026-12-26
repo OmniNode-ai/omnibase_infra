@@ -22,6 +22,7 @@ Usage Example:
 
 from __future__ import annotations
 
+import os
 from typing import NamedTuple
 
 
@@ -45,6 +46,7 @@ class MockStatResult(NamedTuple):
         st_gid: Group ID of owner.
         st_atime: Time of last access.
         st_mtime: Time of last modification.
+        st_mtime_ns: Time of last modification in nanoseconds.
         st_ctime: Time of last status change.
     """
 
@@ -57,11 +59,12 @@ class MockStatResult(NamedTuple):
     st_gid: int
     st_atime: float
     st_mtime: float
+    st_mtime_ns: int
     st_ctime: float
 
 
 def create_mock_stat_result(
-    real_stat_result: object,
+    real_stat_result: os.stat_result,
     override_size: int,
 ) -> MockStatResult:
     """Create a mock stat result object with overridden st_size.
@@ -96,21 +99,17 @@ def create_mock_stat_result(
         >>> with patch.object(Path, "stat", mock_stat):
         ...     stat = Path("test_contract.yaml").stat()
         ...     # stat.st_size will be MAX_SIZE + 1
-
-    Note:
-        The type: ignore comments are necessary because real_stat_result is
-        typed as object to allow duck typing, but we access stat-specific
-        attributes that exist on os.stat_result.
     """
     return MockStatResult(
         st_size=override_size,
-        st_mode=real_stat_result.st_mode,  # type: ignore[attr-defined]
-        st_ino=real_stat_result.st_ino,  # type: ignore[attr-defined]
-        st_dev=real_stat_result.st_dev,  # type: ignore[attr-defined]
-        st_nlink=real_stat_result.st_nlink,  # type: ignore[attr-defined]
-        st_uid=real_stat_result.st_uid,  # type: ignore[attr-defined]
-        st_gid=real_stat_result.st_gid,  # type: ignore[attr-defined]
-        st_atime=real_stat_result.st_atime,  # type: ignore[attr-defined]
-        st_mtime=real_stat_result.st_mtime,  # type: ignore[attr-defined]
-        st_ctime=real_stat_result.st_ctime,  # type: ignore[attr-defined]
+        st_mode=real_stat_result.st_mode,
+        st_ino=real_stat_result.st_ino,
+        st_dev=real_stat_result.st_dev,
+        st_nlink=real_stat_result.st_nlink,
+        st_uid=real_stat_result.st_uid,
+        st_gid=real_stat_result.st_gid,
+        st_atime=real_stat_result.st_atime,
+        st_mtime=real_stat_result.st_mtime,
+        st_mtime_ns=real_stat_result.st_mtime_ns,
+        st_ctime=real_stat_result.st_ctime,
     )
