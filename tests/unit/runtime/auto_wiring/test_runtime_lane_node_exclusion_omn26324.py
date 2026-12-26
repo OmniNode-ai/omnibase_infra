@@ -443,3 +443,16 @@ def test_dev_lane_attaches_stall_responder_omn26550() -> None:
     assert name not in _excluded()
     assert name in _required()
     assert name in _wired(_manifest((name,), (UNRELATED,)), _dev_environ())
+
+
+def test_dev_profile_contract_set_no_longer_names_removed_delegation_projection() -> (
+    None
+):
+    """OMN-28344: no list of the dev declaration names the node being removed."""
+    entry = _declaration().entry_for(DEV_LANE)
+    named = (
+        *entry.excluded_contracts,
+        *entry.required_contracts,
+        *entry.reached_contracts,
+    )
+    assert "node_llm_delegation_projection" not in named
