@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
@@ -24,8 +25,27 @@ if TYPE_CHECKING:
     from omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_append import (
         HandlerLedgerAppend,
     )
+    from tests.integration.migrations.conftest import EphemeralPostgres
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
+
+
+_FORWARD = Path(__file__).resolve().parents[3] / "docker/migrations/forward"
+
+
+@pytest.fixture
+def postgres_dsn(ephemeral_postgres: EphemeralPostgres) -> str:
+    """A cluster of this test's own, so the proof never skips for want of one."""
+    for number in ("044", "045", "119"):
+        for migration in _FORWARD.glob(f"{number}_*.sql"):
+            applied = ephemeral_postgres.psql(
+                "-v", "ON_ERROR_STOP=1", "-f", str(migration)
+            )
+            assert applied.returncode == 0, applied.stderr
+    return (
+        f"postgresql://postgres:unused@/postgres?host={ephemeral_postgres.socket_dir}"
+        f"&port={ephemeral_postgres.port}"
+    )
 
 
 def _value(text: bytes) -> str:
