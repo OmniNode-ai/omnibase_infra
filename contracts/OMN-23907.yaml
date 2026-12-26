@@ -45,6 +45,14 @@ emergency_bypass:
   justification: ""
   follow_up_ticket_id: ""
 dod_evidence:
+  - id: "dod-omn23907-join-commits-start-position"
+    description: "A group that joins with no committed offset records the position it starts at, so a record published while it is away is read when it returns. Unit probe; the real broker run is the service-integration suite."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/unit/event_bus/test_kafka_join_commits_start_position.py -q --no-cov"
+        cwd: "."
+    binds_ac: ["AC4"]
   - id: "dod-omn23907-ac1-bump-loses-nothing"
     description: "AC1 hosted probe. The new version projects the gap and what follows, nothing twice."
     source: "manual"
