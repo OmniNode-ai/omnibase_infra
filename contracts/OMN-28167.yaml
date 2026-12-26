@@ -127,6 +127,19 @@ dod_evidence:
       - check_type: test_passes
         check_value: "uv run --frozen pytest tests/ci/test_omnipc2_verify_runner_omn19507.py -q --no-cov -n 0"
         cwd: .
+  - id: "dod-omn28167-ac38-criterion-pin"
+    description: "The live AC38 criterion is accepted here by hash. The criterion is bound by dod-omn28167-verify-runner-tmp; this item carries the pin and no binding."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_omnipc2_verify_runner_omn19507.py -q --no-cov -n 0"
+        cwd: .
+    ac_bindings:
+      - label: AC38
+        criterion_hash: 6f05551fc3e1746959bd36b3c169f3de78d58748277b47a82b9dccc6510c00c6
+        proposed_by: lane=q-runnertmp28167-0855
+        accepted_by: lane=q-accept7010tmpfs-1124
+        accepted_at: "2026-12-26T13:05:34Z"
   - id: "dod-omn28167-integration-proof-verify-runner-tmp"
     description: "The live verify runner has a 4 GB tmpfs temp folder. Read over ssh from the host named by RUNNER_HOST; red until that runner is recreated with the new Compose."
     source: manual
