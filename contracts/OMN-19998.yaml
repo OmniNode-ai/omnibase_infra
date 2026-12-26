@@ -164,6 +164,11 @@ requirements:
     acceptance:
       - id: AC1999870
         statement: 'AC1999870: the two small-pool compose files and fleet rows validate, a group or org URL set in the installer environment leads the remote store reads without a default, and a token file is the token the host receives and is never an argument.'
+  - id: req-omn19998-ledger-record-key
+    statement: A record whose broker position repeats one the ledger already holds, with different bytes, must be written; a redelivery of the same record must stay a no-op.
+    acceptance:
+      - id: AC1999890
+        statement: 'AC1999890: after a broker loses its log, an event at a reused offset is written to event_ledger and no writer names an offset in a conflict target -- falsifier: uv run pytest tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py tests/unit/validation/test_no_position_only_conflict_target_omn19998.py'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -2235,3 +2240,20 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/integration/handlers/test_small_mq_pool_env_forward_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
+  - id: dod-omn19998-ledger-record-key
+    description: "a reused offset with a different record is written, a redelivery is a no-op, and no writer names an offset in a conflict target"
+    source: manual
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py tests/unit/validation/test_no_position_only_conflict_target_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+    binds_ac:
+      - AC1999890
+  - id: dod-omn19998-ledger-record-key-deploy
+    description: "the running runtime writes the ledger with no conflict target on the broker position"
+    source: manual
+    checks:
+      - check_type: "command"
+        check_value: "kubectl -n \"${ONEX_NAMESPACE:?}\" exec deploy/omninode-runtime -- python -c \"from omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_append import _SQL_APPEND as s; assert 'ON CONFLICT DO NOTHING' in s\""
+    binds_ac:
+      - AC1999890

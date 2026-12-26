@@ -17,9 +17,9 @@ Bytes Encoding:
     PostgreSQL, which stores it as BYTEA.
 
 Idempotency:
-    Uses INSERT ... ON CONFLICT (kafka_topic, kafka_partition, kafka_offset)
-    DO NOTHING RETURNING. If RETURNING returns no rows, the event was
-    already in the ledger (duplicate). Duplicates are not errors -- they
+    Uses INSERT ... ON CONFLICT DO NOTHING RETURNING against the unique index
+    on (kafka_topic, kafka_partition, kafka_offset, envelope_hash). If
+    RETURNING returns no rows, the event was already in the ledger (duplicate). Duplicates are not errors -- they
     enable idempotent replay.
 
 Design Decision - Composition with HandlerDb:
@@ -78,7 +78,7 @@ HANDLER_ID_VALIDATION_LEDGER_APPEND: str = "validation-ledger-append-handler"
 
 # SQL for idempotent append with duplicate detection. Mirrors
 # PostgresValidationLedgerRepository._SQL_APPEND -- same table, same columns,
-# same ON CONFLICT target -- this handler is a constructable alternate write
+# same ON CONFLICT clause -- this handler is a constructable alternate write
 # surface for the same validation_event_ledger table, not a schema change.
 _SQL_APPEND = """
 INSERT INTO validation_event_ledger (
@@ -93,7 +93,7 @@ INSERT INTO validation_event_ledger (
     envelope_bytes,
     envelope_hash
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-ON CONFLICT (kafka_topic, kafka_partition, kafka_offset) DO NOTHING
+ON CONFLICT DO NOTHING
 RETURNING id
 """
 

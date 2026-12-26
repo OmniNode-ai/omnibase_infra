@@ -14,9 +14,9 @@ Table: validation_event_ledger
     - Time-based + min-run retention for cleanup
 
 Idempotency:
-    Uses INSERT ... ON CONFLICT (kafka_topic, kafka_partition, kafka_offset) DO NOTHING
-    RETURNING id. If RETURNING returns no rows, the event was already in the ledger
-    (duplicate). Duplicates are not errors - they enable idempotent replay.
+    Uses INSERT ... ON CONFLICT DO NOTHING RETURNING id against the unique index on
+    (kafka_topic, kafka_partition, kafka_offset, envelope_hash). If RETURNING returns
+    no rows, the event was already in the ledger (duplicate). Duplicates are not errors - they enable idempotent replay.
 
 Bytes Encoding:
     envelope_bytes is stored as BYTEA in PostgreSQL. On read, it is encoded to
@@ -74,7 +74,7 @@ INSERT INTO validation_event_ledger (
     envelope_bytes,
     envelope_hash
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-ON CONFLICT (kafka_topic, kafka_partition, kafka_offset) DO NOTHING
+ON CONFLICT DO NOTHING
 RETURNING id
 """
 

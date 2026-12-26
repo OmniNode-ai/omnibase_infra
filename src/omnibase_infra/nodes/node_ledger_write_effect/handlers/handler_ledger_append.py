@@ -14,9 +14,12 @@ Bytes Encoding:
     to bytes before passing to PostgreSQL, which stores them as BYTEA.
 
 Idempotency:
-    Uses INSERT ... ON CONFLICT (topic, partition, kafka_offset) DO NOTHING RETURNING.
+    Uses INSERT ... ON CONFLICT DO NOTHING RETURNING against the unique index on
+    (topic, partition, kafka_offset, sha256(event_value)).
     If RETURNING returns no rows, the event was already in the ledger (duplicate).
     Duplicates are not errors - they enable idempotent replay.
+    A position alone is not an identity: a broker that loses its log issues the
+    same offsets again for different records (OMN-18925).
 
 Design Decision - Composition with HandlerDb:
     This handler delegates SQL execution to HandlerDb rather than using asyncpg
@@ -93,7 +96,7 @@ INSERT INTO event_ledger (
     source,
     event_timestamp
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-ON CONFLICT (topic, partition, kafka_offset) DO NOTHING
+ON CONFLICT DO NOTHING
 RETURNING ledger_entry_id
 """
 
