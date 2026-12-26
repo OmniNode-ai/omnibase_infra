@@ -65,6 +65,16 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/runtime/test_contract_hotload_startup_parity.py -q --no-cov -n 0 -p no:randomly -k no_database_needed
         cwd: .
+  - id: dod-omn28534-failed-load-leaves-nothing
+    description: A first load that fails leaves no callback that can answer, also when the stop of a subscription raises or never returns.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_contract_hotload_replace_one_copy.py -q --no-cov -n 0 -p no:randomly -k no_database_needed_stop
+        cwd: .
   - id: dod-omn28534-injected-handlers
     description: The runtime host file builds none of the three, and a start that lacks one it needs is refused.
     source: manual

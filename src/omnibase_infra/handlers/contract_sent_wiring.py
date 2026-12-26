@@ -5,8 +5,9 @@
 A sent contract that subscribes topics and routes them to handlers is wired
 into the dispatch engine exactly as one found on disk at start-up, whether or
 not it declares a database. A node contract is read by the parser start-up
-uses. A first wire that fails releases every dispatcher, route and
-subscription it added.
+uses. A first wire that fails switches off every callback it subscribed, so
+none can answer again whatever its stop does, and then releases every
+dispatcher, route and subscription it added.
 """
 
 from __future__ import annotations
@@ -27,6 +28,12 @@ from uuid import UUID, uuid4
 
 from omnibase_core.models.primitives.model_semver import ModelSemVer
 from omnibase_infra.handlers.contract_result_appliers import StartupWiringInputs
+from omnibase_infra.models.event_bus.model_shutdown_drain_setting import (
+    ModelShutdownDrainSetting,
+)
+from omnibase_infra.models.event_bus.model_subscription_gate import (
+    ModelSubscriptionGate,
+)
 from omnibase_infra.models.handlers import LiteralHandlerKind, ModelHandlerDescriptor
 from omnibase_infra.models.runtime.model_runtime_node_selection import (
     ENV_RUNTIME_NODE_SELECTION,
@@ -112,7 +119,11 @@ def parse_as_startup(contract_yaml: str) -> ModelDiscoveredContract:
     directory = Path(tempfile.gettempdir()) / "onex-sent-contracts" / digest
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "contract.yaml"
-    path.write_text(contract_yaml, encoding="utf-8")
+    # Swapped in whole: another process may be reading the same text's file.
+    handle, written = tempfile.mkstemp(dir=directory)
+    with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        stream.write(contract_yaml)
+    Path(written).replace(path)
     return _parse_contract(
         contract_path=path,
         entry_point_name="kafka",
@@ -286,6 +297,13 @@ class _WireLedger:
     def __init__(self) -> None:
         self.tasks: list[asyncio.Task[object]] = []
         self.subscriptions: list[tuple[str, object]] = []
+        # Every callback of this wire goes through the one gate.
+        self.gate = ModelSubscriptionGate()
+        self.bus: object | None = None
+
+
+# Stops still running after their limit, held until they end.
+_late_stops: set[asyncio.Future[None]] = set()
 
 
 _ledger: ContextVar[_WireLedger | None] = ContextVar(
@@ -308,6 +326,9 @@ async def subscribe_contract_topic(
     task = asyncio.current_task()
     if ledger is not None and task is not None:
         ledger.tasks.append(task)
+    if ledger is not None:
+        ledger.bus = bus
+        on_message = ledger.gate.wrap(on_message)
     if auto_offset_reset is None:
         subscription: object = await bus.subscribe(
             topic=topic,
@@ -335,6 +356,26 @@ async def subscribe_contract_topic(
         ledger.subscriptions.append((topic, subscription))
 
 
+async def _stop_limit_seconds(event_bus: object | None) -> float:
+    """How long a release waits for stops: the stored bound, else the bus's own.
+
+    A bus with neither is not waited on. Its callbacks are already off.
+    """
+    setting = await ModelShutdownDrainSetting.read()
+    if setting is not None:
+        return setting.drain_seconds
+    config = getattr(event_bus, "config", None)
+    configured = getattr(config, "consumer_shutdown_drain_seconds", None)
+    return configured if isinstance(configured, float) else 0.0
+
+
+def _late_stop_ended(stopping: asyncio.Future[None]) -> None:
+    """Forget a stop that outlived its limit, reading how it ended."""
+    _late_stops.discard(stopping)
+    if not stopping.cancelled() and stopping.exception() is not None:
+        logger.warning("A late subscription stop raised; its callback is off")
+
+
 async def _release(
     contract_name: str,
     dispatch_engine: object,
@@ -345,31 +386,44 @@ async def _release(
 ) -> None:
     """Remove every subscription, route and dispatcher this wire added.
 
-    Every step is tried: a subscription that will not stop is named in
-    ``unstopped`` and the rest is still removed.
+    The callbacks are switched off first, so none answers again from here on,
+    also when its stop raises, outlives its limit or is cancelled. Every stop
+    is then tried: a topic whose stop has not ended well is named in
+    ``unstopped``, and a stop past its limit is left running to finish.
     """
+    ledger.gate.pause()
     try:
         # One failed subscribe leaves its siblings running; let them finish first.
         pending = [t for t in ledger.tasks if t is not asyncio.current_task()]
         if pending:
             await asyncio.wait(pending)
-        stops = [
-            (topic, cast("Callable[[], Awaitable[None]]", stop))
+        limit = await _stop_limit_seconds(ledger.bus)
+        stops = {
+            asyncio.ensure_future(cast("Callable[[], Awaitable[None]]", stop)()): topic
             for topic, subscription in ledger.subscriptions
             if callable(stop := getattr(subscription, "stop", subscription))
-        ]
-        outcomes = await asyncio.gather(
-            *(stop() for _, stop in stops), return_exceptions=True
-        )
-        for (topic, _), outcome in zip(stops, outcomes, strict=True):
-            if isinstance(outcome, Exception):
-                unstopped.append(topic)
-                logger.error(
-                    "Subscription of sent contract %s not stopped: topic=%s %s",
-                    contract_name,
-                    topic,
-                    sanitize_error_message(outcome),
-                )
+        }
+        if stops:
+            await asyncio.wait(stops, timeout=limit)
+        for stopping, topic in stops.items():
+            if not stopping.done():
+                _late_stops.add(stopping)
+                stopping.add_done_callback(_late_stop_ended)
+                outcome = f"still running after {limit}s"
+            elif stopping.cancelled():
+                outcome = "cancelled"
+            elif (error := stopping.exception()) is not None:
+                outcome = sanitize_error_message(cast("Exception", error))
+            else:
+                continue
+            unstopped.append(topic)
+            logger.error(
+                "Subscription of sent contract %s switched off but not stopped: "
+                "topic=%s %s",
+                contract_name,
+                topic,
+                outcome,
+            )
     finally:
         _remove_registrations(
             contract_name, dispatch_engine, dispatchers_before, routes_before
@@ -571,7 +625,9 @@ async def activate_sent_contract(
             if not ready:
                 reserved.discard(reservation)
     if unstopped:
-        detail += f"; subscriptions not stopped: {', '.join(unstopped)}"
+        detail += (
+            f"; subscriptions switched off but not stopped: {', '.join(unstopped)}"
+        )
     logger.warning(
         "Contract materialization refused: node=%s detail=%s",
         name,

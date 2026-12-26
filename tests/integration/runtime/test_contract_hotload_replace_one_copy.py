@@ -12,6 +12,8 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
+import os
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,6 +22,13 @@ import yaml
 
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
+from omnibase_infra.handlers.contract_sent_wiring import parse_as_startup
+from omnibase_infra.handlers.handler_ticket_contract_compose import (
+    HandlerTicketContractCompose,
+)
+from omnibase_infra.models.event_bus.model_shutdown_drain_setting import (
+    ModelShutdownDrainSetting,
+)
 from omnibase_infra.runtime.auto_wiring.discovery import _parse_contract
 from omnibase_infra.runtime.enums.enum_materialization_rejection import (
     EnumMaterializationRejection,
@@ -29,6 +38,9 @@ from omnibase_infra.runtime.enums.enum_materialization_status import (
 )
 from omnibase_infra.runtime.kafka_contract_source import KafkaContractSource
 from omnibase_infra.runtime.message_dispatch_engine import MessageDispatchEngine
+from omnibase_infra.runtime.models.model_dynamic_materialization import (
+    ModelDynamicMaterializationResult,
+)
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 
 pytestmark = pytest.mark.integration
@@ -99,7 +111,9 @@ class _Runtime:
             environment="test",
         )
 
-    async def command(self, data: dict[str, object]) -> list[dict[str, object]]:
+    async def command(
+        self, data: dict[str, object], *, wait_seconds: float = 5
+    ) -> list[dict[str, object]]:
         """Send one command; return what the answer topic got."""
         event_bus = data["event_bus"]
         seen: list[dict[str, object]] = []
@@ -122,7 +136,7 @@ class _Runtime:
         )
         await self.bus.publish(topic, None, envelope.model_dump_json().encode())
         try:
-            await asyncio.wait_for(answered.wait(), timeout=5)
+            await asyncio.wait_for(answered.wait(), timeout=wait_seconds)
         except TimeoutError:
             pass
         await stop()
@@ -573,3 +587,259 @@ def test_no_database_needed_kernel_hands_the_host_what_it_wired_with() -> None:
         "materialized_explicit_dependencies"
     ].strip("()")
     assert calls["RuntimeHostProcess"]["sent_wiring_inputs"] == "sent_wiring_inputs"
+
+
+_STORE_LIMIT_SECONDS = 0.2
+
+
+@pytest.fixture
+def stored_stop_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The settings store holds the limit of a subscription's stop."""
+
+    async def _read(
+        cls: type[ModelShutdownDrainSetting], *args: object, **kwargs: object
+    ) -> ModelShutdownDrainSetting:
+        return cls(drain_seconds=_STORE_LIMIT_SECONDS)
+
+    monkeypatch.setattr(ModelShutdownDrainSetting, "read", classmethod(_read))
+
+
+def _two_topics(suffix: str) -> tuple[dict[str, object], str]:
+    """A sent contract with a second command topic; return it and that topic."""
+    data = _contract(suffix)
+    second = f"onex.cmd.platform.sent-compose-{suffix}-second.v1"
+    data["event_bus"]["subscribe_topics"].append(second)
+    return data, second
+
+
+async def _fail_first_load(
+    runtime: _Runtime,
+    data: dict[str, object],
+    second: str,
+    stop_of: Callable[[Callable[[], Awaitable[None]]], Callable[[], Awaitable[None]]],
+) -> ModelDynamicMaterializationResult:
+    """Load ``data``: ``second`` fails, the first topic's stop is ``stop_of``'s."""
+    subscribe = runtime.bus.subscribe
+
+    async def _subscribe(*args: object, **kwargs: object):
+        if kwargs["topic"] == second:
+            await asyncio.sleep(0.05)
+            raise RuntimeError("subscribe refused")
+        handle = await subscribe(*args, **kwargs)
+        object.__setattr__(handle, "stop", stop_of(handle.stop))
+        return handle
+
+    runtime.bus.subscribe = _subscribe
+    assert runtime.cache(data)
+    try:
+        return await asyncio.wait_for(runtime.load(str(data["name"])), timeout=5)
+    finally:
+        runtime.bus.subscribe = subscribe
+
+
+async def _answers_after_failure_and_retry(
+    runtime: _Runtime, suffix: str
+) -> tuple[int, int]:
+    """Count answers to a command before the retry, and after it."""
+    data = _contract(suffix)
+    before = len(await runtime.command(data, wait_seconds=0.5))
+    assert await runtime.send(data)
+    return before, len(await runtime.command(data))
+
+
+async def test_no_database_needed_stop_raising_before_it_unsubscribes(
+    runtime: _Runtime,
+) -> None:
+    data, second = _two_topics("raisebefore")
+
+    def _stop_of(inner: Callable[[], Awaitable[None]]):
+        async def _stop() -> None:
+            raise RuntimeError("stop refused")
+
+        return _stop
+
+    result = await _fail_first_load(runtime, data, second, _stop_of)
+
+    assert result.status is EnumMaterializationStatus.REJECTED
+    assert data["event_bus"]["subscribe_topics"][0] in result.detail
+    assert await _answers_after_failure_and_retry(runtime, "raisebefore") == (0, 1)
+
+
+async def test_no_database_needed_stop_raising_after_it_unsubscribes(
+    runtime: _Runtime,
+) -> None:
+    data, second = _two_topics("raiseafter")
+
+    def _stop_of(inner: Callable[[], Awaitable[None]]):
+        async def _stop() -> None:
+            await inner()
+            raise RuntimeError("stop refused")
+
+        return _stop
+
+    result = await _fail_first_load(runtime, data, second, _stop_of)
+
+    assert result.status is EnumMaterializationStatus.REJECTED
+    assert await _answers_after_failure_and_retry(runtime, "raiseafter") == (0, 1)
+
+
+async def test_no_database_needed_stop_that_never_returns_is_left_at_the_limit(
+    runtime: _Runtime, stored_stop_limit: None
+) -> None:
+    """The load answers at the stored limit; the late stop finishes afterwards."""
+    data, second = _two_topics("hang")
+    release = asyncio.Event()
+    finished = asyncio.Event()
+
+    def _stop_of(inner: Callable[[], Awaitable[None]]):
+        async def _stop() -> None:
+            await release.wait()
+            await inner()
+            finished.set()
+
+        return _stop
+
+    result = await _fail_first_load(runtime, data, second, _stop_of)
+
+    assert result.status is EnumMaterializationStatus.REJECTED
+    assert data["event_bus"]["subscribe_topics"][0] in result.detail
+    assert not finished.is_set()
+    assert await _answers_after_failure_and_retry(runtime, "hang") == (0, 1)
+    release.set()
+    await asyncio.wait_for(finished.wait(), timeout=5)
+    assert len(await runtime.command(_contract("hang"))) == 1
+
+
+async def test_no_database_needed_retry_after_a_finished_late_stop(
+    runtime: _Runtime, stored_stop_limit: None
+) -> None:
+    data, second = _two_topics("late")
+    finished = asyncio.Event()
+
+    def _stop_of(inner: Callable[[], Awaitable[None]]):
+        async def _stop() -> None:
+            await asyncio.sleep(_STORE_LIMIT_SECONDS * 3)
+            await inner()
+            finished.set()
+
+        return _stop
+
+    await _fail_first_load(runtime, data, second, _stop_of)
+    await asyncio.wait_for(finished.wait(), timeout=5)
+
+    assert await _answers_after_failure_and_retry(runtime, "late") == (0, 1)
+
+
+async def test_no_database_needed_first_stop_fails_and_second_succeeds(
+    runtime: _Runtime,
+) -> None:
+    data, second = _two_topics("onefails")
+    third = "onex.cmd.platform.sent-compose-onefails-third.v1"
+    data["event_bus"]["subscribe_topics"].insert(1, third)
+    first = data["event_bus"]["subscribe_topics"][0]
+    subscribe = runtime.bus.subscribe
+    stopped: list[str] = []
+
+    async def _subscribe(*args: object, **kwargs: object):
+        if kwargs["topic"] == second:
+            await asyncio.sleep(0.05)
+            raise RuntimeError("subscribe refused")
+        handle = await subscribe(*args, **kwargs)
+        inner = handle.stop
+
+        async def _stop() -> None:
+            if kwargs["topic"] == first:
+                raise RuntimeError("stop refused")
+            await inner()
+            stopped.append(str(kwargs["topic"]))
+
+        object.__setattr__(handle, "stop", _stop)
+        return handle
+
+    runtime.bus.subscribe = _subscribe
+    assert runtime.cache(data)
+    result = await runtime.load(str(data["name"]))
+    runtime.bus.subscribe = subscribe
+
+    assert stopped == [third]
+    assert first in result.detail and third not in result.detail
+    assert await _answers_after_failure_and_retry(runtime, "onefails") == (0, 1)
+
+
+async def test_no_database_needed_load_cancelled_with_a_stop_that_raises(
+    runtime: _Runtime,
+) -> None:
+    data, second = _two_topics("midway")
+    subscribe = runtime.bus.subscribe
+    reached = asyncio.Event()
+
+    async def _subscribe(*args: object, **kwargs: object):
+        if kwargs["topic"] == second:
+            reached.set()
+            await asyncio.sleep(0.2)
+            raise RuntimeError("subscribe refused")
+        handle = await subscribe(*args, **kwargs)
+
+        async def _stop() -> None:
+            raise RuntimeError("stop refused")
+
+        object.__setattr__(handle, "stop", _stop)
+        return handle
+
+    runtime.bus.subscribe = _subscribe
+    assert runtime.cache(data)
+    load = asyncio.create_task(runtime.load(str(data["name"])))
+    await asyncio.wait_for(reached.wait(), timeout=5)
+    load.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await load
+    runtime.bus.subscribe = subscribe
+
+    assert await _answers_after_failure_and_retry(runtime, "midway") == (0, 1)
+
+
+async def test_no_database_needed_wiring_starts_no_handler_to_shut_down(
+    runtime: _Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Start-up wiring calls neither lifecycle method, so none is left running."""
+    calls: list[str] = []
+
+    async def _initialize(self: object, *args: object) -> None:
+        calls.append("initialize")
+
+    async def _shutdown(self: object) -> None:
+        calls.append("shutdown")
+        raise RuntimeError("shutdown refused")
+
+    monkeypatch.setattr(
+        HandlerTicketContractCompose, "initialize", _initialize, raising=False
+    )
+    monkeypatch.setattr(
+        HandlerTicketContractCompose, "shutdown", _shutdown, raising=False
+    )
+    data, second = _two_topics("lifecycle")
+
+    await _fail_first_load(runtime, data, second, lambda inner: inner)
+
+    assert await _answers_after_failure_and_retry(runtime, "lifecycle") == (0, 1)
+    assert calls == []
+
+
+def test_no_database_needed_kept_contract_text_is_never_partial(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second reader of one text's file must not catch it half written."""
+    text = yaml.safe_dump(_contract("whole"), sort_keys=False)
+    path = parse_as_startup(text).contract_path
+    replace = os.replace
+    seen: list[tuple[str, str]] = []
+
+    def _spy(source: str, target: Path) -> None:
+        seen.append((Path(source).read_text("utf-8"), target.read_text("utf-8")))
+        replace(source, target)
+
+    monkeypatch.setattr(os, "replace", _spy)
+    parse_as_startup(text)
+
+    assert seen == [(text, text)]
+    assert [item.name for item in path.parent.iterdir()] == [path.name]
