@@ -5,9 +5,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from importlib.resources import files
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 import yaml
@@ -20,6 +21,11 @@ from omnibase_infra.models.model_db_connection_budget import (
     ModelDbServiceConnections,
 )
 from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
+from omnibase_infra.runtime.auto_wiring import handler_wiring
+from omnibase_infra.runtime.dependency_materializer import DependencyMaterializer
+from omnibase_infra.runtime.models.model_materializer_config import (
+    ModelMaterializerConfig,
+)
 from omnibase_infra.runtime.models.model_postgres_pool_config import (
     ModelPostgresPoolConfig,
 )
@@ -195,3 +201,96 @@ async def test_state_io_pool_opens_with_the_declared_floor_and_stored_limit(
         1,
         4,
     )
+
+
+_STATE_IO = {
+    "database": "omnibase_infra",
+    "table": "delegation_workflow_state",
+    "key": "correlation_id",
+    "codec": {"module": "tests", "name": "codec"},
+}
+
+
+def _state_io_pool_factory(monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """The pool factory auto-wiring hands the state store of a state_io contract."""
+    monkeypatch.setenv("OMNIBASE_INFRA_DB_URL", "postgresql://u@localhost:5432/db")
+    monkeypatch.setattr(handler_wiring, "_import_handler_class", lambda *_: MagicMock)
+    adapter = MagicMock()
+    monkeypatch.setattr(handler_wiring, "StateStoreAdapter", adapter)
+    handler_wiring._make_stateful_dispatch_callback(MagicMock(), None, _STATE_IO)
+    return adapter.call_args.kwargs["pool_factory"]
+
+
+@pytest.mark.asyncio
+async def test_state_io_wiring_opens_its_pool_at_the_stored_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, {"state_io": {"max_connections": 3}})
+    factory = _state_io_pool_factory(monkeypatch)
+    with patch("asyncpg.create_pool", new_callable=AsyncMock) as create:
+        await factory()
+    assert create.call_args.kwargs["max_size"] == 3
+
+
+@pytest.mark.asyncio
+async def test_state_io_wiring_refuses_by_key_name_and_opens_no_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, {})
+    factory = _state_io_pool_factory(monkeypatch)
+    with patch("asyncpg.create_pool", new_callable=AsyncMock) as create:
+        with pytest.raises(
+            ProtocolConfigurationError,
+            match=rf"{_OVERLAY}\.state_io\.max_connections",
+        ):
+            await factory()
+    create.assert_not_called()
+
+
+def _materializer(
+    monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> DependencyMaterializer:
+    """One with a given pool config, or one that reads it from the environment."""
+    monkeypatch.setenv("OMNIBASE_INFRA_DB_URL", "postgresql://u@localhost:5432/db")
+    if not configured:
+        return DependencyMaterializer()
+    pool = ModelPostgresPoolConfig(database="d", host="h", min_size=2, max_size=10)
+    return DependencyMaterializer(ModelMaterializerConfig(postgres=pool))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured", [True, False], ids=["config", "environment"])
+async def test_contract_dependency_resource_opens_at_the_stored_limit(
+    monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    _stored(monkeypatch, {"contract_dependency": {"max_connections": 3}})
+    materializer = _materializer(monkeypatch, configured)
+    with patch("asyncpg.create_pool", new_callable=AsyncMock) as create:
+        await materializer._create_resource("postgres_pool", uuid4())
+    assert create.call_args.kwargs["max_size"] == 3
+
+
+@pytest.mark.asyncio
+async def test_contract_dependency_resource_refuses_and_opens_no_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, {})
+    materializer = _materializer(monkeypatch, True)
+    with patch("asyncpg.create_pool", new_callable=AsyncMock) as create:
+        with pytest.raises(
+            ProtocolConfigurationError,
+            match=rf"{_OVERLAY}\.contract_dependency\.max_connections",
+        ):
+            await materializer._create_resource("postgres_pool", uuid4())
+    create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_contract_dependency_config_takes_the_stored_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, {"contract_dependency": {"max_connections": 1}})
+    config = await ModelDbConnectionLimit.contract_dependency(
+        ModelPostgresPoolConfig(database="d", host="h", min_size=2, max_size=10)
+    )
+    assert (config.min_size, config.max_size) == (1, 1)
