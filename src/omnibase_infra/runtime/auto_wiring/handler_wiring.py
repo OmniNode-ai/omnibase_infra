@@ -7781,7 +7781,7 @@ def _make_event_bus_callback(
         # the caller's `with active_flow_key(...)` block has already exited by
         # the time an exception propagates out of it.
         if flow_counters is not None and consumer_group is not None:
-            flow_counters.record_error(consumer_group, topic)
+            flow_counters.record_error(consumer_group, topic, exc=exc)
         logger.error(
             "Auto-wiring callback error: topic=%s error_type=%s error=%s "
             "correlation_id=%s",

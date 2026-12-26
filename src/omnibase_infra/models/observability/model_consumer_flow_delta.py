@@ -29,7 +29,14 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 from omnibase_infra.utils import validate_timezone_aware_datetime
 
@@ -87,6 +94,21 @@ class ModelConsumerFlowDelta(BaseModel):
         default=None,
         description="Whether the handler contract declares any bus output",
     )
+
+    # OMN-28425: process-local, read by the health monitor from the retained
+    # window. Private, so the wire shape does not change.
+    _caller_refusals: int = PrivateAttr(default=0)
+
+    @property
+    def caller_refusals(self) -> int:
+        """The part of ``handler_errors`` that was an answered caller refusal."""
+        return self._caller_refusals
+
+    def with_caller_refusals(self, count: int) -> ModelConsumerFlowDelta:
+        """Return a copy that carries ``count`` answered caller refusals."""
+        marked = self.model_copy()
+        marked._caller_refusals = count
+        return marked
 
     @field_validator("window_start", "window_end")
     @classmethod

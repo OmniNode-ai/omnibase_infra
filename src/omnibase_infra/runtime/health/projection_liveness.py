@@ -684,8 +684,9 @@ def evaluate_projection_liveness(
                     # before its one dead letter, so dead letters alone read far
                     # below 100% while no row is written. A dead-lettered event
                     # counts in both fields, hence the larger and not the sum.
+                    # An answered caller refusal is an error but not a loss.
                     lost[projection_name] = lost.get(projection_name, 0) + max(
-                        delta.messages_dlq, delta.handler_errors
+                        delta.messages_dlq, delta.handler_errors - delta.caller_refusals
                     )
                     continue
                 if not (
