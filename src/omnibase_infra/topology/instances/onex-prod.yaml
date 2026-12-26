@@ -441,7 +441,9 @@ databases:
               - code_eval_trial_state
               - delegation_workflow_state
               - floor_fill_state
+              - function_generation_workflow_state
               - infra_routing_decisions
+              - lab_fill_workflow_state
               - pr_landing_workflow_state
               - session_phase_state
               - work_state_panel_state
