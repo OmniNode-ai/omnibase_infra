@@ -210,6 +210,7 @@ class TestMaterializeHandlerLive:
             environment="test-env",
             container=runtime._container,
             topology=runtime._deployment_topology,
+            startup_inputs=None,
         )
 
     @pytest.mark.asyncio
