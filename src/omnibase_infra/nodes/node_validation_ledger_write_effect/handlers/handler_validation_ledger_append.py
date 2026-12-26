@@ -17,10 +17,11 @@ Bytes Encoding:
     PostgreSQL, which stores it as BYTEA.
 
 Idempotency:
-    Uses INSERT ... ON CONFLICT DO NOTHING RETURNING against the unique index
-    on (kafka_topic, kafka_partition, kafka_offset, envelope_hash). If
-    RETURNING returns no rows, the event was already in the ledger (duplicate). Duplicates are not errors -- they
-    enable idempotent replay.
+    Uses INSERT ... ON CONFLICT DO NOTHING RETURNING with no named conflict
+    target, so it works with either unique key (migrations 045 and 119). The
+    same position with the same bytes is a duplicate, not an error. The same
+    position with other bytes (a broker that lost its log) cannot be stored
+    while the position key is in force, so append() raises (OMN-19998).
 
 Design Decision - Composition with HandlerDb:
     This handler delegates SQL execution to HandlerDb rather than using
@@ -95,6 +96,15 @@ INSERT INTO validation_event_ledger (
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT DO NOTHING
 RETURNING id
+"""
+
+# Run only after an append wrote nothing. One row when the position is held by
+# other bytes; none when this event is already stored.
+_SQL_POSITION_HELD_BY_ANOTHER = """
+SELECT 1 AS held_by_another
+FROM validation_event_ledger
+WHERE kafka_topic = $1 AND kafka_partition = $2 AND kafka_offset = $3
+HAVING NOT bool_or(envelope_hash = $4)
 """
 
 
@@ -301,6 +311,34 @@ class HandlerValidationLedgerAppend:
                 },
             )
         else:
+            held = await self._db_handler.execute(
+                {
+                    "operation": "db.query",
+                    "payload": {
+                        "sql": _SQL_POSITION_HELD_BY_ANOTHER,
+                        "parameters": [
+                            payload.kafka_topic,
+                            payload.kafka_partition,
+                            payload.kafka_offset,
+                            payload.envelope_hash,
+                        ],
+                    },
+                    "correlation_id": str(payload.correlation_id or uuid4()),
+                }
+            )
+            if held.result is not None and held.result.payload.rows:
+                raise RuntimeHostError(
+                    "Validation event not stored: another record holds its broker "
+                    f"position (topic={payload.kafka_topic} "
+                    f"partition={payload.kafka_partition} "
+                    f"offset={payload.kafka_offset}); the broker lost its log and "
+                    "issues offsets again",
+                    context=ModelInfraErrorContext.with_correlation(
+                        correlation_id=payload.correlation_id,
+                        transport_type=EnumInfraTransportType.DATABASE,
+                        operation="validation_ledger.append",
+                    ),
+                )
             ledger_entry_id = None
             duplicate = True
             logger.debug(

@@ -9,7 +9,7 @@ These tests verify that the ledger's idempotent write behavior works correctly:
 - Only one row exists in database after duplicate append
 - Different offsets create separate entries
 
-Idempotency Key: (topic, partition, kafka_offset, sha256(event_value))
+Idempotency Key: (topic, partition, kafka_offset) and the record bytes
 Implementation: INSERT ... ON CONFLICT DO NOTHING RETURNING
 """
 

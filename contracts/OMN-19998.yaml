@@ -165,10 +165,10 @@ requirements:
       - id: AC1999870
         statement: 'AC1999870: the two small-pool compose files and fleet rows validate, a group or org URL set in the installer environment leads the remote store reads without a default, and a token file is the token the host receives and is never an argument.'
   - id: req-omn19998-ledger-record-key
-    statement: A record whose broker position repeats one the ledger already holds, with different bytes, must be written; a redelivery of the same record must stay a no-op.
+    statement: A record whose broker position repeats one the ledger already holds, with different bytes, must be counted as an error and not reported as a duplicate; a redelivery of the same record must stay a no-op; and a runtime built before the change must go on writing.
     acceptance:
       - id: AC1999890
-        statement: 'AC1999890: after a broker loses its log, an event at a reused offset is written to event_ledger and no writer names an offset in a conflict target -- falsifier: uv run pytest tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py tests/unit/validation/test_no_position_only_conflict_target_omn19998.py'
+        statement: 'AC1999890: a new record at a broker position that another record holds is a counted handler error, a repeat of the same record is not, the released writer still writes beside the new key, and no writer names an offset in a conflict target -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_ledger_refused_record_is_counted_omn19998.py tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py tests/unit/validation/test_no_position_only_conflict_target_omn19998.py'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -2241,11 +2241,11 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/integration/handlers/test_small_mq_pool_env_forward_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
   - id: dod-omn19998-ledger-record-key
-    description: "a reused offset with a different record is written, a redelivery is a no-op, and no writer names an offset in a conflict target"
+    description: "a new record at a held position is counted as an error, a repeat is not, the released writer still writes, and no writer names an offset in a conflict target"
     source: manual
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py tests/unit/validation/test_no_position_only_conflict_target_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
+        check_value: "uv run --frozen pytest tests/unit/runtime/auto_wiring/test_ledger_refused_record_is_counted_omn19998.py tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py tests/unit/validation/test_no_position_only_conflict_target_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
     binds_ac:
       - AC1999890

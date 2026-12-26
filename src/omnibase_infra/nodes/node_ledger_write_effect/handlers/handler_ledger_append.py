@@ -14,12 +14,14 @@ Bytes Encoding:
     to bytes before passing to PostgreSQL, which stores them as BYTEA.
 
 Idempotency:
-    Uses INSERT ... ON CONFLICT DO NOTHING RETURNING against the unique index on
-    (topic, partition, kafka_offset, sha256(event_value)).
-    If RETURNING returns no rows, the event was already in the ledger (duplicate).
-    Duplicates are not errors - they enable idempotent replay.
-    A position alone is not an identity: a broker that loses its log issues the
-    same offsets again for different records (OMN-18925).
+    Uses INSERT ... ON CONFLICT DO NOTHING RETURNING. The conflict target is not
+    named, so this writer works with either unique key (migrations 044 and 119).
+    A redelivered record has the same position and the same bytes: a duplicate,
+    not an error. A position alone is not an identity: a broker that loses its
+    log issues the same offsets again. While the position key of migration 044
+    is still in force such a record cannot be stored, so append() raises instead
+    of reporting a duplicate; the runtime counts that as a handler error of this
+    consumer, and the consumer-flow alert reads the count (OMN-19998).
 
 Design Decision - Composition with HandlerDb:
     This handler delegates SQL execution to HandlerDb rather than using asyncpg
@@ -98,6 +100,15 @@ INSERT INTO event_ledger (
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT DO NOTHING
 RETURNING ledger_entry_id
+"""
+
+# Run only after an append wrote nothing. One row when the position is held by
+# other bytes; none when this record is already stored.
+_SQL_POSITION_HELD_BY_ANOTHER = """
+SELECT 1 AS held_by_another
+FROM event_ledger
+WHERE topic = $1 AND partition = $2 AND kafka_offset = $3
+HAVING NOT bool_or(event_value = $4)
 """
 
 
@@ -237,6 +248,8 @@ class HandlerLedgerAppend:
 
         Raises:
             RuntimeHostError: If no PostgreSQL DSN is configured, or validation fails.
+            RuntimeHostError: If the position is held by a different record, so
+                this one was not stored.
             InfraConnectionError: If database connection fails.
             InfraTimeoutError: If operation times out.
         """
@@ -332,7 +345,29 @@ class HandlerLedgerAppend:
                 },
             )
         else:
-            # ON CONFLICT DO NOTHING triggered - duplicate
+            # Nothing written: the same record again, or another one at its position
+            held = await self._db_handler.execute(
+                {
+                    "operation": "db.query",
+                    "payload": {
+                        "sql": _SQL_POSITION_HELD_BY_ANOTHER,
+                        "parameters": [*parameters[:3], event_value_bytes],
+                    },
+                    "correlation_id": str(correlation_id),
+                }
+            )
+            if held.result is not None and held.result.payload.rows:
+                raise RuntimeHostError(
+                    "Event not stored: another record holds its broker position "
+                    f"(topic={payload.topic} partition={payload.partition} "
+                    f"offset={payload.kafka_offset}); the broker lost its log and "
+                    "issues offsets again",
+                    context=ModelInfraErrorContext.with_correlation(
+                        correlation_id=correlation_id,
+                        transport_type=EnumInfraTransportType.DATABASE,
+                        operation="ledger.append",
+                    ),
+                )
             ledger_entry_id = None
             duplicate = True
             logger.debug(

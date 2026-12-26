@@ -3,17 +3,10 @@
 -- =============================================================================
 -- Ticket: OMN-19998
 --
--- Restores the position-only constraints. It FAILS, on purpose, if a reused
--- position already holds two different records: removing one of them is a
--- data decision for a person, never for this script.
+-- Drops the second key. No row is touched: while this half is in force the
+-- position keys of migrations 044 and 045 are too, so every stored row already
+-- satisfies them. A runtime rollback does not need this script.
 -- =============================================================================
 
-ALTER TABLE public.event_ledger
-    ADD CONSTRAINT uk_event_ledger_kafka_position UNIQUE (topic, partition, kafka_offset);
-
-DROP INDEX IF EXISTS public.uk_event_ledger_kafka_record;
-
-ALTER TABLE public.validation_event_ledger
-    ADD CONSTRAINT uk_validation_ledger_kafka_position UNIQUE (kafka_topic, kafka_partition, kafka_offset);
-
-DROP INDEX IF EXISTS public.uk_validation_ledger_kafka_record;
+DROP INDEX CONCURRENTLY IF EXISTS public.uk_event_ledger_kafka_record;
+DROP INDEX CONCURRENTLY IF EXISTS public.uk_validation_ledger_kafka_record;
