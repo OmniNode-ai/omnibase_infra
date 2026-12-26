@@ -58,7 +58,6 @@ from omnibase_infra.models.observability import (
     ModelNodeFlowWindow,
     ModelTopicProduceDelta,
 )
-from omnibase_infra.runtime import boundary_failure_terminal as terminal
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -182,16 +181,15 @@ class ConsumerFlowCounters:
         self._bump(self._messages_dlq, (consumer_group, topic), count)
 
     def record_error(
-        self, consumer_group: str, topic: str, count: int = 1, exc: object = None
+        self, consumer_group: str, topic: str, count: int = 1, refused: bool = False
     ) -> None:
         """Count dispatches whose handler raised.
 
-        An ``exc`` that is an answered caller refusal (OMN-20410) is marked as
-        well, so saturation does not read it as lost input (OMN-28425).
+        ``refused`` marks a projection write the write path refused (OMN-28425).
         """
         self._bump(self._handler_errors, (consumer_group, topic), count)
-        if isinstance(exc, BaseException) and terminal.is_answered_caller_refusal(exc):
-            self._bump(self._caller_refusals, (consumer_group, topic), count)
+        if refused:
+            self._bump(self._refused_writes, (consumer_group, topic), count)
 
     def record_produced(self, topic: str, count: int = 1) -> None:
         """Count envelopes this process published TO ``topic``.
@@ -268,8 +266,9 @@ class ConsumerFlowCounters:
                     messages_out=self._messages_out.get((group, topic), 0),
                     messages_dlq=self._messages_dlq.get((group, topic), 0),
                     handler_errors=self._handler_errors.get((group, topic), 0),
+                    refused_writes=self._refused_writes.get((group, topic), 0),
                     declares_output=self._registered[(group, topic)],
-                ).with_caller_refusals(self._caller_refusals.get((group, topic), 0))
+                )
                 for group, topic in sorted(self._registered)
             )
             produce_deltas = tuple(
@@ -308,7 +307,7 @@ class ConsumerFlowCounters:
         self._messages_out: dict[tuple[str, str], int] = {}
         self._messages_dlq: dict[tuple[str, str], int] = {}
         self._handler_errors: dict[tuple[str, str], int] = {}
-        self._caller_refusals: dict[tuple[str, str], int] = {}
+        self._refused_writes: dict[tuple[str, str], int] = {}
         self._produced: dict[str, int] = {}
 
 
@@ -376,10 +375,10 @@ def record_active_dlq(count: int = 1) -> None:
         get_consumer_flow_counters().record_dlq(*key, count)
 
 
-def record_active_error(count: int = 1) -> None:
+def record_active_error(count: int = 1, refused: bool = False) -> None:
     """Record ``handler_errors`` against the in-flight subscription, if any."""
     if key := _ACTIVE_FLOW_KEY.get():
-        get_consumer_flow_counters().record_error(*key, count)
+        get_consumer_flow_counters().record_error(*key, count, refused)
 
 
 def record_produced_topic(topic: str, count: int = 1) -> None:

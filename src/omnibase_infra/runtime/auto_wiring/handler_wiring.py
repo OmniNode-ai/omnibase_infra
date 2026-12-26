@@ -5225,7 +5225,7 @@ def _make_projection_dispatch_callback(
         except Exception as exc:  # noqa: BLE001
             # Counted before the arms part (OMN-28425): a refused write raises and
             # is never quarantined, so counting in the quarantine router missed it.
-            record_active_error()
+            record_active_error(refused=not _is_projection_content_failure(exc))
             logger.error(
                 "Projection handler error: handler=%s topic=%s error_type=%s error=%s",
                 handler_name,
@@ -7781,7 +7781,7 @@ def _make_event_bus_callback(
         # the caller's `with active_flow_key(...)` block has already exited by
         # the time an exception propagates out of it.
         if flow_counters is not None and consumer_group is not None:
-            flow_counters.record_error(consumer_group, topic, exc=exc)
+            flow_counters.record_error(consumer_group, topic)
         logger.error(
             "Auto-wiring callback error: topic=%s error_type=%s error=%s "
             "correlation_id=%s",

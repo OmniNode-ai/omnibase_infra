@@ -33,7 +33,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    PrivateAttr,
     field_validator,
     model_validator,
 )
@@ -68,6 +67,10 @@ class ModelConsumerFlowDelta(BaseModel):
             request rather than lost input and counts only as a handler error
             (OMN-20410).
         handler_errors: Dispatches whose handler raised.
+        refused_writes: Projection dispatches whose write path refused the
+            record, such as a database refusing the statement. Each is also a
+            handler error; an answered caller refusal or a malformed event is
+            not one (OMN-28425).
         declares_output: Whether the subscription's handler contract declares
             at least one bus publish topic. ``None`` means not known.
     """
@@ -90,25 +93,11 @@ class ModelConsumerFlowDelta(BaseModel):
     messages_out: int = Field(default=0, ge=0)
     messages_dlq: int = Field(default=0, ge=0)
     handler_errors: int = Field(default=0, ge=0)
+    refused_writes: int = Field(default=0, ge=0)
     declares_output: bool | None = Field(
         default=None,
         description="Whether the handler contract declares any bus output",
     )
-
-    # OMN-28425: process-local, read by the health monitor from the retained
-    # window. Private, so the wire shape does not change.
-    _caller_refusals: int = PrivateAttr(default=0)
-
-    @property
-    def caller_refusals(self) -> int:
-        """The part of ``handler_errors`` that was an answered caller refusal."""
-        return self._caller_refusals
-
-    def with_caller_refusals(self, count: int) -> ModelConsumerFlowDelta:
-        """Return a copy that carries ``count`` answered caller refusals."""
-        marked = self.model_copy()
-        marked._caller_refusals = count
-        return marked
 
     @field_validator("window_start", "window_end")
     @classmethod

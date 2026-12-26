@@ -4,7 +4,7 @@ title: An event record lost to a reused broker offset is counted as an error, an
 summary: >-
   Both ledgers identified a record by its broker position alone, so a broker that lost its log had its new records dropped as duplicates with no error. The loss is now a counted handler error, and a second unique key on position and record bytes stands beside the first, so runtimes built before and after the change both write. Dropping the first key is a separate later change. AC4, the reading of the running lab runtime, is not delivered here; the last evidence item takes it after a deploy.
 is_seam_ticket: false
-delivers: [AC1, AC2, AC3, AC5]
+delivers: [AC1, AC2, AC3, AC5, AC7]
 interface_change: false
 interfaces_touched: []
 requirements:
@@ -19,6 +19,8 @@ requirements:
         statement: 'AC3: no statement under src names a broker offset as its conflict target -- falsifier: uv run --frozen pytest tests/unit/validation/test_no_position_only_conflict_target_omn19998.py'
       - id: AC5
         statement: 'AC5: a projection write the database refuses is counted as one handler error by its consumer, and the runtime health page names a projection whose every write is refused -- falsifier: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_refused_projection_write_is_counted_omn28425.py tests/integration/migrations/test_unapplied_node_step_is_counted_omn28425.py'
+      - id: AC7
+        statement: 'AC7: isolated: a projection write the database refuses is counted in its own field of the consumer''s flow record, and runtime health reads that count and not every handler error, so a refusal answered to a caller leaves the health unchanged -- falsifier: uv run pytest tests -q -k refused_write_has_its_own_count fails at the merge base and passes on the change'
 evidence_requirements:
   - kind: tests
     description: The counted error, the append against a real PostgreSQL and the conflict-target guard.
@@ -63,6 +65,15 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_refused_projection_write_is_counted_omn28425.py tests/integration/migrations/test_unapplied_node_step_is_counted_omn28425.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28425-refused-write-own-count
+    description: A refused projection write has its own count in the flow record, and a refusal answered to a caller adds none and leaves health unchanged. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC7]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_refused_projection_write_is_counted_omn28425.py -k refused_write_has_its_own_count -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
   - id: dod-omn28425-deployed-writer
     description: The running runtime asks who holds a position it could not write to. It fails on every image built without this change, and it is the evidence for AC4 after a deploy.

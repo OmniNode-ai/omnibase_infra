@@ -28,6 +28,7 @@ from omnibase_infra.models.health.model_projection_contract_ref import (
 from omnibase_infra.models.observability import ModelNodeFlowWindow
 from omnibase_infra.runtime.auto_wiring.handler_wiring import (
     ProjectionDispatchSinks,
+    _make_dispatch_callback,
     _make_event_bus_callback,
     _make_projection_dispatch_callback,
 )
@@ -161,3 +162,64 @@ async def test_health_names_a_projection_that_writes_nothing(
     )
     assert verdict.dlq_saturated_projections == named
     assert (PROJECTION in describe_dlq_saturation(verdict)) is bool(named)
+
+
+class CustomerKeyRefusedError(Exception):
+    """Mirror of omnimarket's class: same name and ``error_code`` (layering)."""
+
+    error_code = "ONEX_MARKET_034_CUSTOMER_KEY_ABSENT"
+
+
+@pytest.mark.asyncio
+async def test_refused_write_has_its_own_count() -> None:
+    window, _held = await _window([_refused] * 3 + [_malformed, _written])
+    [row] = [d for d in window.consumer_deltas if d.consumer_group == GROUP]
+    # The malformed event's quarantine publish fails too: an error, not a refusal.
+    assert (row.messages_in, row.handler_errors, row.refused_writes) == (5, 4, 3)
+
+
+@pytest.mark.asyncio
+async def test_refused_write_has_its_own_count_and_a_caller_refusal_adds_none() -> None:
+    """A refusal answered to a caller is a handler error and leaves health alone."""
+
+    class _Refuses:
+        async def handle(self, request: object) -> None:
+            raise CustomerKeyRefusedError("ONEX_MARKET_034_CUSTOMER_KEY_ABSENT")
+
+    engine = MessageDispatchEngine()
+    engine.register_dispatcher(
+        dispatcher_id="routing",
+        dispatcher=_make_dispatch_callback(_Refuses(), None),
+        category=EnumMessageCategory.EVENT,
+        message_types=None,
+    )
+    engine.register_route(
+        ModelDispatchRoute(
+            route_id="routing-route",
+            topic_pattern=TOPIC,
+            message_category=EnumMessageCategory.EVENT,
+            dispatcher_id="routing",
+        )
+    )
+    engine.freeze()
+    callback = _make_event_bus_callback(
+        TOPIC, engine, allowed_dispatcher_ids={"routing"}, consumer_group=GROUP
+    )
+    counters = get_consumer_flow_counters()
+    start, carrier = datetime(2026, 12, 26, tzinfo=UTC), uuid4()
+    counters.drain(node_id=carrier, now=start)
+    for _ in range(12):
+        await callback(MagicMock(value=json.dumps({"id": "1"}).encode()))
+    window = counters.drain(node_id=carrier, now=start + timedelta(seconds=30))
+    assert window is not None
+    [row] = [d for d in window.consumer_deltas if d.consumer_group == GROUP]
+    verdict = evaluate_projection_liveness(
+        projections=(
+            ModelProjectionContractRef(name=PROJECTION, subscribe_topics=(TOPIC,)),
+        ),
+        attached_topics=frozenset({TOPIC}),
+        flow_windows=(window,),
+    )
+    assert (row.messages_in, row.handler_errors, row.refused_writes) == (12, 12, 0)
+    assert verdict.saturation_evaluated
+    assert verdict.dlq_saturated_projections == ()

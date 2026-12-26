@@ -682,11 +682,11 @@ def evaluate_projection_liveness(
                     )
                     # OMN-28425: a refused write is redelivered several times
                     # before its one dead letter, so dead letters alone read far
-                    # below 100% while no row is written. A dead-lettered event
-                    # counts in both fields, hence the larger and not the sum.
-                    # An answered caller refusal is an error but not a loss.
+                    # below 100% while no row is written. One event can count in
+                    # both fields, hence the larger and not the sum. Not
+                    # handler_errors: an answered caller refusal is one too.
                     lost[projection_name] = lost.get(projection_name, 0) + max(
-                        delta.messages_dlq, delta.handler_errors - delta.caller_refusals
+                        delta.messages_dlq, delta.refused_writes
                     )
                     continue
                 if not (
