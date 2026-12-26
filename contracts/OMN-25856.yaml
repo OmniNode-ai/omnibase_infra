@@ -6,7 +6,15 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers: [AC20]
+delivers: [AC22]
+context:
+  ac_binding_provenance:
+    dod-omn25856-docker-test-mount-stamped:
+      - label: AC22
+        criterion_hash: sha256:c560c16fb41cd6fa28891d752dae7b28971e49e9d0e7ef16ee42966cd33d130c
+        proposed_by: lane=nightlyrest-0458
+        accepted_by: lane=q-mountstamp25856-0855
+        accepted_at: "2026-12-26T13:46:21Z"
 requirements:
   - id: req-omn25856-publisher-malformed-not-replayed
     statement: A dead letter classified publisher_malformed is never published back to its original topic; it is counted as quarantined and kept on the quarantine topic with its reason, and a transient failure is still replayed.
@@ -54,6 +62,11 @@ requirements:
     acceptance:
       - id: AC20
         statement: "AC20: isolated: the runtime image installs jq with its other runtime tools, so the verifier's GitHub checks can apply their filters -- falsifier: uv run pytest tests/unit/docker/test_runtime_session_health_tools.py -q fails at the merge base and passes on the change"
+  - id: req-omn25856-docker-test-mount-stamp
+    statement: The docker tests' inmemory config mount carries a contracts stamp the boot guard accepts.
+    acceptance:
+      - id: AC22
+        statement: "AC22: isolated: the docker tests' config mount carries a stamp the boot guard accepts -- falsifier: uv run pytest tests/ci/test_docker_inmemory_mount_stamp_omn25856.py -q fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
     description: The publisher-malformed refusal, the handler's quarantine count and the transient-failure control.
@@ -66,7 +79,7 @@ dod_evidence:
   - id: dod-omn25856-docker-test-mount-stamped
     description: The docker tests' inmemory config mount carries a stamp the boot guard accepts, run through the real guard with no Docker daemon; at the merge base the helper does not exist and the container start test exits 1 with CONTRACTS_REVISION_MISMATCH.
     source: manual
-    binds_ac: [AC25856007]
+    binds_ac: [AC22]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_docker_inmemory_mount_stamp_omn25856.py -q --no-cov -n 0 -p no:randomly
