@@ -5,7 +5,7 @@ summary: >-
   The secondary pool image roll (HandlerRunnerImageRoll) skipped a runner that was online on the declared image, so a Compose change to binds or env never reached a running container (the h053 pool still ran on tmpfs after the NVMe change). It now reads each idle runner's running mounts and a declared set of non-secret env keys (ModelRunnerConfigDriftPolicy) against the synced Compose and recreates one idle runner at a time when they differ, never comparing the registration token. A new node, node_runner_pool_retire (HandlerRunnerPoolRetire), drains, deregisters and removes a whole declared CI pool on one registry host, selected by its exact prefix followed by -<digits>, idle only and one runner at a time; scripts/deploy-runners.sh --retire-pool dispatches it with no token and a dry run that prints the plan and writes nothing. The branch is stacked on the head branch of omnibase_infra#6097.
 is_seam_ticket: false
 delivers:
-  - AC1
+  - AC6
 interface_change: false
 interfaces_touched: []
 requirements:
@@ -27,6 +27,9 @@ requirements:
       - id: "AC5"
         statement: >-
           AC5: the PR body carries a Lab line, the change is a PR on the omnibase_infra#6097 branch and is handed to the landing controller by one MSG, and the installed= proof is written only after the orchestrator session runs the commands -- falsifier: `python3 plugins/omni/skills/lane-brief/scripts/lane_brief.py grep 'OMN-26098'` returns a STATUS row with installed=h053 before the orchestrator session ran the real commands
+      - id: "AC6"
+        statement: >-
+          AC6: a failed organization runner registry read refuses with the first line of the error text, token values stripped -- falsifier: `uv run pytest tests/unit/handlers/test_handler_runner_registry_refusal_omn26105.py -q` fails at the merge base and passes on the change
 evidence_requirements:
   - kind: "tests"
     description: "The roll compares mounts and declared env keys (never the token) and recreates only idle drifted runners one at a time; the pool retire selects by exact prefix, drains idle runners one at a time, refuses a non-CI pool and writes nothing in a dry run."
@@ -136,6 +139,14 @@ dod_evidence:
     checks:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/integration/test_runner_pool_retire_node_boot_omn26105.py -q -n 0 --no-cov"
+        cwd: "."
+  - id: "dod-omn26105-ac6-registry-refusal-text"
+    description: "AC6: the roll and the pool retire refuse a failed organization runner registry read with the first line of the command's error text, token and secret values stripped. These tests fail at the merge base."
+    source: "manual"
+    binds_ac: ["AC6"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/unit/handlers/test_handler_runner_registry_refusal_omn26105.py -q -n 0 --no-cov"
         cwd: "."
 emergency_bypass:
   enabled: false
