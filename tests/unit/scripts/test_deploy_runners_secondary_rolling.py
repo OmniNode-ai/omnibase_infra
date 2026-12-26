@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from omnibase_infra.models.model_runner_jobs_at_once_request import pools_from_store
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -46,9 +45,7 @@ def _ip_addressed_ci_pool() -> tuple[str, str]:
 def _stored_jobs_at_once() -> int:
     """Every declared runner of the host whose general pool takes its job count from the store."""
     host = next(
-        h
-        for h in load_runner_fleet_config(FLEET).hosts
-        if h.runner_name_prefix in pools_from_store()
+        h for h in load_runner_fleet_config(FLEET).hosts if h.jobs_at_once_from_store
     )
     return host.expected_count + sum(pool.expected_count for pool in host.pools)
 

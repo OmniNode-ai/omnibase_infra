@@ -38,6 +38,9 @@ class ModelRunnerHostDecl(BaseModel):
     #: OMN-24239: the host's short name, the prefix of its settings store keys. Read on that host alone when it
     #: declares no ONEX_LEDGER_HOST_NAME.
     short_name: str | None = Field(default=None, pattern=r"^[a-z0-9-]+$")
+    # OMN-26093: read the general pool's count of jobs at once from the settings store at deploy time; expected_count is
+    # then only the number of runner services declared.
+    jobs_at_once_from_store: bool = False
 
 
 __all__ = ["ModelRunnerHostDecl"]

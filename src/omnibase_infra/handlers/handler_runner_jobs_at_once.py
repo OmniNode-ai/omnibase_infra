@@ -3,11 +3,12 @@
 """How many test jobs run at once on a lab machine is a settings store value (OMN-26093).
 
 Every runner takes one job at a time, so the number of jobs at once on a host is the number of its runners that run.
-For a general pool named in ``node_deploy_runners``'s ``runner_jobs_at_once.pools_from_store``, that number is read from
-the settings store under ``<HOST>_RUNNER_JOBS_AT_ONCE``, ``<HOST>`` being the host's own store key prefix (OMN-24239).
-The general pool gets what the host's further pools leave. No file holds the number: a store that cannot answer, or a
-number the declared runner services cannot make, refuses by that name and nothing is deployed. The pool's
-``expected_count`` is then only the number of runner services its Compose file declares.
+For a fleet row that sets ``jobs_at_once_from_store``, that number is read from the settings store under
+``<HOST>_RUNNER_JOBS_AT_ONCE``, ``<HOST>`` being the host's own store key prefix (OMN-24239). The general pool gets
+what the host's further pools leave, and at least one general runner must run. No file holds the number: a store that
+cannot answer, or a number the declared runner services cannot make, refuses by that name and nothing is deployed.
+The pool's ``expected_count`` is then only the number of runner services its Compose file declares. A deploy does not
+stop runners, so a value that leaves some of them running above it is refused and names them.
 """
 
 from __future__ import annotations
@@ -34,6 +35,12 @@ from omnibase_infra.observability.runner_health.model_runner_fleet_host import (
 _SETTING = "RUNNER_JOBS_AT_ONCE"
 _READER = '"$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py'
 _IDENTITY = '"$HOME"/.omnibase/.env'
+
+
+_RUNNING = (
+    'PATH="/usr/local/bin:/opt/homebrew/bin:$PATH" '
+    "docker ps --filter status=running --filter status=restarting --format '{{.Names}}'"
+)
 
 
 def remote_read(timeout_seconds: int) -> str:
@@ -70,7 +77,7 @@ class HandlerRunnerJobsAtOnce:
             ).expected_count
             return ModelRunnerJobsAtOnceResult(declared=declared, count=declared)
         declared = row.expected_count
-        if row.runner_name_prefix not in request.pools_from_store:
+        if not row.jobs_at_once_from_store:
             return ModelRunnerJobsAtOnceResult(declared=declared, count=declared)
         done = subprocess.run(
             ["ssh", row.host, remote_read(request.store_timeout_seconds)],
@@ -93,15 +100,43 @@ class HandlerRunnerJobsAtOnce:
             )
         others = sum(pool.expected_count for pool in row.pools)
         jobs = int(value)
-        if not others <= jobs <= others + declared:
+        if not others < jobs <= others + declared:
             raise ValueError(
                 f"{key}={jobs} cannot be run on host {row.host}: its further pools hold {others} runners and its "
-                f"general pool declares {declared}, so the value is {others} to {others + declared}. "
+                f"general pool declares {declared}, so the value is {others + 1} to {others + declared}. "
                 "Nothing was changed."
             )
+        surplus = [
+            f"{row.runner_name_prefix}-{n}"
+            for n in range(jobs - others + 1, declared + 1)
+        ]
+        if surplus:
+            self._refuse_running(row.host, surplus, f"{key}={jobs}")
         return ModelRunnerJobsAtOnceResult(
             declared=declared, count=jobs - others, store_key=key
         )
+
+    @staticmethod
+    def _refuse_running(host: str, surplus: list[str], setting: str) -> None:
+        """Refuse while a runner above the stored value runs, or while the host cannot say whether one does."""
+        done = subprocess.run(
+            ["ssh", host, _RUNNING],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if done.returncode:
+            raise ValueError(
+                f"{setting} leaves runners surplus on host {host} and its running containers could not be read. "
+                "Nothing was changed."
+            )
+        running = sorted(set(surplus) & set(done.stdout.split()))
+        if running:
+            raise ValueError(
+                f"{setting} is below what runs on host {host}: {', '.join(running)} still take jobs. Stop each one "
+                "between jobs, then deploy again. Nothing was changed."
+            )
 
 
 __all__ = ["HandlerRunnerJobsAtOnce", "remote_read"]

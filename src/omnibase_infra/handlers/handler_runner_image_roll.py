@@ -258,7 +258,10 @@ class HandlerRunnerImageRoll:
         if not count or "deploy" in classes:
             raise RunnerRollError("Image roll requires a declared secondary CI pool.")
         all_targets = tuple(f"{request.prefix}-{i}" for i in range(1, count + 1))
-        if request.only and request.only not in all_targets:
+        # OMN-26093: a stored jobs-at-once value below the declared pool leaves the tail surplus, so only the first
+        # running_count runners roll.
+        running = all_targets[: min(count, request.running_count or count)]
+        if request.only and request.only not in running:
             raise RunnerRollError(
                 "--only must name a service in the selected host's declared pool."
             )
@@ -282,7 +285,7 @@ class HandlerRunnerImageRoll:
             )
         return (
             fleet.github_org,
-            (request.only,) if request.only else all_targets,
+            (request.only,) if request.only else running,
             token_vars,
         )
 

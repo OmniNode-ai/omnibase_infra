@@ -24,6 +24,8 @@ class ModelRunnerImageRollRequest(BaseModel):
     # OMN-26105: read every running runner of the pool against the synced Compose and report; recreate nothing, take no token.
     drift_report: bool = False
     limit: int = Field(default=0, ge=0)
+    # OMN-26093: roll only the first this many declared runners; the count a deploy stands up may sit below the declared pool.
+    running_count: int | None = Field(default=None, ge=1)
     # OMN-28182: how long the roll waits, at one runner, for a moment between two jobs. 0 takes only a runner that is idle now.
     drain_wait_seconds: int = Field(default=0, ge=0, le=3600)
     dry_run: bool = False

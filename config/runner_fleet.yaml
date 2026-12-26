@@ -300,6 +300,8 @@ hosts:
     # while this host read load 33 of 56 cores with 312 GB available; the pool slice's high mark moves with it (45G -> 90G:
     # twelve runners at 6 GiB plus the four merge-queue runners at 4 GiB is 88 GiB of limits).
     expected_count: 12
+    # OMN-26093: the count of jobs at once comes from the settings store; expected_count is the number of runner services declared.
+    jobs_at_once_from_store: true
     classes: [action, action-multiarch]
     # OMN-24299 -- read-only mounted into this host's runner containers at
     # container_path above.
