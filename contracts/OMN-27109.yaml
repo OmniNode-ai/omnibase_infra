@@ -74,7 +74,7 @@ dod_evidence:
     source: manual
     checks:
       - check_type: command
-        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"drain.with_stop_timeout(command, stop)\" >/dev/null'"
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"stop = _drain_stop_seconds(command, execution=self.execution)\" >/dev/null'"
         cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn27109-integration-proof-recreate-stop
     description: The recreate stop-timeout tests run through lab placement at the pushed head. It needs a lab host, so only the local Done gate runs it and it binds no acceptance criterion.

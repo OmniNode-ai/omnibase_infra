@@ -1177,6 +1177,23 @@ def _presence_of(container: str, fields: Sequence[str]) -> tuple[str, str]:
     return "running", f"{container} is {state}"
 
 
+def _drain_stop_seconds(step: list[str], *, execution: ModuleType) -> int | None:
+    """The stop timeout the stored drain bound needs for ``step`` (OMN-27109).
+
+    A boundary that cannot name the lane's runtime container cannot ask it, so
+    the declared stop grace stays in force.
+    """
+    if not hasattr(execution, "_health_target_container"):
+        return None
+    drain = importlib.import_module(
+        "omnibase_infra.handlers.handler_recreate_stop_drain"
+    )
+    stop: int | None = drain.HandlerRecreateStopDrain().stop_seconds(
+        step, lane=execution.EnumRuntimeLane.DEV, execution=execution
+    )
+    return stop
+
+
 def restart_if_wedged(container: str, timeout: int, *, execution: ModuleType) -> bool:
     """``docker restart`` one container the presence read calls wedged (OMN-25106).
 
@@ -1195,12 +1212,7 @@ def restart_if_wedged(container: str, timeout: int, *, execution: ModuleType) ->
         if read.returncode != 0 or not _is_wedged(read.stdout.split()):
             return False
         # OMN-27109: a wedged runtime may still hold runs, so it gets its drain.
-        drain = importlib.import_module(
-            "omnibase_infra.handlers.handler_recreate_stop_drain"
-        )
-        stop = drain.HandlerRecreateStopDrain().stop_seconds(
-            [], lane=execution.EnumRuntimeLane.DEV, execution=execution
-        )
+        stop = _drain_stop_seconds([], execution=execution)
         command = ["docker", "restart", container]
         if stop is not None:
             command[2:2] = ["--time", str(stop)]
@@ -1925,14 +1937,11 @@ class HandlerDevBootGuard:
         ]
         timeout = self.execution.VERIFY_RECREATE_TIMEOUT_SECONDS
         # OMN-27109: the restore replaces running runtimes, so they drain first.
-        drain = self.execution.load_dev_boot_guard(
-            "handler_recreate_stop_drain"
-        ).HandlerRecreateStopDrain()
-        stop = drain.stop_seconds(
-            command, lane=self.execution.EnumRuntimeLane.DEV, execution=self.execution
-        )
+        stop = _drain_stop_seconds(command, execution=self.execution)
         if stop is not None:
-            command = drain.with_stop_timeout(command, stop)
+            at = command.index("-d") + 1
+            command[at:at] = ["--timeout", str(stop)]
+            logger.info("compose up stop timeout %ds for the stored drain bound", stop)
             timeout += stop
         _checked(command, timeout, execution=self.execution)
         self.wait()
