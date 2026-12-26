@@ -22,6 +22,12 @@ from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
 
 
+# The db handler is discovered only when a database URL is set (OMN-18975).
+@pytest.fixture(autouse=True)
+def _database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OMNIBASE_INFRA_DB_URL", "postgresql://user@127.0.0.1:1/none")
+
+
 @pytest.fixture
 def mock_event_bus() -> MagicMock:
     """Create a mock event bus for testing."""
