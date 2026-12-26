@@ -5,10 +5,17 @@ ticket_id: OMN-28551
 title: "The eval results table gets the column for an rsd try's model call ids"
 summary: >-
   omnibase_infra vendors one column file of omnimarket byte for byte: model_call_ids on eval_item_scores. omnimarket's projection writes the column, so the column is applied first. The projection, its tests and the acceptance criteria stay with omnimarket's change, which needs a release that carries this file.
-delivers: []
+delivers: [AC7]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+requirements:
+  - id: req-omn28551-model-call-ids-vendored
+    statement: The column file is vendored with its ledger row and class.
+    acceptance:
+      - id: AC7
+        statement: >-
+          AC7: isolated: omnibase_infra carries, byte for byte, the column file `0003_add_model_call_ids.sql` of the eval results projection, with its ledger row and the class expand-only, so the column can be applied before the projection that writes it -- falsifier: `uv run pytest tests/ci/test_omn28551_model_call_ids_vendor.py -q` fails at the merge base
 evidence_requirements:
   - kind: tests
     description: The vendor test passes at the pushed head.
@@ -23,6 +30,7 @@ dod_evidence:
       The file is the omnimarket source by git blob id, has one ledger row with its sha256 and scope, and is declared expand-only.
     source: manual
     execution_scope: hosted_and_local
+    binds_ac: [AC7]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_omn28551_model_call_ids_vendor.py -q -n 0 --no-cov
