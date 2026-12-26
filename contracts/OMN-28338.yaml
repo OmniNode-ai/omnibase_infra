@@ -4,7 +4,7 @@ schema_version: 1.0.0
 ticket_id: OMN-28338
 title: "The fingerprint table gets the column its writer keeps applied places in"
 summary: >-
-  omnibase_infra vendors one column file of omnimarket byte for byte: applied_places on runtime_error_fingerprints. omnimarket's writer uses the column so that a record read again adds nothing. The writer, its tests and the reading on a lab host stay with omnimarket's change, which needs a release that carries this file. No acceptance criterion of the ticket is delivered by this file alone.
+  omnibase_infra vendors one column file of omnimarket byte for byte: applied_places on runtime_error_fingerprints. omnimarket's writer uses the column so that a record read again adds nothing. The writer, its tests and the reading on a lab host stay with omnimarket's change, which needs a release that carries this file. Of the ticket's criteria this file delivers AC5 only.
 delivers: [AC5]
 is_seam_ticket: false
 interface_change: false
