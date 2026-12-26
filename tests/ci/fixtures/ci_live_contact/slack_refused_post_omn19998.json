@@ -1,0 +1,13 @@
+{
+  "_provenance": {
+    "source": "Slack chat.postMessage, HTTP 200, as printed by the Post Slack alert step of nightly-integration run 51723566291, job 159920465311",
+    "captured_utc": "2026-12-25T05:22:56Z",
+    "ticket": "OMN-19998"
+  },
+  "response": {
+    "ok": false,
+    "error": "channel_not_found",
+    "warning": "missing_charset",
+    "response_metadata": {"warnings": ["missing_charset"]}
+  }
+}

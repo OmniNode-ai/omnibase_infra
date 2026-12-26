@@ -6,7 +6,8 @@ The kernel drains the bus, up to the bound the settings store holds, before it
 stops the runtime. Compose kills a container ``stop_grace_period`` after SIGTERM,
 so a stored bound longer than that grace was cut off by the recreate. The deploy
 agent now asks the running runtime for the stored bound and gives the recreate
-that long plus the declared grace. These tests run the real ``_compose_up``.
+that long plus the declared grace. These tests run the real ``_compose_up``, and
+(AC2) the other dev paths that replace a running runtime.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import runpy
 import subprocess
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from deploy_agent import executor as executor_mod
@@ -199,3 +200,121 @@ def test_the_read_script_prints_the_record_the_bus_reads(
     runpy.run_path(str(script))
 
     assert capsys.readouterr().out == "drain_seconds=240.0\n"
+
+
+# --- AC2: the replacements that are not the roll itself ----------------------
+
+
+def _drain_runner(
+    ups: list[tuple[list[str], int]], *, record: str = "drain_seconds=240.0\n"
+) -> Any:
+    def _fake_run(cmd: list[str], timeout: int = 0, **_: Any) -> Any:
+        if cmd[:2] == ["docker", "exec"]:
+            return subprocess.CompletedProcess(cmd, 0, record, "")
+        if "inspect" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "running unhealthy 25", "")
+        if "up" in cmd or "restart" in cmd:
+            ups.append((list(cmd), timeout))
+            raise _UpSeenError
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    return _fake_run
+
+
+def _dev_config(compose_file: Path) -> Any:
+    config = executor_mod.lane_config_for(EnumRuntimeLane.DEV).model_copy(
+        update={"compose_files": (str(compose_file),)}
+    )
+    return lambda lane: config
+
+
+def test_dev_redeploy_drains_inflight_before_the_failed_verify_force_recreate(
+    compose_file: Path,
+) -> None:
+    ups: list[tuple[list[str], int]] = []
+    executor = DeployExecutor()
+    with (
+        patch.object(executor_mod, "_run", _drain_runner(ups)),
+        patch.object(executor_mod, "lane_config_for", _dev_config(compose_file)),
+        patch.object(executor_mod, "_compose_env", lambda *a, **k: {}),
+        patch.object(executor_mod, "_runtime_health_helper", lambda *a: "unhealthy"),
+        patch.object(executor_mod, "runtime_health_probe_budget", lambda *a: _BUDGET),
+        patch.object(executor, "_compose_service_container", lambda *a: "c1"),
+        pytest.raises(_UpSeenError),
+    ):
+        executor._force_recreate_and_reverify(
+            lane=EnumRuntimeLane.DEV,
+            service="omninode-runtime",
+            port=8085,
+            failed=Mock(endpoint="http://runtime/health"),
+            timed_out=None,
+        )
+
+    ((cmd, ceiling),) = ups
+    assert cmd[cmd.index("--timeout") + 1] == str(240 + _GRACE)
+    assert ceiling == executor_mod.VERIFY_RECREATE_TIMEOUT_SECONDS + 240 + _GRACE
+
+
+def test_dev_redeploy_drains_inflight_before_a_wedged_runtime_restart(
+    compose_file: Path,
+) -> None:
+    ups: list[tuple[list[str], int]] = []
+    guard = executor_mod.load_dev_boot_guard("handler_dev_boot_guard")
+    with (
+        patch.object(executor_mod, "_run", _drain_runner(ups)),
+        patch.object(executor_mod, "lane_config_for", _dev_config(compose_file)),
+        pytest.raises(_UpSeenError),
+    ):
+        guard.restart_if_wedged("c1", 100, execution=executor_mod)
+
+    ((cmd, ceiling),) = ups
+    assert cmd == ["docker", "restart", "--time", str(240 + _GRACE), "c1"]
+    assert ceiling == 100 + 240 + _GRACE
+
+
+def test_dev_redeploy_drains_inflight_before_the_boot_guard_restore(
+    compose_file: Path, tmp_path: Path
+) -> None:
+    ups: list[tuple[list[str], int]] = []
+    guard_mod = executor_mod.load_dev_boot_guard("handler_dev_boot_guard")
+    guard = object.__new__(guard_mod.HandlerDevBootGuard)
+    guard.execution = executor_mod
+    guard.root = tmp_path
+    guard.services = ["omninode-runtime"]
+    guard.point = Mock(current=Mock(images={}, compose={}, project="p"))
+    with (
+        patch.object(executor_mod, "_run", _drain_runner(ups)),
+        patch.object(executor_mod, "lane_config_for", _dev_config(compose_file)),
+        patch.object(executor_mod, "_atomic_write_private_json", lambda *a: None),
+        patch.object(guard_mod, "_refuse_cross_fold_pairing", lambda *a: None),
+        pytest.raises(_UpSeenError),
+    ):
+        guard._restore()
+
+    ((cmd, ceiling),) = ups
+    assert cmd[cmd.index("--timeout") + 1] == str(240 + _GRACE)
+    assert ceiling == executor_mod.VERIFY_RECREATE_TIMEOUT_SECONDS + 240 + _GRACE
+
+
+def test_dev_redeploy_drains_inflight_before_a_member_recreate(
+    compose_file: Path,
+) -> None:
+    ups: list[tuple[list[str], int]] = []
+    member = executor_mod.load_dev_boot_guard(
+        "nodes.node_dev_member_redeploy_effect.runtime_dev_member_redeploy"
+    )
+    with pytest.raises(_UpSeenError):
+        member.redeploy_member(
+            Mock(runtime_lane=EnumRuntimeLane.DEV, member="h1"),
+            members={"h1": {"hostname": "0-h1", "nodes": ["n"], "store_keys": {}}},
+            agent_host="h1",
+            agent_env={"KAFKA_BOOTSTRAP_SERVERS": "broker.example:19092"},
+            build_image=lambda: "sha256:x",
+            store_env=lambda row: {},
+            run=_drain_runner(ups),
+            compose_file=compose_file,
+        )
+
+    ((cmd, ceiling),) = ups
+    assert cmd[cmd.index("--timeout") + 1] == str(240 + _GRACE)
+    assert ceiling == member.DOCKER_SECONDS + 240 + _GRACE

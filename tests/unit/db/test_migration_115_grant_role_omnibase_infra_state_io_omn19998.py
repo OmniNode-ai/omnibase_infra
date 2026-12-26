@@ -72,6 +72,10 @@ _UNOWNED_TABLES = {
 _GRANTED_BY_OWN_MIGRATION = {
     "public.branch_deploy_state": "116_create_branch_deploy_state.sql",
     "public.work_state_panel_state": "118_create_work_state_panel_state.sql",
+    "public.lab_fill_workflow_state": "121_create_rsd_workflow_state_tables.sql",
+    "public.function_generation_workflow_state": (
+        "121_create_rsd_workflow_state_tables.sql"
+    ),
 }
 
 

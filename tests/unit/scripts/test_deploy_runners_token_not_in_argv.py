@@ -35,6 +35,10 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_infra.models.model_runner_lab_host_table_policy import (
+    ModelRunnerLabHostTablePolicy,
+)
+
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -134,7 +138,12 @@ def harness(tmp_path: Path) -> dict[str, Path]:
     _write_exec(bindir / "gh", FAKE_GH)
     for tool in ("rsync", "scp"):
         _write_exec(bindir / tool, "#!/usr/bin/env bash\nexit 0\n")
-    return {"bin": bindir, "logs": logs, "host_dir": host_dir}
+    # OMN-24239: a host home with a store reader that answers, so no test reaches the machine's own store.
+    home = tmp_path / "home"
+    reader = home / ModelRunnerLabHostTablePolicy().store_reader_home_relative
+    reader.parent.mkdir(parents=True)
+    reader.write_text("", encoding="utf-8")
+    return {"bin": bindir, "logs": logs, "host_dir": host_dir, "home": home}
 
 
 def _env(h: dict[str, Path]) -> dict[str, str]:
@@ -144,6 +153,7 @@ def _env(h: dict[str, Path]) -> dict[str, str]:
     env["FAKE_TOKEN"] = TOKEN
     env["FAKE_SERVICE"] = SERVICE
     env["FAKE_HOST_DIR"] = str(h["host_dir"])
+    env["HOME"] = str(h["home"])
     env["ROLL_ONLINE_INTERVAL_SECONDS"] = "0"
     env["ROLL_ONLINE_MAX_SECONDS"] = "1"
     env.pop("DEPLOY_RUNNER_TOKEN", None)

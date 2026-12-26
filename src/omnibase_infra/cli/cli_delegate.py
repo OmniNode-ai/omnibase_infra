@@ -4555,7 +4555,7 @@ def run_delegate(
                 status=EnumSkillResultStatus.FAILED,
                 failure_reason=str(exc),
                 known={
-                    "signal": signal.Signals(exc.signum).name,
+                    **exc.process_facts,
                     "declared_timeout_seconds": terminal_wait_seconds,
                     "elapsed_seconds": time.monotonic() - dispatch_started,
                     "command_topic": locus_decision.command_topic,

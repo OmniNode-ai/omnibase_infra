@@ -100,18 +100,21 @@ def _run_event() -> dict[str, Any]:
 
 
 class _ConflictModellingDb:
-    """Models ``ON CONFLICT (topic, partition, offset) DO NOTHING RETURNING id``."""
+    """Models the append and the read of who holds a position it did not write."""
 
     def __init__(self) -> None:
         self.rows: dict[tuple[str, int, int], list[object]] = {}
 
     async def execute(self, envelope: dict[str, Any]) -> MagicMock:
         params = envelope["payload"]["parameters"]
-        key = (params[5], params[6], params[7])
-        fresh = key not in self.rows
-        if fresh:
-            self.rows[key] = list(params)
-        rows = [{"id": str(uuid4())}] if fresh else []
+        rows: list[dict[str, Any]] = []
+        if "INSERT INTO" in envelope["payload"]["sql"]:
+            key = (params[5], params[6], params[7])
+            if key not in self.rows:
+                self.rows[key] = list(params)
+                rows = [{"id": str(uuid4())}]
+        elif self.rows[params[0], params[1], params[2]][9] != params[3]:
+            rows = [{"held_by_another": 1}]
         wrapper = MagicMock()
         wrapper.result = ModelDbQueryResponse(
             status=EnumResponseStatus.SUCCESS,

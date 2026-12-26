@@ -35,6 +35,9 @@ class ModelRunnerHostDecl(BaseModel):
     volumes: tuple[ModelRunnerHostVolume, ...] = ()
     # OMN-28212: the mirror the host's runners seed their workspaces from.
     git_mirror: ModelRunnerHostGitMirror | None = None
+    #: OMN-24239: the host's short name, the prefix of its settings store keys. Read on that host alone when it
+    #: declares no ONEX_LEDGER_HOST_NAME.
+    short_name: str | None = Field(default=None, pattern=r"^[a-z0-9-]+$")
 
 
 __all__ = ["ModelRunnerHostDecl"]

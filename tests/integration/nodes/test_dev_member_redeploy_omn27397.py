@@ -91,7 +91,7 @@ def test_every_declared_delegation_member_gets_the_compose_variables_the_action_
             delegation_compose_file=compose,
             run=run,
         )
-        argv, env = calls[0]
+        ((argv, env),) = [c for c in calls if "up" in c[0]]
         assert argv[argv.index("-p") + 1] == "dev-delegation-member", host
         assert owned <= set(env), host
 

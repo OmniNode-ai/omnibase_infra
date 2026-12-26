@@ -1,3 +1,38 @@
+## v0.38.112 (2026-12-26)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.112 by the scheduled release train.
+- 26 release-relevant commit(s) merged since v0.38.111.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.111
+- fix: a refused runner registry read says why, with token values stripped (#7001)
+- fix: a group records where it starts, nightly tests match the code, failed alerts turn red (#6997)
+- : read the main runner fleet file's settings from the settings store (#6891)
+- fix: the kernel hands its container to the C28 handler (#6990)
+- fix: the drift pass rebuilds and rolls runners after an image lock bump (#6989)
+- fix: a member with no database URL no longer reports the db handler as failed (#6988)
+- chore: vendor the applied-records columns of the cost and skill totals tables (#6970)
+- feat: a delegate run a program starts goes on when that program's shell stops it (#6986)
+- fix: entry point discovery obeys the node selection for the delegation plugin (#6982)
+- chore: vendor the nullable delegation gate flag migration (#6985)
+- fix: eight busy CI runners work on their machine's second disk (#6984)
+- fix: a dev recreate gives the runtime the stored drain bound before compose kills it (#6960)
+- fix: move the omnimarket pin to d94371ecb611 and drop the unscheduled probe window with it (#6979)
+- fix: start the drain-gate lag clients the runtime builds (#6916)
+- feat: follow the contract's second-run answer on subcontract subscriptions (#6980)
+- test: each node-exclusion profile names a lane a runtime declares (#6967)
+- : dev boot guard waits for the ledger reader before proof and never recreates a living runtime (#6673)
+- fix: the migrate image carries the forward runner (#6978)
+- fix: a delegation cut by a runtime restart gets one typed terminal (#6950)
+- feat: the settings store can set a node's consume_concurrency (#6941)
+- fix: find a consumer whose group name was cut per topic (#6976)
+- feat: bound a caller lane's delegate runs in flight and add --detach and --read-run (#6974)
+- fix: src is no longer marked as a package of its own (#6973)
+- feat: vendor the savings free-model-zero migration 104 (#6964)
+- fix: scope_check.sh holds no default manifest path (#6901)
+- chore(ci): bump omnibase_core dev tag pin to 7225d4e68f40 [bot] [] (#6968)
+
 ## v0.38.111 (2026-12-25)
 
 ### Release

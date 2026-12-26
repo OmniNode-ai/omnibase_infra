@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: OmniNode-ai/omnimarket
-          ref: d94371ecb61100e5677525571d31e193ae6a479e # .github/sibling-pins.yaml
+          ref: 650d5dda2a23dfb4830392fb92f5f1955546f92d # .github/sibling-pins.yaml
           path: omnimarket
           token: ${{ secrets.CROSS_REPO_PAT }}
       - uses: actions/checkout@v4

@@ -94,17 +94,27 @@ jobs:
 
     steps:
       - name: Post Slack alert
-        if: ${{ env.SLACK_BOT_TOKEN != '' }}
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        # OMN-19998: Slack refuses with HTTP 200 and "ok": false, so the answer
+        # is read and a post that reaches nobody fails this job.
         run: |
-          curl -sf -X POST https://slack.com/api/chat.postMessage \
+          if [ -z "${SLACK_BOT_TOKEN:-}" ] || [ -z "${SLACK_CHANNEL_ID:-}" ]; then
+            echo "::error::SLACK_BOT_TOKEN or SLACK_CHANNEL_ID is unset, nobody was told that the lineage canary failed"
+            exit 1
+          fi
+          payload="$(python3 -c 'import json, os
+          print(json.dumps({"channel": os.environ["SLACK_CHANNEL_ID"], "text": ":red_circle: *Dep Provenance Lineage Live Canary failed* on `omnibase_infra` (OMN-16096)\nThis is the live GitHub-API half of the OMN-15604 lineage check — non-required, alerts only. The merge-required gate (dep-provenance-lineage-gate) uses the hermetic OMN-16053 mirror-based resolver and is unaffected by this failure.\nRun: <" + os.environ.get("RUN_URL", "") + "|View Run>"}))')"
+          answer="$(curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
             -H "Content-Type: application/json" \
-            -d '{
-              "channel": "#ci-alerts",
-              "text": ":red_circle: *Dep Provenance Lineage Live Canary failed* on `omnibase_infra` (OMN-16096)\nThis is the live GitHub-API half of the OMN-15604 lineage check — non-required, alerts only. The merge-required gate (dep-provenance-lineage-gate) uses the hermetic OMN-16053 mirror-based resolver and is unaffected by this failure.\nRun: <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Run>"
-            }' || echo "Slack notify failed (non-fatal)"
+            --data "$payload")"
+          printf '%s' "$answer" | python3 -c 'import json, sys
+          answer = json.load(sys.stdin)
+          if not answer.get("ok"):
+              sys.exit("::error::Slack refused the lineage canary alert (" + str(answer.get("error")) + "), nobody was told")'
 
       - name: Post GitHub summary on failure
         run: |

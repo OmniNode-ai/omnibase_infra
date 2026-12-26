@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-27508"
 title: "The C16 healthy probe prompt does not name itself an automated probe and leaves room to answer"
 summary: "The healthy C16 delegation ended failed on a healthy runtime: the probe prompt named itself an automated probe with max_tokens 32, the routed model cut the first attempt at 32 tokens and refused the second with no answer marker (ambiguous_unmarked_deliverable). The healthy payload now asks for the answer under the ### ANSWER heading with max_tokens 256, and no longer announces a probe. The dying payload derives from it and still differs only in task class."
-delivers: [AC4, AC5]
+delivers: [AC7]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -17,6 +17,11 @@ requirements:
     acceptance:
       - id: AC5
         statement: "With the credential variable unset and --credential-store-key given, the C16 and C11 probes read the key from the dev store folder through the host store reader and identity file without printing it, exit 2 naming variable, key and folder when unreadable, and exit 2 naming the by-reference option when no key is given. This repository-local criterion does not claim the live canary run."
+  - id: "req-omn27508-receipt-cost"
+    statement: "The C16 probe artifact records the healthy receipt's cost and its measurement source."
+    acceptance:
+      - id: AC7
+        statement: "The C16 probe artifact records the receipt cost and its measurement source beside receipt.route, and says when the receipt carries neither. This repository-local criterion does not claim that the gateway returns a measurement source, the live canary run, or the ticket's AC6."
 evidence_requirements:
   - kind: "tests"
     description: "The probe tests pass at the head, including the prompt test that fails on dev's payload."
@@ -53,6 +58,15 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/integration/test_c16_credential_store_by_reference_omn27508.py -q -n 0 --no-cov"
         cwd: "."
     binds_ac: []
+  - id: "dod-omn27508-receipt-cost"
+    description: "The receipt-cost tests of the C16 probe pass; they fail on dev's probe."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_c16_receipt_identity_probe_omn19181.py -q -k cost"
+        cwd: "."
+    binds_ac:
+      - AC7
   - id: "dod-omn27508-deploy-readback"
     description: "The shared credential resolver is in the handler package at the checked-out commit; the readback exits 0 at the branch head and 1 at the merge base, where the file does not exist."
     source: "manual"

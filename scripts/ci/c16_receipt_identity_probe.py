@@ -68,20 +68,6 @@ WHAT C16 SAYS, AND WHICH PROBE ANSWERS EACH CLAUSE
                 ``terminal_failure_class`` and ``terminal_failure_code`` in the
                 gateway's typed grammar, agreeing with the status endpoint.
 
-SKIP IS A RECOGNISED OUTCOME, AND IT IS RED
-    A probe whose subject never materialised -- the healthy run did not
-    complete, so there is no route to compare; the gateway refused the dying
-    submission, so there is no dead run -- grades ``SKIP`` with a reason, and
-    ``SKIP`` fails the verdict exactly as ``FAIL`` does. On the one criterion
-    whose own subject is "SKIP never PASS", a grader that let a skipped probe
-    through would refute the criterion in its own plumbing.
-
-WHY A REPLAY MODE EXISTS
-    ``--replay`` grades recorded observations instead of making requests. That
-    is what makes the grading falsifiable offline, in the ordinary test suite,
-    including the cases a live run cannot produce on demand (a receipt naming a
-    route the chain did not take; a dead run whose cause is untyped).
-
 NO CREDENTIAL REACHES ARGV, A LOG OR THE RECORD
     The API key and the SASL credential are read from the environment by NAME.
     ``/proc`` is world-readable, so a value on a command line is readable by
@@ -485,6 +471,15 @@ def grade(observations: Observations) -> Record:
     rc = observations.healthy.receipt or {}
     for r in results[:2]:
         r.evidence |= {f"healthy.{k}": v for k, v in rc.items() if "_failure_" in k}
+    # OMN-27508: the receipt's cost and its source ride beside receipt.route.
+    if rc:
+        keys = ("cost_usd", "cost_measurement_source")
+        cost: dict[str, Any] = {f"receipt.{k}": rc.get(k) for k in keys}
+        if set(cost.values()) == {None}:
+            cost["receipt.cost_note"] = (
+                f"the receipt carries neither {' nor '.join(keys)}"
+            )
+        results[1].evidence |= cost
     graded = tuple(r.probe for r in results)
     if graded != PROBES:  # pragma: no cover - a structural invariant
         raise AssertionError(f"graded {graded}, the criterion names {PROBES}")

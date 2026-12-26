@@ -55,6 +55,8 @@ _IS_DETACHED_META_KEY = "omnibase_infra.delegate.is_detached"
 _WAITS_APART_META_KEY = "omnibase_infra.delegate.waits_apart"
 _UNATTRIBUTED_PREFIX = "unattributed:"
 _POLL_SECONDS = 0.2
+#: Where Linux names the unit (service or scope) a process runs in.
+_CGROUP_FILE = Path("/proc/self/cgroup")
 
 #: A duplicate of the caller's stderr, kept while the run's own output is held back.
 _CALLER_STDERR: ContextVar[int | None] = ContextVar("caller_stderr", default=None)
@@ -314,6 +316,28 @@ def hard_timeout(seconds: int) -> Iterator[None]:
         signal.signal(signal.SIGALRM, previous_handler)
 
 
+def _read_process_facts(signum: int) -> dict[str, object]:
+    """The signal, and this process's parent id, group and unit, to trace a sender.
+
+    Numbers and a unit name only: no command line and no environment. A fact the
+    system does not give is left out, never filled in.
+    """
+    facts: dict[str, object] = {
+        "signal": signal.Signals(signum).name,
+        "parent_pid": os.getppid(),
+    }
+    if hasattr(os, "getpgrp"):
+        facts["process_group_id"] = os.getpgrp()
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        for line in _CGROUP_FILE.read_text(encoding="utf-8").splitlines():
+            parts = reversed(line.split(":", 2)[-1].split("/"))
+            unit = next((x for x in parts if x.endswith((".service", ".scope"))), "")
+            if unit:
+                facts["unit"] = unit
+                break
+    return facts
+
+
 class DelegateCallerInterruptedError(BaseException):
     """The caller ended this process with a signal it lets a process answer (OMN-17427).
 
@@ -331,6 +355,8 @@ class DelegateCallerInterruptedError(BaseException):
 
     def __init__(self, signum: int) -> None:
         self.signum = signum
+        # Read as the signal arrives: a parent that exits next is replaced.
+        self.process_facts = _read_process_facts(signum)
         super().__init__(f"onex delegate: ended by {signal.Signals(signum).name}")
 
 

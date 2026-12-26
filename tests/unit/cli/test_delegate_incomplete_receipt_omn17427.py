@@ -44,6 +44,7 @@ from omnibase_infra.cli.model_receipt_runtime_summary import (
     ModelReceiptRuntimeSummary,
 )
 from omnibase_infra.enums.enum_delegate_locus import EnumDelegateLocus
+from omnibase_infra.handlers import store_delegate_run_control
 from omnibase_infra.runtime_identity import collect_runtime_identity
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
@@ -275,6 +276,58 @@ def _write(receipt: object, state_root: Path) -> None:
         task_type="summarization",
         task_type_resolution="explicit",
     )
+
+
+class TestASignalRecordsTheProcess:
+    def test_sigterm_receipt_includes_process_and_unit_metadata(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        state_root = _prepare(monkeypatch, tmp_path)
+
+        cgroup_file = tmp_path / "cgroup"
+        cgroup_file.write_text("0::/system.slice/landing-controller.service\n")
+        monkeypatch.setattr(store_delegate_run_control, "_CGROUP_FILE", cgroup_file)
+
+        def _caller_ends_the_process(**_kwargs: object) -> int:
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(5)
+            return 0
+
+        monkeypatch.setattr(cli_delegate, "run_receipt_mode", _caller_ends_the_process)
+
+        exit_code = _run(state_root, tmp_path)
+
+        assert exit_code == 128 + signal.SIGTERM
+        receipt = _read_receipt(_only_run_dir(state_root))
+        assert receipt["terminal_class"] == "interrupted"
+        assert receipt["signal"] == "SIGTERM"
+        assert receipt["parent_pid"] == os.getppid()
+        assert receipt["process_group_id"] == os.getpgrp()
+        assert receipt["unit"] == "landing-controller.service"
+
+    def test_sigterm_receipt_omits_unit_when_cgroup_has_no_service(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        state_root = _prepare(monkeypatch, tmp_path)
+
+        cgroup_file = tmp_path / "cgroup"
+        cgroup_file.write_text("0::/\n")
+        monkeypatch.setattr(store_delegate_run_control, "_CGROUP_FILE", cgroup_file)
+
+        def _caller_ends_the_process(**_kwargs: object) -> int:
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(5)
+            return 0
+
+        monkeypatch.setattr(cli_delegate, "run_receipt_mode", _caller_ends_the_process)
+
+        exit_code = _run(state_root, tmp_path)
+
+        assert exit_code == 128 + signal.SIGTERM
+        receipt = _read_receipt(_only_run_dir(state_root))
+        assert receipt["terminal_class"] == "interrupted"
+        assert receipt["signal"] == "SIGTERM"
+        assert "unit" not in receipt
 
 
 class TestFailedRunWritesItsCause:

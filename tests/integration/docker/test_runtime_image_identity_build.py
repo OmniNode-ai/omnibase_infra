@@ -52,14 +52,16 @@ def _runtime_identity_block() -> str:
     )
     # Extend to the end of that physical line.
     label_end = runtime_text.index("\n", label_idx)
-    return runtime_text[arg_idx : label_end + 1]
+    # The guard also reads ARGs the stage declares above this slice (OMN-26316
+    # moved RUNTIME_VERSION below them). Carry the stage's own declarations, so
+    # the slice builds under ``set -eu`` with the shipped defaults.
+    stage_args = re.findall(r"^ARG .*$", runtime_text[:arg_idx], re.MULTILINE)
+    return "\n".join(stage_args) + "\n" + runtime_text[arg_idx : label_end + 1]
 
 
 def _write_proof_dockerfile(tmp_path: Path) -> Path:
     """Write a throwaway Dockerfile wrapping the real identity block on busybox."""
     block = _runtime_identity_block()
-    # The block references BUILD_SOURCE/EXPECTED_BUILD_SOURCE/OMNI_HOME args that
-    # the runtime stage declares earlier; declare them here so the slice builds.
     proof = "FROM busybox:latest AS runtime\n" + block
     dockerfile = tmp_path / "Dockerfile.identity-proof"
     dockerfile.write_text(proof, encoding="utf-8")
@@ -167,7 +169,11 @@ def test_workspace_build_without_candidate_stamp_fails_guard(
             "workspace build without the candidate stamp must fail the guard "
             "(OMN-13656)"
         )
-        assert "OMN-13656" in (result.stderr + result.stdout)
+        output = result.stderr + result.stdout
+        assert "OMN-13656" in output
+        # BuildKit echoes the whole RUN text on any failure, so the ticket id
+        # alone also matches a guard that never ran.
+        assert "parameter not set" not in output
     finally:
         subprocess.run(["docker", "rmi", "-f", tag], capture_output=True, check=False)
 
@@ -193,7 +199,9 @@ def test_workspace_build_without_identity_args_fails_guard(
         assert result.returncode != 0, (
             "workspace build with blank identity must fail the guard (OMN-12965)"
         )
-        assert "OMN-12965" in (result.stderr + result.stdout)
+        output = result.stderr + result.stdout
+        assert "OMN-12965" in output
+        assert "parameter not set" not in output
     finally:
         subprocess.run(["docker", "rmi", "-f", tag], capture_output=True, check=False)
 

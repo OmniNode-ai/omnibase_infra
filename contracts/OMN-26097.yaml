@@ -1,0 +1,40 @@
+schema_version: 1.0.0
+ticket_id: OMN-26097
+title: Every publish step of the disk watermark script ends within a declared time limit
+summary: >-
+  onex-disk-gc.service was found activating on the runtime host while its watermark script published to the bus. The script now limits each publish attempt, logs a publish that exceeds the limit as failed, and passes the broker login to rpk through the environment. The unit declares a start limit.
+delivers: [AC8]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26097-watermark-publish-limit
+    statement: No publish step of the disk watermark script runs without a time limit.
+    acceptance:
+      - id: AC8
+        statement: "AC8: isolated: every publish step of the disk watermark script ends within a declared time limit and a publish that exceeds it is logged and handled as a failed publish -- falsifier: uv run pytest tests/scripts/test_disk_watermark_publish_limit.py -q, a stub publisher that never returns, fails at the merge base"
+evidence_requirements:
+  - kind: tests
+    description: Stub publishers that never return are stopped at the limit and reported as failed publishes.
+    command: uv run --frozen pytest tests/scripts/test_disk_watermark_publish_limit.py -q --no-cov -n 0
+dod_evidence:
+  - id: dod-omn26097-watermark-publish-limit
+    description: A stub rpk or curl that never returns ends at the declared limit and is logged as a failed publish. Fails at the merge base, where the script has no limit.
+    source: manual
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_disk_watermark_publish_limit.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn26097-integration-proof-unit-start-limit
+    description: The installed user unit on the runtime host named by RUNTIME_HOST carries the start limit. Read over ssh; red until the unit is installed there.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          ssh "$RUNTIME_HOST" "systemctl --user show onex-disk-gc.service -p TimeoutStartUSec" | grep -qx 'TimeoutStartUSec=45min'
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""

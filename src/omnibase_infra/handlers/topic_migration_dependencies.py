@@ -30,6 +30,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from omnibase_core.container import ModelONEXContainer
 from omnibase_infra.migration.adapter_kafka_admin_lag import AdapterKafkaAdminLag
 from omnibase_infra.migration.service_consumer_lag_observer import (
     ServiceConsumerLagObserver,
@@ -91,7 +92,12 @@ def provisioner_dependencies(
 
 
 def required_handler_init_params(handler_cls: type) -> frozenset[str]:
-    """Return required constructor parameter names for a handler class."""
+    """Return the constructor parameter names a handler class takes from the runtime.
+
+    These are the parameters with no default, and ``container`` when its default is
+    a container instance: that default serves a runtime which has no container, and
+    a runtime which has one must pass it (OMN-27701).
+    """
     sig = inspect.signature(handler_cls)
     return frozenset(
         name
@@ -102,7 +108,10 @@ def required_handler_init_params(handler_cls: type) -> frozenset[str]:
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
             inspect.Parameter.KEYWORD_ONLY,
         }
-        and param.default is inspect.Parameter.empty
+        and (
+            param.default is inspect.Parameter.empty
+            or (name == "container" and isinstance(param.default, ModelONEXContainer))
+        )
     )
 
 

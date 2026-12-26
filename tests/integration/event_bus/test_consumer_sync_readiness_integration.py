@@ -123,6 +123,9 @@ class _WedgedForeverConsumer:
     def pause(self, *partitions: TopicPartition) -> None:
         return None
 
+    def subscribe(self, topics: Sequence[str], listener: object) -> None:
+        """The constructor already took the topic; no rebalance is played here."""
+
     async def commit(self, offsets: Mapping[TopicPartition, int]) -> None:
         return None
 

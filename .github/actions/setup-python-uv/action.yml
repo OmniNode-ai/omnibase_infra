@@ -38,6 +38,10 @@ inputs:
     description: 'Set to "false" to skip uv cache restore/save for short timeout-sensitive jobs'
     required: false
     default: 'true'
+  uv-download-retry-delay-seconds:
+    description: 'Wait in seconds before the second try of a failed uv download'
+    required: false
+    default: '30'
   sync-attempts:
     description: 'Maximum uv sync attempts before failing'
     required: false
@@ -57,9 +61,10 @@ inputs:
     required: false
     default: 'auto'
   shared-env-root:
-    description: Host-local root for immutable CI environments.
+    description: >-
+      Host-local root for immutable CI environments. Empty means the runner user's .cache/omni/ci-envs (the default in scripts/ci/ensure_ci_env.sh).
     required: false
-    default: '/home/runner/.cache/omni/ci-envs'
+    default: ''
   shared-env-install-args:
     description: Arguments used when building the immutable shared CI env.
     required: false
@@ -99,8 +104,25 @@ runs:
       uses: actions/setup-python@v6
       with:
         python-version: ${{ inputs.python-version }}
+    # OMN-14193: setup-uv fetches uv from an outside host and one failed fetch (a 503) failed a test split before any test ran; wait and try once more; a second failure still fails the job.
     - name: Install uv
+      id: install_uv
       if: steps.shared_env_mode.outputs.enabled != 'true'
+      continue-on-error: true
+      uses: astral-sh/setup-uv@v7
+      with:
+        version: ${{ inputs.uv-version }}
+        enable-cache: ${{ inputs.cache-enabled != 'false' }}
+    - name: Wait before the second uv download
+      if: steps.install_uv.outcome == 'failure'
+      shell: bash
+      env:
+        UV_DOWNLOAD_RETRY_DELAY_SECONDS: ${{ inputs.uv-download-retry-delay-seconds }}
+      run: |
+        echo "::warning::uv download failed; trying again in ${UV_DOWNLOAD_RETRY_DELAY_SECONDS}s"
+        sleep "${UV_DOWNLOAD_RETRY_DELAY_SECONDS}"
+    - name: Install uv (second try)
+      if: steps.install_uv.outcome == 'failure'
       uses: astral-sh/setup-uv@v7
       with:
         version: ${{ inputs.uv-version }}
@@ -138,6 +160,9 @@ runs:
       run: |
         set -euo pipefail
 
+        # An empty input means the runner user's cache; with no HOME either, the root stays empty and is refused below.
+        SHARED_ENV_ROOT="${SHARED_ENV_ROOT:-${HOME:+${HOME}/.cache/omni/ci-envs}}"
+
         if command -v uv >/dev/null 2>&1; then
           echo "provision=false" >> "$GITHUB_OUTPUT"
           echo "shared CI env toolchain: uv already present; warm runner path"
@@ -171,7 +196,23 @@ runs:
       # Same pins as the non-shared branch above: a hosted runner must never
       # resolve a different uv than the fleet, because uv-version participates
       # in the shared env digest (scripts/ci/ci_env_digest.py).
+      id: install_uv_ephemeral
       if: steps.ephemeral_toolchain.outputs.provision == 'true'
+      continue-on-error: true
+      uses: astral-sh/setup-uv@v7
+      with:
+        version: ${{ inputs.uv-version }}
+        enable-cache: ${{ inputs.cache-enabled != 'false' }}
+    - name: Wait before the second uv download (ephemeral runner)
+      if: steps.install_uv_ephemeral.outcome == 'failure'
+      shell: bash
+      env:
+        UV_DOWNLOAD_RETRY_DELAY_SECONDS: ${{ inputs.uv-download-retry-delay-seconds }}
+      run: |
+        echo "::warning::uv download failed; trying again in ${UV_DOWNLOAD_RETRY_DELAY_SECONDS}s"
+        sleep "${UV_DOWNLOAD_RETRY_DELAY_SECONDS}"
+    - name: Install uv (ephemeral runner, second try)
+      if: steps.install_uv_ephemeral.outcome == 'failure'
       uses: astral-sh/setup-uv@v7
       with:
         version: ${{ inputs.uv-version }}
