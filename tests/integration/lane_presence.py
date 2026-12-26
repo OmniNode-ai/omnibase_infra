@@ -23,9 +23,8 @@ That split is what keeps this a guard rather than a mute button: a lane that is 
 and broken is still red. Adding a health condition here would convert every real
 finding into a skip, which is the failure mode this module exists to avoid.
 
-Dev-lane runtime liveness itself is observed by `dev-lane-liveness.yml`, so skipping
-here removes no observation — it leaves the verdict with the workflow that actually
-provisions the lane.
+Dev-lane runtime liveness itself is observed by the scheduled dev-lane checks, not
+here, so skipping removes no observation.
 
 Related:
     - OMN-18322: the 100%-failure scheduled-workflow finding this came from
@@ -123,6 +122,6 @@ def require_lane(containers: Sequence[str]) -> dict[str, str]:
             f"({', '.join(wanted)}) exist on this host. "
             f"Present containers: {sorted(statuses) or 'none'}. "
             "Start the lane (infra-up-runtime) to run this test; dev-lane "
-            "liveness itself is observed by dev-lane-liveness.yml."
+            "liveness itself is observed by the scheduled dev-lane checks."
         )
     return statuses

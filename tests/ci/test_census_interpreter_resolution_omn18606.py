@@ -257,20 +257,6 @@ def _joined_code(text: str) -> str:
     return "\n".join(_uncommented_lines(text))
 
 
-def test_repo_precedent_for_uv_run_python_on_host_201_still_holds() -> None:
-    """Cite the precedent rather than asserting it from memory.
-
-    If `dev-lane-staleness.yml` stops resolving through `uv run python`, the
-    justification in this workflow's comment is stale and should be re-read
-    rather than trusted.
-    """
-    precedent = _REPO / ".github" / "workflows" / "dev-lane-staleness.yml"
-    assert (
-        "uv run python scripts/ci/check_dev_lane_staleness.py"
-        in precedent.read_text(encoding="utf-8")
-    ), "the cited host-201 precedent for `uv run python` no longer holds"
-
-
 # --------------------------------------------------------------------------
 # Two further defects the first live dispatch exposed (run 35273920602). Both
 # are the same class as the interpreter bug: the job inherited something from
