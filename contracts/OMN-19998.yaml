@@ -6,6 +6,7 @@ is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 delivers:
+  - AC1999871
   - AC1999801
   - AC1999802
   - AC1999804
@@ -164,6 +165,11 @@ requirements:
     acceptance:
       - id: AC1999870
         statement: 'AC1999870: the two small-pool compose files and fleet rows validate, a group or org URL set in the installer environment leads the remote store reads without a default, and a token file is the token the host receives and is never an argument.'
+  - id: req-omn19998-event-ledger-sql-gate
+    statement: The changed-SQL gate must treat the migration that adds a key to the service-database event ledger as existing service authority.
+    acceptance:
+      - id: AC1999871
+        statement: 'AC1999871: the application database SQL gate accepts migration 119 by its exact path and no sibling path -- falsifier: uv run --frozen pytest tests/ci/test_application_database_sql_event_ledger_omn19998.py -q -n 0 --no-cov fails on the merge base'
 evidence_requirements:
   - kind: tests
     description: The existing fleet-floor and multiarch tests check the baked runner version, lock agreement and architecture-specific checksum selection.
@@ -2235,3 +2241,12 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/integration/handlers/test_small_mq_pool_env_forward_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
+  - id: dod-omn19998-event-ledger-sql-gate
+    description: "the changed-SQL gate accepts a migration indexing event_ledger at the exact path of 119 and refuses the same statement at another path"
+    source: manual
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_application_database_sql_event_ledger_omn19998.py -q -n 0 --no-cov -p no:cacheprovider"
+        cwd: "."
+    binds_ac:
+      - AC1999871
