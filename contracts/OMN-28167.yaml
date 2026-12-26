@@ -3,7 +3,7 @@ ticket_id: OMN-28167
 title: The h202 runner pools install Python packages by hardlink from a cache no other runner can write
 summary: >-
   On h202 uv copied every package out of a pool-wide cache on another mount, ext4 flushed each copied file when it closed, one environment took 10 to 26 minutes and installs that long ended exit 141. Each h202 runner now keeps its uv cache on its own work mount, so uv hardlinks, and the job-completed hook checks the cache against each wheel's RECORD before the next job reads it.
-delivers: [AC1, AC2, AC20]
+delivers: [AC1, AC2, AC20, AC903]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -33,7 +33,15 @@ requirements:
     acceptance:
       - id: "AC902"
         statement: "AC902: runners 1 to 8 of the pool mount work and temp from the second disk and the others from the fast volume, and the credential check of a running runner creates no container -- falsifier: uv run pytest tests/ci/test_omnipc2_ci_runner_scratch_caches.py tests/unit/handlers/test_handler_runner_image_roll_tokenless_omn26105.py in omnibase_infra fails at the merge base and passes on the change"
+  - id: "req-omn28167-verify-runner-tmp"
+    statement: "The one declared verify runner keeps its temp files in a memory folder with a 4 GB limit."
+    acceptance:
+      - id: "AC903"
+        statement: "AC903: the verify runner Compose sets TMPDIR to a 4 GB exec tmpfs, raises the memory limit to 6g and memory plus swap to 8g, and sets the temp reap and pytest retention settings -- falsifier: uv run pytest tests/ci/test_omnipc2_verify_runner_omn19507.py in omnibase_infra fails at the merge base and passes on the change"
 evidence_requirements:
+  - kind: "tests"
+    description: "The verify runner's temp folder and memory limits as declared."
+    command: "uv run --frozen pytest tests/ci/test_omnipc2_verify_runner_omn19507.py -q --no-cov -n 0"
   - kind: "tests"
     description: "The runner folders on the second disk and the credential check inside a running runner."
     command: "uv run --frozen pytest tests/ci/test_omnipc2_ci_runner_scratch_caches.py tests/unit/handlers/test_handler_runner_image_roll_tokenless_omn26105.py -q --no-cov -n 0"
@@ -111,6 +119,22 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "docker ps -q | xargs docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}'" | grep -c '^/scratch/runners/general/[1-8]/tmp$' | grep -qx 8
+  - id: "dod-omn28167-verify-runner-tmp"
+    description: "AC903: the verify runner temp folder and memory limits as declared. Fails at the merge base."
+    source: manual
+    binds_ac: [AC903]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_omnipc2_verify_runner_omn19507.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-integration-proof-verify-runner-tmp"
+    description: "The live verify runner has a 4 GB tmpfs temp folder. Read over ssh from the host named by RUNNER_HOST; red until that runner is recreated with the new Compose."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          ssh "$RUNNER_HOST" "docker exec \$(docker ps -q --filter name=verify-runner-1) sh -c 'df -k -t tmpfs \"\$TMPDIR\"'" | grep -qE '^tmpfs +4194304 '
 emergency_bypass:
   enabled: false
   justification: ""
