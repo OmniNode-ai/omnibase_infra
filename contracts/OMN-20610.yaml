@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20610
+title: MCP tool execution reports a 402 as a typed payment refusal and never returns the server's body
+summary: >-
+  The product fix merged in omnibase_infra#4632 without a contract. This contract binds AC2 to a test that requires the tool result to be the fixed refusal sentence and to hold no payTo value from the 402 body. It binds no other criterion.
+delivers:
+  - AC2
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20610-no-body
+    statement: A 402 response body never reaches the MCP tool result.
+    acceptance:
+      - id: AC2
+        statement: 'AC2: The tool result text contains no byte of the 402 response body -- falsifier: pytest with a body that includes a payTo value asserts that value is absent from the result'
+evidence_requirements:
+  - kind: tests
+    description: The 402 result is the fixed sentence and carries no payTo value.
+    command: uv run --frozen pytest tests/unit/adapters/test_mcp_tool_402_body_absent_omn20610.py -q --no-cov -n 0 -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20610-ac2-no-body
+    description: A 402 whose body holds a payTo value yields exactly the fixed refusal through invoke_tool and execute. Fails with the merged fix reverted.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/adapters/test_mcp_tool_402_body_absent_omn20610.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+    ac_bindings:
+      - label: AC2
+        criterion_hash: db00e97befa27e64f7ef82762982fc3900e237ba041b3f2ffc58374a47cfe7da
+        proposed_by: lane=q-sprint-omn-20610
